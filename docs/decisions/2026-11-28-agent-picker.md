@@ -52,3 +52,4 @@ Start work footer
 ## Deviations
 
 - T1 commit a68cf60 — deviation: none — parked: none
+- T2 commits f48e2f2, 2e44329 — deviation: review fix: loadAgents races knownAgents against a 30 s cx.sleep (it documents no timeout, and a hung check would hold this.refreshing for good); refresh() runs it after the data is drawn; Home runs homeIssues after the agent loop so no gh call overlaps a remote check — parked: none
