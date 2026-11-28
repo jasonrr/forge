@@ -378,6 +378,31 @@ test('page shows a re-rendered picture: new name, new version, the old copy remo
 test('page denies a picture it cannot read', () => {
   const r = page({ pane: 'gone', title: 'T', blocks: [{ type: 'image', path: join(tmp(), 'nope.png') }] })
   assert.match(r.out.deny, /^at blocks\[0\]: could not copy the picture/)
+  assert.ok(!existsSync(join(r.cwd, '.forge-show')), 'an unreadable picture writes nothing')
+})
+
+test('page reads every picture before creating a folder or changing an existing page', () => {
+  const pics = tmp()
+  const plot = join(pics, 'plot.png')
+  const before = join(pics, 'before.png')
+  const missing = join(pics, 'missing.png')
+  writeFileSync(plot, 'first')
+  writeFileSync(before, 'before')
+  const view = { pane: 'pics', title: 'T', blocks: [{ type: 'image', path: plot }] }
+  const denied = { ...view, blocks: [...view.blocks, { type: 'compare', before, after: missing }] }
+  const first = page(denied)
+  assert.match(first.out.deny, /^at blocks\[1\]: could not copy the picture/)
+  assert.ok(!existsSync(join(first.cwd, '.forge-show')), 'earlier readable pictures must not be copied')
+
+  const cwd = tmp()
+  assert.ok(page(view, { cwd }).out.result)
+  const dir = join(cwd, '.forge-show', 'pics')
+  const snapshot = () => readdirSync(dir).sort().map((name) => [name, readFileSync(join(dir, name)), statSync(join(dir, name)).mtimeMs])
+  const original = snapshot()
+  writeFileSync(plot, 'changed')
+  const retry = page(denied, { cwd })
+  assert.match(retry.out.deny, /^at blocks\[1\]: could not copy the picture/)
+  assert.deepEqual(snapshot(), original, 'a denied update leaves all existing files untouched')
 })
 
 test('page leaves an unchanged page alone, rewrites a changed one, and says a later write is an update', () => {

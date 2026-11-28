@@ -96,14 +96,12 @@ function writeStamped(base, { version, html }) {
 
 // A picture the card can load: copied beside index.html, because a chat card cannot read file:// URLs.
 // Its name carries its content, so a picture rendered again under the same path changes the page and the live card reloads.
-function bring(dir, ref, name, kept) {
+function bring(ref, name, pictures) {
   if (!ref.startsWith('/')) return ref
   const bytes = readFileSync(ref)
   const ext = /^\.[A-Za-z0-9]{1,5}$/.test(extname(ref)) ? extname(ref) : ''
   const file = `${name}-${createHash('sha1').update(bytes).digest('hex').slice(0, 8)}${ext}`
-  // The name is the content, so a file already there is this picture. Not rewriting it keeps an unchanged view from touching the folder, which would reload a live card.
-  if (!existsSync(join(dir, file))) put(join(dir, file), bytes)
-  kept.add(file)
+  pictures.set(file, bytes)
   return file
 }
 
@@ -121,26 +119,29 @@ export function pageFolder(view, cwd = process.cwd()) {
   const dir = join(root, view.pane)
   const rel = '.forge-show/' + view.pane
   const existed = existsSync(join(dir, 'index.html'))
-  try {
-    mkdirSync(dir, { recursive: true })
-    if (!existsSync(join(root, '.gitignore'))) put(join(root, '.gitignore'), '*\n')
-  } catch (e) { return { deny: `cannot write ${rel}: ${first200(e)}` } }
-  const kept = new Set()
+  // Read every picture before writing anything: a denied read must leave the previous page untouched.
+  const pictures = new Map()
   const blocks = []
   for (const [n, b] of view.blocks.entries()) {
     try {
       if (b.type === 'image' && typeof b.path === 'string') {
         const { path: from, ...rest } = b
-        blocks.push({ ...rest, url: bring(dir, from, 'p' + n, kept) })
-      } else if (b.type === 'compare') blocks.push({ ...b, before: bring(dir, b.before, `p${n}-before`, kept), after: bring(dir, b.after, `p${n}-after`, kept) })
+        blocks.push({ ...rest, url: bring(from, 'p' + n, pictures) })
+      } else if (b.type === 'compare') blocks.push({ ...b, before: bring(b.before, `p${n}-before`, pictures), after: bring(b.after, `p${n}-after`, pictures) })
       else blocks.push(b)
     } catch (e) { return { deny: `at blocks[${n}]: could not copy the picture: ${first200(e)}` } }
   }
   try {
+    mkdirSync(dir, { recursive: true })
+    if (!existsSync(join(root, '.gitignore'))) put(join(root, '.gitignore'), '*\n')
+    // Content names let an unchanged view leave the files alone, avoiding a live card reload.
+    for (const [file, bytes] of pictures) {
+      if (!existsSync(join(dir, file))) put(join(dir, file), bytes)
+    }
     writeStamped(join(dir, 'index'), buildPage({ ...view, blocks, cwd: view.cwd ?? resolve(cwd) }, undefined, { run: runShell, data: {}, stem: 'index' }))
     // Pictures an earlier version of this drawing used.
     for (const name of readdirSync(dir)) {
-      if (/^p\d+(-before|-after)?-[0-9a-f]{8}(\.[A-Za-z0-9]{1,5})?$/.test(name) && !kept.has(name)) rmSync(join(dir, name), { force: true })
+      if (/^p\d+(-before|-after)?-[0-9a-f]{8}(\.[A-Za-z0-9]{1,5})?$/.test(name) && !pictures.has(name)) rmSync(join(dir, name), { force: true })
     }
   } catch (e) { return { deny: `cannot write ${rel}: ${first200(e)}` } }
   const show = `call show_html with path "${rel}", live true and a title.`
