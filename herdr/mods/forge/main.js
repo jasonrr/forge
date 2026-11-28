@@ -790,7 +790,7 @@ export default class Forge extends View {
       let branch = branchFor(issue, title);
       this.busy = "Creating worktree…"; cx.notify();
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
-      const agent = picked ?? pickAgent(this.agentList(this.on) ?? list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from, so the button launches the agent it names
+      const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
       await this.git(["fetch", "-q", "origin", "main"]);
       const has = async (b) => (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok;
       const onOrigin = async (b) => { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
