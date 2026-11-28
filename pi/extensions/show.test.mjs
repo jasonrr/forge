@@ -4,11 +4,12 @@ import { SPEC } from '../../hooks/show.js'
 
 const factory = (await import(new URL('./show.ts', import.meta.url))).default
 
-function fakePi({ omp }) {
+function fakePi({ omp, typebox = omp }) {
   const tools = []
   const handlers = {}
   const pi = { registerTool: (t) => tools.push(t), on: (name, h) => { handlers[name] = h } }
-  if (omp) pi.typebox = { Type: { Unsafe: (schema) => ({ unsafe: schema }) } } // omp's real shape: a module namespace
+  if (typebox) pi.typebox = { Type: { Unsafe: (schema) => ({ unsafe: schema }) } } // omp's real shape: a module namespace
+  if (omp) pi.arktype = () => {} // omp's omptype type(...) builder; plain pi has none
   factory(pi)
   return { tools, handlers }
 }
@@ -54,6 +55,14 @@ test('pi: plain JSON Schema, tool_call asks before commands and blocks without a
   assert.match(asked, /echo \[\]/)
   assert.equal(await call(cmd, ui(true)), undefined)
   assert.equal((await handlers.tool_call({ toolName: 'show', input: {} }, { hasUI: false })).block, true)
+})
+
+test('a plain pi that grows pi.typebox still asks before commands (#60)', async () => {
+  const { handlers } = fakePi({ omp: false, typebox: true })
+  assert.equal(typeof handlers.tool_call, 'function')
+  const call = (ctx) => handlers.tool_call({ toolName: 'show', input: { blocks: cmd } }, ctx)
+  assert.equal((await call({ hasUI: false })).block, true)
+  assert.equal(await call({ hasUI: true, ui: { confirm: async () => true } }), undefined)
 })
 
 test('the Drawing results section names show and is added once', async () => {
