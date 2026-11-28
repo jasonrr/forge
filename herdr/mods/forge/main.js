@@ -1,11 +1,11 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache and each machine's agent list (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the host's agents.
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, homeRow, backlogRow } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -39,13 +39,17 @@ const emptyData = () => ({ worktrees: [], docs: {}, prs: [], issues: [], ages: {
 // Issues belong to the GitHub repo, not the checkout: once the snapshot knows its name, every checkout of it (any machine, any clone) shares one list.
 const repoKey = (on, root) => `forge.repo.${on ?? ""}:${root}`, issuesKey = (on, root) => `forge.issues.${shared(repoKey(on, root))?.nwo ?? `${on ?? ""}:${root}`}`;
 const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,labels,author,createdAt"];
+const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
+const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
+// One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
+const agentRows = (on) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null })); };
 
 export default class Forge extends View {
   init(_p, cx) {
     this.root = props()?.root ?? null; this.on = props()?.on ?? null; this.issuesAt = 0; this.refreshing = false; this.base = "origin/main";
     this.data = emptyData(); this.seq = 0; this.watchGen = 0; this.watched = "";
     this.w = 0; this.onSize = (size, cx) => { if (Math.abs((this.w ?? 0) - size.width) >= 1) { this.w = size.width; cx.notify(); } }; // container width: the views branch on narrow()
-    this.filter = "all"; this.shown = 50; this.error = null; // each view is its own copy of the mod, so these never collide
+    this.filter = "all"; this.shown = 50; this.error = null; this.menu = null; // each view is its own copy of the mod, so these never collide; menu: the launch menu open in this copy (an agentMenu id), one at a time
     this.search = InputState.new({ placeholder: "Search" });
     this.search.on("change", (_e, cx) => cx.notify());
     this.repos = []; this.found = { assigned: [], shelved: [], merged: [] }; this.homeErr = null; this.meBy = {}; this.loaded = false; // Home: every repo; meBy: gh login per machine
@@ -175,6 +179,8 @@ export default class Forge extends View {
           const pn = this.tab === "pr" ? this.track()?.pr?.number : null; if (pn) this.fetchPrBody(cx, pn); // the shown PR body follows the gh cache (60 s): a failed load retries here, not only on a tab re-click (#35)
         }
         cx.notify();
+        await this.loadAgents(on, cx); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
+        cx.notify();
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag
     });
   }
@@ -269,7 +275,10 @@ export default class Forge extends View {
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
         this.meBy = meBy; this.loaded = true;
         this.saveHome();
-        this.homeIssues(cx); // a repo the snapshot did not know yet
+        cx.notify();
+        const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
+        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); }
+        this.homeIssues(cx); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
         cx.notify();
         this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
         if (spaces().length && !unreachable.size) this.prune(out); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
@@ -305,9 +314,8 @@ export default class Forge extends View {
     cx.spawn(async (cx) => { const got = await this.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr = got ? null : "gh unavailable — the backlog may be stale"; cx.notify(); });
   }
   homeModel() { // live: agents() changes re-render this view by themselves
-    const ps = panes();
     const repos = this.repos.map(({ root, on, data }) => {
-      const ag = agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null }));
+      const ag = agentRows(on);
       return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null }) }; // that machine's gh user filters Done
     });
     return homeGroups({ repos, ...this.found });
@@ -323,9 +331,7 @@ export default class Forge extends View {
   }
   // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
   live() {
-    const ps = panes();
-    const ag = agentsOn(agents(), spaces(), this.on).map((a) => ({ address: a.address, status: a.status, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null }));
-    return tracks({ ...this.data, agents: ag });
+    return tracks({ ...this.data, agents: agentRows(this.on) });
   }
   // Start passes props.track. A key-opened pane (props {view:"track"}) resolves once from where the person was (this.here) and keeps that for its life (this.pinned).
   // Nothing is stored: localStorage is shared by every copy opened with the same props (one store file per mod + props, seen live 2026-11-20), so a stored pin
@@ -358,11 +364,22 @@ export default class Forge extends View {
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
-  // Harness-agnostic: the agent is Herdr's most-picked installed one (knownAgents is ordered that way); no model choice here.
-  async openAgent(path, task, argv, on = this.on) {
-    argv ??= (await knownAgents({ on })).find((a) => a.installed)?.run ?? ["claude"];
+  // Each machine's knownAgents() list (most picked first) in shared(), so every view and copy draws its launch menus at once. Written only on a change; a failed
+  // or unanswered check keeps the last list. knownAgents documents no timeout: the race keeps a machine that stops answering from holding this.refreshing for good.
+  async loadAgents(on, cx) {
+    try {
+      const v = await Promise.race([knownAgents({ on }), cx.sleep(30000).then(() => null)]), all = shared(AGENTS) ?? {};
+      if (v && JSON.stringify(all[on ?? ""]) !== JSON.stringify(v)) setShared(AGENTS, { ...all, [on ?? ""]: v });
+    } catch {}
+  }
+  agentList(on) { return shared(AGENTS)?.[on ?? ""] ?? null; }
+  // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
+  // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
+  async openAgent(path, task, { agent = null, on = this.on, track = null } = {}) {
+    agent ??= pickAgent(this.agentList(on) ?? await knownAgents({ on }).catch(() => null), track?.agents) ?? CLAUDE;
+    const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
     const space = this.spaceAt(path, on);
-    if (space) run("tab.new", { space: space.id, argv, task }); else run("space.new", { folder: path, machine: on ?? "", argv, task });
+    if (space) run("tab.new", { space: space.id, argv: agent.run, task: text }); else run("space.new", { folder: path, machine: on ?? "", argv: agent.run, task: text });
   }
   // The open space of a checkout or worktree (model.js spaceFor): by its terminals, not only its folder, so a row or button never opens a second space for a track that has one.
   spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
@@ -382,16 +399,16 @@ export default class Forge extends View {
       const sp = this.spaceAt(t.path, ctx.on);
       // that dialog can --force, so offer it only for a clean worktree; a dirty one goes to the agent, which never forces
       return { label: "Remove worktree", go: async () => { const st = sp ? await this.git(["status", "--porcelain"], t.path, ctx.on) : null; return st?.ok && !st.out ? openOverlay({ mod: "worktree", props: { action: "remove", space: sp.id, folder: t.path }, kind: "dialog" })
-        : this.openAgent(ctx.root, `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`, undefined, ctx.on); } };
+        : this.openAgent(ctx.root, `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`, { on: ctx.on, track: t }); } };
     }
     // /forge:start is the only begin verb: it reads the branch and routes (debug / brainstorm / plan / build / review); the label is for the human.
-    return { label: nextLabel(t), go: () => this.openAgent(t.path, "/forge:start", undefined, ctx.on) };
+    return { label: nextLabel(t), pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(t.path, { skill: "start" }, { agent, on: ctx.on, track: t }) };
   }
   draftStart(d, root, on) { // /forge:plan moves the uncommitted draft into a fresh worktree; /forge:start would not see it there
-    const task = d.plan ? `/forge:plan ${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the hand-off` : `/forge:plan ${d.design}`;
-    return { label: d.plan ? "Dispatch" : "Plan", go: () => this.openAgent(root, task, undefined, on) };
+    const args = d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the hand-off` : d.design;
+    return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
   }
-  shelve(t) { this.openAgent(t.path, "/forge:shelve"); }
+  shelve(t, agent = null) { this.openAgent(t.path, { skill: "shelve" }, { agent, track: t }); }
 
   // --- shared pieces ---
   button(t, id, label, fn, primary = false) {
@@ -399,6 +416,25 @@ export default class Forge extends View {
       .bg(primary ? t.foreground : t.raised).text_color(primary ? t.canvas : t.foreground).when(primary, (e) => e.font_semibold())
       .hover((s) => s.bg(primary ? t.muted : t.hover)).child(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => fn(cx)); // fn gets a fresh cx: never close over render's
+  }
+  // The ▾ beside a launch button: names the agent the launch defaults to (the track's, else the most-picked installed); its menu lists that
+  // machine's installed agents, and picking one launches with it: go(cx, agent). [] for a button that launches nothing (no pick) or while the
+  // machine's list is still loading: the button alone then launches as before (openAgent picks the default itself).
+  agentMenu(id, pick, go) {
+    const list = pick ? (this.agentList(pick.on) ?? []).filter((a) => a.installed) : [], def = pickAgent(list, pick?.track?.agents);
+    if (!def) return [];
+    this.drawn.add(id); // render() closes an open menu that no longer draws
+    const k = tokens();
+    const item = (a) => h_flex().id(`${id}-i-${a.key}`).px(8).py(5).gap(8).items_center().rounded(RADIUS.sm).cursor_pointer().hover((s) => s.bg(k.accent))
+      .child(div().w(12).text_color(k.mutedFg).child(a.key === def.key ? "✓" : ""))
+      .child(div().whitespace_nowrap().child(a.name))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.menu = null; this.keys?.focus(); cx.notify(); go(cx, a); });
+    const menu = v_flex().p(4).min_w(160).rounded(RADIUS.md).border_1().border_color(k.border).bg(k.popover).text_size(TEXT.sm).text_color(k.foreground).children(list.map(item));
+    return [div().id(`${id}-w`).flex_none()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row jumps to its space)
+      .child(Popover.new(id).anchor("top_right").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : this.menu === id ? null : this.menu; if (!open) this.keys?.focus(); cx.notify(); }) // top_right: every ▾ sits at the right end of its row, so the menu grows leftward (top_left ran off the pane's right edge, seen live). Closing clears only its own id: a press on another ▾ may report that one's open first. The Popover took the keyboard on open and does not hand it back to Home's handle (seen live: every key dead until a click on the row), so a close returns it (this.keys: Home only)
+        .trigger(Button(`${id}-t`, { label: def.key, iconRight: "chevron-down", size: "sm", variant: "ghost", tooltip: "Run with another agent" }))
+        .content(menu))];
   }
   link(t, id, label, url) { return this.button(t, id, `${label} ↗`, () => this.openGitHub(url)).bg(NONE).text_color(t.ansi12); }
   groupColor(t, key) { return { needs: t.blocked, flight: t.accent, hold: t.muted, planned: t.ansi12, done: t.ansi2 }[key]; }
@@ -412,6 +448,7 @@ export default class Forge extends View {
 
   // Home's keys (e.keystroke: gpui's chord spelling). true: handled, the caller stops propagation.
   homeKey(e, cx) {
+    if (this.menu) return false; // an open launch menu has the keyboard: Enter must not run the selected row's action behind it
     const order = this.order ?? [], i = Math.max(0, order.findIndex((r) => r.key === this.cur)), r = order[i];
     const move = (n) => { const to = order[Math.max(0, Math.min(order.length - 1, n))]; if (to) { this.cur = to.key; this.reveal = true; } };
     if (e.is_held && !["j", "k", "up", "down"].includes(e.keystroke)) return true; // key repeat moves the selection, never re-runs an action or opens a second browser tab
@@ -476,6 +513,7 @@ export default class Forge extends View {
       const on = r.key === this.cur;
       const actions = h_flex().id(`x-${r.key}`).flex_none().gap(4).items_center().on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a button is not a press on the row (the same guard as button(), main.js)
         .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
+        .children(this.agentMenu(`m-${r.key}`, r.act?.pick, r.act?.go))
         .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));
       const el = h_flex().id(`r-${r.key}`).px(8).gap(10).min_w(0).flex_none().items_center().rounded(RADIUS.md).cursor_pointer()
         .bg(on ? k.selected : NONE).hover((s) => s.bg(on ? k.selected : k.accent))
@@ -626,7 +664,7 @@ export default class Forge extends View {
         if (!(r.code >= 0 && r.code <= 127)) { this.saveMsg = `merge failed: ${(r.stderr || "git merge-file error").trim()} — your text is still in the editor`; cx.notify(); return; }
         await writeTextFile(path, r.stdout, raw);
         if (r.code === 0) this.saveMsg = "merged with an agent's edit and saved";
-        else { this.saveMsg = "conflict — an agent tab is resolving it"; this.openAgent(tr.path, `Resolve the conflict markers in ${d.rel} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`); }
+        else { this.saveMsg = "conflict — an agent tab is resolving it"; this.openAgent(tr.path, `Resolve the conflict markers in ${d.rel} (yours = the person's edit, agent = your earlier write); keep both intents, then stop.`, { track: tr }); }
       }
       this.docs = {}; this.editing = false; this.editor = null; this.editBase = null; this.loadDoc(cx); cx.notify();
     } catch (e) { this.saveMsg = `save failed: ${e?.message ?? e} — your text is still in the editor`; cx.notify(); }
@@ -645,7 +683,8 @@ export default class Forge extends View {
           return h_flex().gap(8).items_center().min_w(0)
             .child(MONO(div()).flex_1().min_w(0).truncate().text_color(t.foreground).child(`${d.slug} · ${d.design ? "design ✓" : "design –"} · ${d.plan ? "plan ✓" : "plan –"}`))
             .children([["design", "Read design"], ["plan", "Read plan"]].filter(([k]) => d[k] && !this.on).map(([k, l]) => this.button(t, `rd-${d.slug}-${k}`, l, () => exec("open", [`${this.root}/${d[k]}`]))))
-            .child(this.button(t, `ds-${d.slug}`, ds.label, ds.go, true));
+            .child(this.button(t, `ds-${d.slug}`, ds.label, ds.go, true))
+            .children(this.agentMenu(`m-ds-${d.slug}`, ds.pick, ds.go));
         })] : []),
         h_flex().gap(8).child(this.button(t, "start", "+ Start work", () => this.openStart(null), true))
           .child(this.button(t, "home", "Home", () => this.openHome())));
@@ -661,8 +700,9 @@ export default class Forge extends View {
         cx.notify();
       });
     const doc = (key) => {
+      const begin = (_cx, agent) => this.openAgent(tr.path, { skill: "start" }, { agent, track: tr });
       const d = this.docs[key];
-      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", () => this.openAgent(tr.path, "/forge:start"), true));
+      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin)));
       if (!d) return this.empty(t, "loading…");
       if (d.text === null) return this.empty(t, `can't read ${d.rel}: ${d.err}`);
       if (this.editing) return Editor.new(this.editor).flex_1().min_h(0);
@@ -695,7 +735,7 @@ export default class Forge extends View {
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
     const rail = v_flex().w(220).flex_none().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
-      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(this.button(t, "rnx", nx.label, nx.go, true)))
+      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
           .child(div().w(7).h(7).rounded(4).bg(t[a.status] ?? t.idle)).child(MONO(div()).child(a.address)).child(div().text_color(t.muted).child(a.status))) : [div().text_color(t.dim).child("none")]))
@@ -710,11 +750,11 @@ export default class Forge extends View {
         .children(tr.issues.slice(0, 3).map((n) => this.link(t, `hi-${n}`, `#${n}`, `${gh}/issues/${n}`)))
         .child(h_flex().flex_grow(1).justify_end().items_center().gap(8)
           .child(div().px(6).py(1).rounded(9).text_size(10.5).bg(alpha(color, "22")).text_color(color).child(chip(tr)))
-          .when(!tr.merged, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))))))
+          .when(!tr.merged, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))).children(this.agentMenu("m-shelve", { on: this.on, track: tr }, (_cx, a) => this.shelve(tr, a))))))
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
         .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
-        .child(h_flex().flex_none().child(this.button(t, "rnx", nx.label, nx.go, true)))))
+        .child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().px(8).items_center().gap(8).border_b(1).border_color(t.border)
@@ -741,7 +781,7 @@ export default class Forge extends View {
   }
   // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo.
   // Then one agent tab there with /forge:start — the agent decides debug / brainstorm / plan / build by reading.
-  async start(cx) {
+  async start(cx, picked = null) {
     const issue = this.mode === "issue" ? this.data.issues.find((i) => i.number === this.sel) : null;
     const title = this.mode === "issue" ? issue?.title : this.title.value().trim();
     if (!title) { this.busy = "Pick an issue or type a title."; cx.notify(); return; }
@@ -749,7 +789,8 @@ export default class Forge extends View {
     try {
       let branch = branchFor(issue, title);
       this.busy = "Creating worktree…"; cx.notify();
-      const argv = (await knownAgents({ on: this.on })).find((a) => a.installed)?.run ?? ["claude"]; // before worktree add: an unreachable machine fails here, not after the worktree exists
+      const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
+      const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
       await this.git(["fetch", "-q", "origin", "main"]);
       const has = async (b) => (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok;
       const onOrigin = async (b) => { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
@@ -774,9 +815,9 @@ export default class Forge extends View {
       const r = await exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, this.base])], { cwd: this.root, on: this.on });
       if (r.code !== 0) { this.busy = (r.stderr || "git worktree add failed").trim(); cx.notify(); return; }
       const extra = this.mode === "issue" ? "" : this.brief.value().trim();
-      const task = issue ? `/forge:start #${issue.number}` : `/forge:start ${title}${extra ? `\n\n${extra}` : ""}${this.alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}`;
+      const task = { skill: "start", args: issue ? `#${issue.number}` : `${title}${extra ? `\n\n${extra}` : ""}${this.alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}` };
       const hadSpace = !!this.spaceAt(path, this.on); // only a fresh space.new focuses the new space; an existing one goes through tab.new, whose focus is undocumented
-      await this.openAgent(path, task, argv);
+      await this.openAgent(path, task, { agent });
       if (!hadSpace) run("pane.split", { direction: "right", mod: "forge", props: { view: "track", track: path, root: this.root, on: this.on } }); // run() returns no ids: this splits the focused pane, which openAgent's space.new/tab.new just made
       this.dismiss();
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
@@ -835,9 +876,10 @@ export default class Forge extends View {
           .child(div().w(14).h(14).rounded(3).border(1).border_color(t.input).bg(this.alsoIssue ? t.accent : NONE))
           .child(div().text_size(12.5).child("Also open an issue so it shows in the backlog if this stalls")))))
       .child(h_flex().px(16).py(12).gap(8).items_center().border_t(1).border_color(t.border)
-        .child(div().flex_1().text_size(12).text_color(this.busy && !this.busy.endsWith("…") ? t.blocked : t.muted).child(this.busy ?? footer))
+        .child(div().id("msg").flex_1().min_w(0).truncate().tooltip(this.busy ?? footer).text_size(12).text_color(this.busy && !this.busy.endsWith("…") ? t.blocked : t.muted).child(this.busy ?? footer)) // shrinks and truncates (full text on hover), so a long issue line never pushes Start and its agent ▾ out of the dialog
         .child(this.button(t, "cancel", "Cancel", () => this.dismiss()))
-        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))));
+        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))
+          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))));
   }
 
   // Which view this copy is. mod.open:forge (the ⌘⇧N key) opens the overlay with props {overlay} only — verified live 2026-11-06.
@@ -854,13 +896,16 @@ export default class Forge extends View {
     return "moved";
   }
   render(cx) {
-    switch (this.route()) {
+    this.drawn = new Set(); // the agent menus this render draws (agentMenu)
+    const el = (() => { switch (this.route()) {
       case "start": return this.renderStart(cx);
       case "track": return this.renderDetail(cx);
       case "backlog": return this.renderBacklog(cx);
       case "home": return this.renderHome(cx);
       default: return this.renderMoved();
-    }
+    } })();
+    if (this.menu && !this.drawn.has(this.menu)) this.menu = null; // its row left (dispatched, merged into folded Done) or lost its ▾: an open menu nobody draws would keep Home's keys off (homeKey) and pop open again if the row returns
+    return el;
   }
   renderMoved() {
     const t = theme();
