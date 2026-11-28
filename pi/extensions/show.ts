@@ -34,8 +34,11 @@ function runShow(view: object, signal?: AbortSignal): Promise<{ stdout: string; 
 
 export default function (pi: ExtensionAPI) {
   if (!process.env.HC_TERMINAL_ID) return; // like hooks/show.js: nothing outside the Herdr desktop app
-  // Present in omp only (a module namespace, {Type, default}). If plain pi ever adds it, the tool_call gate below stops registering: revisit then.
-  const typebox = (pi as any).typebox;
+  // omp injects arktype (its own omptype builder) and honours `approval`; plain pi has neither.
+  // A wrong guess (omp dropping arktype) asks twice, or refuses when headless; never zero times: plain pi would have to add an omptype builder.
+  // Not pi.typebox: plain pi's own schemas are TypeBox, so that is the field it could grow (#60).
+  const omp = Boolean((pi as any).arktype);
+  const typebox = (pi as any).typebox; // only for the parameters schema
   (pi as any).registerTool({
     name: NAME,
     label: "Show",
@@ -63,7 +66,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   // Plain pi has no approval system: ask here before a view that runs commands, and refuse when nobody can be asked.
-  if (!typebox) {
+  if (!omp) {
     pi.on("tool_call", async (event: any, ctx: any) => {
       if (event.toolName !== NAME) return;
       const blocks = blocksOf(event.input);
