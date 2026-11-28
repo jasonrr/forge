@@ -46,6 +46,8 @@ export const commandsOf = (blocks) => blocks.filter((b) => typeof b?.command ===
 // Table and chart commands always repeat (default 60 s); a log block repeats only with every.
 const repeats = (b) => { const every = typeof b.every === 'number' ? b.every : undefined; return ['table', 'chart'].includes(b.type) ? every ?? 60 : every }
 export const described = (b) => JSON.stringify(b.command).slice(0, 300) + (repeats(b) === undefined ? '' : ` (repeats every ${repeats(b)} s)`)
+export const UNREAD = 'forge show could not read this call’s blocks to check for commands.'
+export const asking = (commands) => `The pane will run ${commands.length} command(s): ${commands.map(described).join(' ; ')}`
 
 export function register(on) {
   on('session.start', async ($, e, next) => {
@@ -57,9 +59,9 @@ export function register(on) {
   // If the blocks cannot be found on the event, ask: never allow what could not be inspected.
   on('tool.check', { tool: TOOL }, async (_$, e, next) => {
     const blocks = Array.isArray(e?.input?.blocks) ? e.input.blocks : Array.isArray(e?.blocks) ? e.blocks : undefined
-    if (!blocks) return { decision: 'ask', reason: 'forge show could not read this call’s blocks to check for commands.' }
+    if (!blocks) return { decision: 'ask', reason: UNREAD }
     const commands = commandsOf(blocks)
-    if (commands.length > 0) return { decision: 'ask', reason: `The pane will run ${commands.length} command(s): ${commands.map(described).join(' ; ')}` }
+    if (commands.length > 0) return { decision: 'ask', reason: asking(commands) }
     // A person's own ask rule for this tool is not told apart from the default ask, so command-free views are not prompted for.
     // Allow without a prompt, but never over a deny from the person's rules or another plugin.
     const beneath = await next(e)
