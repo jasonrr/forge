@@ -97,3 +97,7 @@
 ## omp-extension-files (2026-11-28)
 
 - `package.json` `pi.extensions` naming a directory → omp expands an installed plugin's directory with `.mjs` and `.cjs` too (configured directories take only `.ts`/`.js`), so a `*.test.mjs` beside the extensions loads as one and warns at every start. List each extension file; a test pins the list. Check a loader rule against the code path for that install type, not a neighbouring one.
+
+## page-picture-reads (PR #63, 2026-11-28)
+
+- Reading every picture before writing output prevents partial files after a denied read → it does not make disk writes transactional: a failed rename can still leave copied assets and a temporary file; track write-failure cleanup separately (#64).
