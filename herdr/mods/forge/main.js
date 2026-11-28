@@ -168,7 +168,6 @@ export default class Forge extends View {
         this.watch([`${root}/docs`, ...r.worktrees.filter((w) => !w.main).map((w) => `${w.path}/docs`)], cx, on);
         const issues = this.data.issues;
         const me = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.data.me; // a failed lookup keeps a known login
-        await this.loadAgents(on); // after gh, never beside it: one exec at a time on a remote
         if (seq !== this.seq) return;
         this.base = r.base;
         this.data = { worktrees: r.worktrees, docs: r.docs, prs: r.prs ?? this.data.prs, issues, ages: r.ages, ahead: r.ahead, me, repoUrl: r.repoUrl, nwo: r.nwo, drafts: r.drafts };
@@ -179,6 +178,8 @@ export default class Forge extends View {
           this.loadDoc(cx, !!this.on); if (this.tab === "issues") this.fetchIssues(cx);
           const pn = this.tab === "pr" ? this.track()?.pr?.number : null; if (pn) this.fetchPrBody(cx, pn); // the shown PR body follows the gh cache (60 s): a failed load retries here, not only on a tab re-click (#35)
         }
+        cx.notify();
+        await this.loadAgents(on, cx); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
         cx.notify();
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag
     });
@@ -274,10 +275,10 @@ export default class Forge extends View {
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
         this.meBy = meBy; this.loaded = true;
         this.saveHome();
-        this.homeIssues(cx); // a repo the snapshot did not know yet
         cx.notify();
-        const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked (knownAgents has no timeout)
-        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m); }
+        const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
+        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); }
+        this.homeIssues(cx); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
         cx.notify();
         this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
         if (spaces().length && !unreachable.size) this.prune(out); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
@@ -363,9 +364,13 @@ export default class Forge extends View {
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
-  // Each machine's knownAgents() list (most picked first) in shared(), so every view and copy draws its launch menus at once. Written only on a change; a failed check keeps the last list.
-  async loadAgents(on) {
-    try { const v = await knownAgents({ on }), all = shared(AGENTS) ?? {}; if (JSON.stringify(all[on ?? ""]) !== JSON.stringify(v)) setShared(AGENTS, { ...all, [on ?? ""]: v }); } catch {}
+  // Each machine's knownAgents() list (most picked first) in shared(), so every view and copy draws its launch menus at once. Written only on a change; a failed
+  // or unanswered check keeps the last list. knownAgents documents no timeout: the race keeps a machine that stops answering from holding this.refreshing for good.
+  async loadAgents(on, cx) {
+    try {
+      const v = await Promise.race([knownAgents({ on }), cx.sleep(30000).then(() => null)]), all = shared(AGENTS) ?? {};
+      if (v && JSON.stringify(all[on ?? ""]) !== JSON.stringify(v)) setShared(AGENTS, { ...all, [on ?? ""]: v });
+    } catch {}
   }
   agentList(on) { return shared(AGENTS)?.[on ?? ""] ?? null; }
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
