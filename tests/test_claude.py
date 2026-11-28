@@ -72,3 +72,57 @@ def test_get_adapter():
     assert claude.get_adapter("claude") is claude
     with pytest.raises(config.ConfigError, match="codex"):
         claude.get_adapter("codex")
+
+
+CODER = {"tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep"], "reads": ["/wt", "/clone/.git"],
+         "writes": ["/wt"], "locked": ["/wt/.git"], "network": [], "hidden": ["/Users/me", "/data"]}
+DEBUGGER = {"tools": ["Bash", "Read", "Glob", "Grep"], "reads": ["/wt", "/s"], "writes": ["/s"],
+            "locked": ["/wt"], "network": [], "hidden": ["/Users/me", "/data"]}
+
+
+def test_role_settings_keep_the_hooks_and_add_the_wall():
+    got = claude.role_settings(["muster", "hook", "--card", "t1"], CODER)
+    assert got["hooks"] == claude.hook_settings(["muster", "hook", "--card", "t1"])["hooks"]
+    assert got["sandbox"] == {
+        "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
+        "filesystem": {"denyRead": ["/Users/me", "/data"], "allowRead": ["/wt", "/clone/.git"],
+                       "allowWrite": ["/wt"], "denyWrite": ["/wt/.git"]},
+        "network": {"allowedDomains": []},
+    }
+    # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB forces the permission mode back to default (seen live, Claude Code 2.1.332):
+    # an interactive role pane then prompts, and the Bash tool lost GIT_CONFIG_GLOBAL.
+    assert "env" not in got
+    assert got["permissions"]["denyInsteadOfPrompting"] is True
+
+
+def test_a_coder_may_read_its_reads_and_edit_its_writes_and_nothing_is_allowed_bare():
+    allow = claude.role_settings(["h"], CODER)["permissions"]["allow"]
+    assert allow == ["Read(//wt/**)", "Read(//clone/.git/**)", "Edit(//wt/**)"]
+    assert not {"Glob", "Grep", "Read", "Edit", "Write", "Bash"} & set(allow)  # bare Grep reads the whole disk
+
+
+def test_a_role_without_edit_gets_no_edit_rule_and_edit_is_denied():
+    permissions = claude.role_settings(["h"], DEBUGGER)["permissions"]
+    assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)"]
+    assert permissions["deny"] == ["WebFetch", "WebSearch", "Agent", "NotebookEdit", "Edit", "Write",
+                                   "Edit(//wt)", "Edit(//wt/**)"]
+
+
+def test_the_edit_tool_is_denied_on_what_the_contract_locks():
+    # The sandbox's denyWrite covers shell commands only; Edit and Write follow permission rules, and deny wins.
+    assert claude.role_settings(["h"], CODER)["permissions"]["deny"] == [
+        "WebFetch", "WebSearch", "Agent", "NotebookEdit", "Edit(//wt/.git)", "Edit(//wt/.git/**)"]
+
+
+def test_role_launch_args_wall_the_session_off_from_user_settings_and_mcp():
+    assert claude.launch_args("opus", Path("/w/s.json"), ["Bash", "Read"]) == [
+        "--model", "opus", "--permission-mode", "dontAsk", "--settings", "/w/s.json",
+        "--setting-sources", "", "--strict-mcp-config", "--tools", "Bash,Read"]
+
+
+def test_a_role_with_write_but_not_edit_writes_only_where_it_may():
+    # The debugger: a shell write can be refused by Claude Code's command check in dontAsk (seen live), so its
+    # report goes through the Write tool. A bare "Edit" deny would cover Write too, so none is added.
+    permissions = claude.role_settings(["h"], {**DEBUGGER, "tools": ["Bash", "Read", "Write", "Glob", "Grep"]})["permissions"]
+    assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)", "Edit(//s/**)"]
+    assert permissions["deny"] == ["WebFetch", "WebSearch", "Agent", "NotebookEdit", "Edit(//wt)", "Edit(//wt/**)"]
