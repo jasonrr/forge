@@ -105,3 +105,9 @@
 - A sequence message accepted through its `from`/`to` branch can still carry an invalid `note` → rendering can throw after validation and leave earlier picture copies; validate optional fields on every accepted shape (#66).
 - The approval review required the parked p2s on this branch → finish rendering before output, reject non-regular picture files, validate every supplied sequence note field, and stage changed output with hard-linked originals for rename-failure rollback; #64, #65 and #66 are now included in this PR.
 - Hard-link backups work on APFS but fail on ExFAT → fall back to copying originals with their timestamps on filesystems without hard links; test both publication and rollback through that fallback. Interrupted staging cleanup remains a p3 follow-up (#71).
+
+## agent-picker (PR #62, 2026-11-28)
+
+- A gpui `Popover` keeps its default `top_left` anchor even at a pane's right edge: the doc says it is "clamped into the window", but a ▾ at the end of a row opened its menu past the pane edge, cut off → set `.anchor("top_right")` for any trigger that sits at the right end of a row.
+- Herdr's `knownAgents()` documents no timeout, unlike `exec` (30 s) → never await it bare inside a `this.refreshing` window; race it against `cx.sleep(...)`, or a machine that stops answering freezes that view's refresh timer for good.
+- Adding a control to a footer row whose message is `flex_1` without `min_w(0)` pushed the new control out of the dialog once the message got long (a long issue title) → any row gaining a control needs its text cell `min_w(0).truncate()`, checked with the longest real data, not the empty state.

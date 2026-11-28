@@ -422,7 +422,7 @@ export default class Forge extends View {
   // machine's list is still loading: the button alone then launches as before (openAgent picks the default itself).
   agentMenu(id, pick, go) {
     const list = pick ? (this.agentList(pick.on) ?? []).filter((a) => a.installed) : [], def = pickAgent(list, pick?.track?.agents);
-    if (!def) return [];
+    if (!def) { if (this.menu === id) this.menu = null; return []; } // a menu whose ▾ went away (its row now launches nothing) must not pop open again when the ▾ returns
     const k = tokens();
     const item = (a) => h_flex().id(`${id}-i-${a.key}`).px(8).py(5).gap(8).items_center().rounded(RADIUS.sm).cursor_pointer().hover((s) => s.bg(k.accent))
       .child(div().w(12).text_color(k.mutedFg).child(a.key === def.key ? "✓" : ""))
@@ -431,7 +431,7 @@ export default class Forge extends View {
     const menu = v_flex().p(4).min_w(160).rounded(RADIUS.md).border_1().border_color(k.border).bg(k.popover).text_size(TEXT.sm).text_color(k.foreground).children(list.map(item));
     return [div().id(`${id}-w`).flex_none()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row jumps to its space)
-      .child(Popover.new(id).anchor("top_right").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : null; cx.notify(); }) // top_right: every ▾ sits at the right end of its row, so the menu grows leftward (top_left ran off the pane's right edge, seen live)
+      .child(Popover.new(id).anchor("top_right").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : this.menu === id ? null : this.menu; cx.notify(); }) // top_right: every ▾ sits at the right end of its row, so the menu grows leftward (top_left ran off the pane's right edge, seen live). Closing clears only its own id: a press on another ▾ may report that one's open first
         .trigger(Button(`${id}-t`, { label: def.key, iconRight: "chevron-down", size: "sm", variant: "ghost", tooltip: "Run with another agent" }))
         .content(menu))];
   }
@@ -447,6 +447,7 @@ export default class Forge extends View {
 
   // Home's keys (e.keystroke: gpui's chord spelling). true: handled, the caller stops propagation.
   homeKey(e, cx) {
+    if (this.menu) return false; // an open launch menu has the keyboard: Enter must not run the selected row's action behind it
     const order = this.order ?? [], i = Math.max(0, order.findIndex((r) => r.key === this.cur)), r = order[i];
     const move = (n) => { const to = order[Math.max(0, Math.min(order.length - 1, n))]; if (to) { this.cur = to.key; this.reveal = true; } };
     if (e.is_held && !["j", "k", "up", "down"].includes(e.keystroke)) return true; // key repeat moves the selection, never re-runs an action or opens a second browser tab

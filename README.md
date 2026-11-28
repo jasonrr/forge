@@ -42,7 +42,7 @@ The dev-loop skills used to ship inside the [tally](https://github.com/jasonrr/h
 
 ## Herdr work panel
 
-In the Herdr desktop app, a bundled mod shows your forge work: a **Home** tab across every repo (waiting on you, in flight including drafts on main, planned, done), a **track pane** per worktree (design / plan / PR / issues, Shelve), a per-repo **backlog**, and a **Start work** dialog. Start work and Shelve run forge's start and shelve skills in an agent tab, in that agent's own syntax (`/forge:start` in Claude Code, `$forge:start` in Codex, `/skill:start` in pi and omp). The ▾ beside every button that starts an agent picks which one; it defaults to the agent already on that track, else Herdr's most-picked installed agent.
+In the Herdr desktop app, a bundled mod shows your forge work: a **Home** tab across every repo (waiting on you, in flight including drafts on main, planned, done), a **track pane** per worktree (design / plan / PR / issues, Shelve), a per-repo **backlog**, and a **Start work** dialog. Start work and Shelve run forge's start and shelve skills in an agent tab, in that agent's own syntax (`/forge:start` in Claude Code, `$forge:start` in Codex, `/skill:start` in pi and omp; any other agent gets the request in plain words). The ▾ beside each button that runs a forge skill picks the agent; it defaults to the agent already on that track, else Herdr's most-picked installed agent.
 
 Home also shows the backlog of the repo whose space it is open in. Every view paints from its last result at once and refreshes behind it. Home lists every repo behind an open space or a `~/.herdr/worktrees` entry; to keep a repo on Home with neither, add its path to `~/.config/herdr-app/forge-repos` (one per line, `#` comments, `~` allowed).
 
