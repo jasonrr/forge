@@ -53,3 +53,4 @@ Start work footer
 
 - T1 commit a68cf60 — deviation: none — parked: none
 - T2 commits f48e2f2, 2e44329 — deviation: review fix: loadAgents races knownAgents against a 30 s cx.sleep (it documents no timeout, and a hung check would hold this.refreshing for good); refresh() runs it after the data is drawn; Home runs homeIssues after the agent loop so no gh call overlaps a remote check — parked: none
+- T3 commits 4a19968, e9e681e, 28715cd — deviation: live check found the menu cut off at the pane's right edge, so Popover now anchors top_right; the Start footer's message truncates (min_w(0)), since a long issue line pushed the ▾ out of the dialog; review fixes: Home's keys yield to an open menu, a vanished ▾ clears its open state, closing clears only its own id, README says 'each button that runs a forge skill' — parked: none
