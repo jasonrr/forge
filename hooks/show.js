@@ -1,9 +1,9 @@
 // forge's show tool for Claude Code: registers mcp__forge__show, hands each call to show/show.mjs, and tells the
 // model to draw without being asked. Only inside the Herdr desktop app (HC_TERMINAL_ID): elsewhere it does nothing.
 const TOOL = 'mcp__forge__show'
-const PATHS = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
-// The block shapes and the Drawing results rule below are repeated, for bots that cannot load this module, in openmausbot/forge-show/SKILL.md: change both.
-const SPEC = {
+export const PATHS = 'PATH="$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:$PATH"'
+// The block shapes and the Drawing results rule below are repeated, for bots that cannot load this module, in openmausbot/forge-show/SKILL.md: change both. pi/extensions/show.ts imports them from here.
+export const SPEC = {
   name: 'show',
   description: [
     'Draws charts, figures, tables, diagrams, pictures, diffs, logs or a question beside this session in the Herdr app. ',
@@ -30,7 +30,7 @@ const SPEC = {
   },
   isDeferred: false,
 }
-const DRAWING = {
+export const DRAWING = {
   id: 'forge:drawing',
   scope: 'session',
   text: [
@@ -41,11 +41,11 @@ const DRAWING = {
 }
 
 const inApp = async ($) => Boolean(await $.env.get('HC_TERMINAL_ID').catch(() => undefined))
-// The same rule as show/blocks: a block with a command runs it. Kept here because a hooks module imports nothing.
-const commandsOf = (blocks) => blocks.filter((b) => typeof b?.command === 'string' && b.command.trim() !== '')
+// The same rule as show/blocks: a block with a command runs it. Kept here because a hooks module imports nothing; pi/extensions/show.ts imports it from here.
+export const commandsOf = (blocks) => blocks.filter((b) => typeof b?.command === 'string' && b.command.trim() !== '')
 // Table and chart commands always repeat (default 60 s); a log block repeats only with every.
 const repeats = (b) => { const every = typeof b.every === 'number' ? b.every : undefined; return ['table', 'chart'].includes(b.type) ? every ?? 60 : every }
-const described = (b) => JSON.stringify(b.command).slice(0, 300) + (repeats(b) === undefined ? '' : ` (repeats every ${repeats(b)} s)`)
+export const described = (b) => JSON.stringify(b.command).slice(0, 300) + (repeats(b) === undefined ? '' : ` (repeats every ${repeats(b)} s)`)
 
 export function register(on) {
   on('session.start', async ($, e, next) => {
