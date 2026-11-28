@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ship forge: test, bump the version in the Claude, Codex and pi manifests, commit, tag,
-# push to main, then refresh the local Claude Code and Codex installs.
+# push to main, then refresh the local Claude Code, Codex and omp installs.
 # Usage: scripts/publish.sh [patch|minor|major|X.Y.Z]   (default: patch)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -25,6 +25,7 @@ esac
 
 bash hooks/session-start.test.sh
 node --test show/*.test.mjs
+node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
 node --experimental-strip-types --no-warnings --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
 if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge; herdr-app check herdr/mods/forge-show; else echo "publish: no herdr-app here; skipping the mod check"; fi
 
@@ -48,4 +49,9 @@ if command -v codex >/dev/null && codex plugin list 2>/dev/null | grep -Eq '^for
   { [ "$src" != git ] || codex plugin marketplace upgrade forge; } && codex plugin add forge@forge >/dev/null \
     && echo "publish: Codex install updated — restart Codex to load it" \
     || echo "publish: Codex refresh failed; run: codex plugin marketplace upgrade forge && codex plugin add forge@forge"
+fi
+if command -v omp >/dev/null && omp plugin list --json 2>/dev/null | jq -e '.marketplace[]? | select(.id == "forge@forge")' >/dev/null; then
+  omp plugin marketplace update forge && omp plugin upgrade forge@forge >/dev/null \
+    && echo "publish: omp install updated — restart omp to load it" \
+    || echo "publish: omp refresh failed; run: omp plugin marketplace update forge && omp plugin upgrade forge@forge"
 fi

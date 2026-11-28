@@ -29,6 +29,11 @@ Codex:
 
 Codex skips plugin hooks until you trust them: accept forge's SessionStart hook when Codex asks, or routing stays off.
 
+omp:
+
+    omp plugin marketplace add jasonrr/forge
+    omp plugin install forge@forge
+
 **New machine:** Claude Code and pi reinstall forge from your settings files if they list it. Codex needs the two commands above, because its `config.toml` holds installs and hook trust. Per repo, a committed `.claude/dev-loop.md` comes back with the clone; a gitignored one doesn't, so run `/forge:setup` there again.
 
 ## Coming from tally ≤ 0.2.x
@@ -45,11 +50,11 @@ Install it with `bash scripts/install-herdr-mod.sh`. It symlinks `herdr/mods/for
 
 ## Show
 
-Inside the Herdr desktop app, Claude can draw charts, stat tiles, tables, flow and sequence diagrams, Mermaid, images, diffs, logs and markdown in a pane beside the session. It can also ask a choice or confirm question in a floating window. It uses the `mcp__forge__show` tool, and the session's own words stay short because the picture carries the answer.
+Inside the Herdr desktop app, Claude can draw charts, stat tiles, tables, flow and sequence diagrams, Mermaid, images, diffs, logs and markdown in a pane beside the session. It can also ask a choice or confirm question in a floating window. It uses the `mcp__forge__show` tool (`show` in omp and pi), and the session's own words stay short because the picture carries the answer.
 
 It needs the Herdr desktop app, `terminal-browser`, and `fzf` for choice and confirm questions. `bash scripts/install-herdr-mod.sh` links the `forge-show` helper mod (it supplies the app theme and opens the question window) along with the work panel mod. The page loads Chart.js and Mermaid from jsdelivr, so it needs a network connection.
 
-It is on for every Claude Code session inside the Herdr app. No `routing: on` is needed, and it does nothing outside the app.
+It is on for every Claude Code, omp and pi session inside the Herdr app. No `routing: on` is needed, and it does nothing outside the app.
 
 In [OpenMausBot](https://github.com/milind-soni/OpenMausBot), a bot can draw the same charts, tiles, tables, diagrams, pictures and diffs as a card in the chat. On the machine that runs OpenMausBot, run `bash scripts/install-openmausbot-skill.sh` from the main checkout (not a worktree): it links the `forge-show` skill into `~/.claude/skills`. The bot writes the drawing to `.forge-show/` in its working folder (ignored by git) and shows it with OpenMausBot's own `show_html` tool. Logs and choice or confirm questions stay Herdr only.
 
