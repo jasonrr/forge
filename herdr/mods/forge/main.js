@@ -1,5 +1,5 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache and each machine's agent list (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the host's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
@@ -40,7 +40,7 @@ const emptyData = () => ({ worktrees: [], docs: {}, prs: [], issues: [], ages: {
 const repoKey = (on, root) => `forge.repo.${on ?? ""}:${root}`, issuesKey = (on, root) => `forge.issues.${shared(repoKey(on, root))?.nwo ?? `${on ?? ""}:${root}`}`;
 const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,labels,author,createdAt"];
 const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
-const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent (the mod's launch before the picker)
+const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 // One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
 const agentRows = (on) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null })); };
 
@@ -422,7 +422,8 @@ export default class Forge extends View {
   // machine's list is still loading: the button alone then launches as before (openAgent picks the default itself).
   agentMenu(id, pick, go) {
     const list = pick ? (this.agentList(pick.on) ?? []).filter((a) => a.installed) : [], def = pickAgent(list, pick?.track?.agents);
-    if (!def) { if (this.menu === id) this.menu = null; return []; } // a menu whose ▾ went away (its row now launches nothing) must not pop open again when the ▾ returns
+    if (!def) return [];
+    this.drawn.add(id); // render() closes an open menu that no longer draws
     const k = tokens();
     const item = (a) => h_flex().id(`${id}-i-${a.key}`).px(8).py(5).gap(8).items_center().rounded(RADIUS.sm).cursor_pointer().hover((s) => s.bg(k.accent))
       .child(div().w(12).text_color(k.mutedFg).child(a.key === def.key ? "✓" : ""))
@@ -788,8 +789,8 @@ export default class Forge extends View {
     try {
       let branch = branchFor(issue, title);
       this.busy = "Creating worktree…"; cx.notify();
-      const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists. Runs even when an agent was picked: it is the reachability check
-      const agent = picked ?? pickAgent(list) ?? CLAUDE; // picked: the agent chosen from the Start button's menu
+      const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
+      const agent = picked ?? pickAgent(this.agentList(this.on) ?? list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from, so the button launches the agent it names
       await this.git(["fetch", "-q", "origin", "main"]);
       const has = async (b) => (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok;
       const onOrigin = async (b) => { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
@@ -895,13 +896,16 @@ export default class Forge extends View {
     return "moved";
   }
   render(cx) {
-    switch (this.route()) {
+    this.drawn = new Set(); // the agent menus this render draws (agentMenu)
+    const el = (() => { switch (this.route()) {
       case "start": return this.renderStart(cx);
       case "track": return this.renderDetail(cx);
       case "backlog": return this.renderBacklog(cx);
       case "home": return this.renderHome(cx);
       default: return this.renderMoved();
-    }
+    } })();
+    if (this.menu && !this.drawn.has(this.menu)) this.menu = null; // its row left (dispatched, merged into folded Done) or lost its ▾: an open menu nobody draws would keep Home's keys off (homeKey) and pop open again if the row returns
+    return el;
   }
   renderMoved() {
     const t = theme();
