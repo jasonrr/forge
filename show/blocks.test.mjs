@@ -114,6 +114,12 @@ test("sequence", () => {
   badBlock({ type: "sequence", messages: [{ from: "a" }] }, "/blocks/0/messages/0")
   badBlock({ type: "sequence", messages: [{ from: "a", to: "b", label: 1 }] }, "/blocks/0/messages/0/label")
   badBlock({ type: "sequence", messages: [{ note: "n" }] }, "/blocks/0/messages/0")
+  for (const [message, field] of [
+    [{ from: "a", to: "b", note: { toString: 1 } }, "/note"],
+    [{ from: "a", to: "b", note: "n" }, ""],
+    [{ from: "a", to: "b", note: "n", over: 1 }, "/over"],
+    [{ note: "n", over: "a", label: 1 }, "/label"],
+  ]) badBlock({ type: "sequence", messages: [message] }, "/blocks/0/messages/0" + field)
 })
 
 test("image and compare", () => {

@@ -4,7 +4,9 @@ import { spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain } from './show.mjs'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder } from './show.mjs'
 
 const SHOW = new URL('./show.mjs', import.meta.url).pathname
 const tmp = () => mkdtempSync(join(tmpdir(), 'forge-show-'))
@@ -378,6 +380,132 @@ test('page shows a re-rendered picture: new name, new version, the old copy remo
 test('page denies a picture it cannot read', () => {
   const r = page({ pane: 'gone', title: 'T', blocks: [{ type: 'image', path: join(tmp(), 'nope.png') }] })
   assert.match(r.out.deny, /^at blocks\[0\]: could not copy the picture/)
+  assert.ok(!existsSync(join(r.cwd, '.forge-show')), 'an unreadable picture writes nothing')
+})
+
+test('page rejects special picture files without waiting for a writer', () => {
+  const fifo = join(tmp(), 'picture.fifo')
+  assert.equal(spawnSync('mkfifo', [fifo]).status, 0)
+  const cwd = tmp()
+  const r = spawnSync('node', [SHOW, 'page'], { cwd, timeout: 2000, encoding: 'utf8', input: JSON.stringify({ pane: 'fifo', title: 'T', blocks: [{ type: 'compare', before: 'https://example.com/a.png', after: fifo }] }) })
+  assert.equal(r.status, 0, r.error?.message)
+  assert.match(JSON.parse(r.stdout).deny, /regular file/)
+  assert.ok(!existsSync(join(cwd, '.forge-show')))
+})
+
+test('page finishes rendering before writing pictures', () => {
+  const cwd = tmp()
+  const picture = join(tmp(), 'plot.png')
+  writeFileSync(picture, 'plot')
+  const view = { pane: 'render', title: 'T', blocks: [{ type: 'image', path: picture }, { type: 'sequence', messages: [{ from: 'a', to: 'b', note: { toString: 1 } }] }] }
+  assert.match(page(view, { cwd }).out.deny, /note/)
+  assert.ok(!existsSync(join(cwd, '.forge-show')))
+  view.blocks.pop()
+  let extra = {}
+  for (let n = 0; n < 20000; n++) extra = { nested: extra }
+  view.blocks[0].extra = extra
+  assert.match(pageFolder(view, cwd).deny, /cannot render/)
+  assert.ok(!existsSync(join(cwd, '.forge-show')))
+})
+
+test('page cleans up picture copies and temporary files after a failed page write', () => {
+  for (const target of ['index.html', 'index.v.js']) {
+    const cwd = tmp()
+    const dir = join(cwd, '.forge-show', 'broken')
+    mkdirSync(join(dir, target), { recursive: true })
+    writeFileSync(join(dir, 'keep.txt'), 'keep')
+    const picture = join(tmp(), 'plot.png')
+    writeFileSync(picture, 'plot')
+    const r = page({ pane: 'broken', title: 'T', blocks: [{ type: 'image', path: picture }] }, { cwd })
+    assert.match(r.out.deny, /cannot write/)
+    assert.deepEqual(readdirSync(dir).sort(), [target, 'keep.txt'].sort())
+    assert.deepEqual(readdirSync(join(cwd, '.forge-show')).sort(), ['.gitignore', 'broken'])
+    assert.equal(readFileSync(join(dir, 'keep.txt'), 'utf8'), 'keep')
+  }
+})
+
+test('page restores the previous files if publishing fails partway through', (t) => {
+  for (const [existing, hardlinks] of [[false, true], [true, true], [true, false]]) {
+    const cwd = tmp()
+    const picture = join(tmp(), 'plot.png')
+    writeFileSync(picture, 'first')
+    const view = { pane: 'rollback', title: 'T', blocks: [{ type: 'image', path: picture }] }
+    if (existing) assert.ok(pageFolder(view, cwd).result)
+    const dir = join(cwd, '.forge-show', 'rollback')
+    mkdirSync(dir, { recursive: true })
+    const snapshot = () => readdirSync(dir).sort().map((name) => [name, readFileSync(join(dir, name)), statSync(join(dir, name)).mtimeMs])
+    const original = snapshot()
+    writeFileSync(picture, 'second')
+    const rename = fs.renameSync
+    t.mock.method(fs, 'renameSync', (from, to) => {
+      if (to === join(dir, 'index.v.js') && !from.endsWith('.old')) throw new Error('injected publish failure')
+      return rename(from, to)
+    })
+    if (!hardlinks) t.mock.method(fs, 'linkSync', () => { throw new Error('hard links unsupported') })
+    syncBuiltinESMExports()
+    try {
+      assert.match(pageFolder(view, cwd).deny, /injected publish failure/)
+      const restored = snapshot()
+      assert.deepEqual(restored.map(([name, bytes]) => [name, bytes]), original.map(([name, bytes]) => [name, bytes]))
+      for (let n = 0; n < original.length; n++) assert.ok(Math.abs(restored[n][2] - original[n][2]) < 0.001, 'rollback preserves mtime within filesystem timestamp precision')
+    } finally {
+      t.mock.restoreAll()
+      syncBuiltinESMExports()
+    }
+  }
+})
+
+test('page can update when hard links are unsupported', (t) => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  t.mock.method(fs, 'linkSync', () => { throw new Error('hard links unsupported') })
+  syncBuiltinESMExports()
+  try {
+    assert.ok(pageFolder({ ...stats, title: 'changed' }, cwd).result)
+    const dir = join(cwd, '.forge-show', stats.pane)
+    assert.match(readFileSync(join(dir, 'index.html'), 'utf8'), /changed/)
+    assert.deepEqual(readdirSync(dir).sort(), ['index.html', 'index.v.js'])
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
+
+test('page rejects a FIFO version file without blocking', () => {
+  const cwd = tmp()
+  const dir = join(cwd, '.forge-show', stats.pane)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'index.html'), 'previous')
+  assert.equal(spawnSync('mkfifo', [join(dir, 'index.v.js')]).status, 0)
+  const r = spawnSync('node', [SHOW, 'page'], { cwd, timeout: 2000, encoding: 'utf8', input: JSON.stringify(stats) })
+  assert.equal(r.status, 0, r.error?.message)
+  assert.match(JSON.parse(r.stdout).deny, /regular file/)
+  assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), 'previous')
+  assert.deepEqual(readdirSync(dir).sort(), ['index.html', 'index.v.js'])
+})
+
+test('page reads every picture before creating a folder or changing an existing page', () => {
+  const pics = tmp()
+  const plot = join(pics, 'plot.png')
+  const before = join(pics, 'before.png')
+  const missing = join(pics, 'missing.png')
+  writeFileSync(plot, 'first')
+  writeFileSync(before, 'before')
+  const view = { pane: 'pics', title: 'T', blocks: [{ type: 'image', path: plot }] }
+  const denied = { ...view, blocks: [...view.blocks, { type: 'compare', before, after: missing }] }
+  const first = page(denied)
+  assert.match(first.out.deny, /^at blocks\[1\]: could not copy the picture/)
+  assert.ok(!existsSync(join(first.cwd, '.forge-show')), 'earlier readable pictures must not be copied')
+
+  const cwd = tmp()
+  assert.ok(page(view, { cwd }).out.result)
+  const dir = join(cwd, '.forge-show', 'pics')
+  const snapshot = () => readdirSync(dir).sort().map((name) => [name, readFileSync(join(dir, name)), statSync(join(dir, name)).mtimeMs])
+  const original = snapshot()
+  writeFileSync(plot, 'changed')
+  const retry = page(denied, { cwd })
+  assert.match(retry.out.deny, /^at blocks\[1\]: could not copy the picture/)
+  assert.deepEqual(snapshot(), original, 'a denied update leaves all existing files untouched')
 })
 
 test('page leaves an unchanged page alone, rewrites a changed one, and says a later write is an update', () => {

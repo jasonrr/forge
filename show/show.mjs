@@ -5,7 +5,7 @@
 //   pick <file>     a floating window's program: asks the choice or confirm block in one snapshot file and sends the answer to the session
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync, renameSync, mkdirSync, rmdirSync, rmSync, statSync, readdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, renameSync, mkdirSync, mkdtempSync, linkSync, copyFileSync, utimesSync, rmdirSync, rmSync, statSync, readdirSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -51,8 +51,55 @@ export function plan(view) {
 
 function put(file, text) {
   const tmp = file + '.' + process.pid + '.tmp'
-  writeFileSync(tmp, text)
-  renameSync(tmp, file)
+  try {
+    writeFileSync(tmp, text)
+    renameSync(tmp, file)
+  } finally { rmSync(tmp, { force: true }) }
+}
+
+// Stage only changed files. Hard links preserve the old page without copying its bytes,
+// so a failed rename can restore it even when the disk has no room for another write.
+function writeFolder(dir, files) {
+  if (!files.size) return
+  const stage = mkdtempSync(join(dir, '.write-'))
+  const saved = new Set()
+  const written = []
+  let recoverable = true
+  try {
+    for (const [name, bytes] of files) {
+      const target = join(dir, name)
+      if (existsSync(target)) {
+        if (!statSync(target).isFile()) throw new Error(`${name} must be a regular file`)
+        const backup = join(stage, name + '.old')
+        try { linkSync(target, backup) } catch {
+          // ExFAT and some mounts do not support hard links.
+          const times = statSync(target)
+          copyFileSync(target, backup)
+          utimesSync(backup, times.atimeMs / 1000, times.mtimeMs / 1000)
+        }
+        saved.add(name)
+      }
+      writeFileSync(join(stage, name), bytes)
+    }
+    for (const name of files.keys()) {
+      renameSync(join(stage, name), join(dir, name))
+      written.push(name)
+    }
+  } catch (e) {
+    for (const name of written.reverse()) {
+      try {
+        if (saved.has(name)) renameSync(join(stage, name + '.old'), join(dir, name))
+        else rmSync(join(dir, name))
+      } catch (restore) {
+        recoverable = false
+        e = new Error(`${first200(e)}; cannot restore ${name}: ${first200(restore)}; backups: ${stage}`)
+      }
+    }
+    throw e
+  } finally {
+    // Keep backups and report their path if the filesystem also refuses rollback.
+    if (recoverable) rmSync(stage, { recursive: true, force: true })
+  }
 }
 
 // The version is a hash of the page itself, so an unchanged page keeps its version and is not reloaded.
@@ -96,14 +143,13 @@ function writeStamped(base, { version, html }) {
 
 // A picture the card can load: copied beside index.html, because a chat card cannot read file:// URLs.
 // Its name carries its content, so a picture rendered again under the same path changes the page and the live card reloads.
-function bring(dir, ref, name, kept) {
+function bring(ref, name, pictures) {
   if (!ref.startsWith('/')) return ref
+  if (!statSync(ref).isFile()) throw new Error('a picture must be a regular file')
   const bytes = readFileSync(ref)
   const ext = /^\.[A-Za-z0-9]{1,5}$/.test(extname(ref)) ? extname(ref) : ''
   const file = `${name}-${createHash('sha1').update(bytes).digest('hex').slice(0, 8)}${ext}`
-  // The name is the content, so a file already there is this picture. Not rewriting it keeps an unchanged view from touching the folder, which would reload a live card.
-  if (!existsSync(join(dir, file))) put(join(dir, file), bytes)
-  kept.add(file)
+  pictures.set(file, bytes)
   return file
 }
 
@@ -121,26 +167,38 @@ export function pageFolder(view, cwd = process.cwd()) {
   const dir = join(root, view.pane)
   const rel = '.forge-show/' + view.pane
   const existed = existsSync(join(dir, 'index.html'))
-  try {
-    mkdirSync(dir, { recursive: true })
-    if (!existsSync(join(root, '.gitignore'))) put(join(root, '.gitignore'), '*\n')
-  } catch (e) { return { deny: `cannot write ${rel}: ${first200(e)}` } }
-  const kept = new Set()
+  // Read every picture before writing anything: a denied read must leave the previous page untouched.
+  const pictures = new Map()
   const blocks = []
   for (const [n, b] of view.blocks.entries()) {
     try {
       if (b.type === 'image' && typeof b.path === 'string') {
         const { path: from, ...rest } = b
-        blocks.push({ ...rest, url: bring(dir, from, 'p' + n, kept) })
-      } else if (b.type === 'compare') blocks.push({ ...b, before: bring(dir, b.before, `p${n}-before`, kept), after: bring(dir, b.after, `p${n}-after`, kept) })
+        blocks.push({ ...rest, url: bring(from, 'p' + n, pictures) })
+      } else if (b.type === 'compare') blocks.push({ ...b, before: bring(b.before, `p${n}-before`, pictures), after: bring(b.after, `p${n}-after`, pictures) })
       else blocks.push(b)
     } catch (e) { return { deny: `at blocks[${n}]: could not copy the picture: ${first200(e)}` } }
   }
+  let rendered
   try {
-    writeStamped(join(dir, 'index'), buildPage({ ...view, blocks, cwd: view.cwd ?? resolve(cwd) }, undefined, { run: runShell, data: {}, stem: 'index' }))
+    rendered = buildPage({ ...view, blocks, cwd: view.cwd ?? resolve(cwd) }, undefined, { run: runShell, data: {}, stem: 'index' })
+  } catch (e) { return { deny: `cannot render ${rel}: ${first200(e)}` } }
+  try {
+    mkdirSync(dir, { recursive: true })
+    if (!existsSync(join(root, '.gitignore'))) put(join(root, '.gitignore'), '*\n')
+    // Content names let an unchanged view leave the files alone, avoiding a live card reload.
+    const files = new Map([...pictures].filter(([file]) => !existsSync(join(dir, file))))
+    const stamp = 'window.__v=' + JSON.stringify(rendered.version)
+    let unchanged = false
+    try { unchanged = statSync(join(dir, 'index.html')).isFile() && statSync(join(dir, 'index.v.js')).isFile() && readFileSync(join(dir, 'index.v.js'), 'utf8') === stamp } catch { /* first write */ }
+    if (!unchanged) {
+      files.set('index.html', rendered.html)
+      files.set('index.v.js', stamp)
+    }
+    writeFolder(dir, files)
     // Pictures an earlier version of this drawing used.
     for (const name of readdirSync(dir)) {
-      if (/^p\d+(-before|-after)?-[0-9a-f]{8}(\.[A-Za-z0-9]{1,5})?$/.test(name) && !kept.has(name)) rmSync(join(dir, name), { force: true })
+      if (/^p\d+(-before|-after)?-[0-9a-f]{8}(\.[A-Za-z0-9]{1,5})?$/.test(name) && !pictures.has(name)) rmSync(join(dir, name), { force: true })
     }
   } catch (e) { return { deny: `cannot write ${rel}: ${first200(e)}` } }
   const show = `call show_html with path "${rel}", live true and a title.`
