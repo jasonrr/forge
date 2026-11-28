@@ -71,9 +71,12 @@ function sequenceError(b, p) {
   for (const [i, m] of b.messages.entries()) {
     const q = `${p}/messages/${i}`
     if (!isObj(m)) return err(q, 'an object')
+    for (const key of ['note', 'over', 'label']) {
+      if (m[key] !== undefined && !isStr(m[key])) return err(`${q}/${key}`, 'a string')
+    }
+    if (m.note !== undefined && !isStr(m.over)) return err(q, 'a note needs an over actor')
     if (isStr(m.note) && isStr(m.over)) continue
     if (!isStr(m.from) || !isStr(m.to)) return err(q, '{from, to, label?} or {note, over}')
-    if (m.label !== undefined && !isStr(m.label)) return err(`${q}/label`, 'a string')
   }
 }
 
