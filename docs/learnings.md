@@ -85,3 +85,11 @@
 - A plan that pastes a near-copy of an existing write routine (writePage → pageFolder) → review flags drift; plan a shared helper up front.
 - A live card that reloads on any folder change → every "skip if unchanged" guard, pictures included, is load-bearing; say so in the comment or a reviewer will call it dead code.
 - In zsh, ${VAR:+--flag value} passes one word → write optional CLI args out explicitly in hc/herdr commands.
+
+## omp-show (PR #58, 2026-11-28)
+
+- A plan's loader check that greps the debug log for the file name (`show\.js`) when the log names the module by plugin (`hooks module forge@inline loaded`) → the check can only come back "not run"; grep for the line the loader actually prints, and prove the module with a call that reaches it (a command view that must be denied).
+- A plan that pastes the ask wording into a second module while exporting the command check from the first → review flags the drift anyway; when a rule is exported to keep one copy, export the strings that go with it too.
+- A plan fact recorded as "both hosts: `before_agent_start` returns `{systemPrompt}`" without the type → omp passes `string[]` blocks, a template literal joined them with commas on every turn, and string-only test fakes passed; when a handler runs in two hosts, probe the event's shape in each host and give the test one fake per shape.
+- A bug copied from an existing file (`routing.ts` had the same string-only prompt handling on `main`) → "follows the existing pattern" is not evidence the pattern works in a host it was never run in.
+- `pi -p` and `omp -p` can hang on an open stdin, and `pi -p` does not exit after a blocked tool call → run headless probes with `</dev/null` and a time limit.

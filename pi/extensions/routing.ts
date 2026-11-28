@@ -53,10 +53,12 @@ export default function (pi: ExtensionAPI) {
     // on turn 1. Content-guarded instead, so re-injection is a no-op if pi
     // ever starts accumulating systemPrompt across turns.
     if (!routingEnabled(ctx.cwd)) return;
-    if (event.systemPrompt.includes(DEV_LOOP_BLOCK)) return;
+    // omp passes systemPrompt as string[] blocks, plain pi as a string: append a block, don't join them.
+    const blocks: string[] | undefined = Array.isArray(event.systemPrompt) ? (event.systemPrompt as string[]) : undefined;
+    if (blocks ? blocks.some((b) => b.includes(DEV_LOOP_BLOCK)) : event.systemPrompt.includes(DEV_LOOP_BLOCK)) return;
     // Framework-free test marker: greppable on stderr in -p mode. Only there —
     // in the interactive TUI, stderr paints over the "Working" line every turn.
     if (!ctx.hasUI) console.error("[loop-routing] dev-loop routing injected");
-    return { systemPrompt: `${event.systemPrompt}\n\n${DEV_LOOP_BLOCK}` };
+    return { systemPrompt: blocks ? [...blocks, DEV_LOOP_BLOCK] : `${event.systemPrompt}\n\n${DEV_LOOP_BLOCK}` };
   });
 }
