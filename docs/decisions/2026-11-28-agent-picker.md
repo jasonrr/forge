@@ -1,0 +1,50 @@
+# Agent picker and per-agent skill commands in the Herdr mod
+
+## Problem
+
+The forge Herdr mod (`herdr/mods/forge/main.js`) starts agents with Herdr's most-picked installed agent and always sends a Claude Code slash command as the first message (`/forge:start #42`, `/forge:plan …`, `/forge:shelve`). Only Claude Code reliably runs that: Codex calls plugin skills as `$plugin:skill`, and pi and omp as `/skill:name`. There is also no way to pick which agent a button launches.
+
+## Chosen approach
+
+- **Rewrite the task per agent.** A pure `taskFor(key, skill, args)` in `herdr/mods/forge/model.js` turns a forge skill call into each harness's syntax:
+
+  | Agent key (`knownAgents` / `Program.key`) | First message |
+  |---|---|
+  | `claude` | `/forge:start #42` |
+  | `codex` | `$forge:start #42` |
+  | `pi`, `omp` | `/skill:start #42` |
+  | anything else | `Use the forge start skill: #42` |
+
+  Prose tasks (conflict fix, merged-worktree removal) pass through unchanged.
+- **A split button on every launch.** Every button that opens an agent (Start work, a track's next step, Brainstorm/Plan on a track, Plan/Dispatch for a draft, Shelve) shows the agent it will use and has a ▾ that opens a menu of that machine's installed agents. Picking one launches with it right away.
+- **Default agent:** the agent already running on that track (`agents()[].program.key`, matched to a `knownAgents` entry), else Herdr's most-picked installed agent (first `installed` in `knownAgents({ on })`), else `["claude"]` as today.
+- **Plumbing:** the view caches each machine's `knownAgents({ on })` list, loaded at refresh. `agentsOn`-derived agent rows carry the program key. If the list hasn't loaded, a button behaves as today.
+
+Mockups (approved):
+
+```
+Home row
+ ● fix/login-redirect   agent idle · 3 commits ahead         [ Resume ▏claude ▾ ]
+Track pane (no design yet)
+  no design on this branch yet     [ Brainstorm ▏codex ▾ ]
+Start work footer
+                                        [ Cancel ]  [ Start from #42 ▏claude ▾ ]
+ ▾ open:  ┌──────────────────┐
+          │ ✓ Claude Code    │
+          │   Codex          │
+          │   omp            │
+          │   pi             │
+          └──────────────────┘
+```
+
+## Cut and why
+
+- **Remembering the last pick:** the owner set the default rule (track's agent, else most-picked); a memory would compete with it.
+- **pi `--provider/--model` flags (as `skills/start` adds):** the mod launches with Herdr's `run` from `programs.json`, which is where pi is configured for Herdr.
+- **Syntax mapping for custom keys (`claude-alt`, …):** they get the plain-sentence fallback, which every agent understands.
+- **A per-view agent selector or ⌥-click:** a view selector loses the per-track default on Home; a modifier click is undiscoverable.
+- **A ▾ on Remove worktree:** its button usually opens Herdr's own Remove worktree dialog, not an agent, so a pick there would be ignored. When it does start an agent (dirty worktree), that agent is the track's default.
+
+## Open questions
+
+- omp's `/skill:start` comes from omp's binary containing `/skill:` commands and loading forge skills by bare name; not yet run live. Verify during the build.
