@@ -1,0 +1,76 @@
+import { test, beforeEach } from 'node:test'
+import assert from 'node:assert/strict'
+import { SPEC } from '../../hooks/show.js'
+
+const factory = (await import(new URL('./show.ts', import.meta.url))).default
+
+function fakePi({ omp }) {
+  const tools = []
+  const handlers = {}
+  const pi = { registerTool: (t) => tools.push(t), on: (name, h) => { handlers[name] = h } }
+  if (omp) pi.typebox = { Type: { Unsafe: (schema) => ({ unsafe: schema }) } } // omp's real shape: a module namespace
+  factory(pi)
+  return { tools, handlers }
+}
+const md = [{ type: 'markdown', text: 'hi' }]
+const cmd = [{ type: 'table', command: 'echo []' }]
+
+beforeEach(() => { process.env.HC_TERMINAL_ID = 't1' })
+
+test('registers nothing outside the Herdr app', () => {
+  delete process.env.HC_TERMINAL_ID
+  const { tools, handlers } = fakePi({ omp: true })
+  assert.equal(tools.length, 0)
+  assert.deepEqual(Object.keys(handlers), [])
+})
+
+test('omp: native approval, read without commands, exec with them', () => {
+  const { tools, handlers } = fakePi({ omp: true })
+  const [tool] = tools
+  assert.equal(tool.name, 'show')
+  assert.equal(tool.loadMode, 'essential')
+  assert.deepEqual(tool.parameters, { unsafe: SPEC.inputSchema })
+  assert.equal(tool.approval({ blocks: md }), 'read')
+  const asked = tool.approval({ blocks: cmd })
+  assert.equal(asked.tier, 'exec')
+  assert.equal(asked.policy, 'prompt')
+  assert.match(asked.reason, /echo \[\]/)
+  assert.match(asked.reason, /repeats every 60 s/)
+  assert.deepEqual(tool.formatApprovalDetails({ blocks: md }), [])
+  assert.equal(tool.formatApprovalDetails({ blocks: cmd }).length, 1)
+  assert.equal(tool.approval({}).tier, 'exec')
+  assert.equal(tool.approval({}).policy, 'prompt')
+  assert.equal(handlers.tool_call, undefined)
+})
+
+test('pi: plain JSON Schema, tool_call asks before commands and blocks without a UI', async () => {
+  const { tools, handlers } = fakePi({ omp: false })
+  assert.equal(tools[0].parameters, SPEC.inputSchema)
+  const call = (blocks, ctx, toolName = 'show') => handlers.tool_call({ toolName, input: { blocks } }, ctx)
+  assert.equal(await call(md, { hasUI: false }), undefined)
+  assert.equal(await call(cmd, { hasUI: true }, 'bash'), undefined)
+  assert.equal((await call(cmd, { hasUI: false })).block, true)
+  let asked
+  const ui = (answer) => ({ hasUI: true, ui: { confirm: async (title, message) => { asked = message; return answer } } })
+  assert.equal((await call(cmd, ui(false))).block, true)
+  assert.match(asked, /echo \[\]/)
+  assert.equal(await call(cmd, ui(true)), undefined)
+  assert.equal((await handlers.tool_call({ toolName: 'show', input: {} }, { hasUI: false })).block, true)
+})
+
+test('the Drawing results section names show and is added once', async () => {
+  const { handlers } = fakePi({ omp: false })
+  const first = await handlers.before_agent_start({ systemPrompt: 'base' })
+  assert.match(first.systemPrompt, /^base\n\n# Drawing results/)
+  assert.match(first.systemPrompt, /with show in the pane/)
+  assert.doesNotMatch(first.systemPrompt, /mcp__forge__show/)
+  assert.equal(await handlers.before_agent_start({ systemPrompt: first.systemPrompt }), undefined)
+})
+
+test('execute turns a deny from show.mjs into a thrown error', async () => {
+  const { tools } = fakePi({ omp: false })
+  await assert.rejects(
+    tools[0].execute('id', { pane: 'p', title: 't', blocks: [{ type: 'nope' }] }, undefined, undefined, { cwd: process.cwd() }),
+    (e) => e instanceof Error && e.message.length > 0 && !e.message.startsWith('forge show failed'),
+  )
+})
