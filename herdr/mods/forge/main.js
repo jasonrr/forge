@@ -2,7 +2,7 @@
 // Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the host's agents.
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor } from "gpui-base";
+import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
 import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor } from "./model.js";
@@ -417,6 +417,24 @@ export default class Forge extends View {
       .hover((s) => s.bg(primary ? t.muted : t.hover)).child(label)
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => fn(cx)); // fn gets a fresh cx: never close over render's
   }
+  // The ▾ beside a launch button: names the agent the launch defaults to (the track's, else the most-picked installed); its menu lists that
+  // machine's installed agents, and picking one launches with it: go(cx, agent). [] for a button that launches nothing (no pick) or while the
+  // machine's list is still loading: the button alone then launches as before (openAgent picks the default itself).
+  agentMenu(id, pick, go) {
+    const list = pick ? (this.agentList(pick.on) ?? []).filter((a) => a.installed) : [], def = pickAgent(list, pick?.track?.agents);
+    if (!def) return [];
+    const k = tokens();
+    const item = (a) => h_flex().id(`${id}-i-${a.key}`).px(8).py(5).gap(8).items_center().rounded(RADIUS.sm).cursor_pointer().hover((s) => s.bg(k.accent))
+      .child(div().w(12).text_color(k.mutedFg).child(a.key === def.key ? "✓" : ""))
+      .child(div().whitespace_nowrap().child(a.name))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.menu = null; cx.notify(); go(cx, a); });
+    const menu = v_flex().p(4).min_w(160).rounded(RADIUS.md).border_1().border_color(k.border).bg(k.popover).text_size(TEXT.sm).text_color(k.foreground).children(list.map(item));
+    return [div().id(`${id}-w`).flex_none()
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row jumps to its space)
+      .child(Popover.new(id).open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : null; cx.notify(); })
+        .trigger(Button(`${id}-t`, { label: def.key, iconRight: "chevron-down", size: "sm", variant: "ghost", tooltip: "Run with another agent" }))
+        .content(menu))];
+  }
   link(t, id, label, url) { return this.button(t, id, `${label} ↗`, () => this.openGitHub(url)).bg(NONE).text_color(t.ansi12); }
   groupColor(t, key) { return { needs: t.blocked, flight: t.accent, hold: t.muted, planned: t.ansi12, done: t.ansi2 }[key]; }
   header(t, title, right, sub = `${this.repoName()} · ${this.base.replace("origin/", "")}`) {
@@ -493,6 +511,7 @@ export default class Forge extends View {
       const on = r.key === this.cur;
       const actions = h_flex().id(`x-${r.key}`).flex_none().gap(4).items_center().on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a button is not a press on the row (the same guard as button(), main.js)
         .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
+        .children(this.agentMenu(`m-${r.key}`, r.act?.pick, r.act?.go))
         .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));
       const el = h_flex().id(`r-${r.key}`).px(8).gap(10).min_w(0).flex_none().items_center().rounded(RADIUS.md).cursor_pointer()
         .bg(on ? k.selected : NONE).hover((s) => s.bg(on ? k.selected : k.accent))
@@ -662,7 +681,8 @@ export default class Forge extends View {
           return h_flex().gap(8).items_center().min_w(0)
             .child(MONO(div()).flex_1().min_w(0).truncate().text_color(t.foreground).child(`${d.slug} · ${d.design ? "design ✓" : "design –"} · ${d.plan ? "plan ✓" : "plan –"}`))
             .children([["design", "Read design"], ["plan", "Read plan"]].filter(([k]) => d[k] && !this.on).map(([k, l]) => this.button(t, `rd-${d.slug}-${k}`, l, () => exec("open", [`${this.root}/${d[k]}`]))))
-            .child(this.button(t, `ds-${d.slug}`, ds.label, ds.go, true));
+            .child(this.button(t, `ds-${d.slug}`, ds.label, ds.go, true))
+            .children(this.agentMenu(`m-ds-${d.slug}`, ds.pick, ds.go));
         })] : []),
         h_flex().gap(8).child(this.button(t, "start", "+ Start work", () => this.openStart(null), true))
           .child(this.button(t, "home", "Home", () => this.openHome())));
@@ -678,8 +698,9 @@ export default class Forge extends View {
         cx.notify();
       });
     const doc = (key) => {
+      const begin = (_cx, agent) => this.openAgent(tr.path, { skill: "start" }, { agent, track: tr });
       const d = this.docs[key];
-      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", () => this.openAgent(tr.path, { skill: "start" }, { track: tr }), true));
+      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin)));
       if (!d) return this.empty(t, "loading…");
       if (d.text === null) return this.empty(t, `can't read ${d.rel}: ${d.err}`);
       if (this.editing) return Editor.new(this.editor).flex_1().min_h(0);
@@ -712,7 +733,7 @@ export default class Forge extends View {
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
     const rail = v_flex().w(220).flex_none().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
-      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(this.button(t, "rnx", nx.label, nx.go, true)))
+      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
           .child(div().w(7).h(7).rounded(4).bg(t[a.status] ?? t.idle)).child(MONO(div()).child(a.address)).child(div().text_color(t.muted).child(a.status))) : [div().text_color(t.dim).child("none")]))
@@ -727,11 +748,11 @@ export default class Forge extends View {
         .children(tr.issues.slice(0, 3).map((n) => this.link(t, `hi-${n}`, `#${n}`, `${gh}/issues/${n}`)))
         .child(h_flex().flex_grow(1).justify_end().items_center().gap(8)
           .child(div().px(6).py(1).rounded(9).text_size(10.5).bg(alpha(color, "22")).text_color(color).child(chip(tr)))
-          .when(!tr.merged, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))))))
+          .when(!tr.merged, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))).children(this.agentMenu("m-shelve", { on: this.on, track: tr }, (_cx, a) => this.shelve(tr, a))))))
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
         .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
-        .child(h_flex().flex_none().child(this.button(t, "rnx", nx.label, nx.go, true)))))
+        .child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().px(8).items_center().gap(8).border_b(1).border_color(t.border)
@@ -855,7 +876,8 @@ export default class Forge extends View {
       .child(h_flex().px(16).py(12).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().flex_1().text_size(12).text_color(this.busy && !this.busy.endsWith("…") ? t.blocked : t.muted).child(this.busy ?? footer))
         .child(this.button(t, "cancel", "Cancel", () => this.dismiss()))
-        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))));
+        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))
+          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))));
   }
 
   // Which view this copy is. mod.open:forge (the ⌘⇧N key) opens the overlay with props {overlay} only — verified live 2026-11-06.
