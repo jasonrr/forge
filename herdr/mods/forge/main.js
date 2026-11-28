@@ -428,11 +428,11 @@ export default class Forge extends View {
     const item = (a) => h_flex().id(`${id}-i-${a.key}`).px(8).py(5).gap(8).items_center().rounded(RADIUS.sm).cursor_pointer().hover((s) => s.bg(k.accent))
       .child(div().w(12).text_color(k.mutedFg).child(a.key === def.key ? "✓" : ""))
       .child(div().whitespace_nowrap().child(a.name))
-      .on_click((_e, cx) => { cx.stop_propagation(); this.menu = null; cx.notify(); go(cx, a); });
+      .on_click((_e, cx) => { cx.stop_propagation(); this.menu = null; this.keys?.focus(); cx.notify(); go(cx, a); });
     const menu = v_flex().p(4).min_w(160).rounded(RADIUS.md).border_1().border_color(k.border).bg(k.popover).text_size(TEXT.sm).text_color(k.foreground).children(list.map(item));
     return [div().id(`${id}-w`).flex_none()
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row jumps to its space)
-      .child(Popover.new(id).anchor("top_right").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : this.menu === id ? null : this.menu; cx.notify(); }) // top_right: every ▾ sits at the right end of its row, so the menu grows leftward (top_left ran off the pane's right edge, seen live). Closing clears only its own id: a press on another ▾ may report that one's open first
+      .child(Popover.new(id).anchor("top_right").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : this.menu === id ? null : this.menu; if (!open) this.keys?.focus(); cx.notify(); }) // top_right: every ▾ sits at the right end of its row, so the menu grows leftward (top_left ran off the pane's right edge, seen live). Closing clears only its own id: a press on another ▾ may report that one's open first. The Popover took the keyboard on open and does not hand it back to Home's handle (seen live: every key dead until a click on the row), so a close returns it (this.keys: Home only)
         .trigger(Button(`${id}-t`, { label: def.key, iconRight: "chevron-down", size: "sm", variant: "ghost", tooltip: "Run with another agent" }))
         .content(menu))];
   }
