@@ -101,3 +101,5 @@
 ## page-picture-reads (PR #63, 2026-11-28)
 
 - Reading every picture before writing output prevents partial files after a denied read → it does not make disk writes transactional: a failed rename can still leave copied assets and a temporary file; track write-failure cleanup separately (#64).
+- An absolute path can name a FIFO → `readFileSync` can wait forever rather than return a denied read; picture inputs need a separate regular-file check if special paths are supported (#65).
+- A sequence message accepted through its `from`/`to` branch can still carry an invalid `note` → rendering can throw after validation and leave earlier picture copies; validate optional fields on every accepted shape (#66).
