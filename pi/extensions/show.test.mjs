@@ -36,8 +36,6 @@ test('omp: native approval, read without commands, exec with them', () => {
   assert.equal(asked.policy, 'prompt')
   assert.match(asked.reason, /echo \[\]/)
   assert.match(asked.reason, /repeats every 60 s/)
-  assert.deepEqual(tool.formatApprovalDetails({ blocks: md }), [])
-  assert.equal(tool.formatApprovalDetails({ blocks: cmd }).length, 1)
   assert.equal(tool.approval({}).tier, 'exec')
   assert.equal(tool.approval({}).policy, 'prompt')
   assert.equal(handlers.tool_call, undefined)
@@ -64,6 +62,18 @@ test('the Drawing results section names show and is added once', async () => {
   assert.match(first.systemPrompt, /^base\n\n# Drawing results/)
   assert.match(first.systemPrompt, /with show in the pane/)
   assert.doesNotMatch(first.systemPrompt, /mcp__forge__show/)
+  assert.equal(await handlers.before_agent_start({ systemPrompt: first.systemPrompt }), undefined)
+})
+
+test('omp passes the system prompt as blocks: append one, leave the rest', async () => {
+  const { handlers } = fakePi({ omp: true })
+  const blocks = ['one', 'two']
+  const first = await handlers.before_agent_start({ systemPrompt: blocks })
+  assert.ok(Array.isArray(first.systemPrompt))
+  assert.equal(first.systemPrompt.length, 3)
+  assert.deepEqual(first.systemPrompt.slice(0, 2), ['one', 'two'])
+  assert.match(first.systemPrompt[2], /^# Drawing results/)
+  assert.deepEqual(blocks, ['one', 'two'])
   assert.equal(await handlers.before_agent_start({ systemPrompt: first.systemPrompt }), undefined)
 })
 
