@@ -27,3 +27,4 @@ None.
 ## Deviations
 
 - T1 commit 9eb8fa8 — deviation: none — parked: none
+- review commit f0124f9 — deviation: `docs/decisions/2026-11-28-omp-show.md:16` also corrected (it said plain pi gets a TypeBox `Type.Unsafe` schema; it gets the plain JSON Schema) — parked: none
