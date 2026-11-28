@@ -5,7 +5,7 @@
 //   pick <file>     a floating window's program: asks the choice or confirm block in one snapshot file and sends the answer to the session
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { readFileSync, writeFileSync, renameSync, mkdirSync, mkdtempSync, linkSync, rmdirSync, rmSync, statSync, readdirSync, existsSync } from 'node:fs'
+import { readFileSync, writeFileSync, renameSync, mkdirSync, mkdtempSync, linkSync, copyFileSync, utimesSync, rmdirSync, rmSync, statSync, readdirSync, existsSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -70,7 +70,13 @@ function writeFolder(dir, files) {
       const target = join(dir, name)
       if (existsSync(target)) {
         if (!statSync(target).isFile()) throw new Error(`${name} must be a regular file`)
-        linkSync(target, join(stage, name + '.old'))
+        const backup = join(stage, name + '.old')
+        try { linkSync(target, backup) } catch {
+          // ExFAT and some mounts do not support hard links.
+          const times = statSync(target)
+          copyFileSync(target, backup)
+          utimesSync(backup, times.atimeMs / 1000, times.mtimeMs / 1000)
+        }
         saved.add(name)
       }
       writeFileSync(join(stage, name), bytes)
@@ -184,7 +190,7 @@ export function pageFolder(view, cwd = process.cwd()) {
     const files = new Map([...pictures].filter(([file]) => !existsSync(join(dir, file))))
     const stamp = 'window.__v=' + JSON.stringify(rendered.version)
     let unchanged = false
-    try { unchanged = existsSync(join(dir, 'index.html')) && readFileSync(join(dir, 'index.v.js'), 'utf8') === stamp } catch { /* first write */ }
+    try { unchanged = statSync(join(dir, 'index.html')).isFile() && statSync(join(dir, 'index.v.js')).isFile() && readFileSync(join(dir, 'index.v.js'), 'utf8') === stamp } catch { /* first write */ }
     if (!unchanged) {
       files.set('index.html', rendered.html)
       files.set('index.v.js', stamp)

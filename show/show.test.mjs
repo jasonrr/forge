@@ -425,7 +425,7 @@ test('page cleans up picture copies and temporary files after a failed page writ
 })
 
 test('page restores the previous files if publishing fails partway through', (t) => {
-  for (const existing of [false, true]) {
+  for (const [existing, hardlinks] of [[false, true], [true, true], [true, false]]) {
     const cwd = tmp()
     const picture = join(tmp(), 'plot.png')
     writeFileSync(picture, 'first')
@@ -441,15 +441,47 @@ test('page restores the previous files if publishing fails partway through', (t)
       if (to === join(dir, 'index.v.js') && !from.endsWith('.old')) throw new Error('injected publish failure')
       return rename(from, to)
     })
+    if (!hardlinks) t.mock.method(fs, 'linkSync', () => { throw new Error('hard links unsupported') })
     syncBuiltinESMExports()
     try {
       assert.match(pageFolder(view, cwd).deny, /injected publish failure/)
-      assert.deepEqual(snapshot(), original, 'rollback restores bytes, filenames and mtimes')
+      const restored = snapshot()
+      assert.deepEqual(restored.map(([name, bytes]) => [name, bytes]), original.map(([name, bytes]) => [name, bytes]))
+      for (let n = 0; n < original.length; n++) assert.ok(Math.abs(restored[n][2] - original[n][2]) < 0.001, 'rollback preserves mtime within filesystem timestamp precision')
     } finally {
       t.mock.restoreAll()
       syncBuiltinESMExports()
     }
   }
+})
+
+test('page can update when hard links are unsupported', (t) => {
+  const cwd = tmp()
+  assert.ok(pageFolder(stats, cwd).result)
+  t.mock.method(fs, 'linkSync', () => { throw new Error('hard links unsupported') })
+  syncBuiltinESMExports()
+  try {
+    assert.ok(pageFolder({ ...stats, title: 'changed' }, cwd).result)
+    const dir = join(cwd, '.forge-show', stats.pane)
+    assert.match(readFileSync(join(dir, 'index.html'), 'utf8'), /changed/)
+    assert.deepEqual(readdirSync(dir).sort(), ['index.html', 'index.v.js'])
+  } finally {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  }
+})
+
+test('page rejects a FIFO version file without blocking', () => {
+  const cwd = tmp()
+  const dir = join(cwd, '.forge-show', stats.pane)
+  mkdirSync(dir, { recursive: true })
+  writeFileSync(join(dir, 'index.html'), 'previous')
+  assert.equal(spawnSync('mkfifo', [join(dir, 'index.v.js')]).status, 0)
+  const r = spawnSync('node', [SHOW, 'page'], { cwd, timeout: 2000, encoding: 'utf8', input: JSON.stringify(stats) })
+  assert.equal(r.status, 0, r.error?.message)
+  assert.match(JSON.parse(r.stdout).deny, /regular file/)
+  assert.equal(readFileSync(join(dir, 'index.html'), 'utf8'), 'previous')
+  assert.deepEqual(readdirSync(dir).sort(), ['index.html', 'index.v.js'])
 })
 
 test('page reads every picture before creating a folder or changing an existing page', () => {
