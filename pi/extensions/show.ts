@@ -26,7 +26,7 @@ function runShow(view: object, signal?: AbortSignal): Promise<{ stdout: string; 
     child.stdout.on("data", (d) => (stdout += d));
     child.stderr.on("data", (d) => (stderr += d));
     child.on("error", (e) => { clearTimeout(timer); done({ stdout, stderr: stderr || String(e) }); });
-    child.on("close", () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); done({ stdout, stderr: stderr || why }); });
+    child.on("close", () => { clearTimeout(timer); signal?.removeEventListener("abort", abort); done({ stdout, stderr: why ? `${why}\n${stderr}` : stderr }); });
     child.stdin.on("error", () => {}); // an early-exiting child: the close handler reports the failure
     child.stdin.end(JSON.stringify(view));
   });
