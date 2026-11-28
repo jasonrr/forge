@@ -48,3 +48,7 @@ Start work footer
 ## Open questions
 
 - omp's `/skill:start` comes from omp's binary containing `/skill:` commands and loading forge skills by bare name; not yet run live. Verify during the build.
+
+## Deviations
+
+- T1 commit a68cf60 — deviation: none — parked: none
