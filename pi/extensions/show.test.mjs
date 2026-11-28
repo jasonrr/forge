@@ -84,3 +84,10 @@ test('execute turns a deny from show.mjs into a thrown error', async () => {
     (e) => e instanceof Error && e.message.length > 0 && !e.message.startsWith('forge show failed'),
   )
 })
+
+// omp scans a listed directory for .mjs too, so a directory entry would load this test file as an extension.
+test('package.json lists each pi extension file, never the directory holding this test', async () => {
+  const { readFileSync } = await import('node:fs')
+  const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+  assert.deepEqual(pkg.pi.extensions, ['pi/extensions/routing.ts', 'pi/extensions/show.ts'])
+})

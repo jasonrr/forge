@@ -93,3 +93,7 @@
 - A plan fact recorded as "both hosts: `before_agent_start` returns `{systemPrompt}`" without the type → omp passes `string[]` blocks, a template literal joined them with commas on every turn, and string-only test fakes passed; when a handler runs in two hosts, probe the event's shape in each host and give the test one fake per shape.
 - A bug copied from an existing file (`routing.ts` had the same string-only prompt handling on `main`) → "follows the existing pattern" is not evidence the pattern works in a host it was never run in.
 - `pi -p` and `omp -p` can hang on an open stdin, and `pi -p` does not exit after a blocked tool call → run headless probes with `</dev/null` and a time limit.
+
+## omp-extension-files (2026-11-28)
+
+- `package.json` `pi.extensions` naming a directory → omp expands an installed plugin's directory with `.mjs` and `.cjs` too (configured directories take only `.ts`/`.js`), so a `*.test.mjs` beside the extensions loads as one and warns at every start. List each extension file; a test pins the list. Check a loader rule against the code path for that install type, not a neighbouring one.
