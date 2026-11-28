@@ -23,3 +23,7 @@ Issue #60 (from PR #58).
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 9eb8fa8 — deviation: none — parked: none
