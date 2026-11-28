@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -492,4 +492,25 @@ test("backlogRow: an open issue as a dense row", () => {
   assert.deepEqual(backlogRow({ number: 9, title: "Login 500s", url: "https://x/issues/9", labels: [{ name: "bug" }], createdAt: new Date(now - 5 * 86400000).toISOString() }, now),
     { key: "backlog:#9", lane: "backlog", dense: true, tone: "idle", icon: "circle-dashed", ref: "#9", title: "Login 500s", meta: "bug · 5d", url: "https://x/issues/9" });
   assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [], createdAt: "nonsense" }, now).meta, "");
+});
+
+test("taskFor: each harness's skill syntax; any other agent gets plain words", () => {
+  assert.equal(taskFor("claude", "start", "#42"), "/forge:start #42");
+  assert.equal(taskFor("codex", "start", "#42"), "$forge:start #42");
+  assert.equal(taskFor("pi", "shelve"), "/skill:shelve");
+  assert.equal(taskFor("omp", "plan", "docs/decisions/x.md"), "/skill:plan docs/decisions/x.md");
+  assert.equal(taskFor("cursor", "start", "#42"), "Use the forge start skill: #42");
+  assert.equal(taskFor("cursor", "shelve"), "Use the forge shelve skill.");
+  assert.equal(taskFor("claude", "start", "Fix login\n\nthe brief"), "/forge:start Fix login\n\nthe brief");
+});
+
+test("pickAgent: the track's agent when installed, else the most-picked installed, else null", () => {
+  const list = [{ key: "codex", installed: false, run: ["codex", "--no-daemon"] }, { key: "claude", installed: true, run: ["claude"] }, { key: "pi", installed: true, run: ["pi"] }];
+  assert.equal(pickAgent(list, [{ key: "pi", status: "idle" }]).key, "pi");
+  assert.equal(pickAgent(list, [{ key: "claude", status: "idle" }, { key: "pi", status: "blocked" }]).key, "pi"); // the lead agent (blocked first) decides
+  assert.equal(pickAgent(list, [{ key: "codex", status: "idle" }]).key, "claude"); // the track's agent is not installed here
+  assert.equal(pickAgent(list, [{ key: null, status: "idle" }]).key, "claude");
+  assert.equal(pickAgent(list).key, "claude");
+  assert.equal(pickAgent(null), null);
+  assert.equal(pickAgent([{ key: "pi", installed: false, run: ["pi"] }]), null);
 });

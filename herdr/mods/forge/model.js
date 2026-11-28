@@ -74,6 +74,23 @@ function reason(t) {
 }
 
 export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : t.merged ? "merged" : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
+// The first message that runs forge skill `skill` in an agent, by its Herdr program key (knownAgents / AgentInfo.program):
+// Claude Code runs plugin skills as /plugin:skill, Codex as $plugin:skill, pi and omp as /skill:name. Any other agent, custom programs.json
+// keys such as claude-alt included, gets plain words, which it matches to the skill's description.
+export function taskFor(key, skill, args = "") {
+  const tail = args ? ` ${args}` : "";
+  if (key === "claude") return `/forge:${skill}${tail}`;
+  if (key === "codex") return `$forge:${skill}${tail}`;
+  if (key === "pi" || key === "omp") return `/skill:${skill}${tail}`;
+  return `Use the forge ${skill} skill${args ? `: ${args}` : "."}`;
+}
+// The agent a launch defaults to: the one on the track (its lead first, as the row's chip picks it), when this machine has it installed;
+// else Herdr's most-picked installed one (knownAgents is ordered that way); null when nothing is installed or the list is unknown.
+export function pickAgent(list, agents = []) {
+  const ok = (list ?? []).filter((a) => a.installed);
+  for (const a of [lead({ agents }), ...agents]) { const m = a && ok.find((x) => x.key === a.key); if (m) return m; }
+  return ok[0] ?? null;
+}
 
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.
