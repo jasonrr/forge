@@ -20,8 +20,10 @@ done
 # The show watcher (show/show.mjs watch) shows other machines' show pages in local windows. Only on the machine that
 # opted in (scripts/install-herdr-mod.sh --watch); detached with every fd closed, so it never holds up or adds output.
 show_mjs="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../show/show.mjs"
-if [ -f "${FORGE_SHOW_DIR:-$HOME/.cache/forge/show}/watch-on" ] && command -v node >/dev/null 2>&1; then
-  ( node "$show_mjs" watch --ensure </dev/null >/dev/null 2>&1 & )
+# node from the PATH show.js uses (Homebrew, ~/.local/bin), appended so an inherited PATH still wins.
+p="$PATH:${HOME:-}/.local/bin:/opt/homebrew/bin:/usr/local/bin"
+if [ -f "${FORGE_SHOW_DIR:-${HOME:-}/.cache/forge/show}/watch-on" ] && PATH="$p" command -v node >/dev/null 2>&1; then
+  ( PATH="$p" node "$show_mjs" watch --ensure </dev/null >/dev/null 2>&1 & )
 fi
 if [ -z "$cfg" ] || ! grep -q '^routing: on$' "$cfg" 2>/dev/null; then
   exit 0

@@ -3,7 +3,8 @@
 # Also adds Forge keys to keys.json and prints how to hide the old docked block. Idempotent. A real folder already there (e.g. the old hand-made forge mod) is moved aside, never deleted.
 # `--watch` also turns on the show watcher: show pages from other machines open in local windows.
 set -euo pipefail
-watch=; [ "${1:-}" = --watch ] && watch=1
+watch=
+case "${1:-}" in "") ;; --watch) watch=1 ;; *) echo "usage: install-herdr-mod.sh [--watch]" >&2; exit 2 ;; esac
 for mod in forge forge-show; do
   src="$(cd "$(dirname "$0")/.." && pwd)/herdr/mods/$mod"
   dst="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$mod"

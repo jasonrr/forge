@@ -45,6 +45,8 @@ const { routingEnabled } = await import(process.argv[1]);
 const got = ["new", "old", "off", "none", "locked", "gitrepo/a/b", "nested/sub", "nested", "blocked", "blk2/s", "sp /a"].map((d) => routingEnabled(`${process.argv[2]}/${d}`));
 if (got.join() !== "true,true,false,false,false,true,true,false,false,true,true") throw new Error(`routing.ts disagrees with hook: ${got}`);
 ' "file://$here/../pi/extensions/routing.ts" "$t"
+# No HOME (and no FORGE_SHOW_DIR): the watcher check must not trip `set -u`; routing still prints.
+env -u HOME -u FORGE_SHOW_DIR CLAUDE_PROJECT_DIR="$t/new" bash "$here/session-start.sh" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
 # A machine that opted in to the show watcher: the hook starts `show.mjs watch --ensure` detached and prints nothing extra.
 fake="$t/fakebin"; mkdir -p "$fake"; touch "$FORGE_SHOW_DIR/watch-on"
 printf '#!/bin/sh\necho "$@" >> "%s/node.log"\n' "$fake" > "$fake/node"; chmod +x "$fake/node"

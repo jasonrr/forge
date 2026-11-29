@@ -1,6 +1,6 @@
-import { test, beforeEach } from 'node:test'
+import { test, beforeEach, afterEach } from 'node:test'
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { SPEC } from '../../hooks/show.js'
@@ -23,6 +23,7 @@ beforeEach(() => {
   process.env.HC_TERMINAL_ID = 't1'
   process.env.FORGE_SHOW_DIR = mkdtempSync(join(tmpdir(), 'forge-show-pi-'))
 })
+afterEach(() => { rmSync(process.env.FORGE_SHOW_DIR, { recursive: true, force: true }) })
 
 test('registers nothing outside the Herdr app', () => {
   delete process.env.HC_TERMINAL_ID
