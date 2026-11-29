@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 import muster.adhoc as adhoc
+import muster.config as config
 import muster.core as core
 import muster.hosts as hosts
 import muster.launcher as launcher
@@ -314,3 +315,65 @@ def test_git_reads_the_lenses_in_the_c_locale(monkeypatch, logged):
     assert pipeline.review_lenses(run) == "- care: be kind\n"
     [env] = seen
     assert env["LC_ALL"] == "C" and env["GIT_CONFIG_GLOBAL"] == "/dev/null" and env["GIT_CONFIG_NOSYSTEM"] == "1"
+
+
+def test_a_claude_pipeline_ignores_model_tiers(board, clone, srt, tmp_path, monkeypatch):
+    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=gpt-small"])
+    run = launch(clone, tmp_path)
+    assert pipeline.load(run["card"])["sessions"][0]["model"] == "haiku"
+    assert run["launch"]["model"] == "haiku"
+
+
+def test_a_missing_tier_leaves_the_session_counter_alone(board, clone, srt, tmp_path, monkeypatch):
+    run = launch(clone, tmp_path)
+    run, state = runs.load(run["card"]), pipeline.load(run["card"])
+    run["launch"] = {**run["launch"], "kind": "codex"}  # as a codex run's record reads; model_tiers is empty
+    seq = state["seq"]
+    with launcher.launch_lock(runs.run_dir(run["card"])):
+        with pytest.raises(core.LaunchError, match=r"model_tiers.*sonnet"):
+            pipeline.start_session(run, state, "reviewer", "sonnet", "Review it.", out="/x/f.json")
+    assert state["seq"] == seq and len(state["sessions"]) == 1
+
+
+def test_a_codex_pipeline_with_a_tier_missing_is_refused_before_any_card(board, clone, srt, tmp_path, monkeypatch):
+    board["world"].kind = "codex"
+    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=gpt-small"])  # sonnet: branch fix, reviewer default
+    with pytest.raises(core.LaunchError, match=r"model_tiers.*sonnet"):
+        adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
+    assert not calls(board, "create")
+    assert not board["world"].worktrees
+
+
+def test_every_session_of_a_codex_run_keeps_the_codex_home_it_was_launched_with(board, clone, srt, tmp_path, monkeypatch):
+    board["world"].kind = "codex"
+    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=a", "sonnet=b", "opus=c"])
+    login = tmp_path / "login"
+    login.mkdir()
+    (login / "config.toml").write_text('[mcp_servers.exa]\ncommand = "exa"\n')
+    monkeypatch.setenv("CODEX_HOME", str(login))
+    run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
+    assert runs.load(run["card"])["codex_home"] == str(login.resolve())
+    monkeypatch.delenv("CODEX_HOME")  # a later session by cron or the gateway: another environment
+    run, state, directory = runs.load(run["card"]), pipeline.load(run["card"]), runs.run_dir(run["card"])
+    with launcher.launch_lock(directory):
+        rec = pipeline.start_session(run, state, "reviewer", "sonnet", "Review it.", out="/x/findings.json",
+                                     label="t1-reviewer")
+    assert dict(p.split("=", 1) for p in rec["env"])["CODEX_HOME"] == str(login.resolve())
+    argv = json.loads((directory / f"settings-{state['seq']}.json").read_text())["argv"]
+    wall = next(v for v in argv if v.startswith("permissions.muster="))
+    assert json.dumps(str(login.resolve())) + '="deny"' in wall
+    assert next(v for v in argv if v.startswith("mcp_servers=")) == 'mcp_servers={"exa"={enabled=false}}'
+
+
+def test_every_codex_session_gets_the_mapped_model(board, clone, srt, tmp_path, monkeypatch):
+    board["world"].kind = "codex"
+    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=gpt-small", "sonnet=gpt-mid", "opus=gpt-big"])
+    run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
+    run, state, directory = runs.load(run["card"]), pipeline.load(run["card"]), runs.run_dir(run["card"])
+    assert state["sessions"][0]["model"] == "gpt-small"  # the plan's Model: haiku
+    with launcher.launch_lock(directory):
+        pipeline.start_session(run, state, "reviewer", "sonnet", "Review it.", out="/x/findings.json",
+                               label="t1-reviewer")
+    assert state["sessions"][1]["model"] == "gpt-mid"
+    starts = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
+    assert [c[c.index("-m") + 1] for c in starts] == ["gpt-small", "gpt-mid"]
