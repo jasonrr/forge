@@ -27,4 +27,8 @@ printf '#!/bin/sh\n[ "$1" = -c ] && exit 0\necho venv > "$REC"\n' > "$h/venv/bin
 REC="$t/rec2" HOME="$t/home" HERMES_PYTHON="$t/bad" bash "$here/test-engine.sh"; [ "$(cat "$t/rec2")" = venv ]
 printf '#!/bin/sh\n[ "$1" = -c ] && exit 0\necho dotvenv > "$REC"\n' > "$h/.venv/bin/python"; chmod +x "$h/.venv/bin/python"
 REC="$t/rec2" HOME="$t/home" HERMES_PYTHON="$t/bad" bash "$here/test-engine.sh"; [ "$(cat "$t/rec2")" = dotvenv ]
+# Last resort: the engine's own .venv, in a copy of the layout so the real engine/ is not touched.
+mkdir -p "$t/copy/scripts" "$t/copy/engine/.venv/bin" "$t/empty"; cp "$here/test-engine.sh" "$t/copy/scripts/"
+printf '#!/bin/sh\n[ "$1" = -c ] && exit 0\necho own > "$REC"\n' > "$t/copy/engine/.venv/bin/python"; chmod +x "$t/copy/engine/.venv/bin/python"
+REC="$t/rec3" HOME="$t/empty" HERMES_PYTHON="$t/bad" bash "$t/copy/scripts/test-engine.sh"; [ "$(cat "$t/rec3")" = own ]
 echo "test-engine.test: ok"
