@@ -823,3 +823,6 @@ Each of these was a claim in an earlier draft that the code or the human correct
   the deploy branch to a commit of the base branch, and asks per change with a standing request for held work.
   Code follows the deploy and runs the live check. A failed release goes to the debugger and comes back as Roll
   back, Fix it or Leave it. The new settings, requests and states are a cost the human accepted.
+
+## Deviations
+- T1 commit a41c958 — deviation: none. Upstream had moved to `a6c23a8` (96 commits, 230 files, 40 with a `Claude-Session:` trailer; the human accepted the kept trailers on 2026-11-29). The design and this phase's plan were copied onto the branch from `feat/forge-muster-merge` (#79), where the other plans stay — parked: none
