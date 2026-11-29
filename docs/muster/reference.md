@@ -155,7 +155,8 @@ it, and writes one `- T<n> commit <hash> — deviation: … — parked: …` bul
 round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
 worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready, and
 the card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
-none of this: its pull request stays a draft with its plan.
+none of this: its pull request stays a draft with its plan. If git or the push fails while muster records this (someone
+else pushed to the branch, say), muster asks you instead of retrying on its own.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. Typed text is a retry with that text as a note in the next brief.

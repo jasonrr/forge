@@ -474,12 +474,16 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
         raise core.CommandError("git push: exit 1")
     monkeypatch.setattr(publish, "publish", refused)
     passing(br)
-    with pytest.raises(core.CommandError):
-        settle(br)
-    assert requests(br) == [] and br["ready"] == 0 and state(br)["step"] == "conclude"
+    settle(br)  # a push that stays refused must reach the human, not repeat on every flush
+    [req] = requests(br)
+    assert "publishing failed: git push: exit 1" in req["questions"][0]["text"]
+    assert br["ready"] == 0 and state(br)["step"] == "conclude"
     monkeypatch.setattr(publish, "publish", commit)
     monkeypatch.setattr(publish, "added", lambda run, path: False)  # HEAD no longer has the plan
     before = len(br["commits"])
+    answer(br, "Retry")
+    advance(br)
+    passing(br)
     settle(br)
     assert len(br["commits"]) == before + 1  # the fake records each call that would push
     assert br["ready"] == 1 and state(br)["step"] == "finished"

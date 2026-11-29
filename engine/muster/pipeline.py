@@ -837,12 +837,22 @@ def skipped(state):
     return " and ".join(words + (["the branch review"] if state["branch_skipped"] else []))
 
 
+@contextlib.contextmanager
+def publishing():
+    """A refused push or another git failure here can last until someone acts: it asks the human, as in the other
+    steps that publish."""
+    try:
+        yield
+    except core.CommandError as error:
+        raise core.LaunchError(f"publishing failed: {adhoc.last_line(error)}") from None
+
+
 def record(run, state):
     """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
     commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
     in the file is not written again. With no design file in the worktree the bullets are a pull request comment.
-    Raises LaunchError, for the human to decide, with no open pull request. A CommandError propagates: the next flush
-    repeats the step."""
+    Raises LaunchError, for the human to decide, with no open pull request or when git or the push fails. A
+    CommandError from reading or commenting on the pull request propagates: the next flush repeats the step."""
     old = state.get("design")  # a --design run names both files by the design's file name
     plan = run.get("plan") or (f"docs/plans/{old}" if old else None)
     design = run.get("design") or (f"docs/decisions/{old}" if old else None)
@@ -851,20 +861,22 @@ def record(run, state):
     publish.refuse_merged(run)
     if publish.pr_url(run) is None:  # closed by hand: publish below would open another one in its place
         raise core.LaunchError("the run has no open pull request")
-    remove = [plan] if plan and publish.added(run, plan) else []
+    with publishing():
+        remove = [plan] if plan and publish.added(run, plan) else []
     target, add = (worktree / design if design else None), []
     if target and target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(worktree.resolve()):
         target.write_text(with_deviations(target.read_text(), bullets))  # muster's own process, never through a link out
         add = [design]
     else:
         publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
-    if remove or add:
-        publish.stage_paths(run, remove, add)
-    # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs the
-    # push. A run with neither path has nothing to commit: its bullets are the comment above.
-    if plan or add:
-        publish.publish(run, message="Remove the plan; record deviations", draft=True,
-                        pr_body=checklist(state["tasks"]))
+    with publishing():
+        if remove or add:
+            publish.stage_paths(run, remove, add)
+        # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs
+        # the push. A run with neither path has nothing to commit: its bullets are the comment above.
+        if plan or add:
+            publish.publish(run, message="Remove the plan; record deviations", draft=True,
+                            pr_body=checklist(state["tasks"]))
 
 
 def conclude_step(run, state):
@@ -879,7 +891,7 @@ def conclude_step(run, state):
         try:
             record(run, state)
             publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
-        except core.LaunchError as error:  # a pull request closed by hand: the human decides
+        except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
             return stop(run, state, adhoc.said(error))
         pr, why = adhoc.verify(run)
         if why:
