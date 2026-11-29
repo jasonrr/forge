@@ -121,3 +121,22 @@
 - A show pane started while the phone is viewing its space fails terminal-browser's graphics check ("Unsupported terminal", exit 1) → open it while the desktop is viewing that space. Reproduced 3 times, from both the spike and the main checkout.
 - A page pane's `serve` process keeps the `show.mjs` it started with, and rewrites `.html`/`.v.js` on every view change → a newer `open` and an older `serve` race on the same files (the live charter pane still runs the 0.6.0 serve). Any change to the page's file contract has to tolerate an old serve, or restart the pane.
 - "Tiny on the phone" is Herdr's single PTY size per terminal → whichever viewer touched it last owns the size. When the phone owns it the page re-lays out to ~358 CSS px and reads fine. When the desktop owns it (137×63 here, 1086 CSS px), the phone draws that grid scaled down to about a third. The page CSS is already responsive, so forge has nothing to fix here.
+- `hc ls --json` is an object (`{machines, terminals, hidden_finished}`) whose terminals carry no `argv`, and on the Mac it lists no remote terminals → a check for "which terminals run X" has to `hc get` each address (on the remote, via `hc exec --on`); the live check's serve count was done that way (PR #73).
+
+## show-local-window (PR #73, 2026-11-29)
+
+- A plan probe that fakes a header window's mirror with `sh -c 'echo …; sleep'` → the header's own kept-window guard (`check(mirror, ["mirror", serve])`) says "no" and closes the window at once, and closing an overlay window removes its terminal; a probe for a view with a self-check must satisfy that check (here argv `sh -c … sh mirror <serve>`).
+- `h_flex` lives in `gpui-base`, not `gpui-kit`, and `herdr-app check` fails the import → grep each gpui import against the right `declare module` block in gpui-kit.d.ts before writing it into a plan.
+- `props()` read after an await in a bare promise from `on_click` may not resolve to the clicking copy → capture `props().overlay` inside the click and run async work in `cx.spawn`.
+- `herdr-app do` prints `{"error": …}` and exits 1, so `herdr()` (execFileSync) throws on every refusal and `!herdr(…).error` never sees one → read a refusal from the thrown `e.stdout`; test fakes for herdr-app refusals must exit 1, or the suite passes on a branch real Herdr never takes.
+- A mirror that treats SIGHUP as "the person closed the window" also gets SIGHUP from the watcher's own `hc kill` (hangup first, no signal choice) → any cleanup kill of a process that owns a park record must hide the record first, and restore holds left by a crash on the next start.
+- `terminal.park` answered without an error but did not take in one of three live opens (manual park right after worked) → a park is not proven by its reply; check the pane is gone (issue #78).
+
+## import-muster (PR #80, 2026-11-29)
+
+- Importing a tree with a `pyproject.toml` one level down makes `dev_scripts/setup-worktree.sh` run `uv sync` in it, leaving an untracked lockfile in every new worktree → the install proof's "engine/ is clean" check and the shelve and cleanup gates failed; when a branch adds a manifest, start a second session in the worktree and read `git status` before calling it done.
+- The worktree bootstrap only runs when a session starts in the worktree, and a controller that entered it with `EnterWorktree` never triggers it → the per-task reviews saw a clean tree and missed what the branch reviewers (fresh sessions) hit at once.
+- A plan's time budget measured on a machine without Hermes's `.venv` does not hold where the real `hermes` CLI is present: `engine/tests/test_kanban_contract.py` drives it in a fresh home per test (10 to 15 s each) and the suite takes 6 to 7 minutes → budget whole-suite runs at 8 minutes and use single-file runs in task Verify lines.
+- A worktree-isolated Claude Code session refuses compound shell lines that name git (`a && git …`, `sh -c`, `git -C`) → a plan's one-line Verify cannot run as written there; put it in a script file or run the parts one by one.
+- `gh pr view` prints a multi-line hint to stderr when its output is captured → a body read with stderr merged gets the hint pasted into the pull request on the next edit; read it with `2>/dev/null`.
+- A pipe to `tail` hides a long test run's progress and its exit code → an implementer could not tell slow from hung; write the output to a file and read the file.

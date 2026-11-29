@@ -47,7 +47,7 @@ export function palette(themeFile) {
   }
 }
 
-const fileUrl = (path) => "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
+export const fileUrl = (path) => "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
 const picture = (ref) => (ref.startsWith("/") ? fileUrl(ref) : ref)
 
 // Blocks with diagrams turned into Mermaid text, local pictures into file URLs, and `extra` (by index) merged in.
@@ -162,8 +162,10 @@ const render = {
           fill: b.kind === 'area' ? (stacked && i > 0 ? '-1' : 'origin') : false, pointRadius: 0, tension: .2 }))
     const hz = b.horizontal || (b.kind === 'bar' && b.rows.length > 12)
     const scale = { stacked, ...(b.percent ? { max: 100, ticks: { callback: v => v + '%' } } : typeof b.unit === 'string' ? { ticks: { callback: v => v + ' ' + b.unit } } : {}) }
-    const options = donut ? { maintainAspectRatio: false, animation: false, cutout: '62%', plugins: { legend: { position: 'right' } } }
-      : { maintainAspectRatio: false, animation: false, indexAxis: hz ? 'y' : 'x', scales: { x: { stacked }, y: { stacked }, ...(hz ? { x: scale } : { y: scale }) } }
+    // why: hover tooltips repaint the chart on every mouse move, and a remote Herdr viewer can blank the whole pane on each new frame.
+    const events = ['click']
+    const options = donut ? { maintainAspectRatio: false, animation: false, events, cutout: '62%', plugins: { legend: { position: 'right' } } }
+      : { maintainAspectRatio: false, animation: false, events, indexAxis: hz ? 'y' : 'x', scales: { x: { stacked }, y: { stacked }, ...(hz ? { x: scale } : { y: scale }) } }
     later.push(() => new Chart(canvas, { type: donut ? 'doughnut' : b.kind === 'area' ? 'line' : b.kind, data: { labels: b.rows.map(r => r[xi]), datasets }, options }))
     return el('div', { className: donut ? 'chart donut' : 'chart' }, [canvas])
   },
