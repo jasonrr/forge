@@ -350,10 +350,12 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
   if (parked) return true
   if (runs(serve, ['serve', stem]) !== 'yes') return true // ended meanwhile, or its id now runs something else: never park that
   put(record, JSON.stringify({ serve, script }))
-  let reply
-  try { reply = herdr('terminal.park', '--terminal', serve) } catch (e) {
-    // herdr-app prints a refusal and exits 1; no readable reply: the park may have taken effect, keep the record.
-    try { reply = JSON.parse(e.stdout) } catch { /* unsure */ }
+  let reply = park(serve)
+  // Herdr can answer a park without an error and not take it (#78): only the pane leaving herdr-app ls proves it.
+  // Still listed after a short wait: park once more. `listed` null (ls unreadable) proves nothing either way.
+  if (!reply?.error) {
+    for (const end = Date.now() + (Number(process.env.FORGE_SHOW_PARK_MS) || 2000); listed(serve) === true && Date.now() < end; sleep(200));
+    if (listed(serve) === true) reply = park(serve)
   }
   if (reply?.error) { rmSync(record, { force: true }); return true }
   // The window went (quit, or failed) before the record was written, so its mirror did not settle the park: give the
@@ -361,6 +363,22 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
   if (runs(address, ['mirror', stem]) !== 'no') return true
   try { if (!herdr('terminal.keep', '--terminal', serve).error) rmSync(record, { force: true }) } catch { /* left for recover() */ }
   return true
+}
+
+// One `terminal.park`, its reply logged: the parsed reply, a refusal (herdr-app prints it and exits 1) included, or
+// undefined when unreadable (the park may have taken effect).
+function park(serve) {
+  let reply
+  try { reply = herdr('terminal.park', '--terminal', serve) } catch (e) {
+    try { reply = JSON.parse(e.stdout) } catch { /* unsure */ }
+  }
+  console.log(`forge show: ${serve}: terminal.park -> ${reply === undefined ? 'no readable reply' : JSON.stringify(reply)}`)
+  return reply
+}
+
+// Whether terminal t has a pane in this machine's Herdr app (remote panes included); null when herdr-app ls cannot say.
+function listed(t) {
+  try { return terminalsOf(JSON.parse(sh(['herdr-app', 'ls'], { stdio: ['ignore', 'pipe', 'pipe'] }))).some((x) => x.terminal === t) } catch { return null }
 }
 
 // Pages this watcher parked whose window is gone (the mirror was killed hard, or could not settle them). Their serve

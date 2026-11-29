@@ -769,7 +769,7 @@ esac`)
   fake('herdr-app', `echo "$*" >> '${log}'\n${herdrBody}`)
   writeFileSync(join(bin, 'ack'), `#!/usr/bin/env node\nconst fs = require('fs'), d = process.env.FORGE_SHOW_DIR\nfs.writeFileSync(d + '/ack.json', JSON.stringify({ id: JSON.parse(fs.readFileSync(d + '/request.json')).id }))\n`)
   chmodSync(join(bin, 'ack'), 0o755)
-  const env = { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin, FORGE_SHOW_ACK_MS: '300', FORGE_SHOW_READY_MS: '300', FORGE_SHOW_RETRY_MS: '300' }
+  const env = { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin, FORGE_SHOW_ACK_MS: '300', FORGE_SHOW_READY_MS: '300', FORGE_SHOW_RETRY_MS: '300', FORGE_SHOW_PARK_MS: '600' }
   const record = join(local, 't5-chk.parked')
   const seed = () => { mkdirSync(local, { recursive: true }); writeFileSync(record, JSON.stringify({ serve: 'mbp/t5', script: '/r/show/show.mjs' })) }
   return { dir, record, seed, calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : ''), run: () => spawnSync('node', [SHOW, 'watch', VERSION], { encoding: 'utf8', timeout: 15000, env }) }
@@ -788,6 +788,21 @@ test('watch opens a header window for a new remote page, records it, then parks 
   assert.equal(w.calls().match(/hc run /g).length, 1) // the local serve is left alone
   assert.match(w.calls(), /do terminal\.park --terminal mbp\/t5\n/)
   assert.deepEqual(JSON.parse(readFileSync(w.record, 'utf8')), { serve: 'mbp/t5', script: '/r/show/show.mjs' })
+})
+
+test('watch parks once more when the pane is still listed after the first park, and logs every reply', () => {
+  // Herdr can answer a park without an error and not take it (#78): herdr-app ls keeps listing mbp/t5 until a second park.
+  const w = watchRig([remoteServe], acks + `; if [ "$1" = ls ]; then if [ "$(grep -c 'do terminal.park' "$(dirname "$0")/log")" -lt 2 ]; then echo '{"spaces":[{"tabs":[{"terminals":[{"terminal":"mbp/t5","pane":"mbp/p5"}]}]}]}'; else echo '{"spaces":[]}'; fi; fi`)
+  const r = w.run()
+  assert.equal(w.calls().match(/do terminal\.park --terminal mbp\/t5\n/g)?.length, 2)
+  assert.equal(r.stdout.match(/mbp\/t5: terminal\.park -> \{"pending":true\}/g)?.length, 2)
+  assert.ok(existsSync(w.record))
+})
+
+test('watch parks once when the pane leaves herdr-app ls', () => {
+  const w = watchRig([remoteServe], acks + `; if [ "$1" = ls ]; then echo '{"spaces":[]}'; fi`)
+  w.run()
+  assert.equal(w.calls().match(/do terminal\.park /g)?.length, 1)
 })
 
 test('watch keeps a machine-qualified agent address as it is', () => {
