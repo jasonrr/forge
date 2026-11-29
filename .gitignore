@@ -12,3 +12,6 @@ herdr/mods/forge-show/herdr.d.ts
 # worktree bootstrap
 .worktree-bootstrapped
 .worktree-bootstrap.log
+# written by its dependency installs; neither lockfile is tracked
+engine/uv.lock
+/package-lock.json
