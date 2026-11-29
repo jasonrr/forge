@@ -144,8 +144,9 @@ INTERPRETERS = re.compile(r"node|bun|python[0-9.]*")  # programs that run an age
 def runs(argv, kind):
     """True when a command is kind's agent: its program is kind (`claude …`, `/opt/homebrew/bin/codex …`); or its
     program is an interpreter whose script is kind or a script named for it (`node /opt/homebrew/bin/pi`,
-    `bun …/omp.js`); or, for an interpreter or `srt`, the word right after a literal `--` is kind (a wrapper:
-    `node …/srt --settings x.json -- pi …`). Any other word is an argument (`vim pi`, `git log -- codex`), never the agent."""
+    `bun …/omp.js`); or, for an interpreter or `srt`, the command right after a literal `--` is kind (a wrapper:
+    `node …/srt --settings x.json -- pi …`, or omp's role line, wrapped()). Any other word is an argument
+    (`vim pi`, `git log -- codex`), never the agent."""
     if not argv:
         return False
     first = argv[0].rsplit("/", 1)[-1]  # not program(): a path may hold a space
@@ -153,5 +154,21 @@ def runs(argv, kind):
         return True
     if INTERPRETERS.fullmatch(first) and len(argv) > 1 and program(argv[1]).split(".", 1)[0] == kind:
         return True
-    return (INTERPRETERS.fullmatch(first) or first == "srt") and any(
-        word == "--" and i + 1 < len(argv) and program(argv[i + 1]) == kind for i, word in enumerate(argv))
+    return bool((INTERPRETERS.fullmatch(first) or first == "srt") and any(
+        word == "--" and i + 1 < len(argv) and wrapped(argv[i + 1:], kind) for i, word in enumerate(argv)))
+
+
+# omp's role line after srt's `--` (muster/omp.py): copies the wall's proxy into PI_PROXY, then runs omp as $0.
+SH_WRAPPER = 'PI_PROXY="$HTTPS_PROXY" exec "$0" "$@"'
+
+
+def wrapped(rest, kind):
+    """The command after srt's `--` is kind: kind itself, or `sh -c SH_WRAPPER <kind's path> …`, matched only in the
+    argv0 place after that exact script, as one word (hc's argv) or split into words (ps, orca.quiet)."""
+    if program(rest[0]) == kind:
+        return True
+    if program(rest[0]) != "sh" or rest[1:2] != ["-c"]:
+        return False
+    script = SH_WRAPPER.split()
+    after = 3 if rest[2:3] == [SH_WRAPPER] else 2 + len(script) if rest[2:2 + len(script)] == script else None
+    return after is not None and after < len(rest) and program(rest[after]) == kind
