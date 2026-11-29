@@ -19,3 +19,12 @@ What muster did wrong or awkwardly while it was used for this program. Each entr
 - **Cause:** every muster command first rewrites `PATH` to start with `~/.local/bin` (`engine/muster/core.py:207`, there for cron's bare `PATH`), so `shutil.which("muster")` finds the installed copy before the one that is running.
 - **Expected:** a run calls back into the muster that launched it (`sys.argv[0]`), or the plan does not claim otherwise. As it is, two musters on one machine cannot be told apart by `PATH`, and a live run "from a separate install" is only half that: the launch and the brief come from the scratch install, the hooks from the installed one.
 - **Effect on phase 1's proof:** the launch ran from `engine/` and the brief holds `engine/prompts/builder-workflow.md`'s first line; the run reached an open pull request (jasonrr/forge-p1-live#1). The hook calls ran the installed muster (hermes-muster at dd541eb) against the scratch `MUSTER_HOME`. The same gap will meet every later phase's live run until the installed muster is the one from forge (phase 1b).
+
+## 2026-11-29, before handing off phase 2 (MBP-Dev.local, engine at 0.8.0)
+
+### 3. The engine's own suite cannot run inside a shut-in role, and the roadmap assumed it could
+
+- **Command:** every phase plan's Verify line, `bash scripts/test-engine.sh …`, as a pipeline task's check (`muster launch --plan`).
+- **What happened (simulated, not yet in a real run):** a role's verify command runs with a clean environment and its own `HOME`. `scripts/test-engine.sh` looked only for `HERMES_PYTHON` and Hermes's two interpreters under `$HOME/.hermes`, so it would exit 1 with "no Python with pytest" on every task. With the engine's own `.venv` instead (forge#116 adds it as a fallback; `role_prepare` is `cd engine && uv sync`), the test files phase 2 names pass (376 passed, 19 skipped), but the whole suite does not: 368 tests fail because `config.require` wants the `hermes` executable on `PATH` or in `~/.local/bin`.
+- **Expected:** a repository's whole test suite can be the check of a handed-off task. For muster's own suite it cannot, so the coordinator runs the whole suite outside before recommending a merge, and a plan's task Verify lines must name files that pass without Hermes.
+- **Also:** muster's settings needed two edits before forge could be handed work at all: `jasonrr/forge` in `repos` and a `role_prepare` entry for it. Neither the roadmap nor the cutover plan lists them.
