@@ -60,4 +60,18 @@ Pages drawn by an agent on another machine flicker over Herdr's remote connectio
 
 In [OpenMausBot](https://github.com/milind-soni/OpenMausBot), a bot can draw the same charts, tiles, tables, diagrams, pictures and diffs as a card in the chat. On the machine that runs OpenMausBot, run `bash scripts/install-openmausbot-skill.sh` from the main checkout (not a worktree): it links the `forge-show` skill into `~/.claude/skills`. The bot writes the drawing to `.forge-show/` in its working folder (ignored by git) and shows it with OpenMausBot's own `show_html` tool. Logs and choice or confirm questions stay Herdr only.
 
+## Engine (muster)
+
+`engine/` holds muster, the Python engine that runs the same loop under supervision: runs, a ledger, decisions in Telegram or Slack, sandboxed roles and cleanup. Forge works without it. Nothing in the skills, the hook or the Herdr mods needs Python.
+
+Install it standalone from a checkout of this repository:
+
+    uv tool install --editable engine
+
+Or as a Hermes plugin. Hermes installs the `engine` folder as the plugin `muster`:
+
+    hermes plugins install jasonrr/forge#engine
+
+Then follow [engine/README.md](engine/README.md).
+
 MIT.
