@@ -131,3 +131,12 @@
 - `herdr-app do` prints `{"error": …}` and exits 1, so `herdr()` (execFileSync) throws on every refusal and `!herdr(…).error` never sees one → read a refusal from the thrown `e.stdout`; test fakes for herdr-app refusals must exit 1, or the suite passes on a branch real Herdr never takes.
 - A mirror that treats SIGHUP as "the person closed the window" also gets SIGHUP from the watcher's own `hc kill` (hangup first, no signal choice) → any cleanup kill of a process that owns a park record must hide the record first, and restore holds left by a crash on the next start.
 - `terminal.park` answered without an error but did not take in one of three live opens (manual park right after worked) → a park is not proven by its reply; check the pane is gone (issue #78).
+
+## import-muster (PR #80, 2026-11-29)
+
+- Importing a tree with a `pyproject.toml` one level down makes `dev_scripts/setup-worktree.sh` run `uv sync` in it, leaving an untracked lockfile in every new worktree → the install proof's "engine/ is clean" check and the shelve and cleanup gates failed; when a branch adds a manifest, start a second session in the worktree and read `git status` before calling it done.
+- The worktree bootstrap only runs when a session starts in the worktree, and a controller that entered it with `EnterWorktree` never triggers it → the per-task reviews saw a clean tree and missed what the branch reviewers (fresh sessions) hit at once.
+- A plan's time budget measured on a machine without Hermes's `.venv` does not hold where the real `hermes` CLI is present: `engine/tests/test_kanban_contract.py` drives it in a fresh home per test (10 to 15 s each) and the suite takes 6 to 7 minutes → budget whole-suite runs at 8 minutes and use single-file runs in task Verify lines.
+- A worktree-isolated Claude Code session refuses compound shell lines that name git (`a && git …`, `sh -c`, `git -C`) → a plan's one-line Verify cannot run as written there; put it in a script file or run the parts one by one.
+- `gh pr view` prints a multi-line hint to stderr when its output is captured → a body read with stderr merged gets the hint pasted into the pull request on the next edit; read it with `2>/dev/null`.
+- A pipe to `tail` hides a long test run's progress and its exit code → an implementer could not tell slow from hung; write the output to a file and read the file.
