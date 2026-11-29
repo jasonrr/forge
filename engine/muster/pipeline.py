@@ -30,6 +30,8 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
           "folder. The pull request stays a draft.",
     "plan": "There is no plan to go on with: this ends the run, as Stop does.",
     "plan-review": "Accept the plan as written and build it. The pull request stays a draft.",
+    "unpushed": "Block the card: the plan removal and Deviations record could not be pushed. The pull request stays a "
+                "draft.",
 }
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
 FINDINGS_KEPT = 50  # findings kept from one file
@@ -847,6 +849,10 @@ def publishing():
         raise core.LaunchError(f"publishing failed: {adhoc.last_line(error)}") from None
 
 
+class Unpushed(core.LaunchError):
+    """record could not commit or push the plan removal and the Deviations bullets."""
+
+
 def record(run, state):
     """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
     commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
@@ -869,14 +875,17 @@ def record(run, state):
         add = [design]
     else:
         publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
-    with publishing():
-        if remove or add:
-            publish.stage_paths(run, remove, add)
-        # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs
-        # the push. A run with neither path has nothing to commit: its bullets are the comment above.
-        if plan or add:
-            publish.publish(run, message="Remove the plan; record deviations", draft=True,
-                            pr_body=checklist(state["tasks"]))
+    try:
+        with publishing():
+            if remove or add:
+                publish.stage_paths(run, remove, add)
+            # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still
+            # needs the push. A run with neither path has nothing to commit: its bullets are the comment above.
+            if plan or add:
+                publish.publish(run, message="Remove the plan; record deviations", draft=True,
+                                pr_body=checklist(state["tasks"]))
+    except core.LaunchError as error:
+        raise Unpushed(str(error)) from None
 
 
 def conclude_step(run, state):
@@ -892,7 +901,7 @@ def conclude_step(run, state):
             record(run, state)
             publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
         except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
-            return stop(run, state, adhoc.said(error))
+            return stop(run, state, adhoc.said(error), unpushed=isinstance(error, Unpushed))
         pr, why = adhoc.verify(run)
         if why:
             return stop(run, state, f"the pull request is not finished: {why}")
@@ -969,14 +978,14 @@ def where(state):
     return "the branch review"
 
 
-def stop(run, state, why):
+def stop(run, state, why, unpushed=False):
     """Ask the human: a held question, then the page. The step and its sessions stay, so the human can look at the
     tab. A request a crash left behind is adopted, never asked twice."""
     card = run["card"]
     if state["request"]:
         page(run, state)
         return
-    state["why"] = why
+    state.update(why=why, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip)
     save(card, state)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
     req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
@@ -991,7 +1000,9 @@ def stop(run, state, why):
             questions=[{"text": text, "header": QUESTION_HEADER, "multi": False, "options": [
                 {"label": "Retry",
                  "description": "Run this step again in a fresh session. Type a note instead to retry with it."},
-                {"label": "Skip", "description": SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
+                {"label": "Skip",
+                 "description": SKIP_SAYS["unpushed"] if unpushed else
+                 SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
                 {"label": "Stop the pipeline", "description": "End the run here. The pull request stays a draft."}]}],
             choices=[CHOICES])
     state["request"] = req["id"]
@@ -1058,6 +1069,12 @@ def skip(run, state):
         save(run["card"], state)
         answered(run, state)  # first: a replayed decision would skip task 1, and a stop would re-page the old request
         return accept_plan(run, state, [])
+    if state["step"] == "conclude" and state.get("unpushed"):  # the branch review ran: nothing is skipped or discarded
+        if events.status(run["card"]) == "ready":
+            core.kanban("block", "--kind", "needs_input", run["card"], "The plan removal and Deviations record could "
+                        f"not be pushed, so the pull request stays a draft: {state['pr']}")
+        state["step"] = "finished"
+        return answered(run, state)
     branch = state["step"] not in TASK_STEPS
     if not branch or state["step"] == "branch-fix":
         try:

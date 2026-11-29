@@ -487,3 +487,27 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
     settle(br)
     assert len(br["commits"]) == before + 1  # the fake records each call that would push
     assert br["ready"] == 1 and state(br)["step"] == "finished"
+
+
+def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatch):
+    run_keys(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+
+    def refused(run, **kw):
+        raise core.CommandError("git push: exit 1")
+    monkeypatch.setattr(publish, "publish", refused)
+    passing(br)
+    settle(br)
+    [req] = requests(br)
+    [skip] = [o["description"] for o in req["questions"][0]["options"] if o["label"] == "Skip"]
+    assert "plan removal and Deviations record" in skip and "draft" in skip and "patch" not in skip
+    answer(br, "Skip")
+    advance(br)
+    s = state(br)
+    assert s["step"] == "finished" and not s["branch_skipped"] and s["request"] is None
+    assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
+    assert br["board"]["kinds"][br["card"]] == "needs_input"
+    assert block_text(br["board"], br["card"]) == (
+        "The plan removal and Deviations record could not be pushed, so the pull request stays a draft: " + PR)
+
