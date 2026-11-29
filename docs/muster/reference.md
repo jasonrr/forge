@@ -457,7 +457,9 @@ carries `"api": 1`.
   top-level keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title` and
-  `updated_at`. A request belongs to the run whose `card` equals the request's `ledger`.
+  `updated_at`. A request belongs to the run whose `card` equals the request's `ledger`. A run's `state` is `unsent`
+  when nothing records that its brief was sent: its launch failed or has not finished, or the run has no progress
+  record.
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
   could not be read.
 

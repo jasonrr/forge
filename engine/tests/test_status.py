@@ -62,6 +62,7 @@ def files_world(monkeypatch):
     ask(PIPE)
     card(OLD)
     adhoc_run(OLD, branch="fix/lens-cap")
+    progress.launched(OLD, runs.run_dir(OLD), "x")
     card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
          comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
     return status.snapshot(time.time())
@@ -101,6 +102,14 @@ def test_a_role_run_is_locked_in_and_the_old_builder_is_not(home):
     adhoc_run(OLD)
     assert (one(PIPE)["locked_in"], one(PIPE)["role"]) == (True, "debugger")
     assert (one(OLD)["locked_in"], one(OLD)["role"]) == (False, None)
+
+
+def test_a_run_whose_brief_was_never_sent_is_not_reported_as_dispatched(home):
+    card(OLD, "blocked", block_kind="capability")
+    adhoc_run(OLD)
+    first, later = (status.snapshot(now)["runs"][0] for now in (1_000_000, 2_000_000))
+    assert (first["state"], first["text"]) == ("unsent", "No record that the brief was sent")
+    assert later == first
 
 
 def test_an_issue_run_is_read_from_intake(home):
