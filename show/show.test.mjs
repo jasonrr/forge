@@ -105,7 +105,7 @@ const rig = (herdrBody) => {
   const fake = (name, body) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755) }
   fake('herdr-app', `echo "$*" >> '${log}'\nif [ "$1" = ls ]; then echo '{"spaces":[{"tabs":[{"terminals":[{"terminal":"t1","pane":"p1"},{"terminal":"t9","pane":"p9"}]}]}]}'; else ${herdrBody}; fi`)
   fake('defaults', 'echo Dark')
-  fake('hc', `echo "hc $*" >> '${log}'\nif [ "$1" = run ]; then echo '{"address":"t9"}'; fi`)
+  fake('hc', `echo "hc $*" >> '${log}'\nif [ "$1" = run ]; then echo '{"address":"t9"}'; fi\nif [ "$1" = get ] && [ "$2" = t9 ]; then echo '{"state":"live","argv":["node","show.mjs","pick"],"exit_code":null,"finished_ms":null}'; elif [ "$1" = get ]; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi`)
   writeFileSync(join(bin, 'ack'), `#!/usr/bin/env node\nconst fs = require('fs'), d = process.env.FORGE_SHOW_DIR\nfs.writeFileSync(d + '/ack.json', JSON.stringify({ id: JSON.parse(fs.readFileSync(d + '/request.json')).id }))\n`)
   chmodSync(join(bin, 'ack'), 0o755)
   const env = { FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin, HC_TERMINAL_ID: 't1', HOME: tmp() }
@@ -216,6 +216,17 @@ test('open ends a parked page terminal when the view has no page blocks', () => 
   assert.match(t.calls(), /hc kill t7\n/)
   assert.doesNotMatch(t.calls(), /pane\.close --pane pGone/)
   assert.equal(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')).panes.page, undefined)
+})
+
+test('open keeps a page pane hc could not check and opens no second pane', () => {
+  const t = rig(`echo '{"pane":"p2","terminal":"t2"}'`)
+  const bin = t.env.FORGE_SHOW_PATH_FIRST
+  writeFileSync(join(bin, 'hc'), `#!/bin/sh\necho "hc $*" >> '${join(bin, 'log')}'\nif [ "$1" = get ]; then echo 'connection lost' >&2; exit 1; fi\n`)
+  t.theme(); seedParked(t)
+  const r = open(stats, t.env)
+  assert.match(JSON.parse(r.stdout).result, /Could not check its page pane; it may be hidden\./)
+  assert.doesNotMatch(t.calls(), /pane\.split/)
+  assert.deepEqual(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')).panes.page, { pane: 'pGone', terminal: 't7' })
 })
 
 test('runs tells running, gone and unknown apart', () => {

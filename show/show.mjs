@@ -288,7 +288,8 @@ function open(view) {
   const cwd = view.cwd ?? process.cwd()
   const alive = (p) => p && terminals.some((t) => t.terminal === p.terminal && t.pane === p.pane)
   // A page terminal parked by the Mac's watcher (show.mjs watch) runs with no pane, so it is not in herdr-app ls.
-  const parked = (p) => Boolean(p) && !alive(p) && typeof p.terminal === 'string' && runs(p.terminal, ['serve', stem]) === 'yes'
+  // 'alive' (in ls), 'yes' (parked), 'no' (none or gone), or 'unknown' (hc could not say: never replace or end it).
+  const pageState = (p) => !p ? 'no' : alive(p) ? 'alive' : typeof p.terminal === 'string' ? runs(p.terminal, ['serve', stem]) : 'no'
   let panes = {}
   try { panes = read(path(stem + '.json')).panes ?? {} } catch { /* first show of this pane */ }
   mkdirSync(DIR(), { recursive: true })
@@ -329,16 +330,17 @@ function open(view) {
 
   let opened = false
   try {
+    const state = pageState(panes.page)
     if (page.length) {
       writePage(stem, stored, {})
-      if (!alive(panes.page) && !parked(panes.page)) {
+      if (state === 'no') {
         panes.page = split(view.placement ?? 'right', me.pane, ['node', SELF, 'serve', stem])
         opened = true
-      }
-    } else if (alive(panes.page)) {
+      } else if (state === 'unknown') note += ' Could not check its page pane; it may be hidden.'
+    } else if (state === 'alive') {
       herdr('pane.close', '--pane', panes.page.pane)
       delete panes.page
-    } else if (parked(panes.page)) {
+    } else if (state === 'yes') {
       sh(['hc', 'kill', panes.page.terminal])
       delete panes.page
     }
