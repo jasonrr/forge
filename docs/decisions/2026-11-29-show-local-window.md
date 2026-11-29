@@ -1,0 +1,35 @@
+# Show pages from remote machines in a local floating window
+
+## Problem
+
+A show page opened by an agent on another machine (mbp-dev) runs terminal-browser there. The Mac only views its pixels over Herdr's remote path, and every new frame there can blank the whole pane: page updates, hover, every scroll tick. A desktop viewing a local terminal never flickers (see docs/learnings.md, show-pane-remote). Herdr keeps every pane of a remote space on that machine, and a mod pane can't hold a terminal, so the page can't become a local pane. A local floating window can show it.
+
+## Chosen approach
+
+Automatic, on the Mac only:
+
+1. **`show.mjs watch`** runs in a kept hc terminal named `forge-show-watch`. It follows `hc events --json`, which pushes every terminal change, including those on other machines. When a terminal on another machine (address `<machine>/tN`) starts with argv `node …/show.mjs serve <stem>` after the watcher started, it opens a mirror window for it. It first asks that machine's `show.mjs parks`. A copy too old to answer `yes` doesn't know about parked pages, and would split a second pane on every update, so its page is left as a pane.
+2. **Starting the watcher:** `scripts/install-herdr-mod.sh --watch` (opt-in, run on the machine you sit at) writes the marker `~/.cache/forge/show/watch-on` and starts it. `node show.mjs watch --ensure` starts it only where that marker exists, and replaces a running one only when its own forge version is newer. Claude, Codex and omp each have their own copy of forge, and replacing on a path mismatch would make them kill each other's watcher. `--ensure` runs from `show open`, `hooks/session-start.sh` and `pi/extensions/show.ts`. Herdr's unique terminal names stop two starts at once from running two watchers.
+3. **`show.mjs mirror <machine> <stem> <serve>`** runs in a local terminal. It copies the remote `<stem>.html` and `.v.js` into `~/.cache/forge/show/remote/<machine>/` with `hc exec --on <machine> cat`, and copies the page's image and compare pictures (`file://` URLs) with `base64`, rewriting those URLs. It runs terminal-browser on the local page, and checks the remote `.v.js` every 1.5 s, copying the page when it changes.
+   - It exits when the remote serve has ended, and the window then closes itself. A dropped connection doesn't count as ended.
+   - If the person quits terminal-browser, or the mirror is killed, it ends a page it parked, like Close. If terminal-browser fails, it gives the remote pane back (`terminal.keep`). When it can't reach the machine to do either, it leaves the park record for the watcher to recover.
+4. **The window:** the forge-show helper opens an overlay `window` with `key: show-<machine>-<stem>` and `keep: true`, so it remembers its spot and reopens after a restart or layout switch. Its layout is a 28 px forge-show header block above the mirror terminal. The header shows the page title and two buttons:
+   - **Show workspace:** `agent.focus` on the agent that drew the page.
+   - **Close:** ends the remote serve, then the mirror. If the remote machine can't be reached, it leaves the window open rather than strand a parked page.
+
+   When a kept window reopens, the header checks its mirror is still that mirror, and closes the window otherwise: terminal ids are reused after a restart.
+5. **Park the remote pane** with `terminal.park` once the helper acks, the mirror runs, and the serve is still that page's serve. Its serve keeps running, so command blocks still refresh. The watcher records each park in `remote/<machine>/<stem>.parked`. On start it reopens a window for any recorded page whose serve still runs with no mirror, so a mirror killed hard (an hc core restart) doesn't leave the page invisible. If no Mac window acks, nothing is parked and the phone keeps the pane.
+6. **Remote `show open`:** treat a page terminal that is parked but still that page's serve (`hc get`: live, argv has `serve` and the stem) as open. Write the page and don't split, and on removal kill it instead of `pane.close`.
+
+## Cut and why
+
+- **Log panes:** not mirrored. They're text, so they don't flicker.
+- **Mirroring panes already open when the watcher starts:** a first start could pop a window for every old remote pane at once. Reopen a page with a show call instead. Pages this feature parked are the exception (step 5), because nothing else would ever show them again.
+- **Pinning the window to its space:** Herdr overlay windows float over every space. Chosen: open over whatever is shown.
+- **Restart from forge Home, and reconnecting `hc events` inside the watcher:** `hc events` only ends when the core does, and the core ending ends the watcher's own terminal too. Session start and show calls restart it.
+- **Following a page's later title in the header:** the title is fixed when the window opens; the page's own heading shows the current one.
+
+## Open questions
+
+- With a Mac window open, a parked page isn't visible on the phone. Accepted for now; revisit if the phone matters more than the desktop.
+- Closing an overlay window can't be done by name (`overlay.close`), and a window closes itself when its terminal ends. Close in the header and quitting terminal-browser both end the page; a mirror killed hard is recovered by the watcher's next start (step 5).
