@@ -1,0 +1,6 @@
+__pycache__/
+.pytest_cache/
+.venv/
+
+.claude/tally-dev-loop.md
+*.egg-info/
