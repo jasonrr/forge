@@ -234,7 +234,7 @@ async function mirror(machine, stem, serve) {
   const finish = (how, code = 0) => {
     if (ending) return
     ending = true
-    rmSync(ready, { force: true })
+    try { if (readFileSync(ready, 'utf8') === serve) rmSync(ready) } catch { /* not there */ } // a newer mirror's is left
     try { child?.kill() } catch { /* already gone */ }
     const own = mine()
     let settled = how === 'ended' || !own
@@ -253,7 +253,7 @@ async function mirror(machine, stem, serve) {
     return finish('failed', 1)
   }
   child = spawn('terminal-browser', ['open', file], { stdio: 'inherit', env: env() })
-  child.on('spawn', () => put(ready, ''))
+  child.on('spawn', () => put(ready, serve))
   child.on('exit', (code) => finish(code === 0 ? 'quit' : 'failed', code ?? 1))
   child.on('error', async () => {
     console.log(`forge show: terminal-browser is not installed (brew install …); the page is at ${file}`)
@@ -321,13 +321,19 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
   const agent = typeof view.terminal === 'string' ? (view.terminal.includes('/') ? view.terminal : machine + '/' + view.terminal) : null
   const header = { title: String(view.title ?? stem), agent, serve, mirror: address }
   let shown = askHelper('', false, [{ terminal: address, key: `show-${machine}-${stem}`, keep: true, width: 0.45, height: 0.8, header }])
-  for (const end = Date.now() + (Number(process.env.FORGE_SHOW_READY_MS) || 5000); shown && !existsSync(ready) && Date.now() < end; sleep(100));
-  shown = shown && existsSync(ready) && runs(address, ['mirror', stem]) === 'yes'
-  if (!shown) { try { sh(['hc', 'kill', address]) } catch { /* gone already */ } return }
+  const isReady = () => { try { return readFileSync(ready, 'utf8') === serve } catch { return false } }
+  for (const end = Date.now() + (Number(process.env.FORGE_SHOW_READY_MS) || 5000); shown && !isReady() && Date.now() < end; sleep(100));
+  shown = shown && isReady() && runs(address, ['mirror', stem]) === 'yes'
+  const record = join(dir, stem + '.parked')
+  if (!shown) {
+    // A parked page gets its pane back first: with its record gone, the killed mirror leaves the serve alone.
+    if (parked) try { if (!herdr('terminal.keep', '--terminal', serve).error) rmSync(record, { force: true }) } catch { /* left for recover() */ }
+    try { sh(['hc', 'kill', address]) } catch { /* gone already */ }
+    return
+  }
   opened.set(key, { serve, mirror: address })
   if (parked) return
   if (runs(serve, ['serve', stem]) !== 'yes') return // ended meanwhile, or its id now runs something else: never park that
-  const record = join(dir, stem + '.parked')
   put(record, JSON.stringify({ serve, script }))
   let ok = false
   try { ok = !herdr('terminal.park', '--terminal', serve).error } catch { /* not parked */ }
@@ -339,9 +345,8 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
 }
 
 // Pages this watcher parked whose window is gone (the mirror was killed hard, or could not settle them). Their serve
-// runs with no pane anywhere, so nothing else would show them again. `mirrored`: "<machine>/<stem>" with a live
-// mirror. Returns how many could not be checked (their machine unreachable), to try again later.
-function recover(mirrored) {
+// runs with no pane anywhere, so nothing else would show them again. Returns how many could not be checked (their machine unreachable), to try again later.
+function recover() {
   let unsure = 0
   let machines = []
   try { machines = readdirSync(path('remote')) } catch { return 0 }
@@ -354,7 +359,7 @@ function recover(mirrored) {
       let rec
       try { rec = read(file) } catch { continue }
       const key = machine + '/' + stem
-      if (!MACHINE.test(machine) || !STEM.test(stem) || mirrored.has(key)) continue
+      if (!MACHINE.test(machine) || !STEM.test(stem)) continue
       if (opened.has(key) && runs(opened.get(key).mirror, ['mirror', stem]) === 'yes') continue
       const state = runs(rec.serve, ['serve', stem])
       if (state === 'no') rmSync(file, { force: true })
@@ -377,13 +382,12 @@ async function watch() {
     let m
     try { m = JSON.parse(line) } catch { return }
     if (Array.isArray(m?.terminals)) {
-      const mirrored = new Set()
       for (const t of m.terminals) {
         const a = Array.isArray(t?.argv) ? t.argv : []
         const i = a.indexOf('mirror')
-        if (t?.state === 'live' && i >= 0) mirrored.add(a[i + 1] + '/' + a[i + 2])
+        if (t?.state === 'live' && i >= 0 && typeof t.address === 'string') opened.set(a[i + 1] + '/' + a[i + 2], { serve: a[i + 3], mirror: t.address })
       }
-      const again = () => { if (recover(mirrored) > 0) setTimeout(again, Number(process.env.FORGE_SHOW_RETRY_MS) || 15000) }
+      const again = () => { if (recover() > 0) setTimeout(again, Number(process.env.FORGE_SHOW_RETRY_MS) || 15000) }
       return again()
     }
     const s = serveOf(line)

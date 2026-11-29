@@ -739,7 +739,7 @@ test('serveOf finds a remote page serve and nothing else', () => {
 const mirrorT9 = { state: 'live', argv: ['node', '/l/show.mjs', 'mirror', 'mbp', 't5-chk', 'mbp/t5'], exit_code: null, finished_ms: null }
 const serveT5 = { state: 'live', argv: ['node', '/r/show/show.mjs', 'serve', 't5-chk'], exit_code: null, finished_ms: null }
 // A Mac with fake hc and herdr-app: hc events prints `lines`, then stays open o.hold seconds and ends; mbp's show folder
-// is `remote`. hc run touches the mirror's ready file unless o.ready is false. o.parks: mbp's show.mjs answer to `parks`.
+// is `remote`. hc run writes the mirror's ready file (its serve) unless o.ready is false. o.parks: mbp's show.mjs answer to `parks`.
 // o.mirror: the shell for `hc get t9`. o.serve: the shell for `hc get mbp/t5` ($n counts those calls). o.agent: the stored view's terminal.
 const watchRig = (lines, herdrBody, o = {}) => {
   const dir = tmp(), bin = tmp(), remote = tmp(), log = join(bin, 'log')
@@ -752,7 +752,7 @@ const watchRig = (lines, herdrBody, o = {}) => {
 case "$1" in
 events) cat '${join(bin, 'events')}'; sleep ${o.hold ?? 0} ;;
 exec) case "$6" in *parks*) echo '${o.parks ?? 'yes'}' ;; *) cat '${remote}'/"$8" ;; esac ;;
-run) ${o.ready === false ? '' : `mkdir -p '${local}'; touch '${join(local, 't5-chk.ready')}';`} echo '{"address":"t9"}' ;;
+run) ${o.ready === false ? '' : `mkdir -p '${local}'; printf mbp/t5 > '${join(local, 't5-chk.ready')}';`} echo '{"address":"t9"}' ;;
 get) case "$2" in
   t9) ${o.mirror ?? `echo '${JSON.stringify(mirrorT9)}'`} ;;
   mbp/t5) n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'; ${o.serve ?? `echo '${JSON.stringify(serveT5)}'`} ;;
@@ -879,4 +879,20 @@ test('watch gives the pane back when the window went in the gap before its park 
   assert.match(w.calls(), /do terminal\.park --terminal mbp\/t5\n/)
   assert.match(w.calls(), /do terminal\.keep --terminal mbp\/t5\n/)
   assert.ok(!existsSync(w.record))
+})
+
+test('watch gives a parked page its pane back when the reopened window never shows, and spares its serve', () => {
+  const w = watchRig([snapshot([])], `if [ "$2" = terminal.keep ]; then echo '{"pane":"mbp/p1"}'; fi`)
+  w.seed()
+  w.run()
+  assert.match(w.calls(), /do terminal\.keep --terminal mbp\/t5\n/)
+  assert.match(w.calls(), /hc kill t9\n/)
+  assert.doesNotMatch(w.calls(), /hc kill mbp\/t5/)
+  assert.ok(!existsSync(w.record))
+})
+
+test('watch opens no second window for a re-announced serve whose mirror was running before it started', () => {
+  const w = watchRig([snapshot([{ address: 't9', state: 'live', argv: mirrorT9.argv }]), remoteServe], acks)
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc run |terminal\.park/)
 })
