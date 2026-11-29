@@ -262,3 +262,18 @@ def test_deviations_and_the_design_section():
     once = pipeline.with_deviations("# D\n\n## Deviations\n\nNone.\n\n## Later\nx\n", bullets)
     assert "None." not in once and once.index(bullets[-1]) < once.index("## Later\nx\n")
     assert pipeline.with_deviations(once, bullets) == once
+
+
+def test_the_deviations_section_is_never_taken_from_a_code_fence():
+    bullets = ["- T1 commit 1a2b3c4 — deviation: none — parked: none"]
+    example = "```markdown\n## Deviations\n\nNone.\n```\n"
+    quoted = f"# D\n\n## Shape\n\n{example}\n## Next\nx\n"
+    assert pipeline.with_deviations(quoted, bullets) == quoted + f"\n## Deviations\n\n{bullets[0]}\n"
+    # a fence inside the real section keeps its blank line, its "None." and its "## " line; a quoted bullet is not one
+    inside = f"```text\n## Later\n\nNone.\n{bullets[0]}\n```"
+    out = pipeline.with_deviations(f"# D\n\n## Deviations\n\n{inside}\n", bullets)
+    assert out == f"# D\n\n## Deviations\n\n{inside}\n{bullets[0]}\n"
+    for text in ("# D\n\n````\n```\n", "# D\n\n## Deviations\n\n~~~\nopen\n"):  # a fence left open is closed first
+        once = pipeline.with_deviations(text, bullets)
+        assert once.endswith(f"\n{bullets[0]}\n") and pipeline.with_deviations(once, bullets) == once
+        assert bullets[0] in pipeline._outside_fences(once.splitlines())

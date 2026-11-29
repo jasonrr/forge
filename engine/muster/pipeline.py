@@ -290,14 +290,22 @@ def deviations(state):
 
 def with_deviations(text, bullets):
     """The design's text with each bullet once under ## Deviations: the section is made at the end when missing, and
-    a lone "None." goes once there is a bullet."""
+    a lone "None." goes once there is a bullet. A heading or a line inside a code fence is the design's example and
+    stays as it is."""
     lines = text.rstrip("\n").split("\n")
-    if "## Deviations" not in lines:
+    if not list(_scan(lines + [""]))[-1][1]:  # a fence left open would swallow the bullets, and a repeat adds more
+        lines.append(next(m.group(1) for i in reversed(range(len(lines)))  # close it: the last fence opened
+                          if (m := _FENCE.match(lines[i])) and list(_scan(lines[:i] + [""]))[-1][1]))
+    heads = [(i, s) for i, (s, outside) in enumerate(_scan(lines)) if outside and s.startswith("## ")]
+    at = next((i for i, s in heads if s == "## Deviations"), None)
+    if at is None:
         lines += ["", "## Deviations"]
-    start = lines.index("## Deviations") + 1
-    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
-    body = [s for s in lines[start:end] if s.strip() and s.strip() != "None."]
-    body += [b for b in bullets if b not in body]
+        at = len(lines) - 1
+    start = at + 1
+    end = next((i for i, _ in heads if i > at), len(lines))
+    section = list(_scan(lines[start:end]))
+    body = [s for s, outside in section if not outside or s.strip() not in ("", "None.")]
+    body += [b for b in bullets if (b, True) not in section]
     return "\n".join(lines[:start] + [""] + body + ([""] + lines[end:] if lines[end:] else [])) + "\n"
 
 
@@ -833,7 +841,8 @@ def record(run, state):
     """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
     commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
     in the file is not written again. With no design file in the worktree the bullets are a pull request comment.
-    Raises LaunchError, for the human to decide, with no open pull request or when the commit cannot be pushed."""
+    Raises LaunchError, for the human to decide, with no open pull request. A CommandError propagates: the next flush
+    repeats the step."""
     old = state.get("design")  # a --design run names both files by the design's file name
     plan = run.get("plan") or (f"docs/plans/{old}" if old else None)
     design = run.get("design") or (f"docs/decisions/{old}" if old else None)
@@ -849,16 +858,13 @@ def record(run, state):
         add = [design]
     else:
         publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
-    try:
-        if remove or add:
-            publish.stage_paths(run, remove, add)
-        # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs
-        # the push. A run with neither path has nothing to commit: its bullets are the comment above.
-        if plan or add:
-            publish.publish(run, message="Remove the plan; record deviations", draft=True,
-                            pr_body=checklist(state["tasks"]))
-    except core.CommandError as error:  # a refused push would be refused on every flush: ask, as the other steps do
-        raise core.LaunchError(f"publishing failed: {adhoc.last_line(error)}") from None
+    if remove or add:
+        publish.stage_paths(run, remove, add)
+    # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs the
+    # push. A run with neither path has nothing to commit: its bullets are the comment above.
+    if plan or add:
+        publish.publish(run, message="Remove the plan; record deviations", draft=True,
+                        pr_body=checklist(state["tasks"]))
 
 
 def conclude_step(run, state):
