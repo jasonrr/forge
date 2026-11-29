@@ -6,9 +6,10 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder, runs, localPictures } from './show.mjs'
+import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder, runs, localPictures, serveOf } from './show.mjs'
 
 const SHOW = new URL('./show.mjs', import.meta.url).pathname
+const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
 const tmp = () => mkdtempSync(join(tmpdir(), 'forge-show-'))
 
 test('stemOf', () => assert.equal(stemOf('mbp-dev/T2', 'chart'), 'mbp-dev-t2-chart'))
@@ -720,4 +721,162 @@ test('mirror retries a picture it could not copy until the copy lands', () => {
 test('mirror refuses a bad machine or stem', () => {
   const r = spawnSync('node', [SHOW, 'mirror', 'a b', 't5-chk', 'x/t5'], { encoding: 'utf8', env: { ...process.env, FORGE_SHOW_DIR: tmp() } })
   assert.notEqual(r.status, 0)
+})
+
+const created = (terminal, argv) => JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'created', terminal, seq: 1, data: { address: terminal, argv } } })
+
+test('serveOf finds a remote page serve and nothing else', () => {
+  assert.deepEqual(serveOf(created('mbp-dev/t5', ['node', '/p/forge/show/show.mjs', 'serve', 't5-chk'])), { machine: 'mbp-dev', stem: 't5-chk', serve: 'mbp-dev/t5', script: '/p/forge/show/show.mjs' })
+  assert.equal(serveOf(created('t5', ['node', '/p/show/show.mjs', 'serve', 't5-chk'])), null) // this machine
+  assert.equal(serveOf(created('mbp-dev/t5', ['node', '/p/show/show.mjs', 'log', 't5-chk', '0'])), null)
+  assert.equal(serveOf(created('mbp-dev/t5', ['node', '/p/show/show.mjs', 'serve', '../etc'])), null)
+  assert.equal(serveOf(created('m b/t5', ['node', '/p/show/show.mjs', 'serve', 't5-chk'])), null)
+  assert.equal(serveOf(JSON.stringify({ jsonrpc: '2.0', method: 'event', params: { type: 'finished', terminal: 'mbp-dev/t5', data: {} } })), null)
+  assert.equal(serveOf('{"channel":null,"seq":1,"terminals":[]}'), null)
+  assert.equal(serveOf('not json'), null)
+})
+
+const mirrorT9 = { state: 'live', argv: ['node', '/l/show.mjs', 'mirror', 'mbp', 't5-chk', 'mbp/t5'], exit_code: null, finished_ms: null }
+const serveT5 = { state: 'live', argv: ['node', '/r/show/show.mjs', 'serve', 't5-chk'], exit_code: null, finished_ms: null }
+// A Mac with fake hc and herdr-app: hc events prints `lines`, then stays open o.hold seconds and ends; mbp's show folder
+// is `remote`. hc run touches the mirror's ready file unless o.ready is false. o.parks: mbp's show.mjs answer to `parks`.
+// o.mirror: the shell for `hc get t9`. o.serve: the shell for `hc get mbp/t5` ($n counts those calls). o.agent: the stored view's terminal.
+const watchRig = (lines, herdrBody, o = {}) => {
+  const dir = tmp(), bin = tmp(), remote = tmp(), log = join(bin, 'log')
+  const local = join(dir, 'remote', 'mbp')
+  writeFileSync(join(remote, 't5-chk.json'), JSON.stringify({ title: 'Review', terminal: o.agent ?? 't4' }))
+  writeFileSync(join(remote, 't5-chk.v.js'), 'window.__v="v1"')
+  writeFileSync(join(bin, 'events'), lines.join('\n') + '\n')
+  const fake = (name, body) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755) }
+  fake('hc', `echo "hc $*" >> '${log}'
+case "$1" in
+events) cat '${join(bin, 'events')}'; sleep ${o.hold ?? 0} ;;
+exec) case "$6" in *parks*) echo '${o.parks ?? 'yes'}' ;; *) cat '${remote}'/"$8" ;; esac ;;
+run) ${o.ready === false ? '' : `mkdir -p '${local}'; touch '${join(local, 't5-chk.ready')}';`} echo '{"address":"t9"}' ;;
+get) case "$2" in
+  t9) ${o.mirror ?? `echo '${JSON.stringify(mirrorT9)}'`} ;;
+  mbp/t5) n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'; ${o.serve ?? `echo '${JSON.stringify(serveT5)}'`} ;;
+  esac ;;
+esac`)
+  fake('herdr-app', `echo "$*" >> '${log}'\n${herdrBody}`)
+  writeFileSync(join(bin, 'ack'), `#!/usr/bin/env node\nconst fs = require('fs'), d = process.env.FORGE_SHOW_DIR\nfs.writeFileSync(d + '/ack.json', JSON.stringify({ id: JSON.parse(fs.readFileSync(d + '/request.json')).id }))\n`)
+  chmodSync(join(bin, 'ack'), 0o755)
+  const env = { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin, FORGE_SHOW_ACK_MS: '300', FORGE_SHOW_READY_MS: '300', FORGE_SHOW_RETRY_MS: '300' }
+  const record = join(local, 't5-chk.parked')
+  const seed = () => { mkdirSync(local, { recursive: true }); writeFileSync(record, JSON.stringify({ serve: 'mbp/t5', script: '/r/show/show.mjs' })) }
+  return { dir, record, seed, calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : ''), run: () => spawnSync('node', [SHOW, 'watch', VERSION], { encoding: 'utf8', timeout: 15000, env }) }
+}
+const acks = `if [ "$2" = mod.open ]; then ack; fi; if [ "$2" = terminal.park ]; then echo '{"pending":true}'; fi`
+const remoteServe = created('mbp/t5', ['node', '/r/show/show.mjs', 'serve', 't5-chk'])
+const snapshot = (terminals) => JSON.stringify({ channel: null, seq: 1, terminals })
+
+test('watch opens a header window for a new remote page, records it, then parks the remote pane', () => {
+  const w = watchRig([snapshot([]), created('t3', ['node', '/l/show/show.mjs', 'serve', 't3-x']), remoteServe], acks)
+  const r = w.run()
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  const floats = JSON.parse(readFileSync(join(w.dir, 'request.json'), 'utf8')).floats
+  assert.deepEqual(floats, [{ terminal: 't9', key: 'show-mbp-t5-chk', keep: true, width: 0.45, height: 0.8, header: { title: 'Review', agent: 'mbp/t4', serve: 'mbp/t5', mirror: 't9' } }])
+  assert.match(w.calls(), /hc run --bg --json --no-notify --rm --outlive-parent node \S+show\.mjs mirror mbp t5-chk mbp\/t5\n/)
+  assert.equal(w.calls().match(/hc run /g).length, 1) // the local serve is left alone
+  assert.match(w.calls(), /do terminal\.park --terminal mbp\/t5\n/)
+  assert.deepEqual(JSON.parse(readFileSync(w.record, 'utf8')), { serve: 'mbp/t5', script: '/r/show/show.mjs' })
+})
+
+test('watch keeps a machine-qualified agent address as it is', () => {
+  const w = watchRig([remoteServe], acks, { agent: 'mbp/t4' })
+  w.run()
+  assert.equal(JSON.parse(readFileSync(join(w.dir, 'request.json'), 'utf8')).floats[0].header.agent, 'mbp/t4')
+})
+
+test('watch parks nothing and ends the mirror when no window acks, or the browser never starts', () => {
+  for (const w of [watchRig([remoteServe], 'true'), watchRig([remoteServe], acks, { ready: false })]) {
+    w.run()
+    assert.match(w.calls(), /hc kill t9\n/)
+    assert.doesNotMatch(w.calls(), /terminal\.park/)
+    assert.ok(!existsSync(w.record))
+  }
+})
+
+test('watch removes its record when the park fails', () => {
+  const w = watchRig([remoteServe], `if [ "$2" = mod.open ]; then ack; fi; if [ "$2" = terminal.park ]; then echo '{"error":"no"}'; fi`)
+  w.run()
+  assert.match(w.calls(), /terminal\.park/)
+  assert.ok(!existsSync(w.record))
+})
+
+test('watch leaves a page from a show.mjs that predates parking as a pane', () => {
+  const w = watchRig([remoteServe], acks, { parks: '' })
+  w.run()
+  assert.doesNotMatch(w.calls(), /hc run |terminal\.park|mod\.open/)
+})
+
+test('watch does not park a serve whose id now runs something else', () => {
+  const w = watchRig([remoteServe], acks, { serve: `echo '${JSON.stringify({ ...serveT5, argv: ['/bin/zsh'] })}'` })
+  w.run()
+  assert.doesNotMatch(w.calls(), /terminal\.park/)
+})
+
+test('watch does not open a second window when the same serve is announced again', () => {
+  const w = watchRig([remoteServe, remoteServe], acks)
+  w.run()
+  assert.equal(w.calls().match(/hc run /g).length, 1)
+})
+
+test('watch reopens a window for a page it parked whose mirror is gone, without parking again', () => {
+  const w = watchRig([snapshot([])], acks)
+  w.seed()
+  w.run()
+  assert.match(w.calls(), /mirror mbp t5-chk mbp\/t5/)
+  assert.doesNotMatch(w.calls(), /terminal\.park/)
+})
+
+test('watch retries a parked page while its machine is unreachable', () => {
+  const w = watchRig([snapshot([])], acks, { hold: 3, serve: `if [ $n = 1 ]; then echo 'connection lost' >&2; exit 1; fi; echo '${JSON.stringify(serveT5)}'` })
+  w.seed()
+  w.run()
+  assert.match(w.calls(), /mirror mbp t5-chk mbp\/t5/)
+})
+
+test('watch leaves a parked page alone when its mirror still runs, and forgets one whose serve is gone', () => {
+  const alive = watchRig([snapshot([{ address: 't9', state: 'live', argv: mirrorT9.argv }])], acks)
+  alive.seed()
+  alive.run()
+  assert.doesNotMatch(alive.calls(), /hc run /)
+  const gone = watchRig([snapshot([])], acks, { serve: `echo '{"error":{"kind":"not_found"}}' >&2; exit 3` })
+  gone.seed()
+  gone.run()
+  assert.doesNotMatch(gone.calls(), /hc run /)
+  assert.ok(!existsSync(gone.record))
+})
+
+// hc get forge-show-watch prints `get` (null: hc says no such terminal); logs every call.
+const ensureRig = (get, marker = true) => {
+  const dir = tmp(), bin = tmp(), log = join(bin, 'log')
+  if (marker) writeFileSync(join(dir, 'watch-on'), '')
+  writeFileSync(join(bin, 'hc'), `#!/bin/sh\necho "hc $*" >> '${log}'\nif [ "$1" = get ]; then ${get ? `echo '${JSON.stringify(get)}'` : `echo '{"error":{"kind":"not_found"}}' >&2; exit 3`}; fi\nif [ "$1" = run ]; then echo '{"address":"t8"}'; fi\n`)
+  chmodSync(join(bin, 'hc'), 0o755)
+  const r = spawnSync('node', [SHOW, 'watch', '--ensure'], { encoding: 'utf8', env: { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin } })
+  return { out: r.stdout.trim(), calls: existsSync(log) ? readFileSync(log, 'utf8') : '' }
+}
+const watcherOf = (argv) => ({ state: 'live', argv, exit_code: null, finished_ms: null })
+
+test('watch --ensure starts the watcher only where the marker is, and replaces only an older version', () => {
+  assert.deepEqual(ensureRig(null, false), { out: 'off', calls: '' })
+  const fresh = ensureRig(null)
+  assert.equal(fresh.out, 'started')
+  assert.ok(fresh.calls.includes(`hc run --bg --json --no-notify --rm --outlive-parent --name forge-show-watch node ${SHOW} watch ${VERSION}\n`))
+  // Claude, Codex and omp each have their own copy: the same version from another path is left running.
+  assert.deepEqual(ensureRig(watcherOf(['node', '/other/copy/show/show.mjs', 'watch', VERSION])), { out: 'running', calls: 'hc get forge-show-watch --json\n' })
+  assert.equal(ensureRig(watcherOf(['node', '/other/show.mjs', 'watch', '999.0.0'])).out, 'running') // never downgrade
+  const old = ensureRig(watcherOf(['node', '/old/show/show.mjs', 'watch', '0.0.1']))
+  assert.match(old.calls, /hc kill forge-show-watch\n/)
+  assert.ok(old.calls.includes(`--name forge-show-watch node ${SHOW} watch ${VERSION}\n`))
+})
+
+test('watch gives the pane back when the window went in the gap before its park was recorded', () => {
+  const w = watchRig([remoteServe], acks + `; if [ "$2" = terminal.keep ]; then echo '{"pane":"mbp/p1"}'; fi`, { mirror: `if grep -q terminal.park "$(dirname "$0")/log"; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi; echo '${JSON.stringify(mirrorT9)}'` })
+  w.run()
+  assert.match(w.calls(), /do terminal\.park --terminal mbp\/t5\n/)
+  assert.match(w.calls(), /do terminal\.keep --terminal mbp\/t5\n/)
+  assert.ok(!existsSync(w.record))
 })
