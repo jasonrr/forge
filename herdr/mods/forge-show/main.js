@@ -30,12 +30,12 @@ const check = async (t, words) => {
 };
 // Close: the remote page first (like closing a local page pane), then the mirror. A machine that cannot be reached
 // keeps the window: closing it would strand a parked page nobody can see.
-const endPage = async (h) => {
+const endPage = async (h, overlay) => {
   const serve = await check(h.serve, ["serve"]);
   if (serve === "unknown") return;
   if (serve === "yes" && (await hc(["kill", String(h.serve)])).code !== 0) return;
   if ((await check(h.mirror, ["mirror", h.serve])) === "yes") await hc(["kill", String(h.mirror)]);
-  closeOverlay(props().overlay);
+  closeOverlay(overlay);
 };
 export default class ForgeShow extends View {
   init(_p, cx) {
@@ -69,11 +69,11 @@ export default class ForgeShow extends View {
     const c = theme();
     const button = (id, label, act) => div().id(id).px(8).py(2).rounded_md().text_xs().text_color(c.foreground).cursor_pointer().hover((s) => s.bg(c.hover))
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
-      .on_click((_e, cx) => { cx.stop_propagation(); Promise.resolve(act()).catch(() => {}); })
+      .on_click((_e, cx) => { cx.stop_propagation(); const o = props()?.overlay; cx.spawn(async () => { try { await act(o); } catch { } }); })
       .child(label);
     let row = h_flex().size_full().px(10).gap(6).items_center().bg(c.chrome).border_b_1().border_color(c.border)
       .child(div().flex_1().min_w(0).truncate().text_xs().text_color(c.muted).child(String(h.title ?? "")));
     if (typeof h.agent === "string") row = row.child(button("show-workspace", "Show workspace", () => run("agent.focus", { terminal: h.agent })));
-    return row.child(button("show-close", "Close", () => endPage(h)));
+    return row.child(button("show-close", "Close", (o) => endPage(h, o)));
   }
 }
