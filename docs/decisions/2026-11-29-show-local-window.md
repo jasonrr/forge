@@ -33,3 +33,8 @@ Automatic, on the Mac only:
 
 - With a Mac window open, a parked page isn't visible on the phone. Accepted for now; revisit if the phone matters more than the desktop.
 - Closing an overlay window can't be done by name (`overlay.close`), and a window closes itself when its terminal ends. Close in the header and quitting terminal-browser both end the page; a mirror killed hard is recovered by the watcher's next start (step 5).
+
+## Deviations
+
+- T1 commit 763ec2f, 357fc6f — deviation: `h_flex` is imported from `gpui-base` (`herdr-app check` rejects it from `gpui-kit`); review moved the header actions into `cx.spawn` with the overlay id captured in the click, so Close never reads `props()` after an await; the live probe's fake mirror needed argv holding `mirror <serve>`, or the header's kept-window check closes the window at once — parked: none
+- T2 commit 3c9bcd9, 5d1fe01 — deviation: review found `open` split a second serve when `hc get` could not say (`unknown`); it now splits only on `no`, and on `unknown` writes the page, keeps the stored pane and says it could not check it — parked: none
