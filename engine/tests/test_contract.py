@@ -35,3 +35,9 @@ def test_plan_check_exit_codes(standalone_home, capsys, tmp_path):
     assert cli.standalone(["plan", "check", str(CONTRACT / "plan" / "invalid-no-verify.md")]) == 1
     assert "muster plan check: Task 2 has no Verify command" in capsys.readouterr().err
     assert cli.standalone(["plan", "check", str(tmp_path / "missing.md")]) == 2
+
+
+def test_checklist_pipeline_writer_matches_the_fixture():
+    cases = json.loads((CONTRACT / "checklist" / "cases.json").read_text())
+    for case in (c for c in cases if c["writer"] == "pipeline"):
+        assert pipeline.checklist(case["tasks"]) == case["body"]

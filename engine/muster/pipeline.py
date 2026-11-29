@@ -251,17 +251,16 @@ def branch_brief(lens, base, out, note=None):
 
 
 def checklist(tasks):
-    head = ("Built by a muster pipeline: each task was written by a walled coder, checked and committed by muster, "
-            "and reviewed by a walled reviewer.")
+    head = "Handed off. Each task was written by a coder that is shut in, tested and committed, then checked by a reviewer that is shut in."
     lines = []
     for t in tasks:  # a title an agent wrote: a code span, so it neither mentions a person nor links anywhere
         title = "`" + " ".join(t["title"].replace("`", "").split())[:120] + "`"
         if t["state"] == "done":
-            lines.append(f"- [x] Task {t['n']}: {title}")
+            lines.append(f"- [x] T{t['n']} — {title}")
         elif t["state"] == "skipped":
-            lines.append(f"- [ ] Task {t['n']}: {title} (skipped by the human; commits made before the skip remain)")
+            lines.append(f"- [ ] T{t['n']} — {title} (skipped by the human; commits made before the skip remain)")
         else:
-            lines.append(f"- [ ] Task {t['n']}: {title}")
+            lines.append(f"- [ ] T{t['n']} — {title}")
     return head + "\n\n" + "\n".join(lines)
 
 

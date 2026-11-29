@@ -172,15 +172,15 @@ def test_checklist():
     tasks = [{"n": 1, "title": "A", "state": "done"}, {"n": 2, "title": "B  \n b", "state": "skipped"},
              {"n": 3, "title": "C" * 200, "state": "pending"}]
     lines = pipeline.checklist(tasks).split("\n")
-    assert lines[0].startswith("Built by a muster pipeline:") and lines[1] == ""
-    assert lines[2:] == ["- [x] Task 1: `A`",
-                         "- [ ] Task 2: `B b` (skipped by the human; commits made before the skip remain)",
-                         "- [ ] Task 3: `" + "C" * 120 + "`"]
+    assert lines[0].startswith("Handed off. ") and lines[1] == ""
+    assert lines[2:] == ["- [x] T1 — `A`",
+                         "- [ ] T2 — `B b` (skipped by the human; commits made before the skip remain)",
+                         "- [ ] T3 — `" + "C" * 120 + "`"]
 
 
 def test_a_checklist_title_is_a_code_span_a_backtick_cannot_end():
     [line] = pipeline.checklist([{"n": 1, "title": "x` @bob [l](https://e.x) `", "state": "done"}]).split("\n")[2:]
-    assert line == "- [x] Task 1: `x @bob [l](https://e.x)`"
+    assert line == "- [x] T1 — `x @bob [l](https://e.x)`"
 
 
 def test_comment():

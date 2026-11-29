@@ -255,7 +255,7 @@ def test_a_p3_only_review_ticks_the_task_and_starts_the_next(pipe):
     findings(pipe, "p3")
     settle(pipe)
     advance(pipe)
-    assert "- [x] Task 1: `Do part one`" in pipe["bodies"][-1] and "- [ ] Task 2" in pipe["bodies"][-1]
+    assert "- [x] T1 — `Do part one`" in pipe["bodies"][-1] and "- [ ] T2" in pipe["bodies"][-1]
     assert [m for m, _ in pipe["comments"]] == ["task-1-p3"]
     assert pipe["comments"][0][1].startswith("Task 1: notes from the review, not fixed")
     s = state(pipe)
