@@ -454,3 +454,11 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A fix for one review finding introduced a worse one (the real-path rule) → a fix to a wall gets its own re-review with a live probe, every time.
 - `gh pr view` prints a hint to stdout in some states → take fields with `--json … -q` and never the last line.
 - A shell helper with a short timeout moves a slow command to the background and returns nothing → give `muster tick` and other slow commands an explicit timeout.
+
+## muster-cutover (PR #84, 2026-11-29)
+
+- Moving a plugin's manual out of the folder the plugin installs from leaves its error messages and setting descriptions pointing at files an install does not have → text a running program prints names a URL, not a path relative to the repository.
+- A branch that moves old files into `docs/decisions/` makes `git diff --diff-filter=A -- docs/decisions` list all of them as added (the pathspec hides where the renames came from) → the review skill's "the design this branch adds" lookup and Home's design link pick a wrong file on such a branch; name the design by hand there.
+- The two `tests/test_bridge.py` tests that hung in a Herdr desktop session pass now, and `scripts/test-engine.sh` no longer filters them → ignore the older `muster:` learnings that tell a planner to add `-k "not sigterm and not pane_answering_as_the_hook"`.
+- A plan step that bounds a whole-suite run with an alarm shorter than the suite on the build machine can only ever report "timed out" → bound the specific tests in question, then run the suite once without the bound.
+- `gh pr create` at the end of a `set -o pipefail` script piped through `tail` failed with no output while the push before it had worked → check the remote state before re-running an outward step.

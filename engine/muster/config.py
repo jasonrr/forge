@@ -75,7 +75,7 @@ def load_file():
     try:
         data = tomllib.loads(path.read_text())
     except FileNotFoundError:
-        raise ConfigError(f"muster: no settings file at {path}; see docs/muster/setup.md#standalone") from None
+        raise ConfigError(f"muster: no settings file at {path}; see https://github.com/jasonrr/forge/blob/main/docs/muster/setup.md#standalone") from None
     except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         raise ConfigError(f"muster: {path}: {error}") from None
     unknown = sorted(set(data) - set(DEFAULTS))

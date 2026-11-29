@@ -21,7 +21,7 @@ def srt():
     """The runtime's absolute path. Found when a command runs, not at import: a flush has cron's short PATH."""
     found = shutil.which(config.settings["srt_bin"])
     if not found:
-        raise core.CommandError(f"{config.settings['srt_bin']}: the sandbox runtime is not installed (docs/muster/setup.md#roles)")
+        raise core.CommandError(f"{config.settings['srt_bin']}: the sandbox runtime is not installed (https://github.com/jasonrr/forge/blob/main/docs/muster/setup.md#roles)")
     return found
 
 
