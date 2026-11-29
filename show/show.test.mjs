@@ -649,15 +649,17 @@ const waitFor = async (check, ms = 5000) => { for (const end = Date.now() + ms; 
 test('mirror follows the remote page, survives a lost connection, and exits when the remote serve ends', () => {
   // get: 1st live (and the remote page moves to v2), 2nd the connection is lost, 3rd the serve has finished.
   const m = mirrorRig({ parked: true, get: (remote) => `case $n in
-  1) printf '<p>v2</p>' > '${remote}/t5-chk.html'; printf 'window.__v="v2"' > '${remote}/t5-chk.v.js'
+  1) printf '<p>v2</p>\\nwindow.__seen="v2"\\n' > '${remote}/t5-chk.html'; printf 'window.__v="v2"' > '${remote}/t5-chk.v.js'
      echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}' ;;
   2) echo 'connection lost' >&2; exit 1 ;;
   *) echo '{"state":"exited","argv":["node","x","serve","t5-chk"],"exit_code":0,"finished_ms":9}' ;;
   esac` })
   const r = m.run()
   assert.equal(r.status, 0, r.stdout + r.stderr)
-  assert.equal(readFileSync(join(m.local, 't5-chk.v.js'), 'utf8'), 'window.__v="v2"')
-  assert.equal(readFileSync(join(m.local, 't5-chk.html'), 'utf8'), '<p>v2</p>')
+  const html = readFileSync(join(m.local, 't5-chk.html'), 'utf8')
+  const lv = readFileSync(join(m.local, 't5-chk.v.js'), 'utf8').match(/^window\.__v=("[0-9a-f]+")$/)?.[1]
+  assert.ok(lv && lv !== '"v2"', 'the local copy has its own version')
+  assert.equal(html, `<p>v2</p>\nwindow.__seen=${lv}\n`) // the page reloads exactly when its local copy changes
   assert.deepEqual(readdirSync(m.local).filter((f) => f.includes('-pic-')), []) // v2 dropped the picture: its copy is pruned
   assert.equal(readFileSync(join(m.bin, 'n'), 'utf8').trim(), '3') // the lost connection did not end it
   assert.doesNotMatch(m.calls(), /hc kill/) // the serve ended on its own: nothing to kill
@@ -708,7 +710,8 @@ test('mirror leaves a park record from another serve alone when the browser goes
 test('mirror retries a picture it could not copy until the copy lands', () => {
   // The first picture read fails (a dropped connection); the page itself never changes. get: live, live, then finished.
   const m = mirrorRig({
-    picture: (bin) => `c=$(cat '${bin}/c' 2>/dev/null || echo 0); c=$((c+1)); echo $c > '${bin}/c'; [ $c -gt 1 ] || exit 1; base64 < "$8"`,
+    // The retry copies the local version first, to compare with the one after it.
+    picture: (bin) => `c=$(cat '${bin}/c' 2>/dev/null || echo 0); c=$((c+1)); echo $c > '${bin}/c'; [ $c -gt 1 ] || exit 1; [ $c -gt 2 ] || cp "$FORGE_SHOW_DIR/remote/mbp/t5-chk.v.js" '${bin}/first'; base64 < "$8"`,
     get: () => `case $n in 1|2) echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}' ;; *) echo '{"state":"exited","argv":["node","x","serve","t5-chk"],"exit_code":0,"finished_ms":9}' ;; esac`,
   })
   const r = m.run()
@@ -716,6 +719,10 @@ test('mirror retries a picture it could not copy until the copy lands', () => {
   const [pic] = readdirSync(m.local).filter((f) => f.includes('-pic-'))
   assert.ok(pic, 'the picture was copied on a later tick')
   assert.ok(readFileSync(join(m.local, 't5-chk.html'), 'utf8').includes(`"url":"file://${join(m.local, pic)}"`))
+  const first = readFileSync(join(m.bin, 'first'), 'utf8')
+  assert.match(first, /^window\.__v="[0-9a-f]+"$/)
+  assert.notEqual(readFileSync(join(m.local, 't5-chk.v.js'), 'utf8'), first) // the retried copy reloads the page
+  assert.notEqual(first, 'window.__v="v1"')
 })
 
 test('mirror refuses a bad machine or stem', () => {
@@ -753,6 +760,7 @@ case "$1" in
 events) cat '${join(bin, 'events')}'; sleep ${o.hold ?? 0} ;;
 exec) case "$6" in *parks*) echo '${o.parks ?? 'yes'}' ;; *) cat '${remote}'/"$8" ;; esac ;;
 run) ${o.ready === false ? '' : `mkdir -p '${local}'; printf mbp/t5 > '${join(local, 't5-chk.ready')}';`} echo '{"address":"t9"}' ;;
+kill) ${o.kill ?? ':'} ;;
 get) case "$2" in
   t9) ${o.mirror ?? `echo '${JSON.stringify(mirrorT9)}'`} ;;
   mbp/t5) n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'; ${o.serve ?? `echo '${JSON.stringify(serveT5)}'`} ;;
@@ -775,7 +783,7 @@ test('watch opens a header window for a new remote page, records it, then parks 
   const r = w.run()
   assert.equal(r.status, 0, r.stdout + r.stderr)
   const floats = JSON.parse(readFileSync(join(w.dir, 'request.json'), 'utf8')).floats
-  assert.deepEqual(floats, [{ terminal: 't9', key: 'show-mbp-t5-chk', keep: true, width: 0.45, height: 0.8, header: { title: 'Review', agent: 'mbp/t4', serve: 'mbp/t5', mirror: 't9' } }])
+  assert.deepEqual(floats, [{ terminal: 't9', key: 'show-mbp-t5-chk', keep: true, width: 0.45, height: 0.8, header: { title: 'Review', agent: 'mbp/t4', serve: 'mbp/t5', mirror: 't9', stem: 't5-chk' } }])
   assert.match(w.calls(), /hc run --bg --json --no-notify --rm --outlive-parent node \S+show\.mjs mirror mbp t5-chk mbp\/t5\n/)
   assert.equal(w.calls().match(/hc run /g).length, 1) // the local serve is left alone
   assert.match(w.calls(), /do terminal\.park --terminal mbp\/t5\n/)
@@ -789,12 +797,21 @@ test('watch keeps a machine-qualified agent address as it is', () => {
 })
 
 test('watch parks nothing and ends the mirror when no window acks, or the browser never starts', () => {
-  for (const w of [watchRig([remoteServe], 'true'), watchRig([remoteServe], acks, { ready: false })]) {
-    w.run()
+  const reasons = [/helper did not ack/, /browser not ready in 300 ms/]
+  for (const [i, w] of [watchRig([remoteServe], 'true'), watchRig([remoteServe], acks, { ready: false })].entries()) {
+    const r = w.run()
     assert.match(w.calls(), /hc kill t9\n/)
     assert.doesNotMatch(w.calls(), /terminal\.park/)
     assert.ok(!existsSync(w.record))
+    assert.match(r.stdout, new RegExp(`forge show: mbp/t5: ${reasons[i].source}; left as a pane`))
   }
+})
+
+test('watch keeps the park record when the park call itself fails', () => {
+  const w = watchRig([remoteServe], `if [ "$2" = mod.open ]; then ack; fi; if [ "$2" = terminal.park ]; then exit 1; fi`)
+  w.run()
+  assert.match(w.calls(), /terminal\.park/)
+  assert.ok(existsSync(w.record)) // the park may have taken effect: recover() or the mirror settles it
 })
 
 test('watch removes its record when the park fails', () => {
@@ -837,6 +854,30 @@ test('watch retries a parked page while its machine is unreachable', () => {
   assert.match(w.calls(), /mirror mbp t5-chk mbp\/t5/)
 })
 
+test('watch retries a parked page whose reopened window failed to show', () => {
+  // The first mod.open is never acked, the second is; terminal.keep fails, so the record stays. The mirror is gone
+  // once killed, until the next hc run starts one.
+  const w = watchRig([snapshot([])], `if [ "$2" = mod.open ]; then c=$(cat "$FORGE_SHOW_DIR/c" 2>/dev/null || echo 0); c=$((c+1)); echo $c > "$FORGE_SHOW_DIR/c"; [ $c -gt 1 ] && ack; fi; true`, {
+    hold: 3,
+    mirror: `l="$(dirname "$0")/log"; if [ $(grep -c 'hc kill t9' "$l") -ge $(grep -c '^hc run' "$l") ]; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi; echo '${JSON.stringify(mirrorT9)}'`,
+  })
+  w.seed()
+  w.run()
+  assert.ok(w.calls().match(/hc run .* mirror mbp t5-chk mbp\/t5/g).length >= 2)
+})
+
+test('watch keeps a parked page alive when it cannot give the pane back and its window never shows', () => {
+  const w = watchRig([snapshot([])], `if [ "$2" = terminal.keep ]; then echo '{"error":"no"}'; fi`, {
+    mirror: `if grep -q 'hc kill t9' "$(dirname "$0")/log"; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi; echo '${JSON.stringify(mirrorT9)}'`,
+    kill: `if [ "$2" = t9 ]; then if [ -e "$FORGE_SHOW_DIR/remote/mbp/t5-chk.parked" ]; then echo 'record present' >> "$(dirname "$0")/log"; else echo 'record absent' >> "$(dirname "$0")/log"; fi; fi`,
+  })
+  w.seed()
+  w.run()
+  assert.match(w.calls(), /hc kill t9\nrecord absent\n/) // hidden from the dying mirror
+  assert.doesNotMatch(w.calls(), /hc kill mbp\/t5/)
+  assert.ok(existsSync(w.record)) // back, for recover() to retry
+})
+
 test('watch leaves a parked page alone when its mirror still runs, and forgets one whose serve is gone', () => {
   const alive = watchRig([snapshot([{ address: 't9', state: 'live', argv: mirrorT9.argv }])], acks)
   alive.seed()
@@ -866,8 +907,11 @@ test('watch --ensure starts the watcher only where the marker is, and replaces o
   assert.equal(fresh.out, 'started')
   assert.ok(fresh.calls.includes(`hc run --bg --json --no-notify --rm --outlive-parent --name forge-show-watch node ${SHOW} watch ${VERSION}\n`))
   // Claude, Codex and omp each have their own copy: the same version from another path is left running.
-  assert.deepEqual(ensureRig(watcherOf(['node', '/other/copy/show/show.mjs', 'watch', VERSION])), { out: 'running', calls: 'hc get forge-show-watch --json\n' })
-  assert.equal(ensureRig(watcherOf(['node', '/other/show.mjs', 'watch', '999.0.0'])).out, 'running') // never downgrade
+  assert.deepEqual(ensureRig(watcherOf(['node', SHOW, 'watch', VERSION])), { out: 'running', calls: 'hc get forge-show-watch --json\n' })
+  assert.equal(ensureRig(watcherOf(['node', SHOW, 'watch', '999.0.0'])).out, 'running') // never downgrade
+  const lost = ensureRig(watcherOf(['node', '/no/such/show.mjs', 'watch', VERSION])) // its worktree was removed
+  assert.match(lost.calls, /hc kill forge-show-watch\n/)
+  assert.ok(lost.calls.includes(`--name forge-show-watch node ${SHOW} watch ${VERSION}\n`))
   const old = ensureRig(watcherOf(['node', '/old/show/show.mjs', 'watch', '0.0.1']))
   assert.match(old.calls, /hc kill forge-show-watch\n/)
   assert.ok(old.calls.includes(`--name forge-show-watch node ${SHOW} watch ${VERSION}\n`))

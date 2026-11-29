@@ -31,7 +31,7 @@ const check = async (t, words) => {
 // Close: the remote page first (like closing a local page pane), then the mirror. A machine that cannot be reached
 // keeps the window: closing it would strand a parked page nobody can see.
 const endPage = async (h, overlay) => {
-  const serve = await check(h.serve, ["serve"]);
+  const serve = await check(h.serve, ["serve", h.stem]);
   if (serve === "unknown") return;
   if (serve === "yes" && (await hc(["kill", String(h.serve)])).code !== 0) return;
   if ((await check(h.mirror, ["mirror", h.serve])) === "yes") await hc(["kill", String(h.mirror)]);
