@@ -250,3 +250,15 @@ def test_parse_a_task_ends_at_any_h2():
 def test_the_default_task_review_has_no_capped_lens(monkeypatch):
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: None)  # a repo with no lens file
     assert [line.split(":")[0] for line in pipeline.lens_text({}).splitlines()] == ["- correctness", "- invariants"]
+
+
+def test_deviations_and_the_design_section():
+    state = {"tasks": [{"n": 1, "state": "done", "rounds": 0, "p3": [], "head": "1a2b3c4d"},
+                       {"n": 2, "state": "done", "rounds": 2, "p3": [{}], "head": "5d6e7f80"}], "fix_head": "9a8b7c6d"}
+    fixture = (Path(__file__).parent / "contract" / "deviations.md").read_text()
+    bullets = pipeline.deviations(state)
+    assert bullets == [line for line in fixture.splitlines() if line.startswith("- ")]
+    assert pipeline.with_deviations("# D\n\ntext\n", bullets).endswith(fixture)
+    once = pipeline.with_deviations("# D\n\n## Deviations\n\nNone.\n\n## Later\nx\n", bullets)
+    assert "None." not in once and once.index(bullets[-1]) < once.index("## Later\nx\n")
+    assert pipeline.with_deviations(once, bullets) == once

@@ -144,7 +144,7 @@ def test_clean_reviews_hand_the_pull_request_back_through_a_standby_coder(br):
     assert br["board"]["cards"][br["card"]] == "done"
     assert s["sessions"] == [standby] and standby["pane"] not in closed(br) and r["launch"]["pane"] == standby["pane"]
     advance(br)
-    assert br["completed"] == [PR] and len(br["comments"]) == 1
+    assert br["completed"] == [PR] and [m for m, _ in br["comments"]] == ["branch-review", "deviations"]
 
 
 def test_a_stop_on_the_done_card_reaches_the_finish(br, monkeypatch):
@@ -384,3 +384,89 @@ def stuck_two(p):
     for _ in range(4):
         settle(p)
     assert len(requests(p)) == 1
+
+
+def with_design(p):
+    """A design file in the worktree."""
+    folder = Path(run(p)["worktree"]) / "docs" / "decisions"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "x.md").write_text("# D\n")
+    return folder / "x.md"
+
+
+def design_run(p):
+    """The pipe run made to look like a --design run. Returns what record should remove and add."""
+    s = state(p)
+    s["design"] = "x.md"
+    pipeline.save(p["card"], s)
+    return ["docs/plans/x.md"], ["docs/decisions/x.md"]
+
+
+def run_keys(p):
+    """The same, with the paths named by run.json."""
+    core.save_json(runs.run_dir(p["card"]) / "run.json",
+                   {**run(p), "plan": "docs/plans/p.md", "design": "docs/decisions/x.md"})
+    return ["docs/plans/p.md"], ["docs/decisions/x.md"]
+
+
+def finished(p):
+    to_conclude(p)
+    passing(p)
+    settle(p)
+    assert state(p)["step"] == "finished"
+
+
+@pytest.mark.parametrize("named", [design_run, run_keys])
+def test_the_plan_leaves_and_the_design_gets_its_bullets_before_ready(br, monkeypatch, named):
+    design = with_design(br)
+    paths = named(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    finished(br)
+    assert br["staged"][-1] == paths
+    assert br["calls"].index("stage_paths") < br["calls"].index("ready")
+    assert "- T1 commit " in design.read_text() and "- T2 commit " in design.read_text()
+    assert br["commits"][-1]["message"] == "Remove the plan; record deviations"
+    assert "deviations" not in [m for m, _ in br["comments"]]
+
+
+def test_a_run_with_no_design_file_posts_the_bullets_as_a_comment(br):
+    finished(br)
+    [text] = [text for m, text in br["comments"] if m == "deviations"]
+    assert text.startswith("Deviations\n\n- T1 commit ")
+    assert br["ready"] == 1 and br["staged"] == [] and len(br["commits"]) == 2
+
+
+def test_a_replayed_conclude_writes_no_second_bullet(br, monkeypatch):
+    design = with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    finished(br)
+    s = state(br)
+    s["step"] = "conclude"
+    pipeline.save(br["card"], s)
+    br["board"]["cards"][br["card"]] = "ready"
+    settle(br)
+    assert br["ready"] == 2  # the conclude ran again
+    text = design.read_text()
+    assert text.count("- T1 commit ") == 1 and text.count("- T2 commit ") == 1
+
+
+def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch):
+    run_keys(br)  # a plan to remove, and no design file in the worktree
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+    commit = publish.publish
+
+    def refused(run, **kw):
+        raise core.CommandError("git push: exit 1")
+    monkeypatch.setattr(publish, "publish", refused)
+    passing(br)
+    with pytest.raises(core.CommandError):
+        settle(br)
+    assert br["ready"] == 0
+    monkeypatch.setattr(publish, "publish", commit)
+    monkeypatch.setattr(publish, "added", lambda run, path: False)  # HEAD no longer has the plan
+    before = len(br["commits"])
+    settle(br)
+    assert len(br["commits"]) == before + 1  # the fake records each call that would push
+    assert br["ready"] == 1 and state(br)["step"] == "finished"

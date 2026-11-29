@@ -273,6 +273,34 @@ def comment(title, findings):
     return f"{title}\n\n" + (f"```text\n{body}\n```" if findings else "No findings.")
 
 
+def deviations(state):
+    """The design's Deviations bullets in forge's shape (skills/build step 5, skills/review-branch gate step 2)."""
+    out = []
+    for t in (t for t in state["tasks"] if t["state"] == "done"):
+        what = "none" if not t["rounds"] else (f"{t['rounds']} fix round{'' if t['rounds'] == 1 else 's'} after a failed "
+                                               "check or a review finding")
+        parked = (f"p3 notes in the pull request comment \"Task {t['n']}: notes from the review, not fixed\""
+                  if t["p3"] else "none")
+        out.append(f"- T{t['n']} commit {(t.get('head') or 'unknown')[:7]} — deviation: {what} — parked: {parked}")
+    if state.get("fix_head"):
+        out.append(f"- review commit {state['fix_head'][:7]} — deviation: one fix round for the branch review's p1 "
+                   "findings — parked: none")
+    return out
+
+
+def with_deviations(text, bullets):
+    """The design's text with each bullet once under ## Deviations: the section is made at the end when missing, and
+    a lone "None." goes once there is a bullet."""
+    lines = text.rstrip("\n").split("\n")
+    if "## Deviations" not in lines:
+        lines += ["", "## Deviations"]
+    start = lines.index("## Deviations") + 1
+    end = next((i for i in range(start, len(lines)) if lines[i].startswith("## ")), len(lines))
+    body = [s for s in lines[start:end] if s.strip() and s.strip() != "None."]
+    body += [b for b in bullets if b not in body]
+    return "\n".join(lines[:start] + [""] + body + ([""] + lines[end:] if lines[end:] else [])) + "\n"
+
+
 def path(card):
     return runs.run_dir(card) / "pipeline.json"
 
@@ -290,7 +318,8 @@ def new_state(tasks, design=None):
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
             "at": 0, "step": "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None, "note": None,
             "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
-            "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False}
+            "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
+            "fix_head": None}
 
 
 def start_session(run, state, role, model, brief, out=None, label="run"):
@@ -706,6 +735,7 @@ def tick(run, state, task):
     except core.CommandError as error:  # the next flush repeats the tick
         runs.log(f"{run['card']} pipeline: task {n} not ticked yet: {error}")
         return
+    task["head"] = publish.head(run)  # the reviewer is read-only: HEAD is the task's last commit
     task["state"] = "done"
     state["note"] = None
     save(run["card"], state)
@@ -773,6 +803,7 @@ def branch_fix_step(run, state):
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     if publish.head(run) == state["rereview_base"]:  # a fix that changed nothing must not ship the p1 as ready
         return stop(run, state, "the branch fix changed nothing: the branch review's p1 findings are still open")
+    state["fix_head"] = publish.head(run)
     goto(run, state, "branch-rereview")
 
 
@@ -798,6 +829,32 @@ def skipped(state):
     return " and ".join(words + (["the branch review"] if state["branch_skipped"] else []))
 
 
+def record(run, state):
+    """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
+    commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
+    in the file is not written again. With no design file in the worktree the bullets are a pull request comment."""
+    old = state.get("design")  # a --design run names both files by the design's file name
+    plan = run.get("plan") or (f"docs/plans/{old}" if old else None)
+    design = run.get("design") or (f"docs/decisions/{old}" if old else None)
+    bullets, worktree = deviations(state), Path(run["worktree"])
+    publish.guard(run)
+    publish.refuse_merged(run)
+    remove = [plan] if plan and publish.added(run, plan) else []
+    target, add = (worktree / design if design else None), []
+    if target and target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(worktree.resolve()):
+        target.write_text(with_deviations(target.read_text(), bullets))  # muster's own process, never through a link out
+        add = [design]
+    else:
+        publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
+    if remove or add:
+        publish.stage_paths(run, remove, add)
+    # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs the
+    # push. A run with neither path has nothing to commit: its bullets are the comment above.
+    if plan or add:
+        publish.publish(run, message="Remove the plan; record deviations", draft=True,
+                        pr_body=checklist(state["tasks"]))
+
+
 def conclude_step(run, state):
     """Hand the pull request back: finished as a build is, or left a draft on a blocked card when work was skipped.
     The outside move comes first and reads the card's status, so a crash before the save is repaired by advance."""
@@ -808,6 +865,7 @@ def conclude_step(run, state):
                         f"pull request stays a draft: {state['pr'] or 'none was opened'}")
     else:
         try:
+            record(run, state)
             publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
         except core.LaunchError as error:  # a pull request closed by hand: the human decides
             return stop(run, state, adhoc.said(error))

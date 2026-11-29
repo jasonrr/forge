@@ -104,6 +104,22 @@ def stage(run):
         raise core.LaunchError(f"a nested git repository cannot be published: {nested[0][:200]}")
 
 
+def added(run, path):
+    """Whether this branch added `path`: it is in HEAD and not on origin/<base>. Forge's rule for the plan it removes."""
+    return bool(core.run([*git_of(run), "diff", "--name-only", "--diff-filter=A", f"origin/{run['base']}...HEAD",
+                          "--", path], env=repo_only_env()).strip())
+
+
+def stage_paths(run, remove=(), add=()):
+    """Stage exactly these paths, never `add -A`: `remove` leaves the branch, `add` is taken as the worktree has it.
+    --ignore-unmatch: a repeat after a try that removed the path and did not commit is not an error."""
+    git = git_of(run)
+    for path in remove:
+        core.run([*git, "rm", "-q", "--ignore-unmatch", "--", path], env=repo_only_env())
+    if add:
+        core.run([*git, "add", "--", *add], env=repo_only_env())
+
+
 def head(run):
     return core.run([*git_of(run), "rev-parse", "HEAD"], env=repo_only_env()).strip()
 

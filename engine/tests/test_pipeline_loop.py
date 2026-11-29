@@ -49,7 +49,7 @@ def fakes(board, srt, monkeypatch):
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
     monkeypatch.setattr(events, "muster_pages", lambda directory, link, bridged: False)  # no Hermes gateway here
     p = {"board": board, "world": board["world"], "calls": [], "commits": [], "bodies": [], "comments": [],
-         "waits": [], "head": "base0", "fail": None, "discard": None, "ran": srt}
+         "waits": [], "staged": [], "head": "base0", "fail": None, "discard": None, "ran": srt}
 
     def rec(name, result=None):
         def fake(run, *a, **kw):
@@ -69,6 +69,12 @@ def fakes(board, srt, monkeypatch):
         if p["discard"]:
             raise core.LaunchError(p["discard"])
 
+    def stage_paths(run, remove=(), add=()):
+        p["calls"].append("stage_paths")
+        p["staged"].append((list(remove), list(add)))
+
+    monkeypatch.setattr(publish, "added", lambda run, path: False)
+    monkeypatch.setattr(publish, "stage_paths", stage_paths)
     monkeypatch.setattr(publish, "publish", commit)
     monkeypatch.setattr(publish, "discard", discard)
     monkeypatch.setattr(publish, "head", lambda run: p["head"])

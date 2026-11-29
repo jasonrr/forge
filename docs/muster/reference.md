@@ -150,8 +150,12 @@ Every lens in `docs/review-lenses.md` is read; with more than three, the first t
 findings comment names the rest on a line `Lenses not run: <names>`. A repo with no lens file gets correctness,
 invariants and simplicity, and simplicity findings rank no higher than p2. The per-task reviewer's default leaves simplicity out, since a p2 there
 sends the task back. One fix round follows for p1 findings.
-Findings are posted as pull request comments. At the end muster marks the pull request ready and the card completes like any build; a coder
-session stays open so a send-back still works.
+Findings are posted as pull request comments. At the end muster removes the plan from the branch when the branch added
+it, and writes one `- T<n> commit <hash> — deviation: … — parked: …` bullet per task, plus one for the review's fix
+round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
+worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready, and
+the card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
+none of this: its pull request stays a draft with its plan.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. Typed text is a retry with that text as a note in the next brief.

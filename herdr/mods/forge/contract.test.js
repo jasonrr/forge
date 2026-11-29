@@ -78,3 +78,11 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
   }
   assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 1);
 });
+
+test("deviations: the pipeline's bullets have the shape the build and review skills write", () => {
+  const bullets = fixture("deviations.md").split("\n").filter((l) => l.startsWith("- "));
+  assert.equal(bullets.length, 3);
+  for (const b of bullets) assert.match(b, /^- (T\d+|review) commit [0-9a-f]{7,40} — deviation: .+ — parked: .+$/);
+  assert.ok(skill("build").includes("`- T<n> commit <hash> — deviation: <what left the plan and why, or none> — parked: <issue urls or none>`"));
+  assert.ok(skill("review-branch").includes("`- review commit <hash> — deviation: <what changed and why> — parked: <issue urls or none>`"));
+});

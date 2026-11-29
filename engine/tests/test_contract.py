@@ -95,3 +95,10 @@ def test_status_fixtures_have_the_shape_the_engine_prints(standalone_home, monke
         assert shape(got) == shape(want), name
         assert [(r["locked_in"], r["role"], r["state"], r["step"]) for r in got["runs"]] == [(r["locked_in"], r["role"], r["state"], r["step"]) for r in want["runs"]]
     assert json.loads((CONTRACT / "status" / "unknown-api.json").read_text())["api"] != core.API
+
+
+def test_deviations_fixture_is_what_the_pipeline_writes():
+    state = {"tasks": [{"n": 1, "state": "done", "rounds": 0, "p3": [], "head": "1a2b3c4d"},
+                       {"n": 2, "state": "done", "rounds": 2, "p3": [{}], "head": "5d6e7f80"}], "fix_head": "9a8b7c6d"}
+    lines = (CONTRACT / "deviations.md").read_text().splitlines()
+    assert pipeline.deviations(state) == [line for line in lines if line.startswith("- ")]

@@ -181,6 +181,21 @@ def test_head_reads_rev_parse(git):
     assert git["calls"][-1]["argv"] == [*GIT, "rev-parse", "HEAD"]
 
 
+def test_stage_paths_names_only_the_given_paths(git):
+    publish.stage_paths(RUN, ["docs/plans/x.md"], ["docs/decisions/x.md"])
+    assert [c["argv"] for c in git["calls"]] == [[*GIT, "rm", "-q", "--ignore-unmatch", "--", "docs/plans/x.md"],
+                                                 [*GIT, "add", "--", "docs/decisions/x.md"]]
+    assert not argvs(git, "-A")
+
+
+def test_added_asks_git_for_files_the_branch_added(git):
+    assert publish.added(RUN, "docs/plans/x.md") is False
+    git["staged"] = ["docs/plans/x.md"]  # what the fake answers to --name-only
+    assert publish.added(RUN, "docs/plans/x.md") is True
+    assert argvs(git, "diff")[0]["argv"] == [*GIT, "diff", "--name-only", "--diff-filter=A", "origin/main...HEAD",
+                                             "--", "docs/plans/x.md"]
+
+
 OPEN = [{"url": "https://github.com/o/r/pull/9", "state": "OPEN"}]
 
 

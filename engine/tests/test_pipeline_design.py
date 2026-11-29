@@ -38,7 +38,7 @@ def env(board, clone, srt, tmp_path, monkeypatch):
     commit holds yet, the plan's commit takes what is staged, a comment posts once per marker, and the origin's copy
     of the design is p["origin"] (None: not there)."""
     p = fakes(board, srt, monkeypatch)
-    p.update(clone=clone, design=tmp_path / NAME, origin=None, staged=[], committed=set(), resets=0)
+    p.update(clone=clone, design=tmp_path / NAME, origin=None, indexed=[], committed=set(), resets=0)
     p["design"].write_text(DESIGN)
     real_run, inner = core.run, sandbox.run
 
@@ -52,9 +52,9 @@ def env(board, clone, srt, tmp_path, monkeypatch):
                 raise core.CommandError("git -C x: exit 128\nfatal: path does not exist")
             return ""
         if argv[0] == "git" and argv[-4:] == ["diff", "--cached", "--name-only", "-z"]:
-            return "".join(f + "\0" for f in p["staged"])
+            return "".join(f + "\0" for f in p["indexed"])
         if argv[0] == "git" and argv[-2:] == ["reset", "-q"]:
-            p["staged"], p["resets"] = [], p["resets"] + 1
+            p["indexed"], p["resets"] = [], p["resets"] + 1
             return ""
         return real_run(argv)
     monkeypatch.setattr(core, "run", fake_run)
@@ -66,7 +66,7 @@ def env(board, clone, srt, tmp_path, monkeypatch):
 
     def stage(run):
         p["calls"].append("stage")
-        p["staged"] = [f for f in files(Path(run["worktree"])) if f.startswith("docs/") and f not in p["committed"]]
+        p["indexed"] = [f for f in files(Path(run["worktree"])) if f.startswith("docs/") and f not in p["committed"]]
 
     task_commit = publish.publish
 
@@ -74,10 +74,10 @@ def env(board, clone, srt, tmp_path, monkeypatch):
         if not message.startswith("plan: "):  # a task's commit, as for --plan
             return task_commit(run, message, draft, pr_body)
         p["calls"].append("publish")
-        if p["staged"]:
-            p["commits"].append({"message": message, "draft": draft, "body": pr_body, "files": sorted(p["staged"])})
-            p["committed"] |= set(p["staged"])
-            p["staged"] = []
+        if p["indexed"]:
+            p["commits"].append({"message": message, "draft": draft, "body": pr_body, "files": sorted(p["indexed"])})
+            p["committed"] |= set(p["indexed"])
+            p["indexed"] = []
 
     def comment(run, text, marker):
         if marker not in [m for m, _ in p["comments"]]:
