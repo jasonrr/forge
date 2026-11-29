@@ -28,13 +28,18 @@ def setup(parser):
     p.add_argument("--resend", action="store_true")
     p.add_argument("--adopt", action="store_true")
     p = sub.add_parser("launch", help="ad-hoc coding run (no issue)")
-    for flag in ("--cwd", "--branch", "--title", "--brief"):
+    for flag in ("--cwd", "--branch", "--title"):
         p.add_argument(flag, required=True)
+    p.add_argument("--brief", default=None)
+    p.add_argument("--plan", default=None,
+                   help="run a forge-format plan file as a pipeline: a walled coder and reviewer per task (muster/pipeline.py)")
+    p.add_argument("--design", default=None,
+                   help="write the plan from this approved design with a walled planner, then run it (muster/pipeline.py)")
     p.add_argument("--base", default=None, help="default: the repos entry's @base, else origin's default branch")
     p.add_argument("--model", default=None)
     from . import roles  # lazy, as this file's other muster imports
 
-    p.add_argument("--role", default=None, choices=sorted(roles.ROLES),
+    p.add_argument("--role", default=None, choices=["coder", "debugger"],
                    help="wall the agent into this role's contract (muster/roles.py); default: the unwalled builder")
     p.add_argument("--verify", default=None,
                    help="with --role coder: the command that must pass, inside the wall, before muster publishes")

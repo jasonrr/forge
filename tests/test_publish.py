@@ -17,7 +17,8 @@ GIT = ["git", "--git-dir", "/clone/.git/worktrees/wt", "--work-tree", "/wt", "-c
 
 @pytest.fixture
 def git(monkeypatch):
-    state = {"calls": [], "changed": ["app.py"], "staged": [], "raw": "", "ahead": "1\n", "prs": []}
+    state = {"calls": [], "changed": ["app.py"], "staged": [], "raw": "", "ahead": "1\n", "prs": [],
+             "view": {"body": "old", "isDraft": True, "comments": []}}
 
     def fake(argv, env=None):
         state["calls"].append({"argv": argv, "env": env})
@@ -38,10 +39,16 @@ def git(monkeypatch):
             return ""
         if argv[0] == "git" and "rev-list" in argv:
             return state["ahead"]
+        if argv[0] == "git" and "status" in argv:
+            return state.get("status", "")
         if argv[0] == "git":
             return ""
         if argv[:3] == ["gh", "pr", "list"]:
             return json.dumps(state["prs"])
+        if argv[:3] == ["gh", "pr", "view"]:
+            return json.dumps(state["view"])
+        if argv[:2] == ["gh", "pr"] and argv[2] in ("edit", "comment", "ready"):
+            return ""
         if argv[:3] == ["gh", "pr", "create"]:
             state["prs"].append({"url": "https://github.com/o/r/pull/9", "state": "OPEN"})
             return "https://github.com/o/r/pull/9\n"
@@ -83,7 +90,8 @@ def test_stage_adds_everything_when_nothing_was_untracked_at_launch(git):
 
 
 def test_stage_leaves_out_what_was_untracked_before_the_agent_started(git):
-    core.save_json(runs.run_dir("t_r1") / "untracked.json", ["?? .venv/", "?? node_modules/", "?? odd name"])
+    core.save_json(runs.run_dir("t_r1") / "untracked.json", ["?? .venv/", "?? node_modules/", "?? odd name", "?? gone/"])
+    git["status"] = "?? .venv/\0?? node_modules/\0?? odd name\0?? new.py\0"  # gone/: ignored or deleted since
     publish.stage(RUN)
     [add] = argvs(git, "add")
     assert add["argv"] == [*GIT, "add", "-A", "--", ":/", ":(exclude,top,literal).venv",
@@ -160,6 +168,68 @@ def test_nothing_to_publish_is_refused_before_any_push(git):
     assert not argvs(git, "push") and not argvs(git, "create")
 
 
+def test_publish_takes_a_message_a_draft_flag_and_a_body(git):
+    publish.stage(RUN)
+    publish.publish(RUN, message="Task 1: X", draft=True, pr_body="B")
+    assert argvs(git, "commit")[0]["argv"][-2:] == ["-m", "Task 1: X"]
+    create = argvs(git, "create")[0]["argv"]
+    assert create[-3:] == ["--body", "B", "--draft"] and "Add the thing" in create
+
+
+def test_head_reads_rev_parse(git):
+    publish.head(RUN)
+    assert git["calls"][-1]["argv"] == [*GIT, "rev-parse", "HEAD"]
+
+
+OPEN = [{"url": "https://github.com/o/r/pull/9", "state": "OPEN"}]
+
+
+def test_pr_url_is_the_open_one(git):
+    assert publish.pr_url(RUN) is None
+    git["prs"] = [{"url": "m", "state": "MERGED"}, *OPEN]
+    assert publish.pr_url(RUN) == OPEN[0]["url"]
+
+
+def test_set_body_edits_only_on_a_difference(git):
+    git["prs"] = OPEN
+    publish.set_body(RUN, "old")
+    assert not argvs(git, "edit")
+    publish.set_body(RUN, "new")
+    [edit] = argvs(git, "edit")
+    assert edit["argv"] == ["gh", "pr", "edit", OPEN[0]["url"], "-R", "o/r", "--body", "new"]
+    assert edit["env"]["GH_CONFIG_DIR"] == str(core.gh_config_dir())
+    view = argvs(git, "view")[-1]
+    assert view["argv"][-1] == "body,isDraft"
+
+
+def test_ready_only_when_it_is_a_draft(git):
+    git["prs"] = OPEN
+    publish.ready(RUN)
+    assert argvs(git, "ready")[0]["argv"] == ["gh", "pr", "ready", OPEN[0]["url"], "-R", "o/r"]
+    git["view"]["isDraft"] = False
+    publish.ready(RUN)
+    assert len(argvs(git, "ready")) == 1
+
+
+def test_comment_posts_once_per_marker(git):
+    git["prs"] = OPEN
+    publish.comment(RUN, "hi", "review-1")
+    [post] = argvs(git, "comment")
+    assert post["argv"][-1] == "hi\n\n<!-- muster:review-1 -->"
+    git["view"]["comments"] = [{"body": post["argv"][-1]}]
+    publish.comment(RUN, "hi", "review-1")
+    assert len(argvs(git, "comment")) == 1
+    with pytest.raises(core.LaunchError, match="marker"):
+        publish.comment(RUN, "hi", "Bad Marker")
+
+
+@pytest.mark.parametrize("call", [lambda: publish.set_body(RUN, "x"), lambda: publish.ready(RUN),
+                                  lambda: publish.comment(RUN, "x", "m")])
+def test_pr_calls_refuse_without_an_open_pull_request(git, call):
+    with pytest.raises(core.LaunchError, match="no open pull request"):
+        call()
+
+
 def sh(*argv, cwd):
     return subprocess.run(argv, cwd=cwd, check=True, capture_output=True, text=True).stdout
 
@@ -224,3 +294,69 @@ def test_what_the_verify_command_leaves_untracked_is_never_published(tmp_path):
     publish.exclude_untracked(run)
     publish.stage(run)  # a replayed finish
     assert sh(*publish.git_of(run), "diff", "--cached", "--name-only", cwd=tmp_path).split() == ["new.py"]
+
+
+def test_a_left_out_path_the_repo_now_ignores_does_not_break_staging(tmp_path):
+    """Seen live 2026-11-28: the check wrote __pycache__/ (left out), then a coder added it to .gitignore, and git
+    refused the whole stage because the exclude pathspec named an ignored path."""
+    run = real_tree(tmp_path)
+    tree = Path(run["worktree"])
+    (tree / "__pycache__").mkdir()
+    (tree / "__pycache__" / "x.pyc").write_text("bytes\n")
+    publish.exclude_untracked(run)
+    (tree / ".gitignore").write_text("__pycache__/\n")
+    (tree / "new.py").write_text("y = 2\n")
+    publish.stage(run)
+    assert sorted(sh(*publish.git_of(run), "diff", "--cached", "--name-only", cwd=tmp_path).split()) == [".gitignore", "new.py"]
+
+
+def test_discard_drops_changes_and_new_files_but_not_what_was_untracked_before(tmp_path):
+    run = real_tree(tmp_path)
+    tree = Path(run["worktree"])
+    (tree / "keep.env").write_text("secret\n")
+    core.save_json(runs.run_dir(run["card"]) / "untracked.json", ["?? keep.env"])
+    (tree / "app.py").write_text("x = 2\n")
+    (tree / "new.py").write_text("y = 2\n")
+    publish.discard(run)
+    assert (tree / "app.py").read_text() == "x = 1\n" and not (tree / "new.py").exists()
+    assert (tree / "keep.env").exists()
+
+
+def test_discard_guards_first_and_a_nested_repository_still_refuses(tmp_path):
+    run = real_tree(tmp_path)
+    with pytest.raises(core.LaunchError, match=".git file"):
+        publish.discard({**run, "git_pointer": "gitdir: elsewhere\n"})
+    nest = Path(run["worktree"]) / "nest"
+    nest.mkdir()
+    sh("git", "init", "-q", ".", cwd=nest)
+    (nest / "f").write_text("f\n")
+    with pytest.raises(core.LaunchError, match="nest"):
+        publish.discard(run)
+
+
+def test_comment_matches_the_marker_only_as_the_last_line(git):
+    git["prs"] = OPEN
+    git["view"]["comments"] = [{"body": "quoting <!-- muster:review-1 --> in a review\n\nmore"}]
+    publish.comment(RUN, "hi", "review-1")
+    assert len(argvs(git, "comment")) == 1
+
+
+def test_comment_cuts_a_long_text_and_keeps_the_marker(git):
+    git["prs"] = OPEN
+    publish.comment(RUN, "x" * 70000, "review-1")
+    [post] = argvs(git, "comment")
+    assert post["argv"][-1] == "x" * 60000 + "\n\n(cut: too long for one comment)\n\n<!-- muster:review-1 -->"
+
+
+def test_discard_saves_what_it_drops_as_a_patch(tmp_path):
+    run = real_tree(tmp_path)
+    tree = Path(run["worktree"])
+    publish.discard(run)  # nothing to drop: no patch
+    assert not list(runs.run_dir(run["card"]).glob("discarded-*.patch"))
+    (tree / "app.py").write_text("x = 2\n")
+    (tree / "new.py").write_text("y = 2\n")
+    (tree / "latin.txt").write_bytes(b"caf\xe9\n")  # not UTF-8: muster must not decode what it sets aside
+    publish.discard(run)
+    [patch] = runs.run_dir(run["card"]).glob("discarded-*.patch")
+    text = patch.read_text(errors="replace")
+    assert "+x = 2" in text and "new.py" in text and (tree / "app.py").read_text() == "x = 1\n"

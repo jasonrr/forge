@@ -261,3 +261,15 @@
 
 - On herdr-core a variable exported in the shell that runs `muster launch` never reaches the pane even without `env -i` (hc starts its own login shell; a probe terminal showed `MUSTER_MARKER` absent), while what the operator's rc files export does (`OPENAI_API_KEY` set in a plain hc shell) → a live "marker" check for env leaks must look at names the pane's own shell exports, not one set in the launching shell, or it passes before the fix too.
 - Claude Code adds its own variables to every Bash command (`CLAUDE_CODE_*`, `AI_AGENT`, `GIT_EDITOR`, `SHELL`, `TMPDIR`) and its sandbox adds proxy and `GIT_CONFIG_*` ones, so a role command's `env` is longer than the allowlist muster passes → compare an `env | cut -d= -f1` list against the operator's own exported names, not against the allowlist.
+
+## role-pipeline (PR #102, 2026-11-28)
+
+- A plan's Verify line named a test file whose tests hang (`tests/test_bridge.py`, the SIGTERM tests) → the implementer's run never ended; a Verify command must be one the planner has run to its end, with the suite's standing `-k` filter.
+- An exclude pathspec naming a path the repo ignores makes `git add` refuse the whole stage → build such lists from what git reports now, not from a list saved earlier, and test staging against a real repository.
+- A walled coder told only "git add fails" concluded it could not remove a tracked file → say what muster does with each kind of change (edits, new files, deletions), not only what the role cannot do.
+- A transition saved in two steps (index, then step) left states no step function expects → one save per transition, sessions started by a function the next flush can call again.
+- An unfamiliar repo stops the first role session at Claude Code's trust dialog → the first run in a new repo needs a person at the pane once.
+- A reviewer's output file was opened with a plain `open` and parsed with `json.loads` → a FIFO or 60,000 brackets from one misled agent froze or aborted the flush for every run; a file an agent wrote is opened non-blocking, size-checked, and parsed with RecursionError caught.
+- An expected-failure list made the suite green and hid two tests failing for a real reason (a changed private Hermes shape) → triage such a list by cause before adding to it (issue 103).
+- A human's Skip was recorded only by the action it led to → a crash or a failed publish between the two un-did the answer; save the answer as state the step reads, then act.
+- A wall that allows a folder allows every file in it → the role's wall is not the commit's filter; muster checks the staged paths against what the step may produce before it commits.

@@ -87,12 +87,17 @@ def test_role_settings_keep_the_hooks_and_add_the_wall():
         "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
         "filesystem": {"denyRead": ["/Users/me", "/data"], "allowRead": ["/wt", "/clone/.git"],
                        "allowWrite": ["/wt"], "denyWrite": ["/wt/.git"]},
-        "network": {"allowedDomains": []},
+        "network": {"allowedDomains": [], "allowLocalBinding": False},
     }
     # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB forces the permission mode back to default (seen live, Claude Code 2.1.332):
     # an interactive role pane then prompts, and the Bash tool lost GIT_CONFIG_GLOBAL.
     assert "env" not in got
     assert got["permissions"]["denyInsteadOfPrompting"] is True
+
+
+def test_only_a_loopback_contract_may_bind_a_local_port():
+    assert claude.role_settings(["h"], {**DEBUGGER, "loopback": True})["sandbox"]["network"]["allowLocalBinding"] is True
+    assert claude.role_settings(["h"], DEBUGGER)["sandbox"]["network"]["allowLocalBinding"] is False
 
 
 def test_a_coder_may_read_its_reads_and_edit_its_writes_and_nothing_is_allowed_bare():
@@ -106,6 +111,12 @@ def test_a_role_without_edit_gets_no_edit_rule_and_edit_is_denied():
     assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)"]
     assert permissions["deny"] == ["WebFetch", "WebSearch", "Agent", "NotebookEdit", "Edit", "Write",
                                    "Edit(//wt)", "Edit(//wt/**)"]
+
+
+def test_a_planner_may_edit_only_the_plans_folder():
+    planner = {**CODER, "writes": ["/wt/docs/plans", "/s"]}
+    allow = claude.role_settings(["h"], planner)["permissions"]["allow"]
+    assert "Edit(//wt/docs/plans/**)" in allow and "Edit(//wt/**)" not in allow
 
 
 def test_the_edit_tool_is_denied_on_what_the_contract_locks():

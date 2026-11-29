@@ -32,6 +32,8 @@ def parse(argv):
         ["hook", "done", "https://github.com/o/r/pull/1"],
         ["hook", "duplicate", "494", "same"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
+        ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--plan", "p"],
+        ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--design", "d.md"],
         ["open", "--cwd", ".", "--label", "x"],
         ["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "send-back", "--review", "r", "--feedback", "f",
          "--activation", "a"],

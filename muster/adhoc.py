@@ -3,6 +3,7 @@ session end and a turn end with a finished pull request become verified kanban e
 human and wake the agent.
 
   launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> [--base <branch>] [--model m] [--role coder|debugger] [--verify <command>]
+      [--plan <file> | --design <file>]   a pipeline run instead of a brief (muster.pipeline)
       (--base defaults to the repos entry's @base, else origin's default branch, else main)
       the ledger card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then the
       notify+wake subscription, then launcher.ensure: a trusted herdr worktree, an agent pane (its own
@@ -45,6 +46,7 @@ from . import bridge, claude, config, core, decisions, events, hosts, launcher, 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
 ORIGIN = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 
 
 def verify(run):
@@ -107,6 +109,8 @@ def deliver(run, entry):
     ledger = events.status(card)
     if ledger == "archived":
         return None
+    if run.get("pipeline") and ledger != "done" and event in ("stop", "idle", "session-end"):
+        return None  # the flush advances a pipeline run (pipeline.advance)
     if event == "proposal":
         events.post_proposal(card, entry["proposal"])
         return None  # a comment is no notifier event: nothing to ack
@@ -114,7 +118,8 @@ def deliver(run, entry):
         events.review(card, entry["proposal"], run.get("title"))
         return None  # wake only: Hermes retries the wake itself, and there is no ping to ack
     if event == "prompt":
-        events.close_wait(directory, event)
+        if not run.get("pipeline"):  # a pipeline owns its wait card (pipeline.page, answered)
+            events.close_wait(directory, event)
         return None
     clear_dead_claim(directory)
     if event == "notification":
@@ -263,6 +268,17 @@ def last_line(error):
     return said((str(error).strip().splitlines() or ["no output"])[-1])
 
 
+def blocked_reason(contract):
+    """The first line of the role's blocked note ("(no reason given)" when empty), or None without one. Never
+    through a symlink: muster can read what the role cannot, and this text reaches a chat."""
+    blocked = Path(contract["blocked"])
+    if not blocked.is_file() or blocked.is_symlink():
+        return None
+    with open(blocked, errors="replace") as note:
+        lines = note.read(4096).strip().splitlines()
+    return said(lines[0]) if lines else "(no reason given)"  # an empty note is still a block
+
+
 def finish(run):
     """A role run's end check: (result, None) once its contract's `done` holds, else (None, why).
 
@@ -274,12 +290,8 @@ def finish(run):
     answering before the verify command raises, as verify does: unknown is never success, and the flush retries.
     """
     contract = roles.resolve(run)
-    blocked = Path(contract["blocked"])
-    # Never through a symlink: muster can read what the role cannot, and this text reaches a chat.
-    if blocked.is_file() and not blocked.is_symlink():
-        with open(blocked, errors="replace") as note:
-            lines = note.read(4096).strip().splitlines()
-        reason = said(lines[0]) if lines else "(no reason given)"  # an empty note is still a block
+    reason = blocked_reason(contract)
+    if reason is not None:
         return None, f"the {run['role']} is blocked: {reason}"
     if contract["done"] == "report":
         missing = []
@@ -364,16 +376,31 @@ def relaunch(run, prepare_text):
     return run
 
 
-def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None):
+def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None):
     """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
 
+    plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
+    design: an approved design a walled planner turns into the plan first; then as plan.
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
+    from . import pipeline  # lazy: pipeline imports adhoc at module level
+
     clone = Path(clone).expanduser().resolve()
     if not BRANCH.fullmatch(branch):
         raise core.LaunchError(f"branch {branch!r} is not <feat|fix|chore|deps>/<name>")
     if not title.strip():
         raise core.LaunchError("the title is empty")
+    if role == "reviewer":
+        raise core.LaunchError("--role reviewer runs only inside a pipeline (--plan)")
+    if role == "planner":
+        raise core.LaunchError("--role planner runs only inside a pipeline (--design)")
+    if plan:
+        plan_text = (clone / Path(plan).expanduser()).read_text()
+        tasks = pipeline.parse(plan_text)  # a refused plan creates nothing
+        role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
+    elif design:
+        design_name, design_text = read_design(clone, design)
+        tasks, role, verify, model = [], "coder", "true", "opus"  # verify: unused until the plan names one
     if role:
         contract = roles.get(role)  # raises before any card, like a bad branch
         if contract["done"] == "verify" and not (verify or "").strip():
@@ -385,7 +412,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                                    f"(docs/setup.md#roles)")
     elif verify:
         raise core.LaunchError("--verify needs --role")
-    text = Path(brief).read_text()
+    text = (pipeline.coder_brief(tasks[0]) if plan else pipeline.planner_brief(design_name) if design
+            else Path(brief).read_text())
     if not text.strip():
         raise core.LaunchError(f"the brief {brief} is empty")
     origin = core.run(["git", "-C", str(clone), "remote", "get-url", "origin"]).strip()
@@ -395,12 +423,26 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     repo = match.group(1)
     configured = next((b for slug, (_, _, b) in config.repos().items() if slug.lower() == repo.lower()), None)
     base, why = launcher.base_of(clone, base or configured)
+    if design:  # the worktree is cut from the base: the planner would read the base's copy
+        try:
+            published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/decisions/{design_name}"])
+        except core.CommandError:
+            published = None  # not on the base yet: muster's first commit carries it
+        if published is not None and published != design_text:
+            raise core.LaunchError(f"docs/decisions/{design_name} on origin/{base} differs from the file given: "
+                                   f"push the approved version first")
+        try:  # a plan of that name already there: the planner's file would collide with it
+            core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:docs/plans/{design_name}"])
+        except core.CommandError:
+            pass
+        else:
+            raise core.LaunchError(f"docs/plans/{design_name} is already on origin/{base}: use --plan with it")
     # Every input is checked before the card: the plan refuses a bad branch or agent name.
     name = launcher.agent_name("run", f"{repo.split('/', 1)[1]}-{branch.split('/', 1)[1]}")  # one branch, two repos
-    plan = launcher.plan(None, repo, clone, branch, base, title[:40], name,
-                     model or config.settings["agent_model"], "", "run", launcher.pane_env())
+    rec = launcher.plan(None, repo, clone, branch, base, title[:40], name,
+                        model or config.settings["agent_model"], "", "run", launcher.pane_env())
     if why:
-        launcher.note(plan, why)
+        launcher.note(rec, why)
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
     with open(runs.runs_dir() / "launch.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
@@ -413,12 +455,19 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if task["created_at"] < before or (directory / "run.json").exists():
             raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
                                    f"use a new branch, or `{config.muster_name()} recover {card}`")
-        plan.update(owner=card, settings=str(directory / "settings.json"))
+        rec.update(owner=card, settings=str(directory / "settings.json"))
         run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
-               "launch": plan}
+               "launch": rec}
         if role:
-            plan.update(tools=list(roles.get(role)["tools"]), env=role_env(card))
+            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card))
             run.update(role=role, verify=verify)
+        if plan or design:  # before run.json, the commit point: a pipeline run never exists without its state
+            run["pipeline"] = True
+            pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None))
+            if plan:
+                (directory / "plan.md").write_text(plan_text)  # audit copy
+            else:
+                (directory / "design.md").write_text(design_text)  # what pipeline.place_design writes to the worktree
         core.save_json(directory / "run.json", run)
         (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
     step = "subscribe"
@@ -427,7 +476,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             launcher.topic(card, repo, title, branch=branch)  # never raises; the subscription names the topic
             core.subscribe(card, card)
             step = "launch"
-            run = relaunch(run, text)
+            if plan or design:
+                pipeline.begin(run, pipeline.load(card))
+                run = runs.load(card)
+            else:
+                run = relaunch(run, text)
     except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
         step = run["launch"].get("phase") or step if step == "launch" else step
         reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
@@ -441,12 +494,38 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     return run
 
 
+def read_design(clone, design):
+    """(file name, text) of a design file, or LaunchError: checked before any card."""
+    from . import pipeline  # lazy: pipeline imports adhoc at module level
+
+    source = clone / Path(design).expanduser()
+    if not DESIGN_NAME.fullmatch(source.name):
+        raise core.LaunchError("the design's file name must be plain and end in .md")
+    try:
+        text = source.read_text()
+    except (OSError, UnicodeDecodeError) as error:
+        raise core.LaunchError(f"the design {design} cannot be read: {error}") from None
+    if not text.strip():
+        raise core.LaunchError(f"the design {design} is empty")
+    if len(text.encode()) > pipeline.PLAN_MAX:
+        raise core.LaunchError(f"the design {design} is over 256 KB")
+    return source.name, text
+
+
 def launch(args):
+    plan, design = getattr(args, "plan", None), getattr(args, "design", None)
+    given = "--plan" if plan else "--design" if design else None
+    why = ("give one of --brief, --plan or --design" if len([x for x in (args.brief, plan, design) if x]) != 1
+           else f"{given} takes no --role, --verify or --model: the plan names them"
+           if given and (getattr(args, "role", None) or getattr(args, "verify", None) or args.model) else None)
+    if why:
+        print(f"muster launch: {why}", file=sys.stderr)
+        return 1
     core.prepare_env()
     config.require()
     try:
         run = launch_run(args.cwd, args.branch, args.title, args.brief, args.base,
-                         args.model, getattr(args, "role", None), getattr(args, "verify", None))
+                         args.model, getattr(args, "role", None), getattr(args, "verify", None), plan, design)
     except runs.ERRORS as error:
         print(f"muster launch: {' '.join(str(error).split())}", file=sys.stderr)
         return 1
@@ -473,6 +552,23 @@ def recover(card, resend=False, adopt=False):
             run = runs.load(card)
             step = "card"
             status = launcher.recoverable(card)
+            if run.get("pipeline"):
+                from . import pipeline  # lazy: pipeline imports adhoc at module level
+
+                step = "launch"  # a launch that failed before its first session: launched is false, the flush waits
+                pipeline.begin(run, pipeline.load(card))
+                state = pipeline.load(card)
+                for rec in state["sessions"]:  # launcher.ensure reads these keys, as for any run
+                    if (rec.get("prompt") or {}).get("state") not in hosts.DELIVERED:
+                        rec["resend"] = rec.get("resend", False) or resend
+                        rec["adopt"] = rec.get("adopt", False) or adopt
+                pipeline.ensure_sessions(run, state)
+                run["launched"] = True  # a crash between "prompt delivered" and this save left nothing to advance it
+                core.save_json(directory / "run.json", run)
+                if status == "blocked":
+                    core.kanban("unblock", card)
+                print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
+                return 0
             if "launch" not in run:
                 # A run from before launch records: what it delivered is not recorded. Only a person may
                 # adopt it, and a live agent in its pane then counts as an unknown delivery. Such a run was
