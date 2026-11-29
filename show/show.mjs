@@ -169,25 +169,31 @@ const STEM = /^[a-z0-9-]{1,120}$/
 export const remoteRead = (machine, name) => sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'cat "$HOME/.cache/forge/show/$1"', 'sh', name], { timeout: 10000, maxBuffer: 32 << 20 })
 
 // A remote page's image and compare pictures are file:// URLs on that machine (page.mjs pageBlocks). Copy each beside
-// the local page under a content name, and point those fields at the copy. One that cannot be read keeps its URL.
-// Only the url/before/after fields: the same text inside markdown or a diff is content, not a picture.
+// the local page under a content name, and point those fields at the copy. One that cannot be read keeps its URL, and
+// failed says so, so the caller tries again. Only the url/before/after fields: the same text inside markdown or a diff
+// is content, not a picture.
 export function localPictures(html, fetch, dir, prefix) {
   const copies = new Map()
-  return html.replace(/"(url|before|after)":"(file:\/\/\/[^"\\]+)"/g, (whole, key, url) => {
+  let failed = false
+  const out = html.replace(/"(url|before|after)":"(file:\/\/\/[^"\\]+)"/g, (whole, key, url) => {
     if (!copies.has(url)) {
-      let local = null
-      try {
-        const remote = decodeURIComponent(url.slice('file://'.length)) // the inverse of page.mjs fileUrl
-        const bytes = fetch(remote)
-        const ext = /^\.[A-Za-z0-9]{1,5}$/.test(extname(remote)) ? extname(remote) : ''
-        const name = `${prefix}-pic-${createHash('sha1').update(bytes).digest('hex').slice(0, 12)}${ext}`
-        writeFileSync(join(dir, name), bytes)
-        local = fileUrl(join(dir, name))
-      } catch { /* unreadable or a malformed URL: the page shows it broken, as before */ }
+      let remote = null, local = null
+      // decodeURIComponent is the inverse of page.mjs fileUrl; a malformed URL stays, shown broken as before.
+      try { remote = decodeURIComponent(url.slice('file://'.length)) } catch { /* malformed */ }
+      if (remote !== null) {
+        try {
+          const bytes = fetch(remote)
+          const ext = /^\.[A-Za-z0-9]{1,5}$/.test(extname(remote)) ? extname(remote) : ''
+          const name = `${prefix}-pic-${createHash('sha1').update(bytes).digest('hex').slice(0, 12)}${ext}`
+          writeFileSync(join(dir, name), bytes)
+          local = fileUrl(join(dir, name))
+        } catch { failed = true }
+      }
       copies.set(url, local)
     }
     return copies.get(url) ? `"${key}":"${copies.get(url)}"` : whole
   })
+  return { html: out, failed }
 }
 
 // The program of a remote show window (show.mjs watch opens it): a local terminal-browser on a copy of the remote
@@ -204,31 +210,35 @@ async function mirror(machine, stem, serve) {
   const picture = (p) => Buffer.from(sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'base64 < "$1"', 'sh', p], { timeout: 20000, maxBuffer: 64 << 20 }), 'base64')
   let stamp, child, ending = false
   // .v.js first: the .html read after it is at least as new, so the local page never sits on a stale copy.
+  // A picture that failed to copy leaves stamp as it was, so the next tick tries the page again.
   const sync = () => {
     const v = remoteRead(machine, stem + '.v.js')
     if (v === stamp) return
-    const html = localPictures(remoteRead(machine, stem + '.html'), picture, dir, stem)
+    const { html, failed } = localPictures(remoteRead(machine, stem + '.html'), picture, dir, stem)
     put(file, html)
     put(join(dir, stem + '.v.js'), v)
-    stamp = v
+    if (!failed) stamp = v
     for (const f of readdirSync(dir)) if (f.startsWith(stem + '-pic-') && !html.includes(f)) rmSync(join(dir, f), { force: true })
   }
   // Every way out. ended: the serve finished. quit: the person quit the browser, or the mirror was killed; a page this
   // window parked is ended too, like Close. failed: the window cannot show the page; a parked page gets its pane back.
-  // A page never parked (no record) still has its pane: leave it be.
+  // A page this window never parked (no record, or a stale one for another serve) still has its pane: leave it be,
+  // and leave another serve's record to recover().
+  const mine = () => { try { return read(record).serve === serve } catch { return false } }
   const finish = (how, code = 0) => {
     if (ending) return
     ending = true
     rmSync(ready, { force: true })
     try { child?.kill() } catch { /* already gone */ }
-    let settled = how === 'ended' || !existsSync(record)
+    const own = mine()
+    let settled = how === 'ended' || !own
     if (!settled) {
       const s = runs(serve, ['serve', stem])
       if (s === 'no') settled = true
       else if (s === 'yes' && how === 'quit') try { sh(['hc', 'kill', serve]); settled = true } catch { /* left for recover() */ }
       else if (s === 'yes') try { settled = !herdr('terminal.keep', '--terminal', serve).error } catch { /* left for recover() */ }
     }
-    if (settled) rmSync(record, { force: true })
+    if (settled && own) rmSync(record, { force: true })
     process.exit(code)
   }
   try { sync() } catch (e) {

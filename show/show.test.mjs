@@ -601,7 +601,8 @@ test('localPictures copies image and compare pictures from the remote machine an
   const dir = tmp()
   const html = '{"type":"image","url":"file:///remote/a%20b%2523.png"}{"before":"file:///remote/a%20b%2523.png","after":"file:///remote/gone.png"}{"text":"see file:///remote/x.png","url":"https://x/y.png"}'
   const fetched = []
-  const out = localPictures(html, (p) => { fetched.push(p); if (p.endsWith('gone.png')) throw new Error('no'); return Buffer.from('PNG') }, dir, 't5-chk')
+  const { html: out, failed } = localPictures(html, (p) => { fetched.push(p); if (p.endsWith('gone.png')) throw new Error('no'); return Buffer.from('PNG') }, dir, 't5-chk')
+  assert.equal(failed, true) // gone.png could not be read: the caller tries again later
   assert.deepEqual(fetched, ['/remote/a b%23.png', '/remote/gone.png'])
   const [pic] = readdirSync(dir)
   assert.match(pic, /^t5-chk-pic-[0-9a-f]{12}\.png$/)
@@ -609,10 +610,12 @@ test('localPictures copies image and compare pictures from the remote machine an
   assert.ok(out.includes(`"url":"file://${join(dir, pic)}"`) && out.includes(`"before":"file://${join(dir, pic)}"`))
   assert.ok(out.includes('"after":"file:///remote/gone.png"')) // unreadable: keeps its URL
   assert.ok(out.includes('see file:///remote/x.png')) // not a picture field: untouched
+  assert.equal(localPictures('{"url":"file:///remote/x.png"}', () => Buffer.from('PNG'), dir, 't5-chk').failed, false)
 })
 
 // A Mac with fake hc, herdr-app and terminal-browser for `show.mjs mirror mbp t5-chk mbp/t5`; mbp's show folder is
-// `remote`. o.get(remote): the shell for `hc get` ($n counts calls); o.browser: terminal-browser's script; o.parked: a park record.
+// `remote`. o.get(remote): the shell for `hc get` ($n counts calls); o.browser: terminal-browser's script;
+// o.parked: a park record, for serve mbp/t5 or the address given; o.picture(bin): the shell for a picture read ($8 its path).
 const mirrorRig = (o = {}) => {
   const dir = tmp(), bin = tmp(), remote = tmp(), log = join(bin, 'log')
   const pic = join(remote, 'p.png'); writeFileSync(pic, 'PNG')
@@ -620,12 +623,12 @@ const mirrorRig = (o = {}) => {
   writeFileSync(join(remote, 't5-chk.v.js'), 'window.__v="v1"')
   const local = join(dir, 'remote', 'mbp')
   mkdirSync(local, { recursive: true })
-  if (o.parked) writeFileSync(join(local, 't5-chk.parked'), JSON.stringify({ serve: 'mbp/t5', script: '/r/show/show.mjs' }))
+  if (o.parked) writeFileSync(join(local, 't5-chk.parked'), JSON.stringify({ serve: typeof o.parked === 'string' ? o.parked : 'mbp/t5', script: '/r/show/show.mjs' }))
   const fake = (name, body) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755) }
   // exec --on m sh -c <script> sh <arg>: $6 is the script, $8 the argument.
   fake('hc', `echo "hc $*" >> '${log}'
 case "$1" in
-exec) case "$6" in *base64*) base64 < "$8" ;; *) cat '${remote}'/"$8" ;; esac ;;
+exec) case "$6" in *base64*) ${o.picture ? o.picture(bin) : 'base64 < "$8"'} ;; *) cat '${remote}'/"$8" ;; esac ;;
 get) n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'
   ${o.get ? o.get(remote) : `echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}'`} ;;
 esac`)
@@ -692,6 +695,26 @@ test('mirror leaves a page it never parked alone when the browser goes', () => {
   const m = mirrorRig({ browser: 'exit 0' })
   m.run()
   assert.doesNotMatch(m.calls(), /hc kill|terminal\.keep/)
+})
+
+test('mirror leaves a park record from another serve alone when the browser goes', () => {
+  const m = mirrorRig({ browser: 'exit 0', parked: 'mbp/t1' })
+  m.run()
+  assert.doesNotMatch(m.calls(), /hc kill|terminal\.keep/)
+  assert.ok(existsSync(m.record)) // recover() handles it
+})
+
+test('mirror retries a picture it could not copy until the copy lands', () => {
+  // The first picture read fails (a dropped connection); the page itself never changes. get: live, live, then finished.
+  const m = mirrorRig({
+    picture: (bin) => `c=$(cat '${bin}/c' 2>/dev/null || echo 0); c=$((c+1)); echo $c > '${bin}/c'; [ $c -gt 1 ] || exit 1; base64 < "$8"`,
+    get: () => `case $n in 1|2) echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}' ;; *) echo '{"state":"exited","argv":["node","x","serve","t5-chk"],"exit_code":0,"finished_ms":9}' ;; esac`,
+  })
+  const r = m.run()
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  const [pic] = readdirSync(m.local).filter((f) => f.includes('-pic-'))
+  assert.ok(pic, 'the picture was copied on a later tick')
+  assert.ok(readFileSync(join(m.local, 't5-chk.html'), 'utf8').includes(`"url":"file://${join(m.local, pic)}"`))
 })
 
 test('mirror refuses a bad machine or stem', () => {
