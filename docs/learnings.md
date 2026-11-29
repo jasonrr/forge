@@ -113,3 +113,8 @@
 - Adding a control to a footer row whose message is `flex_1` without `min_w(0)` pushed the new control out of the dialog once the message got long (a long issue title) → any row gaining a control needs its text cell `min_w(0).truncate()`, checked with the longest real data, not the empty state.
 - A controlled gpui Popover's open state lives in the mod (`this.menu`), and an unmounted Popover reports no close → when the row holding an open menu stops rendering, the state sticks (here it kept Home's keys off). Collect the ids a render draws and clear any open id that isn't among them.
 - A gpui Popover takes the keyboard when it opens and does not hand it back to the view's own focus handle when it closes (every Home key went dead until a click on the row) → on every close path (on_open_change false, item click) call the view's handle .focus().
+
+## show-pane-remote (2026-11-29)
+
+- The show pane "flickers" only on Herdr's phone app → any new terminal-browser frame blanks the whole pane there, even a single added dot (A/B tested via CDP: reload, in-place heading edit and a one-character edit all blanked); locally there is no flicker. The page can't remove this. Fewer frames per update only reduces it: a reload paints a blank title-only frame before the content and resets scroll. An idle page paints nothing; the 1.5 s `.v.js` poll produces no compositor frames.
+- "Tiny on the phone" is Herdr's single PTY size per terminal → whichever viewer touched it last owns the size. When the phone owns it the page re-lays out to ~358 CSS px and reads fine. When the desktop owns it (137×63 here, 1086 CSS px), the phone draws that grid scaled down to about a third. The page CSS is already responsive, so forge has nothing to fix here.
