@@ -1,5 +1,11 @@
 # Plan: pi and omp roles (agent kinds, PR 3)
 
+> **Moved from `jasonrr/hermes-muster#123`, closed unmerged at the cutover.** In forge, muster is the folder `engine/`. Read this plan with these changes:
+> 1. Every source, test and prompt path gains the prefix `engine/` (`muster/pi.py` is `engine/muster/pi.py`). The manual is `docs/muster/`. `docs/decisions/`, `docs/learnings.md` and `docs/review-lenses.md` are at forge's root. The design is `docs/decisions/2026-11-29-agent-kinds.md`.
+> 2. Every pytest command runs as `bash scripts/test-engine.sh <the same test paths and flags>`. Never run pytest from forge's root.
+> 3. The engine's rules are `engine/AGENTS.md`. The pull request is opened against `jasonrr/forge` and squash merged.
+> 4. Task 1 is built (commit 7841d29, in this branch's history). Before the next task, run `git merge origin/main` once the cutover is on `main`. The manual and the records moved there, and git follows the renames.
+
 **Goal:** a walled role (`--role`, `--plan`, `--design`) runs on pi and omp on herdr-core: the harness starts whole inside `srt` with the role's contract (`roles.resolve`), on a fresh agent directory per session that holds only the API key its model needs, with a per-role tool list. Its hook events still reach `muster hook`'s code: the extension writes each one as a file in the run's cache, and muster feeds those files through that code outside the wall. The refusal in `adhoc.launch_run` is lifted for herdr-core, and kept with its own message for the herdr TUI host and for Orca.
 
 **Design:** `docs/decisions/2026-11-29-agent-kinds.md` (point 5 "pi, omp", "Cut and why", Deviations incl. the PR 2 lines). The approver's decisions for PR 3 are implemented as given, with the rulings at the end of this plan. Where a measurement changed a detail, the task says so and Task 5 records it as a deviation.
