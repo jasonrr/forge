@@ -1,7 +1,9 @@
 # Set up Muster
 
+Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+
 This guide installs Muster, connects it to your repositories and chat, and checks the setup. For what
-Muster does, start with the [README](../README.md).
+Muster does, start with the [README](../../engine/README.md).
 
 ## Requirements
 
@@ -16,7 +18,7 @@ Muster does, start with the [README](../README.md).
 1. Install the plugin:
 
    ```bash
-   hermes plugins install <path-or-git-url>
+   hermes plugins install jasonrr/forge#engine
    ```
 
 2. Enable it and add its settings in `$HERMES_HOME/config.yaml`. Hermes loads the plugin only if it is in
@@ -50,7 +52,7 @@ Muster does, start with the [README](../README.md).
 4. Copy the cron scripts and schedule them:
 
    ```bash
-   cp scripts/*.sh "${HERMES_HOME:-$HOME/.hermes}/scripts/"   # from this repo
+   cp engine/scripts/*.sh "${HERMES_HOME:-$HOME/.hermes}/scripts/"   # from a checkout of jasonrr/forge
    hermes cron create "every 1m" --no-agent --script muster-tick.sh --name muster-tick
    hermes cron create "every 5m" --no-agent --script muster-cleanup.sh --name muster-cleanup
    hermes cron create "every 1m" --no-agent --script muster-flush.sh --name muster-flush
@@ -76,7 +78,7 @@ plugin CLI commands.
 Run the acceptance gate against the checkout you are about to install, and install only on `PASS`:
 
 ```bash
-HERMES_AGENT_DIR=~/.hermes/hermes-agent ~/.cache/muster-acceptance/venv/bin/python tests/acceptance/gate.py
+(cd engine && HERMES_AGENT_DIR=~/.hermes/hermes-agent ~/.cache/muster-acceptance/venv/bin/python tests/acceptance/gate.py)
 ```
 
 `tests/acceptance/README.md` builds that interpreter once. `FAIL`, `BLOCKED` (a skip, xfail or xpass) and
@@ -118,7 +120,7 @@ or malformed.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`) run on `claude` only for now. |
+| `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`) run on `claude` and `codex`; `pi` and `omp` roles are refused for now. |
 | `host` | `herdr` | Terminal host for new runs: `herdr` (the herdr TUI), `orca` or `herdr-core`. A run keeps the host it started on, so changing this never moves a running job. |
 | `agent_model` | empty | The model passed to the `agent_kind` agent's CLI (`--model`; Codex `-m`). Empty: that agent's own default (Claude Code: `opus`). A run on another kind (`--agent`) gets `--model` if given, else its own default. |
 | `board` | `muster` | The Hermes kanban board. Give Muster its own board, and create it before the first tick. |
@@ -127,15 +129,27 @@ or malformed.
 | `button_hints` | `true` | `false` drops the "What each button does" list and the input hints from decision cards. The recommendation, the feedback, the reason and the deploy line always stay. |
 | `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. |
 | `notes_dir` | `""` | Where [production notes](#production-notes) live. Empty means `$HERMES_HOME/plugin-data/muster/repos`. |
-| `workflow_prompt_file` | `""` | A non-empty file that replaces [`prompts/builder-workflow.md`](../prompts/builder-workflow.md) in every brief. |
+| `workflow_prompt_file` | `""` | A non-empty file that replaces [`prompts/builder-workflow.md`](../../engine/prompts/builder-workflow.md) in every brief. |
 
 ### Codex, pi and omp
 
 - **Start.** Codex gets muster's hooks as `-c hooks.…` flags on top of your own config, plus `--dangerously-bypass-hook-trust` and `--dangerously-bypass-approvals-and-sandbox`. It also gets the run's worktree marked trusted on its command line (`-c projects={"<worktree>"={trust_level="trusted"}}`), because Codex otherwise shows a "Trust this folder?" dialog in a new worktree. pi and omp get `-e <checkout>/muster/pi_events.ts`, so muster must be an editable install, as for prompts.
 - **Trust.** Starting Codex with the worktree trusted lets the repository's own Codex settings and hooks apply to that run.
 - **Hooks.** Because of `--dangerously-bypass-hook-trust`, hooks checked into the repository (`.codex/` in the worktree) also run without Codex asking you to trust them. Muster's `-c` hooks replace your own Codex hooks for UserPromptSubmit, PostToolUse and Stop for that run; your hooks for other events still run.
-- **Your setup.** Your own config, extensions and login load, as Claude Code's do.
+- **Your setup.** On a plain run, your own config, extensions and login load, as Claude Code's do. A Codex role turns plugins, apps, web search and MCP servers off (below).
 - **Unconfined.** A plain run on these kinds is unconfined (Codex's own sandbox would stop a commit and a push). Your review of the pull request is the control.
+- **Codex roles.**
+  - The wall is Codex's own permission profile, compiled from the role's contract (`muster/roles.py`) and given on the command line (`-c default_permissions="muster" -c permissions.muster={...} -c approval_policy="never"`). Denied: your home, muster's folders and your Codex home. The role's reads are re-opened; its writes and its run's cache are writable; locked paths are read-only. A hidden, read or locked path is ruled as given and by its real path; a writable path by its real path only. Network: off, or only the contract's domains through Codex's proxy, with loopback only for the reviewer. Never `--sandbox`, `--profile` or the bypass.
+  - A writable path reached through a symlink is ruled by its real path, and a link inside the worktree that leaves it refuses the role (it would otherwise grant a write outside the worktree).
+  - A writable path that is itself a link (the run's cache, scratch, or a `tmp` folder in one) refuses the role's next start, because agent-written code could otherwise point it at any folder; a link in a parent folder outside the worktree is allowed and ruled by its real path.
+  - The Codex home is fixed at launch for the whole run: the run saves it, and every later session, recover and MCP list uses that one, whatever `CODEX_HOME` the process has then.
+  - It runs on your real `CODEX_HOME` (your login and `config.toml`), and muster passes that path to the pane as `CODEX_HOME`. `TMPDIR` is the run's `cache/tmp`. Nothing else of your environment reaches it (the clean pane, as for Claude roles).
+  - Turned off for a role: plugins (and their hooks), apps (connectors), computer use, browser use, the in-app browser, web search, and every MCP server in your Codex `config.toml`, in one `-c mcp_servers={...}` flag. A config that does not parse refuses the role. Image generation and `view_image` stay.
+  - Your own Codex hooks still run in a role, outside the wall: they are your own programs, and Codex cannot turn them off without turning off muster's.
+  - A repository with a `.codex` entry at its root, on the base branch or in the checkout, refuses a Codex role, because a trusted folder's `.codex/config.toml` can widen the wall. Run such a role with `--agent claude`. A walled alternative is tracked in https://github.com/jasonrr/hermes-muster/issues/119.
+  - There is no per-tool list (Codex has none): the role's tool list is ignored, and the profile is the wall.
+  - The agent's shell does not put the worktree's `.venv/bin` and `node_modules/.bin` first on `PATH`, so the brief tells the agent to run them by path.
+  - The verify command and `role_prepare` still run in `srt`, so a Codex role needs the same `srt` setup as a Claude one.
 - **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent asks by running `hook notification` with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by your Hermes agent when you ask it to send it. A design approval or revision from the channel is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
 - **Session end.** Codex reports no session end muster can tell from `/new` or `/clear`, so muster registers none: a Codex run whose pane no longer runs Codex is ended by the next flush.
 - **No permission bridge** for these kinds.
@@ -262,10 +276,11 @@ and Anthropic's sandbox runtime, pinned:
 - Pipelines (`muster launch --plan`) need the same `srt` setup, `sandbox_reads` and `role_prepare` as roles.
 - `reviewer_model`: `owner/name=model` entries. The model the reviewer role (pipeline runs only) uses for that repo;
   default `sonnet`.
+- `model_tiers`: `tier=model` entries (`sonnet=gpt-6.2-sol`). Plans, the pipeline and `reviewer_model`'s default say `haiku`, `sonnet`, `opus`. For a role or pipeline on another kind each is replaced by its entry here, and a launch that would need a missing one is refused before any card. A design run needs all three. A name that is not a tier passes as written. Ignored for `claude`; plain runs never use it.
 
 A role pane's Claude starts with a clean environment too, on every host: `PATH`, `HOME`, `TERM` and `LANG` come
 from the pane's shell and nothing else is inherited (the full list is in the reference, under Roles). Its shell
-commands get the worktree's `.venv/bin` and `node_modules/.bin` in front of that `PATH`, as the verify command
+commands on Claude Code get the worktree's `.venv/bin` and `node_modules/.bin` in front of that `PATH`, as the verify command
 has them. A tool the agent needs must be on that `PATH`; a setting it needs from an exported variable is not there.
 
 Turn off Claude Code's LSP plugin recommendations once. The next time the "LSP plugin recommendation" dialog opens
@@ -280,7 +295,8 @@ is the worktree's `.venv/bin` and `node_modules/.bin`, the folders holding `srt`
 `/opt/homebrew/bin`, `/usr/local/bin` and the system folders. A tool anywhere else is not found.
 
 After changing Claude Code, the runtime or `muster/roles.py`, run the attack test:
-`ROLES_LIVE=1 python -m pytest tests/test_roles_live.py`.
+`ROLES_LIVE=1 bash scripts/test-engine.sh tests/test_roles_live.py`.
+After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled`.
 
 ## Standalone
 
@@ -290,7 +306,7 @@ files, and any harness that can run a shell command can use it.
 1. Install it from a checkout:
 
    ```bash
-   uv tool install --editable <checkout>
+   uv tool install --editable <checkout>/engine
    ```
 
    Prompts are found only through an editable install.

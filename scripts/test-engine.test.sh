@@ -19,7 +19,7 @@ chmod +x "$t/py"
 REC="$t/rec" MUSTER_PANE=1 HERMES_PYTHON="$t/py" bash "$here/test-engine.sh" tests/test_cli.py
 [ "$(sed -n 1p "$t/rec")" = "$(cd "$here/../engine" && pwd -P)" ]
 grep -qx "pane=unset" "$t/rec"
-[ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q -k not sigterm and not pane_answering_as_the_hook tests/test_cli.py " ]
+[ "$(sed -n '3,$p' "$t/rec" | tr '\n' ' ')" = "-m pytest -q tests/test_cli.py " ]
 # Order: HERMES_PYTHON without pytest is passed over, .venv comes before venv, venv is used when it is the only one.
 printf '#!/bin/sh\nexit 1\n' > "$t/bad"; chmod +x "$t/bad"
 h="$t/home/.hermes/hermes-agent"; mkdir -p "$h/venv/bin" "$h/.venv/bin"

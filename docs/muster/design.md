@@ -1,5 +1,7 @@
 # Why this design
 
+Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+
 Muster reflects a preference: keep engineering knowledge close to the code, and put a clear human
 interface around its execution. This is a design opinion, not evidence that it outperforms every other
 software factory.
@@ -47,7 +49,7 @@ accessible alongside Muster's orchestration.
 
 Muster runs Claude Code, Codex, pi or omp (`agent_kind`; decision
 docs/decisions/2026-11-29-agent-kinds.md). One adapter module per kind builds the agent's command line, and every
-kind's events reach muster in Claude Code's hook shape. Roles run on Claude Code only for now.
+kind's events reach muster in Claude Code's hook shape. Roles run on Claude Code and Codex; pi and omp roles come next.
 
 ### Orca
 
