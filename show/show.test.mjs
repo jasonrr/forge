@@ -471,8 +471,9 @@ test('page finishes rendering before writing pictures', () => {
   assert.match(page(view, { cwd }).out.deny, /note/)
   assert.ok(!existsSync(join(cwd, '.forge-show')))
   view.blocks.pop()
-  let extra = {}
-  for (let n = 0; n < 20000; n++) extra = { nested: extra }
+  // A circular value fails to render on every Node; a deeply nested one only overflowed older ones.
+  const extra = {}
+  extra.self = extra
   view.blocks[0].extra = extra
   assert.match(pageFolder(view, cwd).deny, /cannot render/)
   assert.ok(!existsSync(join(cwd, '.forge-show')))

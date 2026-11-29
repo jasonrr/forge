@@ -140,3 +140,7 @@
 - A worktree-isolated Claude Code session refuses compound shell lines that name git (`a && git …`, `sh -c`, `git -C`) → a plan's one-line Verify cannot run as written there; put it in a script file or run the parts one by one.
 - `gh pr view` prints a multi-line hint to stderr when its output is captured → a body read with stderr merged gets the hint pasted into the pull request on the next edit; read it with `2>/dev/null`.
 - A pipe to `tail` hides a long test run's progress and its exit code → an implementer could not tell slow from hung; write the output to a file and read the file.
+
+## show-render-test (2026-11-29)
+
+- A test that forced a render failure with a 20,000-deep object relied on `JSON.stringify` overflowing the stack, which Node 26 no longer does → it failed on `main` on one machine and stopped `publish.sh`; force a failure with something every runtime refuses (a circular value), never with a resource limit.
