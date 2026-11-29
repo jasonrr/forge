@@ -13,9 +13,10 @@ import stat
 import time
 from pathlib import Path
 
-from . import adhoc, core, decisions, events, hosts, launcher, progress, publish, roles, runs, sandbox
+from . import adhoc, config, core, decisions, events, hosts, launcher, progress, publish, roles, runs, sandbox
 
-MODELS = ("haiku", "sonnet", "opus")
+# The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
+FIX_TIER, PLANNER_TIER = "sonnet", "opus"
 MAX_ROUNDS = 3
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
@@ -101,8 +102,8 @@ def parse(text):
             raise core.LaunchError(f"Task {n} has no **title** line")
         body = list(_outside_fences(lines))
         model = next((m.group(1) for m in map(_MODEL.match, body) if m), "sonnet")
-        if model not in MODELS:
-            raise core.LaunchError(f"Task {n}: model {model} is not one of haiku, sonnet, opus")
+        if model not in config.TIERS:
+            raise core.LaunchError(f"Task {n}: model {model} is not one of {', '.join(config.TIERS)}")
         found = [m.group(1) for m in map(_VERIFY.match, body) if m]
         verify = ""
         if found:
@@ -271,12 +272,14 @@ def new_state(tasks, design=None):
 def start_session(run, state, role, model, brief, out=None, label="run"):
     """A new session record, saved before anything starts, then launched. Returns the record."""
     card, directory = run["card"], runs.run_dir(run["card"])
+    kind = core.kind_of(run["launch"])
+    model = roles.tier(kind, model)  # first: a missing tier refuses before the counter or the sessions change
     state["seq"] += 1
     # Unique per live session: two sessions of one run share its workspace.
     name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[1]}-s{state['seq']}")
     rec = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40], name, model,
-                        directory / f"settings-{state['seq']}.json", label, adhoc.role_env(card),
-                        kind=core.kind_of(run["launch"]))
+                        directory / f"settings-{state['seq']}.json", label,
+                        adhoc.role_env(card, kind, run.get("codex_home")), kind=kind)
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
@@ -308,7 +311,7 @@ def ensure_sessions(run, state):
         (directory / "brief.md").write_text(prompt)  # the newest session's, for audit
         adapter = core.adapter(core.kind_of(rec))
         for file in (rec["settings"], directory / "settings.json"):  # events.muster_pages reads settings.json
-            adapter.write(hook, file, contract)
+            adapter.write(hook, file, contract, cwd=rec["path"])
         return prompt
 
     for rec in state["sessions"]:
@@ -406,7 +409,7 @@ def begin(run, state):
     if state["sessions"]:
         return
     if step == "plan":
-        start_session(run, state, "planner", "opus", planner_brief(state["design"], state["feedback"], state["note"]),
+        start_session(run, state, "planner", PLANNER_TIER, planner_brief(state["design"], state["feedback"], state["note"]),
                       label="planner")
     elif step == "coder":
         task = state["tasks"][state["at"]]
@@ -421,7 +424,7 @@ def begin(run, state):
                       label=f"t{task['n']}-reviewer")
     elif step == "branch-fix":
         set_verify(run, state)
-        start_session(run, state, "coder", "sonnet", coder_brief({"text": FIX_TEXT}, state["feedback"], state["note"]),
+        start_session(run, state, "coder", FIX_TIER, coder_brief({"text": FIX_TEXT}, state["feedback"], state["note"]),
                       label="branch-coder")
     elif step == "branch-rereview":
         out = directory / "scratch" / "findings-rereview.json"
@@ -435,7 +438,7 @@ def begin(run, state):
         # The standby coder: its pane is the one a send-back reaches, and adhoc.deliver publishes the revision
         # after run["verify"], every done task's check.
         set_verify(run, state)
-        start_session(run, state, "coder", "sonnet", HANDBACK, label="handback")
+        start_session(run, state, "coder", FIX_TIER, HANDBACK, label="handback")
 
 
 def set_verify(run, state):
