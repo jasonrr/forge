@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { planTasks, progress } from "./model.js";
+import { pickAgent, planTasks, progress, taskFor } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
 const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
@@ -48,4 +48,18 @@ test("findings: the review skill names every field of a finding and the engine's
   const text = skill("review-branch"), f = JSON.parse(fixture("findings", "valid.json")).findings;
   assert.ok(text.includes("`<severity> <verdict> <file:line>: <summary> Scenario: <scenario>`"));
   for (const word of new Set(f.flatMap((x) => [x.severity, x.verdict]))) assert.match(text, new RegExp(word, "i"));
+});
+
+test("agents: pickAgent, the kind keys in model.js and the plan skill agree with agents.json", () => {
+  const table = JSON.parse(fixture("agents.json")), plan = skill("plan");
+  assert.deepEqual(Object.keys(table.kinds), ["claude", "codex", "pi", "omp"]);
+  const plain = taskFor("not-a-kind", "start");
+  for (const [kind, row] of Object.entries(table.kinds)) {
+    assert.deepEqual(Object.keys(row), ["hc_app", "herdr_key", "argv"], kind);
+    assert.equal(row.argv[0], kind);
+    assert.notEqual(taskFor(row.herdr_key, "start"), plain, `${kind} is a kind key in model.js`);
+    assert.equal(pickAgent([{ key: "zz", installed: true }, { key: row.herdr_key, installed: true }], [{ key: row.herdr_key, status: "idle" }]).key, row.herdr_key);
+  }
+  const shown = (argv) => JSON.stringify(argv).replace("{model}", (argv[0] === "pi" ? "<PI_MODEL>" : "<chosen-builder-model>")).replace("{provider}", "<PI_PROVIDER>");
+  for (const kind of ["claude", "pi", "codex"]) assert.ok(plan.includes(shown(table.kinds[kind].argv)), kind);
 });

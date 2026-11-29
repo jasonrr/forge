@@ -61,3 +61,18 @@ def test_lenses_fixture_every_lens_is_read_and_three_are_run():
         every = [lens[0] for lens in pipeline.lenses((CONTRACT / "lenses" / name).read_text())]
         assert every == want["names"]
         assert every[:pipeline.BRANCH_REVIEWERS] == want["run"] and every[pipeline.BRANCH_REVIEWERS:] == want["left"]
+
+
+def test_agents_table_matches_the_adapters_and_the_host_names():
+    from muster import config
+    from muster.hosts import herdr_core
+
+    table = json.loads((CONTRACT / "agents.json").read_text())
+    assert table["api"] == core.API and tuple(table["kinds"]) == config.KINDS
+    for kind, row in table["kinds"].items():
+        assert set(row) == {"hc_app", "herdr_key", "argv"}, kind
+        assert herdr_core.APPS.get(row["hc_app"], row["hc_app"]) == kind
+        argv = core.adapter(kind).command("m", ["muster", "hook"], "/tmp/settings.json")
+        assert argv[0] == row["argv"][0] == kind, (kind, argv)
+        assert core.kind_of({"kind": kind}) == kind
+    assert core.kind_of({}) == "claude"
