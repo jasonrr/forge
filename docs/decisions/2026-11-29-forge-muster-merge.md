@@ -826,3 +826,4 @@ Each of these was a claim in an earlier draft that the code or the human correct
 
 ## Deviations
 - T1 commit a41c958 — deviation: none. Upstream had moved to `a6c23a8` (96 commits, 230 files, 40 with a `Claude-Session:` trailer; the human accepted the kept trailers on 2026-11-29). The design and this phase's plan were copied onto the branch from `feat/forge-muster-merge` (#79), where the other plans stay — parked: none
+- T3 commit 6d820a1 — deviation: none. The three `[UNVERIFIED]` items held on MBP-Dev.local: Hermes installs in an empty home without a prompt and its scan passes the tree; GitHub serves a branch commit by SHA; a scratch install makes the real checkout's package manager prepare dependencies for the scratch data root, and leaves the real home's plugins, metadata and settings unchanged — parked: none
