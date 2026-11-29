@@ -28,3 +28,16 @@ What muster did wrong or awkwardly while it was used for this program. Each entr
 - **What happened (simulated, not yet in a real run):** a role's verify command runs with a clean environment and its own `HOME`. `scripts/test-engine.sh` looked only for `HERMES_PYTHON` and Hermes's two interpreters under `$HOME/.hermes`, so it would exit 1 with "no Python with pytest" on every task. With the engine's own `.venv` instead (forge#116 adds it as a fallback; `role_prepare` is `cd engine && uv sync`), the test files phase 2 names pass (376 passed, 19 skipped), but the whole suite does not: 368 tests fail because `config.require` wants the `hermes` executable on `PATH` or in `~/.local/bin`.
 - **Expected:** a repository's whole test suite can be the check of a handed-off task. For muster's own suite it cannot, so the coordinator runs the whole suite outside before recommending a merge, and a plan's task Verify lines must name files that pass without Hermes.
 - **Also:** muster's settings needed two edits before forge could be handed work at all: `jasonrr/forge` in `repos` and a `role_prepare` entry for it. Neither the roadmap nor the cutover plan lists them.
+
+## 2026-11-29, phase 2 hand-off (MBP-Dev.local, engine at 0.8.0, card t_e6ccdecf)
+
+### 4. A coder inside the wall re-ran the whole suite for 14 minutes because nothing told it the suite cannot pass there
+
+- **Command:** `muster launch --cwd ~/Code/forge --branch feat/loop-contract --title "Phase 2: the loop contract" --plan <plan>`.
+- **What happened:** task 1's coder passed its Verify in the first minutes, then ran `bash scripts/test-engine.sh` whole (about 400 failures, all from the missing `hermes`) and `scripts/publish.test.sh` (`mktemp` in `/var/folders` refused), then re-ran the suite on an untouched copy of HEAD to prove the failures were not its own. Jason saw the loop. The coordinator sent it the context with `hc send`; it then ended its turn.
+- **Expected:** the role brief says what the wall cannot run, or a repo can say so in its settings, so a coder does not spend a turn rediscovering it.
+
+### 5. Publishing failed with 403: the bot login had no write access to the repo, and nothing checked before the work was done
+
+- **What happened:** after task 1's check passed, muster's push was refused: `publishing failed: fatal: unable to access 'https://github.com/jasonrr/forge.git/': The requested URL returned error: 403`. `gh_config_dir` holds the login `candor-code-factory`, which has write on `jasonrr/hermes-muster` and only read on `jasonrr/forge`. The cutover plan did not list moving that access.
+- **Expected:** `muster launch` checks that the login can push to the repo before it starts an agent (one `gh api repos/<repo> -q .permissions.push`), and refuses with the reason.
