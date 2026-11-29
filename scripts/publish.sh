@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Ship forge: test, bump the version in the Claude, Codex and pi manifests, commit, tag,
-# push to main, then refresh the local Claude Code, Codex and omp installs.
+# Ship forge: test (the engine's Python suite too, when a Python with pytest is found), bump the version in the
+# Claude, Codex and pi manifests, commit, tag, push to main, then refresh the local Claude Code, Codex and omp installs.
 # Usage: scripts/publish.sh [patch|minor|major|X.Y.Z]   (default: patch)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -28,6 +28,9 @@ node --test show/*.test.mjs
 node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
 node --experimental-strip-types --no-warnings --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
 if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge; herdr-app check herdr/mods/forge-show; else echo "publish: no herdr-app here; skipping the mod check"; fi
+bash scripts/sync-engine.test.sh
+bash scripts/test-engine.test.sh
+bash scripts/test-engine.sh --skip-ok
 
 # perl, not sed -i: same syntax on macOS and Linux; keeps the files' formatting.
 perl -pi -e "s/\"version\": \"\Q$cur\E\"/\"version\": \"$new\"/" .claude-plugin/plugin.json .codex-plugin/plugin.json package.json
