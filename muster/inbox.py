@@ -21,27 +21,44 @@ def fail(message, code=2):
     return code
 
 
-def covered_slot(req):
-    """The builder's Approval question a design request of the same version stands in for (the channels hide it: the
-    design request decides it), else None."""
+def covered(req):
+    """(slot, design request id) when a design request of the same version stands in for the builder's Approval
+    question: that request decides the slot (the channels hide it), else None. One still in play counts unless it chose
+    another question: decisions._answer_approval gives its reply to this one."""
     slot = decisions.approval_slot(req)
     if slot is None or str(slot) in (req.get("partial") or {}):
         return None
-    return slot if any(r["status"] == "open" and r.get("proposal") == req["proposal"]
-                       for r in decisions.for_ledger(req["ledger"], "design")) else None
+    return next(((slot, r["id"]) for r in decisions.for_ledger(req["ledger"], "design")
+                 if r["status"] in decisions.OPEN and r.get("proposal") == req["proposal"]
+                 and (r.get("intent") or {}).get("question") in (None, req["id"])), None)
 
 
-def shown(req):
-    slot = covered_slot(req)
-    return not (slot is not None and all(n == slot or str(n) in (req.get("partial") or {})
-                                         for n in range(len(req["questions"]))))
+def slots(req, cover):
+    """The questions answered here, in order: every one not answered yet (gateway.scan likewise), but the Approval
+    question a design request decides (cover)."""
+    return [n for n in range(len(req.get("questions") or []))
+            if str(n) not in (req.get("partial") or {}) and not (cover and n == cover[0])]
 
 
 def requests():
-    return [{"id": r["id"], "kind": r["kind"], "ledger": r["ledger"], "run": r.get("run"),
-             "questions": r.get("questions") or [], "choices": r.get("choices") or [], "actions": r.get("actions"),
-             "recommended": r.get("recommended"), "card": r.get("card"), "tool": r.get("tool")}
-            for r in decisions.open_requests() if r["status"] == "open" and shown(r)]
+    """The open requests; a covered Approval question is left out and its note names who decides it. A request with
+    nothing else left to answer is not listed."""
+    out = []
+    for r in decisions.open_requests():
+        cover = covered(r) if r["status"] == "open" else None
+        keep = slots(r, cover)
+        if r["status"] != "open" or r.get("questions") and not keep:
+            continue
+        choices = r.get("choices") or []
+        out.append({"id": r["id"], "kind": r["kind"], "ledger": r["ledger"], "run": r.get("run"),
+                    "questions": [r["questions"][n] for n in keep],
+                    "choices": [choices[n] for n in keep] if r.get("questions") else choices,
+                    "actions": r.get("actions"), "recommended": r.get("recommended"), "card": r.get("card"),
+                    "tool": r.get("tool")})
+        if cover:
+            out[-1]["note"] = (f"Its {r['questions'][cover[0]].get('header')} question is decided by design request "
+                               f"{cover[1]}: answer that one; the questions here take one --choice each, in order.")
+    return out
 
 
 def reviewed_run(card):
@@ -191,14 +208,16 @@ def sweep():
                 core.log("decisions", f"sweep {req['id']}: {caught!r}")
 
 
-def values(req, args):
-    """The answer for each question, or an error string."""
-    count = len(req["questions"])
+def values(req, args, keep):
+    """The answer for each question in `keep`, or an error string."""
+    count = len(keep)
+    if not count:
+        return []  # nothing left to answer: answered, ended, or decided by a design request (answer says which)
     if args.text is not None:
         return [args.text] if count == 1 else "--text answers one question; this request has several"
     if len(args.choice or []) != count:
         return f"give --choice once per question ({count})"
-    for n, value in enumerate(args.choice):
+    for n, value in zip(keep, args.choice):
         if gateway.shape(req, n, value)[1] in (None, []):  # free text, or an empty multi-select
             return f"{value!r} is not a non-empty selection from {req['choices'][n]}"
     return args.choice
@@ -223,25 +242,31 @@ def answer(args):
     elif args.allow or args.deny:
         return fail("--allow and --deny answer a permission request only")
     else:
-        got = values(req, args)
+        cover = covered(req)  # a covered Approval slot waits for the design request's answer (decisions._give)
+        keep = slots(req, cover)
+        if cover and not keep:
+            return fail("the design request decides this design: answer that one")
+        got = values(req, args, keep)
         if isinstance(got, str):
             return fail(got)
-    if kind == "question" and covered_slot(req) is not None:
-        return fail("the design request decides this design: answer that one")
     if req["status"] == "open" and (why := stale(req)):
         print(why)
         return 1
     if kind == "permission":
         result = "completed" if decisions.transition(rid, ("open",), "answered", answer=got)[1] else "closed"
     else:
-        total, results = len(req["questions"]), []
-        for n, value in enumerate(got):
+        total, results, lost = len(req["questions"]), [], []
+        for n, value in zip(keep, got):
             _, result = decisions.answer_part(rid, n, gateway.shape(req, n, value), total,
                                               lambda parts: gateway.compose(req, parts))
             if result == "closed":
                 break
-            results.append(result)  # a "duplicate" slot was answered before: the rest still count
+            if result == "duplicate":  # answered meanwhile: the first answer stands, the rest still count
+                lost.append(req["questions"][n]["text"])
+            results.append(result)
         result = "completed" if "completed" in results else "accepted" if "accepted" in results else "closed"
+        if lost and result != "closed":
+            fail(f"already answered, your choice not sent: {' | '.join(lost)}")
     if result == "closed":
         print("already answered or ended")
         return 1
@@ -249,7 +274,7 @@ def answer(args):
         decisions.execute(rid, f"cli:{os.getpid()}")
     final = decisions.load(rid)
     print(f"{final['status']}: {final.get('outcome') or ''}".rstrip(": "))
-    return 1 if final["status"] == "failed" else 0
+    return 1 if final["status"] == "failed" or kind != "permission" and lost else 0
 
 
 def main(args):

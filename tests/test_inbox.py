@@ -280,7 +280,7 @@ def two_questions():
 def test_rerunning_a_two_question_answer_fills_the_missing_slot(home, capsys):
     rid = two_questions()
     decisions.answer_part(rid, 0, ["pg", [0]], 2, lambda parts: {})
-    code, out, _ = run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite")
+    code, out, _ = run(capsys, "decisions", "answer", rid, "--choice", "sqlite")
     assert code == 0 and "answered" in out
     assert decisions.load(rid)["answer"] == {"Which db?": "pg", "Which cache?": "sqlite"}
 
@@ -301,6 +301,79 @@ def test_an_approval_a_design_request_covers_is_hidden_and_refused(home, capsys)
     assert rid not in [r["id"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]]
     code, _, err = run(capsys, "decisions", "answer", rid, "--choice", "pg")
     assert code == 2 and "design request" in err and decisions.load(rid)["status"] == "open"
+
+
+def test_a_covered_approval_is_left_out_and_the_other_questions_are_answered(home, capsys):
+    """Issue 95: Approval, then two more; the design request decides the Approval, the channel answers the rest."""
+    rid = approval()
+    qs = decisions.load(rid)["questions"]
+    decisions.update(rid, questions=qs + [{**qs[0], "header": "DB", "text": "Which cache?"},
+                                          {**qs[0], "header": "DB", "text": "Which queue?"}],
+                     choices=[["pg", "sqlite"]] * 3)
+    design = decisions.create("design", "t_1", proposal=PROPOSAL)["id"]
+    listed = {r["id"]: r for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]}
+    item = listed[rid]
+    assert [q["text"] for q in item["questions"]] == ["Which cache?", "Which queue?"] and len(item["choices"]) == 2
+    assert design in item["note"]
+    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite")[0] == 0
+    req = decisions.load(rid)
+    assert req["status"] == "open" and set(req["partial"]) == {"1", "2"}  # the Approval waits for the design request
+    assert [r["id"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]] == [design]
+    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "pg", "--choice", "pg")[0] == 2
+
+
+def three(at):
+    """An approval question with its Approval at index `at` of three."""
+    rid = approval()
+    q = decisions.load(rid)["questions"][0]
+    other = [{**q, "header": "DB", "text": t} for t in ("Which cache?", "Which queue?")]
+    decisions.update(rid, questions=other[:at] + [q] + other[at:], choices=[["pg", "sqlite"]] * 3)
+    return rid
+
+
+def listed(capsys):
+    return {r["id"]: r for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]}
+
+
+@pytest.mark.parametrize("at", [1, 2])
+def test_a_covered_approval_in_any_position_is_left_out(home, capsys, at):
+    rid = three(at)
+    design = decisions.create("design", "t_1", proposal=PROPOSAL)["id"]
+    item = listed(capsys)[rid]
+    assert [q["text"] for q in item["questions"]] == ["Which cache?", "Which queue?"] and design in item["note"]
+    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite")[0] == 0
+    req = decisions.load(rid)
+    others = [n for n in range(3) if n != at]
+    assert req["status"] == "open" and req["partial"] == dict(zip(map(str, others), [["pg", [0]], ["sqlite", [1]]]))
+
+
+def test_after_the_design_is_decided_only_the_unanswered_slots_are_listed_and_answered_once(home, capsys):
+    rid = three(0)
+    design = decisions.create("design", "t_1", proposal=PROPOSAL)["id"]
+    decisions.transition(design, ("open",), "answered", answer={"action": "approve"})
+    decisions.transition(design, ("answered",), "executing", intent={"reply": "Approve", "question": rid})
+    decisions.answer_part(rid, 0, ["Approve", None], 3, lambda parts: {})  # what decisions._give does
+    item = listed(capsys)[rid]
+    assert [q["text"] for q in item["questions"]] == ["Which cache?", "Which queue?"] and len(item["choices"]) == 2
+    assert run(capsys, "decisions", "answer", rid, "--choice", "pg")[0] == 2  # one per unanswered question
+    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite")[0] == 0
+    req = decisions.load(rid)
+    assert req["status"] == "answered" and [a["step"] for a in req["audit"]].count("answered") == 1
+    assert req["answer"] == {"Which db?": "Approve", "Which cache?": "pg", "Which queue?": "sqlite"}
+
+
+def test_a_slot_answered_meanwhile_is_reported_not_sent(home, capsys, monkeypatch):
+    rid = two_questions()
+    real = decisions.answer_part
+
+    def racing(r, n, part, total, compose):
+        if n == 0 and "0" not in (decisions.load(r).get("partial") or {}):
+            real(r, 0, ["sqlite", [1]], total, compose)  # the channel answered it first
+        return real(r, n, part, total, compose)
+    monkeypatch.setattr(decisions, "answer_part", racing)
+    code, _, err = run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "pg")
+    assert code == 1 and "Which db?" in err
+    assert decisions.load(rid)["answer"] == {"Which db?": "sqlite", "Which cache?": "pg"}
 
 
 def test_a_malformed_design_key_or_corrupt_run_record_does_not_break_list(home, capsys):
