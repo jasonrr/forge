@@ -18,7 +18,7 @@ from tests.test_pipeline_loop import (PR, advance, agents, answer, brief, checks
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import block_text, board, calls, clone, fire  # noqa: F401 - fixtures
 
-LENSES = Path(__file__).resolve().parent.parent / "docs" / "review-lenses.md"
+LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 
 
 @pytest.fixture

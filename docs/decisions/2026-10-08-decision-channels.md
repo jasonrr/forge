@@ -1,4 +1,4 @@
-> **Historical record (2026-10-08).** Not operating instructions: later work may have changed what this describes. Current behavior is in the [README](../../README.md).
+> **Historical record (2026-10-08).** Not operating instructions: later work may have changed what this describes. Current behavior is in the [README](../../engine/README.md).
 
 # Decision channels: the transport-neutral core and the adapter contract (issue #17, 2026-10-08)
 

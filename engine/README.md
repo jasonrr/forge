@@ -17,12 +17,12 @@ process through Telegram or Slack. Your Hermes agent reviews the result; you dec
 - **No leftovers.** Finished worktrees are removed, and unsaved work is backed up first.
 
 The design favors repository-owned practice and a clear human-facing orchestration layer. It is an
-opinion, not a claim that every project should work this way. See [why this design](docs/design.md) for
+opinion, not a claim that every project should work this way. See [why this design](../docs/muster/design.md) for
 the rationale, today's hybrid and the intended direction.
 
 Muster runs four agents: **Claude Code** (the default), **Codex**, **pi** and **omp**. Each run is a plain terminal pane (herdr TUI,
 Orca or the Herdr app) started with the `agent_kind` setting or `--agent`. Claude Code is the most complete; the others
-are in [Codex, pi and omp](docs/setup.md#codex-pi-and-omp).
+are in [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
 
 ## How a run goes
 
@@ -38,7 +38,7 @@ are in [Codex, pi and omp](docs/setup.md#codex-pi-and-omp).
    it back. Run them, or ask your Hermes agent to.
 7. **Muster cleans up** the worktree after the merge.
 
-To install and configure Muster, see [setup](docs/setup.md).
+To install and configure Muster, see [setup](../docs/muster/setup.md).
 
 ## Start work
 
@@ -54,7 +54,7 @@ Issues labeled `bug` are worked as bugs (reproduce, root cause, failing test, fi
 (design first).
 
 A monitoring bot, such as an error tracker, can also start work on its own issues:
-see [automatic approvals](docs/setup.md#automatic-approvals).
+see [automatic approvals](../docs/muster/setup.md#automatic-approvals).
 
 ### Ask for it in chat (ad-hoc run)
 
@@ -71,17 +71,17 @@ If your request already states the approach and scope, as above, the builder bui
 Otherwise it proposes a design for you to approve first. You review one pull request into the
 repository's base branch, exactly as for an issue run.
 
-Command and flags: [`hermes muster launch`](docs/reference.md#ad-hoc-runs).
+Command and flags: [`hermes muster launch`](../docs/muster/reference.md#ad-hoc-runs).
 
 ### Research without a pull request
 
 Ask your Hermes agent for research or analysis in a terminal pane (herdr TUI, Orca or the Herdr app), and it opens an analysis workspace. No
 card tracks it, and cleanup closes it once it has been quiet for 30 minutes, without deleting any file.
-See [analysis workspaces](docs/reference.md#analysis-workspaces).
+See [analysis workspaces](../docs/muster/reference.md#analysis-workspaces).
 
 ## From another harness
 
-Claude Code, Codex and MausBot can direct muster with no Hermes. See [standalone setup](docs/setup.md#standalone).
+Claude Code, Codex and MausBot can direct muster with no Hermes. See [standalone setup](../docs/muster/setup.md#standalone).
 
 - Start a run with `muster launch`.
 - Poll `muster decisions list --json` for questions, permission prompts and work awaiting review.
@@ -106,20 +106,20 @@ Every decision is a message with buttons in your chat; you can also answer in th
   reviewed commit, made with your own `gh` login.
 - **Activation:** after a merge, the Activate card holds the steps. Merging authorizes none of them; your
   agent runs them only when you ask, and records the result as verified or as reported by you. See
-  [activation after merge](docs/reference.md#activation-after-merge).
+  [activation after merge](../docs/muster/reference.md#activation-after-merge).
 
 Each run also has a status message, edited in place, that shows whether it is working, quiet or waiting
-for you. See [channels](docs/channels.md) for how this looks on Telegram and Slack, including one forum
+for you. See [channels](../docs/muster/channels.md) for how this looks on Telegram and Slack, including one forum
 topic or thread per run.
 
 ## Cleanup
 
 Muster removes a worktree once its pull request is merged and its panes have been quiet for 30 minutes.
 The branch is kept. Uncommitted or unpushed work is backed up first, and a worktree whose state cannot be
-backed up faithfully is kept, with a card telling you why. See [cleanup](docs/reference.md#cleanup).
+backed up faithfully is kept, with a card telling you why. See [cleanup](../docs/muster/reference.md#cleanup).
 
 If a launch fails, the run's card says why; fix the cause and run `hermes muster recover <card>`. See
-[recovery](docs/reference.md#recovery).
+[recovery](../docs/muster/reference.md#recovery).
 
 ## Safety
 
@@ -136,19 +136,19 @@ If a launch fails, the run's card says why; fix the cause and run `hermes muster
 - **On error, nothing is allowed.** A permission prompt Muster cannot handle falls back to the pane's own
   dialog.
 
-Full list of what Muster reads, writes and registers: [security and disclosure](docs/reference.md#security-and-disclosure).
+Full list of what Muster reads, writes and registers: [security and disclosure](../docs/muster/reference.md#security-and-disclosure).
 
 ## Documentation
 
-- [Setup](docs/setup.md): requirements, install, standalone, every setting.
-- [Channels](docs/channels.md): Telegram, Slack, run topics, the status message.
-- [Reference](docs/reference.md): commands, run details, cards, recovery, cleanup, prompts, security.
+- [Setup](../docs/muster/setup.md): requirements, install, standalone, every setting.
+- [Channels](../docs/muster/channels.md): Telegram, Slack, run topics, the status message.
+- [Reference](../docs/muster/reference.md): commands, run details, cards, recovery, cleanup, prompts, security.
 
 ## Development
 
 ```bash
-"${HERMES_PYTHON:-$HOME/.hermes/hermes-agent/.venv/bin/python}" -m pytest -q
-hermes plugins validate .
+bash scripts/test-engine.sh   # from the repository root; it runs pytest inside engine/
+hermes plugins validate engine
 ```
 
 Run the tests with Hermes's development interpreter. Hermes's own `CONTRIBUTING.md` names it `HERMES_PYTHON`.
@@ -156,18 +156,18 @@ The test sandbox clears the Hermes environment you launch it from, such as a pro
 result does not depend on which profile your shell is in.
 
 For how the code is organized, which process runs what, and where state lives, read
-[`docs/architecture.md`](docs/architecture.md).
+[`docs/muster/architecture.md`](../docs/muster/architecture.md).
 
 The tests are fully mocked: `tests/fake_herdr.py` stands in for `herdr`, `gh` and `hermes`, and `tests/fake_orca.py` stands in for `orca`. Code that
 touches private Hermes names lives only in `muster/hermes_private.py`; see [`AGENTS.md`](AGENTS.md).
 
 ## Repository docs
 
-- [`docs/architecture.md`](docs/architecture.md): the module map, the three processes, where state lives,
+- [`docs/muster/architecture.md`](../docs/muster/architecture.md): the module map, the three processes, where state lives,
   and how to trace a launch or a hook.
-- [`docs/learnings.md`](docs/learnings.md): lessons from past work. Builders read it before planning.
-- [`docs/review-lenses.md`](docs/review-lenses.md): the lenses this repository's reviewers use.
-- [`docs/plans/`](docs/plans/README.md) and [`docs/decisions/`](docs/decisions/README.md): historical
+- [`docs/learnings.md`](../docs/learnings.md): lessons from past work. Builders read it before planning.
+- [`docs/review-lenses.md`](../docs/review-lenses.md): the lenses this repository's reviewers use.
+- [`docs/plans/`](docs/plans/README.md) and [`docs/decisions/`](../docs/decisions/): historical
   designs and decisions, not descriptions of current behavior.
 
 ## License

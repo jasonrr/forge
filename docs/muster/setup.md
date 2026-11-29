@@ -1,7 +1,9 @@
 # Set up Muster
 
+Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+
 This guide installs Muster, connects it to your repositories and chat, and checks the setup. For what
-Muster does, start with the [README](../README.md).
+Muster does, start with the [README](../../engine/README.md).
 
 ## Requirements
 
@@ -16,7 +18,7 @@ Muster does, start with the [README](../README.md).
 1. Install the plugin:
 
    ```bash
-   hermes plugins install <path-or-git-url>
+   hermes plugins install jasonrr/forge#engine
    ```
 
 2. Enable it and add its settings in `$HERMES_HOME/config.yaml`. Hermes loads the plugin only if it is in
@@ -50,7 +52,7 @@ Muster does, start with the [README](../README.md).
 4. Copy the cron scripts and schedule them:
 
    ```bash
-   cp scripts/*.sh "${HERMES_HOME:-$HOME/.hermes}/scripts/"   # from this repo
+   cp engine/scripts/*.sh "${HERMES_HOME:-$HOME/.hermes}/scripts/"   # from a checkout of jasonrr/forge
    hermes cron create "every 1m" --no-agent --script muster-tick.sh --name muster-tick
    hermes cron create "every 5m" --no-agent --script muster-cleanup.sh --name muster-cleanup
    hermes cron create "every 1m" --no-agent --script muster-flush.sh --name muster-flush
@@ -76,7 +78,7 @@ plugin CLI commands.
 Run the acceptance gate against the checkout you are about to install, and install only on `PASS`:
 
 ```bash
-HERMES_AGENT_DIR=~/.hermes/hermes-agent ~/.cache/muster-acceptance/venv/bin/python tests/acceptance/gate.py
+(cd engine && HERMES_AGENT_DIR=~/.hermes/hermes-agent ~/.cache/muster-acceptance/venv/bin/python tests/acceptance/gate.py)
 ```
 
 `tests/acceptance/README.md` builds that interpreter once. `FAIL`, `BLOCKED` (a skip, xfail or xpass) and
@@ -127,7 +129,7 @@ or malformed.
 | `button_hints` | `true` | `false` drops the "What each button does" list and the input hints from decision cards. The recommendation, the feedback, the reason and the deploy line always stay. |
 | `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. |
 | `notes_dir` | `""` | Where [production notes](#production-notes) live. Empty means `$HERMES_HOME/plugin-data/muster/repos`. |
-| `workflow_prompt_file` | `""` | A non-empty file that replaces [`prompts/builder-workflow.md`](../prompts/builder-workflow.md) in every brief. |
+| `workflow_prompt_file` | `""` | A non-empty file that replaces [`prompts/builder-workflow.md`](../../engine/prompts/builder-workflow.md) in every brief. |
 
 ### Codex, pi and omp
 
@@ -293,7 +295,7 @@ is the worktree's `.venv/bin` and `node_modules/.bin`, the folders holding `srt`
 `/opt/homebrew/bin`, `/usr/local/bin` and the system folders. A tool anywhere else is not found.
 
 After changing Claude Code, the runtime or `muster/roles.py`, run the attack test:
-`ROLES_LIVE=1 python -m pytest tests/test_roles_live.py`.
+`ROLES_LIVE=1 bash scripts/test-engine.sh tests/test_roles_live.py`.
 After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 python -m pytest tests/test_kinds_live.py -k walled`.
 
 ## Standalone
@@ -304,7 +306,7 @@ files, and any harness that can run a shell command can use it.
 1. Install it from a checkout:
 
    ```bash
-   uv tool install --editable <checkout>
+   uv tool install --editable <checkout>/engine
    ```
 
    Prompts are found only through an editable install.

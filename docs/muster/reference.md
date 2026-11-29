@@ -1,6 +1,8 @@
 # Muster reference
 
-Details behind the [README](../README.md): commands, the rules each step follows, cards, recovery,
+Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+
+Details behind the [README](../../engine/README.md): commands, the rules each step follows, cards, recovery,
 cleanup, prompts and what Muster touches on your machine. For installation see [setup](setup.md); for
 chat behavior see [channels](channels.md).
 
@@ -193,7 +195,7 @@ Issues you labeled yourself are never checked.
 
 ### How the builder works
 
-Every brief includes the house workflow, [`prompts/builder-workflow.md`](../prompts/builder-workflow.md),
+Every brief includes the house workflow, [`prompts/builder-workflow.md`](../../engine/prompts/builder-workflow.md),
 unless `workflow_prompt_file` replaces it:
 
 - **Bugs:** reproduce, find the root cause, write a failing test, fix at the source. An architectural or
@@ -375,7 +377,7 @@ Your Hermes agent never pushes, commits, discards or removes anything for you.
 
 ## Prompts
 
-Every instruction Muster gives an agent or a model is a file in [`prompts/`](../prompts/README.md):
+Every instruction Muster gives an agent or a model is a file in [`prompts/`](../../engine/prompts/README.md):
 
 - **Issue builder:** `launch-envelope.md` wraps `issue-dispatch.md`, which includes `ask-the-human.md`,
   `dependency-setup.md`, `builder-workflow.md`, the production note (or `no-production-note.md`) and `activation-handoff.md`. `reused-worktree.md` is
@@ -391,7 +393,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
 - **Roles:** `role-coder.md`, `role-debugger.md`, `role-planner.md` or `role-reviewer.md` follows your brief in place of `ad-hoc-run.md`.
 
 `workflow_prompt_file` is the only override; change the others by editing their files.
-[`prompts/README.md`](../prompts/README.md) lists each file's consumer, placeholders and untrusted text.
+[`prompts/README.md`](../../engine/prompts/README.md) lists each file's consumer, placeholders and untrusted text.
 
 ## Security and disclosure
 

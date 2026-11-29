@@ -1,5 +1,7 @@
 # Why this design
 
+Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+
 Muster reflects a preference: keep engineering knowledge close to the code, and put a clear human
 interface around its execution. This is a design opinion, not evidence that it outperforms every other
 software factory.

@@ -1,4 +1,4 @@
-> **Historical record (2026-10-07).** Not operating instructions: later work may have changed what this describes. Current behavior is in the [README](../../README.md).
+> **Historical record (2026-10-07).** Not operating instructions: later work may have changed what this describes. Current behavior is in the [README](../../engine/README.md).
 
 # Design: muster — open-source Hermes plugin from rc-intake (approved 2026-10-07)
 

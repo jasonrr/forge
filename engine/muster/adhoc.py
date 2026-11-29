@@ -429,7 +429,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             raise core.LaunchError(f"--role {role} takes no --verify")
         if not shutil.which(config.settings["srt_bin"]):
             raise core.LaunchError(f"--role needs the sandbox runtime: {config.settings['srt_bin']} is not on PATH "
-                                   f"(docs/setup.md#roles)")
+                                   f"(docs/muster/setup.md#roles)")
     elif verify:
         raise core.LaunchError("--verify needs --role")
     text = (pipeline.coder_brief(tasks[0]) if plan else pipeline.planner_brief(design_name) if design

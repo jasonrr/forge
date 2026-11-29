@@ -1,6 +1,8 @@
 # Architecture
 
-This page shows how a piece of work moves through muster's code. The [README](../README.md) covers what muster does, and [Setup](setup.md) and [Reference](reference.md) cover configuration and commands.
+Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+
+This page shows how a piece of work moves through muster's code. The [README](../../engine/README.md) covers what muster does, and [Setup](setup.md) and [Reference](reference.md) cover configuration and commands.
 
 ## The path of one run
 
@@ -75,7 +77,7 @@ The three processes share no memory. They communicate only through files under `
 | `ledger` | Standalone only: the card ledger as one JSON file per card, with the verbs of `hermes kanban` |
 | `inbox` | Standalone only: `muster decisions list\|show\|answer`, `muster ledger`, and the sweep `flush` runs |
 | `claude` | The Claude Code adapter: launch arguments, hook settings, and payload parsing |
-| `hermes_private` | The only module that touches private Hermes names (see [AGENTS.md](../AGENTS.md)) |
+| `hermes_private` | The only module that touches private Hermes names (see [AGENTS.md](../../engine/AGENTS.md)) |
 
 ## Two backends
 
@@ -84,7 +86,7 @@ from the plugin context, and the gateway shows decisions in Telegram or Slack. T
 (`cli.standalone`): `core.kanban()` calls `ledger.py` instead of `hermes kanban`, settings come from
 `$MUSTER_HOME/config.toml`, and `inbox.py` lists and answers decisions. `inbox.sweep` runs the gateway's channel-free
 housekeeping from `muster flush`. `tests/test_kanban_contract.py` runs on both backends, so they cannot drift. The
-design is in [`docs/decisions/2026-11-21-standalone-muster.md`](decisions/2026-11-21-standalone-muster.md).
+design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/2026-11-21-standalone-muster.md).
 
 ## Where durable state lives
 

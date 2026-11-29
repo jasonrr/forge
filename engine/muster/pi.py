@@ -3,7 +3,7 @@
 pi has no hooks file and never asks for approval. One TypeScript extension beside this module (pi_events.ts), loaded
 per run with -e, runs `$MUSTER_HOOK <event>` with a Claude Code-shaped payload for each prompt, tool result, settled
 turn and shutdown (measured 2026-11-29, pi 1.5 and 1.7). The user's own settings, extensions and login load, as
-Claude Code's do. Like prompts/, the file is found through the checkout (an editable install, docs/setup.md).
+Claude Code's do. Like prompts/, the file is found through the checkout (an editable install, docs/muster/setup.md).
 """
 
 import shlex
