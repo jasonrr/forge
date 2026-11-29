@@ -1,0 +1,37 @@
+"""The formats forge and the engine share. Each fixture in tests/contract/ is read here and by
+herdr/mods/forge/contract.test.js: a change to one side that the other cannot read fails a suite."""
+import json
+import re
+from pathlib import Path
+
+import pytest
+
+from muster import cli, core, pipeline
+
+CONTRACT = Path(__file__).resolve().parent / "contract"
+FIELDS = ("n", "title", "model", "verify")
+
+
+def test_plan_valid_fixture_parses_to_its_tasks():
+    want = json.loads((CONTRACT / "plan" / "valid.tasks.json").read_text())
+    got = pipeline.parse((CONTRACT / "plan" / "valid.md").read_text())
+    assert [{k: t[k] for k in FIELDS} for t in got] == want
+
+
+@pytest.mark.parametrize("name, message", sorted(json.loads((CONTRACT / "plan" / "invalid.json").read_text()).items()))
+def test_plan_invalid_fixtures_are_refused(name, message):
+    with pytest.raises(core.LaunchError, match=re.escape(message)):
+        pipeline.parse((CONTRACT / "plan" / name).read_text())
+
+
+def test_plan_check_exit_codes(standalone_home, capsys, tmp_path):
+    valid, want = str(CONTRACT / "plan" / "valid.md"), json.loads((CONTRACT / "plan" / "valid.tasks.json").read_text())
+    assert cli.standalone(["plan", "check", valid]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        "Task 1: Add the parser [haiku] verify: pytest -q tests/test_parser.py",
+        "Task 2: Wire the flag [opus] verify: make test", "ok: 2 tasks"]
+    assert cli.standalone(["plan", "check", "--json", valid]) == 0
+    assert json.loads(capsys.readouterr().out) == {"api": 1, "tasks": want}
+    assert cli.standalone(["plan", "check", str(CONTRACT / "plan" / "invalid-no-verify.md")]) == 1
+    assert "muster plan check: Task 2 has no Verify command" in capsys.readouterr().err
+    assert cli.standalone(["plan", "check", str(tmp_path / "missing.md")]) == 2

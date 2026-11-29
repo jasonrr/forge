@@ -1,0 +1,1 @@
+[{"n": 1, "title": "Add the parser", "model": "haiku", "verify": "pytest -q tests/test_parser.py"}, {"n": 2, "title": "Wire the flag", "model": "opus", "verify": "make test"}]

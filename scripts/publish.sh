@@ -25,6 +25,7 @@ esac
 
 bash hooks/session-start.test.sh
 node --test show/*.test.mjs
+node --test herdr/mods/forge/model.test.js herdr/mods/forge/contract.test.js
 node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
 node --experimental-strip-types --no-warnings --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
 if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge; herdr-app check herdr/mods/forge-show; else echo "publish: no herdr-app here; skipping the mod check"; fi

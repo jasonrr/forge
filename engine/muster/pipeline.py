@@ -10,6 +10,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 from pathlib import Path
 
@@ -154,6 +155,26 @@ def read_plan(path):
         return raw.decode("utf-8"), None
     except UnicodeDecodeError:
         return None, "the plan file is not text"
+
+
+def check(args):
+    """`muster plan check <file>`: the plan as the pipeline would read it. 0 valid, 1 refused, 2 the file could not be read."""
+    text, why = read_plan(Path(args.file).expanduser())
+    if why:
+        print(f"muster plan check: {args.file}: {why}", file=sys.stderr)
+        return 2
+    try:
+        tasks = parse(text)
+    except core.LaunchError as error:
+        print(f"muster plan check: {error}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps({"api": core.API, "tasks": [{k: t[k] for k in ("n", "title", "model", "verify")} for t in tasks]}))
+        return 0
+    for t in tasks:
+        print(f"Task {t['n']}: {t['title']} [{t['model']}] verify: {t['verify']}")
+    print(f"ok: {len(tasks)} task{'' if len(tasks) == 1 else 's'}")
+    return 0
 
 
 def read_findings(path):

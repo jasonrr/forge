@@ -1,0 +1,7 @@
+{
+  "invalid-no-tasks.md": "the plan has no ## Task N heading",
+  "invalid-numbering.md": "tasks must be numbered 1..N in order",
+  "invalid-no-title.md": "Task 1 has no **title** line",
+  "invalid-model.md": "Task 1: model gpt is not one of haiku, sonnet, opus",
+  "invalid-no-verify.md": "Task 2 has no Verify command"
+}
