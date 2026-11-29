@@ -11,7 +11,7 @@ import { extname, join, resolve } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { createInterface } from 'node:readline'
 import { PAGE, specError, rowsFrom, answerText } from './blocks.mjs'
-import { palette, pageBlocks, pageHtml } from './page.mjs'
+import { palette, pageBlocks, pageHtml, fileUrl } from './page.mjs'
 
 const SELF = fileURLToPath(import.meta.url)
 // FORGE_SHOW_DIR is for tests only: the helper mod always uses ~/.cache/forge/show.
@@ -160,6 +160,96 @@ function writeStamped(base, { version, html }) {
   try { if (existsSync(base + '.html') && readFileSync(base + '.v.js', 'utf8') === stamp) return } catch { /* no version file yet */ }
   put(base + '.html', html)
   put(base + '.v.js', stamp)
+}
+
+const MACHINE = /^[A-Za-z0-9._-]+$/
+const STEM = /^[a-z0-9-]{1,120}$/
+
+// A file from forge's show folder on another Herdr machine, byte for byte; throws when it cannot be read.
+export const remoteRead = (machine, name) => sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'cat "$HOME/.cache/forge/show/$1"', 'sh', name], { timeout: 10000, maxBuffer: 32 << 20 })
+
+// A remote page's image and compare pictures are file:// URLs on that machine (page.mjs pageBlocks). Copy each beside
+// the local page under a content name, and point those fields at the copy. One that cannot be read keeps its URL.
+// Only the url/before/after fields: the same text inside markdown or a diff is content, not a picture.
+export function localPictures(html, fetch, dir, prefix) {
+  const copies = new Map()
+  return html.replace(/"(url|before|after)":"(file:\/\/\/[^"\\]+)"/g, (whole, key, url) => {
+    if (!copies.has(url)) {
+      let local = null
+      try {
+        const remote = decodeURIComponent(url.slice('file://'.length)) // the inverse of page.mjs fileUrl
+        const bytes = fetch(remote)
+        const ext = /^\.[A-Za-z0-9]{1,5}$/.test(extname(remote)) ? extname(remote) : ''
+        const name = `${prefix}-pic-${createHash('sha1').update(bytes).digest('hex').slice(0, 12)}${ext}`
+        writeFileSync(join(dir, name), bytes)
+        local = fileUrl(join(dir, name))
+      } catch { /* unreadable or a malformed URL: the page shows it broken, as before */ }
+      copies.set(url, local)
+    }
+    return copies.get(url) ? `"${key}":"${copies.get(url)}"` : whole
+  })
+}
+
+// The program of a remote show window (show.mjs watch opens it): a local terminal-browser on a copy of the remote
+// page, so its frames never cross Herdr's remote path, where each new frame can blank the pane.
+// <stem>.ready: the browser started (the watcher parks the remote pane only then). <stem>.parked: written by the
+// watcher when it parks; removed here only once the page is settled, so recover() still finds a page left parked.
+async function mirror(machine, stem, serve) {
+  if (!MACHINE.test(machine ?? '') || !STEM.test(stem ?? '') || typeof serve !== 'string') throw new Error('usage: show.mjs mirror <machine> <stem> <serve>')
+  const dir = path(join('remote', machine))
+  mkdirSync(dir, { recursive: true })
+  const file = join(dir, stem + '.html')
+  const record = join(dir, stem + '.parked')
+  const ready = join(dir, stem + '.ready')
+  const picture = (p) => Buffer.from(sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'base64 < "$1"', 'sh', p], { timeout: 20000, maxBuffer: 64 << 20 }), 'base64')
+  let stamp, child, ending = false
+  // .v.js first: the .html read after it is at least as new, so the local page never sits on a stale copy.
+  const sync = () => {
+    const v = remoteRead(machine, stem + '.v.js')
+    if (v === stamp) return
+    const html = localPictures(remoteRead(machine, stem + '.html'), picture, dir, stem)
+    put(file, html)
+    put(join(dir, stem + '.v.js'), v)
+    stamp = v
+    for (const f of readdirSync(dir)) if (f.startsWith(stem + '-pic-') && !html.includes(f)) rmSync(join(dir, f), { force: true })
+  }
+  // Every way out. ended: the serve finished. quit: the person quit the browser, or the mirror was killed; a page this
+  // window parked is ended too, like Close. failed: the window cannot show the page; a parked page gets its pane back.
+  // A page never parked (no record) still has its pane: leave it be.
+  const finish = (how, code = 0) => {
+    if (ending) return
+    ending = true
+    rmSync(ready, { force: true })
+    try { child?.kill() } catch { /* already gone */ }
+    let settled = how === 'ended' || !existsSync(record)
+    if (!settled) {
+      const s = runs(serve, ['serve', stem])
+      if (s === 'no') settled = true
+      else if (s === 'yes' && how === 'quit') try { sh(['hc', 'kill', serve]); settled = true } catch { /* left for recover() */ }
+      else if (s === 'yes') try { settled = !herdr('terminal.keep', '--terminal', serve).error } catch { /* left for recover() */ }
+    }
+    if (settled) rmSync(record, { force: true })
+    process.exit(code)
+  }
+  try { sync() } catch (e) {
+    console.log(`forge show: could not copy the page from ${machine}: ${first200(e)}`)
+    await enter()
+    return finish('failed', 1)
+  }
+  child = spawn('terminal-browser', ['open', file], { stdio: 'inherit', env: env() })
+  child.on('spawn', () => put(ready, ''))
+  child.on('exit', (code) => finish(code === 0 ? 'quit' : 'failed', code ?? 1))
+  child.on('error', async () => {
+    console.log(`forge show: terminal-browser is not installed (brew install …); the page is at ${file}`)
+    await enter()
+    finish('failed', 1)
+  })
+  process.on('SIGTERM', () => finish('quit'))
+  process.on('SIGHUP', () => finish('quit'))
+  setInterval(() => {
+    if (runs(serve, ['serve', stem]) === 'no') return finish('ended') // ended, not merely unreachable
+    try { sync() } catch { /* unreachable for now: try again next tick */ }
+  }, 1500)
 }
 
 // A picture the card can load: copied beside index.html, because a chat card cannot read file:// URLs.
@@ -447,6 +537,7 @@ export async function main([cmd, ...args]) {
   } else if (cmd === 'serve') await serve(args[0])
   else if (cmd === 'log') await log(args[0], Number(args[1]))
   else if (cmd === 'parks') console.log('yes')
+  else if (cmd === 'mirror') await mirror(args[0], args[1], args[2])
   else if (cmd === 'pick') await pick(args[0])
   else if (cmd === 'preview') {
     const options = read(args[0]).block.options

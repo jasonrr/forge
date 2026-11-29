@@ -1,12 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, statSync, utimesSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder, runs } from './show.mjs'
+import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder, runs, localPictures } from './show.mjs'
 
 const SHOW = new URL('./show.mjs', import.meta.url).pathname
 const tmp = () => mkdtempSync(join(tmpdir(), 'forge-show-'))
@@ -595,4 +595,106 @@ test('page leaves an unchanged page alone, rewrites a changed one, and says a la
   page({ ...stats, title: 'changed' }, { cwd })
   assert.notEqual(readFileSync(vjs, 'utf8'), before)
   assert.notEqual(statSync(html).mtimeMs, stamped.html)
+})
+
+test('localPictures copies image and compare pictures from the remote machine and leaves other text alone', () => {
+  const dir = tmp()
+  const html = '{"type":"image","url":"file:///remote/a%20b%2523.png"}{"before":"file:///remote/a%20b%2523.png","after":"file:///remote/gone.png"}{"text":"see file:///remote/x.png","url":"https://x/y.png"}'
+  const fetched = []
+  const out = localPictures(html, (p) => { fetched.push(p); if (p.endsWith('gone.png')) throw new Error('no'); return Buffer.from('PNG') }, dir, 't5-chk')
+  assert.deepEqual(fetched, ['/remote/a b%23.png', '/remote/gone.png'])
+  const [pic] = readdirSync(dir)
+  assert.match(pic, /^t5-chk-pic-[0-9a-f]{12}\.png$/)
+  assert.equal(readFileSync(join(dir, pic), 'utf8'), 'PNG')
+  assert.ok(out.includes(`"url":"file://${join(dir, pic)}"`) && out.includes(`"before":"file://${join(dir, pic)}"`))
+  assert.ok(out.includes('"after":"file:///remote/gone.png"')) // unreadable: keeps its URL
+  assert.ok(out.includes('see file:///remote/x.png')) // not a picture field: untouched
+})
+
+// A Mac with fake hc, herdr-app and terminal-browser for `show.mjs mirror mbp t5-chk mbp/t5`; mbp's show folder is
+// `remote`. o.get(remote): the shell for `hc get` ($n counts calls); o.browser: terminal-browser's script; o.parked: a park record.
+const mirrorRig = (o = {}) => {
+  const dir = tmp(), bin = tmp(), remote = tmp(), log = join(bin, 'log')
+  const pic = join(remote, 'p.png'); writeFileSync(pic, 'PNG')
+  writeFileSync(join(remote, 't5-chk.html'), `<p>v1</p>{"url":"file://${pic}"}`)
+  writeFileSync(join(remote, 't5-chk.v.js'), 'window.__v="v1"')
+  const local = join(dir, 'remote', 'mbp')
+  mkdirSync(local, { recursive: true })
+  if (o.parked) writeFileSync(join(local, 't5-chk.parked'), JSON.stringify({ serve: 'mbp/t5', script: '/r/show/show.mjs' }))
+  const fake = (name, body) => { writeFileSync(join(bin, name), `#!/bin/sh\n${body}\n`); chmodSync(join(bin, name), 0o755) }
+  // exec --on m sh -c <script> sh <arg>: $6 is the script, $8 the argument.
+  fake('hc', `echo "hc $*" >> '${log}'
+case "$1" in
+exec) case "$6" in *base64*) base64 < "$8" ;; *) cat '${remote}'/"$8" ;; esac ;;
+get) n=$(cat '${bin}/n' 2>/dev/null || echo 0); n=$((n+1)); echo $n > '${bin}/n'
+  ${o.get ? o.get(remote) : `echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}'`} ;;
+esac`)
+  fake('herdr-app', `echo "$*" >> '${log}'\necho '{"pane":"p5"}'`)
+  fake('terminal-browser', o.browser ?? 'exec sleep 30') // exec: a killed sh must not leave sleep holding the test's stdout pipe
+  const env = { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin }
+  const args = [SHOW, 'mirror', 'mbp', 't5-chk', 'mbp/t5']
+  return {
+    remote, local, bin, record: join(local, 't5-chk.parked'), ready: join(local, 't5-chk.ready'),
+    calls: () => (existsSync(log) ? readFileSync(log, 'utf8') : ''),
+    run: () => spawnSync('node', args, { encoding: 'utf8', timeout: 20000, env }),
+    start: () => spawn('node', args, { stdio: 'ignore', env }),
+  }
+}
+const waitFor = async (check, ms = 5000) => { for (const end = Date.now() + ms; !check() && Date.now() < end;) await new Promise((r) => setTimeout(r, 50)) }
+
+test('mirror follows the remote page, survives a lost connection, and exits when the remote serve ends', () => {
+  // get: 1st live (and the remote page moves to v2), 2nd the connection is lost, 3rd the serve has finished.
+  const m = mirrorRig({ parked: true, get: (remote) => `case $n in
+  1) printf '<p>v2</p>' > '${remote}/t5-chk.html'; printf 'window.__v="v2"' > '${remote}/t5-chk.v.js'
+     echo '{"state":"live","argv":["node","x","serve","t5-chk"],"exit_code":null,"finished_ms":null}' ;;
+  2) echo 'connection lost' >&2; exit 1 ;;
+  *) echo '{"state":"exited","argv":["node","x","serve","t5-chk"],"exit_code":0,"finished_ms":9}' ;;
+  esac` })
+  const r = m.run()
+  assert.equal(r.status, 0, r.stdout + r.stderr)
+  assert.equal(readFileSync(join(m.local, 't5-chk.v.js'), 'utf8'), 'window.__v="v2"')
+  assert.equal(readFileSync(join(m.local, 't5-chk.html'), 'utf8'), '<p>v2</p>')
+  assert.deepEqual(readdirSync(m.local).filter((f) => f.includes('-pic-')), []) // v2 dropped the picture: its copy is pruned
+  assert.equal(readFileSync(join(m.bin, 'n'), 'utf8').trim(), '3') // the lost connection did not end it
+  assert.doesNotMatch(m.calls(), /hc kill/) // the serve ended on its own: nothing to kill
+  assert.ok(!existsSync(m.record) && !existsSync(m.ready)) // settled: nothing for recover() to find
+})
+
+test('mirror killed while its machine is unreachable keeps the park record for recover()', async () => {
+  const m = mirrorRig({ get: () => `echo 'connection lost' >&2; exit 1`, parked: true })
+  const child = m.start()
+  await waitFor(() => existsSync(m.ready))
+  assert.ok(existsSync(m.ready), 'the mirror reports ready once the browser starts')
+  const closed = new Promise((r) => child.on('close', r))
+  child.kill('SIGTERM')
+  await closed
+  assert.ok(existsSync(m.record))
+  assert.doesNotMatch(m.calls(), /hc kill/)
+})
+
+test('mirror ends a parked page when the person quits the browser', () => {
+  const m = mirrorRig({ browser: 'exit 0', parked: true })
+  m.run()
+  assert.match(m.calls(), /hc kill mbp\/t5\n/)
+  assert.ok(!existsSync(m.record))
+})
+
+test('mirror gives a parked page its pane back when the browser fails', () => {
+  const m = mirrorRig({ browser: 'exit 1', parked: true })
+  const r = m.run()
+  assert.equal(r.status, 1)
+  assert.match(m.calls(), /do terminal\.keep --terminal mbp\/t5\n/)
+  assert.doesNotMatch(m.calls(), /hc kill/)
+  assert.ok(!existsSync(m.record))
+})
+
+test('mirror leaves a page it never parked alone when the browser goes', () => {
+  const m = mirrorRig({ browser: 'exit 0' })
+  m.run()
+  assert.doesNotMatch(m.calls(), /hc kill|terminal\.keep/)
+})
+
+test('mirror refuses a bad machine or stem', () => {
+  const r = spawnSync('node', [SHOW, 'mirror', 'a b', 't5-chk', 'x/t5'], { encoding: 'utf8', env: { ...process.env, FORGE_SHOW_DIR: tmp() } })
+  assert.notEqual(r.status, 0)
 })

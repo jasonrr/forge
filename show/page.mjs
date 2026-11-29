@@ -47,7 +47,7 @@ export function palette(themeFile) {
   }
 }
 
-const fileUrl = (path) => "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
+export const fileUrl = (path) => "file://" + encodeURI(path).replace(/#/g, "%23").replace(/\?/g, "%3F")
 const picture = (ref) => (ref.startsWith("/") ? fileUrl(ref) : ref)
 
 // Blocks with diagrams turned into Mermaid text, local pictures into file URLs, and `extra` (by index) merged in.
