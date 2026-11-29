@@ -1,0 +1,21 @@
+# Muster findings
+
+What muster did wrong or awkwardly while it was used for this program. Each entry: what happened, the command, what was expected.
+
+## 2026-11-29, phase 1 live run (MBP-Dev.local, engine at a6c23a8)
+
+### 1. A launch is refused when the worktrees folder is reached through a symlink
+
+- **Command:** `muster launch --cwd "$T/forge-p1-live" --branch chore/p1-live --title "P1 live run" --brief "$T/brief.md"`, with `T=$(mktemp -d)` (on macOS, `/var/folders/…`, where `/var` links to `/private/var`) and `worktrees = "$T/worktrees"` in the settings.
+- **What happened:** muster made the worktree, opened the workspace and started the agent, then refused: `launch failed at agent: agent run-forge-p1-live-p1-live runs in /private/var/…/chore-p1-live, not in /var/…/chore-p1-live`. The card was blocked as setup trouble (kind `capability`), with that message as its comment. The workspace and the idle agent terminal were left open.
+- **Cause:** `is_ours` (`engine/muster/launcher.py:346-351`) compares the working folder the host reports, which is the resolved path, with `rec["path"]`, which is the path as the settings spelled it.
+- **Expected:** the launch succeeds: both sides resolved before comparing (or the worktrees setting resolved once when read).
+- **How the live run went on:** the same launch with `T` spelled as its physical path (`/private/var/…`) worked. I closed the two terminals of the refused launch by hand and removed its worktree and branch.
+
+### 2. A scratch install is never the muster a run calls while another muster is in ~/.local/bin
+
+- **Command:** the phase 1 plan's live run, step 2: `PATH="$T/bin:$PATH"` with a scratch `uv tool install --editable engine`, so that panes call `$T/bin/muster` (`shutil.which`, `engine/muster/config.py:87-88`).
+- **What happened:** the brief, the hook settings and `run.json` all name `/Users/jasonrosoff/.local/bin/muster`, the installed copy (an editable install of `~/Code/hermes-muster`). `grep -rl "$T/bin/muster" "$MUSTER_HOME/data/runs"` prints nothing.
+- **Cause:** every muster command first rewrites `PATH` to start with `~/.local/bin` (`engine/muster/core.py:207`, there for cron's bare `PATH`), so `shutil.which("muster")` finds the installed copy before the one that is running.
+- **Expected:** a run calls back into the muster that launched it (`sys.argv[0]`), or the plan does not claim otherwise. As it is, two musters on one machine cannot be told apart by `PATH`, and a live run "from a separate install" is only half that: the launch and the brief come from the scratch install, the hooks from the installed one.
+- **Effect on phase 1's proof:** the launch ran from `engine/` and the brief holds `engine/prompts/builder-workflow.md`'s first line; the run reached an open pull request (jasonrr/forge-p1-live#1). The hook calls ran the installed muster (hermes-muster at dd541eb) against the scratch `MUSTER_HOME`. The same gap will meet every later phase's live run until the installed muster is the one from forge (phase 1b).
