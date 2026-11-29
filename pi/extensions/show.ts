@@ -1,5 +1,8 @@
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 // One copy of the spec, the Drawing results rule and the command check: hooks/show.js, which imports nothing.
 import { asking, commandsOf, DRAWING, PATHS, SPEC, UNREAD } from "../../hooks/show.js";
@@ -34,6 +37,10 @@ function runShow(view: object, signal?: AbortSignal): Promise<{ stdout: string; 
 
 export default function (pi: ExtensionAPI) {
   if (!process.env.HC_TERMINAL_ID) return; // like hooks/show.js: nothing outside the Herdr desktop app
+  // The show watcher (show.mjs watch), on the one machine that opted in. Detached: never holds up loading.
+  if (existsSync(join(process.env.FORGE_SHOW_DIR || join(homedir(), ".cache/forge/show"), "watch-on"))) {
+    spawn("sh", ["-c", `${PATHS} exec node "$1" watch --ensure`, "sh", SHOW], { stdio: "ignore", detached: true }).on("error", () => {}).unref();
+  }
   // omp injects arktype (its own omptype builder) and honours `approval`; plain pi has neither.
   // A wrong guess (omp dropping arktype) asks twice, or refuses when headless; never zero times: plain pi would have to add an omptype builder.
   // Not pi.typebox: plain pi's own schemas are TypeBox, so that is the field it could grow (#60).

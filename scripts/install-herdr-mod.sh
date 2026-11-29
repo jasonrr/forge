@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Point Herdr at the forge and forge-show mods in this checkout: ~/.config/herdr-app/mods/<mod> -> herdr/mods/<mod>.
 # Also adds Forge keys to keys.json and prints how to hide the old docked block. Idempotent. A real folder already there (e.g. the old hand-made forge mod) is moved aside, never deleted.
+# `--watch` also turns on the show watcher: show pages from other machines open in local windows.
 set -euo pipefail
+watch=; [ "${1:-}" = --watch ] && watch=1
 for mod in forge forge-show; do
   src="$(cd "$(dirname "$0")/.." && pwd)/herdr/mods/$mod"
   dst="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/$mod"
@@ -18,6 +20,13 @@ done
 
 app="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 command -v node >/dev/null || { echo "install-herdr-mod: node not found; keys and the hide hint skipped" >&2; exit 0; }
+# --watch: this machine shows other machines' show pages in local floating windows (show/show.mjs watch). Use it on
+# the machine you sit at, not on a box you reach over Herdr. To turn it off: rm ~/.cache/forge/show/watch-on; hc kill forge-show-watch
+if [ -n "$watch" ]; then
+  show_dir="${FORGE_SHOW_DIR:-$HOME/.cache/forge/show}"
+  mkdir -p "$show_dir" && touch "$show_dir/watch-on"
+  echo "install-herdr-mod: show watcher $(node "$(cd "$(dirname "$0")/.." && pwd)/show/show.mjs" watch --ensure || echo 'not started; the next session start tries again')"
+fi
 node - "$app" <<'EOF'
 const fs = require("fs"), path = require("path"), app = process.argv[2], f = path.join(app, "keys.json");
 const want = {

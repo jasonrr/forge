@@ -1,5 +1,8 @@
 import { test, beforeEach } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdtempSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { SPEC } from '../../hooks/show.js'
 
 const factory = (await import(new URL('./show.ts', import.meta.url))).default
@@ -16,7 +19,10 @@ function fakePi({ omp, typebox = omp }) {
 const md = [{ type: 'markdown', text: 'hi' }]
 const cmd = [{ type: 'table', command: 'echo []' }]
 
-beforeEach(() => { process.env.HC_TERMINAL_ID = 't1' })
+beforeEach(() => {
+  process.env.HC_TERMINAL_ID = 't1'
+  process.env.FORGE_SHOW_DIR = mkdtempSync(join(tmpdir(), 'forge-show-pi-'))
+})
 
 test('registers nothing outside the Herdr app', () => {
   delete process.env.HC_TERMINAL_ID

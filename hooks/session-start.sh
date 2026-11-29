@@ -2,7 +2,7 @@
 # SessionStart hook for the forge plugin (Claude Code and Codex). Emits the dev-loop
 # routing block ONLY when this repo opted in via .claude/dev-loop.md (or the older
 # .claude/tally-dev-loop.md) containing `routing: on` — the file /forge:setup
-# writes. Silent no-op everywhere else: consent lives in the repo, not the install.
+# writes. Silent everywhere else (it may start the show watcher where that was opted in; see below): consent lives in the repo, not the install.
 set -euo pipefail
 
 # Claude Code sets CLAUDE_PROJECT_DIR; Codex runs plugin hooks in the session's cwd,
@@ -17,6 +17,12 @@ for d in "$start" "$top"; do
     if [ -f "$d/.claude/$n" ]; then cfg="$d/.claude/$n"; break 2; fi
   done
 done
+# The show watcher (show/show.mjs watch) shows other machines' show pages in local windows. Only on the machine that
+# opted in (scripts/install-herdr-mod.sh --watch); detached with every fd closed, so it never holds up or adds output.
+show_mjs="$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/../show/show.mjs"
+if [ -f "${FORGE_SHOW_DIR:-$HOME/.cache/forge/show}/watch-on" ] && command -v node >/dev/null 2>&1; then
+  ( node "$show_mjs" watch --ensure </dev/null >/dev/null 2>&1 & )
+fi
 if [ -z "$cfg" ] || ! grep -q '^routing: on$' "$cfg" 2>/dev/null; then
   exit 0
 fi
