@@ -485,7 +485,7 @@ def test_finish_tasks_moves_to_the_branch_phase(pipe, monkeypatch):
         mp.setattr(pipeline, "begin", lambda run, state: None)
         pipeline.finish_tasks(run(pipe), s)
     s = state(pipe)
-    assert s["step"] == "branch-review" and s["at"] == 2 and s["sessions"] == [] and len(s["lenses"]) == 2
+    assert s["step"] == "branch-review" and s["at"] == 2 and s["sessions"] == [] and len(s["lenses"]) == 3
 
 
 def stuck_in_review(p):

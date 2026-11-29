@@ -72,7 +72,7 @@ def test_parse_the_real_plan():
 
 def test_lenses_from_the_real_file_and_defaults():
     got = pipeline.lenses((Path(__file__).parent / "golden" / "review-lenses.md").read_text())
-    assert [name for name, _ in got] == ["correctness", "invariants", "channel-safety"]
+    assert [name for name, _ in got] == ["correctness", "invariants", "channel-safety", "simplicity"]
     for empty in ("", None, "## Lenses\n- Bad Name: x\n"):
         got = pipeline.lenses(empty)
         assert got == pipeline.DEFAULT_LENSES and got is not pipeline.DEFAULT_LENSES

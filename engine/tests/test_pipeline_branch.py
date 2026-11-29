@@ -24,7 +24,8 @@ LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 @pytest.fixture
 def br(pipe, monkeypatch):
     """The pipe run, with the lens file, gh pr ready and the pull request check recorded instead of run."""
-    pipe.update(lens=None, ready=0, verify=[(None, f"{PR} is still a draft")], completed=[])
+    pipe.update(lens="## Lenses\n- correctness: attack\n- invariants: rules\n", ready=0,
+                verify=[(None, f"{PR} is still a draft")], completed=[])
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: pipe["lens"])
 
     def ready(run):
@@ -74,7 +75,7 @@ def to_conclude(p):
 
 
 @pytest.mark.parametrize("text, names", [
-    (None, ["correctness", "invariants"]),
+    (None, ["correctness", "invariants", "simplicity"]),
     (LENSES.read_text(), ["correctness", "invariants", "channel-safety"]),
 ])
 def test_the_last_tick_starts_one_reviewer_per_lens(br, text, names):
@@ -88,6 +89,22 @@ def test_the_last_tick_starts_one_reviewer_per_lens(br, text, names):
     assert {r["workspace"] for r in s["sessions"]} == {run(br)["workspace"]}
     assert all(r["role"] == "reviewer" for r in s["sessions"])
     assert f"through one lens, {names[-1]}:" in brief(br)
+
+
+def test_lenses_past_the_third_are_named_in_the_comment(br):
+    br["lens"] = (Path(__file__).parent / "contract" / "lenses" / "four.md").read_text()
+    built(br)
+    assert state(br)["lenses_left"] == ["simplicity"] and len(state(br)["sessions"]) == 3
+    reviewed(br, (), (), ())
+    assert br["comments"][0][1].startswith("Branch review\n\nLenses not run: simplicity\n\n")
+
+
+def test_a_simplicity_p1_is_capped_at_p2(br):
+    br["lens"] = None
+    built(br)
+    reviewed(br, (), (), ("p1",))
+    assert state(br)["step"] == "conclude"  # no branch-fix
+    assert "p2 real b.py:0: [simplicity] branch p1" in br["comments"][0][1]
 
 
 def test_a_crash_midway_starts_only_the_missing_reviewers(br):

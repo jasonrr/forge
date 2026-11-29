@@ -41,3 +41,23 @@ def test_checklist_pipeline_writer_matches_the_fixture():
     cases = json.loads((CONTRACT / "checklist" / "cases.json").read_text())
     for case in (c for c in cases if c["writer"] == "pipeline"):
         assert pipeline.checklist(case["tasks"]) == case["body"]
+
+
+def test_findings_fixture_reads_and_renders(tmp_path):
+    got, why = pipeline.read_findings(str(CONTRACT / "findings" / "valid.json"))
+    assert why is None and [set(f) for f in got] == [{"severity", "verdict", "where", "summary", "scenario"}] * 2
+    assert pipeline.comment("Branch review", got) == (CONTRACT / "findings" / "valid.comment.txt").read_text()
+    for n, body in enumerate(json.loads((CONTRACT / "findings" / "invalid.json").read_text())):
+        path = tmp_path / f"{n}.json"
+        path.write_text(body if isinstance(body, str) else json.dumps(body))
+        assert pipeline.read_findings(str(path)) == (None, "the findings file is not in the asked shape")
+
+
+def test_lenses_fixture_every_lens_is_read_and_three_are_run():
+    cases = json.loads((CONTRACT / "lenses" / "cases.json").read_text())
+    assert [name for name, _ in pipeline.DEFAULT_LENSES] == cases["default"]
+    assert pipeline.CAPPED == cases["capped"] and pipeline.BRANCH_REVIEWERS == cases["max_branch_reviewers"]
+    for name, want in cases["files"].items():
+        every = [lens[0] for lens in pipeline.lenses((CONTRACT / "lenses" / name).read_text())]
+        assert every == want["names"]
+        assert every[:pipeline.BRANCH_REVIEWERS] == want["run"] and every[pipeline.BRANCH_REVIEWERS:] == want["left"]

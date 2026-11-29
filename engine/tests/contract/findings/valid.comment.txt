@@ -1,0 +1,6 @@
+Branch review
+
+```text
+p1 confirmed src/b.py:42: the retry loses the note Scenario: a second Retry, then the note is gone
+p2 plausible src/a.py:10: empty input is not handled Scenario: an empty list, then an IndexError
+```

@@ -19,7 +19,7 @@ Use the repo's lens charters — `docs/review-lenses.md` when it exists, else th
 
 ## Reviewers
 
-Dispatch 2–3 fresh subagents on `sonnet` — explicit model on every dispatch. Default lenses: **correctness** (always), **invariants** (whenever the repo documents frozen contracts — the charter is that list), **simplicity** (always; its findings cap at p2). Add **security** or **data integrity** only if the diff touches those surfaces.
+Dispatch one fresh subagent per lens on `sonnet`, at most three, with an explicit model on every dispatch. Read every lens in the lens file. When it holds more than three, run the first three in file order and name the rest in the findings comment on a line `Lenses not run: <names>`. Default lenses, when the repo has none: **correctness**, **invariants** (the charter is the repo's documented frozen contracts), **simplicity** (its findings cap at p2). Add **security** or **data integrity** only if the diff touches those surfaces. An added lens counts toward the three.
 
 Each brief is adversarial and live-tree:
 
@@ -36,7 +36,7 @@ In herdr (`HERDR_ENV=1`), run reviewers as panes so the human can watch the prob
 
 ## Verdicts
 
-Verify each finding to a verdict, never to a silent rejection: **CONFIRMED** (you reproduced or traced it yourself) or **PLAUSIBLE** (you tried to refute it and couldn't). Post all findings as **one** PR comment (`gh pr comment <n> --body-file -` with a quoted `<<'EOF'` heredoc — finding text carries backticks and `$`): per finding, severity, verdict, `file:line`, the failure scenario, and — for a dropped finding — why it is wrong. For each p2/p3 you will not fix on this branch, open an issue (`gh issue create --title '[p<sev>] <one line>' --body-file -`, title in single quotes with no quote characters inside, quoted `<<'EOF'` heredoc body: the scenario and `From review of PR #<n> <url>`) and put its URL in the comment. Fix all p1s in ONE consolidated dispatch on `sonnet` — a fixer per finding costs more than the branch did — then one scoped re-review of that fix; commit and push the consolidated fix to the PR branch as follow-up commits.
+Verify each finding to a verdict, never to a silent rejection: **CONFIRMED** (you reproduced or traced it yourself) or **PLAUSIBLE** (you tried to refute it and couldn't). Post all findings as **one** PR comment (`gh pr comment <n> --body-file -` with a quoted `<<'EOF'` heredoc — finding text carries backticks and `$`): one line per finding, `<severity> <verdict> <file:line>: <summary> Scenario: <scenario>` (severity p1, p2 or p3, verdict CONFIRMED or PLAUSIBLE), and — for a dropped finding — why it is wrong. For each p2/p3 you will not fix on this branch, open an issue (`gh issue create --title '[p<sev>] <one line>' --body-file -`, title in single quotes with no quote characters inside, quoted `<<'EOF'` heredoc body: the scenario and `From review of PR #<n> <url>`) and put its URL in the comment. Fix all p1s in ONE consolidated dispatch on `sonnet` — a fixer per finding costs more than the branch did — then one scoped re-review of that fix; commit and push the consolidated fix to the PR branch as follow-up commits.
 
 ## Gate
 

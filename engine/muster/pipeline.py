@@ -44,7 +44,11 @@ PLAN_LENSES = [
                   "design no task builds is a finding. p1 = a task that, built as written, breaks a rule or ships a bug."],
 ]
 DEFAULT_LENSES = [["correctness", "attack logic, edge cases, restart and race paths; p1 = wrong behavior a real run hits."],
-                  ["invariants", "the repo's documented rules (AGENTS.md, CLAUDE.md); p1 = a broken rule."]]
+                  ["invariants", "the repo's documented rules (AGENTS.md, CLAUDE.md); p1 = a broken rule."],
+                  ["simplicity", "over-engineering and code that fails the repo's cut test; prefer deletion and an "
+                                 "existing feature. Its findings cap at p2."]]
+BRANCH_REVIEWERS = 3  # reviewers one branch review starts; later lenses are named in its comment, not run
+CAPPED = {"simplicity": "p2"}  # a lens whose findings never rank above this
 
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _HEADING = re.compile(r"^## Task (\d+)$")
@@ -118,14 +122,14 @@ def parse(text):
 
 
 def lenses(text):
-    """[[name, charter]] from a review-lenses.md, at most 3; the defaults when there are none."""
+    """[[name, charter]] from a review-lenses.md; the defaults when there are none."""
     found, under = [], False
     for line in (text or "").splitlines():
         if line.startswith("## "):
             under = line == "## Lenses"
         elif under and (m := _LENS.match(line)):
             found.append([m.group(1), m.group(2).strip()])
-    return found[:3] or [list(lens) for lens in DEFAULT_LENSES]
+    return found or [list(lens) for lens in DEFAULT_LENSES]
 
 
 def _read_file(path, cap, what):
@@ -286,7 +290,7 @@ def new_state(tasks, design=None):
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
             "at": 0, "step": "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None, "note": None,
             "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
-            "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False}
+            "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False}
 
 
 def start_session(run, state, role, model, brief, out=None, label="run"):
@@ -713,8 +717,10 @@ def branch_review_step(run, state):
     found, why = lens_findings(state["lenses"], state["sessions"])
     if why:
         return stop(run, state, why)
+    left = state.get("lenses_left") or []  # get: a run started before this key existed
+    title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
     try:
-        publish.comment(run, comment("Branch review", found), "branch-review")
+        publish.comment(run, comment(title, found), "branch-review")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, adhoc.said(error))
     p1s = [f for f in found if f["severity"] == "p1"]
@@ -731,7 +737,9 @@ def lens_findings(lenses, sessions):
         some, why = read_findings(rec["out"])
         if why:
             return None, f"the {name} reviewer left no usable findings: {why}"
-        found += [{**f, "summary": f"[{name}] {f['summary']}"} for f in some]
+        # p1, p2, p3 sort as text, so max is the lower rank: a capped lens never ranks above its cap
+        found += [{**f, "severity": max(f["severity"], CAPPED.get(name, "p1")), "summary": f"[{name}] {f['summary']}"}
+                  for f in some]
     return found, None
 
 
@@ -864,7 +872,8 @@ def finish_tasks(run, state):
     state["at"] = len(state["tasks"])
     if not any(t["state"] == "done" for t in state["tasks"]):
         return goto(run, state, "conclude")
-    state["lenses"] = lenses(review_lenses(run))
+    every = lenses(review_lenses(run))
+    state["lenses"], state["lenses_left"] = every[:BRANCH_REVIEWERS], [name for name, _ in every[BRANCH_REVIEWERS:]]
     goto(run, state, "branch-review")
 
 

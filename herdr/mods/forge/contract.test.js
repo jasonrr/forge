@@ -34,3 +34,18 @@ test("checklist: the build skill still writes and ticks the fixture's line shape
   assert.ok(text.includes('echo "- [$box] T$n — $title'));
   assert.ok(text.includes('sed "s/^- \\[ \\] T$N /- [x] T$N /"'));
 });
+
+test("lenses: the review skill holds the one default list and the three-reviewer rule", () => {
+  const cases = JSON.parse(fixture("lenses", "cases.json")), text = skill("review-branch");
+  const at = cases.default.map((name) => text.indexOf(`**${name}**`));
+  assert.ok(at.every((i) => i >= 0) && at.every((i, n) => n === 0 || i > at[n - 1]), "default lenses, in order");
+  assert.match(text, /at most three/);
+  assert.match(text, /Lenses not run: /);
+  assert.match(text, /cap at p2/);
+});
+
+test("findings: the review skill names every field of a finding and the engine's verdict words", () => {
+  const text = skill("review-branch"), f = JSON.parse(fixture("findings", "valid.json")).findings;
+  assert.ok(text.includes("`<severity> <verdict> <file:line>: <summary> Scenario: <scenario>`"));
+  for (const word of new Set(f.flatMap((x) => [x.severity, x.verdict]))) assert.match(text, new RegExp(word, "i"));
+});

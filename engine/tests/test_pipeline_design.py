@@ -435,7 +435,7 @@ def test_skip_at_the_plan_review_commits_the_plan_and_runs_the_tasks_to_a_draft(
         findings(dz)
         settle(dz)
     assert state(dz)["step"] == "branch-review"
-    reviewed(dz, (), ())
+    reviewed(dz, (), (), ())
     advance(dz)
     assert dz["board"]["cards"][dz["card"]] == "blocked" and state(dz)["step"] == "finished"
     assert "with the plan review skipped, so the pull request stays a draft" in block_text(dz["board"], dz["card"])
