@@ -148,7 +148,8 @@ a walled coder, muster's check and commit (the first push opens a draft pull req
 walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each, three at most.
 Every lens in `docs/review-lenses.md` is read; with more than three, the first three in file order run and the
 findings comment names the rest on a line `Lenses not run: <names>`. A repo with no lens file gets correctness,
-invariants and simplicity, and simplicity findings rank no higher than p2. One fix round follows for p1 findings.
+invariants and simplicity, and simplicity findings rank no higher than p2. The per-task reviewer's default leaves simplicity out, since a p2 there
+sends the task back. One fix round follows for p1 findings.
 Findings are posted as pull request comments. At the end muster marks the pull request ready and the card completes like any build; a coder
 session stays open so a send-back still works.
 

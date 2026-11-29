@@ -405,7 +405,8 @@ def review_lenses(run):
 def lens_text(run):
     text = review_lenses(run)
     if text is None:
-        return "\n".join(f"- {name}: {charter}" for name, charter in DEFAULT_LENSES)
+        # no capped lens here: a task review blocks on p2, so its advice would send the task back
+        return "\n".join(f"- {name}: {charter}" for name, charter in DEFAULT_LENSES if name not in CAPPED)
     return text[:8000]
 
 

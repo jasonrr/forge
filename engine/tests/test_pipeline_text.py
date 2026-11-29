@@ -245,3 +245,8 @@ def test_parse_a_task_ends_at_any_h2():
     text = "## Task 1\n**T**\n**Verify:** x\nbody\n\n## Deviations\nnot for the coder\n"
     [task] = pipeline.parse(text)
     assert task["text"].endswith("body") and "Deviations" not in task["text"]
+
+
+def test_the_default_task_review_has_no_capped_lens(monkeypatch):
+    monkeypatch.setattr(pipeline, "review_lenses", lambda run: None)  # a repo with no lens file
+    assert [line.split(":")[0] for line in pipeline.lens_text({}).splitlines()] == ["- correctness", "- invariants"]

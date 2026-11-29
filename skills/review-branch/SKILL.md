@@ -19,7 +19,7 @@ Use the repo's lens charters — `docs/review-lenses.md` when it exists, else th
 
 ## Reviewers
 
-Dispatch one fresh subagent per lens on `sonnet`, at most three, with an explicit model on every dispatch. Read every lens in the lens file. When it holds more than three, run the first three in file order and name the rest in the findings comment on a line `Lenses not run: <names>`. Default lenses, when the repo has none: **correctness**, **invariants** (the charter is the repo's documented frozen contracts), **simplicity** (its findings cap at p2). Add **security** or **data integrity** only if the diff touches those surfaces. An added lens counts toward the three.
+Dispatch one fresh subagent per lens on `sonnet`, at most three, with an explicit model on every dispatch. Read every lens in the lens file. When it holds more than three, run the first three in file order and name the rest in the findings comment on a line `Lenses not run: <names>`. Default lenses, when the repo has none: **correctness**, **invariants** (the charter is the repo's documented frozen contracts), **simplicity** (its findings cap at p2). Add **security** or **data integrity** only if the diff touches those surfaces. An added lens counts toward the three: when it would make more than three, it takes the place of the last lens that would have run (simplicity, with the defaults), and that lens is named on the `Lenses not run:` line too.
 
 Each brief is adversarial and live-tree:
 
