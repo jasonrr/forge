@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
-import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder } from './show.mjs'
+import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder, runs } from './show.mjs'
 
 const SHOW = new URL('./show.mjs', import.meta.url).pathname
 const tmp = () => mkdtempSync(join(tmpdir(), 'forge-show-'))
@@ -181,6 +181,64 @@ test('open does not close a pane whose terminal id was reused', () => {
   assert.equal(t.calls().match(/do pane\.split/g).length, 1)
 })
 
+
+// rig, with `hc get <t> --json` printing `get`: the page terminal parked (running, no pane in herdr-app ls).
+const parkedRig = (get) => {
+  const t = rig(`echo '{"pane":"p2","terminal":"t2"}'`)
+  const bin = t.env.FORGE_SHOW_PATH_FIRST
+  writeFileSync(join(bin, 'hc'), `#!/bin/sh\necho "hc $*" >> '${join(bin, 'log')}'\nif [ "$1" = get ]; then echo '${JSON.stringify(get)}'; fi\nif [ "$1" = run ]; then echo '{"address":"t9"}'; fi\n`)
+  return t
+}
+const parkedServe = { state: 'live', argv: ['node', '/x/show.mjs', 'serve', 't1-chk'], exit_code: null, finished_ms: null }
+const seedParked = (t) => writeFileSync(join(t.dir, 't1-chk.json'), JSON.stringify({ panes: { page: { pane: 'pGone', terminal: 't7' } } }))
+
+test('open writes to a parked page terminal and opens no second pane', () => {
+  const t = parkedRig(parkedServe)
+  t.theme(); seedParked(t)
+  const r = open(stats, t.env)
+  assert.equal(JSON.parse(r.stdout).result, 'Updated the chk pane.')
+  assert.doesNotMatch(t.calls(), /pane\.split/)
+  assert.ok(existsSync(join(t.dir, 't1-chk.html')))
+  assert.deepEqual(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')).panes.page, { pane: 'pGone', terminal: 't7' })
+})
+
+test('open does not take a reused terminal id running something else for a parked page', () => {
+  const t = parkedRig({ ...parkedServe, argv: ['/bin/zsh', '-l'] })
+  t.theme(); seedParked(t)
+  open(stats, t.env)
+  assert.equal(t.calls().match(/do pane\.split/g)?.length, 1)
+})
+
+test('open ends a parked page terminal when the view has no page blocks', () => {
+  const t = parkedRig(parkedServe)
+  t.theme(); seedParked(t)
+  open(logOnly, t.env)
+  assert.match(t.calls(), /hc kill t7\n/)
+  assert.doesNotMatch(t.calls(), /pane\.close --pane pGone/)
+  assert.equal(JSON.parse(readFileSync(join(t.dir, 't1-chk.json'), 'utf8')).panes.page, undefined)
+})
+
+test('runs tells running, gone and unknown apart', () => {
+  const bin = tmp()
+  writeFileSync(join(bin, 'hc'), `#!/bin/sh
+case "$2" in
+t1) echo '{"state":"live","argv":["node","x","serve","s"],"exit_code":null,"finished_ms":null}' ;;
+t2) echo '{"state":"live","argv":["zsh"],"exit_code":null,"finished_ms":null}' ;;
+t3) echo '{"state":"exited","argv":["node","x","serve","s"],"exit_code":0,"finished_ms":5}' ;;
+t4) echo '{"error":{"kind":"not_found"}}' >&2; exit 3 ;;
+*) echo 'connection lost' >&2; exit 1 ;;
+esac`)
+  chmodSync(join(bin, 'hc'), 0o755)
+  const prev = process.env.FORGE_SHOW_PATH_FIRST
+  process.env.FORGE_SHOW_PATH_FIRST = bin
+  try {
+    assert.deepEqual(['t1', 't2', 't3', 't4', 't5'].map((t) => runs(t, ['serve', 's'])), ['yes', 'no', 'no', 'no', 'unknown'])
+  } finally { if (prev === undefined) delete process.env.FORGE_SHOW_PATH_FIRST; else process.env.FORGE_SHOW_PATH_FIRST = prev }
+})
+
+test('parks says this copy understands parked page terminals', () => {
+  assert.equal(spawnSync('node', [SHOW, 'parks'], { encoding: 'utf8' }).stdout.trim(), 'yes')
+})
 test('open removes old question snapshots and keeps fresh ones', () => {
   const t = rig('echo \'{"pane":"p2","terminal":"t2"}\'')
   t.theme()

@@ -57,6 +57,27 @@ function put(file, text) {
   } finally { rmSync(tmp, { force: true }) }
 }
 
+// `hc get` as JSON: { ok: terminal }, { gone: true } (hc says no such terminal), or {} (hc could not say).
+function hcGet(t) {
+  let out
+  try { out = sh(['hc', 'get', t, '--json'], { stdio: ['ignore', 'pipe', 'pipe'] }) } catch (e) { out = String(e.stderr || e.stdout || '') }
+  let g
+  try { g = JSON.parse(out) } catch { return {} }
+  if (g?.error) return g.error.kind === 'not_found' ? { gone: true } : {}
+  return { ok: g }
+}
+
+// 'yes' while terminal t runs a program whose argv holds every word; 'no' once hc says it is gone, finished, or its id
+// now runs something else (ids are reused); 'unknown' when hc could not say. Only 'no' may end or replace anything.
+export function runs(t, words) {
+  const r = hcGet(t)
+  if (r.gone) return 'no'
+  if (!r.ok) return 'unknown'
+  const g = r.ok
+  if (g.exit_code != null || g.finished_ms != null) return 'no'
+  return g.state === 'live' && Array.isArray(g.argv) && words.every((w) => g.argv.includes(w)) ? 'yes' : 'no'
+}
+
 // Stage only changed files. Hard links preserve the old page without copying its bytes,
 // so a failed rename can restore it even when the disk has no room for another write.
 function writeFolder(dir, files) {
@@ -266,6 +287,8 @@ function open(view) {
   const stem = stemOf(terminal, view.pane)
   const cwd = view.cwd ?? process.cwd()
   const alive = (p) => p && terminals.some((t) => t.terminal === p.terminal && t.pane === p.pane)
+  // A page terminal parked by the Mac's watcher (show.mjs watch) runs with no pane, so it is not in herdr-app ls.
+  const parked = (p) => Boolean(p) && !alive(p) && typeof p.terminal === 'string' && runs(p.terminal, ['serve', stem]) === 'yes'
   let panes = {}
   try { panes = read(path(stem + '.json')).panes ?? {} } catch { /* first show of this pane */ }
   mkdirSync(DIR(), { recursive: true })
@@ -308,12 +331,15 @@ function open(view) {
   try {
     if (page.length) {
       writePage(stem, stored, {})
-      if (!alive(panes.page)) {
+      if (!alive(panes.page) && !parked(panes.page)) {
         panes.page = split(view.placement ?? 'right', me.pane, ['node', SELF, 'serve', stem])
         opened = true
       }
     } else if (alive(panes.page)) {
       herdr('pane.close', '--pane', panes.page.pane)
+      delete panes.page
+    } else if (parked(panes.page)) {
+      sh(['hc', 'kill', panes.page.terminal])
       delete panes.page
     }
     for (const k of Object.keys(panes).filter((k) => k.startsWith('log'))) {
@@ -418,6 +444,7 @@ export async function main([cmd, ...args]) {
     console.log(JSON.stringify(cmd === 'open' ? open(view) : pageFolder(view)))
   } else if (cmd === 'serve') await serve(args[0])
   else if (cmd === 'log') await log(args[0], Number(args[1]))
+  else if (cmd === 'parks') console.log('yes')
   else if (cmd === 'pick') await pick(args[0])
   else if (cmd === 'preview') {
     const options = read(args[0]).block.options
