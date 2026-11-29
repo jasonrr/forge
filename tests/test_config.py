@@ -127,8 +127,15 @@ def test_require_rejects_a_missing_or_empty_workflow_prompt_file(tmp_path):
 
 
 def test_require_rejects_an_unknown_agent_kind():
-    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, agent_kind="codex")
-    with pytest.raises(config.ConfigError, match="agent_kind"):
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, agent_kind="gemini")
+    with pytest.raises(config.ConfigError, match="agent_kind 'gemini'"):
+        config.require()
+
+
+@pytest.mark.parametrize("kind", config.KINDS)
+def test_require_accepts_every_agent_kind(kind):
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, agent_kind=kind, host="tmux")
+    with pytest.raises(config.ConfigError, match="host 'tmux'"):  # the next check fails: the kind passed
         config.require()
 
 
@@ -291,3 +298,12 @@ def test_role_settings_are_in_the_plugin_schema():
     text = (Path(__file__).resolve().parent.parent / "plugin.yaml").read_text()
     for key in ("srt_bin", "sandbox_reads", "role_prepare", "role_prepare_domains", "reviewer_model"):
         assert f"\n  {key}: " in text
+
+
+def test_agent_model_belongs_to_the_configured_kind(monkeypatch):
+    monkeypatch.setitem(config.settings, "agent_kind", "claude")
+    monkeypatch.setitem(config.settings, "agent_model", "sonnet")
+    assert config.model_for("claude") == "sonnet"
+    assert config.model_for("codex") == ""
+    assert config.model_for("codex", "gpt-x") == "gpt-x"
+    assert config.model_for("claude", "opus") == "opus"

@@ -1,10 +1,10 @@
+import json
+import re
 import shlex
-import sys
 from pathlib import Path
 
-from . import config
-
-KIND = "claude"
+NAME = "Claude"
+DIALOG = True  # AskUserQuestion and permission dialogs, answered by bridge.py
 # Claude Code notification_type values that mean a dialog waits on a person. Not idle_prompt: Claude
 # sends it while background work runs and after the job is done (F11).
 ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog|worker_permission_prompt"
@@ -78,17 +78,50 @@ def launch_args(model: str, settings_path: Path, tools: list[str] | None = None)
             "--setting-sources", "", "--strict-mcp-config", "--tools", ",".join(tools)]
 
 
-def is_ours(agent: dict, name: str, cwd: Path) -> bool:
-    """The host's agent dict (herdr's shape) names this kind, this name, this cwd."""
-    if agent.get("agent") != KIND or agent.get("name") != name:
-        return False
-    where = agent.get("foreground_cwd") or agent.get("cwd") or ""
-    return where == str(cwd) or where.startswith(str(cwd) + "/")
+def write(hook_cmd: list[str], settings, contract: dict | None = None) -> None:
+    """The pane's settings file: muster's hooks, plus a role's wall when contract is given."""
+    chosen = role_settings(hook_cmd, contract) if contract is not None else hook_settings(hook_cmd)
+    Path(settings).write_text(json.dumps(chosen, indent=2))
+
+
+def command(model: str, hook_cmd: list[str], settings, tools: list[str] | None = None, cwd=None) -> list[str]:
+    """The whole command line. No model: opus, as before agent kinds. The hooks are in the settings file."""
+    return ["claude", *launch_args(model or "opus", settings, tools)]
+
+
+def env(hook_cmd: list[str]) -> list[str]:
+    return []  # the hooks travel in the settings file
 
 
 def ignore(event: str, payload: dict) -> bool:
     """A session-end with reason 'clear' is not an end; the agent keeps working."""
     return event == "session-end" and payload.get("reason") == "clear"
+
+
+# The agent's own ask (ask-the-human-plain.md), on the command's first line: `<muster> hook [--card <card>] notification`, then a here-document, redirect, a pipe, a
+# separator or the end. Not a word of it inside a quoted message, a search for it, or another hook command.
+ASKED_BY_SHELL = re.compile(r"\bmuster['\"]?\s+hook(?:\s+--card\s+\S+)?\s+notification\s*(?:$|\d*[<>]|[|;&])")
+
+
+def payload(event: str, raw: str) -> dict:
+    """A hook's stdin: Claude Code's JSON object. For a notification, anything else is the agent's own question in
+    plain text (`$hook notification <<'MUSTER_QUESTION'`, ask-the-human-plain.md), so it becomes the message claude.detail reads."""
+    try:
+        value = json.loads(raw or "{}")
+    except ValueError:
+        value = None
+    if isinstance(value, dict):
+        return value
+    return {"message": raw.strip()} if event == "notification" and raw.strip() else {}
+
+
+def asked_by_shell(event: str, payload: dict) -> bool:
+    """The tool result of the agent's own ask command: as a `prompt` it would close the wait card that command just
+    opened. The handlers drop it only for a kind whose adapter has DIALOG False: a Claude run never asks so."""
+    tool_input = payload.get("tool_input")
+    command = tool_input.get("command") if isinstance(tool_input, dict) else None
+    return (event == "prompt" and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
+            and isinstance(command, str) and bool(ASKED_BY_SHELL.search(command.split("\n", 1)[0])))
 
 
 def detail(payload: dict) -> str:
@@ -119,7 +152,3 @@ def approval(payload: dict) -> bool:
     return any(q.get("header") == APPROVAL for q in ask(payload) or [])
 
 
-def get_adapter(kind: str):
-    if kind != KIND:
-        raise config.ConfigError(f"agent_kind {kind!r}: muster v1 supports claude only")
-    return sys.modules[__name__]

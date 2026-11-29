@@ -16,9 +16,9 @@ DEFAULTS = {
     "clone_root": "~/Code",  # clone = clone_root/<name> when no =path given
     "board": "muster",  # hermes kanban board slug; give muster its own board (idempotency keys are per board)
     "operating_profile": "",  # "" → the profile Hermes resolves; else it must name that profile (core.operating_profile)
-    "agent_kind": "claude",  # v1: claude only
+    "agent_kind": "claude",  # claude, codex, pi or omp (KINDS); a run keeps the kind it was planned with
     "host": "herdr",  # terminal host for new runs: herdr, orca or herdr-core (muster.hosts)
-    "agent_model": "opus",  # passed to the agent CLI
+    "agent_model": "",  # passed to the agent CLI; "" → its own default (Claude Code: opus)
     "branch_prefix": "muster/",  # issue branch = f"{branch_prefix}{number}"
     "notify_platform": "telegram",
     "notify_chat_id": "",  # "" → DM: TELEGRAM_HOME_CHANNEL from $HERMES_HOME/.env
@@ -46,6 +46,7 @@ settings = dict(DEFAULTS)  # module-level; cli.main fills it; tests assign into 
 AUTO_LABEL = "automatic-approval"  # an auto_approvers entry's label when it names none
 AUTO_KEYS = {"login", "id", "label", "repos"}
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+KINDS = ("claude", "codex", "pi", "omp")  # one adapter module each, muster/<kind>.py (core.adapter)
 
 
 class ConfigError(Exception):
@@ -117,9 +118,8 @@ def require():
     missing += channels.get(settings["notify_platform"]).validate(settings)  # an unknown platform raises
     if missing:
         raise ConfigError(f"muster: set plugins.entries.muster.settings.{{{', '.join(missing)}}} in config.yaml")
-    from . import claude
-
-    claude.get_adapter(settings["agent_kind"])  # raises ConfigError: fail before any worktree or card exists
+    if settings["agent_kind"] not in KINDS:  # before any worktree or card exists
+        raise ConfigError(f"muster: agent_kind {settings['agent_kind']!r} is not one of {', '.join(KINDS)}")
     from . import hosts
 
     hosts.get(settings["host"])  # raises ConfigError: fail before any worktree or card exists
@@ -219,6 +219,14 @@ def repos() -> dict[str, tuple[Path, str, str | None]]:
         name = slug.split("/", 1)[1]
         out[slug] = (Path(path).expanduser() if path else Path(settings["clone_root"]).expanduser() / name, name, base)
     return out
+
+
+def model_for(kind, given=None):
+    """The model a run of kind gets: the one given (--model); else agent_model, which names a model of the agent_kind
+    setting's kind, when kind is that kind; else "" (the harness's own default)."""
+    if given:
+        return given
+    return settings["agent_model"] if kind == settings["agent_kind"] else ""
 
 
 def notes_dir() -> Path:

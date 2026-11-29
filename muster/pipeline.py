@@ -275,7 +275,8 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
     # Unique per live session: two sessions of one run share its workspace.
     name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[1]}-s{state['seq']}")
     rec = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40], name, model,
-                        directory / f"settings-{state['seq']}.json", label, adhoc.role_env(card))
+                        directory / f"settings-{state['seq']}.json", label, adhoc.role_env(card),
+                        kind=core.kind_of(run["launch"]))
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
@@ -288,6 +289,7 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
 def ensure_sessions(run, state):
     """Bring every session whose prompt is not delivered to a delivered one. Safe to repeat; errors propagate."""
     card, directory = run["card"], runs.run_dir(run["card"])
+    hook = [*core.hook_cmd(), "--card", card]
 
     def save_rec(rec):  # rec is the same dict that sits in state["sessions"]
         run["launch"] = rec
@@ -304,15 +306,15 @@ def ensure_sessions(run, state):
         contract = roles.resolve(role_run)
         prompt = rec["brief"].rstrip() + "\n" + adhoc.role_footer(role_run, contract)
         (directory / "brief.md").write_text(prompt)  # the newest session's, for audit
-        settings = json.dumps(core.adapter().role_settings([*core.hook_cmd(), "--card", card], contract), indent=2)
+        adapter = core.adapter(core.kind_of(rec))
         for file in (rec["settings"], directory / "settings.json"):  # events.muster_pages reads settings.json
-            Path(file).write_text(settings)
+            adapter.write(hook, file, contract)
         return prompt
 
     for rec in state["sessions"]:
         if (rec.get("prompt") or {}).get("state") in hosts.DELIVERED:
             continue
-        run["state"] = launcher.ensure(rec, save_rec, directory, prepare)
+        run["state"] = launcher.ensure(rec, save_rec, directory, prepare, hook=hook)
         run["launched"] = True
         save_rec(rec)
         if state["seq"] == 1:
@@ -494,7 +496,7 @@ def turn_ended(run, state):
     card = run["card"]
     for rec in state["sessions"]:
         agent = hosts.of(rec).agent(rec["pane"])
-        if agent is None or agent.get("agent") != core.adapter().KIND:
+        if agent is None or agent.get("agent") != core.kind_of(rec):
             stop(run, state, "a session ended before its step was done")
             return False
         if agent.get("agent_status") == "blocked":

@@ -5,6 +5,7 @@ muster.intake, the ad-hoc route muster.adhoc, the launch engine both use muster.
 event delivery muster.runs.
 """
 
+import importlib
 import json
 import os
 import re
@@ -12,7 +13,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import claude, config
+from . import config
 
 # Names every module shares: the card file, the brief copy, the wait kind and the links comment.
 CARD_FILE = "muster-card.json"
@@ -28,11 +29,27 @@ LINKS_PREFIX = "muster links:"
 REVIEW_CUE = config.prompt("design-review-cue")
 PROVENANCE = "Made by muster (hermes muster). The card id and pane are the provenance; see the card comments."
 
-_adapter = None
+def kind_of(rec):
+    """The agent kind a launch record was planned with; a record from before agent kinds is Claude's."""
+    return (rec or {}).get("kind") or "claude"
 
 
-def adapter():
-    return _adapter or claude.get_adapter(config.settings["agent_kind"])
+def adapter(kind):
+    """An agent kind's adapter, the module muster/<kind>.py (config.KINDS). Each has NAME (the agent's name in
+    messages), DIALOG (True when it asks through dialogs muster answers), write(hook_cmd, settings, contract=None)
+    (its files), command(model, hook_cmd, settings, tools=None, cwd=None) (the whole command line; cwd is the run's worktree) and env(hook_cmd) (extra
+    NAME=value pairs for the pane). No base class, as hosts/ and channels/."""
+    if kind not in config.KINDS:
+        raise config.ConfigError(f"muster: agent kind {kind!r} is not one of {', '.join(config.KINDS)}")
+    return importlib.import_module(f"{__package__}.{kind}")
+
+
+def ask_text(kind, hook):
+    """A brief's "Asking the human" section: through the ask dialog muster answers, or, for an agent without one, by
+    running `hook notification <<'MUSTER_QUESTION'` and waiting for the answer as its next prompt."""
+    if adapter(kind).DIALOG:
+        return config.prompt("ask-the-human", hook=hook)
+    return config.prompt("ask-the-human-plain", hook=hook)
 
 
 def operating_profile():
