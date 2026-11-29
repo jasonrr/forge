@@ -1,0 +1,64 @@
+{
+  "api": 1,
+  "backend": "files",
+  "runs": [
+    {
+      "card": "t_ad4cb79d",
+      "repo": "jasonrr/forge",
+      "clone": "/Users/j/Code/forge",
+      "branch": "feat/status-json",
+      "base": "main",
+      "worktree": "/Users/j/.herdr/worktrees/forge/feat-status-json",
+      "host": "herdr-core",
+      "agent": "claude",
+      "locked_in": true,
+      "role": null,
+      "state": "waiting",
+      "text": "🟡 Your decision: question · since 14:02",
+      "step": "review",
+      "tasks": {"done": 2, "total": 5},
+      "pr": "https://github.com/jasonrr/forge/pull/212",
+      "title": "Status JSON",
+      "updated_at": 1764424920
+    },
+    {
+      "card": "t_c0b1c2d3",
+      "repo": "jasonrr/forge",
+      "clone": "/Users/j/Code/forge",
+      "branch": "fix/lens-cap",
+      "base": "main",
+      "worktree": "/Users/j/.herdr/worktrees/forge/fix-lens-cap",
+      "host": "herdr-core",
+      "agent": "claude",
+      "locked_in": false,
+      "role": null,
+      "state": "launched",
+      "text": "Dispatched 14:00 · waiting for the builder to start",
+      "step": null,
+      "tasks": null,
+      "pr": null,
+      "title": "Lens cap",
+      "updated_at": 1764424800
+    }
+  ],
+  "requests": [
+    {
+      "id": "0123456789abcdef",
+      "kind": "question",
+      "ledger": "t_ad4cb79d",
+      "run": {"repo": "jasonrr/forge", "pane": "p1", "kind": "adhoc", "branch": "feat/status-json"},
+      "questions": [
+        {"text": "Retry?", "header": "Pipeline", "multi": false, "options": [{"label": "Retry", "description": ""}]}
+      ],
+      "choices": [["Retry", "Skip", "Stop the pipeline"]],
+      "actions": null,
+      "recommended": null,
+      "card": null,
+      "tool": null
+    }
+  ],
+  "reviews": [],
+  "blocked": [
+    {"card": "t_5e6f7a8b", "title": "Lens cap", "block_kind": "capability", "reason": "launch failed at pane: no window"}
+  ]
+}

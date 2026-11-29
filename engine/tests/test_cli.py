@@ -37,6 +37,7 @@ def parse(argv):
         ["open", "--cwd", ".", "--label", "x"],
         ["plan", "check", "x.md"],
         ["plan", "check", "--json", "x.md"],
+        ["status", "--json"],
         ["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "send-back", "--review", "r", "--feedback", "f",
          "--activation", "a"],
     ],
@@ -91,7 +92,8 @@ def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
 WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush",
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
          "recommend": "decisions.recommend", "recommend-design": "decisions.recommend_design",
-         "decisions": "inbox.main", "ledger": "inbox.ledger_cmd", "plan": "pipeline.check"}
+         "decisions": "inbox.main", "ledger": "inbox.ledger_cmd", "plan": "pipeline.check",
+         "status": "status.main"}
 
 
 def test_every_subcommand_is_wired_to_its_own_function():

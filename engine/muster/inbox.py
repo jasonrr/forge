@@ -116,7 +116,7 @@ def blocked(cards):
 
 
 def list_(args):
-    out = {"requests": requests()}
+    out = {"api": core.API, "requests": requests()}
     if config.standalone:
         cards = [c for c in ledger.cards(config.settings["board"]) if c["status"] != "archived"]
         out.update(reviews=reviews(cards), blocked=blocked(cards))

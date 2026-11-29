@@ -14,6 +14,7 @@ import pytest
 import muster.core as core
 import muster.launcher as launcher
 from muster import config, ledger
+from muster import status as status_  # `status` is this file's card-status helper
 
 HERMES = shutil.which("hermes") or os.path.expanduser("~/.local/bin/hermes")
 
@@ -276,3 +277,15 @@ def test_a_card_id_that_is_not_a_card_id_never_reaches_a_file(tmp_path, monkeypa
         for argv in (["show", card], ["comment", card, "x"]):
             with pytest.raises(core.CommandError, match="no such task"):
                 ledger.call("muster", argv)
+
+
+def test_status_cards_reads_both_ledgers_alike(k, monkeypatch):
+    if k.backend == "hermes":  # status.cards runs `hermes kanban show`, and finds the throwaway home's board db
+        monkeypatch.setenv("PATH", f"{os.path.dirname(HERMES)}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setitem(config.settings, "board", "muster")
+    card = new(k, "design:t_1:v1:abc")["id"]
+    k("block", "--kind", "capability", card, "why")
+    k("archive", new(k)["id"])
+    [got] = status_.cards()
+    assert (got["id"], got["key"], got["status"], got["block_kind"]) == (card, "design:t_1:v1:abc", "blocked", "capability")
+    assert got["comments"][-1]["body"] == "why"

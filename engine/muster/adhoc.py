@@ -568,7 +568,7 @@ def launch(args):
     except runs.ERRORS as error:
         print(f"muster launch: {' '.join(str(error).split())}", file=sys.stderr)
         return 1
-    print(json.dumps(run))
+    print(json.dumps({"api": core.API, **run}))
     return 0
 
 

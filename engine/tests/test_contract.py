@@ -76,3 +76,22 @@ def test_agents_table_matches_the_adapters_and_the_host_names():
         assert argv[0] == row["argv"][0] == kind, (kind, argv)
         assert core.kind_of({"kind": kind}) == kind
     assert core.kind_of({}) == "claude"
+
+
+def shape(value):
+    if isinstance(value, dict):
+        return {k: shape(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [shape(v) for v in value]
+    return {type(None): "null", bool: "bool", int: "number", float: "number", str: "string"}[type(value)]
+
+
+def test_status_fixtures_have_the_shape_the_engine_prints(standalone_home, monkeypatch):
+    from tests.test_status import files_world, hermes_world
+
+    for name, world in (("files.json", files_world), ("hermes.json", hermes_world)):
+        want = json.loads((CONTRACT / "status" / name).read_text())
+        got = world(monkeypatch)
+        assert shape(got) == shape(want), name
+        assert [(r["locked_in"], r["role"], r["state"], r["step"]) for r in got["runs"]] == [(r["locked_in"], r["role"], r["state"], r["step"]) for r in want["runs"]]
+    assert json.loads((CONTRACT / "status" / "unknown-api.json").read_text())["api"] != core.API

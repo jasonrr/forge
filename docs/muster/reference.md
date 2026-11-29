@@ -435,6 +435,7 @@ commands refuse: answer in your chat channel. A builder pane cannot run `answer`
 
 ```json
 {
+  "api": 1,
   "requests": [{"id": "...", "kind": "question|permission|build|feedback|design", "ledger": "<card>", "run": "...",
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
   "reviews": [{"kind": "design|build", "ledger": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>", "card": "<card>"}],
@@ -448,4 +449,15 @@ version's Approval question, so answer the design request, not the question.
 
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
 already answered or ended, or when carrying it out failed, and 2 on a bad argument.
+
+Two more commands serve a surface. The JSON from `status`, `decisions list --json`, `plan check --json` and `launch`
+carries `"api": 1`.
+
+- `muster status --json` prints every live run and what waits on a person, and changes no card or request. The
+  top-level keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
+  `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
+  `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title` and
+  `updated_at`. A request belongs to the run whose `card` equals the request's `ledger`.
+- `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
+  could not be read.
 

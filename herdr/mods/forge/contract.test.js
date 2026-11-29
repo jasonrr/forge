@@ -63,3 +63,18 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
   const shown = (argv) => JSON.stringify(argv).replace("{model}", (argv[0] === "pi" ? "<PI_MODEL>" : "<chosen-builder-model>")).replace("{provider}", "<PI_PROVIDER>");
   for (const kind of ["claude", "pi", "codex"]) assert.ok(plan.includes(shown(table.kinds[kind].argv)), kind);
 });
+
+test("status: the fixtures carry the version and the keys Home reads", () => {
+  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "host", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at"];
+  const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
+  for (const name of ["files.json", "hermes.json"]) {
+    const s = JSON.parse(fixture("status", name));
+    assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "requests", "reviews", "blocked"], name);
+    assert.equal(s.api, 1);
+    for (const r of s.runs) {
+      assert.deepEqual(Object.keys(r), RUN, name);
+      assert.ok(typeof r.locked_in === "boolean" && (r.locked_in || r.role === null) && kinds.includes(r.agent) && !r.state.includes(":"));
+    }
+  }
+  assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 1);
+});
