@@ -179,6 +179,21 @@ def test_the_kind_is_found_anywhere_in_the_foreground_argv():
     (["cat", "--", "omp"], "omp", False),
     (["srt", "--settings", "x.json", "--", "omp"], "omp", True),
     (["/Users/Jane Doe/bin/codex", "-c", "x=1"], "codex", True),
+    # an omp role's line (muster/omp.py), as hc shows it and as ps's words (orca.quiet splits them)
+    (["node", "/opt/homebrew/bin/srt", "--settings", "x.json", "--", "/bin/sh", "-c",
+      'PI_PROXY="$HTTPS_PROXY" exec "$0" "$@"', "/opt/homebrew/bin/omp", "--tools", "read"], "omp", True),
+    ('node /opt/homebrew/bin/srt --settings x.json -- /bin/sh -c PI_PROXY="$HTTPS_PROXY" exec "$0" "$@" '
+     '/opt/homebrew/bin/omp --tools read'.split(), "omp", True),
+    # only the word in the wrapper's argv0 place: never a later argument
+    (["srt", "--", "/bin/sh", "-c", 'PI_PROXY="$HTTPS_PROXY" exec "$0" "$@"', "/bin/zsh", "omp"], "omp", False),
+    (["srt", "--", "/bin/sh", "-c", "exec omp", "omp"], "omp", False),
+    (["srt", "--", "/bin/sh", "-c", 'PI_PROXY="$HTTPS_PROXY" exec "$0" "$@"', "/opt/homebrew/bin/pi"], "omp", False),
+    (["srt", "--", "/opt/homebrew/bin/pi", "--model", "omp"], "omp", False),
+    (["sh", "-c", "x", "omp"], "omp", False),
+    (["git", "log", "--", "sh", "-c", "omp"], "omp", False),
+    # pi by its PATH name, never its resolved cli.js (pi.harness keeps the PATH-found path)
+    (["node", "/opt/homebrew/bin/srt", "--", "/opt/homebrew/bin/pi", "-ne"], "pi", True),
+    (["node", "/opt/homebrew/bin/srt", "--", "/opt/homebrew/lib/node_modules/x/dist/bundle/cli.js", "-ne"], "pi", False),
 ])
 def test_runs_names_the_agent_only_as_program_script_or_wrapped_command(argv, kind, agent):
     assert hosts.runs(argv, kind) is agent
