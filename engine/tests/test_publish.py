@@ -183,7 +183,7 @@ def test_head_reads_rev_parse(git):
 
 def test_stage_paths_names_only_the_given_paths(git):
     publish.stage_paths(RUN, ["docs/plans/x.md"], ["docs/decisions/x.md"])
-    assert [c["argv"] for c in git["calls"]] == [[*GIT, "rm", "-q", "--ignore-unmatch", "--", "docs/plans/x.md"],
+    assert [c["argv"] for c in git["calls"]] == [[*GIT, "rm", "-q", "-f", "--ignore-unmatch", "--", "docs/plans/x.md"],
                                                  [*GIT, "add", "--", "docs/decisions/x.md"]]
     assert not argvs(git, "-A")
 
@@ -383,3 +383,12 @@ def test_discard_saves_what_it_drops_as_a_patch(tmp_path):
     text = patch.read_text(errors="replace")
     assert "+x = 2" in text and "new.py" in text and (tree / "app.py").read_text() == "x = 1\n"
     assert "GIT binary patch" in text and "latin.txt" in text
+
+
+def test_stage_paths_removes_a_plan_with_uncommitted_edits(tmp_path):
+    run = real_tree(tmp_path)  # app.py is committed
+    plan = Path(run["worktree"]) / "app.py"
+    plan.write_text("edited after the last commit\n")
+    publish.stage_paths(run, ["app.py"])
+    publish.stage_paths(run, ["app.py"])  # a repeat is not an error
+    assert not plan.exists()

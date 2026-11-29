@@ -832,13 +832,16 @@ def skipped(state):
 def record(run, state):
     """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
     commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
-    in the file is not written again. With no design file in the worktree the bullets are a pull request comment."""
+    in the file is not written again. With no design file in the worktree the bullets are a pull request comment.
+    Raises LaunchError, for the human to decide, with no open pull request or when the commit cannot be pushed."""
     old = state.get("design")  # a --design run names both files by the design's file name
     plan = run.get("plan") or (f"docs/plans/{old}" if old else None)
     design = run.get("design") or (f"docs/decisions/{old}" if old else None)
     bullets, worktree = deviations(state), Path(run["worktree"])
     publish.guard(run)
     publish.refuse_merged(run)
+    if publish.pr_url(run) is None:  # closed by hand: publish below would open another one in its place
+        raise core.LaunchError("the run has no open pull request")
     remove = [plan] if plan and publish.added(run, plan) else []
     target, add = (worktree / design if design else None), []
     if target and target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(worktree.resolve()):
@@ -846,13 +849,16 @@ def record(run, state):
         add = [design]
     else:
         publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
-    if remove or add:
-        publish.stage_paths(run, remove, add)
-    # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs the
-    # push. A run with neither path has nothing to commit: its bullets are the comment above.
-    if plan or add:
-        publish.publish(run, message="Remove the plan; record deviations", draft=True,
-                        pr_body=checklist(state["tasks"]))
+    try:
+        if remove or add:
+            publish.stage_paths(run, remove, add)
+        # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still needs
+        # the push. A run with neither path has nothing to commit: its bullets are the comment above.
+        if plan or add:
+            publish.publish(run, message="Remove the plan; record deviations", draft=True,
+                            pr_body=checklist(state["tasks"]))
+    except core.CommandError as error:  # a refused push would be refused on every flush: ask, as the other steps do
+        raise core.LaunchError(f"publishing failed: {adhoc.last_line(error)}") from None
 
 
 def conclude_step(run, state):

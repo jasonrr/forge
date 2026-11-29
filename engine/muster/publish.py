@@ -112,10 +112,11 @@ def added(run, path):
 
 def stage_paths(run, remove=(), add=()):
     """Stage exactly these paths, never `add -A`: `remove` leaves the branch, `add` is taken as the worktree has it.
-    --ignore-unmatch: a repeat after a try that removed the path and did not commit is not an error."""
+    -f: a removed path goes even with uncommitted edits (a check or the standby coder wrote it), which git rm would
+    refuse on every try. --ignore-unmatch: a repeat after a try that removed it and did not commit is not an error."""
     git = git_of(run)
     for path in remove:
-        core.run([*git, "rm", "-q", "--ignore-unmatch", "--", path], env=repo_only_env())
+        core.run([*git, "rm", "-q", "-f", "--ignore-unmatch", "--", path], env=repo_only_env())
     if add:
         core.run([*git, "add", "--", *add], env=repo_only_env())
 

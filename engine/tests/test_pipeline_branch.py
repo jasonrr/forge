@@ -451,6 +451,19 @@ def test_a_replayed_conclude_writes_no_second_bullet(br, monkeypatch):
     assert text.count("- T1 commit ") == 1 and text.count("- T2 commit ") == 1
 
 
+def test_a_closed_pull_request_is_never_replaced_by_record(br, monkeypatch):
+    design = with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+    before = len(br["commits"])
+    monkeypatch.setattr(publish, "pr_url", lambda run: None)  # closed by hand: publish would open another one
+    passing(br)
+    settle(br)
+    assert "no open pull request" in requests(br)[0]["questions"][0]["text"] and state(br)["step"] == "conclude"
+    assert len(br["commits"]) == before and br["staged"] == [] and br["ready"] == 0 and design.read_text() == "# D\n"
+
+
 def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch):
     run_keys(br)  # a plan to remove, and no design file in the worktree
     monkeypatch.setattr(publish, "added", lambda run, path: True)
@@ -461,12 +474,16 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
         raise core.CommandError("git push: exit 1")
     monkeypatch.setattr(publish, "publish", refused)
     passing(br)
-    with pytest.raises(core.CommandError):
-        settle(br)
-    assert br["ready"] == 0
+    settle(br)
+    [req] = requests(br)
+    assert "publishing failed: git push: exit 1" in req["questions"][0]["text"]
+    assert br["ready"] == 0 and state(br)["step"] == "conclude"
     monkeypatch.setattr(publish, "publish", commit)
     monkeypatch.setattr(publish, "added", lambda run, path: False)  # HEAD no longer has the plan
     before = len(br["commits"])
+    answer(br, "Retry")
+    advance(br)  # a fresh standby session
+    passing(br)
     settle(br)
     assert len(br["commits"]) == before + 1  # the fake records each call that would push
     assert br["ready"] == 1 and state(br)["step"] == "finished"
