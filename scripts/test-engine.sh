@@ -16,7 +16,5 @@ if [ -z "$py" ]; then
   if [ -n "$skip_ok" ]; then echo "test-engine: $why; skipping the engine suite"; exit 0; fi
   echo "test-engine: $why; set HERMES_PYTHON" >&2; exit 1
 fi
-# MUSTER_PANE makes tests/test_standalone_e2e.py fail inside a muster pane. The two SIGTERM tests in
-# tests/test_bridge.py hang in a Herdr desktop session (engine/docs/learnings.md, "role-contracts").
-# A -k given by the caller comes later and replaces this one.
-exec env -u MUSTER_PANE "$py" -m pytest -q -k "not sigterm and not pane_answering_as_the_hook" ${1+"$@"}
+# MUSTER_PANE makes tests/test_standalone_e2e.py fail inside a muster pane.
+exec env -u MUSTER_PANE "$py" -m pytest -q ${1+"$@"}

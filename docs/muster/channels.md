@@ -1,5 +1,7 @@
 # Telegram and Slack
 
+Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
+
 Muster brings every decision a run needs into one chat: questions, permission prompts, design approvals,
 reviews and merges. You never need to open herdr to decide anything; the panes stay there for watching a
 run or typing into it. This guide covers what you see in each channel and how to set it up. The settings
