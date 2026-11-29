@@ -97,6 +97,15 @@ def test_status_fixtures_have_the_shape_the_engine_prints(standalone_home, monke
     assert json.loads((CONTRACT / "status" / "unknown-api.json").read_text())["api"] != core.API
 
 
+def test_branch_types_match_the_fixture():
+    from muster import adhoc
+
+    table = json.loads((CONTRACT / "branches.json").read_text())
+    assert adhoc.BRANCH.pattern.startswith("(" + "|".join(table["types"]) + ")/")
+    assert all(adhoc.BRANCH.fullmatch(b) for b in table["valid"])
+    assert not any(adhoc.BRANCH.fullmatch(b) for b in table["invalid"])
+
+
 def test_deviations_fixture_is_what_the_pipeline_writes():
     state = {"tasks": [{"n": 1, "state": "done", "rounds": 0, "p3": [], "head": "1a2b3c4d"},
                        {"n": 2, "state": "done", "rounds": 2, "p3": [{}], "head": "5d6e7f80"}], "fix_head": "9a8b7c6d"}

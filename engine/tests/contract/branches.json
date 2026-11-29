@@ -1,0 +1,1 @@
+{"types": ["feat", "fix", "chore", "deps"], "valid": ["feat/status-json", "fix/login-500s", "chore/import-muster", "deps/bump-node-22"], "invalid": ["feature/x", "muster/12", "feat/", "feat/Upper"], "issue_run": {"branch": "muster/12", "slug": "12"}}

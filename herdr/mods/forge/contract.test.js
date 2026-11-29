@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { pickAgent, planTasks, progress, taskFor } from "./model.js";
+import { pickAgent, planTasks, progress, taskFor, tracks } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
 const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
@@ -85,4 +85,21 @@ test("deviations: the pipeline's bullets have the shape the build and review ski
   for (const b of bullets) assert.match(b, /^- (T\d+|review) commit [0-9a-f]{7,40} — deviation: .+ — parked: .+$/);
   assert.ok(skill("build").includes("`- T<n> commit <hash> — deviation: <what left the plan and why, or none> — parked: <issue urls or none>`"));
   assert.ok(skill("review-branch").includes("`- review commit <hash> — deviation: <what changed and why> — parked: <issue urls or none>`"));
+});
+
+test("branches: Home reads every type and an issue run's branch, and the plan skill names the same types", () => {
+  const table = JSON.parse(fixture("branches.json"));
+  const all = [...table.valid, table.issue_run.branch];
+  const worktrees = [{ path: "/r", branch: "main", main: true }, ...all.map((b, i) => ({ path: `/w/${i}`, branch: b, main: false }))];
+  const got = tracks({ worktrees });
+  assert.deepEqual(got.map((t) => t.branch), all);
+  assert.deepEqual(got.map((t) => t.slug), all.map((b) => b.replace(/^[^/]+\//, "")));
+  assert.equal(got.at(-1).slug, table.issue_run.slug);
+  assert.ok(skill("plan").includes(`type ∈ ${table.types.join("|")}`));
+});
+
+test("plan skill: the header names the design on one line the engine can read", () => {
+  const text = skill("plan");
+  assert.ok(text.includes("**Design:** `docs/decisions/<file>.md`"));
+  assert.match(text, /\*\*Design:\*\* `docs\/decisions\/<file>\.md`/);
 });
