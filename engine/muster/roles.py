@@ -92,7 +92,8 @@ def hidden():
 
 
 def resolve(run):
-    """The run's contract with every place filled in, plus `hidden`: new lists, absolute paths as strings."""
+    """The run's contract with every place filled in, plus `hidden` and, for a Codex run, its `codex_home`: new lists,
+    absolute paths as strings."""
     role, directory = get(run["role"]), runs.run_dir(run["card"])
     places = {"worktree": run["worktree"], "git": run["git_dir"],
               "scratch": str(directory / "scratch"), "cache": str(directory / "cache")}
@@ -103,7 +104,8 @@ def resolve(run):
     extra = [str(Path(p).expanduser()) for p in config.settings["sandbox_reads"]]
     return {**role, "tools": list(role["tools"]), "reads": fill(role["reads"]) + extra, "writes": fill(role["writes"]),
             "locked": fill(role["locked"]), "network": list(role["network"]), "outputs": fill(role["outputs"]),
-            "blocked": role["blocked"].format(**places), "hidden": hidden()}
+            "blocked": role["blocked"].format(**places), "hidden": hidden(),
+            **({"codex_home": run["codex_home"]} if run.get("codex_home") else {})}  # fixed at launch (codex.write)
 
 
 def reviewer_model(repo):
@@ -113,6 +115,19 @@ def reviewer_model(repo):
         if slug.lower() == repo.lower():
             return model.strip()
     return "sonnet"
+
+
+def tier(kind, model):
+    """The model a role or pipeline session of kind gets for model: haiku, sonnet and opus are Claude Code's own
+    names, so for another kind its model_tiers entry; any other name (or "", the harness's default) as given."""
+    if kind == "claude" or model not in config.TIERS:
+        return model
+    for item in config.settings["model_tiers"]:
+        name, _, value = item.partition("=")
+        if name.strip() == model:
+            return value.strip()
+    raise core.LaunchError(f"model_tiers has no {model} entry: a {kind} role or pipeline needs one "
+                           f"(model_tiers: [\"{model}=<a {kind} model>\"])")
 
 
 def prepare_command(repo):
