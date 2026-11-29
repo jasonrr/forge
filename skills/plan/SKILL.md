@@ -33,7 +33,7 @@ There is no separate ledger to create. /forge:build opens a draft PR whose body 
 
 ## Before handing off
 
-**When muster is installed** (`command -v muster >/dev/null 2>&1`), run `muster plan check "$ROOT/docs/plans/<plan-file>"` first. Exit 1 prints why a muster pipeline would refuse the plan (a task with no `**Verify:**` command, a model that is not haiku, sonnet or opus, a heading out of order): that is a plan defect, fix it and run the check again. Any other non-zero exit means the check could not run (no muster settings file, or the file could not be read): say so in one line and go on. Without muster, skip this step.
+**When muster is installed** (`command -v muster >/dev/null 2>&1`), run `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); muster plan check "$ROOT/docs/plans/<plan-file>"` first. Exit 1 prints why a muster pipeline would refuse the plan (a task with no `**Verify:**` command, a model that is not haiku, sonnet or opus, a heading out of order): that is a plan defect, fix it and run the check again. Any other non-zero exit means the check could not run (no muster settings file, or the file could not be read): say so in one line and go on. Without muster, skip this step.
 
 First reread the plan yourself for placeholders and interface mismatches. Then dispatch **two** fresh `sonnet` subagents in parallel, each given only the plan file path. Every finding either returns is a plan defect — fix them all before handing off.
 

@@ -17,4 +17,6 @@ test("plan: the plan skill checks the plan with muster when muster is installed"
   const text = skill("plan");
   assert.match(text, /command -v muster/);
   assert.match(text, /muster plan check "\$ROOT\/docs\/plans\/<plan-file>"/);
+  // The step is a paragraph, not a bullet, so it sets ROOT in its own command: unset, the check exits 2 and is skipped.
+  assert.match(text, /`ROOT=\$\(dirname [^`]*; muster plan check "\$ROOT/);
 });
