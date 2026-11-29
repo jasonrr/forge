@@ -341,7 +341,7 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
     if (parked && existsSync(record)) try { renameSync(record, hold); held = true } catch { /* the mirror may settle it */ }
     try { sh(['hc', 'kill', address]) } catch { /* gone already */ }
     if (held) {
-      for (const end = Date.now() + 3000; runs(address, ['mirror', stem]) === 'yes' && Date.now() < end; sleep(100));
+      for (const end = Date.now() + 3000; runs(address, ['mirror', stem]) !== 'no' && Date.now() < end; sleep(100));
       try { renameSync(hold, record) } catch { /* recover() cannot retry it */ }
     }
     return false
@@ -351,7 +351,10 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
   if (runs(serve, ['serve', stem]) !== 'yes') return true // ended meanwhile, or its id now runs something else: never park that
   put(record, JSON.stringify({ serve, script }))
   let reply
-  try { reply = herdr('terminal.park', '--terminal', serve) } catch { /* unsure: the park may have taken effect, keep the record */ }
+  try { reply = herdr('terminal.park', '--terminal', serve) } catch (e) {
+    // herdr-app prints a refusal and exits 1; no readable reply: the park may have taken effect, keep the record.
+    try { reply = JSON.parse(e.stdout) } catch { /* unsure */ }
+  }
   if (reply?.error) { rmSync(record, { force: true }); return true }
   // The window went (quit, or failed) before the record was written, so its mirror did not settle the park: give the
   // pane back here. Unsure: leave the record for recover().
@@ -370,6 +373,10 @@ function recover() {
   for (const machine of machines) {
     let names = []
     try { names = readdirSync(path(join('remote', machine))) } catch { continue }
+    // A record still on hold was left by a watcher that died during the hold (mirrorFor runs synchronously here).
+    for (const n of names.filter((n) => n.endsWith('.parked.hold') && !names.includes(n.slice(0, -'.hold'.length)))) {
+      try { renameSync(path(join('remote', machine, n)), path(join('remote', machine, n.slice(0, -'.hold'.length)))); names.push(n.slice(0, -'.hold'.length)) } catch { /* gone meanwhile */ }
+    }
     for (const name of names.filter((n) => n.endsWith('.parked'))) {
       const stem = name.slice(0, -'.parked'.length)
       const file = path(join('remote', machine, name))

@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, statSync, utimesSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, statSync, utimesSync, renameSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fs from 'node:fs'
@@ -815,7 +815,7 @@ test('watch keeps the park record when the park call itself fails', () => {
 })
 
 test('watch removes its record when the park fails', () => {
-  const w = watchRig([remoteServe], `if [ "$2" = mod.open ]; then ack; fi; if [ "$2" = terminal.park ]; then echo '{"error":"no"}'; fi`)
+  const w = watchRig([remoteServe], `if [ "$2" = mod.open ]; then ack; fi; if [ "$2" = terminal.park ]; then echo '{"error":"no"}'; exit 1; fi`)
   w.run()
   assert.match(w.calls(), /terminal\.park/)
   assert.ok(!existsSync(w.record))
@@ -866,6 +866,15 @@ test('watch retries a parked page whose reopened window failed to show', () => {
   assert.ok(w.calls().match(/hc run .* mirror mbp t5-chk mbp\/t5/g).length >= 2)
 })
 
+test('watch recovers a page whose record a dead watcher left on hold', () => {
+  const w = watchRig([snapshot([])], acks)
+  w.seed()
+  renameSync(w.record, w.record + '.hold')
+  w.run()
+  assert.match(w.calls(), /hc run .* mirror mbp t5-chk mbp\/t5/)
+  assert.ok(existsSync(w.record) && !existsSync(w.record + '.hold'))
+})
+
 test('watch keeps a parked page alive when it cannot give the pane back and its window never shows', () => {
   const w = watchRig([snapshot([])], `if [ "$2" = terminal.keep ]; then echo '{"error":"no"}'; fi`, {
     mirror: `if grep -q 'hc kill t9' "$(dirname "$0")/log"; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi; echo '${JSON.stringify(mirrorT9)}'`,
@@ -907,7 +916,8 @@ test('watch --ensure starts the watcher only where the marker is, and replaces o
   assert.equal(fresh.out, 'started')
   assert.ok(fresh.calls.includes(`hc run --bg --json --no-notify --rm --outlive-parent --name forge-show-watch node ${SHOW} watch ${VERSION}\n`))
   // Claude, Codex and omp each have their own copy: the same version from another path is left running.
-  assert.deepEqual(ensureRig(watcherOf(['node', SHOW, 'watch', VERSION])), { out: 'running', calls: 'hc get forge-show-watch --json\n' })
+  const other = join(tmp(), 'show.mjs'); writeFileSync(other, '')
+  assert.deepEqual(ensureRig(watcherOf(['node', other, 'watch', VERSION])), { out: 'running', calls: 'hc get forge-show-watch --json\n' })
   assert.equal(ensureRig(watcherOf(['node', SHOW, 'watch', '999.0.0'])).out, 'running') // never downgrade
   const lost = ensureRig(watcherOf(['node', '/no/such/show.mjs', 'watch', VERSION])) // its worktree was removed
   assert.match(lost.calls, /hc kill forge-show-watch\n/)
