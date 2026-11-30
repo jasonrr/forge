@@ -1674,3 +1674,123 @@ def test_leave_it_and_fix_it_end_the_deploy(deploying, not_live):
 
 def test_rollbacks_runs_before_deploys():
     assert release.PASSES.index(release.rollbacks) == release.PASSES.index(release.deploys) - 1
+
+
+def test_a_reask_a_crash_left_unsaved_is_adopted_not_made_twice(deploying, not_live, monkeypatch):
+    req = fallback(deploying, not_live)
+    answer(req["id"], "maybe")
+    real = release.save
+
+    def crash(rec):
+        raise OSError("disk full")
+    monkeypatch.setattr(release, "save", crash)
+    release.rollbacks()
+    monkeypatch.setattr(release, "save", real)
+    [again] = opened()
+    answer(again["id"], "Leave it")  # a tap on the request whose id was not saved
+    release.rollbacks()
+    release.rollbacks()
+    assert opened() == [] and deploy()["request"] == again["id"] and deploy()["state"] == "left"
+    assert decisions.load(req["id"])["outcome"].startswith("Not understood")
+    assert decisions.load(again["id"])["outcome"] == "Left as it is"
+
+
+def test_a_fallback_a_crash_left_unsaved_wins_over_the_dead_run(deploying, not_live):
+    rec = not_live()
+    deploying.registered[1].append(("t_dead", {"repo": "o/r", "title": "Not live", "launch": {
+        "branch": "fix/not-live-" + SHA[:7]}}, None))
+    req = release.ask_failed("o/r", rec, "the pane did not open", "")
+    release.rollbacks()
+    assert deploy()["request"] == req["id"] and "bug" not in deploy() and deploying.launches == []
+
+
+def test_a_newer_release_ends_the_open_fallback(deploying, not_live):
+    req = fallback(deploying, not_live)
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert deploy()["sha"] == "c9"
+    done = decisions.load(req["id"])
+    assert done["status"] == "stale" and done["outcome"].startswith("Out of date")
+
+
+def test_a_leave_it_a_crash_cut_short_is_ended_on_the_next_pass(deploying, not_live, monkeypatch):
+    req = fallback(deploying, not_live)
+    answer(req["id"], "Leave it")
+    real = release.end
+
+    def crash(rid, outcome):
+        raise OSError("the pass died")
+    monkeypatch.setattr(release, "end", crash)
+    release.rollbacks()
+    monkeypatch.setattr(release, "end", real)
+    assert deploy()["state"] == "left"
+    release.rollbacks()
+    done = decisions.load(req["id"])
+    assert (done["status"], done["outcome"]) == ("done", "Left as it is")
+
+
+def test_a_roll_back_tapped_when_it_can_no_longer_be_made_says_so(deploying, not_live):
+    req = fallback(deploying, not_live)
+    answer(req["id"], "Roll back")
+    rec = release.load("o/r")
+    rec["deploy"]["state"] = "left"  # the debugger's request was answered first
+    release.save(rec)
+    release.rollbacks()
+    done = decisions.load(req["id"])
+    assert done["status"] == "done" and done["outcome"].startswith("Not rolled back")
+    assert "revert" not in deploy()
+
+
+def test_a_log_that_is_not_text_is_said_and_read_with_the_humans_login(deploying, not_live, monkeypatch):
+    monkeypatch.setenv("GH_CONFIG_DIR", "/bot")
+    not_live()
+    real, envs = core.run, []
+
+    def binary(argv, env=None, **kw):
+        if argv[:3] == ["gh", "run", "view"]:
+            envs.append(env)
+            raise UnicodeDecodeError("utf-8", b"\xff", 0, 1, "invalid start byte")
+        return real(argv, env, **kw)
+    monkeypatch.setattr(core, "run", binary)
+    release.rollbacks()
+    assert "(the log could not be read: it is not text" in deploying.launches[0]["bug"]
+    [env] = envs
+    assert env is not None and "GH_CONFIG_DIR" not in env
+
+
+def test_the_live_check_command_is_not_kept_in_its_output(deploying, released):
+    command = "curl -H 'Authorization: Bearer abc123' https://x.test/health"
+    released(live_check=[f"o/r={command}"])
+    folder = config.data_dir() / "release" / "check"
+    script = f"cd {shlex.quote(str(folder))} && {{ {command}\n}} >/dev/null"
+    deploying.check = core.CommandError(f"/bin/sh -c {script}: exit 22\ncurl: (22) 503")
+    deploying.runs["c7"] = [deploy_run()]
+    release.deploys()
+    d = deploy()
+    assert "abc123" not in d["output"] and d["output"] == "the live check: exit 22\ncurl: (22) 503"
+
+
+def test_once_a_roll_back_started_leave_it_does_not_stop_it(deploying, not_live):
+    req = fallback(deploying, not_live, rollback_rule=["o/r=by-itself"], live_check=[f"o/r={CHECK}"])
+    assert "roll back that started goes on" in req["questions"][0]["options"][0]["description"]
+    release.ended(RUN_DEPLOY, "fixing")
+    assert deploy()["state"] == "failed"
+    answer(req["id"], "Leave it")
+    release.rollbacks()
+    done = decisions.load(req["id"])
+    assert done["outcome"].startswith("Left as it is") and "roll back goes on" in done["outcome"]
+    assert deploy()["state"] == "failed" and deploy()["revert"]["step"] == "start"
+
+
+def test_a_debugger_that_found_no_cause_brings_the_fallback(deploying, not_live):
+    not_live()
+    release.rollbacks()
+    release.unfound(RUN_DEPLOY, "the debugger was stopped before it found one")
+    release.unfound(RUN_DEPLOY, "the debugger was stopped before it found one")
+    release.rollbacks()
+    release.rollbacks()
+    [req] = opened()
+    assert req["ledger"] == "t_7" and req["choices"] == [["Roll back", "Leave it"]]
+    assert "No root cause was found: the debugger was stopped before it found one." in req["questions"][0]["text"]
+    assert len(deploying.launches) == 1 and deploy()["request"] == req["id"]

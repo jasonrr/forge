@@ -539,6 +539,8 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
             c.update(state="deploying", decision=None)
         cards = [c["card"] for c in carried]
     prior = rec["deploy"]
+    if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
+        stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
     if prior and prior["state"] in FOLLOWED:
         cards = prior["cards"] + [c for c in cards if c not in prior["cards"]]
         commits = prior["commits"] + [c for c in commits if c not in prior["commits"]]
@@ -815,10 +817,14 @@ def check(repo, rec):
     folder = config.data_dir() / "release" / "check"  # empty, and outside every checkout: a merged change cannot reach it
     folder.mkdir(parents=True, exist_ok=True)
     env = {**decisions.human_gh_env(), "LIVE_SHA": d["sha"], "LIVE_BRANCH": deployed_to(rec), "LIVE_REPO": repo}
+    argv = ["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {{ {command}\n}} >/dev/null"]
     try:  # its exit status is the verdict: stdout (a page, an image) is never read, and must not need to be text
-        core.run(["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {{ {command}\n}} >/dev/null"], env=env)
+        core.run(argv, env=env)
     except (core.CommandError, UnicodeDecodeError) as error:
         said = str(error) if isinstance(error, core.CommandError) else f"its error output is not text ({error})"
+        shown = core.SECRET.sub("[redacted]", " ".join(argv))
+        if said.startswith(shown):  # CommandError names its argv: the command may hold a credential
+            said = "the live check" + said[len(shown):]
         now = time.time()
         d.update(tries=d["tries"] + 1, output=said[-4000:], failing_since=d.get("failing_since") or now)
         save(rec)
@@ -979,13 +985,17 @@ def aimed(repo, rec):
 
 
 def read_log(repo, deploy):
+    """The failed deploy run's failed steps, read with the human's gh login as every other read here is."""
     run = deploy.get("failed_run")
     if not run:
         return ""
     try:
-        return core.run(["gh", "run", "view", str(run["databaseId"]), "-R", repo, "--log-failed"])
+        return core.run(["gh", "run", "view", str(run["databaseId"]), "-R", repo, "--log-failed"],
+                        env=decisions.human_gh_env())
     except core.CommandError as error:
         return f"(the log could not be read: {adhoc.last_line(error)})"
+    except UnicodeDecodeError as error:
+        return f"(the log could not be read: it is not text, {error.reason} at byte {error.start})"
 
 
 def investigate(repo, rec):
@@ -995,6 +1005,12 @@ def investigate(repo, rec):
     Any other error reaches the pass, which tries again next pass."""
     d = rec["deploy"]
     sha, branch = d["sha"], f"fix/not-live-{d['sha'][:7]}"
+    _, newest = cards_of(rec)
+    asked = found(newest["card"], "not-live", sha) if newest else None
+    if asked or d.get("unfound"):  # a fallback a crash left unsaved (its run may be dead), or no cause was found
+        d["request"] = (asked or ask_failed(repo, rec, d["unfound"], read_log(repo, d), looked=True))["id"]
+        save(rec)
+        return
     held = next((card for card, run, _ in status.records() if run["repo"].lower() == repo.lower()
                  and run["launch"].get("branch") == branch), None)
     if held:
@@ -1019,9 +1035,10 @@ def investigate(repo, rec):
     save(rec)
 
 
-def ask_failed(repo, rec, why, log):
-    """The fallback when no debugger can look: a held question on the newest carried card, Roll back or Leave it
-    (Leave it alone once a roll back has started). A request a crash left unsaved is adopted."""
+def ask_failed(repo, rec, why, log, looked=False):
+    """The fallback when no debugger can look, or one `looked` and found no cause: a held question on the newest
+    carried card, Roll back or Leave it (Leave it alone once a roll back has started). A request a crash left unsaved
+    is adopted."""
     d = rec["deploy"]
     _, newest = cards_of(rec)
     req = found(newest["card"], "not-live", d["sha"])
@@ -1029,10 +1046,11 @@ def ask_failed(repo, rec, why, log):
         return req
     back = can_roll_back(aimed(repo, rec))
     text = (f"The release of PR #{newest['number']} to {deployed_to(rec)} is not live: {d.get('why')}.\n\n"
-            f"No root cause was looked for: {why}.\n\n"
+            f"No root cause was {'found' if looked else 'looked for'}: {why}.\n\n"
             + "\n".join(quoted_failure(log, d["output"]).splitlines()[-FALLBACK_LINES:]))
     options = ([{"label": BACK, "description": BACK_SAYS}] if back else []) + [
-        {"label": LEAVE, "description": "Nothing is changed. It stays not live."}]
+        {"label": LEAVE, "description": "Nothing is changed. It stays not live." if back or not d.get("revert")
+         else "Nothing more is done. The roll back that started goes on."}]
     entries = named(rec, [{"sha": c, "title": c[:7]} for c in d["commits"]])
     return question(repo, rec, newest, "not-live", entries, text, options, [[BACK, LEAVE] if back else [LEAVE]],
                     header=NOT_LIVE, branch=deployed_to(rec), sha=d["sha"])
@@ -1053,18 +1071,30 @@ def can_roll_back(deploy):
 
 
 def roll_back(deploy):
-    """Start the roll back: only `revert` is written. The pass does the work (task 8). Safe to repeat."""
+    """Start the roll back: only `revert` is written. The pass does the work (task 8). Safe to repeat. True when this
+    release's roll back is under way, now or from before; False when there is nothing to roll back (a newer release
+    replaced it, or it was left or is being fixed)."""
     rec, d = failed_deploy(deploy)
     if d and not d.get("revert"):
         d["revert"] = {"step": "start", "at": time.time()}
         save(rec)
+    return bool(d)
 
 
 def ended(deploy, how):
-    """The human chose: `left` or `fixing`. The deploy's not-live line is final from here. Safe to repeat."""
+    """The human chose: `left` or `fixing`. The deploy's not-live line is final from here. Safe to repeat. A roll back
+    already started goes on: its deploy stays `failed`, which task 8 follows."""
     rec, d = failed_deploy(deploy)
-    if d:
+    if d and not d.get("revert"):
         d["state"] = how
+        save(rec)
+
+
+def unfound(deploy, why):
+    """The debugger ended with no root cause: the next pass asks the fallback, Roll back or Leave it. Safe to repeat."""
+    rec, d = failed_deploy(deploy)
+    if d and not d.get("unfound"):
+        d["unfound"] = why
         save(rec)
 
 
@@ -1081,13 +1111,16 @@ def settle_failed(repo, rec):
     if req is not None and value is None:
         return
     if value == BACK:
-        roll_back(aimed(repo, rec))
-        end(rid, "Rolling back")
+        end(rid, "Rolling back" if roll_back(aimed(repo, rec)) else
+            "Not rolled back\nThat release is no longer one that can be rolled back.")
     elif value == LEAVE or req is None:  # one that ended unanswered leaves it too
         ended(aimed(repo, rec), "left")
-        end(rid, "Left as it is")
-    else:
-        again = decisions.create("question", req["ledger"], **{k: req[k] for k in (
+        going = rec["deploy"].get("revert") and rec["deploy"]["state"] == "failed"
+        end(rid, "Left as it is" + ("\nThe roll back goes on." if going else ""))
+    else:  # a request a crash made and did not save is adopted, with any tap on it
+        again = next((r for r in decisions.for_ledger(req["ledger"], "question") if r["id"] != rid
+                      and r["status"] in ("open", "answered") and r.get("release") == req["release"]), None)
+        again = again or decisions.create("question", req["ledger"], **{k: req[k] for k in (
             "held", "wait", "run", "release", "questions", "choices")})
         rec["deploy"]["request"] = again["id"]
         save(rec)
@@ -1099,13 +1132,15 @@ def rollbacks():
     debugger, or the fallback request, whose answer is acted on here. Resumes after a crash: it acts on every pass."""
     for repo, rec in every():
         d = rec["deploy"]
-        if not d or d["state"] != "failed" or d["rollback"]:
+        # a deploy left with its request still answered: a crash cut the end, which is replayed
+        if not d or d["rollback"] or not (d["state"] == "failed" or d["state"] in SETTLED and d.get("request")):
             continue
         try:
             if config.repo_value("rollback_rule", repo) == "by-itself" and can_roll_back(aimed(repo, rec)):
                 roll_back(aimed(repo, rec))
                 rec = load(repo)
-            if not rec["deploy"].get("bug") and not rec["deploy"].get("request"):
+            d = rec["deploy"]
+            if d["state"] == "failed" and not d.get("request") and (not d.get("bug") or d.get("unfound")):
                 investigate(repo, rec)
             if rec["deploy"].get("request"):
                 settle_failed(repo, rec)

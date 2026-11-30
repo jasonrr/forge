@@ -36,7 +36,8 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
 ROOT_HEADER = "Root cause"
 ROOT_CHOICES = ["Fix it", "Leave it"]
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
-                 "rollback": "Rolling back"}
+                 "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
+                                                         "rolled back. You are asked again: fix it or leave it."}
 ROOT_SHOWN = 1500  # characters of the root cause muster keeps and the request shows whole, as decisions.FEEDBACK_MAX
 ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
@@ -1402,7 +1403,11 @@ def act(run, state):
     root = state["step"] == "root-cause"
     word = root_kind(state["decision"]) if root else kind(state["decision"])
     if root and run.get("deploy") and state["decision"].strip().lower().rstrip(".!? ") in ("roll back", "rollback"):
-        word = "rollback"
+        from . import release  # lazy: release imports adhoc
+
+        # before the outcome, which says whether it rolls back: a newer release, or a choice made on the release's
+        # own request, can have taken the roll back away since this request was made. A replay reads the same answer
+        word = "rollback" if release.roll_back(run["deploy"]) else "unrolled"
     if state["request"]:
         with contextlib.suppress(FileNotFoundError):
             decisions.transition(state["request"], ("answered",), "done",
@@ -1411,8 +1416,9 @@ def act(run, state):
         from . import release  # lazy: release imports adhoc
 
         if word == "rollback":
-            release.roll_back(run["deploy"])
             return leave(run, state)
+        if word == "unrolled":
+            return answered(run, state)  # ask_root_cause asks again, with no Roll back
         release.ended(run["deploy"], "left" if word == "leave" else "fixing")
     if root:
         return leave(run, state) if word == "leave" else fix_it(run, state)
@@ -1464,6 +1470,10 @@ def skip(run, state):
 
 def halt(run, state):
     card = run["card"]
+    if run.get("deploy") and state["step"] == "debug":  # no root cause: the release asks Roll back or Leave it
+        from . import release  # lazy: release imports adhoc
+
+        release.unfound(run["deploy"], "the debugger was stopped before it found one")
     close_sessions(run, state)
     if events.status(card) == "ready":
         pr = f"The pull request stays a draft: {state['pr']}" if state["pr"] else "No pull request was opened."
