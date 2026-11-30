@@ -879,3 +879,16 @@ Each of these was a claim in an earlier draft that the code or the human correct
 - P7 T6 commit ded493d — deviation: none — parked: p3 notes in the pull request comment "Task 6: notes from the review, not fixed"
 - P7 T7 commit a95e50b — deviation: 3 fix rounds after a failed check or a review finding — parked: none
 - P7, the hand-off and the driver's part — deviation: the plan was reviewed again and rewritten before the hand-off (`docs/plans/2026-11-29-handoff-issues-bugs.md` on the planning branch; card `t_f5bb20af`, pull request #134). Codex roles had already landed, so the kinds with roles are `roles.ROLE_KINDS = ("claude", "codex")`. Four stops, each a p2 edge left after three fix rounds or needing a file outside the task, each ruled accepted and parked: a relabelled bug after an archived earlier run; a released hold whose hand-off fails twice; two edges of Home's "design needed" row. Phase 5 merged first, so the driver added the `--bug` row, `--issue` and the design-needed sentence to `docs/surfaces.md`. Home's row was not clicked in the live app — parked: https://github.com/jasonrr/forge/issues/137
+- T1 commit 9c7cbc4 — deviation: none — parked: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit bf76acc — deviation: 3 fix rounds after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
+- T3 commit 9319338 — deviation: 3 fix rounds after a failed check or a review finding — parked: none
+- T4 commit 1b00367 — deviation: 3 fix rounds after a failed check or a review finding — parked: none
+- T5 commit 42dce47 — deviation: 3 fix rounds after a failed check or a review finding — parked: none
+- T6 commit bb26b4a — deviation: 3 fix rounds after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 6: notes from the review, not fixed"
+- T7 commit 8df22f5 — deviation: 3 fix rounds after a failed check or a review finding — parked: none
+- T8 commit c06dd32 — deviation: 3 fix rounds after a failed check or a review finding — parked: none
+- T9 commit c2b2c72 — deviation: 1 fix round after a failed check or a review finding — parked: none
+- T10 commit c12ecb9 — deviation: 3 fix rounds after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 10: notes from the review, not fixed"
+- T11 commit 9dc2d45 — deviation: 3 fix rounds after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 11: notes from the review, not fixed"
+- T12 commit cf24341 — deviation: 1 fix round after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 12: notes from the review, not fixed"
+- review commit c216be1 — deviation: one fix round for the branch review's p1 findings — parked: none
