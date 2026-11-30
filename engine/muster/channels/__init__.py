@@ -29,13 +29,17 @@ files and fails on any other). A second host supplies exactly these.
 
 - `ctx.get_config(key, default)`: one muster setting (also what config.load(ctx) calls).
 - `ctx.spawn_task(coro, name=None)`: run a coroutine as a task on the host's loop; the host cancels it on unload.
+  Returns that task as an asyncio.Task does: `done()` is False until it ends, and `get_loop()` is the loop object it
+  runs on. muster keeps its scan's task and starts another on a connect when it is done or on another loop.
 - `ctx.register_platform_handler("slack", factory)`: the host calls `factory(app, adapter)` on each connect, on its
   loop. `adapter` may be None.
 - `ctx.register_slack_action_handler(pattern, callback)`: the host calls `callback(ack, body, action)` for each
   block action whose action_id matches; body is Slack's block_actions payload unchanged.
 - `app.client`: Slack's AsyncWebClient holding the bot token, which muster never reads. Nothing else of app is used.
 - `client.chat_postMessage(**kw)`: Slack's AsyncWebClient method, called with keywords and answering as slack_sdk
-  does; a failure raises with Slack's error code in `.response["error"]`. The next five are the same.
+  does; a failure Slack answered raises with Slack's error code in `.response["error"]`. A call Slack never answered
+  (a timeout, a dropped connection) raises without `.response` (absent or None): the post may have landed, and muster
+  does not post a run's status message again after one. The next five are the same.
 - `client.chat_update(**kw)`
 - `client.chat_postEphemeral(**kw)`
 - `client.chat_getPermalink(channel=, message_ts=)`

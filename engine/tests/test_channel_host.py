@@ -64,3 +64,23 @@ def test_the_driver_and_slack_import_no_host_module():
             if isinstance(node, ast.Import):
                 for alias in node.names:
                     assert alias.name.split(".")[0] in sys.stdlib_module_names, f"{name} imports {alias.name}"
+
+
+def bullet(member):
+    """The text of one bullet of The host, on one line."""
+    found = re.search(rf"^- `{re.escape(member)}\b.*?(?=^- |^$)", channels.__doc__, re.M | re.S)
+    return " ".join(found.group().split())
+
+
+def test_the_spawn_task_bullet_names_what_muster_calls_on_the_returned_task():
+    # the scan above cannot see these: the host's task is held as gateway.S.task
+    calls = {node.attr for node in ast.walk(trees()["gateway.py"]) if isinstance(node, ast.Attribute)
+             and isinstance(node.value, ast.Attribute) and ast.unparse(node.value) == "S.task"}
+    assert calls, "gateway.py no longer calls anything on S.task"
+    for call in calls:
+        assert f"`{call}()`" in bullet("ctx.spawn_task"), f"The host does not say the spawned task has {call}()"
+
+
+def test_the_client_bullet_says_an_unanswered_call_raises_without_a_response():
+    # slack.show posts again after an error with .response, never after one without (tests/test_slack.py)
+    assert "without `.response`" in bullet("client.chat_postMessage")
