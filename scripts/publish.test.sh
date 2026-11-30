@@ -2,7 +2,7 @@
 # Runs publish.sh's two engine version lines on copies of the engine's files, and checks the commit names them.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; trap 'rm -rf "$t"' EXIT
 mkdir "$t/engine"; cp "$here/../engine/plugin.yaml" "$here/../engine/pyproject.toml" "$t/engine/"
 lines=$(grep -E '^perl -pi .* engine/(plugin\.yaml|pyproject\.toml)$' "$here/publish.sh")
 [ "$(printf '%s\n' "$lines" | wc -l | tr -d ' ')" = 2 ]

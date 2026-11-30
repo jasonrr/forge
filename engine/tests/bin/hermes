@@ -1,0 +1,3 @@
+#!/bin/sh
+# A stand-in so config's check that a hermes exists passes where none is installed (a shut-in role). It does nothing.
+exit 1

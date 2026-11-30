@@ -2,7 +2,7 @@
 # Checks test-engine.sh with a stand-in interpreter: the skip rule, the order it looks in, the folder it runs in, what it passes.
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
+t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; trap 'rm -rf "$t"' EXIT
 # No interpreter (an empty HOME hides Hermes's two; a copy of the layout has no engine/.venv, which a real checkout
 # may): exit 1 by default, exit 0 with a printed line under --skip-ok.
 mkdir -p "$t/home" "$t/bare/scripts" "$t/bare/engine"; cp "$here/test-engine.sh" "$t/bare/scripts/"

@@ -29,3 +29,5 @@ nothing tells you, and the human is paged. Leave no file in the worktree that sh
 and no git repository inside it.
 
 Never write a secret, a token or the contents of a file outside this worktree into the worktree.
+
+$standard_implement

@@ -19,3 +19,8 @@ You are finished when both of these exist and are not empty:
 - `$scratch/repro.sh`: a script that, run from the worktree root, shows the failure.
 
 Muster checks for them each time you end a turn.
+
+$standard_debug
+
+You change no file in the worktree. Where the standard says to instrument or change something, copy what you need
+under `$scratch` and try it there.

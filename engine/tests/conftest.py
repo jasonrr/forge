@@ -20,6 +20,9 @@ _hermes_root = (Path(_hermes.origin).parent.parent if _hermes and _hermes.origin
 if (_hermes_root / "agent" / "redact.py").is_file() and str(_hermes_root) not in sys.path:
     sys.path.append(str(_hermes_root))
 
+# A stand-in hermes goes at the END of PATH, so a real hermes earlier on PATH still wins.
+os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(Path(__file__).parent / "bin")
+
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
 
 

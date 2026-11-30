@@ -124,12 +124,14 @@ def test_root_loads_as_package_and_dispatches(monkeypatch):
 
     ctx = Ctx()
     module.register(ctx)
-    # The skills are the prompt files themselves, and Hermes reads each one's name from its frontmatter.
-    assert calls["skills"] == {"escalation": ROOT / "prompts" / "escalation.md", "dispatch": ROOT / "prompts" / "dispatch.md",
-                               "review-standard": ROOT / "prompts" / "review-standard.md"}
-    for skill, path in calls["skills"].items():
-        assert path.read_text().startswith(f"---\nname: {skill}\ndescription: ")
-        assert calls["descriptions"][skill] == re.search(r"^description: (.+)$", path.read_text(), re.M).group(1)
+    # The skills are the files themselves, and Hermes reads coordinate's name from its frontmatter.
+    assert calls["skills"] == {"coordinate": ROOT / "skills" / "coordinate" / "SKILL.md",
+                               "review": ROOT / "prompts" / "standards" / "review.md",
+                               "design": ROOT / "prompts" / "standards" / "design.md"}
+    coordinate = calls["skills"]["coordinate"].read_text()
+    assert coordinate.startswith("---\nname: coordinate\ndescription: ")
+    assert calls["descriptions"]["coordinate"] == re.search(r"^description: (.+)$", coordinate, re.M).group(1)
+    assert calls["descriptions"]["review"] and calls["descriptions"]["design"]
     monkeypatch.setitem(
         sys.modules, f"{name}.muster.intake", types.SimpleNamespace(tick=lambda args: 9)
     )

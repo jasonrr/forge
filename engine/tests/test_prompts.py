@@ -5,13 +5,14 @@ template could misread: braces, `$`, backticks, quotes and newlines.
 """
 import os
 import re
+import shutil
 import subprocess
 import types
 from pathlib import Path
 
 import pytest
 
-from muster import adhoc, cleanup, config, core, decisions, hold, intake, launcher
+from muster import adhoc, cleanup, config, core, decisions, hold, intake, launcher, pipeline
 
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
@@ -82,12 +83,63 @@ def test_prompts_match_pre_refactor_output(nasty, monkeypatch):
 
 def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
     """Installs are git checkouts: a prompt file that is not tracked is missing from every install."""
-    tracked = subprocess.run(["git", "ls-files", "prompts"], cwd=ROOT, capture_output=True, text=True,
-                             check=True).stdout.split()
+    def ls(*flags):
+        return set(subprocess.run(["git", "ls-files", *flags, "prompts"], cwd=ROOT, capture_output=True, text=True,
+                                  check=True).stdout.split())
+
+    tracked = ls() - ls("--deleted")  # a deletion not yet staged is still in the index
     source = "".join(p.read_text() for p in [ROOT / "__init__.py", *(ROOT / "muster").glob("*.py")])
-    named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"dispatch", "escalation", "review-standard", "builder-workflow",
+    named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"builder-workflow",
                                                                                 "role-coder", "role-debugger", "role-reviewer", "role-planner"}
-    assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == set(tracked)
+    named |= {f"standards/{n}" for n in ("design", "review", "plan-format", "implement", "debug")}
+    assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == tracked
+
+
+def role_prompt(role):
+    run = {"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main", "verify": "true"}
+    return adhoc.role_footer(run, {"prompt": role})
+
+
+def prompts_copy(tmp_path, monkeypatch):
+    copy = tmp_path / "prompts"
+    shutil.copytree(config.PROMPTS, copy)
+    monkeypatch.setattr(config, "PROMPTS", copy)
+    return copy
+
+
+@pytest.mark.parametrize("role, name", [("role-reviewer", "review"), ("role-planner", "plan-format"),
+                                        ("role-coder", "implement"), ("role-debugger", "debug")])
+def test_a_role_prompt_carries_its_standard_once(sandbox, role, name):
+    assert role_prompt(role).count(config.standard(name)) == 1
+
+
+def test_standard_text_is_data_never_a_template(sandbox, tmp_path, monkeypatch):
+    text = "cost $5 ${x} $card {y}"
+    (prompts_copy(tmp_path, monkeypatch) / "standards" / "review.md").write_text(text)
+    assert text in role_prompt("role-reviewer")
+
+
+def test_a_missing_standard_raises(sandbox, tmp_path, monkeypatch):
+    (prompts_copy(tmp_path, monkeypatch) / "standards" / "debug.md").unlink()
+    with pytest.raises(FileNotFoundError):
+        role_prompt("role-debugger")
+
+
+def test_the_review_standard_holds_the_engines_default_lenses():
+    for name, charter in pipeline.DEFAULT_LENSES:
+        assert f"- **{name}**: {charter}" in config.standard("review")
+
+
+def test_the_design_standard_names_the_four_sections():
+    text = config.standard("design")
+    at = [text.index(f"**{s}**") for s in ("Problem", "Chosen approach", "Cut and why", "Open questions")]
+    assert at == sorted(at)
+
+
+def test_no_standard_or_role_prompt_uses_a_word_the_design_bans():
+    for path in [*config.PROMPTS.glob("standards/*.md"), *config.PROMPTS.glob("role-*.md")]:
+        found = re.search(r"\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b", path.read_text(), re.I)
+        assert found is None, (path.name, found)
 
 
 def test_the_workflow_override_replaces_the_bundled_workflow_in_the_brief(tmp_path, monkeypatch):
@@ -102,8 +154,9 @@ def test_the_workflow_override_replaces_the_bundled_workflow_in_the_brief(tmp_pa
 
 
 def test_every_skill_a_prompt_or_the_readme_names_is_registered():
-    registered = set(re.findall(r'for name in \(([^)]*)\)', (ROOT / "__init__.py").read_text())[0].replace('"', "").replace(" ", "").split(","))
-    texts = [p.read_text() for p in [*config.PROMPTS.glob("*.md"), ROOT / "README.md", *(ROOT / "muster").rglob("*.py")]]
+    registered = set(re.findall(r'register_skill\("([\w-]+)"', (ROOT / "__init__.py").read_text()))
+    texts = [p.read_text() for p in [*config.PROMPTS.glob("*.md"), ROOT / "README.md",
+                                         ROOT / "skills" / "coordinate" / "SKILL.md", *(ROOT / "muster").rglob("*.py")]]
     named = {m for t in texts for m in re.findall(r"`muster:([\w-]+)`", t)}  # a skill is named in backticks
     assert named <= registered, named - registered
 
@@ -145,12 +198,13 @@ def test_the_standalone_briefs_tell_the_agent_to_run_muster(standalone_home, mon
         assert "hermes muster" not in text
 
 @pytest.mark.parametrize("kind", ["codex", "pi", "omp"])
-def test_a_kind_without_an_ask_dialog_asks_by_hook_notification(kind):
+def test_a_kind_without_an_ask_dialog_asks_by_hook_notification(kind, tmp_path):
     issue = intake.brief("o/r", 1, False, kind=kind)
     footer = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main", "launch": {"kind": kind}})
     for text, hook in ((issue, f"{config.muster_cli()} hook"), (footer, f"{config.muster_cli()} hook --card t_1")):
         assert f"`{hook} notification <<'MUSTER_QUESTION'`" in text and f"`{hook} propose <file>`" in text
-        assert '{"message"' not in text and "/tmp/" not in text  # plain text in a here-document, no JSON, no shared file
+        assert '{"message"' not in text  # plain text in a here-document, no JSON
+        assert "/tmp/" not in text.replace(str(tmp_path), "")  # no shared file; inside a role's wall tmp_path is under a tmp/
         assert "AskUserQuestion" not in text
         assert "never use a built-in question or input-request tool" in text and "not watching this pane" in text
     assert "AskUserQuestion" in intake.brief("o/r", 1, False)  # claude, the default, is unchanged

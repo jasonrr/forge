@@ -7,6 +7,7 @@ import { pickAgent, planTasks, progress, taskFor, tracks } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
 const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
+const standard = (name, file = "standard.md") => readFileSync(new URL(`../../../skills/${name}/${file}`, import.meta.url), "utf8");
 
 test("plan: planTasks reads the valid fixture as the engine does", () => {
   const want = JSON.parse(fixture("plan", "valid.tasks.json")).map((t) => ({ n: t.n, title: t.title, done: false }));
@@ -36,7 +37,7 @@ test("checklist: the build skill still writes and ticks the fixture's line shape
 });
 
 test("lenses: the review skill holds the one default list and the three-reviewer rule", () => {
-  const cases = JSON.parse(fixture("lenses", "cases.json")), text = skill("review-branch");
+  const cases = JSON.parse(fixture("lenses", "cases.json")), text = standard("review-branch");
   const at = cases.default.map((name) => text.indexOf(`**${name}**`));
   assert.ok(at.every((i) => i >= 0) && at.every((i, n) => n === 0 || i > at[n - 1]), "default lenses, in order");
   assert.match(text, /at most three/);
@@ -45,7 +46,7 @@ test("lenses: the review skill holds the one default list and the three-reviewer
 });
 
 test("findings: the review skill names every field of a finding and the engine's verdict words", () => {
-  const text = skill("review-branch"), f = JSON.parse(fixture("findings", "valid.json")).findings;
+  const text = standard("review-branch"), f = JSON.parse(fixture("findings", "valid.json")).findings;
   assert.ok(text.includes("`<severity> <verdict> <file:line>: <summary> Scenario: <scenario>`"));
   for (const word of new Set(f.flatMap((x) => [x.severity, x.verdict]))) assert.match(text, new RegExp(word, "i"));
 });
@@ -95,11 +96,63 @@ test("branches: Home reads every type and an issue run's branch, and the plan sk
   assert.deepEqual(got.map((t) => t.branch), all);
   assert.deepEqual(got.map((t) => t.slug), all.map((b) => b.replace(/^[^/]+\//, "")));
   assert.equal(got.at(-1).slug, table.issue_run.slug);
-  assert.ok(skill("plan").includes(`type ∈ ${table.types.join("|")}`));
+  assert.ok(standard("plan").includes(`type ∈ ${table.types.join("|")}`));
 });
 
 test("plan skill: the header names the design on one line the engine can read", () => {
-  const text = skill("plan");
+  const text = standard("plan");
   assert.ok(text.includes("**Design:** `docs/decisions/<file>.md`"));
   assert.match(text, /\*\*Design:\*\* `docs\/decisions\/<file>\.md`/);
+});
+
+test("herdr review: the brief reaches the pane as a file, never as a shell argument", () => {
+  // The brief carries standard.md, whose backticks a shell would run inside double quotes.
+  const text = skill("review-branch");
+  assert.ok(!text.includes('"<brief>"'));
+  assert.ok(text.includes('herdr agent prompt <pane-id> "Read <TREE>/.review-<n>.md, delete it, then follow it."'));
+});
+
+const HAND = ["brainstorm", "plan", "debug", "start"];
+const handing = (name) => {
+  const text = skill(name), at = text.indexOf("\n## Handing off\n");
+  assert.ok(at >= 0, `${name} has no Handing off section`);
+  const rest = text.slice(at + 1), end = rest.indexOf("\n## ", 1);
+  return (end < 0 ? rest : rest.slice(0, end)).trimEnd();
+};
+
+test("hand-off: the four skills hold one identical Handing off section, in the design's words", () => {
+  const first = handing(HAND[0]);
+  for (const name of HAND.slice(1)) assert.equal(handing(name), first, name);
+  for (const words of [
+    "How do you want to hand this over?",
+    "**Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.",
+    "**Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.",
+    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "ls-files --error-unmatch",
+    "**Check.** Run `muster status --json >/dev/null 2>&1`",
+  ]) assert.ok(first.includes(words), words);
+  // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
+  assert.doesNotMatch(first, /from a worktree/);
+  // The launch also prints a path git ignores, which its commit does not carry: that copy must not be removed.
+  assert.ok(first.includes('check-ignore -q -- "$p" || rm -f -- "$ROOT/$p"'));
+  assert.ok(skill("start").includes("it must be new: when it already exists locally or on `origin`"));
+  // The coordinator removes drafts too, and a track's own worktree may hold the name a hand-off would take.
+  assert.ok(skill("coordinate").includes('check-ignore -q -- "$p" || rm -f -- "<clone>/$p"'));
+  assert.ok(first.includes("use the first free `<branch>-2` to `-9`"));
+});
+
+test("hand-off: each skill starts from its own written thing, and none sends a brief without a role", () => {
+  assert.ok(skill("brainstorm").includes("--design docs/decisions/<design-file>"));
+  assert.ok(skill("plan").includes("--plan docs/plans/<plan-file>"));
+  assert.ok(skill("debug").includes('--bug "$REPORT"') && skill("debug").includes('--brief "$REPORT" --role debugger'));
+  assert.ok(skill("start").includes('--brief "$BRIEF" --role coder --verify "$VERIFY"'));
+  for (const name of HAND) for (const line of skill(name).split("\n")) if (line.includes("--brief")) assert.ok(line.includes("--role"), `${name}: ${line}`);
+  assert.ok(skill("setup").includes("`build-with: together` or `build-with: handed-off`"));
+  // A shell variable does not outlast one tool call, so it is set in the call that launches.
+  assert.ok(skill("debug").includes("`REPORT=<that path>`") && skill("start").includes("`BRIEF=<that path>`"));
+  for (const name of ["debug", "start"]) assert.doesNotMatch(skill(name), /(REPORT|BRIEF)=\$\(mktemp\)/, name);
+});
+
+test("words: no skill uses a word the design bans", () => {
+  for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
+    assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b/i, name);
 });

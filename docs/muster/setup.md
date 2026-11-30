@@ -332,9 +332,9 @@ files, and any harness that can run a shell command can use it.
    */5 * * * * muster cleanup
    ```
 
-4. Put the coordinator skills where your harness reads them: `~/.claude/skills/<name>/SKILL.md` for Claude Code and
-   `~/.codex/skills/<name>/SKILL.md` for Codex. MausBot bots pick them up from those two locations. The skills are
-   `prompts/escalation.md`, `prompts/dispatch.md` and `prompts/review-standard.md`; copy or symlink each one.
+4. The coordinator skill is `coordinate`, shipped with the forge plugin: install forge in the harness. Nothing is
+   copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-standard` folder you linked there by
+   hand.
 
 Decisions go through the calling harness: it runs `muster decisions list` and `muster decisions answer` (see the
 [reference](reference.md#decisions-standalone)). Anyone with a shell as you can answer decisions, the coordinator
