@@ -16,7 +16,10 @@ import muster.launcher as launcher
 from muster import config, ledger
 from muster import status as status_  # `status` is this file's card-status helper
 
-HERMES = shutil.which("hermes") or os.path.expanduser("~/.local/bin/hermes")
+# conftest's stand-in hermes (tests/bin) is not a real one: search PATH without it, so these cases still skip.
+_STAND_IN = os.path.join(os.path.dirname(__file__), "bin")
+_PATH = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p != _STAND_IN)
+HERMES = shutil.which("hermes", path=_PATH) or os.path.expanduser("~/.local/bin/hermes")
 
 
 @pytest.fixture(params=["hermes", "files"])
