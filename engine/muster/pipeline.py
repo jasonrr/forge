@@ -1137,7 +1137,11 @@ def ask_root_cause(run, state):
 
 
 def root_kind(decision):
-    return {"fix it": "fix", "fix": "fix", "leave it": "leave", "leave": "leave"}.get(decision.strip().lower(), "note")
+    """A choice typed with its own punctuation is still that choice. Stop and Skip, the words the Pipeline questions
+    end a run with, leave it too: a typed refusal must never be read as a note that builds a fix."""
+    word = decision.strip().lower().rstrip(".!? ")
+    return {"fix it": "fix", "fix": "fix", "leave it": "leave", "leave": "leave", "stop": "leave",
+            "skip": "leave"}.get(word, "note")
 
 
 def leave(run, state):

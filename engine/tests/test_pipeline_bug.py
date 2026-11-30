@@ -117,6 +117,20 @@ def test_leave_it_completes_the_card_as_a_debugger_run_does(bug):
     assert state(p) == before
 
 
+@pytest.mark.parametrize("typed", ["Leave it.", "leave it!", "  LEAVE  ", "Stop", "stop.", "Skip"])
+def test_a_typed_refusal_leaves_it_and_builds_nothing(bug, typed):
+    p = bug
+    asked(p)
+    answer(p, typed)
+    advance(p)
+    assert state(p)["step"] == "left" and run(p)["role"] == "debugger" and p["commits"] == []
+
+
+@pytest.mark.parametrize("typed", ["Fix it.", "fix it!", "Fix"])
+def test_a_typed_fix_it_has_no_note(typed):
+    assert pipeline.root_kind(typed) == "fix"
+
+
 def test_fix_it_makes_the_root_cause_the_design_and_plans_it(bug):
     p = bug
     asked(p)
