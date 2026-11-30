@@ -19,7 +19,8 @@
       "tasks": {"done": 2, "total": 5},
       "pr": "https://github.com/jasonrr/forge/pull/212",
       "title": "Status JSON",
-      "updated_at": 1764424920
+      "updated_at": 1764424920,
+      "release": null
     },
     {
       "card": "t_c0b1c2d3",
@@ -38,7 +39,8 @@
       "tasks": null,
       "pr": null,
       "title": "Lens cap",
-      "updated_at": 1764424800
+      "updated_at": 1764424800,
+      "release": null
     }
   ],
   "requests": [
@@ -54,7 +56,8 @@
       "actions": null,
       "recommended": null,
       "card": null,
-      "tool": null
+      "tool": null,
+      "release": null
     }
   ],
   "reviews": [],

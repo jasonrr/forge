@@ -88,11 +88,15 @@ async def scan():
     reqs = await asyncio.to_thread(decisions.open_requests)
     live = {r["id"]: r["status"] for r in reqs}
     if not S.recovered:  # once per boot: what an earlier boot left half done
+        from . import inbox  # lazy: inbox imports gateway
+
         S.recovered = True
         for req in reqs:
             if req["kind"] not in ("build", "feedback", "design"):
                 continue
-            if req["status"] == "executing" and req.get("executing_boot") != BOOT:
+            boot = str(req.get("executing_boot") or "")
+            # an earlier gateway boot is dead; a `cli:<pid>` (the flush's release pass) may still be merging
+            if req["status"] == "executing" and boot != BOOT and not (boot.startswith("cli:") and inbox.running(boot)):
                 background(decisions.recover, req)
             elif req["status"] == "answered":  # tapped, but the gateway went down before it started
                 background(decisions.execute, req["id"], BOOT)

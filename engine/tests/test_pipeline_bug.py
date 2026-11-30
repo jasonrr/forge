@@ -12,6 +12,7 @@ import muster.core as core
 import muster.events as events
 import muster.intake as intake
 import muster.pipeline as pipeline
+import muster.release as release
 import muster.runs as runs
 from tests.test_pipeline_design import PLAN, env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import advance, answer, brief, requests, run, settle, state
@@ -331,3 +332,143 @@ def test_the_branch_of_a_design_needed_run_is_refused_before_any_card(issue, sta
     with pytest.raises(core.LaunchError, match="o/r feat/x already has run t_need"):
         adhoc.launch_run(p["clone"]["path"], "feat/x", "Build it", None, design=str(p["design"]))
     assert p["board"]["cards"] == cards
+
+
+# -- a failed release's debugger (release.investigate, task 7) -------------------------------------------------------
+
+
+@pytest.fixture
+def deployed(env, monkeypatch):
+    """A --bug run release.investigate launched for a failed release, with the release's side recorded."""
+    calls, rolls = [], [True]  # what roll_back answers: False when the release can no longer be rolled back
+    monkeypatch.setattr(release, "can_roll_back", lambda d: True)
+    monkeypatch.setattr(release, "roll_back", lambda d: calls.append(("roll_back", d)) or rolls[0])
+    monkeypatch.setattr(release, "ended", lambda d, how: calls.append(("ended", d, how)))
+    monkeypatch.setattr(release, "unfound", lambda d, why: calls.append(("unfound", d, why)))
+    env["deploy"] = {"repo": "o/r", "branch": "production", "sha": "c" * 40}
+    env["card"] = adhoc.launch_run(env["clone"]["path"], "fix/not-live-ccccccc", "Not live", None,
+                                   bug="A release is not live.", deploy=env["deploy"])["card"]
+    assert run(env)["repo"] == "o/r" and run(env)["deploy"] == env["deploy"]
+    env["released"], env["rolls"] = calls, rolls
+    return env
+
+
+def test_deploy_goes_with_bug(env):
+    with pytest.raises(core.LaunchError, match="deploy goes with bug"):
+        adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None, design=str(env["design"]),
+                         deploy={"repo": "o/r", "branch": "production", "sha": "c" * 40})
+    assert not calls(env["board"], "create")
+
+
+def test_a_bug_run_with_no_deploy_keeps_its_two_choices(bug):
+    p = bug
+    asked(p)
+    [req] = requests(p)
+    assert req["choices"] == [["Fix it", "Leave it"]] and "release" not in req and "deploy" not in run(p)
+    assert [o["label"] for o in req["questions"][0]["options"]] == ["Fix it", "Leave it"]
+
+
+def test_a_failed_release_offers_roll_back_first(deployed, monkeypatch):
+    p = deployed
+    asked(p)
+    [req] = requests(p)
+    q = req["questions"][0]
+    assert req["choices"] == [["Roll back", "Fix it", "Leave it"]]
+    assert [o["label"] for o in q["options"]] == ["Roll back", "Fix it", "Leave it"]
+    assert q["text"].startswith("The release of o/r to production at ccccccc is not live. The root cause is found.")
+    assert CAUSE in q["text"] and q["text"].endswith("Roll back, fix it, leave it, or type a note to fix it with that "
+                                                     "note.")
+    assert req["release"] == {"ask": "not-live", "repo": "o/r", "branch": "production", "sha": "c" * 40,
+                              "changes": []}
+
+
+def test_a_failed_release_that_cannot_roll_back_offers_two(deployed, monkeypatch):
+    p = deployed
+    monkeypatch.setattr(release, "can_roll_back", lambda d: False)
+    asked(p)
+    [req] = requests(p)
+    assert req["choices"] == [["Fix it", "Leave it"]] and req["release"]["ask"] == "not-live"
+    assert req["questions"][0]["text"].endswith("Fix it, leave it, or type a note to fix it with that note.")
+
+
+def test_roll_back_starts_the_revert_and_ends_the_run_as_leave_it_does(deployed):
+    p = deployed
+    asked(p)
+    rid = answer(p, "Roll back")
+    advance(p)
+    assert p["released"] == [("roll_back", p["deploy"])]
+    assert state(p)["step"] == "left" and events.status(p["card"]) == "done" and p["commits"] == []
+    assert pipeline.decisions.load(rid)["outcome"] == "Rolling back"
+    advance(p)
+    assert p["released"] == [("roll_back", p["deploy"])]
+
+
+@pytest.mark.parametrize("said, how, step", [("Fix it", "fixing", "plan"), ("Leave it", "left", "left")])
+def test_fix_it_and_leave_it_tell_the_release(deployed, said, how, step):
+    p = deployed
+    asked(p)
+    answer(p, said)
+    advance(p)
+    assert p["released"] == [("ended", p["deploy"], how)] and state(p)["step"] == step
+
+
+@pytest.mark.parametrize("said, step", [("Roll back", "left"), ("Leave it", "left"), ("Fix it", "plan")])
+def test_a_busy_release_pass_replays_the_choice_on_the_next_flush(deployed, monkeypatch, said, step):
+    p = deployed
+    asked(p)
+    answer(p, said)
+    name = "roll_back" if said == "Roll back" else "ended"
+    told = getattr(release, name)
+
+    def busy(*args):
+        raise release.Busy("a release pass is running")
+
+    monkeypatch.setattr(release, name, busy)
+    with pytest.raises(release.Busy):  # runs.flush logs it: a core.LaunchError
+        advance(p)
+    assert p["released"] == [] and state(p)["step"] == "root-cause"
+    monkeypatch.setattr(release, name, told)
+    advance(p)
+    assert len(p["released"]) == 1 and state(p)["step"] == step and events.status(p["card"]) != "blocked"
+
+
+def test_a_typed_roll_back_on_a_run_with_no_deploy_is_a_note(bug):
+    p = bug
+    asked(p)
+    answer(p, "roll back")
+    advance(p)
+    assert state(p)["step"] == "plan"
+    assert design_file(p).read_text().endswith("## A note from the human\n\nroll back\n")
+
+
+def test_a_roll_back_that_can_no_longer_be_made_asks_again(deployed, monkeypatch):
+    p = deployed
+    asked(p)
+    p["rolls"][0] = False
+    rid = answer(p, "Roll back")
+    advance(p)
+    assert pipeline.decisions.load(rid)["outcome"].startswith("Not rolled back")
+    assert p["released"] == [("roll_back", p["deploy"])] and state(p)["step"] == "root-cause"
+    monkeypatch.setattr(release, "can_roll_back", lambda d: False)
+    advance(p)
+    [req] = [r for r in headed(p, "Root cause") if r["status"] == "open"]
+    assert req["id"] != rid and req["choices"] == [["Fix it", "Leave it"]]
+
+
+@pytest.mark.parametrize("said", ["Stop", "Skip"])
+def test_a_debugger_stopped_before_a_root_cause_tells_the_release(deployed, said):
+    p = deployed
+    settle(p)
+    answer(p, said)
+    advance(p)
+    assert state(p)["step"] == "stopped"
+    assert p["released"] == [("unfound", p["deploy"], "the debugger was stopped before it found one")]
+
+
+def test_a_bug_run_with_no_deploy_stops_as_before(bug, monkeypatch):
+    monkeypatch.setattr(release, "unfound", lambda d, why: pytest.fail("no release to tell"))
+    p = bug
+    settle(p)
+    answer(p, "Stop")
+    advance(p)
+    assert state(p)["step"] == "stopped"

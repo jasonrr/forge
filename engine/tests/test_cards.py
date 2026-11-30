@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, decisions, progress
+from muster import config, decisions, progress, release
 from muster.channels import shared, slack
 
 from tests.test_decisions import design_args, rec_args, save_versions, world  # noqa: F401
@@ -219,3 +219,52 @@ def test_a_question_card_shows_agent_text_as_hermes_shows_its_own_clarify(world)
     # the card still carries the text, redacted and with the hidden character made visible, not dropped
     assert "Use key " in shown and "202eok" in shown
     assert decisions.load(req["id"])["choices"] == [[label, "No"]]
+
+
+def test_release_cards(cards, monkeypatch):
+    """The release requests as a human reads them: the one for a change just merged, the standing one for what waits,
+    the fallback for a release that is not live, a merge the rule made, and the status line of each state."""
+    def commit(n, title):
+        return {"sha": f"{n:x}" * 40, "title": title}
+
+    def change(n, title, state="held"):
+        return {"card": f"t_{n}", "number": n, "title": title, "sha": f"{n:x}" * 40, "run_branch": f"feat/t-{n}",
+                "merged_at": f"2026-11-30T12:{n % 60:02d}:00Z", "state": state, "request": None, "decision": None}
+
+    earlier = [change(229, "Fix the date filter"), change(230, "Rename the report tab")]
+    export = change(231, "Export CSV", "merged")
+    rec = {"changes": [*earlier, export], "branch": "production", "base": "main", "standing": None, "refused": None,
+           "deploy": None}
+    commits = [{"sha": c["sha"], "title": c["title"]} for c in rec["changes"]]
+    monkeypatch.setattr(release, "waiting", lambda repo, branch, sha: ("ahead", commits))
+    monkeypatch.setattr(release, "save", lambda rec: None)
+    release.ask("acme/app", rec, export)
+    cards.card("release-now", {"id": export["request"]})
+    export["state"], export["request"] = "held", None
+    release.standing("acme/app", rec)
+    cards.card("release-waiting", {"id": rec["standing"]})
+    deploy = {"sha": export["sha"], "commits": [c["sha"] for c in rec["changes"]], "cards": [c["card"] for c in rec["changes"]],
+              "why": "the live check failed after the deploy passed", "output": "sh -c: exit 1\nhealth: 503", "revert": None}
+    failing = {**rec, "deploy": deploy, "changes": [{**c, "state": "not-live"} for c in rec["changes"]]}
+    monkeypatch.setattr(release, "can_roll_back", lambda aimed: True)
+    asked = release.ask_failed("acme/app", failing, "srt is not on PATH", "step 1\nstep 2\nError: boom")
+    cards.card("not-live", asked)
+    monkeypatch.setattr(release, "notice", lambda *a: True)
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head: ("merge", None))
+    merged = cards.build("merge", summary=MERGE)
+    decisions.execute(merged["id"])
+    cards.settled("pr-merged-by-itself", merged)
+    states = [("held", {}), ("deploying", {"state": "following", "moved_at": 1700000000}),
+              ("deploying", {"state": "checking", "moved_at": 1700000000}), ("live", {}), ("released", {}),
+              ("not-live", {"why": "the live check failed"}), ("rolled-back", {})]
+    lines = [release.words({**change(231, "Export CSV", state), "branch": "production", "base": "main", "live_at": 1700000000,
+                            "deploy": deploy_state})[1] for state, deploy_state in states]
+    lines.append(release.words({**change(231, "Export CSV", "deploying"), "branch": "main", "base": "main", "deploy": {"state": "following"}})[1])
+    cards.shown["release-status-lines"] = "\n".join(re.sub(r"\d\d:\d\d", "HH:MM", line) for line in lines) + "\n"
+    compare(cards.shown)
+    for name in ("release-now", "release-waiting", "not-live", "pr-merged-by-itself", "release-status-lines"):
+        # the fixture's patched title is "Make Muster docs a manual"; "answers the builder" is the hint every card has
+        text = cards.shown[name].replace("Make Muster docs a manual", "").replace("answers the builder", "")
+        assert not re.search(r"muster|the builder", text, re.I), name
+    for label in ("Release now", "Hold for later", "Roll back", "Leave it"):
+        assert any(f"[ {label} ]" in text for text in cards.shown.values()), label

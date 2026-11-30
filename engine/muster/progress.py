@@ -167,7 +167,9 @@ def needs(reqs):
                 if ((r["ledger"], json.dumps(r["proposal"], sort_keys=True)) in designs
                         or m.get("proposal", 0) > m.get("recommended", 0)):
                     left.remove(slot)
-            what = ["question"] * len(left)
+            word = {"Release": "release", "Root cause": "root cause", "Not live": "not live"}.get(
+                r["questions"][0].get("header"), "question") if r.get("held") else "question"
+            what = [word] * len(left)
         else:
             what = [{"permission": "permission", "feedback": "feedback to send"}.get(kind) or (
                 f"design v{(r.get('proposal') or {}).get('version')}" if kind == "design" else pr_name(r.get("pr")))]
@@ -206,7 +208,13 @@ def state(ledger, now, waits, ref, archived):
 
     if archived is True or ref.get("state") in ("retiring", "deleted"):
         return "archived", "Archived", True
-    if ref.get("resolved_at"):  # cleanup saw the merge; a human's close of the topic is not this
+    from . import release  # lazy: release imports decisions, which imports progress
+
+    rel = release.of(ledger)  # None unless this run's pull request merged in a repo that names a deploy branch
+    said = release.words(rel) if rel else None
+    if said and not waits:  # an open request (release now, root cause) still outranks it, below
+        return said
+    if ref.get("resolved_at") and not (rel and waits):  # cleanup saw the merge; a human's close of the topic is not this
         # Final, so never read again: it states the merge and what was known then; the Activate card is current.
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):

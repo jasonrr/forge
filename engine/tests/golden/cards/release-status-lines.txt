@@ -1,0 +1,8 @@
+⏸ PR #231 merged · held for later
+🚀 PR #231 released to production HH:MM · following the deploy
+🚀 PR #231 released to production HH:MM · running the live check
+✅ Live · PR #231 on production · checked HH:MM
+✅ PR #231 released to production · not checked live
+⚠️ Not live · PR #231 on production · the live check failed
+↩️ Rolled back · PR #231 · reverted on production
+🚀 PR #231 merged · main deploys · following the deploy

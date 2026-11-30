@@ -1,0 +1,17 @@
+│ *Make Muster docs a manual*
+│
+│ PR #231 is merged into main. Release it to production now?
+│
+│ Releasing it also releases 2 earlier changes that are merged and not released yet:
+│ • PR #229 Fix the date filter
+│ • PR #230 Rename the report tab
+│
+│ • Release now: Moves production to main as of PR #231. The deploy starts.
+│ • Hold for later: Nothing is released. It waits with the other held changes.
+│
+│ Pick one, or type your own answer below. Typing here answers the builder; a thread reply goes to the
+│ coordinator.
+│
+│ [ Release now ]  [ Hold for later ]
+│
+│ Your own words: [ … ]

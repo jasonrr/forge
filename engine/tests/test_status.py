@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from muster import adhoc, cli, config, core, decisions, launcher, ledger, pipeline, progress, runs, status
+from muster import adhoc, cli, config, core, decisions, launcher, ledger, pipeline, progress, release, runs, status
 
 PIPE, OLD, BLOCKED = "t_ad4cb79d", "t_c0b1c2d3", "t_5e6f7a8b"
 
@@ -81,6 +81,76 @@ def hermes_world(monkeypatch):
     now = time.time()
     monkeypatch.setattr(launcher, "seen_at", lambda directory, sha: now)
     return status.snapshot(now)
+
+
+def release_world(monkeypatch):
+    """Exactly what contract/status/release.json shows; release.of is stubbed, so no gh is read."""
+    config.load_file()
+
+    def change(cid, number, state, **fields):
+        return {"card": cid, "number": number, "sha": f"c{number}", "state": state, "branch": "production",
+                "base": "main", "deploy": None, **fields}
+
+    changes = {
+        "t_rel1": change("t_rel1", 7, "held"),
+        "t_rel2": change("t_rel2", 9, "deploying", deploy={
+            "state": "following", "sha": "c9", "run": {"url": "https://github.com/o/r/actions/runs/55"}}),
+        "t_rel3": change("t_rel3", 5, "live", live_at=time.time())}
+    monkeypatch.setattr(release, "of", changes.get)
+    for cid, branch in (("t_rel1", "feat/export"), ("t_rel2", "feat/fast"), ("t_rel3", "feat/list")):
+        card(cid)
+        adhoc_run(cid, branch=branch)
+
+    def held(cid, header, text, labels, ask, sha, entries):
+        decisions.create(
+            "question", cid, held=True, wait=None,
+            run={"repo": "o/r", "pane": None, "kind": "adhoc", "branch": "feat/export"},
+            questions=[{"text": text, "header": header, "multi": False,
+                        "options": [{"label": label, "description": ""} for label in labels]}],
+            choices=[labels],
+            release={"ask": ask, "repo": "o/r", "branch": "production", "sha": sha, "changes": entries})
+
+    held("t_rel1", "Release", "**Release what is waiting (1 change)**", ["Release now"], "waiting", "c7",
+         [{"number": 7, "title": "Export CSV", "sha": "c7"}])
+    card("t_bug")
+    held("t_bug", "Root cause", "The release is not live.", ["Roll back", "Fix it", "Leave it"], "not-live", "c9", [])
+    return status.snapshot(time.time())
+
+
+def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_deploys(home, monkeypatch):
+    monkeypatch.setattr(release, "of", lambda ledger: None)
+    pipeline_run(PIPE)
+    run = one(PIPE)
+    assert list(run)[-1] == "release" and run["release"] is None
+
+
+def test_a_released_run_carries_its_release(home, monkeypatch):
+    change = {"number": 9, "sha": "c9", "state": "deploying", "branch": "production", "base": "main",
+              "deploy": {"state": "following", "sha": "c9", "run": {"url": "u"}}}
+    monkeypatch.setattr(release, "of", lambda ledger: change)
+    pipeline_run(PIPE)
+    run = one(PIPE)
+    assert run["release"] == {"branch": "production", "sha": "c9", "state": "deploying", "deploy": "u", "live_at": None}
+    assert run["state"] == "deploying"
+
+
+@pytest.mark.parametrize("run, failed_run, shown", [
+    (None, {"url": "bad"}, "bad"),  # the first poll already found the run failed
+    ({"url": "passed"}, {"url": "bad"}, "bad"),  # one workflow passed, another failed
+    ({"url": "passed"}, None, "passed"),  # the deploy passed and the live check failed
+])
+def test_a_release_that_is_not_live_gives_the_run_that_did_not_pass(monkeypatch, run, failed_run, shown):
+    change = {"sha": "c9", "state": "not-live", "branch": "production",
+              "deploy": {"state": "failed", "run": run, "failed_run": failed_run}}
+    monkeypatch.setattr(release, "of", lambda ledger: change)
+    assert release.public(PIPE)["deploy"] == shown
+
+
+@pytest.mark.parametrize("state, shown", [("asked", "merged"), ("never", None), ("closed", None)])
+def test_release_prints_asked_as_merged_and_nothing_for_what_will_not_release(monkeypatch, state, shown):
+    change = {"sha": "c9", "state": state, "branch": "production", "deploy": None}
+    monkeypatch.setattr(release, "of", lambda ledger: change)
+    assert (release.public(PIPE) or {}).get("state") == shown
 
 
 def test_hermes_cards_come_from_the_board_db_with_bare_block_reasons(tmp_path, monkeypatch):

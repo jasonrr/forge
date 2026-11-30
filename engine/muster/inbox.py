@@ -54,7 +54,7 @@ def requests():
                     "questions": [r["questions"][n] for n in keep],
                     "choices": [choices[n] for n in keep] if r.get("questions") else choices,
                     "actions": r.get("actions"), "recommended": r.get("recommended"), "card": r.get("card"),
-                    "tool": r.get("tool")})
+                    "tool": r.get("tool"), "release": r.get("release")})
         if cover:
             out[-1]["note"] = (f"Its {r['questions'][cover[0]].get('header')} question is decided by design request "
                                f"{cover[1]}: answer that one; the questions here take one --choice each, in order.")

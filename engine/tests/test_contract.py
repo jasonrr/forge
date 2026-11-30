@@ -2,6 +2,7 @@
 herdr/mods/forge/contract.test.js: a change to one side that the other cannot read fails a suite."""
 import json
 import re
+import shutil
 from pathlib import Path
 
 import pytest
@@ -87,11 +88,13 @@ def shape(value):
 
 
 def test_status_fixtures_have_the_shape_the_engine_prints(standalone_home, monkeypatch):
-    from tests.test_status import files_world, hermes_world
+    from tests.test_status import files_world, hermes_world, release_world
 
-    for name, world in (("files.json", files_world), ("hermes.json", hermes_world)):
+    for name, world in (("files.json", files_world), ("hermes.json", hermes_world), ("release.json", release_world)):
         want = json.loads((CONTRACT / "status" / name).read_text())
-        got = world(monkeypatch)
+        shutil.rmtree(standalone_home / "data", ignore_errors=True)  # each world starts with no runs and no requests
+        with monkeypatch.context() as patch:  # and without the stubs of the one before
+            got = world(patch)
         assert shape(got) == shape(want), name
         assert [(r["locked_in"], r["role"], r["state"], r["step"]) for r in got["runs"]] == [(r["locked_in"], r["role"], r["state"], r["step"]) for r in want["runs"]]
     assert json.loads((CONTRACT / "status" / "unknown-api.json").read_text())["api"] != core.API

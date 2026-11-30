@@ -35,7 +35,9 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
 }
 ROOT_HEADER = "Root cause"
 ROOT_CHOICES = ["Fix it", "Leave it"]
-ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note"}
+ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
+                 "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
+                                                         "rolled back. You are asked again: fix it or leave it."}
 ROOT_SHOWN = 1500  # characters of the root cause muster keeps and the request shows whole, as decisions.FEEDBACK_MAX
 ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
@@ -400,7 +402,8 @@ def new_state(tasks, design=None, bug=None):
             "note": None,
             "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
             "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
-            "fix_head": None, "bug": bug}
+            "fix_head": None, "bug": bug, "blocking": None, "verdict": None,
+            "reviewed_head": None}
 
 
 def start_session(run, state, role, model, brief, out=None, label="run"):
@@ -578,6 +581,8 @@ def begin(run, state):
     again repairs a crash between "step saved" and "session started"."""
     step, directory = state["step"], runs.run_dir(run["card"])
     if step == "branch-review":  # side by side, read-only; sessions[i] reviews through lenses[i]
+        if not state["sessions"]:  # the commit the reviewers read: HEAD as the first starts, saved with its record
+            state["reviewed_head"] = publish.head(run)
         for i in range(len(state["sessions"]), len(state["lenses"])):
             lens = state["lenses"][i]
             out = directory / "scratch" / f"findings-{lens[0]}.json"
@@ -898,6 +903,7 @@ def branch_review_step(run, state):
     found, why = lens_findings(state["lenses"], state["sessions"])
     if why:
         return stop(run, state, why)
+    state["blocking"] = len(blocking(found))
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
     try:
@@ -996,10 +1002,15 @@ READBACK_TRIES = 3
 def committed(run, path):
     """The text of `path` at HEAD, or None when git has no such file there. Any other git failure propagates, so
     a failed read is never taken for "nothing was reviewed"."""
+    return text_at(run, "HEAD", path)
+
+
+def text_at(run, commit, path):
+    """The text of `path` at `commit`, or None when git has no such file there. Any other git failure propagates."""
     git, env = publish.git_of(run), publish.repo_only_env()
-    if not core.run([*git, "ls-tree", "--name-only", "HEAD", "--", path], env=env).strip():
+    if not core.run([*git, "ls-tree", "--name-only", commit, "--", path], env=env).strip():
         return None
-    return core.run([*git, "show", f"HEAD:{path}"], env=env)
+    return core.run([*git, "show", f"{commit}:{path}"], env=env)
 
 
 class Unpushed(core.LaunchError):
@@ -1015,6 +1026,42 @@ class Unseen(Unpushed):
         self.block = f"were not made because {path} has uncommitted changes"
 
 
+def record_paths(run, state):
+    """(plan, design): the paths record removes and writes, each None when the run has none."""
+    old = state.get("design")  # a --design run names both files by the design's file name
+    return (run.get("plan") or (f"docs/plans/{old}" if old else None),
+            run.get("design") or (f"docs/decisions/{old}" if old else None))
+
+
+def changed_since(run, base, head):
+    """The paths that differ between two commits of the run's worktree, a moved submodule pointer included."""
+    # --ignore-submodules=none: SAFE hides gitlinks from diffs, as in publish.stage. A diff of two commits starts no
+    # git inside the nested repository.
+    return core.run([*publish.git_of(run), "diff", "--name-only", "--ignore-submodules=none", base, head],
+                    env=publish.repo_only_env()).split()
+
+
+def reviewed_only(run, state, head):
+    """Whether `head` holds nothing the branch review did not read: it is the reviewed commit, or adds to it only
+    record's own change, read by content and not by path: the plan gone, and the reviewed design with this run's
+    Deviations bullets and nothing else. A commit added after the review (the human's, answering an Unseen with
+    Retry, which edits exactly those two files) or a failed read is never taken for reviewed."""
+    reviewed = state.get("reviewed_head")  # get: a state saved before this key
+    if not reviewed or not head:
+        return False
+    plan, design = record_paths(run, state)
+    try:
+        for path in changed_since(run, reviewed, head):
+            if path == plan and text_at(run, head, plan) is None:
+                continue
+            old = text_at(run, reviewed, design) if path == design else None
+            if old is None or text_at(run, head, design) != with_deviations(old, deviations(state)):
+                return False
+        return True
+    except core.CommandError:
+        return False
+
+
 def record(run, state):
     """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
     commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
@@ -1022,9 +1069,7 @@ def record(run, state):
     bullets are a pull request comment.
     Raises LaunchError, for the human to decide, with no open pull request or when git or the push fails. A
     CommandError from reading or commenting on the pull request propagates: the next flush repeats the step."""
-    old = state.get("design")  # a --design run names both files by the design's file name
-    plan = run.get("plan") or (f"docs/plans/{old}" if old else None)
-    design = run.get("design") or (f"docs/decisions/{old}" if old else None)
+    plan, design = record_paths(run, state)
     bullets, worktree = deviations(state), Path(run["worktree"])
     publish.guard(run)
     publish.refuse_merged(run)
@@ -1085,6 +1130,15 @@ def conclude_step(run, state):
                 break
         if why:
             return stop(run, state, f"the pull request is not finished: {why}")
+        # The reviewer's verdict, for the repo's merge rule (release.merge_rule): clean means the branch review
+        # reported no p1 and no p2 (so no fix round ran) and every lens ran (finish_tasks names lenses past the
+        # third in lenses_left and runs none of them), and the head is the commit that review read, or adds only
+        # record's own commit to it. The head saved is the pull request's, as GitHub has it now.
+        head = pr.get("headRefOid")
+        state["verdict"] = {"head": head,
+                            "clean": state.get("blocking") == 0 and state["rereview_base"] is None
+                            and not state.get("lenses_left") and reviewed_only(run, state, head)}
+        save(card, state)
         adhoc.complete(run, pr)  # the standby session stays open: it is run["launch"], the pane a send-back reaches
     state["step"] = "finished"
     save(card, state)
@@ -1113,7 +1167,10 @@ def debug_step(run, state):
 def ask_root_cause(run, state):
     """Show the human the root cause and ask: fix it, or leave it. Safe to repeat: a design already set means "fix it"
     was chosen and a crash cut the move to the plan, and a request a crash cut from the state is adopted, open or
-    already answered: a run has one root-cause step, so any such request is this one."""
+    already answered: a run has one root-cause step, so any such request is this one. A run that looks into a failed
+    release (release.investigate) also offers Roll back, first, while that release can still be rolled back."""
+    from . import release  # lazy: release imports adhoc
+
     card, directory = run["card"], runs.run_dir(run["card"])
     if state.get("design"):
         return goto(run, state, "plan")
@@ -1122,17 +1179,28 @@ def ask_root_cause(run, state):
                     and r["status"] in ("open", "answered") and r["questions"][0].get("header") == ROOT_HEADER), None)
         if req is None:
             cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
-            text = (f"The root cause of {adhoc.said(run['title'], 120)} is found.\n\n{cause}\n\n"
+            deploy = run.get("deploy")
+            back = bool(deploy) and release.can_roll_back(deploy)
+            found = (f"The release of {deploy['repo']} to {deploy['branch']} at {deploy['sha'][:7]} is not live. The "
+                     "root cause is found." if deploy else f"The root cause of {adhoc.said(run['title'], 120)} is found.")
+            text = (f"{found}\n\n{cause}\n\n"
                     f"The script that shows the failure is {directory / 'repro.sh'}: read it before you run it. "
-                    "Fix it puts it in the design whole.\n\nFix it, leave it, or type a note to fix it with that note.")
+                    "Fix it puts it in the design whole.\n\n"
+                    f"{'Roll back, fix it' if back else 'Fix it'}, leave it, or type a note to fix it with that note.")
+            options = [{"label": "Roll back", "description": (
+                "Reverts what that release carried, in one pull request. It is merged when its checks pass, released "
+                f"the same way and checked live. The root cause stays in {directory / 'root-cause.md'}: hand it off "
+                "as a bug when you want it fixed.")}] if back else []
+            options += [{"label": "Fix it", "description": "Plan and build a fix from this root cause, then open a "
+                                                          "pull request. You approve the root cause, not the plan."},
+                        {"label": "Leave it", "description": "End here. Nothing is built."}]
+            released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
+                                    "sha": deploy["sha"], "changes": []}} if deploy else {}
             req = decisions.create(
                 "question", card, held=True, wait=None,
                 run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-                questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": [
-                    {"label": "Fix it", "description": "Plan and build a fix from this root cause, then open a pull "
-                                                       "request. You approve the root cause, not the plan."},
-                    {"label": "Leave it", "description": "End here. Nothing is built."}]}],
-                choices=[ROOT_CHOICES])
+                questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": options}],
+                choices=[(["Roll back"] if back else []) + ROOT_CHOICES], **released)
         state.update(request=req["id"], why="the root cause is ready to read")
         save(card, state)
         if req["status"] == "answered":
@@ -1334,10 +1402,24 @@ def act(run, state):
     was saved never leaves it answered for a later stop to adopt."""
     root = state["step"] == "root-cause"
     word = root_kind(state["decision"]) if root else kind(state["decision"])
+    if root and run.get("deploy") and state["decision"].strip().lower().rstrip(".!? ") in ("roll back", "rollback"):
+        from . import release  # lazy: release imports adhoc
+
+        # before the outcome, which says whether it rolls back: a newer release, or a choice made on the release's
+        # own request, can have taken the roll back away since this request was made. A replay reads the same answer
+        word = "rollback" if release.roll_back(run["deploy"]) else "unrolled"
     if state["request"]:
         with contextlib.suppress(FileNotFoundError):
             decisions.transition(state["request"], ("answered",), "done",
                                  outcome=(ROOT_OUTCOMES if root else OUTCOMES)[word])
+    if root and run.get("deploy"):  # a failed release (release.investigate): tell the release what was chosen
+        from . import release  # lazy: release imports adhoc
+
+        if word == "rollback":
+            return leave(run, state)
+        if word == "unrolled":
+            return answered(run, state)  # ask_root_cause asks again, with no Roll back
+        release.ended(run["deploy"], "left" if word == "leave" else "fixing")
     if root:
         return leave(run, state) if word == "leave" else fix_it(run, state)
     {"skip": skip, "stop": halt}.get(word, retry)(run, state)
@@ -1388,6 +1470,10 @@ def skip(run, state):
 
 def halt(run, state):
     card = run["card"]
+    if run.get("deploy") and state["step"] == "debug":  # no root cause: the release asks Roll back or Leave it
+        from . import release  # lazy: release imports adhoc
+
+        release.unfound(run["deploy"], "the debugger was stopped before it found one")
     close_sessions(run, state)
     if events.status(card) == "ready":
         pr = f"The pull request stays a draft: {state['pr']}" if state["pr"] else "No pull request was opened."

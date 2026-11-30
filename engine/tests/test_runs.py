@@ -1380,3 +1380,12 @@ def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, ru
     if kept:
         fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="Use hello.txt", session_id="s1")
         assert board["cards"]["t_wait1"] == "archived"
+
+
+def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
+    import muster.release as release
+
+    ticks = []
+    monkeypatch.setattr(release, "tick", lambda: ticks.append(1))
+    runs.flush()
+    assert ticks == [1]

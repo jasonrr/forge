@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, runLine, answerArgv, isMerge } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -741,4 +741,98 @@ test("design needed: the design is asked to name its issue, in the form that lat
   const args = designArgs(12);
   assert.match(args, /^issue #12\b/);
   assert.deepEqual(closed(/"([^"]+)"/.exec(args)[1]), [12]);
+});
+
+const REL = fx("status/release.json");
+test("release: runs keeps the release of a run and of a request, and null when there is none", () => {
+  const st = runs(REL, "files");
+  assert.deepEqual(st.runs.map((r) => r.release?.state ?? null), ["held", "deploying", "live"]);
+  assert.equal(st.runs[1].release.deploy, "https://github.com/o/r/actions/runs/55");
+  assert.deepEqual(st.requests.map((q) => q.release?.ask ?? null), ["waiting", "not-live"]);
+  assert.equal(runs({ api: 1, runs: [{ ...REL.runs[0], release: undefined }], requests: [] }, "files").runs[0].release, null);
+});
+test("release: a merged track with an open request needs you, a deploying one is in progress, a live one is done and says so", () => {
+  const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", prs: [{ ...input().prs[0], state: "MERGED" }], ...over })).find((t) => t.branch === "feat/ring");
+  assert.equal(tr({ runs: [{ ...RUN, state: "held" }], requests: [{ ...ASK, release: { ask: "waiting" } }] }).group, "needs");
+  assert.equal(tr({ runs: [{ ...RUN, state: "deploying" }] }).group, "flight");
+  assert.equal(tr({ runs: [{ ...RUN, state: "live" }] }).group, "done");
+  assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }] }).group, "done"); // phase 4's rule stands: merged, and nothing is asked
+  assert.deepEqual(["held", "deploying", "live", "released", "not-live", "rolled-back", "merged", "x"].map(releaseWord), ["held for later", "deploying", "live", "released", "not live", "rolled back", "waiting for release", null]);
+});
+test("release: a Done row says live, held or rolled back, by the run whose pull request it is", () => {
+  const url = "https://github.com/me/r/pull/5", repos = [{ root: "/r", on: null, nwo: "me/r", tracks: [] }];
+  const merged = [{ repository: { name: "r", nameWithOwner: "me/r" }, number: 5, title: "Faster list", url, closedAt: new Date(1e12 - 3600e3).toISOString() }];
+  const run = { ...RUN, card: "t_5", branch: "feat/fast", state: "live", pr: url, release: { branch: "production", state: "live", deploy: null } };
+  const g = homeGroups({ repos, merged, now: 1e12, muster: { "": { runs: [run], requests: [] } } });
+  assert.equal(g.find((x) => x.key === "flight").items.length, 0); // a settled run with no request is not a row of its own
+  assert.equal(homeRow("done", g.find((x) => x.key === "done").items[0], 1e12).meta, "r · merged 1h · live");
+  const asked = homeGroups({ repos, merged, now: 1e12, muster: { "": { runs: [{ ...run, state: "waiting", release: { ...run.release, state: "held" } }], requests: [{ ...ASK, ledger: "t_5", release: { ask: "waiting" } }] } } });
+  assert.equal(asked.find((x) => x.key === "needs").items[0].run.card, "t_5");
+  assert.equal(asked.find((x) => x.key === "done").items.length, 0); // the same pull request is not drawn twice
+  assert.deepEqual(homeGroups({ repos, merged, now: 1e12 }), homeGroups({ repos, merged, now: 1e12, muster: {} })); // no engine: nothing changes
+});
+test("release: a run row links to its deploy while it deploys or is not live, and to its pull request otherwise", () => {
+  const it = (state, deploy) => ({ path: null, pr: null, repo: "r", on: null, agents: [], requests: [], run: { ...RUN, state, pr: "https://github.com/me/r/pull/5", release: { branch: "production", state, deploy } } });
+  const row = homeRow("flight", it("deploying", "https://github.com/me/r/actions/runs/55"), 1e12);
+  assert.equal(row.url, "https://github.com/me/r/actions/runs/55");
+  assert.equal(row.urlLabel, "Open deploy");
+  assert.equal(homeRow("needs", it("not-live", "https://github.com/me/r/actions/runs/55"), 1e12).urlLabel, "Open deploy");
+  const plain = homeRow("flight", it("deploying", null), 1e12);
+  assert.equal(plain.url, "https://github.com/me/r/pull/5");
+  assert.equal("urlLabel" in plain, false);
+});
+test("confirmOf: Merge, Release now and Roll back ask first, and a merge into a branch that deploys says so", () => {
+  const build = { kind: "build", actions: ["merge", "send-back", "nothing"], choices: [["Merge PR #7", "Send back", "Leave PR open"]], release: null };
+  assert.equal(confirmOf(build, 0, { base: "main" }), "Merge now, as it stands? Nothing is deployed.");
+  assert.equal(confirmOf(build, 1, { base: "main" }), null);
+  assert.equal(confirmOf({ ...build, release: { ask: "merge", branch: "main" } }, 0, { base: "main" }), "Merge now, as it stands? main deploys: the deploy starts.");
+  assert.equal(confirmOf({ ...build, release: { ask: "merge", branch: "production" } }, 0, { base: "main" }), "Merge now, as it stands? Nothing is deployed until it is released to production.");
+  const rel = { kind: "question", actions: null, choices: [["Release now", "Hold for later"]], release: { ask: "release", branch: "production", changes: [{}, {}, {}] } };
+  assert.equal(confirmOf(rel, 0, null), "Release now? This moves production and starts the deploy. It releases 3 changes.");
+  assert.equal(confirmOf(rel, 1, null), null);
+  assert.equal(confirmOf({ kind: "question", actions: null, choices: [["Roll back", "Fix it", "Leave it"]], release: { ask: "not-live", branch: "production" } }, 0, null), "Roll back now? What that release carried is reverted, and production moves again.");
+  assert.equal(confirmOf({ kind: "question", actions: null, choices: [["Retry", "Skip"]], release: null }, 0, null), null);
+});
+
+// A merged PR #5 as Home sees it: tracks() read from the repo, with its worktree or without, plus the gh search row and the engine's run.
+const mergedHome = ({ worktree = false, run = {}, requests = [] }) => {
+  const url = "https://github.com/me/r/pull/5", at = new Date(1e12 - 3600e3).toISOString();
+  const ts = tracks({ root: "/r", nwo: "me/r", now: 1e12, worktrees: [{ path: "/r", branch: "main", main: true }, ...(worktree ? [{ path: "/w/fast", branch: "feat/fast", main: false }] : [])],
+    prs: [{ number: 5, title: "Faster list", body: "", url, state: "MERGED", headRefName: "feat/fast", mergedAt: at }], runs: [{ ...RUN, card: "t_5", branch: "feat/fast", pr: url, ...run }], requests });
+  const groups = homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: ts }], now: 1e12,
+    merged: [{ repository: { name: "r", nameWithOwner: "me/r" }, number: 5, title: "Faster list", url, closedAt: at }],
+    muster: { "": { runs: [{ ...RUN, card: "t_5", branch: "feat/fast", pr: url, ...run }], requests } } });
+  return groups.flatMap((g) => g.items.map((it) => [g.key, homeRow(g.key, it, 1e12)]));
+};
+test("release: a Done row keeps its word whether the worktree is there or gone, and when the engine calls the run finished", () => {
+  for (const worktree of [false, true]) {
+    for (const [state, release] of [["live", "live"], ["held", "held"], ["rolled-back", "rolled-back"], ["finished", "released"]]) {
+      const rows = mergedHome({ worktree, run: { state, release: { branch: "production", state: release, deploy: null } } });
+      assert.deepEqual(rows.map(([lane, r]) => [lane, r.meta]), [["done", `r · merged 1h · ${releaseWord(release)}`]], `${release}, worktree ${worktree}`);
+    }
+  }
+});
+test("release: a merged PR with no worktree is one row: Needs you for a release request, Done for a leftover build request", () => {
+  const run = { state: "waiting", release: { branch: "production", state: "held", deploy: null } };
+  const asked = mergedHome({ run, requests: [{ ...ASK, ledger: "t_5", release: { ask: "waiting" } }] });
+  assert.deepEqual(asked.map(([lane]) => lane), ["needs"]);
+  for (const worktree of [false, true]) { // the engine gives a build request `release: {ask: "merge"}` in a repo with release rules, `null` in one without
+    for (const release of [null, { ask: "merge", branch: "main" }]) {
+      const leftover = mergedHome({ worktree, run: { state: "waiting", release: null }, requests: [{ ...ASK, ledger: "t_5", kind: "build", release }] });
+      assert.deepEqual(leftover.map(([lane]) => lane), ["done"], `${release?.ask}, worktree ${worktree}`);
+    }
+  }
+});
+test("release: a not-live run that asks reads waiting, and its row still links to the deploy", () => {
+  const deploy = "https://github.com/me/r/actions/runs/55";
+  const [[lane, row]] = mergedHome({ run: { state: "waiting", release: { branch: "production", state: "not-live", deploy } }, requests: [{ ...ASK, ledger: "t_5", release: { ask: "not-live" } }] });
+  assert.deepEqual([lane, row.url, row.urlLabel], ["needs", deploy, "Open deploy"]);
+});
+test("ownsTree: a merged run keeps its worktree only while it deploys, so Home offers no Remove worktree there", () => {
+  const run = (state) => ({ ...RUN, state });
+  assert.equal(ownsTree(run("deploying"), true), true);
+  for (const state of ["waiting", "working", "live", "held", "rolled-back", "finished"]) assert.equal(ownsTree(run(state), true), false, state);
+  for (const state of ["working", "waiting", "deploying"]) assert.equal(ownsTree(run(state), false), true, state);
+  assert.equal(ownsTree(run("finished"), false), false);
+  assert.equal(ownsTree(null, true), false);
 });

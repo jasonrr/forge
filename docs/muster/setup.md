@@ -305,6 +305,163 @@ After changing Claude Code, the runtime or `muster/roles.py`, run the attack tes
 `ROLES_LIVE=1 bash scripts/test-engine.sh tests/test_roles_live.py`.
 After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled`.
 
+## Merge, release and the live check
+
+Every rule here is off by default. A repo that sets nothing behaves as before: you tap Merge, and muster does nothing
+after the merge but hand you the [activation](reference.md#activation-after-merge) steps.
+
+Each setting is a list of `owner/name=value` entries for repositories in `repos`. The rules live in your settings, not
+in the repository, so a change cannot rewrite the rule that gates it.
+
+| Setting | Values | Not set |
+|---|---|---|
+| `merge_rule` | `ask-me`, `by-itself` | Ask me |
+| `merge_paths` | The folders (`src/`) and files (`README.md`) a change must stay inside to merge by itself, comma-separated | `by-itself` is refused when muster starts |
+| `deploy_branch` | The branch that deploys, for example `production`. It may be the base branch | No release step. No deploy is followed |
+| `release_rule` | `ask-me`, `by-itself`, `never` | Ask me |
+| `live_check` | One command that exits 0 when the release is live | The deploy run is followed. Nothing is called live |
+| `rollback_rule` | `ask-me`, `by-itself` | Ask me |
+
+`release_rule` and `live_check` need a `deploy_branch` for the same repo. `rollback_rule` set to `by-itself` needs a
+`live_check`.
+
+In the standalone `~/.muster/config.toml`:
+
+```toml
+merge_rule    = ["jasonrr/site=by-itself"]
+merge_paths   = ["jasonrr/site=src/,docs/decisions/,README.md"]
+deploy_branch = ["jasonrr/site=production"]
+release_rule  = ["jasonrr/site=ask-me"]
+live_check    = ["jasonrr/site=curl -fsS https://site.example/health"]
+```
+
+In Hermes's `config.yaml`:
+
+```yaml
+plugins:
+  entries:
+    muster:
+      settings:
+        merge_rule: ["jasonrr/site=by-itself"]
+        merge_paths: ["jasonrr/site=src/,docs/decisions/,README.md"]
+        deploy_branch: ["jasonrr/site=production"]
+        release_rule: ["jasonrr/site=ask-me"]
+        live_check: ["jasonrr/site=curl -fsS https://site.example/health"]
+```
+
+Muster acts on these rules in `flush`, once a minute.
+
+### Merging by itself
+
+With `ask-me`, the coordinator reviews and you tap Merge. With `by-itself`, code merges without a tap when all four
+hold:
+
+1. A clean verdict from a branch review that ran every lens. The run is a pipeline run, the review reported no p1 and
+   no p2, nothing was skipped, and the pull request is still at the commit the pipeline finished at. A sent-back
+   revision, a small job and a run of the old builder are never clean.
+2. Green checks. GitHub's merge state is clean and every check on the head has passed. Branch protection is never
+   bypassed.
+3. The coordinator's merge recommendation at that head.
+4. Every changed path inside `merge_paths`. A rename counts both its old and its new path, and a file list GitHub cut
+   short means no.
+
+Otherwise the card waits for your tap and says which condition failed. A merge that is waiting for checks falls back
+to your tap after an hour. A merge by itself is the same squash, pinned to the reviewed commit, that your tap makes,
+and you are told in one line. Once you chose Leave PR open or sent the work back, no later recommendation for that
+commit merges without your tap.
+
+Cautions:
+
+- List `docs/decisions/` when runs start from a design, because the run carries its design file.
+- Do not list `.github/`. A change there can alter what the checks and the deploy do.
+- A repo with no checks is "green" with none.
+
+### Releasing
+
+The deploy branch is the branch your repository deploys from. When it is not the base branch, merged work reaches it
+by a release:
+
+- The branch must exist. Muster does not create it.
+- Your own `gh` login must be allowed to update it directly. A branch that takes only pull requests refuses the move:
+  you are told and the changes are held. Set `release_rule` to `never` for such a repo.
+- A release is a fast-forward to a commit of the base branch. It never cherry-picks and never forces, so it releases
+  everything merged before that commit too. Each request lists those changes.
+
+`release_rule` decides what happens after a merge. `by-itself` releases each merged change at once, and `never` stops
+at the merge. With `ask-me` there are two requests:
+
+- **One change.** Each merged piece of work asks `Release now` or `Hold for later`.
+- **Release what is waiting.** Held changes collect into one standing request that lists them, with one choice,
+  `Release now`. To keep holding, do nothing. Muster replaces it when the list changes. A tap on "Release what is
+  waiting" releases exactly the change it named, and what was merged before it, never anything newer.
+
+Only work merged after the rules were first read is asked about. Work merged outside the engine gets no request of
+its own: it rides along with the next release and is named in its list.
+
+When the deploy branch is the base branch, the merge is the release. There is no release request.
+
+### The live check
+
+After a release, or after a merge when the base branch deploys, muster first follows your repository's own deploy: it
+never runs one. The deploy is the GitHub Actions runs GitHub starts for that commit on the deploy branch from
+the push. Then it runs `live_check`.
+
+A release made while an earlier deploy is still followed takes it over, and the earlier commit's runs are still
+followed. A newer run of the same workflow stands for an older one; a workflow the newer commit did not run, or
+skipped, is still judged by the older run.
+
+The check is your command. It runs in `/bin/sh`, in an empty folder, not in a checkout, with `LIVE_SHA` (the released
+commit), `LIVE_BRANCH` and `LIVE_REPO` set, and has 300 seconds. It runs outside any sandbox with your `gh` login.
+Exit 0 means live. Its stdout is discarded, so it should print why it fails on stderr. Name a command that does not
+run files from the repository: a merged change could otherwise rewrite what checks it.
+
+- Five minutes are given for a deploy run to appear. With none, the check runs anyway and keeps trying for up to an
+  hour from the release.
+- A deploy run that fails, or does not end within an hour, means not live.
+- After the runs pass, three failed checks in a row over at least five minutes mean not live. So does a check that
+  still fails an hour after the release.
+- A repo with no `live_check` is never called live. It ends "released, not checked live".
+
+A live check does not complete the Activate card, which carries steps a person does.
+
+### When a release is not live
+
+You are told, and the debugger looks for the root cause. It gets the deploy log and the check's output as quoted
+data and has no network. Then one request offers three choices:
+
+- `Roll back`: revert what that release carried.
+- `Fix it`: the root cause becomes the design, and the fix is planned, built, merged and released by the same rules.
+  You can also type a note to fix it with that note.
+- `Leave it`: end there. The run stays "not live".
+
+When no debugger can start, or it finds no cause, the request shows the end of the failure and offers `Roll back` and
+`Leave it`.
+
+`Roll back` is code, and your one tap covers all of it:
+
+1. It opens one pull request that reverts every commit the release carried, newest first. The bot login
+   (`gh_config_dir`) opens it, or your own when none is set.
+2. It merges that pull request with your `gh` login once its checks pass, only at the commit it pushed.
+3. It releases the revert by the same fast-forward. When the deploy branch is the base branch, the merge is the
+   release.
+4. It follows the deploy and runs the live check again.
+
+It stops and tells you when code cannot go on: the revert conflicts, its checks fail or do not pass within an hour,
+or releasing it would also release other commits of the base branch.
+
+With `rollback_rule` set to `by-itself`, the roll back starts when the release fails, without waiting, and the
+root cause request that follows offers `Fix it` and `Leave it`. A roll back is never rolled back. If it is not live
+either, it stops and tells you.
+
+What happens to other changes while a roll back is in flight depends on the deploy branch:
+
+- **It is not the base branch.** No release moves it. A change that you or the rule would release is held, and the
+  standing request says why.
+- **It is the base branch.** Muster cannot hold a release, because the merge is the release. It does not stop a
+  merge, by your tap or by `merge_rule`, and your repository's pipeline deploys what is merged. The change stays
+  `merged` until the roll back ends: nothing is held and no request says why. Do not tap Merge until then, and expect
+  that a repo with `merge_rule` set to `by-itself` can still merge.
+
 ## Standalone
 
 Muster also runs with no Hermes installed, as the `muster` command. It keeps its settings, ledger and decisions in

@@ -37,7 +37,7 @@ def records():
 
 
 def entry(card, rec, file, now, waits):
-    from . import pipeline  # lazy, as runs.flush imports it: pipeline imports adhoc at module level
+    from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at module level
 
     launch, step, tasks, pr = rec["launch"], None, None, None
     if rec.get("pipeline"):
@@ -54,7 +54,7 @@ def entry(card, rec, file, now, waits):
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": int(max(times.values(), default=file.stat().st_mtime))}
+            "updated_at": int(max(times.values(), default=file.stat().st_mtime)), "release": release.public(card)}
 
 
 def snapshot(now=None):

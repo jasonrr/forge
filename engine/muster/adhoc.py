@@ -398,7 +398,7 @@ def relaunch(run, prepare_text):
 
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
-               agent=None, bug=None, issue=None, card=None):
+               agent=None, bug=None, issue=None, card=None, deploy=None):
     """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
@@ -406,6 +406,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     bug: a bug report's text: a walled debugger finds the root cause, and the human's "Fix it" makes it the design.
     issue: the GitHub issue number the run's pull request closes; branch may then be None.
     card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" card).
+    deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
     from . import intake, pipeline  # lazy: pipeline imports adhoc at module level
@@ -415,6 +416,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if issue is not None and start not in ("plan", "design", "bug", "coder"):
         raise core.LaunchError("--issue goes with --design, --plan, --bug or --role coder: "
                                "the run whose pull request closes it")
+    if deploy is not None and bug is None:
+        raise core.LaunchError("deploy goes with bug")
     own = issue is not None and not branch  # the issue's own branch: config.require checked its prefix
     branch = branch or (f"{config.settings['branch_prefix']}{issue}" if own else None)
     if not branch:
@@ -569,6 +572,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                "launch": rec}
         if issue is not None:
             run["issue"] = issue
+        if deploy is not None:
+            run["deploy"] = deploy
         if role:
             rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home))
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
