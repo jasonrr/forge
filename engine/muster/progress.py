@@ -177,7 +177,7 @@ def needs(reqs):
 
 def opened(url):
     """A completed run's one-line summary, the human's ping: the pull request is open and under review, nothing
-    merged or deployed. The coordinator reviews a completed ledger by its kind (skill muster:escalation)."""
+    merged or deployed. The coordinator reviews a completed ledger by its kind (skill muster:coordinate)."""
     who = config.settings.get("coordinator_name") or "Coordinator"
     return f"🔍 {pr_name(url)} opened · {who} is reviewing it. Nothing to decide yet; nothing is merged or deployed. {url}"
 

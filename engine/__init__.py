@@ -13,11 +13,13 @@ def register(ctx):
         setup_fn=cli.setup,
         handler_fn=lambda args: cli.main(args, ctx),
     )
-    # Hermes serves the registered file whole (frontmatter included), so the skills are the prompt files themselves.
-    for name in ("escalation", "dispatch", "review-standard"):
-        path = root / "prompts" / f"{name}.md"
-        description = path.read_text().split("\ndescription: ", 1)[1].split("\n", 1)[0]
-        ctx.register_skill(name, path, description=description)
+    # Hermes serves the registered file whole, so the skills are the files themselves.
+    skill = root / "skills" / "coordinate" / "SKILL.md"
+    ctx.register_skill("coordinate", skill, description=skill.read_text().split("\ndescription: ", 1)[1].split("\n", 1)[0])
+    ctx.register_skill("review", root / "prompts" / "standards" / "review.md",
+                       description="Severities, verdicts, the finding shape and the probe-log rule every review uses.")
+    ctx.register_skill("design", root / "prompts" / "standards" / "design.md",
+                       description="How to write a design with the human: one question at a time, the cut test, the file's four sections, who approves.")
     hold.CTX = ctx  # ctx.llm: the duplicate check before an automatic approval launches
     if hasattr(ctx, "register_auxiliary_task"):
         try:

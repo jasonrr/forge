@@ -62,7 +62,7 @@ re-applying only its own label does not. When no entry matches, only you can app
 
 ### Ad-hoc runs
 
-Your Hermes agent's `muster:dispatch` skill writes your request to a brief file and runs
+Your Hermes agent's `muster:coordinate` skill writes your request to a brief file and runs
 `hermes muster launch`. The details:
 
 - **Branch:** must match `(feat|fix|chore|deps)/<name>`, with a name of lowercase letters, digits, `.`,
@@ -338,8 +338,8 @@ review started: the review cards, and the ledger once it completes with an open 
 blocks is switched back to `notify+wake` first, so a block always pings. Your Hermes agent never types into a pane on its own, answers the builder, moves a card or
 merges; it tells you what happened and recommends. The exceptions are a message you ask it to send to a
 running agent, which it delivers through the run's host (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and completing an Activate card when you say the
-activation is done or ask it to carry it out. Its instructions are the skills `muster:escalation`,
-`muster:review-standard` and `muster:dispatch`.
+activation is done or ask it to carry it out. Its instructions are the skills `muster:coordinate`
+and `muster:review`.
 
 ## Recovery
 
@@ -401,8 +401,8 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
   `ask-the-human.md`, `dependency-setup.md`, `builder-workflow.md`, production note and `activation-handoff.md`.
 - **Later in a run:** `build-revision.md` (with `build-revision-issue.md` or `build-revision-ad-hoc.md`),
   `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-handoff.md`.
-- **Your Hermes agent:** `escalation.md`, `review-standard.md` and `dispatch.md` are the skills
-  `muster:escalation`, `muster:review-standard` and `muster:dispatch`. `design-review-cue.md` and
+- **Your Hermes agent:** `skills/coordinate/SKILL.md`, `prompts/standards/review.md` and
+  `prompts/standards/design.md` are the skills `muster:coordinate`, `muster:review` and `muster:design`. `design-review-cue.md` and
   `cleanup-warning-cue.md` route a card's wake to the right skill.
 - **Model:** `duplicate-classifier.md`.
 - **Roles:** `role-coder.md`, `role-debugger.md`, `role-planner.md` or `role-reviewer.md` follows your brief in place of `ad-hoc-run.md`.

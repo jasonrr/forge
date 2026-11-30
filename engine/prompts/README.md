@@ -10,9 +10,8 @@ Edit the file to change the prompt; nothing else holds a copy.
   (`_` for `-`), as data.
 - **Framing.** Blank lines at the start and end of a file are trimmed. The code adds the newlines that join one prompt
   to another, so an editor that trims trailing whitespace changes nothing that is sent.
-- **Skills.** `dispatch.md`, `escalation.md` and `review-standard.md` are registered as Hermes skills themselves
-  (`ctx.register_skill`, in `__init__.py`). Hermes serves the file whole, frontmatter included; `__init__.py` reads the
-  frontmatter's `description` line and registers it, which is what Hermes lists. Keep `name` and `description`.
+- **Skills.** `engine/skills/coordinate/SKILL.md`, `standards/review.md` and `standards/design.md` are registered as
+  Hermes skills (`ctx.register_skill`, in `__init__.py`). Hermes serves the file whole.
 - **Overrides.** `workflow_prompt_file` replaces `builder-workflow.md`. No other prompt has an override.
 
 ## Inventory
@@ -23,9 +22,6 @@ never to be taken as instructions.
 
 | File | Read by | Consumer | Dynamic inputs |
 |---|---|---|---|
-| `dispatch.md` | coordinator | skill `muster:dispatch`: ad-hoc dispatch, analysis workspaces, messages the human asks to send to a running agent; wakes are `escalation.md`'s | none |
-| `review-standard.md` | coordinator | skill `muster:review-standard`, loaded by `muster:escalation`: review judgment, evidence and the human summary | none |
-| `escalation.md` | coordinator | skill `muster:escalation`: wakes, build and design reviews, recommendations | none |
 | `design-review-cue.md` | coordinator | `core.REVIEW_CUE`: end of a design-review card's summary, which routes the wake to the skill | none |
 | `cleanup-warning-cue.md` | coordinator | `cleanup.ASK_LINE`: a line in a cleanup-warning card's body | none |
 | `issue-dispatch.md` | builder | `intake.brief`: the whole brief for a labeled issue | `$repo` `$number` `$branch` `$base` `$kind` (bug/feature) `$muster` (the command: `<hermes> muster` or `muster`); `$approved_by` and `$bot`: identity sentences computed in code; `$workflow`: `builder-workflow.md` or the override; `$ask`: `ask-the-human.md`; `$setup`: `dependency-setup.md`; `$production`: the repo's production note or `no-production-note.md`, then `activation-handoff.md`. Issue text never enters it. |

@@ -83,13 +83,16 @@ def test_prompts_match_pre_refactor_output(nasty, monkeypatch):
 
 def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
     """Installs are git checkouts: a prompt file that is not tracked is missing from every install."""
-    tracked = subprocess.run(["git", "ls-files", "prompts"], cwd=ROOT, capture_output=True, text=True,
-                             check=True).stdout.split()
+    def ls(*flags):
+        return set(subprocess.run(["git", "ls-files", *flags, "prompts"], cwd=ROOT, capture_output=True, text=True,
+                                  check=True).stdout.split())
+
+    tracked = ls() - ls("--deleted")  # a deletion not yet staged is still in the index
     source = "".join(p.read_text() for p in [ROOT / "__init__.py", *(ROOT / "muster").glob("*.py")])
-    named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"dispatch", "escalation", "review-standard", "builder-workflow",
+    named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"builder-workflow",
                                                                                 "role-coder", "role-debugger", "role-reviewer", "role-planner"}
     named |= {f"standards/{n}" for n in ("design", "review", "plan-format", "implement", "debug")}
-    assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == set(tracked)
+    assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == tracked
 
 
 def role_prompt(role):
@@ -151,8 +154,9 @@ def test_the_workflow_override_replaces_the_bundled_workflow_in_the_brief(tmp_pa
 
 
 def test_every_skill_a_prompt_or_the_readme_names_is_registered():
-    registered = set(re.findall(r'for name in \(([^)]*)\)', (ROOT / "__init__.py").read_text())[0].replace('"', "").replace(" ", "").split(","))
-    texts = [p.read_text() for p in [*config.PROMPTS.glob("*.md"), ROOT / "README.md", *(ROOT / "muster").rglob("*.py")]]
+    registered = set(re.findall(r'register_skill\("([\w-]+)"', (ROOT / "__init__.py").read_text()))
+    texts = [p.read_text() for p in [*config.PROMPTS.glob("*.md"), ROOT / "README.md",
+                                         ROOT / "skills" / "coordinate" / "SKILL.md", *(ROOT / "muster").rglob("*.py")]]
     named = {m for t in texts for m in re.findall(r"`muster:([\w-]+)`", t)}  # a skill is named in backticks
     assert named <= registered, named - registered
 

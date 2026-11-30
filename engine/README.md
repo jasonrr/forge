@@ -88,9 +88,8 @@ Claude Code, Codex and MausBot can direct muster with no Hermes. See [standalone
 - Answer with `muster decisions answer`.
 - Review a finished build or design with `muster recommend` or `muster recommend-design`.
 
-The coordinator skills are `prompts/escalation.md`, `prompts/dispatch.md` and `prompts/review-standard.md`. Copy or
-symlink each into the harness's skills directory as `<name>/SKILL.md`: `~/.claude/skills/<name>/SKILL.md` for Claude
-Code, and `~/.codex/skills/<name>/SKILL.md` for Codex. MausBot bots pick them up from those same two locations.
+The coordinator skill is `coordinate`, shipped with the forge plugin: install forge in the harness. Nothing is
+copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-standard` folder you linked there by hand.
 
 ## What you decide
 
