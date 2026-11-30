@@ -441,10 +441,16 @@ def advance(repo, rec, sha):
     put on the branch, oldest first, or Refused(why). `moving` is saved before the call, so a replay compares again
     and never moves twice. Never a force, never a push."""
     base, branch = rec["base"], rec["branch"]
-    got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{sha}...{base}"], env=decisions.human_gh_env()))
-    if got["status"] not in ("ahead", "identical"):
-        raise Refused(f"{sha[:7]} is not a commit of {base}")
-    status, commits = waiting(repo, branch, sha)
+    try:
+        got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{sha}...{base}"], env=decisions.human_gh_env()))
+        if got["status"] not in ("ahead", "identical"):
+            raise Refused(f"{sha[:7]} is not a commit of {base}")
+        status, commits = waiting(repo, branch, sha)
+    except core.CommandError as error:
+        if (rec.get("moving") or {}).get("sha") == sha:  # a PATCH may have been sent: compared again on the next pass
+            raise
+        why = f"GitHub did not compare {branch} with {base} for {sha[:7]} ({adhoc.last_line(error)})"
+        raise Refused(why) from error
     if status in ("identical", "behind"):  # the branch holds it already: a replay, or a release made by hand
         return (rec.get("moving") or {}).get("commits") or [sha]
     if status != "ahead":
@@ -575,12 +581,29 @@ def decided(repo, rec):
         move(repo, rec, max(releasing, key=lambda c: c["merged_at"] or ""))
 
 
+def rebind(rec, branch):
+    """The deploy branch configured now. When it changed, a saved release decision and a move a crash cut short were
+    approved for the old one and move nothing: an asked change is asked again, a held one waits for the standing
+    request made for the new branch. The record's branch is the one every saved decision was made for."""
+    if rec["branch"] and rec["branch"] != branch:
+        for c in rec["changes"]:
+            if c["decision"] == "release":
+                c["decision"] = None
+                if c["state"] == "asked":
+                    if c["request"]:
+                        stale(c["request"], f"Out of date\n{branch} is the deploy branch now. A new request follows.")
+                    c.update(state="merged", request=None)
+        rec.update(moving=None, branch=branch)
+        save(rec)
+    rec["branch"] = branch
+
+
 def releases():
     """The pass: enroll each merged change, ask about it by the repo's release rule, act on the answers, and release
     what the answers or the rule say to."""
     for repo, rec in every():
         try:
-            rec["branch"] = config.repo_value("deploy_branch", repo)
+            rebind(rec, config.repo_value("deploy_branch", repo))
             if not rec["base"]:
                 clone, _, configured = config.repos()[repo]
                 base, why = launcher.base_of(clone, configured)

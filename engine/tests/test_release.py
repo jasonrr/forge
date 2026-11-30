@@ -1041,3 +1041,73 @@ def test_release_now_on_a_standing_request_for_another_deploy_branch_asks_again(
     assert patches(shipped) == [] and changes()[7]["state"] == "held"
     assert decisions.load(rid)["outcome"].startswith("Out of date")
     assert decisions.load(release.load("o/r")["standing"])["release"]["branch"] == "staging"
+
+
+def test_a_saved_release_decision_moves_nothing_once_the_deploy_branch_changed(shipped):
+    shipped.branches["staging"] = ["c0"]
+    rid = merged_and_asked(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = "release"  # tapped for production; its move did not happen before the change
+    release.save(rec)
+    decisions.transition(rid, ("open",), "done", outcome="🚀 Releasing")
+    config.settings.update(deploy_branch=["o/r=staging"])
+    release.releases()
+    assert patches(shipped) == [] and shipped.branches["staging"] == ["c0"]
+    new = decisions.load(changes()[7]["request"])
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("asked", None)
+    assert (new["id"] != rid, new["status"], new["release"]["branch"]) == (True, "open", "staging")
+
+
+def test_a_held_change_released_for_another_deploy_branch_waits_for_the_new_one(shipped):
+    shipped.branches["staging"] = ["c0"]
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = "release"
+    release.save(rec)
+    config.settings.update(deploy_branch=["o/r=staging"])
+    release.releases()
+    assert patches(shipped) == [] and (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    assert decisions.load(release.load("o/r")["standing"])["release"]["branch"] == "staging"
+
+
+def test_a_move_a_crash_cut_short_is_not_made_on_another_deploy_branch(shipped):
+    shipped.branches["staging"] = ["c0"]
+    rid = merged_and_asked(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = "release"
+    rec["moving"] = {"sha": "c7", "commits": ["c7"]}
+    release.save(rec)
+    decisions.transition(rid, ("open",), "done", outcome="🚀 Releasing")
+    config.settings.update(deploy_branch=["o/r=staging"])
+    release.releases()
+    assert patches(shipped) == [] and release.load("o/r")["moving"] is None
+    assert changes()[7]["state"] == "asked" and release.load("o/r")["deploy"] is None
+
+
+def failing_compare(gh, monkeypatch, path, times):
+    """core.run as gh, the first `times` compare calls for `path` failing as GitHub's 404 does."""
+    left = [times]
+
+    def run(argv, env=None, **kw):
+        if argv[:2] == ["gh", "api"] and argv[-1] == f"repos/o/r/compare/{path}" and left[0]:
+            left[0] -= 1
+            raise core.CommandError("gh api: exit 1\ngh: Not Found (HTTP 404)")
+        return gh(argv, env, **kw)
+
+    monkeypatch.setattr(core, "run", run)
+
+
+@pytest.mark.parametrize("path, times", [("c7...main", 99), ("production...c7", 1)])
+def test_a_compare_that_fails_refuses_the_release_and_says_why(shipped, monkeypatch, path, times):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    failing_compare(shipped, monkeypatch, path, times)
+    finished(shipped, "t_2", 9, "Import CSV")
+    shipped.merge(9, "Import CSV")
+    release.releases()
+    assert patches(shipped) == [] and (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    assert standing_text().startswith("The last release was refused: GitHub did not compare production with main "
+                                      "for c7 (gh: Not Found (HTTP 404)). production is unchanged.")
+    assert changes()[9]["state"] == "asked" and decisions.load(changes()[9]["request"])["status"] == "open"
+    release.releases()
+    assert patches(shipped) == [] and changes()[7]["state"] == "held"
