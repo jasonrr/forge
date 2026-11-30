@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -513,4 +513,61 @@ test("pickAgent: the track's agent when installed, else the most-picked installe
   assert.equal(pickAgent(list).key, "claude");
   assert.equal(pickAgent(null), null);
   assert.equal(pickAgent([{ key: "pi", installed: false, run: ["pi"] }]), null);
+});
+
+const fx = (name) => JSON.parse(readFileSync(new URL(`../../../engine/tests/contract/${name}`, import.meta.url), "utf8"));
+test("runs: a status fixture as plain data, tagged with its backend; another API number is refused", () => {
+  const s = runs(fx("status/files.json"), "files");
+  assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, false]);
+  const w = s.runs.find((r) => r.lockedIn);
+  assert.equal(w.backend, "files"); assert.equal(w.state, "waiting"); assert.ok(w.tasks.total > 0); assert.ok(w.step); assert.ok(w.at > 0);
+  assert.equal(s.requests.length, 1); assert.equal(s.requests[0].backend, "files"); assert.equal(s.requests[0].ledger, w.card);
+  assert.equal(runs(fx("status/hermes.json"), "hermes").runs[0].backend, "hermes");
+  const bad = runs(fx("status/unknown-api.json"), "files");
+  assert.equal(bad.ok, false); assert.match(bad.error, /surface API 2.*update forge/);
+});
+test("runs: a raw progress key is cut to its word, an archived run is dropped, only an explicit locked_in is shut in, a blocked card gives its run the reason, garbage is refused", () => {
+  const run = { card: "t_1", repo: "me/r", clone: "/r", branch: "feat/x", state: "waiting:1:1764424920", text: "Your decision: question" };
+  const s = runs({ api: 1, runs: [run, { ...run, card: "t_2", state: "archived" }, { branch: "feat/y" }, { ...run, card: "t_3", locked_in: true, role: "debugger" }], requests: [{ id: "a".repeat(16) }], blocked: [{ card: "t_3", reason: "launch failed at pane: no window" }] }, "files");
+  assert.deepEqual(s.runs.map((r) => [r.card, r.state, r.lockedIn, r.role, r.tasks]), [["t_1", "waiting", false, null, null], ["t_3", "waiting", true, "debugger", null]]);
+  assert.deepEqual(s.requests, []);
+  assert.deepEqual(s.runs.map((r) => r.blocked), [null, "launch failed at pane: no window"]); // only the run whose card is in `blocked` gets the reason
+  assert.equal(runs(null, "files").ok, false); assert.equal(runs("x", "files").ok, false);
+});
+test("musterEntry: a section per backend, the union for the views, the launch flags, a failure or a status with no JSON keeps the last runs, only Hermes answering starts nothing, nothing configured is null", () => {
+  const sec = (b, code, body) => `@@${b} ${code}\n${body}\n`, files = JSON.stringify(fx("status/files.json")), hermes = JSON.stringify(fx("status/hermes.json"));
+  assert.equal(musterEntry(""), null); assert.equal(musterView(null), null); assert.deepEqual(musterErrors(null), []);
+  const both = musterEntry(sec("files", 0, `a warning line\n${files}`) + sec("hermes", 0, hermes) + "@@hermes-has bug\n");
+  assert.deepEqual(musterView(both).backends, ["files", "hermes"]); assert.equal(musterView(both).runs.length, 3); assert.deepEqual(musterErrors(both), []);
+  assert.deepEqual(musterView(both).has, []); // Home starts new work on files, and that one named neither flag
+  const hOnly = musterEntry(sec("files", 2, "boom") + sec("hermes", 0, hermes)); // only Hermes answers: its runs show, Home starts nothing
+  assert.equal(musterView(both).starts, true); assert.equal(musterView(hOnly).starts, false); assert.deepEqual(musterView(hOnly).has, []);
+  assert.deepEqual(musterView(musterEntry(sec("files", 0, files) + "@@files-has bug\n@@files-has issue\n")).has, ["bug", "issue"]);
+  const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both); // no hermes section: its plugin is gone
+  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 2);
+  assert.deepEqual(musterErrors(failed), ["hand-off: /h/config.toml: unknown settings ['x']"]);
+  const mute = musterEntry(sec("files", 0, "no JSON here"), both); // exit 0 with no JSON line keeps the last runs like a failure
+  assert.equal(musterView(mute).runs.length, 2); assert.deepEqual(musterErrors(mute), ["hand-off: status printed no JSON"]);
+  assert.equal(musterEntry(sec("hermes", 2, "invalid choice: 'muster'")), null); // a hermes that never answered here is silent
+  assert.deepEqual(musterErrors(musterEntry(sec("hermes", 1, "boom"), both)), ["hand-off through Hermes: boom"]);
+  const old = musterEntry(sec("files", 0, JSON.stringify(fx("status/unknown-api.json"))), both);
+  assert.equal(musterView(old), null); assert.match(musterErrors(old)[0], /^hand-off: it speaks surface API 2/);
+});
+test("MUSTER_SCRIPT: runs against a stand-in engine, reads its status and the flags its launch help names; silent with none set up", () => {
+  const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge-muster-`)), env = { PATH: `${dir}/bin:/usr/bin:/bin`, HOME: dir, MUSTER_HOME: `${dir}/home`, HERMES_HOME: `${dir}/none` };
+  try {
+    mkdirSync(`${dir}/bin`); mkdirSync(`${dir}/home`);
+    assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // no command, no settings file
+    writeFileSync(`${dir}/bin/muster`, `#!/bin/sh\ncase "$1 $2" in "status --json") echo 'a warning'; echo '{"api": 1, "runs": [], "requests": []}';; "launch --help") echo 'usage: muster launch [--bug BUG] [--agent {claude}]';; *) exit 9;; esac\n`, { mode: 0o755 });
+    assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // the command without its settings file
+    writeFileSync(`${dir}/home/config.toml`, "");
+    const v = musterView(musterEntry(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" })));
+    assert.deepEqual([v.backends, v.runs, v.has], [["files"], [], ["bug"]]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test("kindFor and musterCmd: Herdr's agent key as the engine's kind; the program per backend", () => {
+  for (const [kind, v] of Object.entries(fx("agents.json").kinds)) assert.equal(kindFor(v.herdr_key), kind);
+  assert.equal(kindFor("claude-alt"), null); assert.equal(kindFor("constructor"), null); assert.equal(kindFor(null), null);
+  assert.deepEqual(musterCmd("files", ["status", "--json"]), ["muster", ["status", "--json"]]);
+  assert.deepEqual(musterCmd("hermes", ["launch"]), ["hermes", ["muster", "launch"]]);
 });

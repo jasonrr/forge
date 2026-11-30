@@ -92,6 +92,70 @@ export function pickAgent(list, agents = []) {
   return ok[0] ?? null;
 }
 
+// --- the hand-off engine (muster). Surface API v1: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
+export const MUSTER_API = 1;
+const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
+// One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
+// line for each of --bug and --issue that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
+// Configured: the command plus its settings file (files), the command plus the installed plugin's folder (hermes). Always exits 0.
+export const MUSTER_SCRIPT = `one() { n=$1; shift; out=$("$@" status --json 2>&1); printf '@@%s %s\\n%s\\n' "$n" "$?" "$out"
+  h=$("$@" launch --help 2>/dev/null); for f in bug issue; do case $h in *--$f*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
+command -v muster >/dev/null 2>&1 && [ -f "\${MUSTER_HOME:-$HOME/.muster}/config.toml" ] && one files muster
+command -v hermes >/dev/null 2>&1 && [ -d "\${HERMES_HOME:-$HOME/.hermes}/plugins/muster" ] && one hermes hermes muster
+exit 0`;
+// One backend's status as plain data, every run and request tagged with that backend. { ok: false, error }: this Forge cannot read it.
+// lockedIn: only an explicit true counts, so a status that leaves the key out is never shown as shut in.
+export function runs(status, backend) {
+  if (!status || typeof status !== "object") return { ok: false, error: "status printed no JSON object" };
+  if (status.api !== MUSTER_API) return { ok: false, error: `it speaks surface API ${status.api ?? "?"} and this Forge reads ${MUSTER_API}: update forge` };
+  const str = (v) => (typeof v === "string" && v ? v : null), list = (v) => (Array.isArray(v) ? v : []);
+  const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
+  const rs = list(status.runs).filter((r) => r && str(r.card) && str(r.branch)).map((r) => ({
+    backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: r.branch, worktree: str(r.worktree), agent: str(r.agent),
+    lockedIn: r.locked_in === true, role: str(r.role),
+    state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step),
+    tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
+    pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
+  })).filter((r) => r.state !== "archived"); // its card is gone: a branch that reuses the name is a new track
+  const qs = list(status.requests).filter((q) => q && str(q.id) && str(q.ledger)).map((q) => ({
+    backend, id: q.id, kind: q.kind, ledger: q.ledger, // ledger: the run's card. `card` is a permission's {command, why}, not an id
+    questions: list(q.questions).map((x) => ({ text: String(x.text ?? ""), multi: !!x.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
+    choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
+  }));
+  return { ok: true, runs: rs, requests: qs };
+}
+// MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files?, hermes? }. null: no backend is configured here.
+// Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps that
+// backend's last runs and adds `error` (stale beats empty); so does a code-0 section whose JSON does not parse. A hermes that fails and never answered here is left out: its plugin may be
+// installed and switched off, and an engine that is not set up is silent.
+export function musterEntry(out, prev = null) {
+  const next = {}, has = {}, parts = (out ?? "").split(/^@@/m).slice(1).map((p) => p.split("\n").filter(Boolean));
+  for (const [head] of parts) { const m = /^(files|hermes)-has (\w+)$/.exec(head); if (m) (has[m[1]] ??= []).push(m[2]); }
+  for (const [head, ...body] of parts) {
+    const [b, code] = head.split(" ");
+    if (!BACKENDS.includes(b)) continue;
+    const { error: _was, ...last } = prev?.[b] ?? { ok: false };
+    if (code === "0") { try { next[b] = { ...runs(JSON.parse(body.reverse().find((l) => l.startsWith("{"))), b), has: has[b] ?? [] }; } catch { next[b] = { ...last, error: "status printed no JSON" }; } continue; }
+    if (b === "hermes" && !prev?.hermes) continue;
+    next[b] = { ...last, error: (body.pop() ?? `status exited ${code}`).replace(/^muster: /, "") };
+  }
+  return Object.keys(next).length ? next : null;
+}
+// What the views read: the runs and requests of every backend that answered, which did, and the launch flags of the files backend, the one
+// Home starts new work on because that is where Home can answer. starts: it answers. A machine where only Hermes answers shows its runs
+// read-only and starts nothing from Home. null: none answered.
+export function musterView(entry) {
+  const ok = BACKENDS.filter((b) => entry?.[b]?.ok);
+  return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
+}
+// Each configured backend whose last read failed, for the health indicator. A person reads these, so they name what failed, not the product.
+export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `${b === "hermes" ? "hand-off through Hermes" : "hand-off"}: ${entry[b].error}`);
+// A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
+const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
+export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
+// The program and arguments of an engine subcommand on a run's own backend.
+export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
+
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.
 export function nextLabel(t) {
