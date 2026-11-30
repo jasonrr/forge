@@ -1111,13 +1111,14 @@ def debug_step(run, state):
 
 def ask_root_cause(run, state):
     """Show the human the root cause and ask: fix it, or leave it. Safe to repeat: a design already set means "fix it"
-    was chosen and a crash cut the move to the plan, and a request a crash left open is adopted."""
+    was chosen and a crash cut the move to the plan, and a request a crash cut from the state is adopted, open or
+    already answered: a run has one root-cause step, so any such request is this one."""
     card, directory = run["card"], runs.run_dir(run["card"])
     if state.get("design"):
         return goto(run, state, "plan")
     if not state["request"]:
-        req = next((r for r in decisions.for_ledger(card, "question") if r.get("held") and r["status"] == "open"
-                    and r["questions"][0].get("header") == ROOT_HEADER), None)
+        req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
+                    and r["status"] in ("open", "answered") and r["questions"][0].get("header") == ROOT_HEADER), None)
         if req is None:
             cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
             text = (f"The root cause of {adhoc.said(run['title'], 120)} is found.\n\n{cause}\n\n"
@@ -1133,15 +1134,18 @@ def ask_root_cause(run, state):
                 choices=[ROOT_CHOICES])
         state.update(request=req["id"], why="the root cause is ready to read")
         save(card, state)
+        if req["status"] == "answered":
+            answer(run, state)
+            return
     page(run, state)
 
 
 def root_kind(decision):
-    """A choice typed with its own punctuation is still that choice. Stop and Skip, the words the Pipeline questions
-    end a run with, leave it too: a typed refusal must never be read as a note that builds a fix."""
+    """A choice typed with its own punctuation is still that choice. Stop, Skip and Stop the pipeline, the words the
+    Pipeline questions end a run with, leave it too: a typed refusal must never be read as a note that builds a fix."""
     word = decision.strip().lower().rstrip(".!? ")
     return {"fix it": "fix", "fix": "fix", "leave it": "leave", "leave": "leave", "stop": "leave",
-            "skip": "leave"}.get(word, "note")
+            "stop the pipeline": "leave", "skip": "leave"}.get(word, "note")
 
 
 def leave(run, state):
