@@ -566,20 +566,36 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
 
 def carried(repo, rec, change):
     """True when the deploy recorded last already holds this change's commit: its run was enrolled after a newer
-    release carried it. A roll back's deploy holds an older commit on purpose and is never joined."""
+    release carried it, or it merged before a revert the roll back released. A roll back's deploy is judged once it
+    ended; a failed deploy whose revert is made is not joined, since the revert does not undo the change."""
     d = rec["deploy"]
-    if not d or d["rollback"] or not change["sha"]:
+    if not d or not change["sha"] or d["rollback"] and d["state"] in FOLLOWED:
+        return False
+    made = d["state"] == "failed" and (d.get("revert") or {}).get("step") in ("pr", "merged")
+    if made and change["sha"] not in d["commits"]:
         return False
     return change["sha"] in d["commits"] or waiting(repo, d["sha"], change["sha"])[0] in ("identical", "behind")
 
 
 def join(rec, change):
     """A change the recorded deploy already carried rides with it, as the cards it carried are now: its commit is
-    never deployed again, never asked about, and the deploy's commit never moves back."""
+    never deployed again, never asked about, and the deploy's commit never moves back. Its commit joins the deploy's,
+    in the order they merged, so a roll back reverts it. A roll back's deploy holds the change unreverted: it is live,
+    released or not live as that deploy ended, and never reads rolled back."""
     d = rec["deploy"]
+    if d["rollback"]:
+        change.update({"live": {"state": "live", "live_at": time.time()}, "released": {"state": "released"}}.get(
+            d["state"], {"state": "not-live"}), decision=None)
+        save(rec)
+        return
     peer = next((c for c in rec["changes"] if c["card"] in d["cards"]), {"state": "deploying"})
     change.update({k: peer[k] for k in ("state", "live_at") if k in peer}, decision=None)
     d["cards"].append(change["card"])
+    if change["sha"] not in d["commits"]:
+        when = {c["sha"]: c["merged_at"] or "" for c in rec["changes"] if c.get("sha")}
+        at = change["merged_at"] or ""
+        d["commits"].insert(next((i for i, c in enumerate(d["commits"]) if when.get(c, "") > at), len(d["commits"])),
+                            change["sha"])
     save(rec)
 
 
@@ -1220,37 +1236,33 @@ def drop(clone, folder):
     core.run(git_in(clone, "worktree", "remove", "--force", str(folder)), env=publish.repo_only_env())
 
 
+def ours(pr, rec):
+    """True for the revert pull request this roll back made: from this repository, into the base, at the commit it
+    pushed. A pull request a stranger opened from a fork branch of the same name is none of these."""
+    return (not pr.get("isCrossRepository") and pr.get("baseRefName") == rec["base"]
+            and pr.get("headRefOid") == rec["deploy"]["revert"].get("head"))
+
+
 def revert_pr(repo, rec):
     """The step `start`: one pull request that reverts every commit the failed deploy carried, newest first, made by
-    the bot as publish.publish makes a role's. One already open or merged on the branch is adopted, so a replay makes
-    none twice. The revert branch is only ever written here: a replay after a push whose pull request was not made
-    pushes its own new commits over it."""
+    the bot as publish.publish makes a role's. The revert commit is saved as `head` before it is pushed, so a replay
+    adopts its own pull request, or its own push, and makes none twice. The push is never a force: a revert branch
+    that holds other commits stops the roll back."""
     d = rec["deploy"]
     sha, base, revert = d["sha"], rec["base"], d["revert"]
-    branch = f"fix/revert-{sha[:7]}"
-    prs = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
-                               "--json", "url,state,headRefOid"], env=publish.bot_env()))
-    url = next((pr["url"] for pr in prs if pr["state"] in ("OPEN", "MERGED")), None)
+    branch, reverted = f"fix/revert-{sha[:7]}", list(reversed(d["commits"]))
+    prs = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all", "--json",
+                               "url,state,headRefOid,isCrossRepository,baseRefName"], env=publish.bot_env()))
+    url = next((pr["url"] for pr in prs if pr["state"] in ("OPEN", "MERGED") and ours(pr, rec)), None)
     if url is None:
-        reverted = list(reversed(d["commits"]))
         clone = config.repos()[repo][0]
-        folder = config.data_dir() / "release" / f"revert-{sha[:7]}"
-        core.run(git_in(clone, *publish.HELPER, "fetch", "origin", base), env=publish.bot_env())
-        if folder.exists():  # a worktree a crash left
-            drop(clone, folder)
-        core.run(git_in(clone, "worktree", "add", "--detach", str(folder), f"origin/{base}"),
-                 env=publish.repo_only_env())
-        try:
-            # The author is the operator's, read from their own config; the commit itself reads only the clone's.
-            name = core.run(["git", "-C", str(clone), "config", "user.name"]).strip()
-            email = core.run(["git", "-C", str(clone), "config", "user.email"]).strip()
-            core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "--no-edit",
-                            *reverted), env=publish.repo_only_env())
-            core.run(git_in(folder, *publish.HELPER, "push", "origin", f"+HEAD:refs/heads/{branch}"),
-                     env=publish.bot_env())
-        finally:
-            if folder.exists():
-                drop(clone, folder)
+        ref = f"refs/heads/{branch}"
+        pushed = core.run(git_in(clone, *publish.HELPER, "ls-remote", "origin", ref),
+                          env=publish.bot_env()).split()[:1] if revert.get("head") else []
+        if pushed != [revert.get("head")]:
+            if pushed:
+                raise core.LaunchError(f"{branch} holds commits this roll back did not make")
+            push_revert(clone, rec, branch, reverted)
         why = d.get("why") or "it is not live"
         text = (f"This reverts the release of {sha} to {deployed_to(rec)}, made "
                 f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(d['moved_at']))}. It is not live: {why}.\n\n"
@@ -1262,26 +1274,57 @@ def revert_pr(repo, rec):
     save(rec)
 
 
+def push_revert(clone, rec, branch, reverted):
+    """Revert the commits in a worktree of the base, save the revert commit as `head`, and push it to `branch`."""
+    sha, base, revert = rec["deploy"]["sha"], rec["base"], rec["deploy"]["revert"]
+    folder = config.data_dir() / "release" / f"revert-{sha[:7]}"
+    core.run(git_in(clone, *publish.HELPER, "fetch", "origin", base), env=publish.bot_env())
+    if folder.exists():  # a worktree a crash left
+        drop(clone, folder)
+    core.run(git_in(clone, "worktree", "add", "--detach", str(folder), f"origin/{base}"), env=publish.repo_only_env())
+    try:
+        # The author is the operator's, read from their own config; the commit itself reads only the clone's.
+        name = core.run(["git", "-C", str(clone), "config", "user.name"]).strip()
+        email = core.run(["git", "-C", str(clone), "config", "user.email"]).strip()
+        core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "--no-edit",
+                        *reverted), env=publish.repo_only_env())
+        revert["head"] = core.run(git_in(folder, "rev-parse", "HEAD"), env=publish.repo_only_env()).strip()
+        save(rec)
+        core.run(git_in(folder, *publish.HELPER, "push", "origin", f"HEAD:refs/heads/{branch}"), env=publish.bot_env())
+    finally:
+        if folder.exists():
+            drop(clone, folder)
+
+
 def revert_merge(repo, rec):
     """The step `pr`: merged with the human's login once GitHub's checks pass, up to DEPLOY_WAIT from the roll back's
-    start. A merge is read back on the next pass before the step moves on."""
+    start, and only at the commit the roll back pushed. A merge is read back on the next pass before the step moves
+    on. A pull request that cannot be read or merged is tried again each pass until DEPLOY_WAIT."""
     revert = rec["deploy"]["revert"]
-    pr = decisions.view(revert["pr"], "state,headRefOid,mergeCommit,mergeStateStatus,statusCheckRollup",
-                        decisions.human_gh_env())
-    if pr["state"] == "MERGED":
-        revert.update(sha=pr["mergeCommit"]["oid"], step="merged")
-        save(rec)
+    try:
+        pr = decisions.view(revert["pr"], "state,headRefOid,mergeCommit,mergeStateStatus,statusCheckRollup,"
+                            "isCrossRepository,baseRefName", decisions.human_gh_env())
+        if pr["state"] == "MERGED" and ours(pr, rec):
+            revert.update(sha=pr["mergeCommit"]["oid"], step="merged")
+            save(rec)
+            return
+        if pr["state"] != "OPEN":
+            stuck(repo, rec, f"The roll back was not merged: its pull request is {pr['state'].lower()}")
+            return
+        if not ours(pr, rec):
+            stuck(repo, rec, "The roll back was not merged: its pull request changed after it was made")
+            return
+        word, why = checks(pr)
+        if word == "green":
+            core.run(["gh", "pr", "merge", revert["pr"], "--squash", "--match-head-commit", revert["head"]],
+                     env=decisions.human_gh_env())
+            return
+    except core.CommandError as error:
+        if time.time() - revert["at"] <= DEPLOY_WAIT:
+            raise
+        stuck(repo, rec, f"The roll back was not merged: {adhoc.last_line(error)}")
         return
-    if pr["state"] == "CLOSED":
-        stuck(repo, rec, "The roll back was not merged: its pull request was closed")
-        return
-    word, why = checks(pr)
-    if word == "green":
-        core.run(["gh", "pr", "merge", revert["pr"], "--squash", "--match-head-commit", pr["headRefOid"]],
-                 env=decisions.human_gh_env())
-        revert["head"] = pr["headRefOid"]
-        save(rec)
-    elif word == "no":
+    if word == "no":
         stuck(repo, rec, f"The roll back was not merged: {why}")
     elif time.time() - revert["at"] > DEPLOY_WAIT:
         stuck(repo, rec, f"The roll back was not merged: its checks did not pass within {DEPLOY_WAIT // 60} minutes")
@@ -1293,6 +1336,13 @@ def revert_release(repo, rec):
     d = rec["deploy"]
     sha = d["revert"]["sha"]
     if rec["branch"] != rec["base"]:
+        # advance moves to a commit of the base: one past the revert's parent would release what nobody approved
+        others = [c["sha"] for c in waiting(repo, rec["branch"], sha)[1] if c["sha"] != sha]
+        if others:
+            stuck(repo, rec, f"The roll back was merged and not released: releasing it would also release "
+                             f"{len(others)} other commit{'s' * (len(others) != 1)} of {rec['base']} "
+                             f"({', '.join(c[:7] for c in others[:SHOWN])})")
+            return
         try:
             advance(repo, rec, sha)
         except Refused as why:
