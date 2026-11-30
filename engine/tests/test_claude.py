@@ -139,8 +139,7 @@ def test_role_launch_args_wall_the_session_off_from_user_settings_and_mcp():
 
 
 def test_a_role_with_write_but_not_edit_writes_only_where_it_may():
-    # The debugger: a shell write can be refused by Claude Code's command check in dontAsk (seen live), so its
-    # report goes through the Write tool. A bare "Edit" deny would cover Write too, so none is added.
+    # The debugger writes its report with the Write tool. A bare "Edit" deny would cover Write too, so none is added.
     permissions = claude.role_settings(["h"], {**DEBUGGER, "tools": ["Bash", "Read", "Write", "Glob", "Grep"]})["permissions"]
     assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)", "Edit(//s/**)", "Bash"]
     assert permissions["deny"] == ["WebFetch", "WebSearch", "Agent", "NotebookEdit", "Edit(//wt)", "Edit(//wt/**)"]
