@@ -84,7 +84,8 @@ class Fake:
                                "body": rest[rest.index("--body") + 1], "created_at": int(time.time()) - 60}
             self.keys.setdefault(key, []).append(cid)
             return json.dumps({"id": cid, "status": "ready", "assignee": None, "created_at": int(time.time())})
-        card = rest[rest.index("--") + 1] if verb == "block" else rest[0]
+        # block's two forms: `block -- <card> <text>` (hold) and `block --kind <kind> <card> <text>` (report_failure)
+        card = (rest[rest.index("--") + 1] if "--" in rest else rest[-2]) if verb == "block" else rest[0]
         if card not in self.cards:
             raise core.CommandError(f"hermes kanban: exit 1\nno such task: {card}")
         c = self.cards[card]
@@ -95,7 +96,8 @@ class Fake:
             c["comments"].append(rest[1])
         elif verb == "block":
             assert c["status"] == "ready", "hermes refuses a second block"
-            kind = rest[rest.index("--kind") + 1] if "--kind" in rest[:rest.index("--")] else None
+            options = rest[:rest.index("--")] if "--" in rest else rest[:-2]
+            kind = options[options.index("--kind") + 1] if "--kind" in options else None
             c["blocks"].append(kind)
             c["status"] = "blocked"
         elif verb == "unblock":
@@ -540,6 +542,25 @@ def test_recover_releases_a_hold_onto_the_handed_off_route(fake, handed, capsys,
         assert tick() == 0
     assert [kw["issue"] for kw in handed] == [493, 494] and handed[1]["card"] == card
     assert tick() == 0 and held(fake, 494)["finished"] is True and len(handed) == 2
+
+
+def test_a_released_hold_whose_start_failed_is_not_started_again_unasked(fake, handed, monkeypatch):
+    tick()
+    card, working, refused = fake.card_of(494), adhoc.launch_run, []
+
+    def refuse(*args, **kw):
+        refused.append(kw["issue"])
+        raise core.LaunchError("srt is not on PATH")  # before the run is registered
+
+    monkeypatch.setattr(adhoc, "launch_run", refuse)
+    recover = lambda: intake.recover(argparse.Namespace(card=card, resend=False, adopt=False))  # noqa: E731
+    assert recover() == 1
+    for _ in range(3):
+        assert tick() == 0
+    assert refused == [494] and held(fake, 494)["finished"] is True
+    assert fake.cards[card]["status"] == "blocked" and fake.cards[card]["blocks"] == [None, "capability"]
+    monkeypatch.setattr(adhoc, "launch_run", working)  # the cause is fixed and the human asks again
+    assert recover() == 0 and [kw["issue"] for kw in handed] == [493, 494]
 
 
 @pytest.mark.parametrize("record", [("runs", "run.json"), ("intake", "needed.json")])

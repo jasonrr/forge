@@ -390,14 +390,15 @@ def record_verdict(link, number, verdict):
 
 
 def launch(issue, rec):
-    """Start a released hold (intake.start_issue); then its card's pings follow the run's topic only."""
+    """Start a released hold (intake.start_issue); then its card's pings follow the run's topic only. A start that
+    failed finishes the record too: it blocked the card, and the sweep never starts it again unasked."""
     launched = intake.start_issue(rec["repo"], issue, rec["card"], {"id": rec["event"]}, rec["auto"])
-    if launched is None:
-        return None
     with launcher.launch_lock(core.intake_dir() / rec["card"]):
         rec = load(rec["card"])
         rec["finished"] = True
         save(rec)
+    if launched is None:
+        return None
     target = conversation.target(rec["card"])
     if target["thread_id"]:  # the hold subscribed the main chat; the run's pings belong in its topic alone
         with contextlib.suppress(core.CommandError):  # "no such subscription": already gone
