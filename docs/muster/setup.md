@@ -118,7 +118,7 @@ or malformed.
 | `worktrees` | `~/.herdr/worktrees` | herdr's worktree directory, which herdr-core shares. Orca uses its own, `~/orca/workspaces`. |
 | `branch_prefix` | `muster/` | Issue branches are named `<prefix><issue number>`. Must be non-empty and used only by Muster, because cleanup treats worktrees on those branches as its own. |
 
-With an agent kind that has roles (Claude Code or Codex), a labelled bug is handed off to a debugger run and any
+With an agent kind that has roles on your host (Claude Code or Codex; pi or omp on herdr-core), a labelled bug is handed off to a debugger run and any
 other labelled issue waits for a design you write with the coordinator; see
 [issue runs](reference.md#issue-runs). Both need `srt` (see [roles](#roles)). Without it the issue's card is
 blocked and says so.
@@ -127,7 +127,7 @@ blocked and says so.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`) run on `claude` and `codex`; `pi` and `omp` roles are refused for now. |
+| `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`, `--bug`) run on every kind; `pi` and `omp` roles need `host: herdr-core` (see [Codex, pi and omp](#codex-pi-and-omp)). |
 | `host` | `herdr` | Terminal host for new runs: `herdr` (the herdr TUI), `orca` or `herdr-core`. A run keeps the host it started on, so changing this never moves a running job. |
 | `agent_model` | empty | The model passed to the `agent_kind` agent's CLI (`--model`; Codex `-m`). Empty: that agent's own default (Claude Code: `opus`). A run on another kind (`--agent`) gets `--model` if given, else its own default. |
 | `board` | `muster` | The Hermes kanban board. Give Muster its own board, and create it before the first tick. |
@@ -157,10 +157,25 @@ blocked and says so.
   - There is no per-tool list (Codex has none): the role's tool list is ignored, and the profile is the wall.
   - The agent's shell does not put the worktree's `.venv/bin` and `node_modules/.bin` first on `PATH`, so the brief tells the agent to run them by path.
   - The verify command and `role_prepare` still run in `srt`, so a Codex role needs the same `srt` setup as a Claude one.
-- **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent asks by running `hook notification` with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by your Hermes agent when you ask it to send it. A design approval or revision from the channel is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
+- **pi and omp roles** (`--role`, `--plan`, `--design`, `--bug`): on herdr-core only. The herdr TUI host starts the agent itself and cannot wrap it (https://github.com/jasonrr/forge/issues/105). Orca's view of an agent under srt is not measured yet (https://github.com/jasonrr/forge/issues/104). Both refuse these roles before any card, and a labelled issue on those hosts goes to the old builder.
+  - The agent runs whole inside `srt`: `srt --settings <run>/settings-N.srt.json -- <pi or omp, as found on PATH> …`. The settings are the role's contract, plus: the session's own agent directory (writable), the harness's install and muster's `pi_events.ts` (readable; for omp also `~/.omp/natives`), a terminal (`allowPty`), and `role_agent_domains` as the only hosts.
+  - `role_agent_domains` (default empty) names the model API hosts, for example `api.openai.com`, `api.anthropic.com` or `openrouter.ai`, with no wildcards. With it empty, a pi or omp role is refused before any card.
+  - The role's model must be `provider/model` (`--model`, `agent_model`, `reviewer_model` or `model_tiers`, for example `sonnet=openai/gpt-5.4-mini`), because your own pi or omp settings do not load in a role. A claude or codex role refuses such a name when it comes from `reviewer_model` or `model_tiers`; one typed with `--model` (a Bedrock ARN, say) is used as typed. A `--bug` or `--design` run needs all three tiers mapped.
+  - pi runs on `node`. If your `node` lives under your home (nvm, `~/.local`), add its install folder to `sandbox_reads`, or a pi role is refused.
+  - Each session gets a new agent directory: `<run>/pi-agent-N` (`PI_CODING_AGENT_DIR`) or `<run>/omp-N` (`PI_CONFIG_DIR`, agent directory `agent/`). It is removed when the session ends or the run is retired. Your own config, extensions, skills, rules and sessions never load. An agent that could write your harness's config would get out of its lock the next time you start it.
+  - Credentials: only the one for the session's model's provider goes in, and the start is refused before any card when there is none.
+    - omp with a login for that provider (`/login` to a subscription): at each session start, outside the lock, muster runs `omp token <provider>` (so omp renews the access token in your own store when it has run out), takes the login with the latest expiry from `omp auth export` (refused when it has less than 10 minutes left: run `omp` and log in again), rebuilds it from a fixed list of fields with an empty refresh token, and imports it into the session's own store (`omp auth import` with `PI_CONFIG_DIR` and `PI_CODING_AGENT_DIR` set to the session's folders, never your own). The role gets an access token that expires (seen: anthropic 8 hours, openai-codex about 9 days, cursor about 59 days) and no refresh token, so it can never renew it, and your own login keeps its refresh token. A turn that outlives its token fails, and nothing renews it: send the work back or recover the run, which starts a new session with a new token.
+    - omp with only an API key for that provider: the same import, of an entry holding only the key (`{"type": "api_key", "key": …}`).
+    - pi: an `api_key` entry of pi's `~/.pi/agent/auth.json` (a `!command` key or an env-var name does not count). A pi login is not carried into a role yet (https://github.com/jasonrr/forge/issues/146): add an API key with pi's `/login`, or run the role on omp.
+  - A pi or omp role can read the credential it runs on: the harness needs it in its process. For an API key, use one scoped for this (its own provider project, a spending cap).
+  - Tools: a coder and a planner get pi's `read,bash,edit,write,grep,find,ls` or omp's `read,bash,edit,write,grep,glob`; a debugger and a reviewer the same without `edit`. Off: extension discovery, MCP, skills (pi `-ne --no-mcp -ns`), the repository's own `.pi/` files (`-na`), omp's rules, LSP and project MCP files (`mcp.enableProjectConfig: false`), and omp's approval prompts (`--auto-approve`). The repository's `AGENTS.md` still loads.
+  - Inside the lock `muster hook` cannot run. The extension writes each prompt, turn end and session end as a file in `<run>/cache/events`, and muster takes them at each flush and while it waits for a prompt's evidence.
+  - A writable path or agent directory that is a link refuses the start.
+  - After an omp upgrade, start omp once outside a role, so it unpacks `~/.omp/natives/<version>`, which a role can only read.
+- **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`) with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by your Hermes agent when you ask it to send it. A design approval or revision from the channel is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
 - **Session end.** Codex reports no session end muster can tell from `/new` or `/clear`, so muster registers none: a Codex run whose pane no longer runs Codex is ended by the next flush.
 - **No permission bridge** for these kinds.
-- **Hosts.** herdr TUI, herdr-core and Orca can host them, Orca untested live.
+- **Hosts.** herdr TUI, herdr-core and Orca can host plain runs (Orca untested live); pi and omp roles need herdr-core.
 - **macOS permission dialog.** The first time Codex runs in a new place, macOS may show a permission dialog that blocks every Codex process until a person answers it (seen 2026-11-29: all Codex commands hung for 15 minutes). If Codex runs hang, look for the dialog and answer it.
 
 ### Operating profile
@@ -280,6 +295,7 @@ and Anthropic's sandbox runtime, pinned:
   network, so what it needs must be installed here. Whatever is untracked when it finishes (a `.venv`,
   `node_modules`) is never published.
 - `role_prepare_domains` (default `pypi.org`, `files.pythonhosted.org`, `registry.npmjs.org`).
+- `role_agent_domains`: the model API hosts a pi or omp role may reach ([above](#codex-pi-and-omp)).
 - Pipelines (`muster launch --plan`) need the same `srt` setup, `sandbox_reads` and `role_prepare` as roles.
 - `reviewer_model`: `owner/name=model` entries. The model the reviewer role (pipeline runs only) uses for that repo;
   default `sonnet`.
@@ -303,7 +319,8 @@ is the worktree's `.venv/bin` and `node_modules/.bin`, the folders holding `srt`
 
 After changing Claude Code, the runtime or `muster/roles.py`, run the attack test:
 `ROLES_LIVE=1 bash scripts/test-engine.sh tests/test_roles_live.py`.
-After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled`.
+After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled_codex`.
+After changing pi, omp, `muster/pi.py` or `muster/omp.py`, run `KINDS_LIVE=1 KINDS_LIVE_MODEL_PI=<provider/model> KINDS_LIVE_MODEL_OMP=<provider/model> bash scripts/test-engine.sh tests/test_kinds_live.py::test_a_walled_pi_or_omp_role_writes_its_worktree_and_nothing_else`.
 After changing `muster/ledger.py`, `core.kanban` or the Hermes version, run the real-Hermes ledger contract:
 `KANBAN_LIVE=1 bash scripts/test-engine.sh tests/test_kanban_contract.py` (`publish.sh` always sets it).
 
