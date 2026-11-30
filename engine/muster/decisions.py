@@ -875,21 +875,25 @@ def _merge(req, boot):
               "autoMergeRequest")
     pr = view(req["pr"], fields, env)
     draft_ok = bool(skipped_pipeline(req["ledger"]))
-    if draft_ok and pr.get("isDraft"):  # a pipeline with skipped work left its pull request a draft
+    why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
+    if not why and draft_ok and pr.get("isDraft"):  # a pipeline with skipped work left its pull request a draft
         from . import publish, runs
 
         try:
             publish.ready(runs.load(req["ledger"]))
-            for attempt in range(READBACK_TRIES):
-                if attempt:
-                    time.sleep(READBACK_WAIT)
-                pr = view(req["pr"], fields, env)
-                if not pr.get("isDraft"):
-                    break
-        except core.CommandError as caught:
-            fail(rid, str(caught).strip().splitlines()[-1])
+        except (core.CommandError, core.LaunchError) as caught:
+            fail(rid, (str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1])
             return
-    why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)
+        for attempt in range(READBACK_TRIES):
+            if attempt:
+                time.sleep(READBACK_WAIT)
+            try:
+                pr = view(req["pr"], fields, env)
+            except (core.CommandError, ValueError):
+                continue
+            if not pr.get("isDraft"):
+                break
+        why = refusal(run, req["pr"], pr, head)  # a fresh read: still ours, and no longer a draft
     if not why and pr.get("mergeStateStatus") not in MERGEABLE:
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if why:

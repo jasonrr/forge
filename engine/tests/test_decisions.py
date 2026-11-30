@@ -523,6 +523,22 @@ def test_merge_marks_a_skipped_pipelines_draft_ready_first(world, monkeypatch):
     assert [a[2] for a, _ in world.calls] == ["view", "view", "view", "merge", "view"]
 
 
+def test_merge_refuses_a_moved_draft_before_marking_it_ready(world, monkeypatch):
+    readies = ready_first(world, monkeypatch)
+    world.pr["headRefOid"] = "b" * 40
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and "stale" in outcome and readies == [] and world.merge_calls() == []
+
+
+def test_a_ready_with_no_open_pull_request_fails_the_merge(world, monkeypatch):
+    ready_first(world, monkeypatch, error=core.LaunchError("no open pull request"))
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid) == ("failed", "no open pull request") and world.merge_calls() == []
+
+
 def test_a_failed_ready_fails_the_merge_with_its_last_line(world, monkeypatch):
     ready_first(world, monkeypatch, error=core.CommandError("gh: exit 1\nGraphQL: not allowed"))
     rid = build(world, {"action": "merge"})
