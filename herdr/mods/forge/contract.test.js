@@ -111,3 +111,36 @@ test("herdr review: the brief reaches the pane as a file, never as a shell argum
   assert.ok(!text.includes('"<brief>"'));
   assert.ok(text.includes('herdr agent prompt <pane-id> "Read <TREE>/.review-<n>.md, delete it, then follow it."'));
 });
+
+const HAND = ["brainstorm", "plan", "debug", "start"];
+const handing = (name) => {
+  const text = skill(name), at = text.indexOf("\n## Handing off\n");
+  assert.ok(at >= 0, `${name} has no Handing off section`);
+  const rest = text.slice(at + 1), end = rest.indexOf("\n## ", 1);
+  return (end < 0 ? rest : rest.slice(0, end)).trimEnd();
+};
+
+test("hand-off: the four skills hold one identical Handing off section, in the design's words", () => {
+  const first = handing(HAND[0]);
+  for (const name of HAND.slice(1)) assert.equal(handing(name), first, name);
+  for (const words of [
+    "How do you want to hand this over?",
+    "**Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.",
+    "**Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.",
+    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "ls-files --error-unmatch",
+  ]) assert.ok(first.includes(words), words);
+});
+
+test("hand-off: each skill starts from its own written thing, and none sends a brief without a role", () => {
+  assert.ok(skill("brainstorm").includes("--design docs/decisions/<design-file>"));
+  assert.ok(skill("plan").includes("--plan docs/plans/<plan-file>"));
+  assert.ok(skill("debug").includes('--bug "$REPORT"') && skill("debug").includes('--brief "$REPORT" --role debugger'));
+  assert.ok(skill("start").includes('--brief "$BRIEF" --role coder --verify "$VERIFY"'));
+  for (const name of HAND) for (const line of skill(name).split("\n")) if (line.includes("--brief")) assert.ok(line.includes("--role"), `${name}: ${line}`);
+  assert.ok(skill("setup").includes("`build-with: together` or `build-with: handed-off`"));
+});
+
+test("words: no skill uses a word the design bans", () => {
+  for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
+    assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b/i, name);
+});

@@ -14,6 +14,7 @@ You are the router. The person (or the Herdr forge panel) gave you an issue numb
 
 - **`HERE` ≠ `ROOT`** — you are in a worktree (the panel put you here, or it is a build worktree under `.claude/worktrees/`). Work in place, whatever the branch is called. Never make another.
 - **`HERE` = `ROOT`** (you were run in the main checkout): make the track's worktree first, then go on **inside it**.
+  - **A small job can be handed off instead** (check this before you make any worktree). When you were given an issue, run `gh issue view` (step 1 of "Read, then route" below) now, before the worktree sub-bullets, and read it whole. All of these must hold. It is not a shelved track. It is one change whose approach the text already states, with no design choice left and nothing to diagnose. The repo documents a test command: look in `AGENTS.md`, `CLAUDE.md`, `README.md`, `CONTRIBUTING.md`, the `test` script of `package.json` and a `test` target of a `Makefile`, in that order, and use the first one exactly as written. It must finish within 300 seconds with no network. Never make one up. If any of these does not hold, or the repo documents no test command, offer no hand-off and do not mention one: go on with the next sub-bullet. If all hold, go to **Handing off** below. Only after its Check passes, say this immediately before its question: "This would be a small job: one agent makes the change and it is tested with `<test command>`. No second agent checks it before the pull request opens." When nothing can be handed off, or the answer is **Work on it together**, go on with the next sub-bullet. For **Hand it off**: write the job to a file (`BRIEF=$(mktemp)`) in your own words, so it stands alone: what to change, where, and how to tell it is done. The agent that takes it is shut in and cannot read the issue or ask you. Put the test command in `VERIFY` with a quoted heredoc, as the **Hand off** sub-bullet below does for `TASK`. `<branch>` is the branch the next sub-bullet works out, `<title>` is the issue's title or the brief's first line, and `<what it starts from>` is `--brief "$BRIEF" --role coder --verify "$VERIFY"`. Make no worktree and route to no other skill.
   - **Branch**, exactly as the panel computes it (`herdr/mods/forge/model.js` `branchFor`): a **shelf** issue's body (the `shelved` label or a `Shelved:` title) names it (`Branch: \`…\``) — a `Branch:` line on any other issue is ignored; use it if it matches `^[A-Za-z0-9][A-Za-z0-9._/-]*$`; else `fix/<slug>` when the issue carries the `bug` label, else `feat/<slug>`. Slug = title (or brief) lower-cased, every run of characters outside `a-z0-9` → `-`, leading/trailing `-` removed, cut to 40 characters, trailing `-` removed again; if the slug comes out empty (e.g. a non-Latin title), use `issue-<n>` for an issue, else `work`.
   - **Path**: `P="$HOME/.herdr/worktrees/$(basename "$ROOT")/<branch with / replaced by ->"`. If `$P` exists already, stop and say so.
   - **Create** (desktop app or plain Claude Code): `git -C "$ROOT" fetch -q origin main`. If the branch did not come from a shelf issue and already exists locally, don't reuse it: take the first free `<branch>-2`, `-3`, … (up to `-9`; free = no local ref and not on `origin` per `git ls-remote --exit-code --heads origin refs/heads/<b>`, where exit 2 means absent and any other failure means stop and say so), and derive `$P` from that name; if `-2`…`-9` are all taken, stop and ask for another title. If it came from a shelf: when it exists only on `origin`, run `git -C "$ROOT" fetch -q origin <b>:<b>` first (if that fails, stop and say so); when it exists locally too, run the same fetch to fast-forward it, ignoring a refusal. Then, if `git -C "$ROOT" show-ref --verify --quiet refs/heads/<branch>`: `git -C "$ROOT" worktree add "$P" <branch>`; else `git -C "$ROOT" worktree add --no-track -b <branch> "$P" origin/main`.
@@ -33,6 +34,36 @@ You are the router. The person (or the Herdr forge panel) gave you an issue numb
    - The text describes something that is broken — an error, a wrong result, a failing test, "used to work" — → `/forge:debug` with the issue as the report.
    - Otherwise → `/forge:brainstorm` with the issue or brief as the request.
 4. Say the route in one line ("#42 reads as a bug → /forge:debug") and run that skill. Do not ask which; if the text is genuinely both, debug first — a fix that turns out to need a design exits into /forge:plan on its own.
+
+## Handing off
+
+Skip this section unless a step above sent you here.
+
+**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+
+**Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
+
+> How do you want to hand this over?
+>
+> - **Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.
+> - **Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.
+
+List first, with `(default)` after its name, the answer the dev-loop file names: `grep '^build-with:'` in `.claude/dev-loop.md` (or the older `.claude/tally-dev-loop.md` when only that exists) prints `build-with: together` or `build-with: handed-off`. No such line means `together`.
+
+**Work on it together:** go on as the step that sent you here says.
+
+**Hand it off:** if both commands in the check exited 0, ask one more question first: "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
+
+    ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+    OUT=$(<M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>) &&
+      printf '%s' "$OUT" | jq -r '.plan // empty, .design // empty' | while IFS= read -r p; do git -C "$ROOT" ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || rm -f -- "$ROOT/$p"; done
+
+- `<branch>` is new and is `feat/<slug>`, `fix/<slug>`, `chore/<slug>` or `deps/<slug>`, in lower case. `<title>` is one line with no quote characters.
+- Add `--issue <n>` when the work came from issue `<n>` and `<M> launch --help | grep -q -- --issue` exits 0.
+- The last line removes the drafts the hand-off took. The launch prints, as `plan` and `design`, the paths its first commit carries, and a draft left in the main checkout would block the pull that later brings the merged file back. It removes a file only when git does not track it.
+- After a launch that worked, tell the human: "Handed off on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to handed-off work.
+- A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to work on it together. Do not launch again on another branch.
+- Never pass `--brief` without `--role`.
 
 ## Never
 

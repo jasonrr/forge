@@ -36,6 +36,8 @@ First reread the plan yourself for placeholders and interface mismatches. Then d
 
 The ambiguity pass cannot find a plan that is unambiguous and wrong, and that is where the expensive defects live — a design error in the plan's own code reaches the implementer as an instruction not to deviate.
 
+**First, go to Handing off below**, in every environment. When nothing can be handed off, or the answer is **Work on it together**, go on with the bullets below, unchanged. In herdr or the desktop app, put the hand-over question first in the same prompt as the two questions below, so there is still one round trip, and ignore the other two answers when the answer is **Hand it off**. On a connected machine without a Herdr window (`$HC_TERMINAL_ID` set but `herdr-app status` fails), where the prompt below is skipped and **Inline** is taken, ask the hand-over question alone. Outside herdr it is the only question. For **Hand it off**: `<what it starts from>` is `--plan docs/plans/<plan-file>`, `<branch>` is the branch in the plan's header, and `<title>` is the plan's goal. The run's first commit carries the plan and the design its `**Design:**` line names. A plan that `muster plan check` (above) refused is refused again at launch, so fix it first.
+
 Then hand off to the build:
 
 - **In herdr (`HERDR_ENV=1`) or the Herdr desktop app (`$HC_TERMINAL_ID` set):** On a connected machine without a Herdr window (`$HC_TERMINAL_ID` set but `herdr-app status >/dev/null 2>&1` fails) there is no space to dispatch into: skip this prompt and take **Inline**. Otherwise: one prompt carrying two questions (use AskUserQuestion when available). First: dispatch to a new worktree / build inline here / defer. Second, "builder model?" — offer the repo's configured default first, with `(default)` in its label, then the other two of `opus` / `sonnet` / `fable`. Read the default from the dev-loop file with `grep '^builder-model:'`, falling back to `opus` when the key or the file is absent. One prompt, two questions — never a second round trip. The model answer applies only to the Dispatch branch; on Inline or Defer, ignore it.
@@ -47,6 +49,7 @@ Then hand off to the build:
 
 ## Dispatch contract
 
+None of this section applies to work handed off under **Handing off**.
 A dispatched build is fire-and-**report**, not fire-and-forget. You still never poll it: no
 `herdr agent wait`, no reading its pane to mirror progress. The child pushes exactly once, at
 its final exit. (The worktree-dispatch design rejected *the dispatcher pulling*; this is *the
@@ -115,3 +118,33 @@ Monitor on the pane's agent status, or a wakeup sized to the plan's expected dur
 polling (see above).
 
 In the desktop app, that one check is `hc get <terminal>` plus `hc read --lines 40 <terminal>`, once — then tell the human what you saw. A plain shell at that terminal means the build *agent* is gone (most likely a reboot: the app brings terminals back as shells, not as the agent). The work is not: the worktree, its commits, and any uncommitted changes are still on disk. Tell the human, and offer to resume it in that shell — for a Claude build, `hc send <terminal> "claude --continue"` (the shell's folder is the worktree, so it picks up that session; the original report-back instruction is in it).
+
+## Handing off
+
+Skip this section unless a step above sent you here.
+
+**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+
+**Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
+
+> How do you want to hand this over?
+>
+> - **Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.
+> - **Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.
+
+List first, with `(default)` after its name, the answer the dev-loop file names: `grep '^build-with:'` in `.claude/dev-loop.md` (or the older `.claude/tally-dev-loop.md` when only that exists) prints `build-with: together` or `build-with: handed-off`. No such line means `together`.
+
+**Work on it together:** go on as the step that sent you here says.
+
+**Hand it off:** if both commands in the check exited 0, ask one more question first: "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
+
+    ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+    OUT=$(<M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>) &&
+      printf '%s' "$OUT" | jq -r '.plan // empty, .design // empty' | while IFS= read -r p; do git -C "$ROOT" ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || rm -f -- "$ROOT/$p"; done
+
+- `<branch>` is new and is `feat/<slug>`, `fix/<slug>`, `chore/<slug>` or `deps/<slug>`, in lower case. `<title>` is one line with no quote characters.
+- Add `--issue <n>` when the work came from issue `<n>` and `<M> launch --help | grep -q -- --issue` exits 0.
+- The last line removes the drafts the hand-off took. The launch prints, as `plan` and `design`, the paths its first commit carries, and a draft left in the main checkout would block the pull that later brings the merged file back. It removes a file only when git does not track it.
+- After a launch that worked, tell the human: "Handed off on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to handed-off work.
+- A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to work on it together. Do not launch again on another branch.
+- Never pass `--brief` without `--role`.
