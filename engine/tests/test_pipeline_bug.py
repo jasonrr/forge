@@ -319,3 +319,15 @@ def test_a_design_needed_card_is_not_given_a_branch_another_run_holds(issue):
         design_launch(p)
     assert p["board"]["cards"]["t_need"] == "ready" and not (runs.run_dir("t_need") / "run.json").exists()
     assert design_launch(p, "feat/y")["card"] == "t_need"
+
+
+@pytest.mark.parametrize("status", ["ready", "done"])
+def test_the_branch_of_a_design_needed_run_is_refused_before_any_card(issue, status):
+    p = issue
+    needed(p, "t_need")
+    design_launch(p)
+    p["board"]["cards"]["t_need"] = status  # keyed by no run:<repo>:<branch>, so the create would not find it
+    cards = dict(p["board"]["cards"])
+    with pytest.raises(core.LaunchError, match="o/r feat/x already has run t_need"):
+        adhoc.launch_run(p["clone"]["path"], "feat/x", "Build it", None, design=str(p["design"]))
+    assert p["board"]["cards"] == cards

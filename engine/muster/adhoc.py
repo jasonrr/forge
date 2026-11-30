@@ -544,13 +544,15 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     with open(runs.runs_dir() / "launch.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
         card = card or (intake.issue_card(repo, issue) if issue is not None else None)
+        if card and (launcher.card_status(card) != "ready" or (runs.run_dir(card) / "run.json").exists()):
+            raise core.LaunchError(f"{repo}#{issue} already has run {card}")
+        # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
+        held = branch_holder(repo, branch)
+        if held:
+            raise core.LaunchError(f"{repo} {branch} already has run {held} ({launcher.card_status(held)}); "
+                                   f"use a new branch, or `{config.muster_name()} recover {held}`")
         if card:  # the card that waited for this run
             directory = runs.run_dir(card)
-            if launcher.card_status(card) != "ready" or (directory / "run.json").exists():
-                raise core.LaunchError(f"{repo}#{issue} already has run {card}")
-            held = branch_holder(repo, branch)  # this card was not made with the run:<repo>:<branch> key
-            if held:
-                raise core.LaunchError(f"{repo} {branch} already has run {held}; use a new branch")
             directory.mkdir(parents=True, exist_ok=True)
         else:
             before = int(time.time())
