@@ -45,6 +45,11 @@ def bot_env():
     return {**os.environ, "GH_CONFIG_DIR": str(core.gh_config_dir()), "GH_TOKEN": "", "GITHUB_TOKEN": ""}
 
 
+def can_push(repo):
+    """False only when gh says the login has no push permission; an answer with no permissions object says nothing."""
+    return core.run(["gh", "api", f"repos/{repo}", "-q", ".permissions.push"], env=bot_env()).strip() != "false"
+
+
 def body(run):
     return (f"Written by a muster {run['role']} run (card {run['card']}), which had no network and no GitHub login. "
             f"Muster ran `{run['verify']}` inside the same wall, then made this commit and pull request itself.")

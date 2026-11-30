@@ -519,3 +519,15 @@ def test_role_prompts_fill_the_tool_paths_for_other_kinds_and_nothing_for_claude
 def test_role_briefs_say_a_wider_run_is_the_coordinators(prompt):
     run = {"card": "t_1", "repo": "o/r", "branch": "fix/x", "base": "main", "verify": "pytest -q", "launch": {"kind": "claude"}}
     assert "run outside them by the coordinator" in adhoc.role_footer(run, {"prompt": prompt})
+
+
+def test_a_coder_launch_is_refused_when_the_login_cannot_push(board, clone, srt, monkeypatch):
+    monkeypatch.setattr(publish, "can_push", lambda repo: False)
+    with pytest.raises(core.LaunchError, match="cannot push to o/r"):
+        launch(clone)
+    assert not calls(board, "create")
+
+
+def test_a_debugger_launch_is_not_asked_whether_it_can_push(board, clone, srt, monkeypatch):
+    monkeypatch.setattr(publish, "can_push", lambda repo: False)
+    assert launch(clone, role="debugger", verify=None)["role"] == "debugger"

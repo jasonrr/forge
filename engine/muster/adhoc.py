@@ -451,6 +451,14 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     repo = match.group(1)
     configured = next((b for slug, (_, _, b) in config.repos().items() if slug.lower() == repo.lower()), None)
     base, why = launcher.base_of(clone, base or configured)
+    if role and contract["done"] == "verify":  # muster publishes this run itself: refuse now, not after the whole task
+        try:
+            pushes = publish.can_push(repo)
+        except core.CommandError as error:
+            raise core.LaunchError(last_line(error)) from error
+        if not pushes:
+            raise core.LaunchError(f"the login muster publishes with cannot push to {repo}: give it write access, "
+                                   f"or change gh_config_dir")
     chosen = config.model_for(kind, model)
     if role:  # every tier this run can reach, mapped now: a missing one refuses before any card or worktree
         reach = {chosen}
