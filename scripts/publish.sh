@@ -32,7 +32,7 @@ node --experimental-strip-types --no-warnings --input-type=module -e 'await impo
 if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge; herdr-app check herdr/mods/forge-show; else echo "publish: no herdr-app here; skipping the mod check"; fi
 bash scripts/test-engine.test.sh
 bash scripts/publish.test.sh
-bash scripts/test-engine.sh --skip-ok
+KANBAN_LIVE=1 bash scripts/test-engine.sh --skip-ok
 
 # perl, not sed -i: same syntax on macOS and Linux; keeps the files' formatting.
 perl -pi -e "s/\"version\": \"\Q$cur\E\"/\"version\": \"$new\"/" .claude-plugin/plugin.json .codex-plugin/plugin.json package.json

@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -26,8 +27,21 @@ os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(Path(__file__
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
 
 
+@pytest.fixture(scope="session")
+def clone_template(tmp_path_factory):
+    """The empty clones, made once: a git init per name per test was about 125 s of a full run."""
+    root = tmp_path_factory.mktemp("clone-template")
+    for name in REPO_NAMES:
+        subprocess.run(["git", "init", "-q", str(root / name)], check=True)
+        # The sample hooks were 56 of a test's ~80 files; pytest deletes old runs' files at start-up. The folder stays:
+        # test_roles_live plants a hook in it.
+        for sample in (root / name / ".git" / "hooks").glob("*.sample"):
+            sample.unlink()
+    return root
+
+
 @pytest.fixture(autouse=True)
-def sandbox(tmp_path, monkeypatch):
+def sandbox(tmp_path, monkeypatch, clone_template):
     """No test touches the real lock, the real hermes home, a real gh config or a real clone."""
     # The launching profile's environment (HERMES_PROFILE, HERMES_KANBAN_DB, ...) would outrank the sandbox home.
     for name in [n for n in os.environ if n.startswith("HERMES_")]:
@@ -42,12 +56,8 @@ def sandbox(tmp_path, monkeypatch):
     bot = tmp_path / "gh-bot"
     bot.mkdir()
     (bot / "hosts.yml").write_text("github.com:\n  user: candor-code-factory\n")
-    repos = []
-    for name in REPO_NAMES:
-        clone = tmp_path / "clones" / name
-        clone.mkdir(parents=True)
-        subprocess.run(["git", "init", "-q", str(clone)], check=True)
-        repos.append(f"Radical-Candor-LLC/{name}={clone}")
+    shutil.copytree(clone_template, tmp_path / "clones")
+    repos = [f"Radical-Candor-LLC/{name}={tmp_path / 'clones' / name}" for name in REPO_NAMES]
     for key, value in {
         "approver_login": "jasonrr", "approver_id": 108170, "repos": repos,
         "gh_config_dir": str(bot), "notify_chat_id": "", "worktrees": str(tmp_path / "worktrees"),

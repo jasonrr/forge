@@ -1,7 +1,8 @@
 """The real hermes kanban CLI, in a throwaway home, does exactly the moves core and events rely on.
 
-The unit tests stub hermes; this file checks the stubs against the real CLI. It skips when hermes is
-not installed, and says so: a skip here is not evidence the contract holds.
+The unit tests stub hermes; this file checks the stubs against the real CLI. The hermes cases run only with
+KANBAN_LIVE=1 (about 4 minutes; publish.sh sets it) and skip when hermes is not installed, and say so: a skip
+here is not evidence the contract holds. The files cases always run.
 """
 
 import json
@@ -38,6 +39,8 @@ def k(request, tmp_path, monkeypatch):
             return out
         run.backend = "files"
         return run
+    if os.environ.get("KANBAN_LIVE") != "1":
+        pytest.skip("opt-in real-hermes contract; set KANBAN_LIVE=1: kanban contract NOT checked")
     if not os.path.exists(HERMES):
         pytest.skip("hermes not installed: kanban contract NOT checked")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
