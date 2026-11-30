@@ -249,6 +249,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "run", w.run)
     monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: w.subscribed.append((card, ledger)))
     monkeypatch.setattr(decisions, "run_of", lambda ledger: dict(run))
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda ledger: None, raising=False)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0, raising=False)
     monkeypatch.setattr(decisions, "SEEN_WAIT", 0, raising=False)
     w.run_dict = run
@@ -362,6 +363,29 @@ def test_refuses_a_pull_request_that_is_not_this_runs(world, tmp_path, capsys, c
     assert reason in captured.err and captured.out == "" and decisions.for_ledger("t_1") == []
 
 
+SKIP_LINE = ("Skipped by the human: task 3. The pull request is a draft, and its plan file is still on the branch.")
+
+
+def skipped(monkeypatch, world):
+    world.pr["isDraft"] = True
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda ledger: "task 3")
+
+
+@pytest.mark.parametrize("summary", [None, "Right and tested." + LINES])
+def test_a_skipped_pipelines_draft_can_be_recommended(world, tmp_path, capsys, monkeypatch, summary):
+    skipped(monkeypatch, world)
+    assert decisions.recommend(rec_args(tmp_path, summary=summary)) == 0
+    req = decisions.load(capsys.readouterr().out.strip())
+    assert req["questions"][0]["text"].endswith(f"\n\n{SKIP_LINE}\n\n{summary or req['review']}")
+
+
+def test_send_back_is_refused_for_a_skipped_pipeline(world, tmp_path, capsys, monkeypatch):
+    skipped(monkeypatch, world)
+    assert decisions.recommend(rec_args(tmp_path, "send-back", feedback="Fix it.")) == 1
+    assert "no agent is left to send it back to" in capsys.readouterr().err
+    assert decisions.for_ledger("t_1") == []
+
+
 def test_refuses_a_url_of_another_repo(world, tmp_path, capsys):
     assert decisions.recommend(rec_args(tmp_path, pr="https://github.com/acme/other/pull/9")) == 1
     assert "acme/app" in capsys.readouterr().err
@@ -462,6 +486,48 @@ def test_merge_revalidates_then_squash_merges_pinned_to_the_head_with_the_humans
     req = decisions.load(rid)
     assert req["intent"] == {"action": "merge", "head": HEAD} and req["executing_boot"] == "boot1"
     assert [a["step"] for a in req["audit"]][-2:] == ["executing", "done"]
+
+
+def ready_first(world, monkeypatch, lag=0, error=None):
+    """A skipped pipeline's draft card; publish.ready marks it ready, and GitHub shows that after `lag` more reads."""
+    from muster import publish, runs
+
+    skipped(monkeypatch, world)
+    readies, left = [], [lag]
+    monkeypatch.setattr(runs, "load", lambda ledger: {"repo": "acme/app", "ledger": ledger})
+
+    def ready(run):
+        readies.append(run)
+        if error:
+            raise error
+        left[0] += 1
+
+    monkeypatch.setattr(publish, "ready", ready)
+    plain = world.run
+
+    def run(argv, env=None):
+        if argv[:3] == ["gh", "pr", "view"] and readies and not error:
+            left[0] -= 1
+            world.pr["isDraft"] = left[0] > 0
+        return plain(argv, env)
+
+    monkeypatch.setattr(core, "run", run)
+    return readies
+
+
+def test_merge_marks_a_skipped_pipelines_draft_ready_first(world, monkeypatch):
+    readies = ready_first(world, monkeypatch, lag=1)
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid)[0] == "done" and len(readies) == 1
+    assert [a[2] for a, _ in world.calls] == ["view", "view", "view", "merge", "view"]
+
+
+def test_a_failed_ready_fails_the_merge_with_its_last_line(world, monkeypatch):
+    ready_first(world, monkeypatch, error=core.CommandError("gh: exit 1\nGraphQL: not allowed"))
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid) == ("failed", "GraphQL: not allowed") and world.merge_calls() == []
 
 
 @pytest.mark.parametrize("change, reason", [

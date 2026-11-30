@@ -152,6 +152,14 @@ def test_recommend_dispatches_to_decisions(monkeypatch):
     assert cli.main(args, StubCtx()) == 1
 
 
+def test_recommend_help_names_the_summary_lines():
+    parser = argparse.ArgumentParser()
+    cli.setup(parser)
+    choices = next(a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    help_text = " ".join(choices["recommend"].format_help().split())
+    assert "Merge triggers:" in help_text and "After merge:" in help_text
+
+
 def test_recommend_design_takes_its_choices_and_dispatches_to_decisions(monkeypatch):
     with pytest.raises(SystemExit):
         parse(["recommend-design", "t_1", "--proposal", "v1:abc", "--choice", "merge", "--review", "r"])
