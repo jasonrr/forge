@@ -456,13 +456,15 @@ def commit_plan(run, state):
              if run.get(key) and (worktree / run[key]).is_file()}
     place_docs(run, worktree, fresh=True)
     launched = {path: (worktree / path).read_text() for path in edits}
-    publish.stage_paths(run, add=[run[key] for key in ("plan", "design") if run.get(key)])
-    if publish.staged(run) or publish.ahead(run):
-        publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
-                        pr_body=checklist(state["tasks"]))
-    for path, text in edits.items():
-        if text != launched[path]:
-            (worktree / path).write_text(text)
+    try:
+        publish.stage_paths(run, add=[run[key] for key in ("plan", "design") if run.get(key)])
+        if publish.staged(run) or publish.ahead(run):
+            publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
+                            pr_body=checklist(state["tasks"]))
+    finally:  # also when the push is refused: the edit is in no commit yet
+        for path, text in edits.items():
+            if text != launched[path]:
+                (worktree / path).write_text(text)
     link = (None if publish.ignored(run, run["plan"])
             else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}")
     state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))

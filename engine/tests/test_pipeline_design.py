@@ -370,6 +370,20 @@ def test_a_retry_publishes_a_plan_commit_that_was_not_pushed(env, tmp_path, monk
     assert [m for m in pushes if m.startswith("plan: ")] == (["plan: plan"] if published else [])
 
 
+def test_a_refused_plan_commit_keeps_the_sessions_edit(env, tmp_path, monkeypatch):
+    p = env
+    launched = launch_plan(p, "fix/y", plan_with_design(p, tmp_path))
+    p["card"] = launched["card"]
+    plan_md = Path(launched["worktree"]) / launched["plan"]
+    plan_md.write_text("x")
+
+    def refused(run, message=None, draft=False, pr_body=None):
+        raise core.CommandError("git push: exit 1\nrejected")
+    monkeypatch.setattr(publish, "publish", refused)
+    settle(p)
+    assert "publishing failed" in state(p)["why"] and plan_md.read_text() == "x"
+
+
 def test_a_session_after_the_plan_commit_does_not_write_the_plan_again(env, tmp_path):
     p = env
     launched = launch_plan(p, "fix/y", plan_with_design(p, tmp_path))
