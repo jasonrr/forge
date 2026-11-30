@@ -30,7 +30,11 @@ p="$HERMES_HOME/plugins/muster"
 [ -f "$p/skills/coordinate/SKILL.md" ] || die "$p/skills/coordinate/SKILL.md missing"
 if [ -n "${1:-}" ]; then  # the installed tree is that commit's engine/, file for file
   git ls-tree -r --name-only "$1" -- engine | sed 's#^engine/##' | while read -r f; do
-    git show "$1:engine/$f" | cmp -s - "$p/$f" || die "$p/$f differs from $1:engine/$f"
+    if [ -L "$p/$f" ]; then  # a link inside engine/: same target, and it resolves
+      [ "$(readlink "$p/$f")" = "$(git show "$1:engine/$f")" ] && [ -f "$p/$f" ] || die "$p/$f is not the link $1:engine/$f"
+    else
+      git show "$1:engine/$f" | cmp -s - "$p/$f" || die "$p/$f differs from $1:engine/$f"
+    fi
   done
 fi
 for f in plugin.yaml __init__.py muster/cli.py prompts/role-coder.md scripts/muster-flush.sh; do
