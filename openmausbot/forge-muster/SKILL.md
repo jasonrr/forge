@@ -25,6 +25,8 @@ Follow this section, not its `Watch` section: never apply that section's skippin
 
 Run both `muster status --json` and `hermes muster status --json`. They are the only status you read. Refuse to act on one whose `api` is not 1: say "update forge". For every later command on a run, use the prefix its status came from.
 
+A run with `"locked_in": false` is not work you handed off and is not shut in: when you tell your operator about it, say "not locked in".
+
 A status command has answered when it prints JSON. One that is not set up shows nothing, so say nothing about it: `muster` is set up when the command exists and `config.toml` is in `$MUSTER_HOME` (default `~/.muster`), `hermes muster` when `hermes` exists and `plugins/muster` is in `$HERMES_HOME` (default `~/.hermes`). A `hermes muster` that has never answered also stays silent.
 
 A backend you handed work off on, or one that has answered before, is failing, not unused, when its command now fails, is not found or prints no JSON. So is a set-up `muster` that fails. Its runs stay open as you last saw them: report the error once (again only if it changes) and keep the schedule.

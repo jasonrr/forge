@@ -137,3 +137,22 @@ test('the bot skill and the page keep the bot rules off other sessions', () => {
   const page = readFileSync(join(ROOT, 'docs/surfaces.md'), 'utf8')
   assert.match(page, /Without `--into`[^\n]*every Claude Code session[^\n]*`forge-muster`/)
 })
+
+test("an --into install's drawing command runs without ~/.claude/skills", () => {
+  const HOME = home()
+  const into = join(HOME, 'bot one/.agents/skills')
+  assert.equal(pack(HOME, '--into', into).status, 0)
+  const command = SKILL.match(/`(node "<this skill's folder>\/page\.mjs")/)?.[1]
+  assert.ok(command, 'SKILL.md must say what to run when the ~/.claude/skills path is missing')
+  const work = join(HOME, 'bot one')
+  mkdirSync(join(work, '.forge-show'))
+  writeFileSync(join(work, '.forge-show/sales.json'), JSON.stringify({ pane: 'sales', title: 'Sales', blocks: [{ type: 'markdown', text: 'hi' }] }))
+  const r = spawnSync('sh', ['-c', command.replace("<this skill's folder>", join(into, 'forge-show')) + ' .forge-show/sales.json'], { cwd: work, encoding: 'utf8', env: { ...process.env, HOME } })
+  assert.equal(r.status, 0, r.stderr)
+  assert.ok(existsSync(join(work, '.forge-show/sales/index.html')))
+})
+
+test('the bot skill calls a run that is not locked in by that name', () => {
+  const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
+  assert.match(skill, /## Watching\n[\s\S]*"locked_in": false[^\n]*"not locked in"[\s\S]*## Who may answer/)
+})
