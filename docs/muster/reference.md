@@ -104,7 +104,7 @@ order the verify command has them, so a command finds the same program in the pa
 writes that `export` to `<data dir>/runs/<card>/env.sh` and passes it as Claude Code's `CLAUDE_ENV_FILE`, which
 Claude Code runs before each Bash command. Claude itself is still found on the pane shell's `PATH`, so a
 `claude` that the repo's dependencies install cannot replace it. Claude's sign-in is read
-from the macOS Keychain, so none of it has to be exported. A Codex role pane also gets `TMPDIR` (the run's `cache/tmp`) and `CODEX_HOME`. `CLAUDE_ENV_FILE` is Claude Code's alone: a Codex role is told to run the worktree's tools by path.
+from the macOS Keychain, so none of it has to be exported. `env.sh` also sets `TMPDIR` to the run's `cache/tmp`, so a Claude role's commands have a temp folder inside the wall. A Codex role pane also gets `TMPDIR` (the run's `cache/tmp`) and `CODEX_HOME`. `CLAUDE_ENV_FILE` is Claude Code's alone: a Codex role is told to run the worktree's tools by path.
 
 `--role reviewer` is not a launch flag; only a pipeline run starts one. It has the debugger's wall (reads the
 worktree and git, writes only its `scratch` and cache folders, no network, no Edit tool) plus loopback: it can

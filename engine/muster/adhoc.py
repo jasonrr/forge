@@ -219,8 +219,8 @@ def footer(run):
 
 def role_env(card, kind="claude", codex_home=None):
     """A role pane's env pairs: no gh login at all (muster publishes), git blind to the unreadable home (its config
-    and its ignore file, $XDG_CONFIG_HOME/git/ignore), caches in the run's own folder, and env.sh (role_prepare)
-    sourced by Claude Code before each Bash command. For Codex also TMPDIR, inside the run's cache (the macOS default
+    and its ignore file, $XDG_CONFIG_HOME/git/ignore), caches in the run's own folder, and env.sh (role_prepare: PATH
+    and TMPDIR for a Claude role) sourced by Claude Code before each Bash command. For Codex also TMPDIR, inside the run's cache (the macOS default
     is outside the wall, and xcrun and clang need one, measured 2026-11-29), and CODEX_HOME (the run's, fixed at
     launch: run["codex_home"]; this process's only for a record from before), so the Codex the clean pane starts
     reads the config whose MCP servers muster turned off (codex.mcp_ids)."""
@@ -252,7 +252,9 @@ def role_prepare(run, path, git_dir):
     # Claude Code's CLAUDE_ENV_FILE, not the pane's PATH: that would let a repo's node_modules/.bin/claude replace
     # Claude itself, outside the wall. Muster's folder: the role cannot change it.
     tools = ":".join(f"{path}/{tool}" for tool in sandbox.TOOLS)
-    (directory / "env.sh").write_text(f'export PATH={shlex.quote(tools)}:"$PATH"\n')
+    # TMPDIR too: Claude Code sets its own on every Bash command, outside the wall, and only this file runs after it.
+    (directory / "env.sh").write_text(f'export PATH={shlex.quote(tools)}:"$PATH"\n'
+                                      f'export TMPDIR={shlex.quote(str(directory / "cache" / "tmp"))}\n')
     if not (directory / "prepared").exists():
         command = roles.prepare_command(run["repo"]) or ""
         if command:

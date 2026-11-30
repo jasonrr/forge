@@ -132,6 +132,11 @@ def test_a_roles_shell_commands_find_the_worktrees_tools_first_as_the_verify_com
                          env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=True).stdout.strip()
     tree = run["worktree"]
     assert got == f"{tree}/.venv/bin:{tree}/node_modules/.bin:/usr/bin:/bin"
+    tmp = runs.run_dir(run["card"]) / "cache" / "tmp"
+    got = subprocess.run(["/bin/bash", "-c", '. "$0" && echo "$TMPDIR"', str(script)],
+                         env={"PATH": "/usr/bin:/bin", "TMPDIR": "/elsewhere"}, capture_output=True, text=True,
+                         check=True).stdout.strip()
+    assert got == str(tmp) and tmp.is_dir()
     assert sandbox.env(runs.run_dir(run["card"]), tree)["PATH"].startswith(f"{tree}/.venv/bin:{tree}/node_modules/.bin:")
 
 
