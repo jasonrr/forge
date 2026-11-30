@@ -140,6 +140,9 @@ test("hand-off: each skill starts from its own written thing, and none sends a b
   assert.ok(skill("start").includes('--brief "$BRIEF" --role coder --verify "$VERIFY"'));
   for (const name of HAND) for (const line of skill(name).split("\n")) if (line.includes("--brief")) assert.ok(line.includes("--role"), `${name}: ${line}`);
   assert.ok(skill("setup").includes("`build-with: together` or `build-with: handed-off`"));
+  // A shell variable does not outlast one tool call, so it is set in the call that launches.
+  assert.ok(skill("debug").includes("`REPORT=<that path>`") && skill("start").includes("`BRIEF=<that path>`"));
+  for (const name of ["debug", "start"]) assert.doesNotMatch(skill(name), /(REPORT|BRIEF)=\$\(mktemp\)/, name);
 });
 
 test("words: no skill uses a word the design bans", () => {
