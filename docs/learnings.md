@@ -472,3 +472,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A "fix" that adds a merge path for an exceptional state (a skipped pipeline's draft) brings that state's whole life with it: what the card offers, what GitHub reports just after "ready", who completes the card → three of the branch review's four p2 came from that one task. Count those before adding the path; the per-task reviewer sees only the diff.
 - Plan steps that say what to change in a fake ("pop from the front", "the fake that answers git") without reading the fixture → the two plan reviewers found a blocker and five wrong guesses. Read the fixture a test step leans on before writing the step.
 - A commit made with `git commit -- <paths>` while another agent edits the same file commits that agent's half-done edit too → when two agents share a tree, give them disjoint files, not just disjoint commits.
+
+## forge-muster-merge-p4-home (PR #127, 2026-11-30)
+
+- A plan written before the phases it depends on merged (its `[UNVERIFIED]` items name another branch's plan) → its kind lists and line references go stale as those land (here Codex roles); rerun the plan review against the merged code before building, not only the ambiguity pass.
