@@ -914,6 +914,18 @@ def publishing():
         raise core.LaunchError(f"publishing failed: {adhoc.last_line(error)}") from None
 
 
+READBACK_WAIT = 2  # seconds between reads of the pull request, as in decisions.py
+READBACK_TRIES = 3
+
+
+def committed(run, path):
+    """The text of `path` at HEAD, or None when git has no such file there."""
+    try:
+        return core.run([*publish.git_of(run), "show", f"HEAD:{path}"], env=publish.repo_only_env())
+    except core.CommandError:
+        return None
+
+
 class Unpushed(core.LaunchError):
     """record could not commit or push the plan removal and the Deviations bullets."""
 
@@ -936,9 +948,21 @@ def record(run, state):
     with publishing():
         remove = [plan] if plan and publish.added(run, plan) else []
     target, add = (worktree / design if design else None), []
-    if target and target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(worktree.resolve()) \
-            and not publish.ignored(run, design):
-        target.write_text(with_deviations(target.read_text(), bullets))  # muster's own process, never through a link out
+    use_design = bool(target and target.is_file() and not target.is_symlink()
+                      and target.resolve().is_relative_to(worktree.resolve()) and not publish.ignored(run, design))
+    # An edit no reviewer saw would be pushed (design) or lost to `git rm -f` (plan). A design already holding the
+    # bullets is a first try that failed to push: that text is allowed.
+    old = committed(run, design) if use_design else None
+    unseen = []
+    if old is not None and target.read_text() not in (old, with_deviations(old, bullets)):
+        unseen.append(design)
+    if remove and (worktree / plan).is_file() and (worktree / plan).read_text() != committed(run, plan):
+        unseen.append(plan)
+    if unseen:
+        raise core.LaunchError(f"{unseen[0]} has changes no reviewer saw: commit or discard them in the worktree, "
+                               "then Retry")
+    if use_design:
+        target.write_text(with_deviations(old if old is not None else target.read_text(), bullets))  # never through a link out
         add = [design]
     else:
         publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
@@ -969,7 +993,12 @@ def conclude_step(run, state):
             publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
         except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
             return stop(run, state, adhoc.said(error), unpushed=isinstance(error, Unpushed))
-        pr, why = adhoc.verify(run)
+        for attempt in range(READBACK_TRIES):  # GitHub can take a moment to show the push and the ready mark
+            if attempt:
+                time.sleep(READBACK_WAIT)
+            pr, why = adhoc.verify(run)
+            if not why:
+                break
         if why:
             return stop(run, state, f"the pull request is not finished: {why}")
         adhoc.complete(run, pr)  # the standby session stays open: it is run["launch"], the pane a send-back reaches

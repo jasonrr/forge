@@ -159,8 +159,8 @@ sends the task back. One fix round follows for p1 findings.
 Findings are posted as pull request comments. At the end muster removes the plan from the branch when the branch added
 it, and writes one `- T<n> commit <hash> — deviation: … — parked: …` bullet per task, plus one for the review's fix
 round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
-worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready, and
-the card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
+worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready. It gives GitHub a few seconds to show the push before it checks the pull request, and it asks you instead of recording when the plan or the design has changes that are not committed. The
+card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
 none of this: its pull request stays a draft with its plan. It can still be recommended for merge: `muster recommend` accepts that draft, the card says what was skipped and that the plan file is still on the branch, and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left. If git or the push fails while muster records this (someone
 else pushed to the branch, say), muster asks you instead of retrying on its own.
 
