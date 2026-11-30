@@ -12,6 +12,11 @@ pairs=(
   skills/plan/standard.md=engine/prompts/standards/plan-format.md
   skills/plan/review-standard.md=engine/prompts/standards/review.md
   skills/debug/standard.md=engine/prompts/standards/debug.md
+  skills/coordinate/SKILL.md=engine/skills/coordinate/SKILL.md
+  skills/coordinate/standard.md=engine/prompts/standards/review.md
+  skills/coordinate/design.md=engine/prompts/standards/design.md
+  engine/skills/coordinate/standard.md=engine/prompts/standards/review.md
+  engine/skills/coordinate/design.md=engine/prompts/standards/design.md
 )
 for pair in "${pairs[@]+"${pairs[@]}"}"; do
   dst=${pair%%=*}; src=${pair#*=}
