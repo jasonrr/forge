@@ -393,9 +393,10 @@ def recommend(args):
             raise ValueError("the activation says 'none:' with no reason: say why there is nothing to activate")
         withdrawn = []
         for req in for_ledger(args.ledger, "build"):
-            if req["status"] in OPEN and req.get("head") == args.head and withdrawable(req, args.choice):
+            live = OPEN if req.get("rule") else ("open",)  # a request with no rule matches as it always did
+            if req["status"] in live and req.get("head") == args.head and withdrawable(req, args.choice):
                 withdrawn.append(req)
-            elif req["status"] in OPEN and req.get("head") == args.head:
+            elif req["status"] in live and req.get("head") == args.head:
                 print("an open build request already exists for this head; the new text was ignored", file=sys.stderr)
                 print(req["id"])
                 return 0

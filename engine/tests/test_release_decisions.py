@@ -417,3 +417,13 @@ def test_a_fresh_build_card_keeps_what_the_merge_starts(world, tmp_path, capsys,
     monkeypatch.setitem(config.settings, "deploy_branch", ["acme/app=production"])
     req = recommended(tmp_path, capsys)
     assert decisions.fresh(req)["release"] == req["release"]
+
+
+def test_no_rule_a_second_recommendation_while_the_first_is_answered_makes_a_new_card(world, tmp_path, capsys):
+    """A repo with no rule behaves as before: only an open request for the same head is the same recommendation."""
+    from muster import config
+    assert not config.settings.get("merge_rule")
+    first = recommended(tmp_path, capsys)
+    decisions.transition(first["id"], ("open",), "answered", answer={"action": "nothing"})
+    second = recommended(tmp_path, capsys)
+    assert second["id"] != first["id"] and second["status"] == "open"

@@ -2104,14 +2104,15 @@ def test_the_revert_is_not_released_with_commits_no_release_carried(deploying, n
     assert changes()[11]["state"] == "held"
     deploying.runs["r90"] = [deploy_run()]
     settled()
-    assert pr["state"] == "MERGED" and deploying.branches["production"] == ["c0", "c7"]
+    # checked before the merge: main is not reverted when production cannot follow
+    assert pr["state"] == "OPEN" and merge_calls(deploying) == [] and deploying.branches["production"] == ["c0", "c7"]
     assert not any(argv[-1] == "sha=r90" for argv, _ in patches(deploying))
     d = deploy()
     assert (d["sha"], d["state"]) == ("c7", "stuck") and changes()[11]["state"] == "held"
-    assert d["revert"]["why"] == ("The roll back was merged and not released: releasing it would also release 1 "
+    assert d["revert"]["why"] == ("The roll back was not merged: releasing it would also release 1 "
                                   "other commit of main (c11)")
     [line] = told(deploying, "stuck:c7")
-    assert line.startswith("⚠️ The roll back was merged and not released")
+    assert line.startswith("⚠️ The roll back was not merged")
 
 
 def test_a_change_merged_during_the_roll_back_rides_with_its_deploy(deploying, not_live):
@@ -2352,7 +2353,15 @@ def test_commits_people_merged_and_deployed_by_their_own_push_are_never_reverted
 
 
 def test_a_change_whose_revert_was_merged_and_not_released_never_reads_live(deploying, not_live):
-    test_the_revert_is_not_released_with_commits_no_release_carried(deploying, not_live)
+    pr = reverting(deploying, not_live)
+    finished(deploying, "t_11", 11, "Change 11")
+    deploying.merge(11, "Change 11")
+    release.releases()  # held while the roll back is in progress
+    pr.update(state="MERGED", mergeCommit={"oid": "r90"})  # merged by hand, after #11
+    deploying.branches["main"].append("r90")
+    settled()
+    assert deploy()["revert"]["why"] == ("The roll back was merged and not released: releasing it would also release 1 "
+                                         "other commit of main (c11)")
     finished(deploying, "t_12", 12, "Change 12")
     deploying.merge(12, "Change 12")
     release.releases()
@@ -2442,3 +2451,38 @@ def test_a_roll_back_waits_while_a_move_is_in_doubt(deploying, not_live, monkeyp
     release.rollbacks()
     assert release.load("o/r")["moving"] == {"sha": "c9", "commits": ["c9"]}
     assert git_calls(deploying) == [] and deploy()["revert"]["step"] == "start"
+
+
+def test_a_cancelled_deploy_run_is_not_a_failed_one(deploying, released, monkeypatch):
+    """A later push (one muster never enrolled) cancels the release's deploy run: the live check judges it, and no
+    roll back starts by itself."""
+    released(rollback_rule=["o/r=by-itself"], live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run(conclusion="cancelled")]
+    later(deploying, 6)
+    release.deploys()
+    assert deploy()["state"] == "live" and len(live_checks(deploying)) == 1
+    release.rollbacks()
+    assert "revert" not in deploy()
+
+
+@pytest.mark.parametrize("conclusion", ["cancelled", "stale"])
+def test_a_cancelled_deploy_run_with_no_check_waits_the_hour(deploying, released, conclusion):
+    released()
+    deploying.runs["c7"] = [deploy_run(conclusion=conclusion)]
+    later(deploying, 6)
+    release.deploys()
+    assert deploy()["state"] == "following"
+    later(deploying, 61)
+    release.deploys()
+    assert (deploy()["state"], deploy()["why"]) == ("failed", "the deploy did not end within 60 minutes")
+
+
+def test_no_release_replaces_a_failed_deploy_before_its_roll_back_starts(deploying, not_live):
+    not_live(rollback_rule=["o/r=by-itself"], live_check=[f"o/r={CHECK}"])
+    finished(deploying, "t_11", 11, "Change 11")
+    deploying.merge(11, "Change 11")
+    release.releases()  # the pass before rollbacks: by-itself, refused
+    assert patch_to("c11") not in [argv for argv, _ in patches(deploying)]
+    assert (deploy()["sha"], deploy()["state"]) == ("c7", "failed") and changes()[11]["state"] == "held"
+    release.rollbacks()
+    assert deploy()["revert"]["step"] == "start"

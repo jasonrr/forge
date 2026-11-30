@@ -123,6 +123,7 @@ DEPLOY_WAIT = 60 * 60  # s from the release to a passing check before it counts 
 RUN_GRACE = 5 * 60  # s to wait for a deploy run to appear; also the least time three failed checks span
 CHECK_TRIES = 3  # failed checks in a row, one a pass, once the deploy run has ended
 PASSED = ("success", "skipped", "neutral")
+CUT = ("cancelled", "stale")  # a deploy run that did not end on its own (a later push cancels it): not a failure
 
 
 def path(repo):
@@ -482,7 +483,11 @@ def move(repo, rec, change):
     short is not made once releasing is off, nor one the rule made once the repo asks. While a roll back is in
     progress nothing moves: the change is held and the standing request says why. A move a crash cut short is
     compared first: one GitHub made is released, never called refused."""
-    if busy(rec):
+    d = rec["deploy"] or {}
+    # a failed deploy whose by-itself roll back has not started yet: the rollbacks pass starts it after this one
+    unstarted = (d.get("state") == "failed" and not d.get("rollback") and not d.get("revert")
+                 and config.repo_value("rollback_rule", repo) == "by-itself")
+    if busy(rec) or unstarted:
         moving = rec["moving"] if (rec["moving"] or {}).get("sha") == change["sha"] else None
         if moving and waiting(repo, rec["branch"], change["sha"])[0] in ("identical", "behind"):
             return begin_deploy(repo, rec, change["sha"], moving["commits"])
@@ -897,11 +902,17 @@ def follow(repo, rec):
         if time.time() - d["moved_at"] > DEPLOY_WAIT:
             failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", running)
         return
-    broke = next((r for r in found if r["conclusion"] not in PASSED), None)
+    broke = next((r for r in found if r["conclusion"] not in (*PASSED, *CUT)), None)
     if broke:
         failed(repo, rec, "the deploy failed", broke)
         return
-    to_check(rec, max(found, key=lambda r: r["databaseId"]))
+    cut = any(r["conclusion"] in CUT for r in found)
+    if cut and not config.repo_value("live_check", repo):  # waited for as a run not ended
+        if time.time() - d["moved_at"] > DEPLOY_WAIT:
+            failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", None)
+        return
+    # a cancelled run says nothing of the site: the check judges it with `run` None, as with no run seen to pass
+    to_check(rec, None if cut else max(found, key=lambda r: r["databaseId"]))
 
 
 def check(repo, rec):
@@ -1432,6 +1443,10 @@ def revert_merge(repo, rec):
         return
     word, why = checks(pr)
     if word == "green":
+        held_back = rec["branch"] != rec["base"] and also(repo, rec, rec["base"])
+        if held_back:  # checked before the merge: the base is not reverted when the deploy branch cannot follow
+            stuck(repo, rec, f"The roll back was not merged: {held_back}")
+            return
         error = None
         try:
             core.run(["gh", "pr", "merge", revert["pr"], "--squash", "--match-head-commit", revert["head"]],
@@ -1474,6 +1489,13 @@ def unread(repo, rec, error):
                          f"({adhoc.last_line(error)})")
 
 
+def also(repo, rec, sha):
+    """Why moving the deploy branch to `sha` of the base would release commits other than the revert, or None."""
+    others = [c["sha"] for c in waiting(repo, rec["branch"], sha)[1] if c["sha"] != sha]
+    return others and (f"releasing it would also release {len(others)} other commit{'s' * (len(others) != 1)} of "
+                       f"{rec['base']} ({', '.join(c[:7] for c in others[:SHOWN])})")
+
+
 def revert_release(repo, rec):
     """The step `merged`: released like any release, as a roll back carrying the failed deploy's cards. advance
     compares first, so a replay after a crash moves nothing twice."""
@@ -1481,11 +1503,9 @@ def revert_release(repo, rec):
     sha = d["revert"]["sha"]
     if rec["branch"] != rec["base"]:
         # advance moves to a commit of the base: one past the revert's parent would release what nobody approved
-        others = [c["sha"] for c in waiting(repo, rec["branch"], sha)[1] if c["sha"] != sha]
-        if others:
-            stuck(repo, rec, f"The roll back was merged and not released: releasing it would also release "
-                             f"{len(others)} other commit{'s' * (len(others) != 1)} of {rec['base']} "
-                             f"({', '.join(c[:7] for c in others[:SHOWN])})")
+        held_back = also(repo, rec, sha)
+        if held_back:
+            stuck(repo, rec, f"The roll back was merged and not released: {held_back}")
             return
         try:
             advance(repo, rec, sha)
