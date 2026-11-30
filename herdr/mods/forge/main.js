@@ -1,11 +1,11 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache and each machine's agent list (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list and each machine's last hand-off status (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the host's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -40,6 +40,7 @@ const emptyData = () => ({ worktrees: [], docs: {}, prs: [], issues: [], ages: {
 const repoKey = (on, root) => `forge.repo.${on ?? ""}:${root}`, issuesKey = (on, root) => `forge.issues.${shared(repoKey(on, root))?.nwo ?? `${on ?? ""}:${root}`}`;
 const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,labels,author,createdAt"];
 const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
+const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files?, hermes? } (model.js musterEntry)
 const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 // One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
 const agentRows = (on) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null })); };
@@ -180,6 +181,7 @@ export default class Forge extends View {
         }
         cx.notify();
         await this.loadAgents(on, cx); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
+        await this.loadMuster(on, cx);
         cx.notify();
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag
     });
@@ -277,7 +279,7 @@ export default class Forge extends View {
         this.saveHome();
         cx.notify();
         const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
-        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); }
+        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); await this.loadMuster(m, cx); }
         this.homeIssues(cx); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
         cx.notify();
         this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
@@ -315,10 +317,11 @@ export default class Forge extends View {
   }
   homeModel() { // live: agents() changes re-render this view by themselves
     const repos = this.repos.map(({ root, on, data }) => {
-      const ag = agentRows(on);
-      return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null }) }; // that machine's gh user filters Done
+      const ag = agentRows(on), mu = this.musterOf(on);
+      return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
     });
-    return homeGroups({ repos, ...this.found });
+    const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
+    return homeGroups({ repos, muster, ...this.found });
   }
   needIssues() { const r = this.route(); return r === "backlog" || r === "start"; }
   // One loop per docs/ dir (main root + each linked worktree); the set restarts only when the path list changes. A missing dir rejects: wait and retry while the set is current.
@@ -331,7 +334,8 @@ export default class Forge extends View {
   }
   // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
   live() {
-    return tracks({ ...this.data, agents: agentRows(this.on) });
+    const mu = this.musterOf(this.on);
+    return tracks({ ...this.data, agents: agentRows(this.on), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
   }
   // Start passes props.track. A key-opened pane (props {view:"track"}) resolves once from where the person was (this.here) and keeps that for its life (this.pinned).
   // Nothing is stored: localStorage is shared by every copy opened with the same props (one store file per mod + props, seen live 2026-11-20), so a stored pin
@@ -372,6 +376,18 @@ export default class Forge extends View {
       if (v && JSON.stringify(all[on ?? ""]) !== JSON.stringify(v)) setShared(AGENTS, { ...all, [on ?? ""]: v });
     } catch {}
   }
+  // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
+  // a timeout or any other code is "unknown" and changes nothing. No section at all: no engine here, and a stored entry is cleared.
+  async loadMuster(on, cx, force = false) {
+    const k = MUSTER + (on ?? ""), hit = shared(k), now = Date.now();
+    if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return;
+    const r = await exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 60000 }).catch(() => null);
+    if (r?.code !== 0) return;
+    const next = musterEntry(r.stdout, hit);
+    if (next) setShared(k, { ...next, at: now }); else if (hit) setShared(k, null); else return;
+    cx.notify();
+  }
+  musterOf(on) { return musterView(shared(MUSTER + (on ?? ""))); }
   agentList(on) { return shared(AGENTS)?.[on ?? ""] ?? null; }
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
   // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
@@ -496,13 +512,14 @@ export default class Forge extends View {
       lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
     }
     const errs = [this.homeErr, here ? this.hereErr : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
+    const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(shared(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
     const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
-    return { lanes: shown, errs, order: shown.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
+    return { lanes: shown, errs, musterErrs, order: shown.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
 
 
   renderHome(cx) {
-    const k = tokens(), { lanes, order, errs } = this.homeView();
+    const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs];
     this.order = order;
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
@@ -555,9 +572,9 @@ export default class Forge extends View {
       .child(h_flex().px(20).py(10).gap(10).items_center().flex_none().border_b(1).border_color(k.border)
         .child(div().flex_none().font_semibold().text_size(TEXT.lg).child("Forge"))
         .child(div().flex_1().min_w(0))
-        .when(errs.length, (e) => e.child(h_flex().id("health").min_w(0).flex_shrink(1).gap(6).items_center().text_size(TEXT.xs).text_color(k.warning).tooltip(errs.join(" · "))
+        .when(warns.length, (e) => e.child(h_flex().id("health").min_w(0).flex_shrink(1).gap(6).items_center().text_size(TEXT.xs).text_color(k.warning).tooltip(warns.join(" · "))
           .child(Icon("triangle-alert", { size: 14, color: k.warning }))
-          .child(div().truncate().min_w(0).child(errs.length === 1 ? errs[0] : `${errs.length} sources are stale`))))
+          .child(div().truncate().min_w(0).child(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`))))
         .child(this.force ? h_flex().w(28).h(28).flex_none().items_center().justify_center().child(Spinner({ size: 14, color: k.mutedFg }))
           : Button("refresh", { icon: "refresh-cw", size: "icon-sm", variant: "ghost", tooltip: "Refresh", onClick: (_e, cx) => { this.force = true; cx.notify(); this.refreshHome(cx); } }))
         .child(Button("start", { label: "Start work", icon: "plus", size: "sm", onClick: () => this.openStart(null, null, null) })))
