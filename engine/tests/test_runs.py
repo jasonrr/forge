@@ -1606,3 +1606,15 @@ def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind
     monkeypatch.setattr(launcher, "ensure", lambda rec, save, directory, prepare, hook: prepare(rec, d) and "working")
     pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
     assert written == files
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_walled_roles_late_prompt_file_leaves_musters_own_question_open(board, kind):
+    import muster.decisions as decisions
+
+    d = walled_run(kind, pipeline=True)
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})  # not taken yet
+    req = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
+    events.drain(d)
+    assert decisions.load(req["id"])["status"] == "open"
+    assert launcher.seen_at(d, hashlib.sha256(b"the brief").hexdigest())  # still delivery evidence

@@ -617,6 +617,11 @@ def blocked(card, kind, why):
             core.kanban("block", "--kind", "needs_input", card, why)
 
 
+def walled(run):
+    """True for a run whose pi or omp role is shut in: its hook events arrive as files (drain), never from its pane."""
+    return bool(run.get("role") or run.get("pipeline")) and core.kind_of(run.get("launch")) in ("pi", "omp")
+
+
 def drain(directory):
     """Feeds a shut-in pi or omp role's event files through `muster hook`'s own code (adhoc.handle), oldest first,
     each deleted as it is taken. Called at the start of every flush pass (runs.flush) and inside every wait for prompt
@@ -640,10 +645,10 @@ def drain(directory):
     try:
         run = json.loads((directory / "run.json").read_text())
         kind = core.kind_of(run.get("launch"))
-        walled = bool(run.get("role") or run.get("pipeline")) and kind in ("pi", "omp")
+        filed = walled(run)
     except (OSError, ValueError, AttributeError):
         return
-    if not walled:
+    if not filed:
         return
     with open(directory / "events.lock", "w") as lock:
         try:
