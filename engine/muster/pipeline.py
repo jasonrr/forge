@@ -35,7 +35,8 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
 }
 ROOT_HEADER = "Root cause"
 ROOT_CHOICES = ["Fix it", "Leave it"]
-ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note"}
+ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
+                 "rollback": "Rolling back"}
 ROOT_SHOWN = 1500  # characters of the root cause muster keeps and the request shows whole, as decisions.FEEDBACK_MAX
 ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
@@ -1165,7 +1166,10 @@ def debug_step(run, state):
 def ask_root_cause(run, state):
     """Show the human the root cause and ask: fix it, or leave it. Safe to repeat: a design already set means "fix it"
     was chosen and a crash cut the move to the plan, and a request a crash cut from the state is adopted, open or
-    already answered: a run has one root-cause step, so any such request is this one."""
+    already answered: a run has one root-cause step, so any such request is this one. A run that looks into a failed
+    release (release.investigate) also offers Roll back, first, while that release can still be rolled back."""
+    from . import release  # lazy: release imports adhoc
+
     card, directory = run["card"], runs.run_dir(run["card"])
     if state.get("design"):
         return goto(run, state, "plan")
@@ -1174,17 +1178,28 @@ def ask_root_cause(run, state):
                     and r["status"] in ("open", "answered") and r["questions"][0].get("header") == ROOT_HEADER), None)
         if req is None:
             cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
-            text = (f"The root cause of {adhoc.said(run['title'], 120)} is found.\n\n{cause}\n\n"
+            deploy = run.get("deploy")
+            back = bool(deploy) and release.can_roll_back(deploy)
+            found = (f"The release of {deploy['repo']} to {deploy['branch']} at {deploy['sha'][:7]} is not live. The "
+                     "root cause is found." if deploy else f"The root cause of {adhoc.said(run['title'], 120)} is found.")
+            text = (f"{found}\n\n{cause}\n\n"
                     f"The script that shows the failure is {directory / 'repro.sh'}: read it before you run it. "
-                    "Fix it puts it in the design whole.\n\nFix it, leave it, or type a note to fix it with that note.")
+                    "Fix it puts it in the design whole.\n\n"
+                    f"{'Roll back, fix it' if back else 'Fix it'}, leave it, or type a note to fix it with that note.")
+            options = [{"label": "Roll back", "description": (
+                "Reverts what that release carried, in one pull request. It is merged when its checks pass, released "
+                f"the same way and checked live. The root cause stays in {directory / 'root-cause.md'}: hand it off "
+                "as a bug when you want it fixed.")}] if back else []
+            options += [{"label": "Fix it", "description": "Plan and build a fix from this root cause, then open a "
+                                                          "pull request. You approve the root cause, not the plan."},
+                        {"label": "Leave it", "description": "End here. Nothing is built."}]
+            released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
+                                    "sha": deploy["sha"], "changes": []}} if deploy else {}
             req = decisions.create(
                 "question", card, held=True, wait=None,
                 run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-                questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": [
-                    {"label": "Fix it", "description": "Plan and build a fix from this root cause, then open a pull "
-                                                       "request. You approve the root cause, not the plan."},
-                    {"label": "Leave it", "description": "End here. Nothing is built."}]}],
-                choices=[ROOT_CHOICES])
+                questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": options}],
+                choices=[(["Roll back"] if back else []) + ROOT_CHOICES], **released)
         state.update(request=req["id"], why="the root cause is ready to read")
         save(card, state)
         if req["status"] == "answered":
@@ -1386,10 +1401,19 @@ def act(run, state):
     was saved never leaves it answered for a later stop to adopt."""
     root = state["step"] == "root-cause"
     word = root_kind(state["decision"]) if root else kind(state["decision"])
+    if root and run.get("deploy") and state["decision"].strip().lower().rstrip(".!? ") in ("roll back", "rollback"):
+        word = "rollback"
     if state["request"]:
         with contextlib.suppress(FileNotFoundError):
             decisions.transition(state["request"], ("answered",), "done",
                                  outcome=(ROOT_OUTCOMES if root else OUTCOMES)[word])
+    if root and run.get("deploy"):  # a failed release (release.investigate): tell the release what was chosen
+        from . import release  # lazy: release imports adhoc
+
+        if word == "rollback":
+            release.roll_back(run["deploy"])
+            return leave(run, state)
+        release.ended(run["deploy"], "left" if word == "leave" else "fixing")
     if root:
         return leave(run, state) if word == "leave" else fix_it(run, state)
     {"skip": skip, "stop": halt}.get(word, retry)(run, state)
