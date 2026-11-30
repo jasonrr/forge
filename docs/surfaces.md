@@ -114,6 +114,8 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | A muster pane | `MUSTER_PANE` refusal (exists) | An agent answering its own request |
 | Herdr Home | None added: a click is the operator at their own machine | n/a |
 
+Shared OpenMausBot servers: not checked on mbp-dev yet (2026-11-30). The rule holds either way: when anyone but the operator can write to a bot, do not install the pack for that bot; use Home, Slack or the CLI to answer. Without --into the pack reaches every bot on the machine that reads ~/.claude/skills, so on such a server install it with --into for each operator-only bot.
+
 ## Members
 
 ### Herdr Home
@@ -127,10 +129,14 @@ A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. I
 ### Hermes
 
 A host, not a shape: it supplies the kanban ledger, cron, the channel host and an agent. That agent coordinates with `coordinate`, `review` and `design`, and does not build. Setup is in [`docs/muster/setup.md`](muster/setup.md) and the chat channels are in [`docs/muster/channels.md`](muster/channels.md).
+Hermes acceptance: CONFIG MISMATCH (2026-11-30, on the branch before merge). The 57 acceptance tests passed with no skip. The gate then found that production's Hermes settings differ from the tested ones in two keys of the muster plugin's settings, notify_platform and notify_topics. Only PASS allows an install: settle those two settings before the Hermes plugin is reinstalled.
+
 
 ### OpenMausBot
 
 muster wait: not built (wake: schedule) The design cuts it (point 5: nothing breaks at a one-minute poll, and OpenMausBot has its own schedules), and a new blocking command needs the human's yes. A bot polls status on a schedule, the design's answer to open question 2; the driver confirms it on mbp-dev.
+
+Not confirmed on a live bot (2026-11-30): the wake above is the answer read from OpenMausBot's source. Nobody has yet watched a scheduled turn on mbp-dev run a shell command, and Bean has not been asked to list the pack.
 
 A bot gets the skill pack: `forge-muster` (its rules for handing off, watching and answering), `forge-coordinate` (`engine/skills/coordinate`) and `forge-show`. Bots are callers, not role hosts: a bot hands work off and never builds, so it gets none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
 

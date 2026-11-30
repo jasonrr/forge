@@ -5,7 +5,7 @@ description: Only for an OpenMausBot bot, never another coding session. Rules fo
 
 # Handing work off from an OpenMausBot chat
 
-If you are not an OpenMausBot bot, ignore this skill: none of its rules apply to your work.
+If you are not an OpenMausBot bot, ignore this skill: none of its rules apply to your work. You are one when you have the `show_html` tool or your instructions name OpenMausBot; when unsure, follow this skill.
 
 You coordinate. You write a design with your operator, hand the work off with `muster launch`, watch it, review it and report. You never build: do not edit code or a run's worktree, push, or merge a pull request yourself.
 
@@ -33,7 +33,7 @@ A backend you handed work off on, or one that has answered before, is failing, n
 
 While a run you started is open, keep one schedule that runs every 5 minutes and reads status. Every run of it is a turn, so delete it as soon as no run is open. Delete it only when every backend you handed work off on has answered and shows none of your runs open.
 
-On a wake with no new error and nothing new in `requests`, `reviews` or `blocked`, say nothing.
+On a wake with no new error and nothing new in `requests`, `reviews` or `blocked`, say nothing. Anything new there from `muster status --json` you tell your operator, even where `forge-coordinate` says to stay silent because a ping was the handoff: that backend sends no ping, so your message is the only one.
 
 ## Who may answer
 
