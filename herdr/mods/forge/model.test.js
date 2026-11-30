@@ -699,3 +699,22 @@ test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {
   assert.equal(draftBranch(null, "lens-cap"), "feat/lens-cap");
   assert.equal(draftBranch(null, "My_Feature v2"), "feat/my_feature-v2"); // the engine's branch rule takes lowercase only
 });
+
+const NEED = { kind: "design-needed", ledger: "t_1", card: "t_2", repo: "o/r", issue: 12, title: "Add export" };
+test("design needed: only that review kind is kept, and it is a Needs-you row that hides the issue's Up-next row", () => {
+  const st = runs({ api: 1, runs: [], requests: [], reviews: [NEED, { kind: "build", ledger: "t_3", card: "t_3" }, { kind: "design-needed", card: "t_4" }] }, "files");
+  assert.deepEqual(st.needed, [{ backend: "files", card: "t_2", ledger: "t_1", repo: "o/r", issue: 12, title: "Add export" }]);
+  assert.deepEqual(musterView({ files: { ...st, has: [] } }).needed, st.needed);
+  const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
+  const assigned = [{ repository: { name: "r", nameWithOwner: "o/r" }, number: 12, title: "Add export", url: "u", labels: [], createdAt: "2026-11-01T00:00:00Z" }];
+  const g = homeGroups({ repos, assigned, muster: { "": { runs: [], requests: [], needed: st.needed } } });
+  const [it] = g.find((x) => x.key === "needs").items;
+  assert.equal(g.find((x) => x.key === "planned").items.length, 0);
+  assert.deepEqual(homeRow("needs", it), { key: "needed::o/r#12", lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: "#12", title: "Add export", meta: "r · needs a design before it can be built", url: "https://github.com/o/r/issues/12" });
+  assert.equal(it.root, "/c/r");
+});
+test("design needed: a status with no reviews, and no engine at all, change nothing", () => {
+  assert.deepEqual(runs({ api: 1, runs: [], requests: [] }, "files").needed, []);
+  const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
+  assert.deepEqual(homeGroups({ repos, muster: { "": { runs: [], requests: [] } } }), homeGroups({ repos }));
+});

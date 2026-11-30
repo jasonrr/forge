@@ -144,7 +144,8 @@ export function runs(status, backend) {
     questions: list(q.questions).map((x) => ({ text: String(x?.text ?? ""), multi: !!x?.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
   }));
-  return { ok: true, runs: rs, requests: qs };
+  const needed = list(status.reviews).filter((v) => v?.kind === "design-needed" && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, card: v.card, ledger: str(v.ledger), repo: v.repo, issue: v.issue, title: str(v.title) ?? "" }));
+  return { ok: true, runs: rs, requests: qs, needed };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files?, hermes? }. null: no backend is configured here.
 // Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps that
@@ -168,7 +169,7 @@ export function musterEntry(out, prev = null) {
 // read-only and starts nothing from Home. null: none answered.
 export function musterView(entry) {
   const ok = BACKENDS.filter((b) => entry?.[b]?.ok);
-  return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
+  return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
 // Each configured backend whose last read failed, for the health indicator. A person reads these, so they name what failed, not the product.
 export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `${b === "hermes" ? "hand-off through Hermes" : "hand-off"}: ${entry[b].error}`);
@@ -361,7 +362,7 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
       if (!t.path && t.pr?.url && (seenPr.has(t.pr.url) || withPath.has(t.pr.url))) continue; // the same PR-only Done item from another machine's copy of the repo
       items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null });
       if (t.pr?.url) seenPr.add(t.pr.url);
-      if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`);
+      if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`.toLowerCase());
     }
     for (const d of r.drafts ?? []) {
       if (r.tracks.some((t) => t.run && t.run.state !== "finished" && t.slug === d.slug)) continue; // handed off: the draft file left the main checkout, the git read has not caught up yet
@@ -380,10 +381,15 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
     t.group = group(t);
     items[t.group === "hold" ? "flight" : t.group].push(t);
   }
+  for (const [m, st] of Object.entries(muster ?? {})) for (const v of st?.needed ?? []) { // a labelled issue that waits for a design: the person starts it
+    const at = repos.find((r) => (r.on ?? "") === m && sameRepo(r.nwo, v.repo));
+    items.needs.push({ needed: v, repo: v.repo.split("/").pop(), root: at?.root ?? null, on: m || null, agents: [], issues: [v.issue], at: 0 });
+    taken.add(`${at?.nwo ?? v.repo}#${v.issue}`.toLowerCase()); // its Up-next row would be the same issue twice
+  }
   const seen = new Set();
   for (const [i, shelf] of [...shelved.map((i) => [i, true]), ...assigned.map((i) => [i, false])]) {
     const nwo = i.repository?.nameWithOwner, key = `${nwo}#${i.number}`;
-    if (seen.has(key) || taken.has(key)) continue;
+    if (seen.has(key) || taken.has(key.toLowerCase())) continue;
     seen.add(key);
     const r = byNwo.get(nwo);
     items.planned.push({ issue: i, shelved: shelf, repo: i.repository?.name ?? nwo, root: r?.root ?? null, on: r?.on ?? null, at: Date.parse(i.createdAt) / 1000 || 0 });
@@ -418,6 +424,7 @@ export function humanize(slug) {
 // key: a track's is its machine + worktree (or PR url), never its lane, so Home's selection stays on a track that changes lane.
 export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
+  if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta("needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
   if (lane === "planned") {
     const i = it.issue;
     return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.shelved ? "shelved" : null, age(it.at, now)), url: i.url ?? null };

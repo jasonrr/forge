@@ -512,6 +512,7 @@ export default class Forge extends View {
     const args = d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the hand-off` : d.design;
     return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
   }
+  designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: `issue #${it.needed.issue}` }, { agent, on: it.on }) }; } // together, in the main checkout: the skill hands the approved design off with --issue
   // A draft's button asks the hand-over question (in the Start dialog) only where a hand-off can be offered; elsewhere it starts as before.
   draftAct(d, root, on) {
     const ds = this.draftStart(d, root, on), agent = pickAgent(this.agentList(on)) ?? CLAUDE;
@@ -591,6 +592,7 @@ export default class Forge extends View {
   homeView() {
     const groups = this.homeModel(), now = Date.now(), here = this.hereRepo(), BACKLOG_ROWS = 8;
     const act = (g, it) => {
+      if (it.needed) return it.root ? this.designStart(it) : null;
       if (g.key === "planned") return it.root ? { label: it.shelved ? "Resume" : "Start", go: () => this.openStart(it.issue.number, it.root, it.on) } : null;
       if (it.draft) return this.draftAct(it, it.root, it.on);
       return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
