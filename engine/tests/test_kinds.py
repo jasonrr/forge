@@ -687,3 +687,42 @@ def test_forget_removes_a_sessions_agent_dir_or_every_one_of_the_run(harness, tm
     assert not (tmp_path / "run" / "pi-agent-1").exists() and (tmp_path / "run" / "pi-agent-2").exists()
     pi.forget(tmp_path / "run")
     assert not (tmp_path / "run" / "pi-agent-2").exists() and not (tmp_path / "run" / "omp-3").exists()
+
+
+def test_a_sessions_omp_commands_drop_the_callers_profile_which_would_move_the_import_out_of_the_session(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("OMP_PROFILE", "work")
+    monkeypatch.setenv("PI_PROFILE", "work")
+    assert not {"OMP_PROFILE", "PI_PROFILE"} & omp.session_env(tmp_path / "omp-1").keys()
+
+
+@pytest.mark.parametrize("left, forced", [(5 * 60, ["--force-refresh"]), (3600, [])])
+def test_a_login_inside_the_ten_minutes_is_force_renewed_and_one_with_longer_left_is_not(
+        harness, tmp_path, monkeypatch, left, forced):
+    login = harness["own"][-1]["credential"]
+    harness["own"][:] = [harness["own"][-1]]
+    login["expires"] = int(time.time() + left) * 1000
+    recorded, tokens = core.run, []
+
+    def renewing(argv, env=None, timeout=300):
+        if argv[1] == "token":
+            tokens.append(argv[1:])
+            if "--force-refresh" in argv:  # without it omp hands back a login that is still valid, unchanged
+                login["expires"] = LATER
+        return recorded(argv, env=env, timeout=timeout)
+    monkeypatch.setattr(core, "run", renewing)
+    omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert tokens == [["token", "anthropic", *forced]]
+    assert harness["sessions"][str(tmp_path / "run" / "omp-1")][0]["credential"]["access"] == "at-anthropic"
+
+
+@pytest.mark.parametrize("key, env, usable", [
+    ("$OPENAI_API_KEY", None, False), ("${OPENAI_API_KEY}", None, False), ("sk-$suffix", None, False),
+    ("$openai_key", {"other": "x"}, False), ("$A-${B}", {"A": "a"}, False),
+    ("$OPENAI_API_KEY", {"OPENAI_API_KEY": "sk-own"}, True), ("${A}$B", {"A": "a", "B": "b"}, True),
+    ("sk-$$literal", None, True), ("sk-$!literal", None, True), ("sk-ends-in-$", None, True),
+])
+def test_a_pi_key_that_reads_a_variable_counts_only_when_its_own_entry_defines_it(harness, tmp_path, key, env, usable):
+    entry = {"type": "api_key", "key": key, **({"env": env} if env else {})}
+    (tmp_path / "pi-store" / "auth.json").write_text(json.dumps({"openai": entry}))
+    assert pi.credentials() == ({"openai": entry} if usable else {})

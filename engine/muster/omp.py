@@ -101,8 +101,10 @@ def expires(cred):
 def session_env(root):
     """The environment of an omp command on a session's own store. Cut test: `omp auth import` run on the user's own
     store would replace their login with one that has no refresh token, so they would be signed out when it expires.
-    So the import (carry) runs only with this, both variables pointed at the session's folders."""
-    return {**os.environ, "PI_CONFIG_DIR": str(root), "PI_CODING_AGENT_DIR": str(root / "agent")}
+    So the import (carry) runs only with this, both variables pointed at the session's folders, and no profile: with
+    OMP_PROFILE or PI_PROFILE set omp ignores PI_CODING_AGENT_DIR and writes under $HOME (measured, omp 19.3)."""
+    kept = {k: v for k, v in os.environ.items() if k not in ("OMP_PROFILE", "PI_PROFILE")}
+    return {**kept, "PI_CONFIG_DIR": str(root), "PI_CODING_AGENT_DIR": str(root / "agent")}
 
 
 def carried(entry):
@@ -117,8 +119,8 @@ def carried(entry):
 
 def carry(root, head, entry):
     """The provider's one credential into the session's own store, outside the lock. A login is renewed first: `omp
-    token` (omp renews the access token in the user's own store when it has run out; its output is discarded), then
-    the login with the latest expires from a new export, refused with under MIN_LEFT left. The entry (carried) is
+    token` (omp renews the access token in the user's own store when it has run out, and with --force-refresh, given
+    when under MIN_LEFT is left, while it is still valid; its output is discarded), then the login with the latest expires from a new export, refused with under MIN_LEFT left. The entry (carried) is
     refused if the login's refresh token appears anywhere in it, written to a 0600 file in the session's folder,
     imported (only into a store whose export lists nothing, only with session_env), and the file removed.
 
@@ -126,7 +128,8 @@ def carry(root, head, entry):
     is an access token that expires (measured 2026-11-30: anthropic 8 h, openai-codex about 9 days, cursor about 59
     days) and no refresh token, so the agent can never renew it. A turn that outlives it fails; nothing refreshes it."""
     if entry["credential"]["type"] == "oauth":
-        omp_run(["token", head])
+        short = expires(entry["credential"]) - time.time() < MIN_LEFT
+        omp_run(["token", head, *(["--force-refresh"] if short else [])])
         entry = credentials().get(head)
         if not entry or entry["credential"]["type"] != "oauth":
             raise core.LaunchError(f"omp's store no longer holds a {head} login: start again")

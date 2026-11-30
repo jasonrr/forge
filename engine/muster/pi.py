@@ -34,6 +34,9 @@ OTHER_TOOLS = "read,bash,write,grep,find,ls"
 # and .mcp.json ran nothing; without them all four ran. AGENTS.md still loads, as for every kind.
 OFF = ["-ne", "--no-mcp", "-ns", "-na"]
 ENV_REFERENCE = re.compile(r"[A-Z][A-Z0-9_]*")  # a key pi reads from that env var: unset under env -i, so no key
+# pi also interpolates $NAME and ${NAME} inside a key, from the entry's own "env" map or the environment; $$ and $!
+# are a literal $ and ! (pi's dist/core/resolve-config-value.js).
+INTERPOLATION = re.compile(r"\$[$!]|\$(?:\{([A-Za-z_]\w*)\}|([A-Za-z_]\w*))", re.ASCII)
 # Where carrying a pi login into a role is tracked.
 PI_LOGIN_ISSUE = "https://github.com/jasonrr/forge/issues/146"
 
@@ -117,10 +120,20 @@ def need_credential(kind, model, found):
     return head
 
 
+def literal(entry):
+    """Whether an api_key entry's key still works inside the lock: never a !command (it would run there), nor one that
+    reads an env var the entry does not define itself (the clean pane has no such var)."""
+    key, own = entry.get("key"), entry.get("env")
+    if not isinstance(key, str) or not key or key.startswith("!") or ENV_REFERENCE.fullmatch(key):
+        return False
+    own = own if isinstance(own, dict) else {}
+    return all(own.get(name) for match in INTERPOLATION.finditer(key) for name in match.groups() if name)
+
+
 def credentials():
-    """{provider: entry} of the user's pi auth.json: each literal API key, and each login (type "oauth"), which
-    need_credential refuses for now (pi has no command that renews a login outside the lock, and none was measured).
-    Never a !command key (it would run inside the lock), nor an env var name (the clean pane has no such var)."""
+    """{provider: entry} of the user's pi auth.json: each API key that works inside the lock (literal), and each login
+    (type "oauth"), which need_credential refuses for now (pi has no command that renews a login outside the lock, and
+    none was measured)."""
     store = Path(os.environ.get("PI_CODING_AGENT_DIR") or "~/.pi/agent").expanduser() / "auth.json"
     try:
         data = json.loads(store.read_text())
@@ -130,9 +143,7 @@ def credentials():
     for name, entry in (data.items() if isinstance(data, dict) else ()):
         if not isinstance(entry, dict):
             continue
-        key = entry.get("key")
-        literal = isinstance(key, str) and key and not key.startswith("!") and not ENV_REFERENCE.fullmatch(key)
-        if entry.get("type") == "oauth" or (entry.get("type") == "api_key" and literal):
+        if entry.get("type") == "oauth" or (entry.get("type") == "api_key" and literal(entry)):
             found[name] = entry
     return found
 
