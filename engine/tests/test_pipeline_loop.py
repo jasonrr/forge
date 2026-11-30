@@ -49,7 +49,7 @@ def fakes(board, srt, monkeypatch):
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
     monkeypatch.setattr(events, "muster_pages", lambda directory, link, bridged: False)  # no Hermes gateway here
     p = {"board": board, "world": board["world"], "calls": [], "commits": [], "bodies": [], "comments": [],
-         "waits": [], "staged": [], "plan_commits": [], "head": "base0", "fail": None, "discard": None, "ran": srt}
+         "waits": [], "staged": [], "plan_commits": [], "head": "base0", "fail": None, "refuse": 0, "discard": None, "ran": srt}
 
     def rec(name, result=None):
         def fake(run, *a, **kw):
@@ -61,6 +61,9 @@ def fakes(board, srt, monkeypatch):
 
     def commit(run, message=None, draft=False, pr_body=None):
         p["calls"].append("publish")
+        if p["refuse"] > 0:
+            p["refuse"] -= 1
+            raise p.get("refusal") or core.CommandError("git push: exit 1")
         if message.startswith("plan: "):  # a --plan run's first commit, kept apart from the task commits
             p["plan_commits"].append(message)
             return
@@ -190,6 +193,31 @@ def test_advance_reloads_run_json_under_the_lock(pipe, monkeypatch):
     monkeypatch.setattr(pipeline, "ensure_sessions", lambda run, state: seen.append(run.get("marker")))
     pipeline.advance(stale)
     assert seen == ["newer"]
+
+
+def test_retry_after_a_refused_publish_starts_no_new_session(pipe):
+    pipe["refuse"] = 1
+    settle(pipe)
+    [req] = requests(pipe)
+    assert state(pipe)["why"].startswith("publishing failed") and req["status"] == "open"
+    seq = state(pipe)["seq"]  # one more per session started
+    answer(pipe, "Retry")
+    for _ in range(3):
+        advance(pipe)
+        if state(pipe)["step"] != "coder":
+            break
+    assert [c["message"] for c in pipe["commits"]] == ["Task 1: Do part one"]
+    assert state(pipe)["step"] == "review" and state(pipe)["seq"] == seq + 1
+
+
+def test_retry_after_nothing_to_publish_starts_a_fresh_coder(pipe):
+    pipe["refuse"], pipe["refusal"] = 1, core.LaunchError("the coder changed nothing: there is nothing to publish")
+    settle(pipe)
+    assert "nothing to publish" in state(pipe)["why"]
+    seq = state(pipe)["seq"]
+    answer(pipe, "Retry")
+    advance(pipe)
+    assert state(pipe)["step"] == "coder" and state(pipe)["seq"] == seq + 1  # else no agent would run again
 
 
 def test_a_working_agent_is_left_alone_and_an_idle_one_waits_for_its_stop_hook(pipe, monkeypatch):
@@ -332,6 +360,43 @@ def test_a_typed_answer_retries_with_the_note(pipe):
     text = brief(pipe)
     assert "FAILED tests/test_1.py" in text and "## A note from the human\n\nUse the fixture in conftest.\n" in text
     assert decisions.load(requests(pipe)[0]["id"])["outcome"] == "Retrying with your note"
+
+
+def test_a_note_reaches_the_reviewer_of_the_same_task(pipe):
+    stuck(pipe)
+    answer(pipe, "Use the fixture.")
+    advance(pipe)
+    pipe["fail"] = None
+    settle(pipe)
+    assert state(pipe)["step"] == "review"
+    assert "## A ruling from the human\n\nUse the fixture." in brief(pipe)
+
+
+def test_a_plain_retry_keeps_the_note(pipe):
+    stuck(pipe)
+    answer(pipe, "Use the fixture.")
+    advance(pipe)
+    settle(pipe)
+    assert len([r for r in requests(pipe) if r["status"] == "open"]) == 1
+    answer(pipe, "Retry")
+    advance(pipe)
+    assert "## A note from the human\n\nUse the fixture." in brief(pipe)
+
+
+def test_a_note_does_not_reach_the_branch_review(pipe, monkeypatch):
+    monkeypatch.setattr(pipeline, "review_lenses", lambda run: None)
+    s = state(pipe)
+    s["tasks"][0]["state"], s["at"] = "done", 1
+    pipeline.save(pipe["card"], s)
+    stuck(pipe)
+    answer(pipe, "Use the fixture.")
+    advance(pipe)
+    settle(pipe)
+    answer(pipe, "Skip")
+    advance(pipe)
+    advance(pipe)
+    assert state(pipe)["step"] == "branch-review" and state(pipe)["note"] is None
+    assert "Use the fixture." not in brief(pipe)
 
 
 @pytest.mark.parametrize("word", ["Skip", "SKIP", " skip "])

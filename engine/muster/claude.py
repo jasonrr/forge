@@ -42,7 +42,9 @@ def role_settings(hook_cmd: list[str], contract: dict) -> dict:
 
     Only path rules are allowed. A bare "Grep" or "Glob" in allow lets them read any file on disk (measured
     2026-11-28); Read(<path>) rules already cover both inside the path. A rule's absolute path is written
-    `/` + path, hence the two slashes.
+    `/` + path, hence the two slashes. Bash is the one bare rule: the sandbox above confines every command (it fails
+    closed and allows none unsandboxed), and without the rule Claude Code's command check refuses harmless lines in
+    dontAsk (28 of 47 role sessions, 2026-11-29).
     """
     settings = hook_settings(hook_cmd)
     settings["sandbox"] = {
@@ -57,7 +59,7 @@ def role_settings(hook_cmd: list[str], contract: dict) -> dict:
     # stops shell commands only. Deny wins over allow.
     locked = [rule for p in contract["locked"] for rule in (f"Edit(/{p})", f"Edit(/{p}/**)")]
     settings["permissions"] = {
-        "allow": [f"Read(/{p}/**)" for p in contract["reads"]] + [f"Edit(/{p}/**)" for p in edits],
+        "allow": [f"Read(/{p}/**)" for p in contract["reads"]] + [f"Edit(/{p}/**)" for p in edits] + ["Bash"],
         # A role with neither file tool has both denied outright. One with either gets no bare deny: an Edit rule
         # covers Write too, and --tools already removes the tool it lacks.
         "deny": ALWAYS_DENIED + ([] if writing else ["Edit", "Write"]) + locked,

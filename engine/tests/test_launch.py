@@ -570,3 +570,11 @@ def test_a_prompt_hc_wrapped_is_evidence_of_the_text_inside(world):
     launcher.prompt_seen(world.dir, {"prompt": '<hc from="t48">Approve: the human approved Proposal v1 abc.</hc>',
                                      "session_id": "s"})
     assert launcher.seen(world.dir, hashlib.sha256(b"Approve: the human approved Proposal v1 abc.").hexdigest())
+
+
+def test_the_worktrees_folder_is_resolved_once(tmp_path, monkeypatch):
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    monkeypatch.setitem(config.settings, "worktrees", str(tmp_path / "link"))
+    assert core.worktrees_dir() == real.resolve()

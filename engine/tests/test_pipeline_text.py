@@ -158,9 +158,10 @@ def test_coder_brief():
 
 def test_reviewer_brief_order():
     text = pipeline.reviewer_brief(TASK, "abc123", "/o.json", "- a: b", "n")
-    marks = ["git diff abc123..HEAD", "/o.json", "## Lenses\n\n- a: b", "## The task\n\n" + TASK["text"],
-             "## A note from the human\n\nn"]
+    marks = ["git diff abc123..HEAD", "/o.json", "## Lenses\n\n- a: b", "## A ruling from the human\n\nn",
+             "the ruling holds: do not report the difference as a finding.", "## The task\n\n" + TASK["text"]]
     assert [text.index(m) for m in marks] == sorted(text.index(m) for m in marks)
+    assert text.endswith(TASK["text"]) and "A ruling" not in pipeline.reviewer_brief(TASK, "abc123", "/o.json", "- a: b")
 
 
 def test_branch_brief():

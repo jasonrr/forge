@@ -104,7 +104,7 @@ order the verify command has them, so a command finds the same program in the pa
 writes that `export` to `<data dir>/runs/<card>/env.sh` and passes it as Claude Code's `CLAUDE_ENV_FILE`, which
 Claude Code runs before each Bash command. Claude itself is still found on the pane shell's `PATH`, so a
 `claude` that the repo's dependencies install cannot replace it. Claude's sign-in is read
-from the macOS Keychain, so none of it has to be exported. A Codex role pane also gets `TMPDIR` (the run's `cache/tmp`) and `CODEX_HOME`. `CLAUDE_ENV_FILE` is Claude Code's alone: a Codex role is told to run the worktree's tools by path.
+from the macOS Keychain, so none of it has to be exported. `env.sh` also sets `TMPDIR` to the run's `cache/tmp`, so a Claude role's commands have a temp folder inside the wall. A Codex role pane also gets `TMPDIR` (the run's `cache/tmp`) and `CODEX_HOME`. `CLAUDE_ENV_FILE` is Claude Code's alone: a Codex role is told to run the worktree's tools by path.
 
 `--role reviewer` is not a launch flag; only a pipeline run starts one. It has the debugger's wall (reads the
 worktree and git, writes only its `scratch` and cache folders, no network, no Edit tool) plus loopback: it can
@@ -148,7 +148,8 @@ header names (the line ``**Design:** `docs/decisions/<file>.md` ``, when that fi
 base's copy). It pushes and opens the draft pull request before task 1's check has run, and the checklist links each
 task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch. A file `.gitignore` covers is
 not committed: an ignored plan is not linked, and the Deviations bullets for an ignored design are a pull request
-comment.
+comment. A launch is refused when the plan or the design is on the base with different text. An edit task 1's coder
+makes to either file is not in that first commit; it is in task 1's own commit, where its reviewer sees it.
 Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
 a walled coder, muster's check and commit (the first push opens a draft pull request whose body is a checklist), a
 walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each, three at most.
@@ -159,13 +160,13 @@ sends the task back. One fix round follows for p1 findings.
 Findings are posted as pull request comments. At the end muster removes the plan from the branch when the branch added
 it, and writes one `- T<n> commit <hash> — deviation: … — parked: …` bullet per task, plus one for the review's fix
 round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
-worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready, and
-the card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
-none of this: its pull request stays a draft with its plan. If git or the push fails while muster records this (someone
+worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready. It gives GitHub a few seconds to show the push before it checks the pull request, and it asks you instead of recording when the plan or the design has changes that are not committed; Skip there leaves the pull request a draft on a blocked card that says the record was not made, and skips no review. The
+card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
+none of this: its pull request stays a draft with its plan. It can still be recommended for merge: `muster recommend` accepts that draft, the card says what was skipped and that the plan file is still on the branch, and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left, so its card has no send-back choice and a typed reply is refused (a fresh card follows). Merge waits for GitHub to settle the merge state after the ready mark, and completes the run's card once the pull request is merged. If git or the push fails while muster records this (someone
 else pushed to the branch, say), muster asks you instead of retrying on its own.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
-**Retry**, **Skip** and **Stop the pipeline**. Typed text is a retry with that text as a note in the next brief.
+**Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
 Skip leaves the pull request a draft and blocks the card with what was skipped. Answer it where you answer any
 question (chat, or `muster decisions`).
 
@@ -272,7 +273,7 @@ triggers: …") and what is left after it ("After merge: …").
 
 - **Leave PR open** records your choice.
 - **Merge** first re-checks that the pull request is still the run's own (same branch, base and
-  repository, not a fork or a draft), that its head is the reviewed commit, and that GitHub reports it
+  repository, not a fork or, unless the pipeline finished with skipped work, a draft), that its head is the reviewed commit, and that GitHub reports it
   mergeable (`mergeStateStatus` CLEAN, HAS_HOOKS or UNSTABLE). Required checks are GitHub's call, so
   without branch protection a red check does not block it. Muster then runs
   `gh pr merge --squash --match-head-commit <sha>` with **your own** `gh` login, not the bot's, and reads

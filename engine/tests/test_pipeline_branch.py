@@ -25,14 +25,26 @@ LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 def br(pipe, monkeypatch):
     """The pipe run, with the lens file, gh pr ready and the pull request check recorded instead of run."""
     pipe.update(lens="## Lenses\n- correctness: attack\n- invariants: rules\n", ready=0,
-                verify=[(None, f"{PR} is still a draft")], completed=[])
+                verify=[(None, f"{PR} is still a draft")], verify_seq=[], verify_calls=0, committed={}, completed=[])
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: pipe["lens"])
 
     def ready(run):
         pipe["ready"] += 1
         pipe["calls"].append("ready")
     monkeypatch.setattr(publish, "ready", ready)
-    monkeypatch.setattr(adhoc, "verify", lambda run: pipe["verify"][-1])
+
+    def verify(run):
+        pipe["verify_calls"] += 1
+        return pipe["verify_seq"].pop(0) if pipe["verify_seq"] else pipe["verify"][-1]
+    monkeypatch.setattr(adhoc, "verify", verify)
+    monkeypatch.setattr(pipeline, "READBACK_WAIT", 0)
+
+    def committed(run, path):
+        if path in pipe["committed"]:
+            return pipe["committed"][path]
+        file = Path(run["worktree"]) / path
+        return file.read_text() if file.is_file() else None
+    monkeypatch.setattr(pipeline, "committed", committed)
     real = adhoc.complete
 
     def complete(run, pr):
@@ -201,6 +213,23 @@ def test_a_failing_check_after_the_fix_stops_and_retry_restarts_the_fix_coder(br
     advance(br)
     s = state(br)
     assert s["step"] == "branch-fix" and s["sessions"][0]["tab"] == "branch-coder" and s["seq"] == seq + 1
+
+
+def test_retry_after_a_refused_branch_fix_publish_starts_no_new_session(br):
+    built(br)
+    reviewed(br, ["p1"], [])
+    br["refuse"] = 1
+    settle(br)
+    [req] = requests(br)
+    assert state(br)["why"].startswith("publishing failed") and req["status"] == "open"
+    seq = state(br)["seq"]
+    answer(br, "Retry")
+    for _ in range(3):
+        advance(br)
+        if state(br)["step"] != "branch-fix":
+            break
+    assert br["commits"][-1]["message"] == "Fix the branch review's p1 findings"
+    assert state(br)["step"] == "branch-rereview" and state(br)["seq"] == seq + 1
 
 
 def test_a_skipped_task_reviews_the_branch_then_blocks_with_the_draft(br):
@@ -514,3 +543,80 @@ def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatc
     assert block_text(br["board"], br["card"]) == (
         "The plan removal and Deviations record could not be pushed, so the pull request stays a draft: " + PR)
 
+
+def test_skip_after_an_unreviewed_edit_blocks_with_that_reason(br, monkeypatch):
+    with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    br["committed"]["docs/decisions/x.md"] = "older text"
+    to_conclude(br)
+    passing(br)
+    settle(br)
+    [req] = requests(br)
+    [skip] = [o["description"] for o in req["questions"][0]["options"] if o["label"] == "Skip"]
+    assert "uncommitted changes" in skip and "patch" not in skip
+    answer(br, "Skip")
+    advance(br)
+    s = state(br)
+    assert s["step"] == "finished" and not s["branch_skipped"] and pipeline.skipped(s) == ""
+    assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
+    assert block_text(br["board"], br["card"]) == (
+        "The plan removal and Deviations record were not made because docs/decisions/x.md has uncommitted changes, "
+        "so the pull request stays a draft: " + PR)
+
+
+def test_conclude_waits_for_github(br):
+    br["verify_seq"] = [(None, "the newest commits are not pushed to <url>"), (None, "<url> is still a draft")]
+    to_conclude(br)
+    passing(br)
+    settle(br)
+    assert state(br)["step"] == "finished" and requests(br) == [] and br["verify_calls"] == 3
+
+
+def test_conclude_asks_when_github_never_agrees(br):
+    br["verify_seq"] = [(None, "not pushed")] * pipeline.READBACK_TRIES
+    to_conclude(br)
+    settle(br)
+    [req] = requests(br)
+    assert "the pull request is not finished" in req["questions"][0]["text"]
+    assert br["verify_calls"] == pipeline.READBACK_TRIES
+
+
+def test_record_refuses_a_design_with_unreviewed_edits(br, monkeypatch):
+    with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    br["committed"]["docs/decisions/x.md"] = "older text"  # the worktree holds "# D\n"
+    to_conclude(br)
+    before = len(br["commits"])
+    passing(br)
+    settle(br)
+    assert "has changes no reviewer saw" in requests(br)[0]["questions"][0]["text"]
+    assert br["staged"] == [] and len(br["commits"]) == before and br["ready"] == 0
+
+
+def test_record_refuses_a_plan_with_unreviewed_edits(br, monkeypatch):
+    with_design(br)
+    design_run(br)
+    plan = Path(run(br)["worktree"]) / "docs" / "plans" / "x.md"
+    plan.parent.mkdir(parents=True, exist_ok=True)
+    plan.write_text("edited")
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    br["committed"]["docs/plans/x.md"] = "older text"
+    to_conclude(br)
+    before = len(br["commits"])
+    passing(br)
+    settle(br)
+    assert "has changes no reviewer saw" in requests(br)[0]["questions"][0]["text"]
+    assert br["staged"] == [] and len(br["commits"]) == before and br["ready"] == 0
+
+
+def test_record_can_be_repeated_after_its_own_write(br, monkeypatch):
+    design = with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+    design.write_text(pipeline.with_deviations("# D\n", pipeline.deviations(state(br))))  # a first try wrote it
+    passing(br)
+    settle(br)
+    assert requests(br) == [] and br["staged"] and state(br)["step"] == "finished"

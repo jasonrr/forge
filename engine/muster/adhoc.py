@@ -219,8 +219,8 @@ def footer(run):
 
 def role_env(card, kind="claude", codex_home=None):
     """A role pane's env pairs: no gh login at all (muster publishes), git blind to the unreadable home (its config
-    and its ignore file, $XDG_CONFIG_HOME/git/ignore), caches in the run's own folder, and env.sh (role_prepare)
-    sourced by Claude Code before each Bash command. For Codex also TMPDIR, inside the run's cache (the macOS default
+    and its ignore file, $XDG_CONFIG_HOME/git/ignore), caches in the run's own folder, and env.sh (role_prepare: PATH
+    and TMPDIR for a Claude role) sourced by Claude Code before each Bash command. For Codex also TMPDIR, inside the run's cache (the macOS default
     is outside the wall, and xcrun and clang need one, measured 2026-11-29), and CODEX_HOME (the run's, fixed at
     launch: run["codex_home"]; this process's only for a record from before), so the Codex the clean pane starts
     reads the config whose MCP servers muster turned off (codex.mcp_ids)."""
@@ -252,7 +252,9 @@ def role_prepare(run, path, git_dir):
     # Claude Code's CLAUDE_ENV_FILE, not the pane's PATH: that would let a repo's node_modules/.bin/claude replace
     # Claude itself, outside the wall. Muster's folder: the role cannot change it.
     tools = ":".join(f"{path}/{tool}" for tool in sandbox.TOOLS)
-    (directory / "env.sh").write_text(f'export PATH={shlex.quote(tools)}:"$PATH"\n')
+    # TMPDIR too: Claude Code sets its own on every Bash command, outside the wall, and only this file runs after it.
+    (directory / "env.sh").write_text(f'export PATH={shlex.quote(tools)}:"$PATH"\n'
+                                      f'export TMPDIR={shlex.quote(str(directory / "cache" / "tmp"))}\n')
     if not (directory / "prepared").exists():
         command = roles.prepare_command(run["repo"]) or ""
         if command:
@@ -269,10 +271,9 @@ def role_prepare(run, path, git_dir):
 def role_footer(run, contract):
     directory = runs.run_dir(run["card"])
     claude_kind = core.kind_of(run.get("launch")) == "claude"
-    work = directory / ("cache" if contract["prompt"] == "role-coder" else "scratch")
-    # Claude Code's command check refuses some shell lines even inside the wall (design point 7); another kind's shell
-    # puts the worktree's tools first on no PATH muster controls (measured 2026-11-29), so it is told to use their paths.
-    check = "\n" + (config.prompt("role-command-check", work=work) if claude_kind else config.prompt("role-tool-paths"))
+    # Another kind's shell puts the worktree's tools first on no PATH muster controls (measured 2026-11-29), so it is
+    # told to use their paths.
+    check = "" if claude_kind else "\n" + config.prompt("role-tool-paths")
     return "\n" + config.prompt(contract["prompt"], card=run["card"], repo=run["repo"], branch=run["branch"],
                                 base=run["base"], cache=directory / "cache", scratch=directory / "scratch",
                                 verify=run.get("verify") or "", command_check=check) + "\n"
@@ -450,6 +451,14 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     repo = match.group(1)
     configured = next((b for slug, (_, _, b) in config.repos().items() if slug.lower() == repo.lower()), None)
     base, why = launcher.base_of(clone, base or configured)
+    if role and contract["done"] == "verify":  # muster publishes this run itself: refuse now, not after the whole task
+        try:
+            pushes = publish.can_push(repo)
+        except (core.CommandError, OSError) as error:  # OSError: no gh on PATH
+            raise core.LaunchError(last_line(error)) from error
+        if not pushes:
+            raise core.LaunchError(f"the login muster publishes with cannot push to {repo}: give it write access, "
+                                   f"or change gh_config_dir")
     chosen = config.model_for(kind, model)
     if role:  # every tier this run can reach, mapped now: a missing one refuses before any card or worktree
         reach = {chosen}
@@ -476,6 +485,14 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if published is not None and published != design_text:
             raise core.LaunchError(f"docs/decisions/{design_name} on origin/{base} differs from the file given: "
                                    f"push the approved version first")
+    if plan:  # the same for the plan: a --plan launch would overwrite a newer one on the base, and merging reverts it
+        try:
+            published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/plans/{plan_name}"])
+        except core.CommandError:
+            published = None
+        if published is not None and published != plan_text:
+            raise core.LaunchError(f"docs/plans/{plan_name} on origin/{base} differs from the file given: "
+                                   f"launch from the base's version, or push yours first")
     if design:
         try:  # a plan of that name already there: the planner's file would collide with it
             core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:docs/plans/{design_name}"])

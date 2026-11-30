@@ -109,7 +109,7 @@ def intake_dir():
 def worktrees_dir():
     """herdr's own worktree layout (<worktrees.directory>/<repo>/<branch-slug>); passed as --path so a
     launch knows its checkout before it exists."""
-    return Path(config.settings["worktrees"]).expanduser()
+    return Path(config.settings["worktrees"]).expanduser().resolve()
 
 
 def log_path(name):

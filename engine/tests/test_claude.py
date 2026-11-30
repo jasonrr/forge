@@ -99,15 +99,23 @@ def test_only_a_loopback_contract_may_bind_a_local_port():
     assert claude.role_settings(["h"], DEBUGGER)["sandbox"]["network"]["allowLocalBinding"] is False
 
 
-def test_a_coder_may_read_its_reads_and_edit_its_writes_and_nothing_is_allowed_bare():
+def test_a_coder_may_read_its_reads_and_edit_its_writes_and_only_bash_is_allowed_bare():
     allow = claude.role_settings(["h"], CODER)["permissions"]["allow"]
-    assert allow == ["Read(//wt/**)", "Read(//clone/.git/**)", "Edit(//wt/**)"]
-    assert not {"Glob", "Grep", "Read", "Edit", "Write", "Bash"} & set(allow)  # bare Grep reads the whole disk
+    assert allow == ["Read(//wt/**)", "Read(//clone/.git/**)", "Edit(//wt/**)", "Bash"]
+    assert not {"Glob", "Grep", "Read", "Edit", "Write"} & set(allow)  # bare Grep reads the whole disk; Bash runs only inside the sandbox
+
+
+def test_bash_is_allowed_only_with_a_closed_sandbox():
+    settings = claude.role_settings(["h"], CODER)
+    assert "Bash" in settings["permissions"]["allow"]
+    sandbox = settings["sandbox"]
+    assert sandbox["enabled"] is True and sandbox["failIfUnavailable"] is True
+    assert sandbox["allowUnsandboxedCommands"] is False
 
 
 def test_a_role_without_edit_gets_no_edit_rule_and_edit_is_denied():
     permissions = claude.role_settings(["h"], DEBUGGER)["permissions"]
-    assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)"]
+    assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)", "Bash"]
     assert permissions["deny"] == ["WebFetch", "WebSearch", "Agent", "NotebookEdit", "Edit", "Write",
                                    "Edit(//wt)", "Edit(//wt/**)"]
 
@@ -131,10 +139,9 @@ def test_role_launch_args_wall_the_session_off_from_user_settings_and_mcp():
 
 
 def test_a_role_with_write_but_not_edit_writes_only_where_it_may():
-    # The debugger: a shell write can be refused by Claude Code's command check in dontAsk (seen live), so its
-    # report goes through the Write tool. A bare "Edit" deny would cover Write too, so none is added.
+    # The debugger writes its report with the Write tool. A bare "Edit" deny would cover Write too, so none is added.
     permissions = claude.role_settings(["h"], {**DEBUGGER, "tools": ["Bash", "Read", "Write", "Glob", "Grep"]})["permissions"]
-    assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)", "Edit(//s/**)"]
+    assert permissions["allow"] == ["Read(//wt/**)", "Read(//s/**)", "Edit(//s/**)", "Bash"]
     assert permissions["deny"] == ["WebFetch", "WebSearch", "Agent", "NotebookEdit", "Edit(//wt)", "Edit(//wt/**)"]
 
 

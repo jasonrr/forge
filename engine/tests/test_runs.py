@@ -36,7 +36,7 @@ def board(tmp_path, monkeypatch):
     monkeypatch.setattr(runs, "last_event", lambda card: state["events"].get(card, 0))
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
-    def fake_run(argv):
+    def fake_run(argv, env=None):
         state["calls"].append(argv)
         if argv[:1] == ["git"]:
             if argv[3:] == ["rev-parse", "HEAD"]:
@@ -45,6 +45,8 @@ def board(tmp_path, monkeypatch):
                 assert "--untracked-files=no" in argv, argv
                 return state["dirty"]
             raise AssertionError(argv)
+        if argv[:2] == ["gh", "api"] and argv[3:] == ["-q", ".permissions.push"]:
+            return "true\n"
         if argv[:3] == ["gh", "pr", "list"]:
             assert argv[argv.index("--head") + 1] == "fix/x" and argv[argv.index("--state") + 1] == "all"
             assert "state" in argv[argv.index("--json") + 1].split(","), argv
@@ -446,7 +448,7 @@ def clone(board, tmp_path, monkeypatch):
     world = board["world"] = World(tmp_path)
     world.on_submit = lambda text: None
 
-    def fake_run(argv):
+    def fake_run(argv, env=None):
         if argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]:
             board["calls"].append(argv)
             return f"git@github.com:{board.get('origin', 'o/r')}.git\n"
@@ -454,7 +456,7 @@ def clone(board, tmp_path, monkeypatch):
                                   and "--untracked-files=no" not in argv):
             board["calls"].append(argv)
             return world.handle(argv)
-        return base_run(argv)
+        return base_run(argv, env=env)
     monkeypatch.setattr(core, "run", fake_run)
     return {"brief": brief, "path": tmp_path / "clone"}
 

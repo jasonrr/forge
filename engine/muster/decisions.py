@@ -187,6 +187,20 @@ def stale_others(ledger, kinds, keep, why):
             transition(req["id"], ("open",), "stale", outcome=why)
 
 
+def skipped_pipeline(ledger):
+    """What a finished pipeline's human skipped ("task 3"), else None: the run of `ledger` is not a pipeline, it has no
+    state yet, or it did not finish with skipped work."""
+    from . import pipeline, runs  # pipeline imports decisions
+
+    try:
+        if not runs.load(ledger).get("pipeline"):
+            return None
+        state = pipeline.load(ledger)
+    except (OSError, ValueError, KeyError):
+        return None
+    return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
+
+
 def run_of(ledger):
     """The run a ledger card stands for: an ad-hoc run's run.json, else its newest `muster links:` comment."""
     from . import runs  # runs imports events, which imports core
@@ -267,7 +281,7 @@ def view(url, fields, env=None):
     return json.loads(core.run(["gh", "pr", "view", url, "--json", fields], env=env))
 
 
-def refusal(run, url, pr, head):
+def refusal(run, url, pr, head, draft_ok=False):
     """Why `pr` (read from GitHub) is not the run's own open pull request at `head`, else None."""
     match = events.PR_URL.fullmatch(url or "")
     if not match or match.group(1).lower() != run["repo"].lower():
@@ -278,7 +292,7 @@ def refusal(run, url, pr, head):
         return f"{url} targets {pr.get('baseRefName')}, not {run['base']}"
     if pr.get("isCrossRepository"):
         return f"{url} is from a fork"
-    if pr.get("isDraft"):
+    if pr.get("isDraft") and not draft_ok:
         return f"{url} is still a draft"
     if pr.get("state") != "OPEN":
         return f"{url} is {pr.get('state')}, not OPEN"
@@ -297,7 +311,7 @@ def obsolete(req):
         core.log("decisions", f"{req['id']}: pull request unreadable, shown anyway: {caught}")
         return None
     if req["kind"] == "build":
-        return refusal(req["run"], req["pr"], pr, req["head"])
+        return refusal(req["run"], req["pr"], pr, req["head"], draft_ok=bool(skipped_pipeline(req["ledger"])))
     return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
 
 
@@ -380,14 +394,16 @@ def recommend(args):
                 print(req["id"])
                 return 0
         run = run_of(args.ledger)
-        why = refusal(run, args.pr, view(args.pr, PR_FIELDS),
-                      args.head)
+        skipped = skipped_pipeline(args.ledger)
+        if skipped and args.choice == "send-back":
+            raise ValueError("no agent is left to send it back to: the pipeline finished with skipped work")
+        why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
         if why:
             raise ValueError(why)
     except (ValueError, OSError, core.CommandError) as caught:
         print(f"recommend: {caught}", file=sys.stderr)
         return 1
-    order = [args.choice] + [a for a in LABELS if a != args.choice]
+    order = [args.choice] + [a for a in LABELS if a != args.choice and not (skipped and a == "send-back")]
     sent = sum(1 for r in for_ledger(args.ledger, "feedback") if r["status"] == "done" and r.get("outcome") in SENT)
     pr = progress.pr_name(args.pr)
     labels = {**LABELS, "merge": LABELS["merge"].format(pr=pr), **({"send-back": SEND_BACK} if feedback else {})}
@@ -396,7 +412,11 @@ def recommend(args):
              if feedback else "type what to change below; your words go to the builder. Nothing is merged.",
              "nothing": "nothing changes."}
     # the feedback a tap sends comes first, whole (FEEDBACK_MAX); then the reason, the one part a long card may cut
-    text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, summary or review,
+    shown = summary or review
+    if skipped:
+        shown = (f"Skipped by the human: {skipped}. The pull request is a draft, and its plan file is still on the "
+                 f"branch.\n\n{shown}")
+    text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, shown,
                 sending=args.choice == "send-back")
     req = create("build", args.ledger, run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
                  summary=summary, feedback=feedback,
@@ -805,6 +825,11 @@ def _feedback_from_build(req, boot=""):
     feedback request (`_send`: delivery evidence, a retry offered on failure). The card ends with that send's outcome.
     Idempotent per build request: a recovery finds the feedback request, whose own recovery settles it."""
     answer, base = req["answer"], req.get("feedback")
+    if skipped_pipeline(req["ledger"]):  # its card offers no send-back, but a typed reply reads as one
+        fresh(req)
+        fail(req["id"], "no agent is left to send it back to: the pipeline finished with skipped work. Nothing was "
+                        "sent; a fresh card follows below")
+        return
     if "text" in answer:
         text = amend(base, answer["text"])
     elif base:
@@ -851,9 +876,34 @@ def _merge(req, boot):
         return
     env = human_gh_env()
     run = run_of(req["ledger"])
-    pr = view(req["pr"], "state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
-                         "autoMergeRequest", env)
-    why = refusal(run, req["pr"], pr, head)
+    fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
+              "autoMergeRequest")
+    pr = view(req["pr"], fields, env)
+    draft_ok = bool(skipped_pipeline(req["ledger"]))
+    why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
+    if not why and draft_ok and pr.get("isDraft"):  # a pipeline with skipped work left its pull request a draft
+        from . import publish, runs
+
+        try:
+            publish.ready(runs.load(req["ledger"]))
+        except (core.CommandError, core.LaunchError) as caught:
+            fail(rid, (str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1])
+            return
+        read_error = None
+        for attempt in range(READBACK_TRIES):  # GitHub recomputes the merge state after ready: UNKNOWN for a while
+            if attempt:
+                time.sleep(READBACK_WAIT)
+            try:
+                pr = view(req["pr"], fields, env)
+                read_error = None
+            except (core.CommandError, ValueError) as caught:
+                read_error = caught
+                continue
+            if not pr.get("isDraft") and pr.get("mergeStateStatus") != "UNKNOWN":
+                break
+        # a fresh read: still ours, and no longer a draft; when every read failed, that failure, not the stale first read
+        why = f"could not read the pull request after marking it ready: {read_error}" if read_error else \
+            refusal(run, req["pr"], pr, head)
     if not why and pr.get("mergeStateStatus") not in MERGEABLE:
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if why:
@@ -875,6 +925,13 @@ def _merge(req, boot):
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head, run["repo"]), head))
+            if draft_ok:  # the run's card still blocks on its draft: complete it as a normal run's is, for cleanup
+                from . import adhoc, runs
+
+                try:
+                    adhoc.complete(runs.load(req["ledger"]), {"url": req["pr"], "state": "MERGED"})
+                except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
+                    core.log("decisions", f"{rid}: merged, but the run's card was not completed: {caught}")
             return
     if error:
         fail(rid, error)
