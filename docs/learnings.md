@@ -484,3 +484,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## short-turn-marker (2026-11-30)
 
 - A role's hooks write markers only into an `activity` folder that `progress.launched` makes after `send_prompt` → a turn that ends within seconds of its brief lost its `prompt`/`stop` markers and `pipeline.turn_ended` fell back to the ten-minute IDLE_AFTER; make the folder before the brief is sent.
+
+## faster-engine-tests (2026-11-30)
+
+- pytest deletes old `pytest-N` folders under the shared `pytest-of-<user>` root when it starts, and a nested pytest started by a test counts too → a test that spawned pytest took 61 s deleting an old full run's 1.2M files, and the outer run paid the same at start-up where `--durations` never shows it. Give a nested pytest its own `--basetemp`, and keep the files each test writes few.
+- Each real-Hermes kanban contract test made a Hermes home of about 41k files (69% of a full run's files) → those tests are opt-in with `KANBAN_LIVE=1`, and `publish.sh` sets it.
+- conftest's autouse `sandbox` fixture deletes every `HERMES_*` variable → an opt-in switch named `HERMES_…` silently never turns on; name opt-in switches like `KANBAN_LIVE`.

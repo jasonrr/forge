@@ -304,6 +304,8 @@ is the worktree's `.venv/bin` and `node_modules/.bin`, the folders holding `srt`
 After changing Claude Code, the runtime or `muster/roles.py`, run the attack test:
 `ROLES_LIVE=1 bash scripts/test-engine.sh tests/test_roles_live.py`.
 After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled`.
+After changing `muster/ledger.py`, `core.kanban` or the Hermes version, run the real-Hermes ledger contract:
+`KANBAN_LIVE=1 bash scripts/test-engine.sh tests/test_kanban_contract.py` (`publish.sh` always sets it).
 
 ## Merge, release and the live check
 
