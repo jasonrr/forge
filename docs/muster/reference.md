@@ -94,7 +94,7 @@ Your Hermes agent's `muster:coordinate` skill writes your request to a brief fil
   `_` and `-`. Each branch can be used for one run only.
 - **Base:** `--base`, else the repository's `@base` in `repos`, else origin's default branch.
 - **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_tiers`.
-- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`) on pi or omp is refused before any card.
+- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs host herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
 - **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the card;
   the retry is yours with `recover`.
 - **Brief:** your brief, then a footer naming the card, branch and base, the same "ask the human" and
@@ -113,7 +113,7 @@ verify command inside the same wall. If it passes, muster commits what was stage
 pull request; the card then completes as any run's. If it fails, nothing is published and nothing tells the agent:
 you are paged after ten idle minutes with the last line of the command's output.
 
-`--role debugger`: the agent cannot change the worktree and has no Edit tool (on Claude Code; on Codex the profile alone walls file edits); file writes reach only its
+`--role debugger`: the agent cannot change the worktree and has no Edit tool (on Claude Code, pi and omp; on Codex the profile alone walls file edits); file writes reach only its
 `scratch` and cache folders. It is finished when
 `root-cause.md` and `repro.sh` exist in the run's `scratch` folder (`<data dir>/runs/<card>/scratch`); the card
 completes with the report's path. No pull request is made. Its worktree and branch stay until you remove them.
@@ -129,7 +129,7 @@ order the verify command has them, so a command finds the same program in the pa
 writes that `export` to `<data dir>/runs/<card>/env.sh` and passes it as Claude Code's `CLAUDE_ENV_FILE`, which
 Claude Code runs before each Bash command. Claude itself is still found on the pane shell's `PATH`, so a
 `claude` that the repo's dependencies install cannot replace it. Claude's sign-in is read
-from the macOS Keychain, so none of it has to be exported. `env.sh` also sets `TMPDIR` to the run's `cache/tmp`, so a Claude role's commands have a temp folder inside the wall. A Codex role pane also gets `TMPDIR` (the run's `cache/tmp`) and `CODEX_HOME`. `CLAUDE_ENV_FILE` is Claude Code's alone: a Codex role is told to run the worktree's tools by path.
+from the macOS Keychain, so none of it has to be exported. `env.sh` also sets `TMPDIR` to the run's `cache/tmp`, so a Claude role's commands have a temp folder inside the wall. A Codex role pane also gets `TMPDIR` (the run's `cache/tmp`) and `CODEX_HOME`. `CLAUDE_ENV_FILE` is Claude Code's alone: a Codex role is told to run the worktree's tools by path. A pi or omp role pane gets `TMPDIR`, `MUSTER_EVENTS` and its session's agent directory (`PI_CODING_AGENT_DIR`; omp also `PI_CONFIG_DIR`), and pi `PI_OFFLINE=1` and `PI_SKIP_VERSION_CHECK=1`; it is told to run the worktree's tools by path.
 
 `--role reviewer` is not a launch flag; only a pipeline run starts one. It has the debugger's wall (reads the
 worktree and git, writes only its `scratch` and cache folders, no network, no Edit tool) plus loopback: it can
@@ -157,6 +157,8 @@ What the wall does not cover:
 - Removing a finished run's worktree (cleanup) runs git in it with no extra guard: it relies on the wall having
   kept the worktree's `.git` file intact.
 - Issue runs (the label) have no roles yet.
+- A pi or omp role can read the credential it runs on (the harness needs it in its process) and could write it into a file it commits: an omp login's access token, which expires and cannot be renewed from inside, or an API key; use a scoped key. Its event files are untrusted: muster reads only an event name, a prompt and a session end's reason from them.
+- A pi or omp role has a terminal (`allowPty`), and srt opens `/dev/ptmx` and every `/dev/ttys*` for reading and writing with it, so a shut-in pi or omp role could write into another terminal window of yours. Nothing stops that.
 
 #### Pipeline runs
 
@@ -481,7 +483,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
   sqlite database (read-only), `$HERMES_HOME/.env` for the DM chat id, and the production notes.
 - **Writes** kanban cards, worktrees under `worktrees`, state and per-pane hook settings under
   `$HERMES_HOME/plugin-data/muster/` (Claude Code's settings file; Codex's hooks are command-line flags and pi and omp load
-  `muster/pi_events.ts`). Your global agent config is not changed.
+  `muster/pi_events.ts`, a role a copy of it in its session's folder). Your global agent config is not changed.
 - **The builder is not sandboxed.** It is interactive, runs as you, and starts with
   `--permission-mode auto`, so it runs most tools without asking. Its brief forbids pushing to the base
   branch, merging, approving, deploying, force-pushing, editing `.github/`, CI, deployment config, secrets,

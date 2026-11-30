@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import adhoc, config, core, decisions, events, hosts, launcher, progress, publish, roles, runs, sandbox
+from . import adhoc, config, core, decisions, events, hosts, launcher, pi, progress, publish, roles, runs, sandbox
 
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
@@ -444,9 +444,9 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
     state["seq"] += 1
     # Unique per live session: two sessions of one run share its workspace.
     name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[-1]}-s{state['seq']}")
+    settings = directory / f"settings-{state['seq']}.json"
     rec = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40], name, model,
-                        directory / f"settings-{state['seq']}.json", label,
-                        adhoc.role_env(card, kind, run.get("codex_home")), kind=kind)
+                        settings, label, adhoc.role_env(card, kind, run.get("codex_home"), settings), kind=kind)
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
@@ -479,8 +479,11 @@ def ensure_sessions(run, state):
         prompt = rec["brief"].rstrip() + "\n" + adhoc.role_footer(role_run, contract)
         (directory / "brief.md").write_text(prompt)  # the newest session's, for audit
         adapter = core.adapter(core.kind_of(rec))
-        for file in (rec["settings"], directory / "settings.json"):  # events.muster_pages reads settings.json
-            adapter.write(hook, file, contract, cwd=rec["path"])
+        # events.muster_pages reads settings.json for its PermissionRequest hook. A pi or omp role never asks, and each
+        # write makes an agent directory with a credential: one only, which close_tabs removes.
+        walled = core.kind_of(rec) in ("pi", "omp")
+        for file in (rec["settings"], *(() if walled else (directory / "settings.json",))):
+            adapter.write(hook, file, {**contract, "model": rec["model"]}, cwd=rec["path"])
         return prompt
 
     for rec in state["sessions"]:
@@ -578,6 +581,8 @@ def close_tabs(run, recs):
                 hosts.of(rec).close_tab(rec["pane"])
             except core.CommandError as error:
                 runs.log(f"{run['card']} pipeline: could not close pane {rec['pane']}: {error}")
+        if core.kind_of(rec) in ("pi", "omp"):
+            pi.forget(runs.run_dir(run["card"]), rec["settings"])  # the session is over: its credential goes
 
 
 # git's two wordings for "that path is not in that commit": a repo without its own lenses, not a failure

@@ -59,7 +59,7 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standal
 
 **Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. These keys were added in phase 9 and `"api"` is still `1`: a surface that does not know them shows the run by its `text` and the request by its `questions` and `choices`.
 
-**Kinds.** `--role`, `--plan` and `--design` run on `claude` and `codex`. They are refused for `pi` and `omp` (`launch_run` in `engine/muster/adhoc.py`, "claude and codex only") until the pi and omp roles land (agent-kinds A3). A surface passes `--agent` only for a kind it knows is accepted.
+**Kinds.** `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`). A pi or omp one runs only on host herdr-core; on the herdr TUI and Orca the launch is refused before any card with a one-line reason, which a surface shows as it is. A surface passes `--agent` only for a kind it knows.
 
 **What a hand-off starts from.** Something written, which is one of the rows above. With none, the surface says to write the design together first.
 

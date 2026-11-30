@@ -5,7 +5,9 @@ import fcntl
 import hashlib
 import io
 import json
+import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +15,7 @@ import muster.adhoc as adhoc
 import muster.claude as claude
 import muster.config as config
 import muster.core as core
+import muster.events as events
 import muster.hosts as hosts
 import muster.intake as intake
 import muster.launcher as launcher
@@ -560,24 +563,37 @@ def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(bo
     assert second[second.index("-m") + 1] == "gpt-x"
 
 
-def test_a_role_on_pi_or_omp_is_refused_before_any_card(board, clone):
+@pytest.mark.parametrize("host, match", [("herdr", "herdr host starts {} itself"), ("orca", "issues/104")])
+def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(board, clone, monkeypatch, host, match):
+    monkeypatch.setitem(config.settings, "host", host)
     for agent in ("pi", "omp"):
-        with pytest.raises(core.LaunchError, match="claude and codex only"):
+        with pytest.raises(core.LaunchError, match=match.format(agent)):
             adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
     assert calls(board, "create") == []
 
 
-def test_a_bug_on_pi_is_refused_before_any_card(board, clone):
-    with pytest.raises(core.LaunchError, match="claude and codex only"):
+def test_a_bug_on_pi_is_refused_on_the_herdr_tui_before_any_card(board, clone, monkeypatch):
+    monkeypatch.setitem(config.settings, "host", "herdr")
+    with pytest.raises(core.LaunchError, match="herdr host starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
     assert calls(board, "create") == []
 
 
 @pytest.mark.parametrize("given", [{"plan": "no-such-plan.md"}, {"design": "no-such-design.md"}])
-def test_a_plan_or_design_on_pi_is_refused_before_its_file_is_read(board, clone, given):
-    with pytest.raises(core.LaunchError, match="claude and codex only"):
+def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_read(board, clone, monkeypatch, given):
+    monkeypatch.setitem(config.settings, "host", "herdr")
+    with pytest.raises(core.LaunchError, match="herdr host starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", **given)
     assert calls(board, "create") == []
+
+
+@pytest.mark.parametrize("host, kind, handed", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
+                                                ("herdr", "pi", False), ("orca", "omp", False),
+                                                ("herdr", "codex", True), ("orca", "claude", True)])
+def test_a_labelled_issue_is_handed_off_on_pi_and_omp_only_where_their_roles_run(monkeypatch, host, kind, handed):
+    monkeypatch.setitem(config.settings, "host", host)
+    monkeypatch.setitem(config.settings, "agent_kind", kind)
+    assert intake.handed_off() is handed
 
 
 def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(board, clone, monkeypatch):
@@ -1389,3 +1405,270 @@ def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
     monkeypatch.setattr(release, "tick", lambda: ticks.append(1))
     runs.flush()
     assert ticks == [1]
+
+
+def walled_run(kind="pi", **extra):
+    directory = runs.run_dir("t_walled")
+    (directory / "cache" / "events").mkdir(parents=True)
+    core.save_json(directory / "run.json", {"card": "t_walled", "role": "coder", "launch": {"kind": kind}, **extra})
+    return directory
+
+
+def event_file(directory, n, event, payload):
+    path = directory / "cache" / "events" / f"{n:021d}-{event}"
+    path.write_text(payload if isinstance(payload, str) else json.dumps(payload))
+    return path
+
+
+@pytest.fixture
+def fed(monkeypatch):
+    got = []
+    monkeypatch.setattr(adhoc, "handle", lambda card, event, stream: got.append((card, event, json.loads(stream.read()))))
+    return got
+
+
+def test_a_walled_roles_event_files_are_fed_in_order_through_the_hooks_code_whitelisted_and_deleted(board, fed):
+    d = walled_run()
+    event_file(d, 2, "stop", {"hook_event_name": "Stop", "last_assistant_message": "x", "cwd": "/etc",
+                              "transcript_path": "/etc/passwd"})
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "Fix it", "session_id": "../../x"})
+    event_file(d, 3, "prompt", {"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}})
+    event_file(d, 4, "session-end", {"hook_event_name": "SessionEnd", "reason": "rm -rf /"})
+    events.drain(d)
+    assert fed == [("t_walled", "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "Fix it"}),
+                   ("t_walled", "stop", {"hook_event_name": "Stop"}),
+                   ("t_walled", "prompt", {"hook_event_name": "PostToolUse"}),
+                   ("t_walled", "session-end", {"hook_event_name": "SessionEnd", "reason": "clear"})]
+    assert list((d / "cache" / "events").iterdir()) == []
+
+
+def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(board, fed, tmp_path):
+    d, folder = walled_run(), runs.run_dir("t_walled") / "cache" / "events"
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "s"}))
+    (folder / f"{1:021d}-prompt").symlink_to(secret)
+    os.link(secret, folder / f"{2:021d}-prompt")
+    os.mkfifo(folder / f"{3:021d}-prompt")
+    event_file(d, 4, "notification", {"hook_event_name": "Notification", "message": "hi"})
+    event_file(d, 5, "prompt", "{not json")
+    event_file(d, 6, "prompt", "x" * (events.MAX_EVENT_BYTES + 1))
+    event_file(d, 7, "stop", {"hook_event_name": "UserPromptSubmit", "prompt": "p"})  # name and payload disagree
+    event_file(d, 8, "prompt", "[]")
+    event_file(d, 9, "prompt", "[" * 100_000)
+    (folder / f"{10:021d}-prompt").mkdir()
+    (folder / ".000000000000001000000-prompt.77").write_text("{}")  # the writer's own, half written
+    before = len(os.listdir("/dev/fd"))
+    events.drain(d)
+    assert len(os.listdir("/dev/fd")) == before  # every descriptor taken is closed, the folder's too
+    assert fed == [] and json.loads(secret.read_text())["prompt"] == "s"
+    assert sorted(p.name for p in folder.iterdir()) == [".000000000000001000000-prompt.77"]  # the empty folder went too
+
+
+def test_a_drain_another_process_is_running_takes_nothing(board, fed):
+    d = walled_run()
+    event_file(d, 1, "stop", {"hook_event_name": "Stop"})
+    with open(d / "events.lock", "w") as held:  # a second open file: flock treats it as another process
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        events.drain(d)
+        assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
+    events.drain(d)
+    assert len(fed) == 1
+
+
+def test_a_flooded_events_folder_blocks_the_run_and_takes_nothing(board, fed, monkeypatch):
+    monkeypatch.setattr(events, "MAX_LISTED", 5)
+    d = walled_run()
+    for n in range(6):
+        event_file(d, n, "stop", {"hook_event_name": "Stop"})
+    blocked = []
+    monkeypatch.setattr(events, "status", lambda card: "ready")
+    monkeypatch.setattr(core, "kanban", lambda *args: blocked.append(args) or "")
+    events.drain(d)
+    assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 6
+    assert blocked[0][:4] == ("block", "--kind", "needs_input", "t_walled") and "more than 5 files" in blocked[0][4]
+
+
+def test_a_pass_takes_at_most_max_events(board, fed, monkeypatch):
+    monkeypatch.setattr(events, "MAX_EVENTS", 3)
+    d = walled_run()
+    for n in range(5):
+        event_file(d, n, "stop", {"hook_event_name": "Stop"})
+    events.drain(d)
+    assert len(fed) == 3
+    events.drain(d)
+    assert len(fed) == 5
+
+
+def test_an_events_folder_that_is_a_link_is_never_followed_and_blocks_the_run(board, fed, tmp_path, monkeypatch):
+    d = walled_run()
+    (d / "cache" / "events").rmdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / f"{1:021d}-stop").write_text(json.dumps({"hook_event_name": "Stop"}))
+    (d / "cache" / "events").symlink_to(elsewhere)
+    blocked = []
+    monkeypatch.setattr(events, "status", lambda card: "ready")
+    monkeypatch.setattr(core, "kanban", lambda *args: blocked.append(args) or "")
+    events.drain(d)
+    assert fed == [] and (elsewhere / f"{1:021d}-stop").exists()
+    assert blocked[0][:4] == ("block", "--kind", "needs_input", "t_walled") and "not a plain folder" in blocked[0][4]
+
+
+@pytest.mark.parametrize("record", [{"role": "coder", "launch": {"kind": "claude"}},
+                                    {"role": "coder", "launch": {"kind": "codex"}}, {"launch": {"kind": "pi"}}])
+def test_only_a_walled_pi_or_omp_role_takes_event_files(board, fed, record):
+    d = walled_run()
+    core.save_json(d / "run.json", {"card": "t_walled", **record})
+    event_file(d, 1, "stop", {"hook_event_name": "Stop"})
+    events.drain(d)
+    assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
+
+
+def test_a_walled_roles_prompt_file_is_delivery_evidence_and_its_stop_is_queued(board):
+    d = walled_run()
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})
+    assert launcher.seen(d, hashlib.sha256(b"the brief").hexdigest())  # seen drains first: every wait sees it
+    event_file(d, 2, "stop", {"hook_event_name": "Stop"})
+    events.drain(d)
+    assert [p.name.split("-", 1)[1] for p in runs.pending("t_walled")] == ["stop.json"]
+
+
+def test_the_status_read_takes_no_event_file(board, fed):
+    d = walled_run()
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})
+    assert launcher.seen_at(d, hashlib.sha256(b"the brief").hexdigest()) is None  # progress.state reads seen_at
+    assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
+
+
+def test_the_flush_takes_a_walled_roles_events_before_it_drains_and_reconciles(board, monkeypatch):
+    walled_run()
+    order = []
+    monkeypatch.setattr(events, "drain", lambda directory: order.append(("events", Path(directory).name)))
+    monkeypatch.setattr(runs, "drain", lambda card, wait=False: order.append(("drain", card)))
+    monkeypatch.setattr(adhoc, "reconcile", lambda run: order.append(("reconcile", run["card"])))
+    runs.flush()
+    assert order[:3] == [("events", "t_walled"), ("drain", "t_walled"), ("reconcile", "t_walled")]
+
+
+def test_a_walled_ad_hoc_roles_session_end_removes_its_agent_dir(board, fed):
+    d = walled_run()
+    (d / "pi-agent").mkdir()
+    (d / "pi-agent" / "auth.json").write_text("{}")
+    event_file(d, 1, "session-end", {"hook_event_name": "SessionEnd", "reason": "quit"})
+    events.drain(d)
+    assert not (d / "pi-agent").exists()
+
+
+def test_closing_a_pipeline_sessions_tab_removes_only_its_own_agent_dir(board, monkeypatch):
+    import muster.pipeline as pipeline
+
+    d = walled_run(pipeline=True)
+    for name in ("pi-agent-2", "pi-agent-3"):
+        (d / name).mkdir()
+    closed = []
+    monkeypatch.setattr(hosts, "of", lambda rec: type("Host", (), {"close_tab": staticmethod(closed.append)}))
+    pipeline.close_tabs({"card": "t_walled"}, [{"kind": "pi", "pane": "p2", "settings": str(d / "settings-2.json")}])
+    assert closed == ["p2"] and not (d / "pi-agent-2").exists() and (d / "pi-agent-3").exists()
+
+
+def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
+    import muster.cleanup as cleanup
+
+    d = walled_run()
+    board["cards"]["t_walled"] = "done"
+    for name in ("pi-agent-1", "omp-2"):
+        (d / name).mkdir()
+    cleanup.retired("t_walled", "merged", "retired t_walled: merged")
+    assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
+    assert board["cards"]["t_walled"] == "archived"
+
+
+def test_the_flush_takes_a_closed_walled_runs_events(board, fed):
+    d = walled_run(closed=True)  # published and acked: a send-back's revision still reports through files
+    event_file(d, 1, "stop", {"hook_event_name": "Stop"})
+    runs.flush()
+    assert [event for _, event, _ in fed] == ["stop"]
+
+
+@pytest.mark.parametrize("agent", [None, "working"])  # the pane's agent is gone, or the pane runs another kind
+def test_a_walled_ad_hoc_role_found_gone_loses_its_agent_dir(board, agent):
+    d = walled_run(launched=True, pane="p1")
+    (d / "pi-agent").mkdir()
+    board["cards"]["t_walled"] = "ready"
+    board["agent"] = agent
+    adhoc.reconcile(runs.load("t_walled"))
+    assert not (d / "pi-agent").exists()
+    assert [p.name.split("-", 1)[1] for p in runs.pending("t_walled")] == ["session-end.json"]
+
+
+@pytest.mark.parametrize("kind, files", [("pi", ["settings-2.json"]), ("omp", ["settings-2.json"]),
+                                         ("claude", ["settings-2.json", "settings.json"])])
+def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind, files):
+    import muster.pipeline as pipeline
+    import muster.roles as roles
+
+    d = walled_run(pipeline=True)
+    written = []
+    rec = {"kind": kind, "role": "coder", "brief": "b", "settings": str(d / "settings-2.json"), "path": str(d),
+           "workspace": "w", "pane": "p", "model": ""}
+    monkeypatch.setattr(adhoc, "role_prepare", lambda *args: None)
+    monkeypatch.setattr(adhoc, "role_footer", lambda *args: "")
+    monkeypatch.setattr(roles, "resolve", lambda run: {})
+    monkeypatch.setattr(core, "adapter", lambda name: type("Adapter", (), {
+        "write": staticmethod(lambda hook, file, contract, cwd: written.append(Path(file).name))}))
+    monkeypatch.setattr(launcher, "ensure", lambda rec, save, directory, prepare, hook: prepare(rec, d) and "working")
+    pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
+    assert written == files
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_walled_roles_late_prompt_file_leaves_a_question_asked_since_open(board, kind):
+    import muster.decisions as decisions
+
+    d = walled_run(kind, pipeline=True)
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})  # not taken yet
+    req = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])
+    events.drain(d)
+    assert decisions.load(req["id"])["status"] == "open"
+    assert launcher.seen_at(d, hashlib.sha256(b"the brief").hexdigest())  # still delivery evidence
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_prompt_typed_into_a_walled_roles_pane_ends_the_question_asked_before_it(board, kind):
+    import muster.decisions as decisions
+
+    d = walled_run(kind, pipeline=True)
+    req = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])  # the session's own
+    typed = (int(req["created_at"] * 1000) + 1) * 1_000_000  # the name's time: the millisecond after the question
+    event_file(d, typed, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
+    events.drain(d)
+    assert decisions.load(req["id"])["status"] == "stale"
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, monkeypatch, kind):
+    import muster.decisions as decisions
+    import muster.pipeline as pipeline
+
+    d = walled_run(kind, pipeline=True)
+    own = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
+    asked = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])  # the session's
+    state = {"request": own["id"]}
+    pipeline.save("t_walled", state)
+    later = int(time.time() * 1000 + 60_000) * 1_000_000  # the role names its own file: any time it likes
+    event_file(d, later, "prompt", {"hook_event_name": "UserPromptSubmit"})
+    events.drain(d)
+    assert decisions.load(own["id"])["status"] == "open" and decisions.load(asked["id"])["status"] == "stale"
+    monkeypatch.setattr(pipeline, "page", lambda run, state: None)
+    assert pipeline.answer(runs.load("t_walled"), state) is False and state["request"] == own["id"]
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind):
+    d = walled_run(kind)
+    board["cards"].update(t_walled="ready", t_wait1="blocked")
+    (d / core.WAIT_KIND).write_text("t_wait1")
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
+    events.drain(d)
+    runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush
+    assert board["cards"]["t_wait1"] == "archived" and not (d / core.WAIT_KIND).exists()

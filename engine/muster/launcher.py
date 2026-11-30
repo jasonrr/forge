@@ -191,11 +191,15 @@ def prompt_seen(directory, payload):
 
 
 def seen(directory, sha):
+    from . import events  # lazy: events imports launcher at module level
+    events.drain(directory)  # a shut-in pi or omp role's prompt arrives as a file: every wait for evidence takes it
     return seen_at(directory, sha) is not None
 
 
 def other_prompt_since(directory, at, sha):
     """True when the hook saw a prompt at or after `at` (epoch seconds) that is not the one with this sha256."""
+    from . import events  # lazy: events imports launcher at module level
+    events.drain(directory)  # a shut-in pi or omp role's prompt arrives as a file: every wait for evidence takes it
     path = Path(directory) / "prompt-seen.jsonl"
     if not path.is_file():
         return False

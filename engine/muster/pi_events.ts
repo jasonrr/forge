@@ -2,13 +2,31 @@
 // with one JSON object on stdin in Claude Code's hook shape, so muster reads it as it reads Claude's hooks.
 // Nothing here throws into the agent, not even at load, and a hook still running after 30 s is killed with its
 // whole process group, as Claude Code kills a hook at its 30 s timeout (muster/claude.py hook_settings).
+// In a role that is shut in (MUSTER_EVENTS set) muster hook cannot run inside srt: each event is written instead as
+// one file, <counter>-<event>, holding the same payload, which events.drain feeds to the hook's code outside the lock.
 import { spawn } from "node:child_process";
+import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 
 const HOOK = process.env.MUSTER_HOOK;
+const EVENTS = process.env.MUSTER_EVENTS;
 const OMP = process.env.MUSTER_AGENT === "omp";
 const TIMEOUT_MS = 30_000;
+let seq = 0;
+
+// The name sorts in the order written: milliseconds (15 digits), then this process's own count (6).
+function save(event: string, payload: Record<string, unknown>): Promise<void> {
+  try {
+    mkdirSync(EVENTS as string, { recursive: true });
+    const name = `${String(Date.now()).padStart(15, "0")}${String(seq++ % 1_000_000).padStart(6, "0")}-${event}`;
+    const tmp = `${EVENTS}/.${name}.${process.pid}`; // a dot-name: the drain never takes a file half written
+    writeFileSync(tmp, JSON.stringify(payload));
+    renameSync(tmp, `${EVENTS}/${name}`);
+  } catch {}
+  return Promise.resolve();
+}
 
 function hook(event: string, payload: Record<string, unknown>, ctx: any): Promise<void> {
+  if (EVENTS) return save(event, payload);
   return new Promise((resolve) => {
     if (!HOOK) return resolve();
     try {

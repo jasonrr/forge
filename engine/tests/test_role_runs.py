@@ -1,8 +1,10 @@
 """role runs: a launch with --role walls its pane, and its hooks leave delivery to the flush."""
 
 import argparse
+import io
 import json
 import os
+import shlex
 import shutil
 import subprocess
 from pathlib import Path
@@ -15,6 +17,7 @@ import muster.config as config
 import muster.core as core
 import muster.hosts as hosts
 import muster.hosts.herdr as herdr
+import muster.omp as omp
 import muster.publish as publish
 import muster.roles as roles
 import muster.runs as runs
@@ -531,3 +534,141 @@ def test_a_coder_launch_is_refused_when_the_login_cannot_push(board, clone, srt,
 def test_a_debugger_launch_is_not_asked_whether_it_can_push(board, clone, srt, monkeypatch):
     monkeypatch.setattr(publish, "can_push", lambda repo: False)
     assert launch(clone, role="debugger", verify=None)["role"] == "debugger"
+
+
+@pytest.fixture
+def hc_clone(board, clone, monkeypatch, tmp_path):
+    """clone's world on herdr-core (hc types the line, so a role's srt wrapper works). pi's store holds two API keys
+    and a login; omp's own store an API key (openrouter) and a login (anthropic); each omp session store starts empty
+    and gets what an import brings it (board["omp_sessions"], by PI_CONFIG_DIR, relative to the home folder). The srt fixture's
+    /bin/omp does not exist, so its first bytes are faked as a compiled program's (pi.harness reads them)."""
+    from tests.fake_herdr_core import HcWorld
+
+    import muster.hosts.herdr_core as herdr_core
+    import muster.pi as pi
+
+    world = board["world"] = HcWorld(tmp_path)
+    world.on_submit = lambda text: None
+    base_run = core.run
+    sessions = board["omp_sessions"] = {}
+    own = [{"provider": "openrouter", "credential": {"type": "api_key", "key": "sk-or-test", "source": "login"}},
+           {"provider": "anthropic", "credential": {"type": "oauth", "access": "at-a", "refresh": "rt-a",
+                                                    "expires": 4102444800000}}]
+
+    def fake_run(argv, env=None, timeout=300):
+        on = (env or {}).get("PI_CONFIG_DIR")
+        if argv[1:] == ["auth", "export"]:  # omp's own store (env None) or a session's (omp.session_env)
+            board["calls"].append(argv)
+            return json.dumps({"version": 1, "credentials": sessions.get(on, []) if on else own})
+        if argv[1:2] == ["token"] and on is None:
+            board["calls"].append(argv)
+            return "at-a\n"
+        if argv[1:3] == ["auth", "import"] and on:
+            board["calls"].append(argv)
+            sessions[on] = json.loads(Path(argv[3]).read_text())["credentials"]
+            return ""
+        local = argv[0] == "git" and argv[3:] not in (["rev-parse", "HEAD"], ["remote", "get-url", "origin"]) \
+            and "--untracked-files=no" not in argv  # as clone's fixture routes git, to this world
+        if local or argv[0] in ("hc", "herdr-app", "open", "ps") or argv[:2] == ["sh", "-c"]:
+            board["calls"].append(argv)
+            return world.handle(argv)
+        return base_run(argv)
+    monkeypatch.setattr(core, "run", fake_run)
+    monkeypatch.setattr(pi, "open", lambda file, *args, **kwargs: io.BytesIO(b"\xcf\xfa") if str(file) == "/bin/omp"
+                        else open(file, *args, **kwargs), raising=False)
+    monkeypatch.setattr(herdr_core, "sleep", lambda s: None)
+    monkeypatch.setitem(config.settings, "host", "herdr-core")
+    monkeypatch.setitem(config.settings, "role_agent_domains", ["api.openai.com", "openrouter.ai", "api.anthropic.com"])
+    store = tmp_path / "pi-store"
+    store.mkdir()
+    (store / "auth.json").write_text(json.dumps({"openai": {"type": "api_key", "key": "sk-test"},
+                                                 "google": {"type": "api_key", "key": "sk-google"},
+                                                 "anthropic": {"type": "oauth", "access": "a", "refresh": "r"}}))
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
+    return clone
+
+
+def walled_launch(clone, board, kind, model, role="coder", verify="pytest -q"):
+    board["world"].kind = kind
+    return adhoc.launch_run(clone["path"], "fix/x", "Fix the thing", clone["brief"], role=role, verify=verify,
+                            model=model, agent=kind)
+
+
+@pytest.mark.parametrize("kind, model", [("pi", "openai/gpt-5.4-mini"), ("omp", "openrouter/openai/gpt-5.4-nano")])
+def test_a_pi_or_omp_role_is_typed_inside_srt_with_its_sessions_agent_dir_and_events_folder(board, hc_clone, srt, kind, model):
+    run = walled_launch(hc_clone, board, kind, model)
+    directory = runs.run_dir(run["card"])
+    [line] = board["world"].typed
+    words = shlex.split(line)
+    env = dict(pair.split("=", 1) for pair in run["launch"]["env"])
+    assert words[:2] == ["env", "-i"] and words[words.index("/bin/srt") + 1:][:3] == [
+        "--settings", str(directory / "settings.srt.json"), "--"]
+    assert words[-2:] == ["--model", model] and "-e" in words and f"/bin/{kind}" in words
+    assert env["TMPDIR"] == str(directory / "cache" / "tmp")
+    assert env["MUSTER_EVENTS"] == str(directory / "cache" / "events")
+    agent = directory / ("pi-agent" if kind == "pi" else "omp/agent")
+    assert env["PI_CODING_AGENT_DIR"] == str(agent)
+    wall = json.loads((directory / "settings.srt.json").read_text())
+    assert wall["allowPty"] is True
+    assert set(wall["network"]["allowedDomains"]) == {"api.openai.com", "openrouter.ai", "api.anthropic.com"}
+    assert run["worktree"] in wall["filesystem"]["allowWrite"] and wall["filesystem"]["denyWrite"] == [run["worktree"] + "/.git"]
+    if kind == "pi":
+        text = (agent / "auth.json").read_text()
+        assert "sk-test" in text and "sk-google" not in text and "refresh" not in text
+    else:
+        assert env["PI_CONFIG_DIR"] == omp.config_dir(directory / "omp")
+        assert board["omp_sessions"] == {omp.config_dir(directory / "omp"): [{"provider": "openrouter", "credential": {
+            "type": "api_key", "key": "sk-or-test"}}]}
+        assert not (agent / ".env").exists()
+
+
+def test_an_omp_role_on_a_login_imports_its_access_token_into_the_sessions_own_store(board, hc_clone, srt):
+    run = walled_launch(hc_clone, board, "omp", "anthropic/claude-haiku-4-5")
+    root = runs.run_dir(run["card"]) / "omp"
+    assert board["omp_sessions"] == {omp.config_dir(root): [{"provider": "anthropic", "credential": {
+        "type": "oauth", "access": "at-a", "expires": 4102444800000, "refresh": ""}}]}
+    assert not (root / "agent" / ".env").exists() and not (root / "import.json").exists()
+    assert [c for c in board["calls"] if c[1:2] == ["token"]] == [["/bin/omp", "token", "anthropic"]]
+
+
+def test_a_pi_or_omp_sessions_env_names_the_agent_dir_beside_its_settings_file(board):
+    directory = runs.run_dir("t_x")
+    assert f"PI_CODING_AGENT_DIR={directory / 'pi-agent-4'}" in adhoc.role_env("t_x", "pi", None, directory / "settings-4.json")
+    assert f"PI_CONFIG_DIR={omp.config_dir(directory / 'omp-4')}" in adhoc.role_env("t_x", "omp", None, directory / "settings-4.json")
+
+
+@pytest.mark.parametrize("kind, model, match", [("pi", "anthropic/claude-haiku-4-5", "a pi login is not carried"),
+                                                ("pi", "mistral/large", "no API key for mistral"),
+                                                ("omp", "mistral/large", "no login or API key for mistral")])
+def test_a_pi_or_omp_role_with_no_usable_credential_for_its_provider_is_refused_before_any_card(
+        board, hc_clone, srt, kind, model, match):
+    with pytest.raises(core.LaunchError, match=match):
+        walled_launch(hc_clone, board, kind, model)
+    assert calls(board, "create") == [] and not board["world"].worktrees
+
+
+def test_a_pi_role_whose_model_names_no_provider_is_refused_before_any_card(board, hc_clone, srt):
+    with pytest.raises(core.LaunchError, match="provider/model"):
+        walled_launch(hc_clone, board, "pi", "gpt-5.4-mini")
+    assert calls(board, "create") == []
+
+
+def test_a_pi_role_with_no_agent_domains_is_refused_before_any_card_naming_the_setting(board, hc_clone, srt, monkeypatch):
+    monkeypatch.setitem(config.settings, "role_agent_domains", [])
+    with pytest.raises(core.LaunchError, match="role_agent_domains"):
+        walled_launch(hc_clone, board, "pi", "openai/gpt-5.4-mini")
+    assert calls(board, "create") == []
+
+
+@pytest.mark.parametrize("kind", ["claude", "codex"])
+def test_a_model_the_person_typed_with_a_slash_still_launches_a_claude_or_codex_role(board, hc_clone, srt, kind):
+    arn = "arn:aws:bedrock:us-east-1:123456789012:inference-profile/us.anthropic.claude-sonnet-4"  # has a "/"
+    run = walled_launch(hc_clone, board, kind, arn)
+    assert run["launch"]["model"] == arn
+
+
+def test_a_provider_model_from_model_tiers_on_a_codex_role_is_refused_before_any_card(board, hc_clone, srt, monkeypatch):
+    monkeypatch.setitem(config.settings, "model_tiers", ["sonnet=openai/gpt-5.4-mini"])
+    with pytest.raises(core.LaunchError, match="provider/model"):
+        walled_launch(hc_clone, board, "codex", "sonnet")
+    assert calls(board, "create") == []

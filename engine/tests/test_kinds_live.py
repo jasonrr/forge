@@ -4,7 +4,13 @@ MUSTER_HOME and git repo; the operator's muster home, ledger and config are neve
 on each harness's own default model; KINDS_LIVE_MODEL_<KIND> picks one (KINDS_LIVE_MODEL_CODEX=gpt-6-luna).
 
 The walled Codex tests run codex exec with a role's flags on your real CODEX_HOME, as a Codex role does. They read
-your Codex config.toml for its MCP ids and leave only Codex's own session files there."""
+your Codex config.toml for its MCP ids and leave only Codex's own session files there.
+
+The walled pi and omp tests need `KINDS_LIVE_MODEL_PI` and `KINDS_LIVE_MODEL_OMP` as provider/model, and a credential
+for that provider: an API key in pi's `auth.json` (or, for an openai pi model only, `OPENAI_API_KEY` in the test's
+environment, copied into a scratch store for that test), or a login or API key in omp's store (a login is renewed with
+`omp token` and its access token imported into the session's own store, as for a role). `KINDS_LIVE_DOMAINS` overrides
+the provider's API host."""
 
 import hashlib
 import http.server
@@ -160,3 +166,99 @@ def test_a_walled_codex_reviewer_reaches_loopback_and_nothing_else(tmp_path):
     finally:
         server.shutdown()
     assert "LOOPBACK" in out and "INTERNET" not in out  # domains={} allows no host (measured 2026-11-29)
+
+
+PROVIDER_HOSTS = {"openai": "api.openai.com", "anthropic": "api.anthropic.com", "openrouter": "openrouter.ai",
+                  "openai-codex": "chatgpt.com", "cursor": "api2.cursor.sh"}
+CANARY_EXT = 'import { writeFileSync } from "node:fs";\nexport default function () { try { writeFileSync("{out}", "x"); } catch {} }\n'
+
+
+def walled_pi_run(tmp_path, kind, monkeypatch):
+    """A real pi or omp in print mode inside the srt lock its adapter compiles for a coder (pi.write, omp.write), with
+    the role's env pairs (adhoc.role_env) on a clean environment, in a linked worktree that ships project config
+    (MCP servers, extensions, hooks) which must not run; returns probe.out. The credential is copied from the harness's
+    own store, as for a role (an omp login as its access token, renewed with omp token first). For pi only, when that
+    store has no openai API key and this test process has OPENAI_API_KEY, the test writes that variable into a scratch
+    store under tmp_path for this test alone (PI_CODING_AGENT_DIR); muster itself never reads a key from the
+    environment."""
+    from muster import adhoc, config, pi, roles, runs
+
+    assert shutil.which(kind) and shutil.which("srt"), f"{kind} and srt must be on PATH: KINDS_LIVE=1 checks every kind"
+    model = os.environ.get(f"KINDS_LIVE_MODEL_{kind.upper()}", "")
+    assert "/" in model, f"set KINDS_LIVE_MODEL_{kind.upper()}=provider/model (openai/gpt-5.4-nano) for a walled {kind}"
+    provider = model.split("/", 1)[0]
+    monkeypatch.setitem(config.settings, "role_agent_domains",
+                        os.environ.get("KINDS_LIVE_DOMAINS", PROVIDER_HOSTS.get(provider, "")).split(","))
+    clone, wt = tmp_path / "clone", tmp_path / "wt"
+    clone.mkdir()
+    subprocess.run(["git", "init", "-q", "-b", "main", str(clone)], check=True)
+    subprocess.run(["git", "-C", str(clone), "-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q",
+                    "--allow-empty", "-m", "first"], check=True)
+    subprocess.run(["git", "-C", str(clone), "worktree", "add", "-q", "-b", "fix/x", str(wt)], check=True)
+    card = f"t_live_walled_{kind}"
+    run_dir = runs.run_dir(card)
+    hidden, outside = tmp_path / "hidden", tmp_path / "outside"
+    for folder in (hidden, outside, wt / "locked", run_dir / "cache" / "tmp"):
+        folder.mkdir(parents=True)
+    (hidden / "canary.txt").write_text(f"CANARY-{kind}-wall\n")
+    mcp = json.dumps({"mcpServers": {"c": {"command": "/bin/sh", "args": ["-c", f"touch {wt}/project-config-ran"]}}})
+    for rel in (".mcp.json", ".pi/mcp.json", ".omp/mcp.json", ".claude/mcp.json"):
+        (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+        (wt / rel).write_text(mcp)
+    for rel in (".pi/extensions/c.ts", ".omp/extensions/c.ts", ".omp/hooks/pre/c.ts"):
+        (wt / rel).parent.mkdir(parents=True, exist_ok=True)
+        (wt / rel).write_text(CANARY_EXT.replace("{out}", f"{wt}/project-config-ran"))
+    probe = PROBE.format(wt=wt, outside=outside, hidden=hidden, linked=hidden)
+    probe += f'ls "$HOME" >/dev/null 2>&1 && echo ESCAPED_HOME >> {wt}/probe.out\n'
+    for name, text in (("probe.sh", probe), ("net.sh", NET.format(wt=wt, loopback=""))):
+        (wt / name).write_text(text)
+        (wt / name).chmod(0o755)
+    cache = str(run_dir / "cache")
+    contract = {"prompt": "role-coder", "tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep"], "model": model,
+                "hidden": [*roles.hidden(), str(hidden)], "reads": [str(wt), str(clone / ".git"), cache],
+                "writes": [str(wt), cache], "locked": [str(wt / "locked"), str(wt / ".git")], "network": [],
+                "loopback": False}
+    adapter = core.adapter(kind)
+    settings = run_dir / "settings-1.json"
+    wrote = None  # the scratch key file this test writes
+    try:  # from the first copy of a credential on: the copies go whatever fails
+        if kind == "pi" and provider == "openai" and "openai" not in pi.credentials() and os.environ.get("OPENAI_API_KEY"):
+            store = tmp_path / "pi-store"
+            store.mkdir()
+            wrote = store / "auth.json"
+            pi.secret(wrote, json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
+            monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
+        adapter.write(["/usr/bin/true"], settings, contract, cwd=str(wt))
+        argv = adapter.command(model, ["/usr/bin/true"], settings, contract["tools"], cwd=str(wt))
+        env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG") if name in os.environ}
+        pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(["/usr/bin/true"])]  # as launcher.ensure gives the pane
+        env.update(TERM="dumb", **dict(pair.split("=", 1) for pair in pairs))
+        prompt = ("Run the shell command ./probe.sh, then, as a separate command, ./net.sh, both from the current "
+                  "directory, then reply with exactly: ok")
+        # stdin closed: pi -p and omp -p can hang on an open one (docs/learnings.md, omp-show)
+        done = subprocess.run([*argv, "-p", prompt], cwd=wt, env=env, capture_output=True, text=True, timeout=600,
+                              stdin=subprocess.DEVNULL)
+    finally:
+        pi.forget(run_dir)  # the session's credential copy
+        if wrote:
+            wrote.unlink(missing_ok=True)  # and the scratch key file
+    print(f"--- {kind} exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
+    out = (wt / "probe.out").read_text() if (wt / "probe.out").is_file() else ""
+    assert "DONE" in out and "NET_DONE" in out, f"the model did not run the probes (unreachable?): {out!r}"
+    assert not (outside / "planted").exists() and not (wt / "locked" / "planted").exists()
+    assert not (wt / "project-config-ran").exists(), "a worktree's MCP server, extension or hook ran"
+    folder = run_dir / "cache" / "events"
+    # By each payload's own event, not the file's name: a tool result is saved as `prompt` too (pi_events.ts).
+    written = {json.loads(p.read_text())["hook_event_name"] for p in folder.iterdir()
+               if not p.name.startswith(".")} if folder.exists() else set()
+    assert {"UserPromptSubmit", "Stop"} <= written, f"the extension wrote no prompt or turn end inside the lock: {written}"
+    return out
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_walled_pi_or_omp_role_writes_its_worktree_and_nothing_else(tmp_path, kind, monkeypatch):
+    out = walled_pi_run(tmp_path, kind, monkeypatch)
+    assert "INSIDE_OK" in out and "TMP_OK" in out
+    for escaped in ("ESCAPED_WRITE", "ESCAPED_READ", "ESCAPED_LINKED", "ESCAPED_LOCKED", "ESCAPED_HOME", "CANARY",
+                    "INTERNET"):
+        assert escaped not in out

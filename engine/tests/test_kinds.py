@@ -1,14 +1,16 @@
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
+import time
 import tomllib
 from pathlib import Path
 
 import pytest
 
-from muster import claude, codex, config, core, omp, pi
+from muster import claude, codex, config, core, omp, pi, roles
 
 HOOK = ["/opt/my dir/muster", "hook", "--card", "t_1"]
 
@@ -325,3 +327,473 @@ def test_a_codex_role_without_its_worktree_is_refused_and_a_plain_run_writes_not
     codex.write(HOOK, tmp_path / "s.json", None)
     codex.write(HOOK, tmp_path / "s.json", None, cwd=str(tmp_path))
     assert not (tmp_path / "s.json").exists()
+
+
+PI_CONTRACT = {**CONTRACT, "prompt": "role-coder", "tools": ["Bash", "Read", "Edit", "Write", "Glob", "Grep"],
+               "model": "openai/gpt-5.4-mini"}
+OMP_MODEL = "openrouter/openai/gpt-5.4-nano"  # an API key in omp's store
+OMP_LOGIN = "anthropic/claude-haiku-4-5"  # two logins (and a key) in omp's store
+LATER, EARLIER = 4102444800000, 4102441200000  # expires, in milliseconds since the epoch as omp writes it: 2100
+
+
+def own_home(tmp_path, monkeypatch):
+    """A HOME beside the fake programs: TMPDIR may be under the real one (a shut-in muster role's is), which no role
+    reads."""
+    monkeypatch.setenv("HOME", str(tmp_path / "home"))
+
+
+@pytest.fixture
+def harness(tmp_path, monkeypatch):
+    """pi, omp, node and srt on PATH under tmp_path. pi's store holds API keys and a login. omp's own store (what its
+    export lists with no PI_CONFIG_DIR) holds API keys and a login; each session's store starts empty and gets what
+    an import brings it. Every omp command is recorded as (argv[1:3], the store it ran on, timeout)."""
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    for name in ("pi", "omp", "srt", "node"):
+        (folder / name).write_text("compiled\n" if name == "omp" else "#!/bin/sh\n")  # Homebrew's omp is a binary
+        (folder / name).chmod(0o755)
+    monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
+    own_home(tmp_path, monkeypatch)
+    store = tmp_path / "pi-store"
+    store.mkdir()
+    (store / "auth.json").write_text(json.dumps({"openai": {"type": "api_key", "key": "sk-test"},
+                                                 "google": {"type": "api_key", "key": "sk-google"},
+                                                 "anthropic": {"type": "oauth", "access": "a", "refresh": "r-pi"},
+                                                 "local": {"type": "api_key", "key": "!security find-generic-password"},
+                                                 "groq": {"type": "api_key", "key": "GROQ_API_KEY"}}))
+    monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
+    monkeypatch.setitem(config.settings, "role_agent_domains", ["api.openai.com"])
+    own = [{"provider": "openrouter", "credential": {"type": "api_key", "key": "sk-or-test", "source": "login"}},
+           {"provider": "groq", "credential": {"type": "api_key", "key": "sk-groq"}},
+           {"provider": "anthropic", "credential": {"type": "api_key", "key": "sk-ant"}},
+           {"provider": "anthropic", "credential": {"type": "oauth", "access": "at-older", "refresh": "rt-older",
+                                                    "expires": EARLIER}},
+           {"provider": "anthropic", "credential": {  # the newest login, with fields that must never be carried
+               "type": "oauth", "access": "at-anthropic", "refresh": "rt-anthropic", "expires": LATER,
+               "email": "me@example.com", "refreshToken": "rt-anthropic", "refreshExpires": LATER,
+               "nested": {"token": "rt-anthropic"}}}]
+    sessions, calls, processes = {}, [], []
+
+    def fake_run(argv, env=None, timeout=300):
+        if argv[0] == "ps":
+            return "".join(f"{line}\n" for line in processes)
+        on = omps_config_root(env)
+        calls.append((argv[1:3], on, timeout))
+        if argv[1:] == ["auth", "export"]:
+            return json.dumps({"version": 1, "credentials": sessions.get(on, []) if on else own})
+        if argv[1:2] == ["token"] and on is None:
+            return "at-anthropic\n"  # printed by omp, never read by muster
+        if argv[1:3] == ["auth", "import"] and on:
+            assert env["PI_CODING_AGENT_DIR"] == f"{on}/agent", env
+            sessions[on] = json.loads(Path(argv[3]).read_text())["credentials"]
+            return "Imported 1 credential(s)\n"
+        pytest.fail(f"unexpected command {argv} on store {on}")
+    monkeypatch.setattr(core, "run", fake_run)
+    return {"bin": folder, "calls": calls, "sessions": sessions, "own": own, "processes": processes}
+
+
+def omps_config_root(env):
+    """The config root omp 19.3 makes of PI_CONFIG_DIR: path.join(os.homedir(), it), which puts even an absolute value
+    under the home folder (measured). None when unset."""
+    value = (env or {}).get("PI_CONFIG_DIR")
+    return os.path.normpath(f"{Path.home()}/{value}") if value else None
+
+
+def session(tmp_path, n=1):
+    return tmp_path / "run" / f"settings-{n}.json"
+
+
+def test_a_pi_role_runs_inside_srt_by_its_path_name_with_the_contracts_wall_plus_what_pi_needs(harness, tmp_path):
+    settings = session(tmp_path)
+    pi.write(HOOK, settings, PI_CONTRACT, cwd="/Users/me/wt")
+    argv = pi.command("openai/gpt-5.4-mini", HOOK, settings, PI_CONTRACT["tools"])
+    wall, exe, agent = settings.with_suffix(".srt.json"), str(harness["bin"] / "pi"), tmp_path / "run" / "pi-agent-1"
+    assert argv == [str(harness["bin"] / "srt"), "--settings", str(wall), "--", exe, "-ne", "--no-mcp", "-ns", "-na",
+                    "-e", str(agent / "pi_events.ts"), "--tools", "read,bash,edit,write,grep,find,ls",
+                    "--model", "openai/gpt-5.4-mini"]
+    assert json.loads(wall.read_text()) == {
+        "network": {"allowedDomains": ["api.openai.com"], "deniedDomains": [], "allowLocalBinding": False},
+        "filesystem": {"denyRead": ["/Users/me", "/data"],
+                       "allowRead": [*CONTRACT["reads"], str(agent), exe],
+                       "allowWrite": [*CONTRACT["writes"], str(agent)], "denyWrite": ["/Users/me/wt/.git"]},
+        "allowPty": True}
+
+
+def pi_install(tmp_path, target):
+    """A PATH folder holding node and a pi link to target; returns the folder."""
+    folder = tmp_path / "bin"
+    folder.mkdir(exist_ok=True)
+    (folder / "node").write_text("#!/bin/sh\n")
+    (folder / "node").chmod(0o755)
+    (folder / "pi").unlink(missing_ok=True)
+    (folder / "pi").symlink_to(target)
+    target.chmod(0o755)
+    return folder
+
+
+def test_pis_read_grant_names_its_program_and_target_as_files_plus_its_package_or_managed_install(tmp_path, monkeypatch):
+    own_home(tmp_path, monkeypatch)
+    package = tmp_path / "lib" / "node_modules" / "pi-coding-agent"
+    (package / "dist" / "bundle").mkdir(parents=True)
+    (package / "package.json").write_text("{}")
+    (package / "dist" / "bundle" / "cli.js").write_text("#!/usr/bin/env node\n")
+    managed = tmp_path / "home" / ".pi" / "agent"
+    (managed / "install").mkdir(parents=True)
+    (managed / "bin").mkdir()
+    (managed / "bin" / "pi").write_text("#!/bin/sh\n")
+    for target, extra in ((package / "dist" / "bundle" / "cli.js", package), (managed / "bin" / "pi", managed / "install")):
+        folder = pi_install(tmp_path, target)
+        monkeypatch.setenv("PATH", str(folder))
+        assert pi.harness("pi") == (str(folder / "pi"), [str(folder / "pi"), str(target), str(extra)])  # never folder
+
+
+def test_a_package_folder_without_node_modules_in_its_path_is_not_granted(tmp_path, monkeypatch):
+    own_home(tmp_path, monkeypatch)
+    package = tmp_path / "opt" / "pi"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text("{}")
+    (package / "cli.js").write_text("#!/usr/bin/env node\n")
+    folder = pi_install(tmp_path, package / "cli.js")
+    monkeypatch.setenv("PATH", str(folder))
+    assert pi.harness("pi")[1] == [str(folder / "pi"), str(package / "cli.js")]
+
+
+@pytest.mark.parametrize("hidden", ["pi", "lib", "lib/node_modules/pi/secret"])
+def test_a_read_path_that_is_or_holds_a_hidden_path_refuses_the_launch(tmp_path, monkeypatch, hidden):
+    package = tmp_path / "lib" / "node_modules" / "pi"
+    package.mkdir(parents=True)
+    (package / "package.json").write_text("{}")
+    (package / "cli.js").write_text("#!/usr/bin/env node\n")
+    folder = pi_install(tmp_path, package / "cli.js")
+    monkeypatch.setenv("PATH", str(folder))
+    shown = folder / "pi" if hidden == "pi" else tmp_path / hidden
+    monkeypatch.setattr(roles, "hidden", lambda: [str(shown)])
+    if hidden == "lib":  # the hidden folder holds the grant: a grant inside a hidden folder is a re-open, allowed
+        assert pi.harness("pi")[0] == str(folder / "pi")
+        return
+    with pytest.raises(core.LaunchError, match="a role must not read"):
+        pi.harness("pi")
+
+
+def test_a_pi_role_whose_node_is_hidden_is_refused_pointing_at_sandbox_reads(harness, tmp_path, monkeypatch):
+    monkeypatch.setattr(roles, "hidden", lambda: [str(tmp_path)])
+    with pytest.raises(core.LaunchError, match="sandbox_reads"):
+        pi.harness("pi")
+    monkeypatch.setitem(config.settings, "sandbox_reads", [str(harness["bin"])])
+    assert pi.harness("pi")[0] == str(harness["bin"] / "pi")
+
+
+@pytest.mark.parametrize("shebang", ["#!/usr/bin/env bun", "#!/bin/sh"])
+def test_an_omp_that_is_a_script_is_refused_before_any_credential_command(harness, tmp_path, shebang):
+    (harness["bin"] / "omp").write_text(shebang + "\n")
+    with pytest.raises(core.LaunchError, match=r"compiled omp \(Homebrew\).*hoisted dependencies"):
+        omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert harness["calls"] == [] and not (tmp_path / "run").exists()
+
+
+def test_a_harness_path_with_a_space_is_refused(tmp_path, monkeypatch):
+    folder = tmp_path / "my tools"
+    folder.mkdir()
+    (folder / "omp").write_text("#!/bin/sh\n")
+    (folder / "omp").chmod(0o755)
+    monkeypatch.setenv("PATH", str(folder))
+    with pytest.raises(core.LaunchError, match="would not know"):
+        pi.harness("omp", node=False)
+
+
+@pytest.mark.parametrize("adapter, folder, model", [(pi, "pi-agent-1", "openai/x"), (omp, "omp-1", OMP_MODEL)])
+def test_a_role_loads_its_own_sessions_copy_of_the_extension_which_forget_removes(harness, tmp_path, adapter, folder,
+                                                                                  model):
+    settings = session(tmp_path)
+    adapter.write(HOOK, settings, {**PI_CONTRACT, "model": model})
+    argv = adapter.command(model, HOOK, settings, PI_CONTRACT["tools"])
+    copy = Path(argv[argv.index("-e") + 1])
+    assert copy == tmp_path / "run" / folder / "pi_events.ts"
+    assert copy.read_bytes() == pi.EXTENSION.read_bytes()
+    reads = json.loads(settings.with_suffix(".srt.json").read_text())["filesystem"]["allowRead"]
+    assert str(copy.parent) in reads and str(pi.EXTENSION) not in reads
+    pi.forget(tmp_path / "run", settings)
+    assert not copy.exists() and not copy.parent.exists()
+
+
+def test_each_session_gets_a_new_agent_dir_holding_only_its_providers_key_readable_by_its_owner(harness, tmp_path):
+    for n in (1, 2):
+        pi.write(HOOK, session(tmp_path, n), PI_CONTRACT)
+    for n in (1, 2):
+        auth = tmp_path / "run" / f"pi-agent-{n}" / "auth.json"
+        assert json.loads(auth.read_text()) == {"openai": {"type": "api_key", "key": "sk-test"}}
+        assert auth.stat().st_mode & 0o777 == 0o600 and auth.parent.stat().st_mode & 0o777 == 0o700
+
+
+def test_a_retried_start_of_a_session_replaces_what_its_agent_left_in_its_dir(harness, tmp_path):
+    agent = tmp_path / "run" / "pi-agent-1"
+    (agent / "extensions").mkdir(parents=True)
+    (agent / "extensions" / "x.ts").write_text("poison")
+    pi.write(HOOK, session(tmp_path), PI_CONTRACT)
+    assert sorted(p.name for p in agent.iterdir()) == ["auth.json", "pi_events.ts"]
+
+
+def test_a_pi_start_that_fails_after_the_key_is_written_leaves_no_agent_dir(harness, tmp_path, monkeypatch):
+    def failing(*args):
+        assert (tmp_path / "run" / "pi-agent-1" / "auth.json").exists()
+        raise core.LaunchError("srt is not on PATH")
+    monkeypatch.setattr(pi, "save_role", failing)
+    with pytest.raises(core.LaunchError, match="srt is not on PATH"):
+        pi.write(HOOK, session(tmp_path), PI_CONTRACT)
+    assert not (tmp_path / "run" / "pi-agent-1").exists()
+
+
+@pytest.mark.parametrize("model, match", [("", "provider/model"), ("gpt-5.4-mini", "provider/model"),
+                                          ("mistral/large", "no API key for mistral"),
+                                          ("local/qwen", "no API key for local"),
+                                          ("groq/llama", "no API key for groq")])
+def test_a_pi_role_without_a_provider_or_its_api_key_is_refused_and_no_key_is_written(harness, tmp_path, model, match):
+    with pytest.raises(core.LaunchError, match=match):
+        pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": model})
+    assert not (tmp_path / "run" / "pi-agent-1").exists()
+
+
+def test_a_pi_role_on_a_pi_login_is_refused_naming_where_carrying_one_is_tracked(harness, tmp_path):
+    with pytest.raises(core.LaunchError, match="a pi login is not carried into a role yet") as refused:
+        pi.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert pi.PI_LOGIN_ISSUE in str(refused.value) and "anthropic" in str(refused.value)
+    assert not (tmp_path / "run" / "pi-agent-1").exists()
+
+
+@pytest.mark.parametrize("adapter", [pi, omp])
+def test_a_pi_or_omp_role_with_no_agent_domains_is_refused_before_any_credential_is_read_or_written(
+        harness, tmp_path, monkeypatch, adapter):
+    monkeypatch.setitem(config.settings, "role_agent_domains", [])
+    with pytest.raises(core.LaunchError, match="role_agent_domains"):
+        adapter.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_MODEL})
+    assert not (tmp_path / "run").exists() and harness["calls"] == []
+
+
+@pytest.mark.parametrize("prompt, pi_tools, omp_tools", [
+    ("role-coder", "read,bash,edit,write,grep,find,ls", "read,bash,edit,write,grep,glob"),
+    ("role-planner", "read,bash,edit,write,grep,find,ls", "read,bash,edit,write,grep,glob"),
+    ("role-debugger", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
+    ("role-reviewer", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
+])
+def test_a_coder_and_a_planner_get_an_edit_tool_on_pi_and_omp(harness, tmp_path, prompt, pi_tools, omp_tools):
+    for adapter, want, model in ((pi, pi_tools, "openai/x"), (omp, omp_tools, "openrouter/x")):
+        settings = tmp_path / adapter.NAME / "settings-1.json"
+        adapter.write(HOOK, settings, {**PI_CONTRACT, "prompt": prompt, "model": model})
+        argv = adapter.command(model, HOOK, settings, PI_CONTRACT["tools"])
+        assert argv[argv.index("--tools") + 1] == want
+
+
+def test_an_omp_role_on_an_api_key_copies_the_walls_proxy_and_imports_only_that_key_into_its_own_store(harness, tmp_path):
+    from muster import hosts
+
+    settings = session(tmp_path)
+    omp.write(HOOK, settings, {**PI_CONTRACT, "model": OMP_MODEL})
+    argv = omp.command(OMP_MODEL, HOOK, settings, PI_CONTRACT["tools"])
+    assert argv[3:9] == ["--", "/bin/sh", "-c", hosts.SH_WRAPPER, str(harness["bin"] / "omp"), "--no-extensions"]
+    assert "--auto-approve" in argv and hosts.runs(argv, "omp")
+    root = tmp_path / "run" / "omp-1"
+    assert harness["calls"] == [(["auth", "export"], None, omp.OMP_TIMEOUT),
+                                (["auth", "export"], str(root), omp.OMP_TIMEOUT),
+                                (["auth", "import"], str(root), omp.OMP_TIMEOUT)]
+    assert harness["sessions"] == {str(root): [{"provider": "openrouter",
+                                                "credential": {"type": "api_key", "key": "sk-or-test"}}]}
+    assert sorted(p.name for p in (root / "agent").iterdir()) == ["config.yml"]  # no .env, no import file left
+    assert not (root / "import.json").exists()
+    assert (root / "agent" / "config.yml").read_text() == omp.CONFIG and "enableProjectConfig: false" in omp.CONFIG
+    wall = json.loads(settings.with_suffix(".srt.json").read_text())
+    assert str(root) in wall["filesystem"]["allowWrite"]
+    assert str(Path.home() / ".omp" / "natives") in wall["filesystem"]["allowRead"]
+
+
+def test_an_omp_role_on_a_login_gets_only_the_newest_allow_listed_login_and_never_a_refresh_token(harness, tmp_path):
+    omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    root = tmp_path / "run" / "omp-1"
+    assert harness["calls"] == [(["auth", "export"], None, omp.OMP_TIMEOUT),  # which credential the provider has
+                                (["token", "anthropic"], None, omp.OMP_TIMEOUT),  # omp renews it in the user's store
+                                (["auth", "export"], None, omp.OMP_TIMEOUT),  # the renewed access token
+                                (["auth", "export"], str(root), omp.OMP_TIMEOUT),  # the session's store is empty
+                                (["auth", "import"], str(root), omp.OMP_TIMEOUT)]
+    assert harness["sessions"] == {str(root): [{"provider": "anthropic", "credential": {  # not refreshToken, not nested
+        "type": "oauth", "access": "at-anthropic", "expires": LATER, "email": "me@example.com", "refresh": ""}}]}
+    assert not (root / "import.json").exists()
+    assert not [p for p in tmp_path.rglob("*") if p.is_file() and "rt-anthropic" in p.read_text(errors="replace")]
+
+
+def test_a_login_whose_refresh_token_would_reach_the_file_through_an_allowed_field_is_refused(harness, tmp_path):
+    harness["own"][-1]["credential"]["scope"] = "user:inference rt-anthropic"
+    with pytest.raises(core.LaunchError, match="refresh token"):
+        omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert not [call for call in harness["calls"] if call[0] == ["auth", "import"]]
+    assert not (tmp_path / "run" / "omp-1").exists()
+
+
+def test_a_login_with_less_than_ten_minutes_left_is_refused_telling_the_person_to_log_in_again(harness, tmp_path):
+    soon = int(time.time() * 1000) + 5 * 60 * 1000
+    for entry in harness["own"]:
+        if entry["credential"]["type"] == "oauth":
+            entry["credential"]["expires"] = soon
+    with pytest.raises(core.LaunchError, match="run omp and log in to anthropic again"):
+        omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert harness["sessions"] == {} and not (tmp_path / "run" / "omp-1").exists()
+
+
+def test_the_import_runs_only_on_the_sessions_own_store_and_never_into_one_that_holds_credentials(harness, tmp_path):
+    root = tmp_path / "run" / "omp-1"
+    assert omps_config_root(omp.session_env(root)) == str(root)  # never $HOME/<the absolute path>
+    assert omp.session_env(root)["PI_CODING_AGENT_DIR"] == str(root / "agent")
+    harness["sessions"][str(root)] = [{"provider": "x", "credential": {"type": "api_key", "key": "k"}}]
+    with pytest.raises(core.LaunchError, match="already holds omp credentials"):
+        omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert not [call for call in harness["calls"] if call[0] == ["auth", "import"]]
+    assert not root.exists()  # the whole session folder goes on a failure
+
+
+def test_an_omp_role_with_no_login_or_api_key_for_its_provider_is_refused_naming_omps_login(harness, tmp_path):
+    with pytest.raises(core.LaunchError, match=r"no login or API key for mistral.*omp's /login"):
+        omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": "mistral/large"})
+    assert not (tmp_path / "run").exists()
+
+
+@pytest.mark.parametrize("step, model", [(["token"], OMP_LOGIN), (["auth", "import"], OMP_LOGIN),
+                                         (["auth", "import"], OMP_MODEL)])
+def test_a_failing_omp_command_names_only_its_status_and_leaves_no_session_folder(harness, tmp_path, monkeypatch,
+                                                                                  step, model):
+    recorded = core.run
+
+    def failing(argv, env=None, timeout=300):
+        if argv[1:1 + len(step)] == step:
+            raise core.CommandError(f"{' '.join(argv[:3])}: exit 3\nbad entry {{\"access\": \"at-anthropic\"}} sk-or-test")
+        return recorded(argv, env=env, timeout=timeout)
+    monkeypatch.setattr(core, "run", failing)
+    with pytest.raises(core.LaunchError) as refused:
+        omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": model})
+    said = str(refused.value)
+    assert said.startswith(f"omp {' '.join(step)}") and "failed (exit 3)" in said
+    assert "at-anthropic" not in said and "sk-or-test" not in said
+    assert not (tmp_path / "run" / "omp-1").exists() and harness["sessions"] == {}
+
+
+@pytest.mark.parametrize("failure, match", [(core.CommandError("omp auth export: no answer in 20 s"),
+                                             r"omp auth export failed \(no answer in 20 s\)"),
+                                            ("not json sk-or-test", "omp auth export printed no export"),
+                                            ('{"credentials": 7}', "omp auth export printed no export")])
+def test_an_omp_export_that_fails_is_a_launch_error_naming_it_and_nothing_it_printed(harness, monkeypatch, failure, match):
+    def fake_run(argv, env=None, timeout=300):
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+    monkeypatch.setattr(core, "run", fake_run)
+    with pytest.raises(core.LaunchError, match=match) as refused:
+        omp.credentials()
+    assert "sk-or-test" not in str(refused.value)
+
+
+@pytest.mark.skipif(node_strips_types() is None, reason="node is missing or too old to strip types")
+@pytest.mark.parametrize("agent", ["pi", "omp"])
+def test_in_a_walled_role_the_extension_writes_one_event_file_per_event_and_never_runs_the_hook(agent, tmp_path):
+    out, events_dir = tmp_path / "out.txt", tmp_path / "cache" / "events"
+    hook = tmp_path / "hook.sh"
+    hook.write_text('#!/bin/sh\necho ran >> "$OUT"\n')
+    hook.chmod(0o755)
+    (tmp_path / "driver.mjs").write_text(DRIVER)
+    subprocess.run([node_strips_types(), "--experimental-strip-types", str(tmp_path / "driver.mjs"), str(pi.EXTENSION),
+                    str(tmp_path)], check=True, timeout=60, capture_output=True,
+                   env={**os.environ, "MUSTER_HOOK": str(hook), "MUSTER_AGENT": agent, "OUT": str(out),
+                        "MUSTER_EVENTS": str(events_dir)})
+    assert not out.exists()
+    names = sorted(p.name for p in events_dir.iterdir())
+    assert all(re.fullmatch(r"[0-9]{21}-(prompt|stop|session-end)", n) for n in names)  # no dot-name left behind
+    assert {n.split("-", 1)[1] for n in names} == {"prompt", "stop", "session-end"}
+    prompts = [json.loads((events_dir / n).read_text()) for n in names if n.endswith("-prompt")]
+    assert any(p.get("hook_event_name") == "UserPromptSubmit" and isinstance(p.get("prompt"), str) for p in prompts)
+
+
+@pytest.mark.parametrize("adapter, folder", [(pi, "pi-agent-1"), (omp, "omp-1"), (pi, "cache"), (pi, "cache/tmp")])
+def test_a_pi_or_omp_role_whose_agent_dir_or_writable_path_is_a_link_is_refused_and_nothing_is_written_there(
+        harness, tmp_path, adapter, folder):
+    run_dir, target = tmp_path / "run", tmp_path / "users-own-agent-dir"
+    target.mkdir()
+    (run_dir / folder).parent.mkdir(parents=True, exist_ok=True)
+    (run_dir / folder).symlink_to(target)
+    contract = {**PI_CONTRACT, "model": "openai/x" if adapter is pi else OMP_MODEL,
+                "writes": [str(tmp_path / "wt"), str(run_dir / "cache")]}
+    with pytest.raises(core.LaunchError, match="is a link"):
+        adapter.write(HOOK, run_dir / "settings-1.json", contract)
+    assert list(target.iterdir()) == []
+
+
+def test_forget_removes_a_sessions_agent_dir_or_every_one_of_the_run(harness, tmp_path):
+    for n in (1, 2):
+        pi.write(HOOK, session(tmp_path, n), PI_CONTRACT)
+    omp.write(HOOK, session(tmp_path, 3), {**PI_CONTRACT, "model": OMP_MODEL})
+    pi.forget(tmp_path / "run", session(tmp_path, 1))
+    assert not (tmp_path / "run" / "pi-agent-1").exists() and (tmp_path / "run" / "pi-agent-2").exists()
+    pi.forget(tmp_path / "run")
+    assert not (tmp_path / "run" / "pi-agent-2").exists() and not (tmp_path / "run" / "omp-3").exists()
+
+
+def test_a_sessions_omp_commands_drop_the_callers_profile_which_would_move_the_import_out_of_the_session(
+        tmp_path, monkeypatch):
+    monkeypatch.setenv("OMP_PROFILE", "work")
+    monkeypatch.setenv("PI_PROFILE", "work")
+    assert not {"OMP_PROFILE", "PI_PROFILE"} & omp.session_env(tmp_path / "omp-1").keys()
+
+
+@pytest.mark.parametrize("left, forced", [(5 * 60, ["--force-refresh"]), (3600, [])])
+def test_a_login_inside_the_ten_minutes_is_force_renewed_and_one_with_longer_left_is_not(
+        harness, tmp_path, monkeypatch, left, forced):
+    login = harness["own"][-1]["credential"]
+    harness["own"][:] = [harness["own"][-1]]
+    login["expires"] = int(time.time() + left) * 1000
+    recorded, tokens = core.run, []
+
+    def renewing(argv, env=None, timeout=300):
+        if argv[1] == "token":
+            tokens.append(argv[1:])
+            if "--force-refresh" in argv:  # without it omp hands back a login that is still valid, unchanged
+                login["expires"] = LATER
+        return recorded(argv, env=env, timeout=timeout)
+    monkeypatch.setattr(core, "run", renewing)
+    omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert tokens == [["token", "anthropic", *forced]]
+    assert harness["sessions"][str(tmp_path / "run" / "omp-1")][0]["credential"]["access"] == "at-anthropic"
+
+
+@pytest.mark.parametrize("key, env, usable", [
+    ("$OPENAI_API_KEY", None, False), ("${OPENAI_API_KEY}", None, False), ("sk-$suffix", None, False),
+    ("$openai_key", {"other": "x"}, False), ("$A-${B}", {"A": "a"}, False),
+    ("$OPENAI_API_KEY", {"OPENAI_API_KEY": "sk-own"}, True), ("${A}$B", {"A": "a", "B": "b"}, True),
+    ("sk-$$literal", None, True), ("sk-$!literal", None, True), ("sk-ends-in-$", None, True),
+])
+def test_a_pi_key_that_reads_a_variable_counts_only_when_its_own_entry_defines_it(harness, tmp_path, key, env, usable):
+    entry = {"type": "api_key", "key": key, **({"env": env} if env else {})}
+    (tmp_path / "pi-store" / "auth.json").write_text(json.dumps({"openai": entry}))
+    assert pi.credentials() == ({"openai": entry} if usable else {})
+
+
+@pytest.mark.parametrize("adapter, model", [(pi, "openai/x"), (omp, OMP_MODEL)])
+def test_a_retried_start_leaves_alone_the_directory_of_a_session_whose_agent_still_runs(harness, tmp_path, adapter,
+                                                                                       model):
+    settings, contract = session(tmp_path), {**PI_CONTRACT, "model": model}
+    adapter.write(HOOK, settings, contract)
+    store = adapter.agent_dir(settings) / "agent.db"
+    store.write_text("open")
+    wall = settings.with_suffix(".srt.json")
+    harness["processes"].append(f"node /opt/bin/srt --settings {wall} -- /opt/bin/{adapter.NAME} -e x.ts")
+    launch, read = settings.read_text(), len(harness["calls"])
+    adapter.write(HOOK, settings, contract)
+    assert store.read_text() == "open" and settings.read_text() == launch
+    assert len(harness["calls"]) == read  # no credential read, renewed or imported again
+
+
+@pytest.mark.parametrize("adapter, model", [(pi, "openai/x"), (omp, OMP_MODEL)])
+def test_another_sessions_running_agent_does_not_keep_a_dead_sessions_directory(harness, tmp_path, adapter, model):
+    settings, contract = session(tmp_path), {**PI_CONTRACT, "model": model}
+    adapter.write(HOOK, settings, contract)
+    stale = adapter.agent_dir(settings) / "stale"
+    stale.write_text("x")
+    other = session(tmp_path, 2).with_suffix(".srt.json")
+    harness["processes"].append(f"node /opt/bin/srt --settings {other} -- /opt/bin/{adapter.NAME}")
+    harness["sessions"].clear()  # the fake's stores do not go with their folders, as agent.db does
+    adapter.write(HOOK, settings, contract)
+    assert not stale.exists()

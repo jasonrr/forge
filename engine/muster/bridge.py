@@ -206,7 +206,7 @@ def emit(chosen):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}), flush=True)
 
 
-def settle(ledger, payload):
+def settle(ledger, payload, before=None, keep=None):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
     and the waiting hook, seeing it no longer open, returns printing nothing. Only `open` moves: an `answered` one
     is bridge.deliver's to report. Claude does not SIGTERM the hook when the pane answers an AskUserQuestion
@@ -221,6 +221,9 @@ def settle(ledger, payload):
       and permission prompts are stale (an Esc fires neither event above). A subagent's dialog shows only after its
       hook returns, so the pane cannot have moved past it. A release request (muster.release) is no pane dialog:
       it asks about merged work, so a prompt typed in the finished builder's pane leaves it open.
+
+    before: when the event happened, for one taken later than that (events.take). A request created after it is left.
+    keep: the id of a request this event may not end, whenever it was asked.
     """
     event = payload.get("hook_event_name")
     if event == "UserPromptSubmit":
@@ -234,5 +237,6 @@ def settle(ledger, payload):
     else:
         return
     for req in decisions.open_requests():
-        if req.get("ledger") == ledger and req.get("status") == "open" and ended(req):
+        if (req.get("ledger") == ledger and req.get("status") == "open" and ended(req) and req.get("id") != keep
+                and (before is None or req.get("created_at", 0) <= before)):
             decisions.transition(req["id"], ("open",), to, outcome=outcome)

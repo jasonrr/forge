@@ -305,10 +305,11 @@ def launch(repo, issue, card, event=None, auto=None):
 
 def handed_off():
     """True when the configured agent kind has roles: a labelled issue is then handed off, shut in. False: the old
-    builder takes it, exactly as before."""
+    builder takes it, exactly as before (also for pi or omp on a host where their roles cannot start, roles.host_refusal)."""
     from . import roles
 
-    return config.settings["agent_kind"] in roles.ROLE_KINDS
+    kind = config.settings["agent_kind"]
+    return kind in roles.ROLE_KINDS and roles.host_refusal(kind) is None
 
 
 def needed(card):
