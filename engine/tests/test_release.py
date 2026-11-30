@@ -63,6 +63,10 @@ class FakeGh:
         if argv[:3] == ["gh", "pr", "view"] and argv[3] in self.prs:
             fields = argv[argv.index("--json") + 1].split(",")
             return json.dumps({k: v for k, v in self.prs[argv[3]].items() if k in fields})
+        if argv[:3] == ["gh", "pr", "list"]:
+            head, fields = argv[argv.index("--head") + 1], argv[argv.index("--json") + 1].split(",")
+            return json.dumps([{k: v for k, v in pr.items() if k in fields} for pr in self.prs.values()
+                               if pr.get("headRefName") == head])
         if argv[:2] == ["gh", "api"]:
             path = argv[-1]
             if path.startswith("repos/o/r/compare/"):
@@ -346,13 +350,15 @@ def shipped(gh, monkeypatch):
     return gh
 
 
-def finished(gh, card, number, title="Export CSV"):
-    """A done card whose run opened pull request `number` from feat/<card>."""
+def finished(gh, card, number, title="Export CSV", review=True):
+    """A done card whose run opened pull request `number` from feat/<card>. Without `review`, no review file names
+    it (its pull request was merged before its completion was recorded)."""
     cards, records = gh.registered
     cards.append({"id": card, "status": "done"})
     records.append((card, {"repo": "o/r", "title": title, "launch": {"base": "main", "branch": "feat/" + card}}, None))
     progress.touch(card, "launched")
-    progress.touch(card, "review", f"https://github.com/o/r/pull/{number}")
+    if review:
+        progress.touch(card, "review", f"https://github.com/o/r/pull/{number}")
 
 
 def changes():
@@ -633,3 +639,69 @@ def test_awaited_is_a_merged_run_the_pass_has_not_enrolled(shipped):
     assert not release.awaited("t_2", "o/r")
     config.settings.update(release_rule=[], deploy_branch=[])
     assert not release.awaited("t_2", "o/r")
+
+
+def test_a_request_tapped_before_its_id_was_saved_is_adopted(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0].update(state="merged", request=None)  # the crash: the request was made, the record not saved
+    release.save(rec)
+    answer(rid, release.NOW)
+    release.releases()
+    release.releases()
+    assert changes()[7]["request"] == rid and changes()[7]["decision"] == "release"
+    assert decisions.load(rid)["status"] == "done" and opened() == []
+
+
+def test_a_standing_request_tapped_before_its_id_was_saved_is_adopted(shipped):
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    release.save({**release.load("o/r"), "standing": None})
+    answer(rid, release.NOW)
+    release.releases()
+    release.releases()
+    assert changes()[7]["decision"] == "release" and decisions.load(rid)["status"] == "done"
+    assert opened() == [] and release.load("o/r")["standing"] is None
+
+
+def test_a_crash_after_the_standing_request_ended_posts_nothing_new(shipped):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rid = rec["standing"]
+    rec["changes"][0]["decision"] = "release"
+    release.save(rec)
+    answer(rid, release.NOW)
+    decisions.transition(rid, ("answered",), "done", outcome="🚀 Releasing")
+    release.releases()
+    assert opened() == [] and release.load("o/r")["standing"] is None
+    assert changes()[7]["decision"] == "release"
+
+
+def test_a_crash_between_a_hold_and_its_standing_request_rebuilds_it(shipped):
+    held(shipped, "t_1", 7)
+    first = release.load("o/r")["standing"]
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    answer(rid, release.LATER)
+    decisions.transition(rid, ("answered",), "done", outcome="⏸ Held for later")
+    rec = release.load("o/r")
+    next(c for c in rec["changes"] if c["number"] == 9).update(state="held", decision=None)
+    release.save(rec)
+    release.releases()
+    assert decisions.load(first)["status"] == "stale"
+    new = decisions.load(release.load("o/r")["standing"])
+    assert new["status"] == "open" and new["release"]["sha"] == "c9"
+    assert "(2 changes)" in new["questions"][0]["text"]
+
+
+def test_a_run_merged_before_its_completion_was_recorded_is_found_by_its_branch(shipped):
+    finished(shipped, "t_1", 7, review=False)
+    shipped.merge(7, "Export CSV")
+    shipped.prs["https://github.com/o/r/pull/7"]["headRefName"] = "feat/t_1"
+    finished(shipped, "t_2", 8, review=False)  # no pull request at all, as a debugger run's
+    release.releases()
+    assert changes()[7]["state"] == "asked" and changes()[None]["card"] == "t_2"
+    assert changes()[None]["state"] == "closed"
+    assert not release.awaited("t_1", "o/r") and not release.awaited("t_2", "o/r")
+    shipped.calls.clear()
+    release.releases()
+    assert not any(a[:3] == ["gh", "pr", "list"] for a in gh_calls(shipped))

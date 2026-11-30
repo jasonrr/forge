@@ -1937,3 +1937,13 @@ def test_a_merged_run_its_release_pass_has_not_enrolled_keeps_its_topic(world, m
     monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
     assert cleanup.resolve(False) is False
     assert "resolved_at" not in topic()
+
+
+def test_a_vanished_run_its_release_pass_has_not_enrolled_is_kept(world, monkeypatch):
+    from muster import release
+    vanished(world)
+    monkeypatch.setattr(release, "awaited", lambda ledger, repo: True)
+    main([])
+    assert world.cards["t_1"]["status"] == "done"
+    with pytest.raises(cleanup.NotReady, match="its release is not settled"):
+        cleanup.vanished("t_1", cleanup.provenance("t_1"))

@@ -829,6 +829,8 @@ def vanished(ledger, link):
     if any(pr.get("state") == "open" for pr in pull_requests(link["repo"], link["branch"])):
         raise NotReady(f"a pull request from {link['branch']} is open")
     owner_free(ledger)
+    if release.awaited(ledger, link["repo"]):  # a done card the release pass has not enrolled: it reads done cards only
+        raise NotReady("its release is not settled")
 
 
 def settle(dry):

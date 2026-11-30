@@ -192,9 +192,23 @@ def pr_of(card, run):
     return review.read_text().strip() or None if review.is_file() else None
 
 
+FIELDS = "number,url,state,title,mergeCommit,mergedAt,baseRefName"
+
+
+def by_branch(repo, branch):
+    """The newest pull request from the run's branch, or None: for a run whose pull request was merged before its
+    completion was recorded (adhoc.complete writes no review file for it). No branch, as a debugger run's: None."""
+    if not branch:
+        return None
+    found = json.loads(core.run(["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all",
+                                 "--json", FIELDS]))
+    return max(found, key=lambda pr: pr["number"]) if found else None
+
+
 def discover(repo, rec):
     """Enroll each finished run of this repo whose pull request has settled: merged into the base since the record
-    began (`merged`), or anything else (`closed`). One still open is read again next pass."""
+    began (`merged`), or anything else (`closed`), a run with no pull request too. One still open is read again next
+    pass. Every finished run is enrolled in the end, so release.awaited never holds cleanup for good."""
     done = {c["id"] for c in status.cards() if c["status"] == "done"}
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
@@ -202,13 +216,12 @@ def discover(repo, rec):
             continue
         try:  # one pull request that cannot be read must not stop the rest of the pass: it is read again next pass
             url = pr_of(card, run)
-            if not url:
-                continue
             # ponytail: one gh call a pass per finished run still in review, in a repo that names a deploy branch
-            pr = decisions.view(url, "number,url,state,title,mergeCommit,mergedAt,baseRefName")
+            pr = decisions.view(url, FIELDS) if url else by_branch(repo, run["launch"].get("branch"))
         except Exception as caught:  # noqa: BLE001 - a lost pull request or an unreadable pipeline state
             runs.log(f"release {repo}: {card}: pull request not read: {caught!r}")
             continue
+        pr = pr or {"number": None, "url": None, "state": "NONE", "title": run.get("title")}
         if pr["state"] == "OPEN":
             continue
         merged = (pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"] and (pr.get("mergeCommit") or {})
@@ -242,8 +255,9 @@ def lines(entries):
 
 
 def found(card, ask, sha):
-    """The open held question on this card for this ask and commit, so a replay adopts the request it made."""
-    return next((r for r in decisions.for_ledger(card, "question") if r["status"] == "open"
+    """The open or answered held question on this card for this ask and commit, so a replay adopts the request it
+    made, with a tap made before its id was saved."""
+    return next((r for r in decisions.for_ledger(card, "question") if r["status"] in ("open", "answered")
                  and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
 
 
@@ -276,17 +290,35 @@ def ask(repo, rec, change):
     save(rec)
 
 
-def standing(repo, rec, refused=None):
-    """The one standing request that releases everything held: made again whenever the held list changes."""
-    if rec["standing"]:
-        decisions.transition(rec["standing"], ("open",), "stale",
-                             outcome="Superseded: the list of waiting changes changed")
+def newest_held(rec):
+    """The held change a standing request names, the newest: None when nothing is held or a saved decision already
+    releases them (a replay after a tap must not post again)."""
     holding = [c for c in rec["changes"] if c["state"] == "held"]
-    if not holding:
+    if not holding or any(c["decision"] for c in holding):
+        return None
+    return max(holding, key=lambda c: c["merged_at"] or "")
+
+
+def shown(rec):
+    """The commit the standing request names while it can still be tapped, else None."""
+    try:
+        req = decisions.load(rec["standing"]) if rec["standing"] else None
+    except (FileNotFoundError, TypeError):
+        return None
+    return req["release"]["sha"] if req and req["status"] in ("open", "answered") else None
+
+
+def standing(repo, rec, refused=None):
+    """The one standing request that releases everything held: made again whenever the held list changes. A tap on
+    the old one is out of date: it never releases more than it was shown."""
+    if rec["standing"]:
+        decisions.transition(rec["standing"], ("open", "answered"), "stale",
+                             outcome="Superseded: the list of waiting changes changed")
+    newest = newest_held(rec)
+    if newest is None:
         rec["standing"] = None
         save(rec)
         return
-    newest = max(holding, key=lambda c: c["merged_at"] or "")
     req = found(newest["card"], "waiting", newest["sha"])
     if req is None:
         _, commits = waiting(repo, rec["branch"], newest["sha"])
@@ -408,9 +440,8 @@ def releases():
                     settle_asked(repo, rec, change)
             if rec["standing"]:
                 settle_standing(repo, rec)
-            holding = [c for c in rec["changes"] if c["state"] == "held"]
-            if not rec["standing"] and holding and not any(c["decision"] for c in holding):
-                standing(repo, rec)  # one a failed call or a crash did not make; none while a release carries them
+            if shown(rec) != (newest_held(rec) or {}).get("sha"):
+                standing(repo, rec)  # one a failed call or a crash did not make, or made before the held list changed
             rule = config.repo_value("release_rule", repo) or "ask-me"
             for change in sorted(rec["changes"], key=lambda c: c["merged_at"] or ""):
                 if change["state"] != "merged" or change["decision"]:
