@@ -23,3 +23,4 @@ Phase 2 of the forge and muster merge was the first phase built by a handed-off 
 - **Plan rules** (a Verify names whole files, no `-k`; finding 9): a rule for plan authors, added to the plan-format text in phase 3, not engine code.
 
 ## Deviations
+- T1 commit 64e91aa — deviation: none. Review notes, p3: a stale comment about the command check in `tests/test_claude.py` (fixed in the review commit) — parked: none
