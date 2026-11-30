@@ -412,6 +412,26 @@ def test_fix_it_and_leave_it_tell_the_release(deployed, said, how, step):
     assert p["released"] == [("ended", p["deploy"], how)] and state(p)["step"] == step
 
 
+@pytest.mark.parametrize("said, step", [("Roll back", "left"), ("Leave it", "left"), ("Fix it", "plan")])
+def test_a_busy_release_pass_replays_the_choice_on_the_next_flush(deployed, monkeypatch, said, step):
+    p = deployed
+    asked(p)
+    answer(p, said)
+    name = "roll_back" if said == "Roll back" else "ended"
+    told = getattr(release, name)
+
+    def busy(*args):
+        raise release.Busy("a release pass is running")
+
+    monkeypatch.setattr(release, name, busy)
+    with pytest.raises(release.Busy):  # runs.flush logs it: a core.LaunchError
+        advance(p)
+    assert p["released"] == [] and state(p)["step"] == "root-cause"
+    monkeypatch.setattr(release, name, told)
+    advance(p)
+    assert len(p["released"]) == 1 and state(p)["step"] == step and events.status(p["card"]) != "blocked"
+
+
 def test_a_typed_roll_back_on_a_run_with_no_deploy_is_a_note(bug):
     p = bug
     asked(p)

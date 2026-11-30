@@ -2,6 +2,7 @@
 point 11). A role judges, code acts: every function here reads a verdict a role or GitHub gave, reads the repo's rule,
 and acts with the human's own gh login (decisions.human_gh_env). In a repo with no rule set nothing here calls GitHub."""
 
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -1070,32 +1071,67 @@ def can_roll_back(deploy):
     return bool(d) and not d.get("revert")
 
 
+class Busy(core.LaunchError):
+    """A release pass holds tick.lock: the caller's decision is replayed on the next flush."""
+
+
+_holding = False  # True while this process holds tick.lock
+
+
+@contextlib.contextmanager
+def held():
+    """Hold tick.lock, never waiting: Busy when another pass holds it. The tick holds it for its whole pass, and
+    roll_back, ended and unfound (called from pipeline.act and halt, outside the tick) hold it for their write: else a
+    tick still running from an earlier flush saves its older copy of the record over that write. Inside the tick it
+    is already held, so it is not taken twice."""
+    global _holding
+    if _holding:
+        yield
+        return
+    folder = config.data_dir() / "release"
+    folder.mkdir(parents=True, exist_ok=True)
+    with open(folder / "tick.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise Busy("a release pass is running: tried again on the next flush") from None
+        _holding = True
+        try:
+            yield
+        finally:
+            _holding = False
+
+
 def roll_back(deploy):
     """Start the roll back: only `revert` is written. The pass does the work (task 8). Safe to repeat. True when this
     release's roll back is under way, now or from before; False when there is nothing to roll back (a newer release
-    replaced it, or it was left or is being fixed)."""
-    rec, d = failed_deploy(deploy)
-    if d and not d.get("revert"):
-        d["revert"] = {"step": "start", "at": time.time()}
-        save(rec)
-    return bool(d)
+    replaced it, or it was left or is being fixed). Busy while a release pass runs."""
+    with held():
+        rec, d = failed_deploy(deploy)
+        if d and not d.get("revert"):
+            d["revert"] = {"step": "start", "at": time.time()}
+            save(rec)
+        return bool(d)
 
 
 def ended(deploy, how):
     """The human chose: `left` or `fixing`. The deploy's not-live line is final from here. Safe to repeat. A roll back
-    already started goes on: its deploy stays `failed`, which task 8 follows."""
-    rec, d = failed_deploy(deploy)
-    if d and not d.get("revert"):
-        d["state"] = how
-        save(rec)
+    already started goes on: its deploy stays `failed`, which task 8 follows. Busy while a release pass runs."""
+    with held():
+        rec, d = failed_deploy(deploy)
+        if d and not d.get("revert"):
+            d["state"] = how
+            save(rec)
 
 
 def unfound(deploy, why):
-    """The debugger ended with no root cause: the next pass asks the fallback, Roll back or Leave it. Safe to repeat."""
-    rec, d = failed_deploy(deploy)
-    if d and not d.get("unfound"):
-        d["unfound"] = why
-        save(rec)
+    """The debugger ended with no root cause: the next pass asks the fallback, Roll back or Leave it. Safe to repeat.
+    Busy while a release pass runs."""
+    with held():
+        rec, d = failed_deploy(deploy)
+        if d and not d.get("unfound"):
+            d["unfound"] = why
+            save(rec)
 
 
 def settle_failed(repo, rec):
@@ -1157,17 +1193,13 @@ PASSES.insert(PASSES.index(deploys), rollbacks)
 def tick():
     """One pass, from runs.flush, on both backends. Never raises. One at a time: a merge can outlast a minute."""
     try:
-        folder = config.data_dir() / "release"
-        folder.mkdir(parents=True, exist_ok=True)
-        with open(folder / "tick.lock", "w") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return
+        with held():
             for step in PASSES:
                 try:
                     step()
                 except Exception as caught:  # noqa: BLE001
                     runs.log(f"release {step.__name__}: {caught!r}")
+    except Busy:
+        return
     except OSError as caught:
         runs.log(f"release tick: {caught!r}")

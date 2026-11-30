@@ -1,5 +1,6 @@
 """release: the repo's merge rule, read by code from the reviewer's saved verdict, GitHub's file list and checks."""
 
+import fcntl
 import json
 import os
 import shlex
@@ -1670,6 +1671,23 @@ def test_leave_it_and_fix_it_end_the_deploy(deploying, not_live):
     later(deploying, 5)
     release.roll_back(RUN_DEPLOY)
     assert deploy()["revert"] == first == {"step": "start", "at": T0}
+
+
+def test_a_choice_made_while_a_release_pass_runs_waits_for_the_next_flush(deploying, not_live):
+    """roll_back, ended and unfound are called from pipeline.act and halt, outside the tick: while a tick from an
+    earlier flush holds tick.lock it would save its older copy over their write, so they refuse and are replayed."""
+    not_live()
+    folder = config.data_dir() / "release"
+    with open(folder / "tick.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        for call in (lambda: release.roll_back(RUN_DEPLOY), lambda: release.ended(RUN_DEPLOY, "left"),
+                     lambda: release.unfound(RUN_DEPLOY, "none")):
+            with pytest.raises(release.Busy):
+                call()
+        assert "revert" not in deploy() and deploy()["state"] == "failed" and "unfound" not in deploy()
+    assert release.roll_back(RUN_DEPLOY) is True and deploy()["revert"]["step"] == "start"
+    release.unfound(RUN_DEPLOY, "none")
+    assert deploy()["unfound"] == "none"
 
 
 def test_rollbacks_runs_before_deploys():
