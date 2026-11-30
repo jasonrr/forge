@@ -476,3 +476,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## forge-muster-merge-p4-home (PR #127, 2026-11-30)
 
 - A plan written before the phases it depends on merged (its `[UNVERIFIED]` items name another branch's plan) → its kind lists and line references go stale as those land (here Codex roles); rerun the plan review against the merged code before building, not only the ambiguity pass.
+- A guard against acting in a handed-off worktree added to one surface (Home rows) → the other surface on the same track (the track pane's NEXT, doc buttons, Shelve) still started a second agent there; put the "does a run own this worktree" rule in one helper (`runLive`) and grep every caller of the next-step code when adding it.
+- "A run exists" is not "a run is at work": the engine keeps ended, reviewed and turn runs listed → a guard keyed on any unfinished run hid Shelve and Remove worktree on merged tracks; key it on the states where a builder may be active.
+- Live UI proofs on the person's own Herdr window → a renamed copy of the mod (`mods/forge-p4`, with `mod: "forge"` rewritten) opened as tabs in your own space renders every view on real data, but clicks and keys on the person's display are out of bounds; a plan should say which proofs need a click so they land in the driver's live run, not in the build.
+- A cheap implementer removed a true sentence from AGENTS.md because it believed the test it names did not exist → when a doc task deletes a claim, grep for the claim's evidence before accepting the deletion.
