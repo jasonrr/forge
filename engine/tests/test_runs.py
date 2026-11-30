@@ -5,7 +5,9 @@ import fcntl
 import hashlib
 import io
 import json
+import os
 import time
+from pathlib import Path
 
 import pytest
 
@@ -13,6 +15,7 @@ import muster.adhoc as adhoc
 import muster.claude as claude
 import muster.config as config
 import muster.core as core
+import muster.events as events
 import muster.hosts as hosts
 import muster.intake as intake
 import muster.launcher as launcher
@@ -1389,3 +1392,179 @@ def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
     monkeypatch.setattr(release, "tick", lambda: ticks.append(1))
     runs.flush()
     assert ticks == [1]
+
+
+def walled_run(kind="pi", **extra):
+    directory = runs.run_dir("t_walled")
+    (directory / "cache" / "events").mkdir(parents=True)
+    core.save_json(directory / "run.json", {"card": "t_walled", "role": "coder", "launch": {"kind": kind}, **extra})
+    return directory
+
+
+def event_file(directory, n, event, payload):
+    path = directory / "cache" / "events" / f"{n:021d}-{event}"
+    path.write_text(payload if isinstance(payload, str) else json.dumps(payload))
+    return path
+
+
+@pytest.fixture
+def fed(monkeypatch):
+    got = []
+    monkeypatch.setattr(adhoc, "handle", lambda card, event, stream: got.append((card, event, json.loads(stream.read()))))
+    return got
+
+
+def test_a_walled_roles_event_files_are_fed_in_order_through_the_hooks_code_whitelisted_and_deleted(board, fed):
+    d = walled_run()
+    event_file(d, 2, "stop", {"hook_event_name": "Stop", "last_assistant_message": "x", "cwd": "/etc",
+                              "transcript_path": "/etc/passwd"})
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "Fix it", "session_id": "../../x"})
+    event_file(d, 3, "prompt", {"hook_event_name": "PostToolUse", "tool_name": "AskUserQuestion", "tool_input": {}})
+    event_file(d, 4, "session-end", {"hook_event_name": "SessionEnd", "reason": "rm -rf /"})
+    events.drain(d)
+    assert fed == [("t_walled", "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "Fix it"}),
+                   ("t_walled", "stop", {"hook_event_name": "Stop"}),
+                   ("t_walled", "prompt", {"hook_event_name": "PostToolUse"}),
+                   ("t_walled", "session-end", {"hook_event_name": "SessionEnd", "reason": "clear"})]
+    assert list((d / "cache" / "events").iterdir()) == []
+
+
+def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(board, fed, tmp_path):
+    d, folder = walled_run(), runs.run_dir("t_walled") / "cache" / "events"
+    secret = tmp_path / "secret.json"
+    secret.write_text(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": "s"}))
+    (folder / f"{1:021d}-prompt").symlink_to(secret)
+    os.link(secret, folder / f"{2:021d}-prompt")
+    os.mkfifo(folder / f"{3:021d}-prompt")
+    event_file(d, 4, "notification", {"hook_event_name": "Notification", "message": "hi"})
+    event_file(d, 5, "prompt", "{not json")
+    event_file(d, 6, "prompt", "x" * (events.MAX_EVENT_BYTES + 1))
+    event_file(d, 7, "stop", {"hook_event_name": "UserPromptSubmit", "prompt": "p"})  # name and payload disagree
+    event_file(d, 8, "prompt", "[]")
+    event_file(d, 9, "prompt", "[" * 100_000)
+    (folder / f"{10:021d}-prompt").mkdir()
+    (folder / ".000000000000001000000-prompt.77").write_text("{}")  # the writer's own, half written
+    before = len(os.listdir("/dev/fd"))
+    events.drain(d)
+    assert len(os.listdir("/dev/fd")) == before  # every descriptor taken is closed, the folder's too
+    assert fed == [] and json.loads(secret.read_text())["prompt"] == "s"
+    assert sorted(p.name for p in folder.iterdir()) == [".000000000000001000000-prompt.77"]  # the empty folder went too
+
+
+def test_a_drain_another_process_is_running_takes_nothing(board, fed):
+    d = walled_run()
+    event_file(d, 1, "stop", {"hook_event_name": "Stop"})
+    with open(d / "events.lock", "w") as held:  # a second open file: flock treats it as another process
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        events.drain(d)
+        assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
+    events.drain(d)
+    assert len(fed) == 1
+
+
+def test_a_flooded_events_folder_blocks_the_run_and_takes_nothing(board, fed, monkeypatch):
+    monkeypatch.setattr(events, "MAX_LISTED", 5)
+    d = walled_run()
+    for n in range(6):
+        event_file(d, n, "stop", {"hook_event_name": "Stop"})
+    blocked = []
+    monkeypatch.setattr(events, "status", lambda card: "ready")
+    monkeypatch.setattr(core, "kanban", lambda *args: blocked.append(args) or "")
+    events.drain(d)
+    assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 6
+    assert blocked[0][:4] == ("block", "--kind", "needs_input", "t_walled") and "more than 5 files" in blocked[0][4]
+
+
+def test_a_pass_takes_at_most_max_events(board, fed, monkeypatch):
+    monkeypatch.setattr(events, "MAX_EVENTS", 3)
+    d = walled_run()
+    for n in range(5):
+        event_file(d, n, "stop", {"hook_event_name": "Stop"})
+    events.drain(d)
+    assert len(fed) == 3
+    events.drain(d)
+    assert len(fed) == 5
+
+
+def test_an_events_folder_that_is_a_link_is_never_followed_and_blocks_the_run(board, fed, tmp_path, monkeypatch):
+    d = walled_run()
+    (d / "cache" / "events").rmdir()
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    (elsewhere / f"{1:021d}-stop").write_text(json.dumps({"hook_event_name": "Stop"}))
+    (d / "cache" / "events").symlink_to(elsewhere)
+    blocked = []
+    monkeypatch.setattr(events, "status", lambda card: "ready")
+    monkeypatch.setattr(core, "kanban", lambda *args: blocked.append(args) or "")
+    events.drain(d)
+    assert fed == [] and (elsewhere / f"{1:021d}-stop").exists()
+    assert blocked[0][:4] == ("block", "--kind", "needs_input", "t_walled") and "not a plain folder" in blocked[0][4]
+
+
+@pytest.mark.parametrize("record", [{"role": "coder", "launch": {"kind": "claude"}},
+                                    {"role": "coder", "launch": {"kind": "codex"}}, {"launch": {"kind": "pi"}}])
+def test_only_a_walled_pi_or_omp_role_takes_event_files(board, fed, record):
+    d = walled_run()
+    core.save_json(d / "run.json", {"card": "t_walled", **record})
+    event_file(d, 1, "stop", {"hook_event_name": "Stop"})
+    events.drain(d)
+    assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
+
+
+def test_a_walled_roles_prompt_file_is_delivery_evidence_and_its_stop_is_queued(board):
+    d = walled_run()
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})
+    assert launcher.seen(d, hashlib.sha256(b"the brief").hexdigest())  # seen drains first: every wait sees it
+    event_file(d, 2, "stop", {"hook_event_name": "Stop"})
+    events.drain(d)
+    assert [p.name.split("-", 1)[1] for p in runs.pending("t_walled")] == ["stop.json"]
+
+
+def test_the_status_read_takes_no_event_file(board, fed):
+    d = walled_run()
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})
+    assert launcher.seen_at(d, hashlib.sha256(b"the brief").hexdigest()) is None  # progress.state reads seen_at
+    assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 1
+
+
+def test_the_flush_takes_a_walled_roles_events_before_it_drains_and_reconciles(board, monkeypatch):
+    walled_run()
+    order = []
+    monkeypatch.setattr(events, "drain", lambda directory: order.append(("events", Path(directory).name)))
+    monkeypatch.setattr(runs, "drain", lambda card, wait=False: order.append(("drain", card)))
+    monkeypatch.setattr(adhoc, "reconcile", lambda run: order.append(("reconcile", run["card"])))
+    runs.flush()
+    assert order[:3] == [("events", "t_walled"), ("drain", "t_walled"), ("reconcile", "t_walled")]
+
+
+def test_a_walled_ad_hoc_roles_session_end_removes_its_agent_dir(board, fed):
+    d = walled_run()
+    (d / "pi-agent").mkdir()
+    (d / "pi-agent" / "auth.json").write_text("{}")
+    event_file(d, 1, "session-end", {"hook_event_name": "SessionEnd", "reason": "quit"})
+    events.drain(d)
+    assert not (d / "pi-agent").exists()
+
+
+def test_closing_a_pipeline_sessions_tab_removes_only_its_own_agent_dir(board, monkeypatch):
+    import muster.pipeline as pipeline
+
+    d = walled_run(pipeline=True)
+    for name in ("pi-agent-2", "pi-agent-3"):
+        (d / name).mkdir()
+    closed = []
+    monkeypatch.setattr(hosts, "of", lambda rec: type("Host", (), {"close_tab": staticmethod(closed.append)}))
+    pipeline.close_tabs({"card": "t_walled"}, [{"kind": "pi", "pane": "p2", "settings": str(d / "settings-2.json")}])
+    assert closed == ["p2"] and not (d / "pi-agent-2").exists() and (d / "pi-agent-3").exists()
+
+
+def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
+    import muster.cleanup as cleanup
+
+    d = walled_run()
+    board["cards"]["t_walled"] = "done"
+    for name in ("pi-agent-1", "omp-2"):
+        (d / name).mkdir()
+    cleanup.retired("t_walled", "merged", "retired t_walled: merged")
+    assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
+    assert board["cards"]["t_walled"] == "archived"

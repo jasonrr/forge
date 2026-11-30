@@ -280,6 +280,7 @@ def flush(args=None):
                     continue
                 if load(card).get("closed") and not pending(card):
                     continue
+                events.drain(directory)  # a shut-in pi or omp role's hook events, first: they are the evidence below
                 drain(card)
                 current = load(card)
                 if current.get("pipeline"):

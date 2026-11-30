@@ -41,9 +41,11 @@ reaches the agent's context; the one other print is a denied approval request's 
 import contextlib
 import fcntl
 import hashlib
+import io
 import json
 import os
 import re
+import stat
 import sys
 import time
 from pathlib import Path
@@ -597,3 +599,145 @@ def hook(args):
             print(line, file=sys.stderr)
             return 1
         return 0
+
+
+# A shut-in pi or omp role's events (pi_events.ts, MUSTER_EVENTS): the hook names each file may carry, per event.
+WALLED = {"prompt": ("UserPromptSubmit", "PostToolUse"), "stop": ("Stop",), "session-end": ("SessionEnd",)}
+EVENT_FILE = re.compile(r"[0-9]{21}-(prompt|stop|session-end)")
+MAX_EVENT_BYTES = 256 * 1024
+MAX_EVENTS = 200  # per pass: a flood waits for the next flush, it never holds this one
+MAX_LISTED = 1000  # names one pass reads from the folder; more blocks the run instead of sorting an unbounded list
+
+
+def blocked(card, kind, why):
+    """A shut-in role's event folder muster will not read: logged, and the run blocked with the reason, once."""
+    log(f"{card}: {why}")
+    with contextlib.suppress(Exception):
+        if status(card) == "ready":
+            core.kanban("block", "--kind", "needs_input", card, why)
+
+
+def drain(directory):
+    """Feeds a shut-in pi or omp role's event files through `muster hook`'s own code (adhoc.handle), oldest first,
+    each deleted as it is taken. Called at the start of every flush pass (runs.flush) and inside every wait for prompt
+    evidence (launcher.seen, other_prompt_since).
+
+    Cut test: without it such a role has no prompt evidence, no stop and no session end (`muster hook` cannot run
+    inside srt). The folder is the agent's to write, so every file is hostile: the folder is opened without following
+    a link (a link blocks the run, with the reason), at most MAX_LISTED names are read from it (more blocks the run),
+    only regular files with one link, at most MAX_EVENT_BYTES, named for a whitelisted event, are read, without
+    following a link or waiting on a FIFO; the payload is rebuilt from a whitelist (take); malformed ones are dropped
+    and logged; an OSError costs only that file.
+
+    A launch's wait, a recover and the flush can each call this at once, so one at a time holds a non-blocking flock
+    on <run>/events.lock (the run folder, which no role writes); a second caller returns at once, and the events reach
+    the outbox in the order they were written. An event taken and then lost to a crash before it reached the outbox
+    is accepted, as for a hook killed mid-run."""
+    from . import pi  # lazy, as adhoc's is in take
+
+    directory = Path(directory)
+    card = directory.name
+    try:
+        run = json.loads((directory / "run.json").read_text())
+        kind = core.kind_of(run.get("launch"))
+        walled = bool(run.get("role") or run.get("pipeline")) and kind in ("pi", "omp")
+    except (OSError, ValueError, AttributeError):
+        return
+    if not walled:
+        return
+    with open(directory / "events.lock", "w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return  # another process is taking this run's events, in order
+        try:
+            cache = os.open(directory / "cache", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                folder = os.open("events", os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=cache)
+            finally:
+                os.close(cache)
+        except FileNotFoundError:
+            return  # no event yet
+        except OSError as error:  # a link (ELOOP), not a folder (ENOTDIR), unreadable: never followed
+            blocked(card, kind, f"a {kind} role that is shut in reports its turns only through "
+                                f"{directory / 'cache' / 'events'}, which is not a plain folder muster can read "
+                                f"({error.strerror}), so none of its events are taken. Look at that path")
+            return
+        try:
+            names, seen = [], 0
+            with os.scandir(folder) as entries:
+                for entry in entries:
+                    seen += 1
+                    if seen > MAX_LISTED:
+                        break
+                    if not entry.name.startswith("."):
+                        names.append(entry.name)
+            if seen > MAX_LISTED:
+                blocked(card, kind, f"a {kind} role that is shut in has written more than {MAX_LISTED} files into "
+                                    f"{directory / 'cache' / 'events'}, more than its turns could make, so none of its "
+                                    f"events are taken. Look at that folder, then empty it")
+                return
+            for name in sorted(names)[:MAX_EVENTS]:
+                try:
+                    fed = take(card, folder, name)
+                except OSError as error:
+                    log(f"{card}: event {name!r}: {error}")
+                    continue
+                if fed == ("session-end", "quit") and not run.get("pipeline"):
+                    pi.forget(directory)  # its one session is over: its credential goes (pipeline.close_tabs does a session's)
+        finally:
+            os.close(folder)
+
+
+def take(card, folder, name):
+    """One event file, claimed by unlinking it (a second drain finds it gone), fed to adhoc.handle with its payload
+    rebuilt from WALLED: hook_event_name, a UserPromptSubmit's prompt, a session end's reason as quit or clear.
+    Returns (event, reason) when fed, else None. Every descriptor it opens is closed, whatever the entry is; a folder
+    is removed when it is empty and left otherwise."""
+    from . import adhoc  # lazy: adhoc imports events at module level
+
+    match = EVENT_FILE.fullmatch(name)
+    raw, why = None, None
+    try:
+        fd = os.open(name, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=folder)
+    except OSError as error:  # a link (ELOOP), gone, unreadable
+        why = error.strerror
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(name, dir_fd=folder)
+    else:
+        try:
+            info = os.fstat(fd)
+            if stat.S_ISDIR(info.st_mode):
+                why = "a folder"
+                with contextlib.suppress(OSError):
+                    os.rmdir(name, dir_fd=folder)
+            else:
+                why = ("not an event name" if not match else "not a regular file" if not stat.S_ISREG(info.st_mode)
+                       else "more than one link" if info.st_nlink != 1
+                       else f"over {MAX_EVENT_BYTES} bytes" if info.st_size > MAX_EVENT_BYTES else None)
+                try:
+                    os.unlink(name, dir_fd=folder)
+                except FileNotFoundError:
+                    return None  # another drain took it first
+                if not why:
+                    raw = os.read(fd, MAX_EVENT_BYTES + 1)  # one read, as pipeline._read_file does
+        finally:
+            os.close(fd)
+    try:
+        if why:
+            raise ValueError(why)
+        if len(raw) > MAX_EVENT_BYTES:
+            raise ValueError(f"over {MAX_EVENT_BYTES} bytes")  # it grew after fstat
+        payload = json.loads(raw)
+        if not isinstance(payload, dict) or payload.get("hook_event_name") not in WALLED[match.group(1)]:
+            raise ValueError("not this event's payload")
+    except (ValueError, RecursionError) as error:
+        log(f"{card}: event {name!r} dropped: {error}")
+        return None
+    event, clean = match.group(1), {"hook_event_name": payload["hook_event_name"]}
+    if clean["hook_event_name"] == "UserPromptSubmit" and isinstance(payload.get("prompt"), str):
+        clean["prompt"] = payload["prompt"]
+    if event == "session-end":
+        clean["reason"] = "quit" if payload.get("reason") == "quit" else "clear"
+    adhoc.handle(card, event, io.StringIO(json.dumps(clean)))
+    return event, clean.get("reason")

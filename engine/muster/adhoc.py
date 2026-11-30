@@ -783,8 +783,14 @@ def hook(args):
             return 1
         core.prepare_env()
         return events.propose(card, args.url)
+    return handle(card, event, sys.stdin)
+
+
+def handle(card, event, stream):
+    """`muster hook`'s work for one event, its payload read from stream: a pane's hook (hook, stdin) and a shut-in
+    pi or omp role's event file (events.drain) both land here. Never fails the agent."""
     try:
-        payload = claude.payload(event, sys.stdin.read())
+        payload = claude.payload(event, stream.read())
         if claude.ignore(event, payload):
             return 0  # /clear ends a session, but the agent keeps working in the same pane
         if claude.asked_by_shell(event, payload) and not core.adapter(core.kind_of(runs.load(card).get("launch"))).DIALOG:

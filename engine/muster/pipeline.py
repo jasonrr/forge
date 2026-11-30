@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import adhoc, config, core, decisions, events, hosts, launcher, progress, publish, roles, runs, sandbox
+from . import adhoc, config, core, decisions, events, hosts, launcher, pi, progress, publish, roles, runs, sandbox
 
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
@@ -578,6 +578,8 @@ def close_tabs(run, recs):
                 hosts.of(rec).close_tab(rec["pane"])
             except core.CommandError as error:
                 runs.log(f"{run['card']} pipeline: could not close pane {rec['pane']}: {error}")
+        if core.kind_of(rec) in ("pi", "omp"):
+            pi.forget(runs.run_dir(run["card"]), rec["settings"])  # the session is over: its credential goes
 
 
 # git's two wordings for "that path is not in that commit": a repo without its own lenses, not a failure

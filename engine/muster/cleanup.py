@@ -89,7 +89,7 @@ import tomllib
 from datetime import datetime
 from pathlib import Path
 
-from . import config, conversation, core, decisions, events, hosts, launcher, release, runs
+from . import config, conversation, core, decisions, events, hosts, launcher, pi, release, runs
 from .hosts import NotReady
 
 
@@ -795,6 +795,7 @@ def retired(ledger, reason, comment):
     shown = json.loads(core.kanban("show", ledger, "--json")).get("comments", [])
     if not any((c.get("body") or "").startswith(f"retired {ledger}:") for c in shown):
         core.kanban("comment", ledger, comment)
+    pi.forget(runs.run_dir(ledger))  # every pi or omp session's credential goes; the run directory stays
     if events.status(ledger) != "archived":
         core.kanban("archive", ledger)
 
