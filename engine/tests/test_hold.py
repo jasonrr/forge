@@ -597,3 +597,12 @@ def test_a_handed_off_run_that_is_not_live_is_no_candidate(fake, handed, gone):
     else:
         core.save_json(runs.run_dir(card) / "run.json", {"repo": "o/other", "issue": 493})
     assert hold.live(REPO) == []
+
+
+def test_beyond_the_limit_the_newest_handed_off_issues_are_the_candidates(fake, monkeypatch):
+    monkeypatch.setattr(hold, "LIVE", 2)
+    for card, issue in (("t_a", 7), ("t_b", 9), ("t_c", 100)):  # the newest sorts last by card id
+        fake.cards[card] = {"status": "ready", "comments": []}
+        core.save_json(runs.run_dir(card) / "run.json", {"repo": REPO, "issue": issue})
+        core.save_json(runs.run_dir(card) / "pipeline.json", {"step": "debug"})
+    assert [c["issue"] for c in hold.live(REPO)] == [100, 9]
