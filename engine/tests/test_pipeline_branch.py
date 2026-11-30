@@ -620,3 +620,45 @@ def test_record_can_be_repeated_after_its_own_write(br, monkeypatch):
     passing(br)
     settle(br)
     assert requests(br) == [] and br["staged"] and state(br)["step"] == "finished"
+
+
+def headed(p):
+    p["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "a" * 40}, None))
+
+
+def test_a_clean_branch_review_saves_a_clean_verdict(br):
+    built(br)
+    reviewed(br, (), ())
+    headed(br)
+    settle(br)
+    assert state(br)["verdict"] == {"head": "a" * 40, "clean": True}
+    assert state(br)["blocking"] == 0
+
+
+def p2(p):
+    built(p)
+    reviewed(p, ("p2",), ())
+
+
+def fix_round(p):
+    test_a_p1_gets_one_fix_round_and_one_rereview(p)
+
+
+def lens_not_run(p):
+    p["lens"] = "## Lenses\n- a: x\n- b: y\n- c: z\n- d: w\n"
+    built(p)
+    assert state(p)["lenses_left"] == ["d"]
+    reviewed(p, (), (), ())
+
+
+@pytest.mark.parametrize("drive", [p2, fix_round, lens_not_run])
+def test_a_p2_a_fix_round_a_lens_not_run_or_a_skip_is_never_clean(br, drive):
+    drive(br)
+    headed(br)
+    settle(br)
+    assert state(br)["step"] == "finished" and state(br)["verdict"]["clean"] is False
+
+
+def test_a_skip_is_never_clean(br):
+    test_a_skipped_task_reviews_the_branch_then_blocks_with_the_draft(br)
+    assert state(br)["verdict"] is None

@@ -400,7 +400,7 @@ def new_state(tasks, design=None, bug=None):
             "note": None,
             "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
             "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
-            "fix_head": None, "bug": bug}
+            "fix_head": None, "bug": bug, "blocking": None, "verdict": None}
 
 
 def start_session(run, state, role, model, brief, out=None, label="run"):
@@ -898,6 +898,7 @@ def branch_review_step(run, state):
     found, why = lens_findings(state["lenses"], state["sessions"])
     if why:
         return stop(run, state, why)
+    state["blocking"] = len(blocking(found))
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
     try:
@@ -1085,6 +1086,13 @@ def conclude_step(run, state):
                 break
         if why:
             return stop(run, state, f"the pull request is not finished: {why}")
+        # The reviewer's verdict, for the repo's merge rule (release.merge_rule): clean means the branch review
+        # reported no p1 and no p2 (so no fix round ran) and every lens ran (finish_tasks names lenses past the
+        # third in lenses_left and runs none of them). The head is the pull request's, as GitHub has it now.
+        state["verdict"] = {"head": pr.get("headRefOid"),
+                            "clean": state.get("blocking") == 0 and state["rereview_base"] is None
+                            and not state.get("lenses_left")}
+        save(card, state)
         adhoc.complete(run, pr)  # the standby session stays open: it is run["launch"], the pane a send-back reaches
     state["step"] = "finished"
     save(card, state)
