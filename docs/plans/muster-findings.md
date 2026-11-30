@@ -113,3 +113,29 @@ Gathered by searching the transcripts in `~/.claude/projects/-Users-jasonrosoff-
 - **What happened:** each fix round on the skills' hand-off text drew new p2 findings in neighbouring text; the round limit stopped the pipeline. A p2 blocks a task the same as a p1.
 - **Expected:** open question: should a p2 that is an edge outside the task's own text be parked by the pipeline (a comment on the pull request) instead of costing a round?
 - **Done:** ruled accepted at the stop and parked in forge#132.
+
+## 17. A role whose API connection dropped sits idle and the pipeline waits (phase 9, task 4)
+
+- **What happened:** a reviewer's pane showed "API Error: Connection lost mid-response" and "Resend your message to try again". Muster saw no end of turn and no idle role, so the pipeline waited about twenty minutes with nothing in `muster decisions list`.
+- **Command:** none failed; `muster flush` each minute changed nothing. The driver sent the pane a line with `hc send` and the review finished.
+- **Expected:** muster notices a role sitting at its prompt with no turn in progress and resends, or stops with a question.
+
+## 18. Rounds spent on p2 edges, and a human answer per task (phases 5, 7 and 9)
+
+- **What happened:** 11 of the 23 tasks of phases 5, 7 and 9 reached the three-round limit with only p2 or p3 findings left, each in text or code next to the task's own. Each needed a typed ruling to go on ("accepted, parked in issue N"). Phase 9 took five and a half hours for 12 tasks, most of it in those rounds.
+- **Expected:** open question for the design: after the first fix round, a p2 that is not on the task's own lines is written to the pull request (or an issue) and does not cost another round; or the pipeline parks what is left at the limit by itself and goes on, leaving the pull request ready only when no p1 is open.
+
+## 19. A handed-off plan's Verify lists miss callers in other test files (phase 7)
+
+- **What happened:** the whole suite outside the lock found a failing test no task's Verify named (`tests/test_status.py`: a stand-in for `launch_run` that did not take the new keyword). Per-task Verifies name the files the planner thought of.
+- **Expected:** nothing to change in muster: the coordinator's whole run before merge is the control, and it worked. Worth a line in the coordinate skill: run the whole suite outside the lock before recommending merge.
+
+## 20. Two test files cannot run inside the lock (phase 9)
+
+- **What happened:** `tests/test_cards.py` and one test of `tests/test_decisions.py` import Hermes's `agent` module, which `conftest.py` finds only under `~/.hermes/hermes-agent`. A role cannot read the home folder, so no Verify could name them, and the golden cards had to be made by the driver.
+- **Expected:** either the redactor those tests need is reachable from the engine's own environment, or the plan-format standard names the files a shut-in role cannot run.
+
+## 21. Every phase's branch conflicts with main in one file
+
+- **What happened:** each phase appends its Deviations bullets to the end of `docs/decisions/2026-11-29-forge-muster-merge.md`, so any two phases built at the same time conflict there. The driver resolved it by hand three times (keep both sides).
+- **Expected:** one Deviations file per phase, or `merge=union` for that file in `.gitattributes`.
