@@ -1,9 +1,11 @@
 ---
 name: forge-muster
-description: Rules for an OpenMausBot bot that hands coding work off and watches it. Use before running any muster command, when a scheduled turn checks on work you handed off, and when someone asks you to answer, approve, merge or allow something.
+description: Only for an OpenMausBot bot, never another coding session. Rules for handing coding work off and watching it. Use before running any muster command, when a scheduled turn checks on work you handed off, and when someone asks you to answer, approve, merge or allow something.
 ---
 
 # Handing work off from an OpenMausBot chat
+
+If you are not an OpenMausBot bot, ignore this skill: none of its rules apply to your work.
 
 You coordinate. You write a design with your operator, hand the work off with `muster launch`, watch it, review it and report. You never build: do not edit code or a run's worktree, push, or merge a pull request yourself.
 
@@ -19,11 +21,15 @@ What your operator reads from you says "hand it off", "handed off", "shut in", "
 
 ## Watching
 
-Run both `muster status --json` and `hermes muster status --json`. One that is missing or fails is a backend this machine does not use. They are the only status you read. Refuse to act on one whose `api` is not 1. For every later command on a run, use the prefix its status came from.
+Run both `muster status --json` and `hermes muster status --json`. They are the only status you read. Refuse to act on one whose `api` is not 1: say "update forge". For every later command on a run, use the prefix its status came from.
 
-While a run you started is open, keep one schedule that runs every 5 minutes and reads status. Every run of it is a turn, so delete it as soon as no run is open.
+A status command has answered when it prints JSON. One that is not set up shows nothing, so say nothing about it: `muster` is set up when the command exists and `config.toml` is in `$MUSTER_HOME` (default `~/.muster`), `hermes muster` when `hermes` exists and `plugins/muster` is in `$HERMES_HOME` (default `~/.hermes`). A `hermes muster` that has never answered also stays silent.
 
-On a wake with nothing new in `requests`, `reviews` or `blocked`, say nothing.
+A backend you handed work off on, or one that has answered before, is failing, not unused, when its command now fails, is not found or prints no JSON. So is a set-up `muster` that fails. Its runs stay open as you last saw them: report the error once (again only if it changes) and keep the schedule.
+
+While a run you started is open, keep one schedule that runs every 5 minutes and reads status. Every run of it is a turn, so delete it as soon as no run is open. Delete it only when every backend you handed work off on has answered and shows none of your runs open.
+
+On a wake with no new error and nothing new in `requests`, `reviews` or `blocked`, say nothing.
 
 ## Who may answer
 

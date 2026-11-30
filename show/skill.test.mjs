@@ -115,3 +115,19 @@ test('the bot skill states the answer rule, the wake and the hand-off', () => {
   // The skill sends the bot to these two, links that stay inside engine/.
   for (const name of ['design.md', 'standard.md']) assert.ok(readFileSync(join(ROOT, 'engine/skills/coordinate', name), 'utf8'))
 })
+
+test('the bot skill keeps watching when a status command fails', () => {
+  const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
+  assert.ok(!skill.includes('missing or fails is a backend this machine does not use'))
+  assert.match(skill, /failing, not unused/)
+  assert.match(skill, /keep the schedule/)
+  assert.match(skill, /Delete it only when every backend you handed work off on has answered/)
+})
+
+test('the bot skill and the page keep the bot rules off other sessions', () => {
+  const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
+  assert.match(skill, /\ndescription: Only for an OpenMausBot bot\b/)
+  assert.match(skill, /If you are not an OpenMausBot bot, ignore this skill/)
+  const page = readFileSync(join(ROOT, 'docs/surfaces.md'), 'utf8')
+  assert.match(page, /Without `--into`[^\n]*every Claude Code session[^\n]*`forge-muster`/)
+})
