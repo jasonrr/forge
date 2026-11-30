@@ -99,7 +99,7 @@ const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `
 // line for each of --bug and --issue that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
 // Configured: the command plus its settings file (files), the command plus the installed plugin's folder (hermes). Always exits 0.
 export const MUSTER_SCRIPT = `one() { n=$1; shift; out=$("$@" status --json 2>&1); printf '@@%s %s\\n%s\\n' "$n" "$?" "$out"
-  h=$("$@" launch --help 2>/dev/null); for f in bug issue; do case $h in *--$f*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
+  h=$("$@" launch --help 2>/dev/null); for f in bug issue; do case $h in *"--$f "*|*"--$f]"*|*"--$f="*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
 command -v muster >/dev/null 2>&1 && [ -f "\${MUSTER_HOME:-$HOME/.muster}/config.toml" ] && one files muster
 command -v hermes >/dev/null 2>&1 && [ -d "\${HERMES_HOME:-$HOME/.hermes}/plugins/muster" ] && one hermes hermes muster
 exit 0`;
@@ -119,7 +119,7 @@ export function runs(status, backend) {
   })).filter((r) => r.state !== "archived"); // its card is gone: a branch that reuses the name is a new track
   const qs = list(status.requests).filter((q) => q && str(q.id) && str(q.ledger)).map((q) => ({
     backend, id: q.id, kind: q.kind, ledger: q.ledger, // ledger: the run's card. `card` is a permission's {command, why}, not an id
-    questions: list(q.questions).map((x) => ({ text: String(x.text ?? ""), multi: !!x.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
+    questions: list(q.questions).map((x) => ({ text: String(x?.text ?? ""), multi: !!x?.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
   }));
   return { ok: true, runs: rs, requests: qs };
