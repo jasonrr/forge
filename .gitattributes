@@ -1,0 +1,3 @@
+# Every branch appends bullets to the end of a decision's Deviations; keep both sides instead of conflicting.
+docs/decisions/*.md merge=union
+docs/learnings.md merge=union
