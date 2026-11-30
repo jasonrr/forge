@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+import muster.bridge as bridge
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
@@ -482,6 +483,18 @@ def test_hold_for_later_collects_into_one_standing_request(shipped):
     assert new["ledger"] == "t_2" and new["release"]["sha"] == "c9" and new["status"] == "open"
     assert "(2 changes)" in text
     assert text.endswith("This moves production to main as of PR #9. To keep holding, do nothing.")
+
+
+def test_a_prompt_typed_in_the_pane_leaves_release_requests_open(shipped):
+    first = merged_and_asked(shipped, "t_1", 7)
+    held(shipped, "t_2", 9, "Import CSV")
+    standing = release.load("o/r")["standing"]
+    for card in ("t_1", "t_2"):
+        bridge.settle(card, {"hook_event_name": "UserPromptSubmit"})
+    release.releases()
+    assert [decisions.load(rid)["status"] for rid in (first, standing)] == ["open", "open"]
+    assert (changes()[7]["request"], release.load("o/r")["standing"]) == (first, standing)
+    assert len(opened()) == 2
 
 
 def test_release_now_saves_the_decision_and_ends_the_request(shipped):

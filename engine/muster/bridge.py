@@ -219,11 +219,13 @@ def settle(ledger, payload):
       workers asking the same questions are indistinguishable; their requests end by delivery or liveness.
     - UserPromptSubmit: no prompt is typed while a main-agent dialog is up, so the run's open main-agent questions
       and permission prompts are stale (an Esc fires neither event above). A subagent's dialog shows only after its
-      hook returns, so the pane cannot have moved past it.
+      hook returns, so the pane cannot have moved past it. A release request (muster.release) is no pane dialog:
+      it asks about merged work, so a prompt typed in the finished builder's pane leaves it open.
     """
     event = payload.get("hook_event_name")
     if event == "UserPromptSubmit":
-        ended, to, outcome = (lambda r: r.get("kind") in ("question", "permission") and not r.get("subagent"),
+        ended, to, outcome = (lambda r: r.get("kind") in ("question", "permission") and not r.get("subagent")
+                              and not r.get("release"),
                               "stale", "Ended: the builder moved on in the pane. Nothing was sent.")
     elif event in ("PostToolUse", "PostToolUseFailure") and not payload.get("agent_id") and claude.ask(payload):
         questions = [normalize(q) for q in claude.ask(payload)]
