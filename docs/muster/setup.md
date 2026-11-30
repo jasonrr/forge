@@ -64,6 +64,8 @@ Muster does, start with the [README](../../engine/README.md).
 5. Restart the Hermes gateway. It registers Muster's chat handlers only when it starts, so restart it
    after every install or update. The gateway and the panes must use the same `HERMES_HOME`.
 
+   The plugin gives your Hermes agent three skills, `coordinate`, `review` and `design`. No skill is copied by hand.
+
 6. Check the setup without launching anything:
 
    ```bash
@@ -339,7 +341,8 @@ files, and any harness that can run a shell command can use it.
 
 4. The coordinator skill is `coordinate`, shipped with the forge plugin: install forge in the harness. Nothing is
    copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-standard` folder you linked there by
-   hand.
+   hand. For OpenMausBot bots run
+   `scripts/install-openmausbot-skill.sh --pack --into <bot folder>/.claude/skills` (see `docs/surfaces.md`).
 
 Decisions go through the calling harness: it runs `muster decisions list` and `muster decisions answer` (see the
 [reference](reference.md#decisions-standalone)). Anyone with a shell as you can answer decisions, the coordinator
