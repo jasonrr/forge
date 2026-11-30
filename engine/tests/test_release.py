@@ -1599,6 +1599,21 @@ def test_with_no_debugger_the_request_still_comes(deploying, not_live):
     assert len(opened()) == 1 and len(deploying.launches) == 1
 
 
+def test_the_fallback_request_keeps_the_error_and_the_options_in_one_message(deploying, not_live):
+    from muster.channels import shared
+
+    deploying.log = "\n".join(f"step {i} " + "w" * 200 for i in range(40)) + "\nError: the real failure"
+    req = fallback(deploying, not_live)
+    text = req["questions"][0]["text"]
+    assert "> Error: the real failure\n" in text and text.endswith("> health: 503")
+    assert len(text) <= release.FALLBACK_CHARS + 600
+    shown = shared.render(req, 0, cap=3500, label_max=60, tail=["a channel's hint lines " * 20])
+    assert "Error: the real failure" in shown and release.BACK_SAYS in shown
+    tail = release.fallback_quote("z" * 5000 + "THE END", "")
+    assert tail.endswith("THE END") and len(tail) <= release.FALLBACK_CHARS
+    assert all(line.startswith(">") for line in tail.splitlines())
+
+
 @pytest.mark.parametrize("said, outcome, state", [("Roll back", "Rolling back", "failed"),
                                                   ("Leave it", "Left as it is", "left")])
 def test_the_fallback_request_is_acted_on(deploying, not_live, said, outcome, state):

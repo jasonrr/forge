@@ -958,6 +958,9 @@ NOT_LIVE, BACK, LEAVE = "Not live", "Roll back", "Leave it"
 BACK_SAYS = ("Reverts what that release carried, in one pull request. It is merged when its checks pass, released the "
              "same way and checked live.")
 FALLBACK_LINES = 20  # lines of the quoted failure the fallback request shows
+# Characters of those lines: a channel cuts a long question from its end (Telegram at 3500, shared.render), so the
+# quote is cut here, from its start, and the error at the end of the log and the option descriptions still fit.
+FALLBACK_CHARS = 1500
 
 
 def quoted_failure(log, output):
@@ -978,6 +981,24 @@ def quoted_failure(log, output):
         if any(line.strip() for line in kept):
             parts += [name, *kept, ""]
     return f"{FAILED_HEADER}\n\n{FAILED_NOTE}\n\n" + "\n".join(f"> {line}" for line in parts)
+
+
+def fallback_quote(log, output):
+    """The end of quoted_failure as the fallback request shows it: at most FALLBACK_LINES lines and FALLBACK_CHARS
+    characters, the last kept. A line too long to fit keeps its end behind "> …"."""
+    lines = quoted_failure(log, output).splitlines()
+    while lines and lines[-1].strip() == ">":  # the blank quoted line after each part
+        lines.pop()
+    kept, size = [], 0
+    for line in reversed(lines[-FALLBACK_LINES:]):
+        room = FALLBACK_CHARS - size - (1 if kept else 0)
+        if len(line) > room:
+            if not kept and room > 4:
+                kept.insert(0, "> …" + line[len(line) - room + 3:])
+            break
+        kept.insert(0, line)
+        size += len(line) + (1 if len(kept) > 1 else 0)
+    return "\n".join(kept)
 
 
 def aimed(repo, rec):
@@ -1048,7 +1069,7 @@ def ask_failed(repo, rec, why, log, looked=False):
     back = can_roll_back(aimed(repo, rec))
     text = (f"The release of PR #{newest['number']} to {deployed_to(rec)} is not live: {d.get('why')}.\n\n"
             f"No root cause was {'found' if looked else 'looked for'}: {why}.\n\n"
-            + "\n".join(quoted_failure(log, d["output"]).splitlines()[-FALLBACK_LINES:]))
+            + fallback_quote(log, d["output"]))
     options = ([{"label": BACK, "description": BACK_SAYS}] if back else []) + [
         {"label": LEAVE, "description": "Nothing is changed. It stays not live." if back or not d.get("revert")
          else "Nothing more is done. The roll back that started goes on."}]
