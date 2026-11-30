@@ -98,7 +98,8 @@ def notice(ledger, key, title, line):
     """Tell the human one thing that needs no answer: a small card, subscribed, completed with the line, as
     decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
     Unlike rereview it subscribes with the default mode (notify and wake) and expects no event: no status message
-    said this, so the human is pinged and the coordinator is woken to say it in one sentence."""
+    said this, so the human is pinged and the coordinator is woken to say it in one sentence. True once the board has
+    the card: a caller that must tell the human tries again on its next pass when it is False."""
     try:
         card = json.loads(core.kanban("create", "--body", f"{line}\nledger {ledger}\n{core.PROVENANCE}",
                                       "--idempotency-key", f"notice:{ledger}:{key}", "--created-by", core.CREATED_BY,
@@ -106,8 +107,33 @@ def notice(ledger, key, title, line):
         if card["status"] == "ready":
             core.subscribe(card["id"], ledger)
             core.kanban("complete", card["id"], "--summary", line[:200])
+        return True
     except runs.ERRORS as error:
         runs.log(f"{ledger} notice {key}: {error}")
+        return False
+
+
+def judged(req):
+    """A request that waits for its checks, judged again: (request, True) once the rule answers it, else (request,
+    False). When the rule no longer holds, or it still waits after WAIT_MAX, the human's tap decides: the card says so
+    and `untold` marks the notice still to send. A rule that cannot be read is unknown, never yes: it waits, as checks
+    do, until WAIT_MAX."""
+    error = None
+    try:
+        word, why = merge_rule(decisions.run_of(req["ledger"]), req["pr"], req["head"])
+    except (OSError, ValueError, KeyError, core.CommandError) as caught:
+        word, why, error = "wait", None, caught
+    if word == "merge":
+        return decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge", "by": "rule"})
+    if word == "wait":
+        if time.time() - req.get("created_at", 0) <= WAIT_MAX:
+            return req, False
+        why = (f"the rule could not be checked ({decisions.redact(' '.join(str(error).split()))[:200]})" if error
+               else f"its checks did not settle within {WAIT_MAX // 60} minutes")
+    elif word is None:
+        why = "this repo no longer merges by itself"
+    rule = {"state": "ask", "why": why}
+    return decisions.update(req["id"], rule=rule, questions=decisions.reruled(req, rule), untold=True), False
 
 
 def merges():
@@ -121,15 +147,12 @@ def merges():
         rid, ruled = req["id"], (req.get("answer") or {}).get("by") == "rule"
         try:
             if req["status"] == "open" and req["rule"]["state"] == "wait":
-                word, why = merge_rule(decisions.run_of(req["ledger"]), req["pr"], req["head"])
-                if word == "wait" and time.time() - req.get("created_at", 0) > WAIT_MAX:
-                    word, why = "ask", "its checks did not settle within 60 minutes"
-                if word == "merge":
-                    req, ruled = decisions.transition(rid, ("open",), "answered", answer={"action": "merge", "by": "rule"})
-                elif word != "wait":
-                    decisions.update(rid, rule={"state": "ask", "why": why})
-                    notice(req["ledger"], f"rule:{req['head']}", f"{decisions.short(req['run'])}: needs your tap",
-                           f"⚠️ {progress.pr_name(req['pr'])} was not merged by itself: {why}. It waits for your tap.")
+                req, ruled = judged(req)
+            if req["status"] == "open" and req.get("untold") and notice(  # until the board takes it
+                    req["ledger"], f"rule:{req['head']}", f"{decisions.short(req['run'])}: needs your tap",
+                    f"⚠️ {progress.pr_name(req['pr'])} was not merged by itself: {req['rule']['why']}. It waits for "
+                    "your tap."):
+                decisions.update(rid, untold=False)
             if req["status"] == "answered" and ruled:
                 decisions.execute(rid, f"cli:{os.getpid()}")
             elif req["status"] == "executing" and ruled and not inbox.running(req.get("executing_boot", "")):

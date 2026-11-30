@@ -173,13 +173,15 @@ def acts(home, monkeypatch):
     monkeypatch.setattr(decisions, "run_of", lambda ledger: dict(RUN))
     monkeypatch.setattr(decisions, "execute", lambda rid, boot="": calls["execute"].append((rid, boot)))
     monkeypatch.setattr(decisions, "recover", lambda req: calls["recover"].append(req["id"]))
-    monkeypatch.setattr(release, "notice", lambda *a: calls["notice"].append(a))
+    calls["told"] = True  # what notice answers: False while the board cannot take the card
+    monkeypatch.setattr(release, "notice", lambda *a: calls["notice"].append(a) or calls["told"])
     return calls
 
 
 def waiting(**fields):
-    return decisions.create("build", "t_1", run=RUN, pr=URL, head=HEAD, questions=[{"text": "T"}], choices=[["M"]],
-                            **{"rule": {"state": "wait", "why": "its checks pass"}, **fields})["id"]
+    return decisions.create("build", "t_1", run=RUN, pr=URL, head=HEAD, choices=[["M"]],
+                            **{"questions": [{"text": "T"}], "rule": {"state": "wait", "why": "its checks pass"},
+                               **fields})["id"]
 
 
 def rules(monkeypatch, *answers):
@@ -237,7 +239,7 @@ def test_a_tapped_merge_and_a_repo_with_no_rule_are_left_alone(acts, monkeypatch
     release.merges()
     decisions.transition(rid, ("open",), "answered", answer={"action": "merge"})
     release.merges()
-    assert acts == {"execute": [], "recover": [], "notice": []}
+    assert (acts["execute"], acts["recover"], acts["notice"]) == ([], [], [])
 
 
 def test_one_pass_at_a_time_and_a_failing_step_does_not_stop_the_next(home, monkeypatch):
@@ -249,3 +251,50 @@ def test_one_pass_at_a_time_and_a_failing_step_does_not_stop_the_next(home, monk
     monkeypatch.setattr(release, "PASSES", [broken, lambda: ran.append(os.getpid())])
     assert release.tick() is None
     assert ran == [os.getpid()]
+
+
+def test_a_waiting_request_that_turns_to_ask_says_so_on_its_card(acts, monkeypatch):
+    rules(monkeypatch, ("ask", "the check ci did not pass"))
+    rid = waiting(questions=[{"text": "T\n\n" + decisions.RULE_LINES["wait"].format(why="its checks pass")}])
+    release.merges()
+    assert decisions.load(rid)["questions"][0]["text"] == (
+        "T\n\n**Needs your tap:** it does not merge by itself, because the check ci did not pass.")
+
+
+def test_a_notice_the_board_did_not_take_is_sent_again_on_the_next_pass(acts, monkeypatch):
+    rules(monkeypatch, ("ask", "the check ci did not pass"))
+    rid = waiting()
+    acts["told"] = False
+    release.merges()
+    acts["told"] = True
+    release.merges()
+    release.merges()
+    assert len(acts["notice"]) == 2 and decisions.load(rid)["rule"]["state"] == "ask"
+
+
+@pytest.mark.parametrize("age, state", [(60, "wait"), (3601, "ask")])
+def test_a_rule_that_cannot_be_read_keeps_waiting_until_the_hour_is_up(acts, monkeypatch, age, state):
+    def broken(run, pr, head):
+        raise core.CommandError("gh: HTTP 401")
+
+    monkeypatch.setattr(release, "merge_rule", broken)
+    rid = waiting()
+    decisions.update(rid, created_at=time.time() - age)
+    release.merges()
+    req = decisions.load(rid)
+    assert req["status"] == "open" and req["rule"]["state"] == state
+    assert len(acts["notice"]) == (state == "ask")
+    if state == "ask":
+        assert req["rule"]["why"] == "the rule could not be checked (gh: HTTP 401)"
+
+
+def test_a_notice_says_whether_the_board_took_it(home, monkeypatch):
+    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: None)
+    monkeypatch.setattr(core, "kanban", lambda *a: json.dumps({"id": "t_n", "status": "done"}))
+    assert release.notice("t_1", "k", "T", "line") is True
+
+    def busy(*a):
+        raise core.CommandError("board busy")
+
+    monkeypatch.setattr(core, "kanban", busy)
+    assert release.notice("t_1", "k", "T", "line") is False

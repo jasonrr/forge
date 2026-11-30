@@ -129,3 +129,96 @@ def test_a_merge_by_the_rule_settled_after_a_crash_still_tells_once(world, monke
     assert status == "done" and outcome.startswith("✅ Merged by itself")
     [(ledger, key, title, line)] = told
     assert key == "merged:" + HEAD
+
+
+# -- what the review found: a card never promises what will not happen, and a merge the rule owned never fails unseen
+
+
+def test_a_fresh_card_after_the_rule_let_go_drops_its_promise_and_says_why(world, monkeypatch, told):
+    promise = "R\n\n" + decisions.RULE_LINES["merge"]
+    rid = ruled(world)
+    decisions.update(rid, questions=[{**decisions.load(rid)["questions"][0], "text": promise}])
+    rule(monkeypatch, "ask", "the check ci did not pass")
+    decisions.execute(rid)
+    [card] = fresh_cards(rid)
+    assert text(card) == "R\n\n**Needs your tap:** it does not merge by itself, because the check ci did not pass."
+
+
+def test_a_fresh_card_for_a_tap_on_a_waiting_card_drops_the_wait_line(world):
+    line = decisions.RULE_LINES["wait"].format(why="its checks pass")
+    rid = build(world, {"action": "merge"}, rule={"state": "wait", "why": "its checks pass"})
+    decisions.update(rid, questions=[{**decisions.load(rid)["questions"][0], "text": "R\n\n" + line}])
+    card = decisions.fresh(decisions.load(rid))
+    assert text(card) == "R" and "rule" not in card
+
+
+@pytest.mark.parametrize("change, why", [
+    (lambda w: w.pr.update(mergeStateStatus="BLOCKED"), "the merge state is BLOCKED, not clean"),
+    (lambda w: setattr(w, "merge_error", "gh: exit 1\nHTTP 502"), "HTTP 502"),
+    (lambda w: setattr(w, "merges_on_call", False), "Merge not confirmed"),
+])
+def test_a_merge_the_rule_owned_that_fails_leaves_a_fresh_card_saying_why(world, monkeypatch, told, change, why):
+    rid = ruled(world)
+    rule(monkeypatch, "merge", None)
+    change(world)
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and outcome.startswith("Not merged by itself: ") and why in outcome
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and "rule" not in card and why in text(card)
+
+
+def test_a_merge_the_rule_owned_that_cannot_read_github_leaves_a_fresh_card(world, monkeypatch, told):
+    rid = ruled(world)
+    world.gh_missing = True
+    decisions.execute(rid)
+    assert state(rid)[0] == "failed"
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and "Needs your tap" in text(card)
+
+
+def test_a_merge_the_rule_owned_interrupted_and_not_merged_leaves_a_fresh_card(world, monkeypatch, told):
+    rid = ruled(world)
+    decisions.transition(rid, ("answered",), "executing", executing_boot="cli:1")
+    world.pr.update(state="CLOSED")
+    decisions.recover(decisions.load(rid))
+    status, outcome = state(rid)
+    assert status == "failed" and "Not merged by itself" in outcome
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and told == []
+
+
+def test_a_tap_merge_that_fails_still_leaves_no_fresh_card(world):
+    rid = build(world, {"action": "merge"})
+    world.pr["mergeStateStatus"] = "BLOCKED"
+    decisions.execute(rid)
+    assert state(rid) == ("failed", "the merge state is BLOCKED, not clean") and fresh_cards(rid) == []
+
+
+def test_the_coordinator_withdraws_a_waiting_merge_by_recommending_again(world, tmp_path, capsys, monkeypatch, told):
+    rule(monkeypatch, "wait", "its checks pass")
+    first = recommended(tmp_path, capsys)
+    again = recommended(tmp_path, capsys, choice="send-back", feedback="Fix it.")
+    assert again["id"] != first["id"] and again["status"] == "open" and "rule" not in again
+    assert decisions.load(first["id"])["status"] == "stale"
+
+
+def test_the_coordinator_withdraws_a_merge_the_rule_holds_for_before_the_pass_takes_it(world, tmp_path, capsys,
+                                                                                         monkeypatch, told):
+    rule(monkeypatch, "merge", None)
+    first = recommended(tmp_path, capsys)
+    again = recommended(tmp_path, capsys, choice="nothing")
+    assert again["id"] != first["id"] and decisions.load(first["id"])["status"] == "stale"
+
+
+def test_a_merge_already_running_cannot_be_withdrawn(world, tmp_path, capsys, monkeypatch, told):
+    rule(monkeypatch, "merge", None)
+    first = recommended(tmp_path, capsys)
+    decisions.transition(first["id"], ("answered",), "executing", executing_boot="cli:1")
+    assert recommended(tmp_path, capsys, choice="nothing")["id"] == first["id"]
+
+
+def test_a_tapped_card_is_not_withdrawn_in_a_repo_with_no_rule(world, tmp_path, capsys, monkeypatch, told):
+    rule(monkeypatch, None, None)
+    first = recommended(tmp_path, capsys)
+    assert recommended(tmp_path, capsys, choice="nothing")["id"] == first["id"]
