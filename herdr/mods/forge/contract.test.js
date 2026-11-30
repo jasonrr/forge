@@ -7,6 +7,7 @@ import { pickAgent, planTasks, progress, taskFor, tracks } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
 const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
+const standard = (name, file = "standard.md") => readFileSync(new URL(`../../../skills/${name}/${file}`, import.meta.url), "utf8");
 
 test("plan: planTasks reads the valid fixture as the engine does", () => {
   const want = JSON.parse(fixture("plan", "valid.tasks.json")).map((t) => ({ n: t.n, title: t.title, done: false }));
@@ -36,7 +37,7 @@ test("checklist: the build skill still writes and ticks the fixture's line shape
 });
 
 test("lenses: the review skill holds the one default list and the three-reviewer rule", () => {
-  const cases = JSON.parse(fixture("lenses", "cases.json")), text = skill("review-branch");
+  const cases = JSON.parse(fixture("lenses", "cases.json")), text = standard("review-branch");
   const at = cases.default.map((name) => text.indexOf(`**${name}**`));
   assert.ok(at.every((i) => i >= 0) && at.every((i, n) => n === 0 || i > at[n - 1]), "default lenses, in order");
   assert.match(text, /at most three/);
@@ -45,7 +46,7 @@ test("lenses: the review skill holds the one default list and the three-reviewer
 });
 
 test("findings: the review skill names every field of a finding and the engine's verdict words", () => {
-  const text = skill("review-branch"), f = JSON.parse(fixture("findings", "valid.json")).findings;
+  const text = standard("review-branch"), f = JSON.parse(fixture("findings", "valid.json")).findings;
   assert.ok(text.includes("`<severity> <verdict> <file:line>: <summary> Scenario: <scenario>`"));
   for (const word of new Set(f.flatMap((x) => [x.severity, x.verdict]))) assert.match(text, new RegExp(word, "i"));
 });
@@ -95,11 +96,11 @@ test("branches: Home reads every type and an issue run's branch, and the plan sk
   assert.deepEqual(got.map((t) => t.branch), all);
   assert.deepEqual(got.map((t) => t.slug), all.map((b) => b.replace(/^[^/]+\//, "")));
   assert.equal(got.at(-1).slug, table.issue_run.slug);
-  assert.ok(skill("plan").includes(`type ∈ ${table.types.join("|")}`));
+  assert.ok(standard("plan").includes(`type ∈ ${table.types.join("|")}`));
 });
 
 test("plan skill: the header names the design on one line the engine can read", () => {
-  const text = skill("plan");
+  const text = standard("plan");
   assert.ok(text.includes("**Design:** `docs/decisions/<file>.md`"));
   assert.match(text, /\*\*Design:\*\* `docs\/decisions\/<file>\.md`/);
 });

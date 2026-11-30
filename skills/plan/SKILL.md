@@ -11,7 +11,7 @@ A design is required input: an uncommitted `docs/decisions/YYYY-MM-DD-<slug>.md`
 
 ## The plan (file)
 
-Author the plan as `$ROOT/docs/plans/YYYY-MM-DD-<slug>.md` in the main checkout (ROOT as defined at the end of this paragraph — not your cwd, which may be another worktree) — today's date, the design's `<slug>` — uncommitted (`mkdir -p "$ROOT/docs/plans"`). The date in the name is fixed now; every later skill uses the name as written, never today's date. Header: the goal; the design as one line of exactly this shape, ``**Design:** `docs/decisions/<file>.md` ``, above the first `##` heading (`muster launch --plan` reads that line to carry the design); the branch name (`<type>/<slug>`, type ∈ feat|fix|chore|deps); and the verification command for the whole feature. Every task is a heading that is exactly `## Task N` (no trailing spaces, never inside a code fence), with `**<title>**` on the next line — the build's PR checklist links to the `#task-n` anchors GitHub makes from those headings. /forge:build commits this file and the design file as its first commit in the worktree; the design reaches `main` with the PR, and /forge:review-branch removes the plan before merge. In every bullet below, `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")` is the main checkout — set it in each bullet that uses it.
+Author the plan as `$ROOT/docs/plans/YYYY-MM-DD-<slug>.md` in the main checkout (ROOT as defined at the end of this paragraph — not your cwd, which may be another worktree) — today's date, the design's `<slug>` — uncommitted (`mkdir -p "$ROOT/docs/plans"`). The date in the name is fixed now; every later skill uses the name as written, never today's date. The file's shape is in `standard.md` beside this file: read it now. The build's PR checklist links to the `#task-n` anchors GitHub makes from its `## Task N` headings. /forge:build commits this file and the design file as its first commit in the worktree; the design reaches `main` with the PR, and /forge:review-branch removes the plan before merge. In every bullet below, `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")` is the main checkout — set it in each bullet that uses it.
 
 ## Research before tasks
 
@@ -19,13 +19,7 @@ Dispatch one Explore subagent before writing any task: for each major task area,
 
 ## Tasks
 
-Size each task so it is independently implementable and reviewable — a reviewer could approve it while rejecting its neighbor. Each task states:
-
-- **Exists because:** one line naming what breaks without it, or why the dumb alternative fails. If you can't write that line, the task shouldn't exist — cut it now, not after it's built. A wasted task costs a full implement+review cycle.
-- **Model:** `haiku` only for mechanical transcription where the plan already contains the complete code; `sonnet` for everything else (the default); `opus` only when the task is itself architectural. /forge:build dispatches with exactly this.
-- **Files** touched, and **interfaces** consumed from / produced for neighboring tasks.
-- **Steps, test-first:** the failing test to write, then the minimal implementation. Include complete code where you already know it. Placeholders — "TBD", "add appropriate error handling", "similar to task 2" — are plan defects; resolve them here.
-- **Verify:** the exact command that proves this task done (usually the scoped test invocation) — /forge:build runs it after the implementer reports.
+Each task's required lines and its size rule are in `standard.md`. /forge:build dispatches each task with exactly the model it names and runs its Verify after the implementer reports.
 
 ## Ledger
 
@@ -38,7 +32,7 @@ There is no separate ledger to create. /forge:build opens a draft PR whose body 
 First reread the plan yourself for placeholders and interface mismatches. Then dispatch **two** fresh `sonnet` subagents in parallel, each given only the plan file path. Every finding either returns is a plan defect — fix them all before handing off.
 
 1. **Ambiguity (zero-context implementer):** "List every place you would have to guess — missing file paths, undefined interfaces, placeholder steps, decisions the plan assumes you know."
-2. **Correctness/invariants (adversary):** brief it with the repo's lens charters — `docs/review-lenses.md` when it exists, else the `## Lenses` section of the dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md` when only that exists) — when either is present, else correctness + invariants. "This plan is confident and may be confidently wrong. For each task: name every documented invariant the task touches, and trace one concrete failure sequence — state/input → wrong behavior — through the plan's own code. Review the plan's code as shipped code; the implementer will transcribe it verbatim." Severity definitions and the probe-log rule are /forge:review-branch's: zero findings is legal only with a probe log naming which invariants were checked per task.
+2. **Correctness/invariants (adversary):** brief it with the repo's lens charters — `docs/review-lenses.md` when it exists, else the `## Lenses` section of the dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md` when only that exists) — when either is present, else correctness + invariants. "This plan is confident and may be confidently wrong. For each task: name every documented invariant the task touches, and trace one concrete failure sequence — state/input → wrong behavior — through the plan's own code. Review the plan's code as shipped code; the implementer will transcribe it verbatim." Severity definitions and the probe-log rule are in `review-standard.md` beside this file, which you paste into the brief: zero findings is legal only with a probe log naming which invariants were checked per task.
 
 The ambiguity pass cannot find a plan that is unambiguous and wrong, and that is where the expensive defects live — a design error in the plan's own code reaches the implementer as an instruction not to deviate.
 
