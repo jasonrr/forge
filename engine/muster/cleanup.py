@@ -904,7 +904,7 @@ def resolve(dry):
                 if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
                     decisions.transition(req["id"], ("open",), "stale",
                                          outcome=f"The work is resolved: PR #{newest['number']} merged")
-            if release.owns(ledger):
+            if release.owns(ledger) or release.awaited(ledger, link["repo"]):
                 say(f"{ledger}: PR #{newest['number']} merged; its topic stays open until its release is settled")
                 continue
             conversation.update(ledger, resolved_at=clock())

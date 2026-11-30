@@ -392,3 +392,13 @@ def test_the_merge_hint_says_what_the_merge_starts(world, tmp_path, capsys, monk
         assert req["release"] == {"ask": "merge", "repo": "acme/app", "branch": branch, "sha": None, "changes": []}
     else:
         assert "release" not in req
+
+
+def test_a_fresh_build_card_keeps_what_the_merge_starts(world, tmp_path, capsys, monkeypatch, told):
+    from muster import config
+    rule(monkeypatch, None, None)
+    monkeypatch.setattr(release, "after_merge", lambda run: "ask")
+    monkeypatch.setitem(config.settings, "repos", ["acme/app"])
+    monkeypatch.setitem(config.settings, "deploy_branch", ["acme/app=production"])
+    req = recommended(tmp_path, capsys)
+    assert decisions.fresh(req)["release"] == req["release"]

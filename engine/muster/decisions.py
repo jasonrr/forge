@@ -1035,7 +1035,7 @@ def fresh(req, why=None, waits=None):
     once {waits}"), from when the first one began, so release.WAIT_MAX still bounds the whole wait."""
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
-        "actions", "choices", "questions", "recommended", "hints") if k in req}
+        "actions", "choices", "questions", "recommended", "hints", "release") if k in req}
     rule = {"state": "wait", "why": waits} if waits else {"state": "ask", "why": why} if why else None
     if fields.get("questions"):
         fields["questions"] = reruled(req, rule)

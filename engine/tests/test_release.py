@@ -560,3 +560,76 @@ def test_owns_and_of(shipped):
         rec["changes"][0]["state"] = state
         release.save(rec)
         assert release.owns("t_1") is owned
+
+
+class Refused(Exception):
+    pass
+
+
+def refusing_compare(gh, times):
+    """gh refuses the next `times` compare calls."""
+    real, left = gh.compare, [times]
+
+    def compare(a, b):
+        if left[0]:
+            left[0] -= 1
+            raise Refused("compare refused")
+        return real(a, b)
+
+    gh.compare = compare
+
+
+def test_a_standing_request_that_could_not_be_made_is_made_on_a_later_pass(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.LATER)
+    refusing_compare(shipped, 1)
+    release.releases()
+    assert changes()[7]["state"] == "held" and release.load("o/r")["standing"] is None
+    release.releases()
+    assert decisions.load(release.load("o/r")["standing"])["status"] == "open"
+
+
+def test_a_standing_request_answered_with_a_note_is_made_again_after_a_failure(shipped):
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    answer(rid, "later please")
+    refusing_compare(shipped, 1)
+    release.releases()
+    assert decisions.load(rid)["status"] == "done"
+    release.releases()
+    new = decisions.load(release.load("o/r")["standing"])
+    assert new["id"] != rid and new["status"] == "open"
+
+
+@pytest.mark.parametrize("decision, said, outcome", [("release", release.NOW, "🚀 Releasing"),
+                                                     ("hold", release.LATER, "⏸ Held for later")])
+def test_a_crash_after_the_decision_was_saved_ends_its_request(shipped, decision, said, outcome):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, said)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = decision
+    release.save(rec)
+    release.releases()
+    req = decisions.load(rid)
+    assert req["status"] == "done" and req["outcome"].startswith(outcome)
+
+
+def test_a_pull_request_that_cannot_be_read_does_not_stop_the_repo(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.LATER)
+    finished(shipped, "t_2", 8)  # its pull request is unknown to gh: every read fails
+    finished(shipped, "t_3", 9, "Import CSV")
+    shipped.merge(9, "Import CSV")
+    release.releases()
+    assert decisions.load(rid)["status"] == "done" and changes()[7]["state"] == "held"
+    assert changes()[9]["state"] == "asked" and 8 not in changes()
+
+
+def test_awaited_is_a_merged_run_the_pass_has_not_enrolled(shipped):
+    assert release.awaited("t_1", "O/R")
+    merged_and_asked(shipped, "t_1", 7)
+    assert not release.awaited("t_1", "o/r")
+    config.settings.update(release_rule=["o/r=never"])
+    assert not release.awaited("t_2", "o/r")
+    config.settings.update(release_rule=[], deploy_branch=[])
+    assert not release.awaited("t_2", "o/r")

@@ -157,6 +157,16 @@ def owns(ledger):
     return bool(change and change["state"] in OWNED)
 
 
+def awaited(ledger, repo):
+    """True for a run in a repo that names a deploy branch and asks about releases while the pass has not enrolled it:
+    cleanup asks this of a merged run, whose release is not settled until the pass makes it a change."""
+    for slug, rec in every():
+        if slug.lower() == repo.lower():
+            return (config.repo_value("release_rule", slug) != "never"
+                    and all(c["card"] != ledger for c in rec["changes"]))
+    return False
+
+
 def answered(rid):
     """(request, value) of a held question: value is its one answer once answered, None while it is open. (None, None)
     when it ended unanswered. As pipeline.answer reads its own request."""
@@ -190,11 +200,15 @@ def discover(repo, rec):
     for card, run, _ in status.records():
         if run["repo"].lower() != repo.lower() or card not in done or card in known:
             continue
-        url = pr_of(card, run)
-        if not url:
+        try:  # one pull request that cannot be read must not stop the rest of the pass: it is read again next pass
+            url = pr_of(card, run)
+            if not url:
+                continue
+            # ponytail: one gh call a pass per finished run still in review, in a repo that names a deploy branch
+            pr = decisions.view(url, "number,url,state,title,mergeCommit,mergedAt,baseRefName")
+        except Exception as caught:  # noqa: BLE001 - a lost pull request or an unreadable pipeline state
+            runs.log(f"release {repo}: {card}: pull request not read: {caught!r}")
             continue
-        # ponytail: one gh call a pass per finished run still in review, in a repo that names a deploy branch
-        pr = decisions.view(url, "number,url,state,title,mergeCommit,mergedAt,baseRefName")
         if pr["state"] == "OPEN":
             continue
         merged = (pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"] and (pr.get("mergeCommit") or {})
@@ -301,9 +315,19 @@ def after_merge(run):
 
 
 RELEASING = "🚀 Releasing\n{branch} moves to {base} as of PR #{n}."
+HELD = "⏸ Held for later\nIt waits with the other held changes."
+
+
+def end(rid, outcome):
+    """End an answered request done. A replay after a crash ends the one the crash left answered; a done one is left."""
+    try:
+        decisions.transition(rid, ("answered",), "done", outcome=outcome)
+    except (FileNotFoundError, TypeError):
+        pass
 
 
 def hold(repo, rec, change):
+    end(change["request"], HELD)
     change.update(state="held", decision=None)
     save(rec)
     standing(repo, rec)
@@ -311,19 +335,20 @@ def hold(repo, rec, change):
 
 def settle_asked(repo, rec, change):
     """Act on the answer to one change's request. Each answer is saved as `decision` before it is performed."""
+    releasing = RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"])
+    if change["decision"] == "release":  # saved before a crash could end its request: ending it again is a no-op
+        end(change["request"], releasing)
+        return
     req, value = answered(change["request"])
     if req is not None and value is None:
         return
     if value == NOW:
         change["decision"] = "release"
         save(rec)
-        decisions.transition(req["id"], ("answered",), "done",
-                             outcome=RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"]))
+        end(req["id"], releasing)
     elif value == LATER:
         change["decision"] = "hold"
         save(rec)
-        decisions.transition(req["id"], ("answered",), "done",
-                             outcome="⏸ Held for later\nIt waits with the other held changes.")
         hold(repo, rec, change)
     else:
         if req is not None:
@@ -379,10 +404,13 @@ def releases():
                     hold(repo, rec, change)
             discover(repo, rec)
             for change in rec["changes"]:
-                if change["state"] == "asked" and not change["decision"]:
+                if change["state"] == "asked" and change["decision"] in (None, "release"):
                     settle_asked(repo, rec, change)
             if rec["standing"]:
                 settle_standing(repo, rec)
+            holding = [c for c in rec["changes"] if c["state"] == "held"]
+            if not rec["standing"] and holding and not any(c["decision"] for c in holding):
+                standing(repo, rec)  # one a failed call or a crash did not make; none while a release carries them
             rule = config.repo_value("release_rule", repo) or "ask-me"
             for change in sorted(rec["changes"], key=lambda c: c["merged_at"] or ""):
                 if change["state"] != "merged" or change["decision"]:

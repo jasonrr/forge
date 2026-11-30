@@ -1928,3 +1928,12 @@ def test_a_run_whose_release_is_not_settled_keeps_its_card_and_topic(world, monk
         cleanup.owner_free("t_1")
     assert cleanup.resolve(False) is False
     assert handed and "resolved_at" not in topic()
+
+
+def test_a_merged_run_its_release_pass_has_not_enrolled_keeps_its_topic(world, monkeypatch):
+    from muster import release
+    resolvable(world)
+    monkeypatch.setattr(release, "awaited", lambda ledger, repo: True)
+    monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
+    assert cleanup.resolve(False) is False
+    assert "resolved_at" not in topic()
