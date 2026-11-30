@@ -1306,6 +1306,19 @@ def test_a_handed_off_bug_run_is_not_dispatched_again_under_the_same_label_event
     assert "already handed off to run t_abc123; a new label event is needed" in capsys.readouterr().out
 
 
+def test_a_design_run_is_not_asked_for_again_under_the_same_label_event(tmp_path, monkeypatch, capsys):
+    # launch --design --issue took the record's card; that run's card done, then archived: create makes a new card.
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, done=("t_abc123",))
+    assert tick() == 0
+    core.save_json(config.data_dir() / "runs" / "t_abc123" / "run.json",
+                   {"card": "t_abc123", "repo": REPO, "issue": 397, "branch": "muster/397"})
+    calls.clear()
+    assert tick() == 0
+    assert not [c for c in kanban_calls(calls, "create")]
+    assert "already handed off to run t_abc123; a new label event is needed" in capsys.readouterr().out
+
+
 def test_a_relabel_that_takes_the_bug_route_closes_the_older_design_needed_record(tmp_path, monkeypatch, capsys):
     calls = []
     handed_off(tmp_path, monkeypatch, calls, labels=("bug",))

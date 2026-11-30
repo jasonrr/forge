@@ -335,9 +335,10 @@ def issue_run(repo, number):
 
 
 def handed(repo, number, event_id):
-    """The card of a registered run that this approval event was already handed off to, or None. Whatever became of
-    that run since (done, retired, archived), the same event never starts another: a relabel does."""
-    for file in sorted(core.intake_dir().glob(f"*/{HANDED}")):
+    """The card of a registered run that this approval event was already handed off to, or None: a bug run
+    (handed.json), or a design run that took the event's "design needed" record (launch --design --issue). Whatever
+    became of that run since (done, retired, archived), the same event never starts another: a relabel does."""
+    for file in sorted([*core.intake_dir().glob(f"*/{HANDED}"), *core.intake_dir().glob(f"*/{NEEDED}")]):
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):

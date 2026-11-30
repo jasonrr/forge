@@ -74,8 +74,9 @@ is handed off instead, shut in:
   was sent; a record a killed tick left half done is finished by the next tick. It skips an issue that a live run
   (card ready or blocked) already names before making any card. A run whose card is done does not mute a deliberate
   relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
-- A label event that a bug run was handed off under (`<intake dir>/<card>/handed.json`) never starts another, whatever
-  became of that run (done, retired by cleanup, archived): only a new label event does.
+- A label event that a run was handed off under never starts another, whatever became of that run (done, retired by
+  cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/handed.json`), or a design
+  run that took the event's "design needed" record (`<intake dir>/<card>/needed.json`, `launch --design --issue`).
 - A "design needed" record whose issue left the open labelled list, and that no run took, is closed: both cards
   archived, the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
   newer record.
