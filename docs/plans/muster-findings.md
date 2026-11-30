@@ -81,3 +81,10 @@ Gathered by searching the transcripts in `~/.claude/projects/-Users-jasonrosoff-
 
 - **What happened:** after the 403 (finding 5), Retry started a new coder for task 1 whose input was the 403 message. The work was already in the worktree; it could change nothing and could verify nothing (3ff84307).
 - **Expected:** Retry after "publishing failed" retries the publish, with no new agent.
+
+### 12. After a skipped task there is no way to record a recommendation: the pull request stays a draft and `muster recommend` refuses a draft
+
+- **Command:** `muster recommend t_e6ccdecf --pr https://github.com/jasonrr/forge/pull/117 --head <sha> --choice merge --review … --summary … --activation …`.
+- **What happened:** `recommend: https://github.com/jasonrr/forge/pull/117 is still a draft`. The pipeline finished with task 3 skipped, blocked the card ("the pull request stays a draft") and stopped. The coordinator's review (suites run outside the wall, the open p1 fixed in 8bf6d80, three p2 issues filed) could not be recorded on the card; the merge decision went to Jason in the driver session instead.
+- **Expected:** a finished pipeline with a skipped task can still be reviewed and recommended (the skip named in the review), or the block says what the human does next to get there.
+- **Also:** the first try was refused for a summary without "Merge triggers: …" and "After merge: …" lines; `muster recommend --help` does not say the summary needs them.
