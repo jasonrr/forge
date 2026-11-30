@@ -66,12 +66,13 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
 });
 
 test("status: the fixtures carry the version and the keys Home reads", () => {
-  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "host", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at"];
+  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "host", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release"];
   const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
-  for (const name of ["files.json", "hermes.json"]) {
+  for (const name of ["files.json", "hermes.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));
     assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "requests", "reviews", "blocked"], name);
     assert.equal(s.api, 1);
+    for (const q of s.requests) assert.equal(Object.keys(q).at(-1), "release", name);
     for (const r of s.runs) {
       assert.deepEqual(Object.keys(r), RUN, name);
       assert.ok(typeof r.locked_in === "boolean" && (r.locked_in || r.role === null) && kinds.includes(r.agent) && !r.state.includes(":"));

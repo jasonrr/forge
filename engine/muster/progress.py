@@ -167,7 +167,9 @@ def needs(reqs):
                 if ((r["ledger"], json.dumps(r["proposal"], sort_keys=True)) in designs
                         or m.get("proposal", 0) > m.get("recommended", 0)):
                     left.remove(slot)
-            what = ["question"] * len(left)
+            word = {"Release": "release", "Root cause": "root cause", "Not live": "not live"}.get(
+                r["questions"][0].get("header"), "question") if r.get("held") else "question"
+            what = [word] * len(left)
         else:
             what = [{"permission": "permission", "feedback": "feedback to send"}.get(kind) or (
                 f"design v{(r.get('proposal') or {}).get('version')}" if kind == "design" else pr_name(r.get("pr")))]

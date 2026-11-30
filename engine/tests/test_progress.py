@@ -311,6 +311,12 @@ def test_an_approval_already_reviewed_with_no_review_card_open_needs_your_decisi
     assert [w for _, w in progress.needs([ask("a", "Approval", pin=PIN)])[L]] == ["question"]
 
 
+@pytest.mark.parametrize("header, what", [("Release", "release"), ("Root cause", "root cause"), ("Not live", "not live"),
+                                          ("Pipeline", "question")])
+def test_a_held_question_is_named_by_what_it_asks(header, what):
+    assert [w for _, w in progress.needs([ask("a", header, held=True)])[L]] == [what]
+
+
 def test_build_and_feedback_requests_name_what_waits():
     reqs = [ask("b", "Build", kind="build", pr="https://github.com/o/r/pull/47"), ask("f", "Feedback", kind="feedback")]
     assert [w for _, w in progress.needs(reqs)[L]] == ["PR #47", "feedback to send"]

@@ -1025,6 +1025,16 @@ def words(change):
     return None
 
 
+def public(card):
+    """The run's `release` in `muster status --json`, or None: nothing merged, or nothing will be released."""
+    change = of(card)
+    if change is None or change["state"] in ("never", "closed"):
+        return None
+    return {"branch": change["branch"], "sha": change["sha"],
+            "state": "merged" if change["state"] == "asked" else change["state"],
+            "deploy": ((change["deploy"] or {}).get("run") or {}).get("url"), "live_at": change.get("live_at")}
+
+
 def deploys():
     """The pass: follow each deploy still followed, then run its live check."""
     for repo, rec in every():

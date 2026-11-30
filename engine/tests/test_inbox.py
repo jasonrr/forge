@@ -135,6 +135,16 @@ def test_a_held_question_is_not_staled_for_a_missing_heartbeat(home):
     assert decisions.load(req["id"])["status"] == "open"
 
 
+def test_a_request_lists_its_release_field(home, capsys):
+    q = {"text": "Release?", "header": "Release", "multi": False, "options": [{"label": "Release now"}]}
+    released = decisions.create("question", "t_1", questions=[q], choices=[["Release now"]], held=True,
+                                release={"ask": "release"})
+    plain = question()
+    listed = {r["id"]: r for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]}
+    assert listed[released["id"]]["release"] == {"ask": "release"}
+    assert list(listed[plain["id"]])[-1] == "release" and listed[plain["id"]]["release"] is None
+
+
 @pytest.mark.parametrize("flag, value", [("--text", "go on"), ("--choice", "Retry")])
 def test_a_held_question_is_answered(home, capsys, flag, value):
     rid = held()["id"]
