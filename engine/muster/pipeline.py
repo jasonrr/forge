@@ -479,7 +479,10 @@ def ensure_sessions(run, state):
         prompt = rec["brief"].rstrip() + "\n" + adhoc.role_footer(role_run, contract)
         (directory / "brief.md").write_text(prompt)  # the newest session's, for audit
         adapter = core.adapter(core.kind_of(rec))
-        for file in (rec["settings"], directory / "settings.json"):  # events.muster_pages reads settings.json
+        # events.muster_pages reads settings.json for its PermissionRequest hook. A pi or omp role never asks, and each
+        # write makes an agent directory with a credential: one only, which close_tabs removes.
+        walled = core.kind_of(rec) in ("pi", "omp")
+        for file in (rec["settings"], *(() if walled else (directory / "settings.json",))):
             adapter.write(hook, file, contract, cwd=rec["path"])
         return prompt
 

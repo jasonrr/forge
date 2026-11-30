@@ -278,9 +278,11 @@ def flush(args=None):
                     if pending(card):
                         drain(card)  # an issue run's hook events (events.hook): nothing to reconcile
                     continue
+                # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
+                # can still be sent back, so its files are what queues work again.
+                events.drain(directory)
                 if load(card).get("closed") and not pending(card):
                     continue
-                events.drain(directory)  # a shut-in pi or omp role's hook events, first: they are the evidence below
                 drain(card)
                 current = load(card)
                 if current.get("pipeline"):

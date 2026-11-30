@@ -1568,3 +1568,41 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
     cleanup.retired("t_walled", "merged", "retired t_walled: merged")
     assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
     assert board["cards"]["t_walled"] == "archived"
+
+
+def test_the_flush_takes_a_closed_walled_runs_events(board, fed):
+    d = walled_run(closed=True)  # published and acked: a send-back's revision still reports through files
+    event_file(d, 1, "stop", {"hook_event_name": "Stop"})
+    runs.flush()
+    assert [event for _, event, _ in fed] == ["stop"]
+
+
+@pytest.mark.parametrize("agent", [None, "working"])  # the pane's agent is gone, or the pane runs another kind
+def test_a_walled_ad_hoc_role_found_gone_loses_its_agent_dir(board, agent):
+    d = walled_run(launched=True, pane="p1")
+    (d / "pi-agent").mkdir()
+    board["cards"]["t_walled"] = "ready"
+    board["agent"] = agent
+    adhoc.reconcile(runs.load("t_walled"))
+    assert not (d / "pi-agent").exists()
+    assert [p.name.split("-", 1)[1] for p in runs.pending("t_walled")] == ["session-end.json"]
+
+
+@pytest.mark.parametrize("kind, files", [("pi", ["settings-2.json"]), ("omp", ["settings-2.json"]),
+                                         ("claude", ["settings-2.json", "settings.json"])])
+def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind, files):
+    import muster.pipeline as pipeline
+    import muster.roles as roles
+
+    d = walled_run(pipeline=True)
+    written = []
+    rec = {"kind": kind, "role": "coder", "brief": "b", "settings": str(d / "settings-2.json"), "path": str(d),
+           "workspace": "w", "pane": "p"}
+    monkeypatch.setattr(adhoc, "role_prepare", lambda *args: None)
+    monkeypatch.setattr(adhoc, "role_footer", lambda *args: "")
+    monkeypatch.setattr(roles, "resolve", lambda run: {})
+    monkeypatch.setattr(core, "adapter", lambda name: type("Adapter", (), {
+        "write": staticmethod(lambda hook, file, contract, cwd: written.append(Path(file).name))}))
+    monkeypatch.setattr(launcher, "ensure", lambda rec, save, directory, prepare, hook: prepare(rec, d) and "working")
+    pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
+    assert written == files

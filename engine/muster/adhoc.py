@@ -42,7 +42,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import bridge, claude, codex, config, core, decisions, events, hosts, launcher, progress, publish, roles, runs, sandbox
+from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, pi, progress, publish, roles,
+               runs, sandbox)
 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
@@ -180,12 +181,13 @@ def reconcile(run):
     if events.status(card) != "ready":
         return
     agent = hosts.of(run.get("launch")).agent(run["pane"])  # a host failure raises: unknown, try at the next flush
-    if agent is None:
-        runs.enqueue(card, "session-end", "the pane's agent is gone")
-        return
     kind = core.kind_of(run.get("launch"))
-    if agent.get("agent") != kind:
-        runs.enqueue(card, "session-end", f"the pane runs {agent.get('agent')}, not {kind}")
+    if agent is None or agent.get("agent") != kind:
+        if kind in ("pi", "omp"):  # killed before its extension could report the end: its credential goes here
+            with launcher.launch_lock(directory):  # a recover makes the next agent directory under it
+                pi.forget(directory)
+        runs.enqueue(card, "session-end", "the pane's agent is gone" if agent is None
+                     else f"the pane runs {agent.get('agent')}, not {kind}")
         return
     state, idle_file = agent.get("agent_status"), directory / "idle.json"
     if state == "blocked" or run.get("host_blocked"):
