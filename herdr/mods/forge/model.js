@@ -227,6 +227,11 @@ export function handOffArgv({ root, branch, title, from, file, verify = "", kind
   return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : [])];
 }
 
+// The branch a draft's run takes: the one its plan's header names (the engine's branch rule, engine/muster/adhoc.py BRANCH), else feat/<slug>.
+export function draftBranch(planText, slug) {
+  return /^\**Branch:?\**:?\s*`((?:feat|fix|chore|deps)\/[a-z0-9][a-z0-9._-]*)`/m.exec(planText ?? "")?.[1] ?? `feat/${slug}`;
+}
+
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.
 export function nextLabel(t) {
