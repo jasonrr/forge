@@ -128,7 +128,7 @@ def load(repo):
         return json.loads(path(repo).read_text())
     except (OSError, ValueError):
         return {"repo": repo, "branch": None, "base": None, "since": None, "live": None, "standing": None,
-                "moving": None, "deploy": None, "changes": []}
+                "moving": None, "deploy": None, "refused": None, "changes": []}
 
 
 def save(rec):
@@ -310,13 +310,15 @@ def shown(rec):
 
 def standing(repo, rec, refused=None):
     """The one standing request that releases everything held: made again whenever the held list changes. A tap on
-    the old one is out of date: it never releases more than it was shown."""
+    the old one is out of date: it never releases more than it was shown. A refusal refuse saved is said by the
+    first request made after it, on a later pass when this one fails."""
+    refused = refused or rec.get("refused")
     if rec["standing"]:
         decisions.transition(rec["standing"], ("open", "answered"), "stale",
                              outcome="Superseded: the list of waiting changes changed")
     newest = newest_held(rec)
     if newest is None:
-        rec["standing"] = None
+        rec.update(standing=None, refused=None)
         save(rec)
         return
     req = found(newest["card"], "waiting", newest["sha"])
@@ -331,7 +333,7 @@ def standing(repo, rec, refused=None):
         options = [{"label": NOW, "description": f"Moves {rec['branch']} to {rec['base']} as of PR "
                                                  f"#{newest['number']}."}]
         req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW]])
-    rec["standing"] = req["id"]
+    rec.update(standing=req["id"], refused=None)
     save(rec)
 
 
@@ -442,7 +444,10 @@ def advance(repo, rec, sha):
         core.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/git/refs/heads/{branch}", "-f", f"sha={sha}",
                   "-F", "force=false"], env=decisions.human_gh_env())
     except core.CommandError as error:
-        raise Refused(adhoc.last_line(error)) from error
+        # read back: a call that timed out may have moved it. A read that fails too raises with `moving` kept, so the
+        # next pass compares again; a refusal is said only once the branch is known to be where it was
+        if waiting(repo, branch, sha)[0] not in ("identical", "behind"):
+            raise Refused(adhoc.last_line(error)) from error
     return rec["moving"]["commits"]
 
 
@@ -474,9 +479,9 @@ def refuse(repo, rec, change, why):
         if c["request"]:
             stale(c["request"], f"Refused: {why}")
         c.update(state="held", decision=None)
-    rec["moving"] = None
+    rec.update(moving=None, refused=why)  # saved: a request that cannot be made now says it on a later pass
     save(rec)
-    standing(repo, rec, refused=why)
+    standing(repo, rec)
 
 
 def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
@@ -508,6 +513,25 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     save(rec)
     if still_held:
         standing(repo, rec)
+
+
+def carried(repo, rec, change):
+    """True when the deploy recorded last already holds this change's commit: its run was enrolled after a newer
+    release carried it. A roll back's deploy holds an older commit on purpose and is never joined."""
+    d = rec["deploy"]
+    if not d or d["rollback"] or not change["sha"]:
+        return False
+    return change["sha"] in d["commits"] or waiting(repo, d["sha"], change["sha"])[0] in ("identical", "behind")
+
+
+def join(rec, change):
+    """A change the recorded deploy already carried rides with it, as the cards it carried are now: its commit is
+    never deployed again, never asked about, and the deploy's commit never moves back."""
+    d = rec["deploy"]
+    peer = next((c for c in rec["changes"] if c["card"] in d["cards"]), {"state": "deploying"})
+    change.update({k: peer[k] for k in ("state", "live_at") if k in peer}, decision=None)
+    d["cards"].append(change["card"])
+    save(rec)
 
 
 def decided(repo, rec):
@@ -564,7 +588,14 @@ def releases():
                 for change in fresh:
                     change["state"] = "never"
                 save(rec)
-            elif rec["branch"] == rec["base"]:  # the merge is the release
+                continue
+            for change in fresh:
+                if carried(repo, rec, change):
+                    join(rec, change)
+            fresh = [c for c in fresh if c["state"] == "merged"]
+            if not fresh:
+                continue
+            if rec["branch"] == rec["base"]:  # the merge is the release
                 newest = fresh[-1]
                 begin_deploy(repo, rec, newest["sha"], [c["sha"] for c in upto(rec, newest)])
             elif rule == "by-itself":

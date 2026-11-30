@@ -597,11 +597,14 @@ class Refused(Exception):
     pass
 
 
-def refusing_compare(gh, times):
-    """gh refuses the next `times` compare calls."""
-    real, left = gh.compare, [times]
+def refusing_compare(gh, times, skip=0):
+    """gh refuses `times` compare calls after the next `skip`."""
+    real, left, passed = gh.compare, [times], [skip]
 
     def compare(a, b):
+        if passed[0]:
+            passed[0] -= 1
+            return real(a, b)
         if left[0]:
             left[0] -= 1
             raise Refused("compare refused")
@@ -861,3 +864,106 @@ def test_a_crash_after_moving_was_saved_goes_on_without_a_patch(shipped):
     assert patches(shipped) == [] and changes()[7]["state"] == "deploying"
     deploy = release.load("o/r")["deploy"]
     assert (deploy["sha"], deploy["commits"]) == ("c7", ["c7"])
+
+
+def released_nine(gh, rule):
+    """PR #7 merges before #9, but only #9's run is done: #9 is released and its deploy is followed."""
+    if rule == "base":
+        config.settings.update(deploy_branch=["o/r=main"])
+    elif rule == "by-itself":
+        config.settings.update(release_rule=["o/r=by-itself"])
+    gh.merge(7, "Export CSV")
+    finished(gh, "t_2", 9, "Import CSV")
+    gh.merge(9, "Import CSV")
+    release.releases()
+    if rule == "ask-me":
+        answer(changes()[9]["request"], release.NOW)
+        release.releases()
+    assert release.load("o/r")["deploy"]["sha"] == "c9"
+
+
+@pytest.mark.parametrize("rule", ["ask-me", "by-itself", "base"])
+def test_a_change_enrolled_after_a_newer_release_joins_the_deploy_that_carried_it(shipped, rule):
+    released_nine(shipped, rule)
+    before = release.load("o/r")["deploy"]
+    finished(shipped, "t_1", 7)
+    release.releases()
+    deploy = release.load("o/r")["deploy"]
+    assert opened() == [] and len(patches(shipped)) == (rule != "base")
+    assert (deploy["sha"], deploy["commits"], deploy["moved_at"]) == ("c9", before["commits"], before["moved_at"])
+    assert deploy["cards"] == ["t_2", "t_1"]
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("deploying", None)
+
+
+def test_a_change_enrolled_after_its_release_went_live_is_live(shipped):
+    released_nine(shipped, "by-itself")
+    rec = release.load("o/r")
+    rec["deploy"]["state"] = "live"
+    next(c for c in rec["changes"] if c["number"] == 9).update(state="live", live_at=5.0)
+    release.save(rec)
+    finished(shipped, "t_1", 7)
+    release.releases()
+    assert (changes()[7]["state"], changes()[7]["live_at"]) == ("live", 5.0)
+    assert len(patches(shipped)) == 1 and release.load("o/r")["deploy"]["sha"] == "c9"
+
+
+def test_a_refusal_whose_request_could_not_be_made_is_told_on_a_later_pass(shipped):
+    held(shipped, "t_1", 7)
+    shipped.branches["production"] = ["c0", "hotfix"]
+    answer(release.load("o/r")["standing"], release.NOW)
+    refusing_compare(shipped, 1, skip=2)  # the move's two compares pass, the new request's fails
+    release.releases()
+    assert changes()[7]["state"] == "held" and release.load("o/r")["standing"] is None
+    release.releases()
+    assert standing_text().startswith("The last release was refused: production has commits main does not. "
+                                      "production is unchanged.")
+    assert release.load("o/r")["refused"] is None
+
+
+def patching(gh, monkeypatch, fail):
+    """core.run as gh, with `fail(argv)` run after each call: a PATCH GitHub made that still raised, say."""
+    def run(argv, env=None, **kw):
+        out = gh(argv, env, **kw)
+        fail(argv)
+        return out
+
+    monkeypatch.setattr(core, "run", run)
+
+
+def test_a_move_github_made_though_its_call_failed_is_released(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    answer(release.load("o/r")["standing"], release.NOW)
+
+    def lost(argv):
+        if argv[:4] == ["gh", "api", "-X", "PATCH"]:
+            raise core.CommandError("gh api -X: no answer in 300 s")
+
+    patching(shipped, monkeypatch, lost)
+    release.releases()
+    assert len(patches(shipped)) == 1 and shipped.branches["production"] == ["c0", "c7"]
+    assert changes()[7]["state"] == "deploying" and release.load("o/r")["deploy"]["sha"] == "c7"
+    assert release.load("o/r")["standing"] is None and opened() == []
+
+
+def test_a_move_that_cannot_be_read_back_is_compared_again_and_never_called_refused(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    answer(release.load("o/r")["standing"], release.NOW)
+    down = [False]
+
+    def unreachable(argv):
+        if down[0]:
+            raise core.CommandError("gh: connection refused")
+        if argv[:4] == ["gh", "api", "-X", "PATCH"]:
+            down[0] = True
+            raise core.CommandError("gh api -X: no answer in 300 s")
+
+    patching(shipped, monkeypatch, unreachable)
+    release.releases()
+    rec = release.load("o/r")
+    assert rec["moving"] == {"sha": "c7", "commits": ["c7"]} and changes()[7]["state"] == "held"
+    assert rec["deploy"] is None and opened() == []
+    down[0] = False
+    monkeypatch.setattr(core, "run", shipped)
+    release.releases()
+    assert len(patches(shipped)) == 1 and changes()[7]["state"] == "deploying"
+    assert release.load("o/r")["deploy"]["sha"] == "c7" and opened() == []
