@@ -1,0 +1,25 @@
+# Hand-off fixes after phase 2
+
+Phase 2 of the forge and muster merge was the first phase built by a handed-off pipeline on this repository. The run worked, and it showed faults that will meet every later handed-off phase. They are recorded as findings 1 to 12 in `docs/plans/muster-findings.md` on `feat/forge-muster-merge` and as issues #118, #119 and #120. No plan for phases 3 to 9 fixes them. This design fixes them before phase 3 is handed off. It is built together, not handed off, because the hand-off machinery is what is being fixed.
+
+## What changes
+
+1. **A role's shell lines are no longer refused by Claude Code's command check** (finding 7). A Claude role's settings gain the permission rule `Bash`. The wall stays as it is: the sandbox is on, fails closed and allows no unsandboxed command. Tested on 2026-11-29 with a role's own settings: without the rule, `FOO=1 echo hi | tail -1` and `mkdir -p a/b && cp … ; echo "exit=$?"` are refused in `dontAsk`; with it they run, and `touch ~/x` and `ls ~` still fail with "Operation not permitted". The prompt line that tells a role a refused command "is not retried in another spelling" (`engine/prompts/role-command-check.md`) goes, since nothing refuses any more.
+   - Cut test: what does the command check stop that the wall does not? Nothing found. It refused 28 of 47 sessions' harmless lines and left five roles without a run of their check.
+2. **A Claude role has a writable temp folder** (finding 8): `TMPDIR` is the run's `cache/tmp`, as it already is for Codex roles and for the check muster runs.
+3. **The role brief says what its check is for** (finding 4): one sentence in the coder and reviewer prompts: run the task's check; a wider run (a whole suite) can fail for reasons of the wall and is the coordinator's to run. No per-repository setting.
+4. **A ruling at a stop binds the next reviewer** (finding 6): a note given with Retry is placed in the reviewer's brief above the task text, worded as overriding it where they differ.
+5. **Retry after "publishing failed" retries the publish** (finding 11), with no new coder.
+6. **A finished pipeline with a skipped task can be recommended** (finding 12): `muster recommend` accepts its draft pull request; the review names the skip. `muster recommend --help` says the summary needs its "Merge triggers:" and "After merge:" lines.
+7. **The last step does not stop on its own push** (#119): `record()` waits for GitHub to show the pushed head (a few tries) before it compares.
+8. **The plan commit does not lose work** (#118, #120): `commit_plan` keeps a coder's edits to the plan and design; a `--plan` launch refuses a plan that differs from the base's copy, as it does a design; `record()` commits only its own change to the design.
+9. **`muster launch` refuses early** when the login cannot push to the repository (finding 5) and no longer refuses a worktrees folder reached through a symlink (finding 1).
+
+## Cut and why
+
+- **Making the engine's whole suite pass inside the wall** (a fake `hermes` on `PATH`): the suite drives the real Hermes CLI on purpose. The coordinator runs it outside.
+- **A per-repository "what cannot run here" setting**: one sentence in the brief covers it.
+- **Finding 2** (a scratch install is not the muster a run calls): moot since the cutover; one muster is installed.
+- **Plan rules** (a Verify names whole files, no `-k`; finding 9): a rule for plan authors, added to the plan-format text in phase 3, not engine code.
+
+## Deviations
