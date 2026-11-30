@@ -53,6 +53,7 @@ class FakeGh:
         self.log = ""  # what `gh run view --log-failed` prints
         self.revert_fails = False  # `git revert` raises CommandError
         self.merge_fails = False  # `gh pr merge` raises CommandError
+        self.merge_ignored = False  # `gh pr merge` exits 0 and merges nothing
         self.remote = {}  # the origin's revert branches and their commits, as `git ls-remote` reads them
 
     def merge(self, number, title):
@@ -90,7 +91,8 @@ class FakeGh:
         if command[:2] == ["config", "user.email"]:
             return "op@x.test\n"
         if command[:1] == ["revert"] and self.revert_fails:
-            raise core.CommandError(f"git -C {folder} revert: exit 1\nerror: could not revert c7... Change 7")
+            raise core.CommandError(f"git -C {folder} revert: exit 1\nerror: could not revert c7... Change 7\n"
+                                    'hint: Disable this message with "git config set advice.mergeConflict false"')
         if command[:2] == ["rev-parse", "HEAD"]:
             return "h90\n"
         if command[:1] == ["ls-remote"]:
@@ -117,6 +119,8 @@ class FakeGh:
         if argv[:3] == ["gh", "pr", "merge"]:
             if self.merge_fails:
                 raise core.CommandError("gh pr merge: exit 1\nSquash merges are not allowed on this repository")
+            if self.merge_ignored:
+                return ""
             self.branches["main"].append("r90")
             self.prs[argv[3]].update(state="MERGED", mergeCommit={"oid": "r90"})
             return ""
@@ -2169,3 +2173,109 @@ def test_a_change_that_joined_the_failed_deploy_late_is_reverted_too(deploying, 
     release.rollbacks()
     [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
     assert revert[1] == ["revert", "--no-edit", "c7", "c5"]
+
+
+@pytest.mark.parametrize("branch", ["production", "main"])
+def test_a_change_an_earlier_live_release_carried_is_never_reverted(deploying, not_live, branch):
+    deploying.merge(5, "Change 5")  # its run is not done yet
+    config.settings.update(deploy_branch=[f"o/r={branch}"], release_rule=["o/r=by-itself"])
+    finished(deploying, "t_7", 7, "Change 7")
+    deploying.merge(7, "Change 7")
+    release.releases()
+    release.settle("o/r", release.load("o/r"), "live")
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    finished(deploying, "t_5", 5, "Change 5")
+    release.releases()
+    rec = release.load("o/r")
+    assert (rec["deploy"]["sha"], rec["deploy"]["commits"], rec["deploy"]["cards"]) == ("c9", ["c9"], ["t_9"])
+    assert changes()[5]["state"] == "live"
+    release.failed("o/r", rec, "the deploy failed", {"databaseId": 55})
+    release.roll_back({**RUN_DEPLOY, "branch": branch, "sha": "c9"})
+    release.rollbacks()
+    [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
+    assert revert[1] == ["revert", "--no-edit", "c9"]
+
+
+def test_a_change_the_roll_back_reverted_reads_rolled_back_when_it_is_enrolled_late(deploying, not_live):
+    deploying.merge(5, "Change 5")  # its run is not done: the release of 7 carries its commit
+    not_live(live_check=[f"o/r={CHECK}"])
+    assert deploy()["commits"] == ["c5", "c7"]
+    release.roll_back(RUN_DEPLOY)
+    while deploy()["sha"] != "r90":
+        release.tick()
+    finished(deploying, "t_5", 5, "Change 5")
+    release.releases()
+    assert changes()[5]["state"] == "not-live" and opened() == [] and deploy()["state"] == "following"
+    deploying.runs["r90"] = [deploy_run()]
+    settled()
+    assert (deploy()["sha"], deploy()["state"]) == ("r90", "live") and release.load("o/r")["live"] == "r90"
+    assert [changes()[n]["state"] for n in (5, 7)] == ["rolled-back"] * 2
+    assert patch_to("c5") not in [argv for argv, _ in patches(deploying)]
+
+    finished(deploying, "t_15", 15, "Change 15")  # one enrolled later still: its commit was reverted
+    deploying.prs["https://github.com/o/r/pull/15"] = {**deploying.prs["https://github.com/o/r/pull/7"], "number": 15,
+                                                       "url": "https://github.com/o/r/pull/15",
+                                                       "mergeCommit": {"oid": "c5"}}
+    release.releases()
+    assert changes()[15]["state"] == "rolled-back" and deploy()["sha"] == "r90"
+
+
+def test_a_roll_back_that_failed_is_stopped_before_a_waiting_change_is_released(deploying, not_live):
+    not_live(deploy_branch=["o/r=main"])
+    release.roll_back(RUN_DEPLOY)
+    while deploy()["sha"] != "r90":
+        release.tick()
+    finished(deploying, "t_11", 11, "Change 11")
+    deploying.merge(11, "Change 11")
+    deploying.runs["r90"] = [deploy_run(conclusion="failure")]
+    release.tick()  # the roll back's deploy fails; the change waits
+    assert (deploy()["sha"], deploy()["state"]) == ("r90", "failed") and changes()[11]["state"] == "merged"
+    release.tick()
+    [line] = told(deploying, "stuck:r90")
+    assert "The roll back is not live either" in line
+    release.tick()
+    assert (deploy()["sha"], deploy()["rollback"], deploy()["commits"]) == ("c11", False, ["c11"])
+
+
+@pytest.mark.parametrize("branch", ["production", "main"])
+def test_a_revert_merged_at_another_head(deploying, not_live, branch):
+    not_live(deploy_branch=[f"o/r={branch}"])
+    release.roll_back(RUN_DEPLOY)
+    release.rollbacks()
+    pr = deploying.prs[REVERT_URL]
+    pr.update(headRefOid="h91", state="MERGED", mergeCommit={"oid": "r90"})  # Update branch, then merged by hand
+    deploying.branches["main"].append("r90")
+    release.rollbacks()
+    release.rollbacks()
+    d = deploy()
+    if branch == "main":
+        assert (d["sha"], d["rollback"], d["state"]) == ("r90", True, "following")
+        return
+    assert (d["sha"], d["state"]) == ("c7", "stuck")
+    assert d["revert"]["why"] == "The roll back was merged to main with commits it did not make, and was not released"
+
+
+def test_a_merge_github_accepts_and_never_makes_stops_after_an_hour(deploying, not_live):
+    reverting(deploying, not_live)
+    deploying.merge_ignored = True
+    release.rollbacks()
+    assert (deploy()["state"], deploy()["revert"]["step"]) == ("failed", "pr")
+    later(deploying, 61, since=deploy()["revert"]["at"])
+    release.rollbacks()
+    d = deploy()
+    assert d["state"] == "stuck" and not release.busy(release.load("o/r"))
+    assert d["revert"]["why"] == "The roll back was not merged: GitHub did not merge it within 60 minutes"
+
+
+def test_a_rebase_merge_is_reverted_whole(deploying, not_live):
+    not_live(deploy_branch=["o/r=main"])
+    rec = release.load("o/r")
+    rec["deploy"]["state"] = "live"
+    release.save(rec)
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.branches["main"].append("a9")  # rebase and merge: two commits, the last one is the merge commit
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert (deploy()["sha"], deploy()["commits"]) == ("c9", ["a9", "c9"])

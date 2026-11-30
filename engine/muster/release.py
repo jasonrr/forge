@@ -545,9 +545,11 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     prior = rec["deploy"]
     if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
         stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
+    after = prior and {"sha": prior["sha"], "state": prior["state"]}  # where the branch was, and how that ended
     if prior and prior["state"] in FOLLOWED:
         cards = prior["cards"] + [c for c in cards if c not in prior["cards"]]
         commits = prior["commits"] + [c for c in commits if c not in prior["commits"]]
+        after = prior.get("after")
     outcome = f"Released with PR #{target['number']}" if target else f"Released {sha[:7]}"
     for c in rec["changes"]:
         if c["card"] in cards and c["request"]:
@@ -557,7 +559,8 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
         stale(rec["standing"], outcome)
         rec["standing"] = None
     rec["deploy"] = {"sha": sha, "branch": rec["branch"], "commits": commits, "cards": cards, "moved_at": time.time(),
-                     "state": "following", "run": None, "tries": 0, "output": "", "rollback": rollback}
+                     "state": "following", "run": None, "tries": 0, "output": "", "rollback": rollback,
+                     "after": after or None}
     rec["moving"] = None
     save(rec)
     if still_held:
@@ -577,15 +580,26 @@ def carried(repo, rec, change):
     return change["sha"] in d["commits"] or waiting(repo, d["sha"], change["sha"])[0] in ("identical", "behind")
 
 
-def join(rec, change):
+def as_ended(state):
+    """A change's state on a branch whose last release ended `state`: live, released, or not live."""
+    return {"live": {"state": "live", "live_at": time.time()}, "released": {"state": "released"}}.get(
+        state, {"state": "not-live"})
+
+
+def join(repo, rec, change):
     """A change the recorded deploy already carried rides with it, as the cards it carried are now: its commit is
     never deployed again, never asked about, and the deploy's commit never moves back. Its commit joins the deploy's,
     in the order they merged, so a roll back reverts it. A roll back's deploy holds the change unreverted: it is live,
-    released or not live as that deploy ended, and never reads rolled back."""
+    released or not live as that deploy ended, and never reads rolled back. A commit the branch held before this
+    deploy (an earlier release carried it) ends as that release did, and is never the deploy's to revert."""
     d = rec["deploy"]
     if d["rollback"]:
-        change.update({"live": {"state": "live", "live_at": time.time()}, "released": {"state": "released"}}.get(
-            d["state"], {"state": "not-live"}), decision=None)
+        change.update(as_ended(d["state"]), decision=None)
+        save(rec)
+        return
+    after = d.get("after")
+    if after and waiting(repo, after["sha"], change["sha"])[0] in ("identical", "behind"):
+        change.update(as_ended(after["state"]), decision=None)
         save(rec)
         return
     peer = next((c for c in rec["changes"] if c["card"] in d["cards"]), {"state": "deploying"})
@@ -596,6 +610,20 @@ def join(rec, change):
         at = change["merged_at"] or ""
         d["commits"].insert(next((i for i, c in enumerate(d["commits"]) if when.get(c, "") > at), len(d["commits"])),
                             change["sha"])
+    save(rec)
+
+
+def undone(rec, change):
+    """A change whose commit a released roll back reverted: it reads rolled back once that roll back is live or
+    released, rides with its deploy while it is followed, and is never released or asked about."""
+    d = rec["deploy"]
+    if d["rollback"] and d["state"] in FOLLOWED:
+        d["cards"].append(change["card"])
+        change.update(state="not-live", decision=None)
+    elif d["rollback"] and d["state"] not in ("live", "released"):
+        change.update(state="not-live", decision=None)
+    else:
+        change.update(state="rolled-back", decision=None)
     save(rec)
 
 
@@ -672,8 +700,10 @@ def releases():
                 save(rec)
                 continue
             for change in fresh:
-                if carried(repo, rec, change):
-                    join(rec, change)
+                if change["sha"] in rec.get("reverted", ()):
+                    undone(rec, change)
+                elif carried(repo, rec, change):
+                    join(repo, rec, change)
             fresh = [c for c in fresh if c["state"] == "merged"]
             if not fresh:
                 continue
@@ -681,8 +711,13 @@ def releases():
                 if busy(rec):  # a roll back in progress: they wait for a later pass
                     continue
                 newest = fresh[-1]
-                begin_deploy(repo, rec, newest["sha"],  # every merged commit is on the branch: a tie is carried
-                             [c["sha"] for c in upto(rec, newest, [c["sha"] for c in rec["changes"]])])
+                # every merged commit is on the branch: a tie is carried. After a release, the deploy carries every
+                # commit the branch gained since, so a rebase merge's commits are all reverted by a roll back
+                shas = [c["sha"] for c in upto(rec, newest, [c["sha"] for c in rec["changes"]])]
+                if rec["deploy"]:
+                    status, gained = waiting(repo, rec["deploy"]["sha"], newest["sha"])
+                    shas = [c["sha"] for c in gained] if status == "ahead" else shas
+                begin_deploy(repo, rec, newest["sha"], shas)
             elif rule == "by-itself":
                 move(repo, rec, fresh[-1])
             else:
@@ -1209,11 +1244,11 @@ REVERTING = ("start", "pr", "merged")  # the steps of a revert in flight
 
 
 def busy(rec):
-    """True while a roll back is in progress: its revert is in flight, or its deploy is still followed. No release
-    moves the deploy branch meanwhile, so none overwrites the record of the revert."""
+    """True while a roll back is in progress: its revert is in flight, or its deploy is still followed, or failed and
+    not yet stopped. No release moves the deploy branch meanwhile, so none overwrites the record of the revert."""
     d = rec["deploy"] or {}
     return (d.get("state") == "failed" and (d.get("revert") or {}).get("step") in REVERTING
-            or bool(d.get("rollback")) and d.get("state") in FOLLOWED)
+            or bool(d.get("rollback")) and d.get("state") in (*FOLLOWED, "failed"))
 
 
 def stuck(repo, rec, why):
@@ -1304,9 +1339,15 @@ def revert_merge(repo, rec):
     try:
         pr = decisions.view(revert["pr"], "state,headRefOid,mergeCommit,mergeStateStatus,statusCheckRollup,"
                             "isCrossRepository,baseRefName", decisions.human_gh_env())
-        if pr["state"] == "MERGED" and ours(pr, rec):
+        late = time.time() - revert["at"] > DEPLOY_WAIT
+        if pr["state"] == "MERGED" and (ours(pr, rec) or rec["branch"] == rec["base"]):
+            # one merged at another head is on the base, so on a base that deploys: released and followed all the same
             revert.update(sha=pr["mergeCommit"]["oid"], step="merged")
             save(rec)
+            return
+        if pr["state"] == "MERGED":
+            stuck(repo, rec, f"The roll back was merged to {rec['base']} with commits it did not make, and was not "
+                             "released")
             return
         if pr["state"] != "OPEN":
             stuck(repo, rec, f"The roll back was not merged: its pull request is {pr['state'].lower()}")
@@ -1318,7 +1359,10 @@ def revert_merge(repo, rec):
         if word == "green":
             core.run(["gh", "pr", "merge", revert["pr"], "--squash", "--match-head-commit", revert["head"]],
                      env=decisions.human_gh_env())
-            return
+            # read back on the next pass; once DEPLOY_WAIT is past, now: a merge GitHub accepted and never made
+            # (a merge queue) must not keep the roll back in progress for good
+            if not late or decisions.view(revert["pr"], "state", decisions.human_gh_env())["state"] == "MERGED":
+                return
     except core.CommandError as error:
         if time.time() - revert["at"] <= DEPLOY_WAIT:
             raise
@@ -1326,8 +1370,10 @@ def revert_merge(repo, rec):
         return
     if word == "no":
         stuck(repo, rec, f"The roll back was not merged: {why}")
-    elif time.time() - revert["at"] > DEPLOY_WAIT:
-        stuck(repo, rec, f"The roll back was not merged: its checks did not pass within {DEPLOY_WAIT // 60} minutes")
+    elif late:
+        stuck(repo, rec, "The roll back was not merged: " + (
+            f"its checks did not pass within {DEPLOY_WAIT // 60} minutes" if word == "wait"
+            else f"GitHub did not merge it within {DEPLOY_WAIT // 60} minutes"))
 
 
 def revert_release(repo, rec):
@@ -1348,7 +1394,14 @@ def revert_release(repo, rec):
         except Refused as why:
             stuck(repo, rec, f"The roll back was merged and not released: {why}")
             return
+    rec["reverted"] = rec.get("reverted", []) + [c for c in d["commits"] if c not in rec.get("reverted", [])]
     begin_deploy(repo, rec, sha, [sha], cards=list(d["cards"]), rollback=True)
+
+
+def reason(error):
+    """What failed, in git's last line that is not a hint: a conflict ends in advice, not in the cause."""
+    said = [line for line in str(error).strip().splitlines() if not line.startswith("hint:")]
+    return adhoc.said(said[-1]) if said else adhoc.last_line(error)
 
 
 def revert_step(repo, rec):
@@ -1358,7 +1411,7 @@ def revert_step(repo, rec):
         try:
             revert_pr(repo, rec)
         except (core.CommandError, core.LaunchError) as error:
-            stuck(repo, rec, f"The roll back could not be made by code: {adhoc.last_line(error)}")
+            stuck(repo, rec, f"The roll back could not be made by code: {reason(error)}")
     elif step == "pr":
         revert_merge(repo, rec)
     else:
