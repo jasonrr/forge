@@ -136,6 +136,7 @@ def issue_data(repo, number):
 
 
 NEEDED = "needed.json"  # <intake dir>/<card>/needed.json: a labelled issue that waits for a design (need_design)
+HANDED = "handed.json"  # <intake dir>/<card>/handed.json: the label event a bug run was handed off under (hand_off_bug)
 
 
 def issue_card(repo, number):
@@ -333,6 +334,21 @@ def issue_run(repo, number):
     return None
 
 
+def handed(repo, number, event_id):
+    """The card of a registered run that this approval event was already handed off to, or None. Whatever became of
+    that run since (done, retired, archived), the same event never starts another: a relabel does."""
+    for file in sorted(core.intake_dir().glob(f"*/{HANDED}")):
+        try:
+            rec = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        card = file.parent.name
+        if ((str(rec.get("repo", "")).lower(), rec.get("issue"), rec.get("event")) == (repo.lower(), number, event_id)
+                and (config.data_dir() / "runs" / card / "run.json").is_file()):  # else a killed tick: try again
+            return card
+    return None
+
+
 def waiting(card):
     """True when the card's "design needed" record is settled: its cue card was made and is no longer ready. A record
     a killed tick left half done is not: need_design runs again (it is idempotent)."""
@@ -354,7 +370,29 @@ def start_issue(repo, issue, card, event, auto=None):
     handed-off route, None after blocking the card."""
     if not handed_off():
         return launch(repo, issue, card, event, auto)
-    return hand_off_bug(repo, issue, card) if auto or is_bug(issue) else need_design(repo, issue, card, event)
+    started = (hand_off_bug(repo, issue, card, event) if auto or is_bug(issue)
+               else need_design(repo, issue, card, event))
+    if started:
+        replace_needed(repo, issue["number"], card)
+    return started
+
+
+def replace_needed(repo, number, card):
+    """A label removed and applied again within one tick: an older "design needed" record of this issue that no run
+    took is replaced by what this card started, a bug run or a newer record (the closing rule in intake() only sees
+    issues that left the list)."""
+    from . import runs
+
+    for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
+        try:
+            rec = json.loads(file.read_text())
+            if (rec.get("card") == card or str(rec.get("repo", "")).lower() != repo.lower()
+                    or rec.get("issue") != number or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
+                continue
+            close_needed(file, rec)
+            print(f"{repo}#{number}: design-needed card {rec['card']} closed, replaced by {card}")
+        except runs.ERRORS as error:
+            print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
 
 
 def hand_off_failed(repo, number, card, what, error):
@@ -370,8 +408,9 @@ def hand_off_failed(repo, number, card, what, error):
             launcher.report_failure(card, what, core.LaunchError(f"{said}. To retry: {retry}"))
 
 
-def hand_off_bug(repo, issue, card):
-    """A labelled bug: a --bug run on the issue's own card, with the issue as quoted data (adhoc.launch_run)."""
+def hand_off_bug(repo, issue, card, event=None):
+    """A labelled bug: a --bug run on the issue's own card, with the issue as quoted data (adhoc.launch_run). The
+    approval event is recorded first, so a run it started is never started again under it (handed)."""
     from . import adhoc, pipeline, runs
 
     number = issue["number"]
@@ -381,6 +420,9 @@ def hand_off_bug(repo, issue, card):
         # subscribe of the same card and chat repeats it harmlessly (Hermes keeps one row per card, platform, chat)
         # A relabel after a run that is done (issue_run let it through) still finds the issue's own branch held by
         # that run until its card is archived: the new run gets a branch of its own.
+        if event is not None:
+            core.save_json(core.intake_dir() / card / HANDED, {"card": card, "repo": repo, "issue": number,
+                                                              "event": event["id"]})
         own = f"{config.settings['branch_prefix']}{number}"
         branch = (f"fix/issue-{number}-{re.sub(r'[^a-z0-9._-]', '', card.lower().removeprefix('t_'))}"
                   if adhoc.branch_holder(repo, own) else None)
@@ -417,18 +459,6 @@ def need_design(repo, issue, card, event):
     except runs.ERRORS as error:
         return hand_off_failed(repo, number, card, "design-needed card", error)
     print(f"{repo}#{number} task {card}: design needed")
-    # A label removed and applied again within one tick: the older record of this issue, if no run took it, is
-    # replaced by this one (the closing rule in intake() only sees issues that left the list).
-    for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
-        try:
-            rec = json.loads(file.read_text())
-            if (rec.get("card") == card or str(rec.get("repo", "")).lower() != repo.lower()
-                    or rec.get("issue") != number or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
-                continue
-            close_needed(file, rec)
-            print(f"{repo}#{number}: design-needed card {rec['card']} closed, replaced by {card}")
-        except runs.ERRORS as error:
-            print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
     return True
 
 
@@ -556,6 +586,10 @@ def intake(repo, dry=False):
             if hold.resolved(repo, number, event["id"]):
                 print(f"{repo}#{number} skipped: approval event {event['id']} already resolved; a new label event "
                       f"is needed")
+                continue
+            if (took := handed(repo, number, event["id"])):
+                print(f"{repo}#{number} skipped: approval event {event['id']} already handed off to run {took}; a new "
+                      f"label event is needed")
                 continue
             if (busy := issue_run(repo, number)):
                 print(f"{repo}#{number} skipped: run {busy} already works on it")

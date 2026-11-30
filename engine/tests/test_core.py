@@ -1292,3 +1292,28 @@ def test_a_newer_design_needed_record_for_the_same_issue_closes_the_older_one(tm
     assert {c[5] for c in kanban_calls(calls, "archive")} == {"t_old", "t_cueold"}
     assert not old.exists() and (core.intake_dir() / "t_abc123" / "needed.json").is_file()
     assert f"{REPO}#397: design-needed card t_old closed, replaced by t_abc123" in capsys.readouterr().out
+
+
+def test_a_handed_off_bug_run_is_not_dispatched_again_under_the_same_label_event(tmp_path, monkeypatch, capsys):
+    # Its card done, then retired or archived: create would make a new card for the same event.
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_abc123",))
+    assert tick() == 0
+    core.save_json(config.data_dir() / "runs" / "t_abc123" / "run.json",
+                   {"card": "t_abc123", "repo": REPO, "issue": 397, "branch": "muster/397"})
+    assert tick() == 0
+    assert len([c for c in calls if c[0] == "launch_run"]) == 1
+    assert "already handed off to run t_abc123; a new label event is needed" in capsys.readouterr().out
+
+
+def test_a_relabel_that_takes_the_bug_route_closes_the_older_design_needed_record(tmp_path, monkeypatch, capsys):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, labels=("bug",))
+    old = core.intake_dir() / "t_old" / "needed.json"
+    core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 1,
+                         "cue": "t_cueold"})
+    assert tick() == 0
+    assert [c for c in calls if c[0] == "launch_run"]
+    assert {c[5] for c in kanban_calls(calls, "archive")} == {"t_old", "t_cueold"}
+    assert not old.exists()
+    assert f"{REPO}#397: design-needed card t_old closed, replaced by t_abc123" in capsys.readouterr().out
