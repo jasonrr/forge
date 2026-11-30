@@ -34,7 +34,7 @@ Follow-ups the investigation turns up become GitHub issues, not part of this fix
 
 Skip this section unless a step above sent you here.
 
-**Check.** Nothing can be handed off from a worktree, because a hand-off needs a new branch and a worktree already holds one for its track. When `git rev-parse --show-toplevel` and `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"` print different paths, run nothing else here: say nothing about handing off and go on as the step that sent you here says. In the main checkout, run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
 
 **Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
 
@@ -51,11 +51,11 @@ List first, with `(default)` after its name, the answer the dev-loop file names:
 
     ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
     OUT=$(<M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>) &&
-      printf '%s' "$OUT" | jq -r '.plan // empty, .design // empty' | while IFS= read -r p; do git -C "$ROOT" ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || rm -f -- "$ROOT/$p"; done
+      printf '%s' "$OUT" | jq -r '.plan // empty, .design // empty' | while IFS= read -r p; do git -C "$ROOT" ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || git -C "$ROOT" check-ignore -q -- "$p" || rm -f -- "$ROOT/$p"; done
 
 - `<branch>` is new and is `feat/<slug>`, `fix/<slug>`, `chore/<slug>` or `deps/<slug>`, in lower case. `<title>` is one line with no quote characters.
 - Add `--issue <n>` when the work came from issue `<n>` and `<M> launch --help | grep -q -- --issue` exits 0.
-- The last line removes the drafts the hand-off took. The launch prints, as `plan` and `design`, the paths its first commit carries, and a draft left in the main checkout would block the pull that later brings the merged file back. It removes a file only when git does not track it.
+- The last line removes the drafts the hand-off took. The launch prints, as `plan` and `design`, the paths of the files it took, and its first commit carries each one git does not ignore. A draft left in the main checkout would block the pull that later brings the merged file back. It removes a file only when git neither tracks nor ignores it: an ignored file is not on the branch, so it stays.
 - After a launch that worked, tell the human: "Handed off on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to handed-off work.
 - A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to work on it together. Do not launch again on another branch.
 - Never pass `--brief` without `--role`.
