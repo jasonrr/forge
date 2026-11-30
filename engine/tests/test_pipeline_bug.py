@@ -273,23 +273,49 @@ def test_a_run_tied_to_an_issue_pages_as_any_ad_hoc_run_does(issue, monkeypatch)
 
 def test_an_issue_with_a_design_needed_record_gives_its_card(issue):
     p = issue
-    record = core.intake_dir() / "t_need" / intake.NEEDED
-    record.parent.mkdir(parents=True)
-    core.save_json(record, {"card": "t_need", "repo": "o/r", "issue": 12, "title": "T", "event": 1})
-    p["board"]["cards"]["t_need"] = "ready"
+    needed(p, "t_need")
     assert design_launch(p)["card"] == "t_need"
     with pytest.raises(core.LaunchError, match="already has run t_need"):
         design_launch(p, "feat/y")
 
 
-def test_a_run_tied_to_an_issue_moves_it_in_the_project_and_never_fails_for_it(issue, monkeypatch):
+def test_a_run_tied_to_an_issue_moves_it_in_the_project_and_never_fails_for_it(issue, monkeypatch, capsys):
     p = issue
     monkeypatch.setattr(intake, "project_status", lambda repo, number: "In Progress")
     card = design_launch(p)["card"]
     assert p["board"]["comments"][card].count("project: In Progress") == 1
+    out, err = capsys.readouterr()  # stdout is the launch JSON's alone
+    assert "project:" not in out and "o/r#12 project: In Progress" in err
 
     def boom(repo, number):
         raise core.CommandError("boom")
     monkeypatch.setattr(intake, "project_status", boom)
     card = design_launch(p, "feat/y")["card"]
     assert "project: failed: boom" in p["board"]["comments"][card]
+
+
+def needed(p, card, status="ready"):
+    """A "design needed" record for o/r#12 and its card."""
+    record = core.intake_dir() / card / intake.NEEDED
+    record.parent.mkdir(parents=True)
+    core.save_json(record, {"card": card, "repo": "o/r", "issue": 12, "title": "T", "event": 1})
+    p["board"]["cards"][card] = status
+
+
+def test_a_finished_design_needed_record_is_not_the_open_one(issue):
+    p = issue
+    needed(p, "t_a", "done")
+    core.save_json(runs.run_dir("t_a") / "run.json", {"card": "t_a", "repo": "o/r", "branch": "feat/old"})
+    assert intake.issue_card("o/r", 12) is None
+    needed(p, "t_b")
+    assert design_launch(p)["card"] == "t_b"
+
+
+def test_a_design_needed_card_is_not_given_a_branch_another_run_holds(issue):
+    p = issue
+    held = adhoc.launch_run(p["clone"]["path"], "feat/x", "Build it", None, design=str(p["design"]))["card"]
+    needed(p, "t_need")
+    with pytest.raises(core.LaunchError, match=f"o/r feat/x already has run {held}"):
+        design_launch(p)
+    assert p["board"]["cards"]["t_need"] == "ready" and not (runs.run_dir("t_need") / "run.json").exists()
+    assert design_launch(p, "feat/y")["card"] == "t_need"

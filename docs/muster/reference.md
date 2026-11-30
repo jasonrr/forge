@@ -141,7 +141,9 @@ nothing built. `Fix it`, or a note, makes the root cause the design, and the run
 
 `--issue <n>` ties a run to an open issue; it goes with `--design`, `--plan`, `--bug` or `--role coder`. Every
 pull request body of the run ends `Closes #<n>`, so the merge closes the issue. `--branch` may be left out: the
-branch is then `<branch_prefix><n>`. The run takes the issue's "design needed" card when there is one. With
+branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" card when there is one (a done
+or archived card is not open); the launch is refused if that card already has a run, or if another run that is not
+archived holds the branch. With
 `--bug`, the issue's text and comments are quoted to the debugger after the report, read once at launch; no other
 start is given issue text. The configured GitHub Project's Status is set as for an issue run.
 

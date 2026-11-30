@@ -548,6 +548,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             directory = runs.run_dir(card)
             if launcher.card_status(card) != "ready" or (directory / "run.json").exists():
                 raise core.LaunchError(f"{repo}#{issue} already has run {card}")
+            held = branch_holder(repo, branch)  # this card was not made with the run:<repo>:<branch> key
+            if held:
+                raise core.LaunchError(f"{repo} {branch} already has run {held}; use a new branch")
             directory.mkdir(parents=True, exist_ok=True)
         else:
             before = int(time.time())
@@ -603,6 +606,19 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if issue is not None:
         intake.project_moved(repo, issue, card)
     return run
+
+
+def branch_holder(repo, branch):
+    """The card of a run, not archived, that holds this branch; or None."""
+    for file in sorted(runs.runs_dir().glob("*/run.json")):
+        try:
+            run = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if (str(run.get("repo", "")).lower(), run.get("branch")) == (repo.lower(), branch) \
+                and launcher.card_status(file.parent.name) != "archived":
+            return file.parent.name
+    return None
 
 
 def read_design(clone, design):

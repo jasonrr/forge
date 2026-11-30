@@ -138,15 +138,23 @@ NEEDED = "needed.json"  # <intake dir>/<card>/needed.json: a labelled issue that
 
 
 def issue_card(repo, number):
-    """The card of this issue's "design needed" record, or None."""
+    """The card of this issue's open "design needed" record, or None. A done or archived card's record is not open;
+    of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
+    started = None
     for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):
             continue
-        if str(rec.get("repo", "")).lower() == repo.lower() and rec.get("issue") == number:
-            return rec.get("card")
-    return None
+        if str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") != number:
+            continue
+        card = rec.get("card")
+        if launcher.card_status(card) in ("done", "archived"):
+            continue
+        if not (config.data_dir() / "runs" / card / "run.json").exists():
+            return card
+        started = started or card
+    return started
 
 
 def project_status(repo, number):
@@ -180,7 +188,7 @@ def project_moved(repo, number, card):
     except (core.CommandError, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         moved = f"failed: {' '.join(str(error).split())}"
     if moved:
-        print(f"{repo}#{number} project: {moved}")
+        print(f"{repo}#{number} project: {moved}", file=sys.stderr)  # stdout is `muster launch`'s JSON
         with contextlib.suppress(core.CommandError, OSError):
             core.kanban("comment", card, f"project: {moved}")
 
