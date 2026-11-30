@@ -203,6 +203,13 @@ def test_staged_reads_the_index(git):
     assert argvs(git, "diff")[0]["argv"] == [*GIT, "diff", "--cached", "--name-only"]
 
 
+def test_ahead_counts_the_commits_the_base_does_not_have(git):
+    assert publish.ahead(RUN) is True
+    git["ahead"] = "0\n"
+    assert publish.ahead(RUN) is False
+    assert argvs(git, "rev-list")[0]["argv"] == [*GIT, "rev-list", "--count", "origin/main..HEAD"]
+
+
 OPEN = [{"url": "https://github.com/o/r/pull/9", "state": "OPEN"}]
 
 

@@ -318,6 +318,45 @@ def test_a_plan_launch_refuses_a_design_that_differs_from_the_base(env, tmp_path
     assert launch_plan(env, "fix/w", plan_md)["design"] == "docs/decisions/d.md"
 
 
+@pytest.mark.parametrize("staged, ahead, published", [(False, True, True), (False, False, False)])
+def test_a_retry_publishes_a_plan_commit_that_was_not_pushed(env, tmp_path, monkeypatch, staged, ahead, published):
+    """ahead False: the base already holds both files, so there is nothing to commit or push."""
+    p = env
+    p["card"] = launch_plan(p, "fix/y", plan_with_design(p, tmp_path))["card"]
+    real, pushes = publish.publish, []
+
+    def refused(run, message=None, draft=False, pr_body=None):
+        raise core.CommandError("git push: exit 1\nrejected")
+    monkeypatch.setattr(publish, "publish", refused)
+    settle(p)
+    assert "publishing failed" in state(p)["why"] and not state(p).get("plan_committed")
+
+    def recorded(run, message=None, draft=False, pr_body=None):
+        pushes.append(message)
+        return real(run, message, draft, pr_body)
+    monkeypatch.setattr(publish, "publish", recorded)
+    monkeypatch.setattr(publish, "staged", lambda run: staged)  # the commit was made before the push was refused
+    monkeypatch.setattr(publish, "ahead", lambda run: ahead)
+    answer(p, "Retry")
+    advance(p)
+    settle(p)
+    assert state(p)["plan_committed"] is True
+    assert [m for m in pushes if m.startswith("plan: ")] == (["plan: plan"] if published else [])
+
+
+def test_a_session_after_the_plan_commit_does_not_write_the_plan_again(env, tmp_path):
+    p = env
+    launched = launch_plan(p, "fix/y", plan_with_design(p, tmp_path))
+    p["card"] = launched["card"]
+    to_review(p)
+    plan_md = Path(launched["worktree"]) / launched["plan"]
+    plan_md.unlink()  # as record does before the pull request is ready
+    settle(p)  # no findings file: the human is asked
+    answer(p, "Retry")
+    advance(p)
+    assert state(p)["sessions"][0]["role"] == "reviewer" and not plan_md.exists()
+
+
 # The plan step
 
 

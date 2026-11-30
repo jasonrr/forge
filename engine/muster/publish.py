@@ -126,6 +126,12 @@ def staged(run):
     return bool(core.run([*git_of(run), "diff", "--cached", "--name-only"], env=repo_only_env()).strip())
 
 
+def ahead(run):
+    """Whether HEAD holds a commit origin/<base> does not: something to push."""
+    return core.run([*git_of(run), "rev-list", "--count", f"origin/{run['base']}..HEAD"],
+                    env=repo_only_env()).strip() != "0"
+
+
 def head(run):
     return core.run([*git_of(run), "rev-parse", "HEAD"], env=repo_only_env()).strip()
 
@@ -154,7 +160,7 @@ def publish(run, message=None, draft=False, pr_body=None):
         email = core.run(["git", "-C", run["clone"], "config", "user.email"]).strip()
         core.run([*git, "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-q", "--no-verify",
                   "-m", message or run["title"]], env=repo_only_env())
-    if core.run([*git, "rev-list", "--count", f"origin/{run['base']}..HEAD"], env=repo_only_env()).strip() == "0":
+    if not ahead(run):
         raise core.LaunchError(f"the {run['role']} changed nothing: there is nothing to publish")
     core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())
     if not open_prs(run):

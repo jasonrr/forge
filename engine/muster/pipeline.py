@@ -381,7 +381,7 @@ def ensure_sessions(run, state):
         adhoc.role_prepare(run, rec["path"], git_dir)  # records where git lives, runs the repo's prepare, once
         if state.get("design"):  # after role_prepare's untracked list, so the first commit carries the design
             place_design(run, rec["path"], state["design"])
-        elif run.get("plan"):
+        elif run.get("plan") and not state.get("plan_committed"):  # later the branch holds them, until record
             place_docs(run, rec["path"])
         role_run = {**run, "role": rec["role"]}
         contract = roles.resolve(role_run)
@@ -439,14 +439,15 @@ def place_docs(run, worktree, fresh=False):
 
 def commit_plan(run, state):
     """A --plan run's first commit, `plan: <name>`: the plan and the design its header names and nothing else, as
-    accept_plan makes it for a --design run. Safe to repeat: nothing staged makes no commit."""
+    accept_plan makes it for a --design run. Safe to repeat: nothing staged makes no commit, and a commit an earlier try
+    made is still pushed and gets its pull request."""
     if state.get("plan_committed") or not run.get("plan"):
         return
     publish.guard(run)
     publish.refuse_merged(run)
     place_docs(run, run["worktree"], fresh=True)
     publish.stage_paths(run, add=[run[key] for key in ("plan", "design") if run.get(key)])
-    if publish.staged(run):
+    if publish.staged(run) or publish.ahead(run):
         publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
                         pr_body=checklist(state["tasks"]))
     link = f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}"
