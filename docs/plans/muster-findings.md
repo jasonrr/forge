@@ -161,3 +161,10 @@ Gathered by searching the transcripts in `~/.claude/projects/-Users-jasonrosoff-
 
 - **What happened:** a task "add a file BREAK_DEPLOY" stopped with the coder asking whether blocking deploys was intended; after a typed yes, the branch review had the file removed and an empty pull request was merged.
 - **Expected:** nothing to change; recorded so a live check breaks things with a hand-made commit, not a handed-off task.
+
+## 26. A released run's status follows today's settings, not what happened (phase 9 live run)
+
+- **What happened:** after the repository's rules were removed from the settings, every run that had read "✅ Live" or "↩️ Rolled back" read "Session ended · the builder is not running" with `"release": null`. With `deploy_branch` changed from `production` to `main`, runs released to `production` read "Live · PR #n on main".
+- **Command:** `muster status --json` before and after editing `config.toml`.
+- **Expected:** the release record says which branch a change was released to, and status shows a finished release whatever the settings say now. Small: it only shows when settings change after a release.
+- **Also checked here:** Home's model (`herdr/mods/forge/model.js`: `musterEntry`, `musterView`, `releaseWord`) read this run's real `status --json` with no error, and gave "live" and "rolled back" for the 13 live and 2 rolled-back runs. The clicks in Home were not made.
