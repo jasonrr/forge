@@ -367,7 +367,8 @@ hold:
 
 Otherwise the card waits for your tap and says which condition failed. A merge that is waiting for checks falls back
 to your tap after an hour. A merge by itself is the same squash, pinned to the reviewed commit, that your tap makes,
-and you are told in one line.
+and you are told in one line. Once you chose Leave PR open or sent the work back, no later recommendation for that
+commit merges without your tap.
 
 Cautions:
 
@@ -404,6 +405,10 @@ When the deploy branch is the base branch, the merge is the release. There is no
 After a release, or after a merge when the base branch deploys, muster first follows your repository's own deploy: it
 never runs one. The deploy is the GitHub Actions runs GitHub starts for that commit on the deploy branch from
 the push. Then it runs `live_check`.
+
+A release made while an earlier deploy is still followed takes it over, and the earlier commit's runs are still
+followed. A newer run of the same workflow stands for an older one; a workflow the newer commit did not run, or
+skipped, is still judged by the older run.
 
 The check is your command. It runs in `/bin/sh`, in an empty folder, not in a checkout, with `LIVE_SHA` (the released
 commit), `LIVE_BRANCH` and `LIVE_REPO` set, and has 300 seconds. It runs outside any sandbox with your `gh` login.

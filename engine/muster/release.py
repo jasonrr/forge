@@ -539,7 +539,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     """Record the deploy a move to `sha` started, for task 6 to follow. Without `cards`, every change the move carried
     becomes `deploying` and its decision is cleared in the same save, so a saved decision is acted on once. With
     `cards` (a roll back passes the failed deploy's), no change's state moves. A deploy still being followed is taken
-    over: its cards and commits come first."""
+    over: its cards and commits come first, and its commit's deploy runs are still followed (`earlier`)."""
     target = next((c for c in rec["changes"] if c["sha"] == sha), None)
     if cards is None:
         carried = upto(rec, target, commits)
@@ -550,7 +550,9 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
         stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
     after = prior and {"sha": prior["sha"], "state": prior["state"]}  # where the branch was, and how that ended
+    earlier = []
     if prior and prior["state"] in FOLLOWED:
+        earlier = [*prior.get("earlier", []), {"sha": prior["sha"], "branch": deployed_to(rec, prior)}]
         cards = prior["cards"] + [c for c in cards if c not in prior["cards"]]
         commits = prior["commits"] + [c for c in commits if c not in prior["commits"]]
         after = prior.get("after")
@@ -564,7 +566,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
         rec["standing"] = None
     rec["deploy"] = {"sha": sha, "branch": rec["branch"], "commits": commits, "cards": cards, "moved_at": time.time(),
                      "state": "following", "run": None, "tries": 0, "output": "", "rollback": rollback,
-                     "after": after or None}
+                     "after": after or None, "earlier": earlier}
     rec["moving"] = None
     save(rec)
     if still_held:
@@ -844,17 +846,35 @@ def to_check(rec, run):
     save(rec)
 
 
+def standing_runs(listed):
+    """The runs that judge a deploy, from each followed commit's runs, oldest commit first. A newer commit holds the
+    older ones, so its runs of a workflow stand for theirs. A workflow it never ran, or only skipped (a path filter),
+    deployed nothing of them: the older runs stand."""
+    standing = {}
+    for found in listed:
+        names = {}
+        for r in found:
+            names.setdefault(r["workflowName"], []).append(r)
+        for name, group in names.items():
+            if name not in standing or any(r["conclusion"] not in ("skipped", "neutral") for r in group):
+                standing[name] = group
+    return [r for group in standing.values() for r in group]
+
+
 def follow(repo, rec):
-    """For a deploy `following`: read the deploy branch's push runs for its commit. One still running is waited for,
+    """For a deploy `following`: read the deploy branch's push runs for its commit, and for each commit it took over
+    (standing_runs); its own commit gets RUN_GRACE to show a run before an older one is judged. One still running is waited for,
     up to DEPLOY_WAIT; one that did not pass fails the deploy; once all passed, the live check runs. A branch that
     starts no run gets RUN_GRACE to show one, then goes to the check with `run` None. Runs that cannot be read (gh
     logged out, a token without Actions, one failed call on waking) are read again each pass; after DEPLOY_WAIT a repo
     with a live check goes to it with `run` None, since unread runs say nothing of the site, and a repo with none fails
     the deploy, so the human is told. Reads only: a replay reads again."""
     d = rec["deploy"]
+    heads = [*d.get("earlier", []), {"sha": d["sha"], "branch": deployed_to(rec)}]
     try:
-        found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", d["sha"], "--branch",
-                                     deployed_to(rec), "--event", "push", "--json", RUNS], env=decisions.human_gh_env()))
+        listed = [json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", h["sha"], "--branch", h["branch"],
+                                       "--event", "push", "--json", RUNS], env=decisions.human_gh_env()))
+                  for h in heads]
     except (core.CommandError, ValueError) as error:
         if time.time() - d["moved_at"] <= DEPLOY_WAIT:
             raise
@@ -864,9 +884,11 @@ def follow(repo, rec):
             return
         failed(repo, rec, f"GitHub's deploy runs could not be read within {DEPLOY_WAIT // 60} minutes", d["run"])
         return
+    if not listed[-1] and time.time() - d["moved_at"] < RUN_GRACE:
+        return
+    found = standing_runs(listed)
     if not found:
-        if time.time() - d["moved_at"] >= RUN_GRACE:
-            to_check(rec, None)
+        to_check(rec, None)
         return
     running = next((r for r in found if r["status"] != "completed"), None)
     if running:

@@ -1369,6 +1369,52 @@ def test_a_newer_release_takes_over_the_one_being_followed(deploying, released):
     assert [key for _, key, _ in deploying.told] == ["live:c9"]
 
 
+def taken_over(deploying, released):
+    """PR #7 released and its deploy run still running, then PR #9 released over it."""
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run("in_progress", None)]
+    release.deploys()
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert (deploy()["sha"], deploy()["cards"]) == ("c9", ["t_7", "t_9"])
+
+
+@pytest.mark.parametrize("newer", [[], [deploy_run(conclusion="skipped", n=2)],
+                                   [{**deploy_run(n=2), "workflowName": "ci"}]])
+def test_a_taken_over_deploy_that_fails_is_never_live(deploying, released, newer):
+    taken_over(deploying, released)
+    deploying.runs["c9"] = newer
+    later(deploying, 6)
+    release.deploys()
+    assert deploy()["state"] == "following"
+    deploying.runs["c7"] = [deploy_run(conclusion="failure")]
+    release.deploys()
+    assert (deploy()["state"], deploy()["why"], deploy()["failed_run"]["databaseId"]) == ("failed", "the deploy failed", 1)
+    assert [c["state"] for c in changes().values()] == ["not-live", "not-live"] and live_checks(deploying) == []
+
+
+def test_a_newer_run_of_the_same_workflow_stands_for_the_one_it_took_over(deploying, released):
+    taken_over(deploying, released)
+    deploying.runs["c7"] = [deploy_run(conclusion="cancelled")]
+    release.deploys()
+    assert deploy()["state"] == "following"  # c9's run has RUN_GRACE to appear
+    deploying.runs["c9"] = [deploy_run(n=2)]
+    release.deploys()
+    assert [c["state"] for c in changes().values()] == ["live", "live"]
+
+
+def test_a_second_takeover_still_follows_the_first_deploy(deploying, released):
+    taken_over(deploying, released)
+    finished(deploying, "t_11", 11, "Change 11")
+    deploying.merge(11, "Change 11")
+    release.releases()
+    deploying.runs["c7"] = [deploy_run(conclusion="failure")]
+    later(deploying, 6)
+    release.deploys()
+    assert deploy()["sha"] == "c11" and deploy()["state"] == "failed"
+
+
 def test_a_later_live_release_makes_an_earlier_not_live_change_live(deploying, released):
     released(live_check=[f"o/r={CHECK}"])
     deploying.runs["c7"] = [deploy_run(conclusion="failure")]

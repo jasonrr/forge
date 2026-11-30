@@ -82,6 +82,21 @@ def test_a_second_recommend_for_the_same_head_makes_no_second_request(world, tmp
     assert len(decisions.for_ledger("t_1", "build")) == 1
 
 
+@pytest.mark.parametrize("said", [{"action": "nothing"}, {"action": "send-back"},
+                                  {"text": "do not merge: rename the column first"}])
+def test_a_head_the_human_held_back_is_never_merged_by_the_rule(world, tmp_path, capsys, monkeypatch, told, said):
+    rule(monkeypatch, "wait", "its checks pass")
+    first = recommended(tmp_path, capsys)
+    decisions.transition(first["id"], ("open",), "answered", answer=said)
+    decisions.transition(first["id"], ("answered",), "done", outcome="done")
+    rule(monkeypatch, "merge", None)
+    again = recommended(tmp_path, capsys)
+    assert again["id"] != first["id"] and again["status"] == "open" and again["rule"]["state"] == "ask"
+    assert text(again).endswith(decisions.rule_line(again["rule"])) and "this commit" in again["rule"]["why"]
+    release.merges()
+    assert decisions.load(again["id"])["status"] == "open" and world.merge_calls() == []
+
+
 def ruled(world):
     return build(world, {"action": "merge", "by": "rule"}, rule={"state": "merge", "why": None})
 

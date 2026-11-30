@@ -417,6 +417,8 @@ def recommend(args):
             word, why = release.merge_rule(run, args.pr, args.head)
         except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
             word, why = "ask", f"the rule could not be checked ({redact(' '.join(str(caught).split()))[:200]})"
+        if word and held_back(args.ledger, args.head):
+            word, why = "ask", "you already left it open or sent it back at this commit"
     order = [args.choice] + [a for a in LABELS if a != args.choice and not (skipped and a == "send-back")]
     sent = sum(1 for r in for_ledger(args.ledger, "feedback") if r["status"] == "done" and r.get("outcome") in SENT)
     pr = progress.pr_name(args.pr)
@@ -467,6 +469,13 @@ def withdrawable(req, choice):
     by_rule = (req.get("answer") or {}).get("by") == "rule"
     return bool(req.get("rule")) and choice != req.get("recommended") and (
         req["status"] == "open" or (req["status"] == "answered" and by_rule))
+
+
+def held_back(ledger, head):
+    """True when the human answered a build request for this head with anything but a merge (Leave PR open, a send-back,
+    typed words): no later recommendation lets the rule override that."""
+    answers = (r.get("answer") or {} for r in for_ledger(ledger, "build") if r.get("head") == head)
+    return any(a.get("by") != "rule" and ("text" in a or a.get("action") in ("nothing", "send-back")) for a in answers)
 
 
 def rule_line(rule):
