@@ -427,7 +427,8 @@ def place_design(run, worktree, name):
 
 def place_docs(run, worktree, fresh=False):
     """A --plan run's plan and design in the worktree, from muster's own copies in the run folder. fresh: write them
-    again, so the plan commit holds what was launched, not a session's edit. Never through a link out."""
+    again, so the plan commit holds what was launched, not a session's edit (commit_plan puts the edit back afterwards).
+    Never through a link out."""
     worktree, directory = Path(worktree), runs.run_dir(run["card"])
     for key, copy in (("plan", "plan.md"), ("design", "design.md")):
         if not run.get(key):
@@ -444,16 +445,24 @@ def commit_plan(run, state):
     """A --plan run's first commit, `plan: <name>`: the plan and the design its header names and nothing else, as
     accept_plan makes it for a --design run. Safe to repeat: nothing staged makes no commit, and a commit an earlier try
     made is still pushed and gets its pull request. A path .gitignore covers stays off the branch, as in forge's build:
-    an ignored plan is not linked."""
+    an ignored plan is not linked. A session's edit to either file is not in that commit: it is written back into the
+    worktree afterwards, so it is part of the task's commit, which its reviewer reads."""
     if state.get("plan_committed") or not run.get("plan"):
         return
     publish.guard(run)
     publish.refuse_merged(run)
-    place_docs(run, run["worktree"], fresh=True)
+    worktree = Path(run["worktree"])
+    edits = {run[key]: (worktree / run[key]).read_text() for key in ("plan", "design")
+             if run.get(key) and (worktree / run[key]).is_file()}
+    place_docs(run, worktree, fresh=True)
+    launched = {path: (worktree / path).read_text() for path in edits}
     publish.stage_paths(run, add=[run[key] for key in ("plan", "design") if run.get(key)])
     if publish.staged(run) or publish.ahead(run):
         publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
                         pr_body=checklist(state["tasks"]))
+    for path, text in edits.items():
+        if text != launched[path]:
+            (worktree / path).write_text(text)
     link = (None if publish.ignored(run, run["plan"])
             else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}")
     state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))

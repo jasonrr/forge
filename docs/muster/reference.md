@@ -148,7 +148,8 @@ header names (the line ``**Design:** `docs/decisions/<file>.md` ``, when that fi
 base's copy). It pushes and opens the draft pull request before task 1's check has run, and the checklist links each
 task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch. A file `.gitignore` covers is
 not committed: an ignored plan is not linked, and the Deviations bullets for an ignored design are a pull request
-comment.
+comment. A launch is refused when the plan or the design is on the base with different text. An edit task 1's coder
+makes to either file is not in that first commit; it is in task 1's own commit, where its reviewer sees it.
 Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
 a walled coder, muster's check and commit (the first push opens a draft pull request whose body is a checklist), a
 walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each, three at most.

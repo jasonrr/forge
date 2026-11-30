@@ -477,6 +477,14 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if published is not None and published != design_text:
             raise core.LaunchError(f"docs/decisions/{design_name} on origin/{base} differs from the file given: "
                                    f"push the approved version first")
+    if plan:  # the same for the plan: a --plan launch would overwrite a newer one on the base, and merging reverts it
+        try:
+            published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/plans/{plan_name}"])
+        except core.CommandError:
+            published = None
+        if published is not None and published != plan_text:
+            raise core.LaunchError(f"docs/plans/{plan_name} on origin/{base} differs from the file given: "
+                                   f"launch from the base's version, or push yours first")
     if design:
         try:  # a plan of that name already there: the planner's file would collide with it
             core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:docs/plans/{design_name}"])

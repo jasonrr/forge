@@ -36,17 +36,18 @@ def files(root):
 def env(board, clone, srt, tmp_path, monkeypatch):
     """The pipe fakes, plus git as an accept sees it: stage takes every file under the worktree's docs/ that no
     commit holds yet, the plan's commit takes what is staged, a comment posts once per marker, and the origin's copy
-    of the design is p["origin"] (None: not there)."""
+    of the design is p["origin"] and of the plan p["origin_plan"] (None: not there)."""
     p = fakes(board, srt, monkeypatch)
-    p.update(clone=clone, design=tmp_path / NAME, origin=None, indexed=[], committed=set(), resets=0)
+    p.update(clone=clone, design=tmp_path / NAME, origin=None, origin_plan=None, indexed=[], committed=set(), resets=0)
     p["design"].write_text(DESIGN)
     real_run, inner = core.run, sandbox.run
 
     def fake_run(argv, env=None):
         if argv[:2] == ["git", "-C"] and argv[3:4] == ["show"]:
-            if p["origin"] is None:
+            copy = p["origin_plan"] if "/docs/plans/" in argv[4] or ":docs/plans/" in argv[4] else p["origin"]
+            if copy is None:
                 raise core.CommandError("git -C x: exit 128\nfatal: path does not exist")
-            return p["origin"]
+            return copy
         if argv[:2] == ["git", "-C"] and argv[3:5] == ["cat-file", "-e"]:
             if not p.get("plan_on_base"):
                 raise core.CommandError("git -C x: exit 128\nfatal: path does not exist")
@@ -74,6 +75,8 @@ def env(board, clone, srt, tmp_path, monkeypatch):
         if not message.startswith("plan: "):  # a task's commit, as for --plan
             return task_commit(run, message, draft, pr_body)
         p["plan_commits"].append(message)
+        if run.get("plan"):
+            p["plan_text_at_commit"] = (Path(run["worktree"]) / run["plan"]).read_text()
         p["calls"].append("publish")
         if p["indexed"]:
             p["commits"].append({"message": message, "draft": draft, "body": pr_body, "files": sorted(p["indexed"])})
@@ -284,12 +287,13 @@ def test_a_plan_run_commits_its_plan_and_design_first(env, tmp_path):
     assert launched["plan"] == "docs/plans/plan.md" and launched["design"] == "docs/decisions/d.md"
     worktree = Path(launched["worktree"])
     assert (worktree / launched["plan"]).is_file() and (worktree / launched["design"]).read_text() == DESIGN
-    (worktree / launched["plan"]).write_text("x")  # a session's edit never reaches the plan commit
+    (worktree / launched["plan"]).write_text("x")  # a session's edit is not in the plan commit; it is back in the worktree for the task's commit, which the reviewer reads
     settle(p)
+    assert p["plan_text_at_commit"] == plan_md.read_text()
     assert p["plan_commits"] == ["plan: plan"]
     assert p["staged"] == [([], ["docs/plans/plan.md", "docs/decisions/d.md"])]
     assert p["calls"].index("stage_paths") < p["calls"].index("publish")
-    assert (worktree / launched["plan"]).read_text() == plan_md.read_text()
+    assert (worktree / launched["plan"]).read_text() == "x"
     s = state(p)
     assert s["plan_committed"] is True and s["plan_link"].endswith("/docs/plans/plan.md")
     assert p["bodies"][-1] == pipeline.checklist(s["tasks"], s["plan_link"])
@@ -327,6 +331,17 @@ def test_a_plan_launch_refuses_a_design_that_differs_from_the_base(env, tmp_path
     assert not calls(env["board"], "create")
     env["origin"] = DESIGN
     assert launch_plan(env, "fix/w", plan_md)["design"] == "docs/decisions/d.md"
+
+
+def test_a_plan_launch_refuses_a_plan_that_differs_from_the_base(env, tmp_path):
+    plan_md = plan_with_design(env, tmp_path)
+    env["origin_plan"] = plan_md.read_text() + "newer\n"
+    with pytest.raises(core.LaunchError, match="docs/plans/plan.md on origin/main differs from the file given: "
+                                               "launch from the base's version, or push yours first"):
+        launch_plan(env, "fix/w", plan_md)
+    assert not calls(env["board"], "create")
+    env["origin_plan"] = plan_md.read_text()
+    assert launch_plan(env, "fix/w", plan_md)["plan"] == "docs/plans/plan.md"
 
 
 @pytest.mark.parametrize("staged, ahead, published", [(False, True, True), (False, False, False)])
