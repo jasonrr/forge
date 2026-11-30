@@ -66,6 +66,7 @@ def render(monkeypatch):
     out["duplicate-classifier"] = calls[0]["instructions"]
     out["duplicate-classifier-input"] = calls[0]["input"][0]["text"]
     out["design-review-cue"] = core.REVIEW_CUE
+    out["design-needed-cue"] = config.prompt("design-needed-cue", repo="o/r{x}$y", number=7)
     out["cleanup-warning-cue"] = cleanup.ASK_LINE
     return out
 
@@ -87,7 +88,7 @@ def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
         return set(subprocess.run(["git", "ls-files", *flags, "prompts"], cwd=ROOT, capture_output=True, text=True,
                                   check=True).stdout.split())
 
-    tracked = ls() - ls("--deleted")  # a deletion not yet staged is still in the index
+    tracked = (ls() | ls("--others", "--exclude-standard")) - ls("--deleted")  # a new prompt not yet staged is in no index
     source = "".join(p.read_text() for p in [ROOT / "__init__.py", *(ROOT / "muster").glob("*.py")])
     named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"builder-workflow",
                                                                                 "role-coder", "role-debugger", "role-reviewer", "role-planner"}

@@ -429,7 +429,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError("--role planner runs only inside a pipeline (--design)")
     kind = agent or config.settings["agent_kind"]
     codex_home = None
-    if (role or plan or design or bug is not None) and kind not in ("claude", "codex"):  # pi's and omp's walls: PR 3
+    if (role or plan or design or bug is not None) and kind not in roles.ROLE_KINDS:  # pi's and omp's walls: PR 3
         raise core.LaunchError(f"--role, --plan, --design and --bug run on claude and codex only for now; this run's "
                                f"agent is {kind} (the agent_kind setting, or --agent claude for this run)")
     design_name = design_text = None

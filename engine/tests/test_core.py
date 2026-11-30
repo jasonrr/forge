@@ -23,6 +23,12 @@ JASON = {"login": "jasonrr", "id": 108170}
 OTHER = {"login": "someone", "id": 1}
 
 
+@pytest.fixture(autouse=True)
+def old_route(monkeypatch):
+    """The file's tests predate the handed-off route: pinned to the old builder. A new test sets it to True."""
+    monkeypatch.setattr(intake, "handed_off", lambda: False)
+
+
 def tick(dry_run=False):
     return intake.tick(argparse.Namespace(dry_run=dry_run))
 
@@ -200,7 +206,7 @@ def test_both_briefs_carry_the_note_and_the_activation_rule(tmp_path, monkeypatc
 
 
 def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, branches=(),
-               subs=None, card=None, world=None, boards=("muster",), project=None):
+               subs=None, card=None, world=None, boards=("muster",), project=None, labels=()):
     """Stubs gh and hermes; herdr, git and `gh pr list` are fake_herdr's World.
     `fail_on(argv)` true → that call raises. `branches` are checkouts made earlier by nobody we know."""
     world = world or World(tmp_path)
@@ -209,6 +215,7 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
         world.worktree(clone, b, path=tmp_path / "elsewhere" / b.replace("/", "-"))
     worktree = core.worktrees_dir() / clone.name / "muster-397"
     git_dir = tmp_path / "gitdirs" / "muster-397"
+    completed = set()
 
     def fake_run(argv):
         if fail_on and fail_on(argv):
@@ -227,10 +234,15 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
                 return ""
             assert "labels=agent-ready" in argv[-1] and "state=open" in argv[-1] and "--paginate" in argv
             return "\n".join(json.dumps(i) for i in [
-                {"number": 397, "title": "Add a unit test", "labels": []},
+                {"number": 397, "title": "Add a unit test", "labels": [{"name": n} for n in labels]},
                 {"number": 5, "title": "Not approved", "labels": []},
                 {"number": 6, "title": "A PR with the label", "labels": [], "pull_request": {"url": "x"}},
             ]) + "\n"
+        if argv[:2] == ["gh", "api"] and argv[-1].endswith("/comments?per_page=100"):
+            return "[]"
+        if argv[:2] == ["gh", "api"] and argv[-1].endswith(f"repos/{REPO}/issues/397"):
+            return json.dumps({"number": 397, "title": "Add a unit test", "state": "open", "body": "",
+                               "labels": [{"name": n} for n in labels]})
         if argv[:2] == ["gh", "api"]:
             number = int(argv[-1].split("/issues/")[1].split("/")[0])
             actor = JASON if number == 397 else OTHER
@@ -240,13 +252,20 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
         if argv[:2] == ["hermes", "kanban"]:
             verb = argv[4]
             if verb == "create":
-                return json.dumps({"id": "t_abc123", "status": "ready", "assignee": None,
+                key = argv[argv.index("--idempotency-key") + 1] if "--idempotency-key" in argv else ""
+                return json.dumps({"id": "t_cue" if key.startswith("design-needed:") else "t_abc123",
+                                   "status": "ready", "assignee": None,
                                    "created_at": int(time.time()) - card_age}) + "\n"
+            if verb == "complete":
+                completed.add(argv[5])
+                return ""
             if verb == "show":
+                if argv[5] in completed:
+                    return json.dumps({"task": {"id": argv[5], "status": "done", "assignee": None}})
                 return json.dumps({"task": card or {"id": argv[5], "status": "ready", "assignee": None}})
             if verb == "notify-list":
                 return json.dumps(subs if subs is not None else [{"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profile": "default", "delivery_mode": "notify+wake"}])
-            if verb in ("notify-subscribe", "comment", "block"):
+            if verb in ("notify-subscribe", "comment", "block", "archive"):
                 return ""
         if argv[:2] == ["gh", "project"] and project is not None:
             if argv[2] == "item-edit":
@@ -1112,3 +1131,115 @@ def test_the_old_builders_brief_file_never_holds_issue_text(tmp_path, monkeypatc
     monkeypatch.setattr(core, "run", fake)
     assert tick() == 0
     assert "Add a unit test" not in (git_dir / core.BRIEF_FILE).read_text()
+
+
+SUB = {"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profile": "default",
+       "delivery_mode": "notify+wake"}
+WAKE_SUBS = [SUB, {**SUB, "delivery_mode": "wake"}]
+
+
+def handed_off(tmp_path, monkeypatch, calls, launch=None, **world):
+    """The handed-off route over fake_world; adhoc.launch_run is a recorder that appends to calls."""
+    from muster import adhoc
+
+    monkeypatch.setattr(intake, "handed_off", lambda: True)
+    fake, _, _ = fake_world(tmp_path, calls, **world)
+    monkeypatch.setattr(core, "run", fake)
+
+    def recorder(*args, **kwargs):
+        calls.append(("launch_run", args, kwargs))
+        if isinstance(launch, Exception):
+            raise launch
+        return {"state": "working", "pane": "p"}
+
+    monkeypatch.setattr(adhoc, "launch_run", recorder)
+
+
+def kanban_calls(calls, verb):
+    return [c for c in calls if isinstance(c, list) and c[:2] == ["hermes", "kanban"] and c[4] == verb]
+
+
+def test_a_labelled_bug_is_handed_off_with_the_issue_as_data(tmp_path, monkeypatch):
+    from muster import pipeline
+
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, labels=("bug",))
+    assert tick() == 0
+    [run] = [c for c in calls if c[0] == "launch_run"]
+    _, args, kwargs = run
+    assert kwargs["bug"] == pipeline.BUG_FROM_ISSUE and kwargs["issue"] == 397 and kwargs["card"] == "t_abc123"
+    assert args[1] is None and args[2] == "Add a unit test"
+    sub = next(c for c in kanban_calls(calls, "notify-subscribe") if c[5] == "t_abc123")
+    assert calls.index(sub) < calls.index(run)
+    assert not any(isinstance(c, list) and c[:3] == ["herdr", "agent", "start"] for c in calls)
+
+
+def test_a_labelled_feature_opens_a_design_needed_card_and_starts_nothing(tmp_path, monkeypatch):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    assert tick() == 0
+    assert not any(c[0] == "launch_run" for c in calls)
+    record = json.loads((core.intake_dir() / "t_abc123" / "needed.json").read_text())
+    assert record["issue"] == 397 and record["cue"] == "t_cue"
+    [create] = [c for c in kanban_calls(calls, "create")
+                if c[c.index("--idempotency-key") + 1] == "design-needed:t_abc123"]
+    assert create[-1] == "radicalcandorai#397: design needed"
+    sub = next(c for c in kanban_calls(calls, "notify-subscribe") if c[5] == "t_cue")
+    assert sub[sub.index("--delivery-mode") + 1] == "wake"
+    [complete] = [c for c in kanban_calls(calls, "complete") if c[5] == "t_cue"]
+    summary = complete[complete.index("--summary") + 1]
+    assert summary.startswith(f"Design needed: {REPO}#397.") and len(summary) <= 200
+    assert calls.index(create) < calls.index(sub) < calls.index(complete)
+
+
+def test_a_second_tick_leaves_a_waiting_design_needed_card_alone(tmp_path, monkeypatch, capsys):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60)
+    core.save_json(core.intake_dir() / "t_abc123" / "needed.json",
+                   {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
+                    "cue": "t_cue"})
+    assert tick() == 0
+    assert not [c for c in kanban_calls(calls, "create") if "design-needed:t_abc123" in c]
+    assert "card exists" in capsys.readouterr().out
+
+
+def test_an_issue_a_live_run_names_gets_no_card(tmp_path, monkeypatch, capsys):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    core.save_json(config.data_dir() / "runs" / "t_run" / "run.json", {"repo": REPO, "issue": 397})
+    assert tick() == 0
+    assert not kanban_calls(calls, "create")
+    assert f"{REPO}#397 skipped: run t_run already works on it" in capsys.readouterr().out
+
+
+def test_a_design_needed_record_is_closed_when_its_issue_leaves_the_list(tmp_path, monkeypatch, capsys):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    old = core.intake_dir() / "t_old" / "needed.json"
+    core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 900, "title": "Gone", "event": 1, "cue": "t_cue900"})
+    assert tick() == 0
+    assert {c[5] for c in kanban_calls(calls, "archive")} == {"t_old", "t_cue900"}
+    assert not old.exists()
+    assert f"{REPO}#900: design-needed card closed, the issue left the list" in capsys.readouterr().out
+
+
+def test_a_failed_hand_off_blocks_the_card(tmp_path, monkeypatch):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, launch=core.LaunchError("--role needs the sandbox runtime"),
+               labels=("bug",))
+    assert tick() == 1
+    [block] = blocks([c for c in calls if isinstance(c, list)])
+    assert block[5:8] == ["--kind", "capability", "t_abc123"]
+    assert "remove the agent-ready label, wait one tick, and apply it again" in block[8]
+
+
+def test_dry_run_names_the_route(tmp_path, monkeypatch, capsys):
+    calls = []
+    (tmp_path / "bug").mkdir()
+    (tmp_path / "feature").mkdir()
+    handed_off(tmp_path / "bug", monkeypatch, calls, labels=("bug",))
+    assert tick(dry_run=True) == 0
+    assert "would hand off as a bug" in capsys.readouterr().out
+    handed_off(tmp_path / "feature", monkeypatch, calls)
+    assert tick(dry_run=True) == 0
+    assert "would ask for a design" in capsys.readouterr().out

@@ -60,6 +60,25 @@ Issues opened by a bot listed in `auto_approvers` can be approved by that bot; s
 [setup](setup.md#automatic-approvals). A bot re-applying `label` starts a new run, as yours does;
 re-applying only its own label does not. When no entry matches, only you can approve.
 
+Steps 3 to 5 are the old builder's route. With an agent kind that has roles (`claude` or `codex`), a labelled issue
+is handed off instead, shut in:
+
+- A bug (the `bug_label`, or an automatic approval) gets a `--bug` run on the issue's own card, with the issue as
+  quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
+- Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
+  needed" card (key `design-needed:<card>`) that wakes the coordinator, which tells you. Write the design with the
+  coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
+- The approval rule, the card key, the tick lock and the duplicate hold are unchanged: who may label is still the
+  control.
+- A tick skips an issue whose card already has a launch record, a "design needed" record or a run. It skips an issue
+  that a live run (card ready or blocked) already names before making any card. A run whose card is done does not
+  mute a deliberate relabel.
+- A "design needed" record whose issue left the open labelled list, and that no run took, is closed: both cards
+  archived, the record removed.
+- A failed hand-off blocks the issue's card, and the block says how to retry: `muster recover <card>` when the run
+  was registered, otherwise remove the label, wait one tick (which closes a "design needed" record), and apply it
+  again, which is a new label event and so a new card.
+
 ### Ad-hoc runs
 
 Your Hermes agent's `muster:coordinate` skill writes your request to a brief file and runs
@@ -462,7 +481,8 @@ commands refuse: answer in your chat channel. A builder pane cannot run `answer`
   "api": 1,
   "requests": [{"id": "...", "kind": "question|permission|build|feedback|design", "ledger": "<card>", "run": "...",
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
-  "reviews": [{"kind": "design|build", "ledger": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>", "card": "<card>"}],
+  "reviews": [{"kind": "design|build|design-needed", "ledger": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>",
+               "card": "<card>", "repo": "owner/name", "issue": 7, "title": "..."}],
   "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "..."}]
 }
 ```
@@ -470,6 +490,9 @@ commands refuse: answer in your chat channel. A builder pane cannot run `answer`
 A `reviews` entry is work no request covers yet. The calling agent reviews it and runs `muster recommend-design` (a
 design) or `muster recommend` (a build); that opens the request a person answers. A design request decides its
 version's Approval question, so answer the design request, not the question.
+A `design-needed` entry (keys `ledger`, `card`, `repo`, `issue` and `title`) is a labelled issue that waits for a
+design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `ledger`. It
+leaves the list once a run takes that card.
 
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
 already answered or ended, or when carrying it out failed, and 2 on a bad argument.

@@ -18,6 +18,12 @@ JASON = {"login": "jasonrr", "id": 108170}
 CREATED = {493: "2026-10-15T23:34:11Z", 494: "2026-10-15T23:34:13Z", 495: "2026-10-15T23:34:16Z"}
 
 
+@pytest.fixture(autouse=True)
+def old_route(monkeypatch):
+    """The file's tests predate the handed-off route: pinned to the old builder. A new test sets it to True."""
+    monkeypatch.setattr(intake, "handed_off", lambda: False)
+
+
 def tick(dry_run=False):
     return intake.tick(argparse.Namespace(dry_run=dry_run))
 
