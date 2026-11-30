@@ -1609,12 +1609,12 @@ def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind
 
 
 @pytest.mark.parametrize("kind", ["pi", "omp"])
-def test_a_walled_roles_late_prompt_file_leaves_musters_own_question_open(board, kind):
+def test_a_walled_roles_late_prompt_file_leaves_a_question_asked_since_open(board, kind):
     import muster.decisions as decisions
 
     d = walled_run(kind, pipeline=True)
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "the brief"})  # not taken yet
-    req = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
+    req = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])
     events.drain(d)
     assert decisions.load(req["id"])["status"] == "open"
     assert launcher.seen_at(d, hashlib.sha256(b"the brief").hexdigest())  # still delivery evidence
@@ -1625,8 +1625,37 @@ def test_a_prompt_typed_into_a_walled_roles_pane_ends_the_question_asked_before_
     import muster.decisions as decisions
 
     d = walled_run(kind, pipeline=True)
-    req = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
+    req = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])  # the session's own
     typed = (int(req["created_at"] * 1000) + 1) * 1_000_000  # the name's time: the millisecond after the question
     event_file(d, typed, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)
     assert decisions.load(req["id"])["status"] == "stale"
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, monkeypatch, kind):
+    import muster.decisions as decisions
+    import muster.pipeline as pipeline
+
+    d = walled_run(kind, pipeline=True)
+    own = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
+    asked = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])  # the session's
+    state = {"request": own["id"]}
+    pipeline.save("t_walled", state)
+    later = int(time.time() * 1000 + 60_000) * 1_000_000  # the role names its own file: any time it likes
+    event_file(d, later, "prompt", {"hook_event_name": "UserPromptSubmit"})
+    events.drain(d)
+    assert decisions.load(own["id"])["status"] == "open" and decisions.load(asked["id"])["status"] == "stale"
+    monkeypatch.setattr(pipeline, "page", lambda run, state: None)
+    assert pipeline.answer(runs.load("t_walled"), state) is False and state["request"] == own["id"]
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind):
+    d = walled_run(kind)
+    board["cards"].update(t_walled="ready", t_wait1="blocked")
+    (d / core.WAIT_KIND).write_text("t_wait1")
+    event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
+    events.drain(d)
+    runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush
+    assert board["cards"]["t_wait1"] == "archived" and not (d / core.WAIT_KIND).exists()
