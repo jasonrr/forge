@@ -25,8 +25,16 @@ LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 def br(pipe, monkeypatch):
     """The pipe run, with the lens file, gh pr ready and the pull request check recorded instead of run."""
     pipe.update(lens="## Lenses\n- correctness: attack\n- invariants: rules\n", ready=0,
-                verify=[(None, f"{PR} is still a draft")], verify_seq=[], verify_calls=0, committed={}, completed=[])
+                verify=[(None, f"{PR} is still a draft")], verify_seq=[], verify_calls=0, committed={}, completed=[],
+                since=[])
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: pipe["lens"])
+
+    def changed_since(run, base, head):
+        pipe["calls"].append(("changed_since", base, head))
+        if isinstance(pipe["since"], Exception):
+            raise pipe["since"]
+        return pipe["since"]
+    monkeypatch.setattr(pipeline, "changed_since", changed_since)
 
     def ready(run):
         pipe["ready"] += 1
@@ -662,3 +670,47 @@ def test_a_p2_a_fix_round_a_lens_not_run_or_a_skip_is_never_clean(br, drive):
 def test_a_skip_is_never_clean(br):
     test_a_skipped_task_reviews_the_branch_then_blocks_with_the_draft(br)
     assert state(br)["verdict"] is None
+
+
+def test_the_verdict_names_the_commit_the_branch_review_read(br):
+    built(br)
+    reviewed(br, (), ())
+    reviewed_at = br["head"]
+    assert state(br)["reviewed_head"] == reviewed_at
+    headed(br)
+    settle(br)
+    assert ("changed_since", reviewed_at, "a" * 40) in br["calls"]
+
+
+@pytest.mark.parametrize("since", [["b.py"], ["docs/plans/x.md", "src/new.py"], core.CommandError("git diff: exit 128")])
+def test_a_commit_after_a_clean_branch_review_is_never_clean(br, since):
+    """The branch review is clean, record stops on an unseen edit, the human commits it and answers Retry: the
+    pull request's head now holds a commit no reviewer read."""
+    br["since"] = since
+    built(br)
+    reviewed(br, (), ())
+    headed(br)
+    settle(br)
+    assert state(br)["step"] == "finished" and state(br)["verdict"] == {"head": "a" * 40, "clean": False}
+
+
+def test_records_own_commit_keeps_the_verdict_clean(br, monkeypatch):
+    with_design(br)
+    remove, add = design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    br["since"] = remove + add
+    built(br)
+    reviewed(br, (), ())
+    headed(br)
+    settle(br)
+    assert br["staged"] and state(br)["verdict"] == {"head": "a" * 40, "clean": True}
+
+
+def test_a_state_from_before_the_reviewed_head_is_never_clean(br):
+    to_conclude(br)
+    s = state(br)
+    del s["reviewed_head"]
+    pipeline.save(br["card"], s)
+    headed(br)
+    settle(br)
+    assert state(br)["verdict"]["clean"] is False

@@ -400,7 +400,8 @@ def new_state(tasks, design=None, bug=None):
             "note": None,
             "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
             "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
-            "fix_head": None, "bug": bug, "blocking": None, "verdict": None}
+            "fix_head": None, "bug": bug, "blocking": None, "verdict": None,
+            "reviewed_head": None}
 
 
 def start_session(run, state, role, model, brief, out=None, label="run"):
@@ -899,6 +900,7 @@ def branch_review_step(run, state):
     if why:
         return stop(run, state, why)
     state["blocking"] = len(blocking(found))
+    state["reviewed_head"] = publish.head(run)  # the reviewers are read-only: HEAD is the commit they read
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
     try:
@@ -1016,6 +1018,30 @@ class Unseen(Unpushed):
         self.block = f"were not made because {path} has uncommitted changes"
 
 
+def record_paths(run, state):
+    """(plan, design): the paths record removes and writes, each None when the run has none."""
+    old = state.get("design")  # a --design run names both files by the design's file name
+    return (run.get("plan") or (f"docs/plans/{old}" if old else None),
+            run.get("design") or (f"docs/decisions/{old}" if old else None))
+
+
+def changed_since(run, base, head):
+    """The paths that differ between two commits of the run's worktree."""
+    return core.run([*publish.git_of(run), "diff", "--name-only", base, head], env=publish.repo_only_env()).split()
+
+
+def reviewed_only(run, state, head):
+    """Whether `head` holds nothing the branch review did not read: it is the reviewed commit, or adds to it only
+    record's own plan removal and Deviations bullets. A commit added after the review (the human's, answering an
+    Unseen with Retry) or a failed read is never taken for reviewed."""
+    if not state.get("reviewed_head") or not head:  # get: a state saved before this key
+        return False
+    try:
+        return set(changed_since(run, state["reviewed_head"], head)) <= set(record_paths(run, state)) - {None}
+    except core.CommandError:
+        return False
+
+
 def record(run, state):
     """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
     commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
@@ -1023,9 +1049,7 @@ def record(run, state):
     bullets are a pull request comment.
     Raises LaunchError, for the human to decide, with no open pull request or when git or the push fails. A
     CommandError from reading or commenting on the pull request propagates: the next flush repeats the step."""
-    old = state.get("design")  # a --design run names both files by the design's file name
-    plan = run.get("plan") or (f"docs/plans/{old}" if old else None)
-    design = run.get("design") or (f"docs/decisions/{old}" if old else None)
+    plan, design = record_paths(run, state)
     bullets, worktree = deviations(state), Path(run["worktree"])
     publish.guard(run)
     publish.refuse_merged(run)
@@ -1088,10 +1112,12 @@ def conclude_step(run, state):
             return stop(run, state, f"the pull request is not finished: {why}")
         # The reviewer's verdict, for the repo's merge rule (release.merge_rule): clean means the branch review
         # reported no p1 and no p2 (so no fix round ran) and every lens ran (finish_tasks names lenses past the
-        # third in lenses_left and runs none of them). The head is the pull request's, as GitHub has it now.
-        state["verdict"] = {"head": pr.get("headRefOid"),
+        # third in lenses_left and runs none of them), and the head is the commit that review read, or adds only
+        # record's own commit to it. The head saved is the pull request's, as GitHub has it now.
+        head = pr.get("headRefOid")
+        state["verdict"] = {"head": head,
                             "clean": state.get("blocking") == 0 and state["rereview_base"] is None
-                            and not state.get("lenses_left")}
+                            and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
         adhoc.complete(run, pr)  # the standby session stays open: it is run["launch"], the pane a send-back reaches
     state["step"] = "finished"
