@@ -158,7 +158,10 @@ export default class Forge extends View {
           }
           if (!common.ok) { this.root = null; this.resetData(); this.watch([], cx, machine); this.error = "no git repo in this space"; this.findRepos(cx); cx.notify(); return; }
           const r0 = common.out.replace(/\/\.git$/, "");
-          if (r0 !== this.root) { this.root = r0; this.resetData(); this.seed(); } // another repo's PRs, issues and url must never show; its own last snapshot may
+          if (r0 !== this.root) {
+            this.root = r0; this.resetData(); this.seed();
+            if (this.designDoc) { this.docsSet = false; this.designDoc.set_value(""); this.planDoc.set_value(""); this.from = null; this.bwFor = null; this.buildWith = null; } // the Start dialog's per-repo state belongs to the old repo
+          } // another repo's PRs, issues and url must never show; its own last snapshot may
         }
         const root = this.root, on = this.on; // captured: after the first await below, never read this.root / this.on again (only refresh() writes these and each refresh bumps seq)
         const wantIssues = this.needIssues() && Date.now() - this.issuesAt >= GH_TTL - 1000; // only where the list is shown
@@ -908,9 +911,10 @@ export default class Forge extends View {
   // refused: the question was drawn for the Start button's agent with Hand it off picked (by the person or the repo's line), and another agent
   // whose kind has no roles was picked from the ▾.
   wayNow(agent = this.startAgent()) {
-    const starts = this.musterOf(this.on)?.starts, want = this.wayPick ?? this.buildWith ?? "together";
+    const starts = this.musterOf(this.on)?.starts, shown = canHandOff({ muster: starts, kind: kindFor(this.startAgent().key) });
+    const want = shown ? (this.wayPick ?? this.buildWith ?? "together") : "together"; // no question drawn for the Start button's agent: always together
     const offer = canHandOff({ muster: starts, kind: kindFor(agent.key) });
-    return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && canHandOff({ muster: starts, kind: kindFor(this.startAgent().key) }) };
+    return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && shown };
   }
   // The starts the dialog draws now, and the one that is picked (the first when the pick is no longer drawn).
   fromNow() {
@@ -936,11 +940,14 @@ export default class Forge extends View {
       const [cmd, args] = musterCmd("files", handOffArgv({ root: this.root, branch, title, from, file, verify, kind: kindFor(agent.key), issue: issue && m.has.includes("issue") ? issue.number : null }));
       const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
       if (r.code !== 0) return say((r.stderr || r.stdout || "The hand-off failed.").trim().split("\n").pop().replace(/^muster launch: /, "")); // nothing is removed
-      const run = JSON.parse(r.stdout.trim().split("\n").pop()), wt = run.worktree ?? run.launch?.path;
+      let run; try { run = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate
+        await this.loadMuster(this.on, cx, true); this.handed = true; return say("Handed off, but its output could not be read: open Home to find the run.");
+      }
+      const wt = run.worktree ?? run.launch?.path;
       const left = await this.clearCarried(run, draft);
       await this.loadMuster(this.on, cx, true);
       if (wt) this.openTrack(wt, branch);
-      if (left) return say(left);
+      if (left) { this.handed = true; return say(left); }
       this.dismiss();
     } finally { if (tmp) exec("rm", ["-f", tmp], { on: this.on }).catch(() => {}); } // the engine keeps its own copy of the brief
   }
@@ -980,6 +987,7 @@ export default class Forge extends View {
   // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo.
   // Then one agent tab there with /forge:start — the agent decides debug / brainstorm / plan / build by reading.
   async start(cx, picked = null) {
+    if (this.handed) { this.dismiss(); return; } // a hand-off already launched; the dialog only shows its leftover line
     const issue = this.mode === "issue" ? this.data.issues.find((i) => i.number === this.sel) : null;
     const title = this.mode === "issue" ? issue?.title : this.title.value().trim();
     if (!title) { this.busy = "Pick an issue or type a title."; cx.notify(); return; }
