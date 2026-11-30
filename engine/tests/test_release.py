@@ -55,6 +55,7 @@ class FakeGh:
         self.merge_fails = False  # `gh pr merge` raises CommandError
         self.merge_ignored = False  # `gh pr merge` exits 0 and merges nothing
         self.remote = {}  # the origin's revert branches and their commits, as `git ls-remote` reads them
+        self.pulls = {}  # the pull request numbers GitHub links to a commit; a merge commit c<n> links to #n
 
     def merge(self, number, title):
         """A squash merge of pull request `number` into main: the merge commit is c<number>."""
@@ -160,6 +161,10 @@ class FakeGh:
             path = argv[-1]
             if path.startswith("repos/o/r/compare/"):
                 return json.dumps(self.compare(*path.removeprefix("repos/o/r/compare/").split("...")))
+            if path.startswith("repos/o/r/commits/") and path.endswith("/pulls"):
+                sha = path.removeprefix("repos/o/r/commits/").removesuffix("/pulls")
+                return json.dumps([{"number": n} for n in self.pulls.get(sha, [int(sha[1:])] if sha[1:].isdigit()
+                                                                         else [])])
             for n in self.files:
                 if path == f"repos/o/r/pulls/{n}/files?per_page=100":
                     return json.dumps([self.files[n]])
@@ -2276,6 +2281,118 @@ def test_a_rebase_merge_is_reverted_whole(deploying, not_live):
     release.save(rec)
     finished(deploying, "t_9", 9, "Change 9")
     deploying.branches["main"].append("a9")  # rebase and merge: two commits, the last one is the merge commit
+    deploying.pulls["a9"] = [9]
     deploying.merge(9, "Change 9")
     release.releases()
     assert (deploy()["sha"], deploy()["commits"]) == ("c9", ["a9", "c9"])
+
+
+def test_commits_people_merged_and_deployed_by_their_own_push_are_never_reverted(deploying, not_live):
+    not_live(deploy_branch=["o/r=main"])
+    rec = release.load("o/r")
+    rec["deploy"]["state"] = "live"
+    release.save(rec)
+    deploying.branches["main"] += ["p1", "p2"]  # a person's pull request #21, then a push with none
+    deploying.pulls.update(p1=[21], p2=[])
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert (deploy()["sha"], deploy()["commits"]) == ("c9", ["c9"])
+    release.failed("o/r", release.load("o/r"), "the deploy failed", {"databaseId": 55})
+    release.roll_back({**RUN_DEPLOY, "branch": "main", "sha": "c9"})
+    release.rollbacks()
+    [revert] = [c for c in git_calls(deploying) if c[1][:1] == ["revert"]]
+    assert revert[1] == ["revert", "--no-edit", "c9"]
+
+
+def test_a_change_whose_revert_was_merged_and_not_released_never_reads_live(deploying, not_live):
+    test_the_revert_is_not_released_with_commits_no_release_carried(deploying, not_live)
+    finished(deploying, "t_12", 12, "Change 12")
+    deploying.merge(12, "Change 12")
+    release.releases()
+    assert deploying.branches["production"] == ["c0", "c7", "c11", "r90", "c12"]
+    deploying.runs["c12"] = [deploy_run()]
+    release.deploys()
+    assert deploy()["state"] == "released"
+    assert [changes()[n]["state"] for n in (7, 11, 12)] == ["rolled-back", "released", "released"]
+
+
+def unreadable_views(gh, monkeypatch, times):
+    """core.run as gh, the next `times` `gh pr view` calls failing as one made before the network is up does."""
+    left = [times]
+
+    def run(argv, env=None, **kw):
+        if argv[:3] == ["gh", "pr", "view"] and left[0]:
+            left[0] -= 1
+            raise core.CommandError("gh pr view: exit 1\nerror connecting to api.github.com")
+        return gh(argv, env, **kw)
+
+    monkeypatch.setattr(core, "run", run)
+
+
+def test_a_merged_revert_read_once_in_vain_after_the_hour_is_read_again(deploying, not_live, monkeypatch):
+    pr = reverting(deploying, not_live)
+    release.rollbacks()  # merged; read back on the next pass
+    assert pr["state"] == "MERGED" and deploy()["revert"]["step"] == "pr"
+    later(deploying, 61, since=deploy()["revert"]["at"])
+    unreadable_views(deploying, monkeypatch, 1)
+    release.rollbacks()
+    assert (deploy()["state"], deploy()["revert"]["step"]) == ("failed", "pr")
+    release.rollbacks()
+    assert (deploy()["state"], deploy()["revert"]["step"], deploy()["revert"]["sha"]) == ("failed", "merged", "r90")
+
+
+def test_a_revert_that_stays_unreadable_after_the_hour_stops_and_says_so(deploying, not_live, monkeypatch):
+    reverting(deploying, not_live)
+    at = deploy()["revert"]["at"]
+    unreadable_views(deploying, monkeypatch, 99)
+    for minutes in (61, 63):
+        later(deploying, minutes, since=at)
+        release.rollbacks()
+        assert deploy()["state"] == "failed"
+    later(deploying, 66, since=at)
+    release.rollbacks()
+    d = deploy()
+    assert d["state"] == "stuck" and merge_calls(deploying) == []
+    assert d["revert"]["why"] == ("The roll back's pull request could not be read within 60 minutes (error connecting "
+                                  "to api.github.com)")
+
+
+@pytest.mark.parametrize("landed", [True, False])
+def test_a_move_a_crash_cut_short_before_a_roll_back_is_compared_not_dropped(deploying, not_live, landed):
+    not_live()
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    rec["moving"] = {"sha": "c9", "commits": ["c9"]}
+    release.save(rec)
+    if landed:  # the PATCH was applied before the process died
+        deploying.branches["production"] = ["c0", "c7", "c9"]
+    release.roll_back(RUN_DEPLOY)
+    patched = len(patches(deploying))
+    release.releases()
+    assert len(patches(deploying)) == patched and release.load("o/r")["moving"] is None
+    if landed:
+        assert (deploy()["sha"], deploy()["state"], changes()[9]["state"]) == ("c9", "following", "deploying")
+        release.rollbacks()
+        assert git_calls(deploying) == []
+        return
+    assert changes()[9]["state"] == "held" and deploy()["revert"]["step"] == "start"
+    assert "The last release was refused: a roll back is in progress." in standing_text()
+
+
+def test_a_roll_back_waits_while_a_move_is_in_doubt(deploying, not_live, monkeypatch):
+    not_live()
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    rec = release.load("o/r")
+    release.discover("o/r", rec)
+    rec["moving"] = {"sha": "c9", "commits": ["c9"]}
+    release.save(rec)
+    release.roll_back(RUN_DEPLOY)
+    failing_compare(deploying, monkeypatch, "production...c9", 99)
+    release.releases()
+    release.rollbacks()
+    assert release.load("o/r")["moving"] == {"sha": "c9", "commits": ["c9"]}
+    assert git_calls(deploying) == [] and deploy()["revert"]["step"] == "start"

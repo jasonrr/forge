@@ -480,8 +480,12 @@ def advance(repo, rec, sha):
 def move(repo, rec, change):
     """The release of one change and of everything merged before it. The rule is read again first: a move a crash cut
     short is not made once releasing is off, nor one the rule made once the repo asks. While a roll back is in
-    progress nothing moves: the change is held and the standing request says why."""
+    progress nothing moves: the change is held and the standing request says why. A move a crash cut short is
+    compared first: one GitHub made is released, never called refused."""
     if busy(rec):
+        moving = rec["moving"] if (rec["moving"] or {}).get("sha") == change["sha"] else None
+        if moving and waiting(repo, rec["branch"], change["sha"])[0] in ("identical", "behind"):
+            return begin_deploy(repo, rec, change["sha"], moving["commits"])
         return refuse(repo, rec, change, "a roll back is in progress")
     rule = config.repo_value("release_rule", repo) or "ask-me"
     if rule == "never":
@@ -711,12 +715,14 @@ def releases():
                 if busy(rec):  # a roll back in progress: they wait for a later pass
                     continue
                 newest = fresh[-1]
-                # every merged commit is on the branch: a tie is carried. After a release, the deploy carries every
-                # commit the branch gained since, so a rebase merge's commits are all reverted by a roll back
-                shas = [c["sha"] for c in upto(rec, newest, [c["sha"] for c in rec["changes"]])]
+                # every merged commit is on the branch: a tie is carried. After a release, the deploy carries the
+                # commits the branch gained since that the carried changes made, so a roll back reverts all of a
+                # rebase merge and none of what people merged and deployed by their own push
+                going = upto(rec, newest, [c["sha"] for c in rec["changes"]])
+                shas = [c["sha"] for c in going]
                 if rec["deploy"]:
                     status, gained = waiting(repo, rec["deploy"]["sha"], newest["sha"])
-                    shas = [c["sha"] for c in gained] if status == "ahead" else shas
+                    shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
                 begin_deploy(repo, rec, newest["sha"], shas)
             elif rule == "by-itself":
                 move(repo, rec, fresh[-1])
@@ -725,6 +731,20 @@ def releases():
                     ask(repo, rec, change)
         except Exception as caught:  # noqa: BLE001 - one repo must not stop another
             runs.log(f"release {repo}: {caught!r}")
+
+
+def made_by(repo, rec, going, gained):
+    """The shas of `gained` (commits, oldest first) that the changes `going` made: each one's merge commit, and the
+    other commits of a rebase merge, which GitHub links to its pull request. Another enrolled change's commit is not
+    read; a commit no enrolled change made is read once, with the human's login."""
+    mine, numbers = {c["sha"] for c in going}, {c["number"] for c in going if c["number"] is not None}
+    known = {c["sha"] for c in rec["changes"] if c.get("sha")}
+
+    def linked(sha):
+        pulls = json.loads(core.run(["gh", "api", f"repos/{repo}/commits/{sha}/pulls"], env=decisions.human_gh_env()))
+        return any(p["number"] in numbers for p in pulls)
+
+    return [c["sha"] for c in gained if c["sha"] in mine or c["sha"] not in known and linked(c["sha"])]
 
 
 def untold():
@@ -909,10 +929,12 @@ def tell_about(repo, rec, change, key, what, line):
 def settle(repo, rec, state):
     """The deploy ended well: `live` (its check passed) or `released` (the repo names no check). One save, then one
     notice keyed by the commit, so a replay tells once. Every change not live or still deploying that was merged
-    before what it carried ends the same way (live, or released): the branch now holds it. A roll back's cards read
-    rolled back, and move no other change."""
+    before what it carried ends the same way (live, or released): the branch now holds it, unless the branch also
+    holds a merged revert of it: that one reads rolled back. A roll back's cards read rolled back, and move no other
+    change."""
     d, now = rec["deploy"], time.time()
     cards, newest = cards_of(rec)
+    undone = held_reverts(repo, rec)
     for c in cards:
         if d["rollback"]:
             c["state"] = "rolled-back"
@@ -924,7 +946,8 @@ def settle(repo, rec, state):
         for c in rec["changes"]:
             if c not in cards and c["state"] in ("not-live", "deploying") and (
                     c["merged_at"] or "") <= (newest["merged_at"] or ""):
-                c.update({"state": "live", "live_at": now} if state == "live" else {"state": "released"})
+                c.update({"state": "rolled-back"} if c["sha"] in undone
+                         else {"state": "live", "live_at": now} if state == "live" else {"state": "released"})
     if state == "live":
         rec["live"] = d["sha"]
     d["state"] = state
@@ -947,6 +970,15 @@ def settle(repo, rec, state):
         line = f"✅ {pr} · {when} · {ran} · not checked live"
         what = "released"
     tell_about(repo, rec, newest, f"{state}:{d['sha']}", what, line)
+
+
+def held_reverts(repo, rec):
+    """The shas reverted by a merged revert (`reverts`, saved when it was read merged) that the deploy's commit holds.
+    Compared only for a revert of a change still not live or deploying."""
+    d, open_ = rec["deploy"], {c["sha"] for c in rec["changes"] if c["state"] in ("not-live", "deploying")}
+    held = [r for r in rec.get("reverts", []) if open_ & set(r["commits"]) and (
+        r["sha"] in d["commits"] or waiting(repo, r["sha"], d["sha"])[0] in ("identical", "ahead"))]
+    return {s for r in held for s in r["commits"]}
 
 
 def failed(repo, rec, what, run=None):
@@ -1334,46 +1366,78 @@ def push_revert(clone, rec, branch, reverted):
 def revert_merge(repo, rec):
     """The step `pr`: merged with the human's login once GitHub's checks pass, up to DEPLOY_WAIT from the roll back's
     start, and only at the commit the roll back pushed. A merge is read back on the next pass before the step moves
-    on. A pull request that cannot be read or merged is tried again each pass until DEPLOY_WAIT."""
+    on. A pull request that cannot be read or merged is tried again each pass until DEPLOY_WAIT, and one that cannot
+    be read after it until unread stops it. A revert read merged is saved in `reverts`, released or not."""
     revert = rec["deploy"]["revert"]
+    late = time.time() - revert["at"] > DEPLOY_WAIT
     try:
         pr = decisions.view(revert["pr"], "state,headRefOid,mergeCommit,mergeStateStatus,statusCheckRollup,"
                             "isCrossRepository,baseRefName", decisions.human_gh_env())
-        late = time.time() - revert["at"] > DEPLOY_WAIT
-        if pr["state"] == "MERGED" and (ours(pr, rec) or rec["branch"] == rec["base"]):
+    except core.CommandError as error:
+        unread(repo, rec, error)
+        return
+    if revert.pop("unread", None):
+        save(rec)
+    if pr["state"] == "MERGED":
+        sha = pr["mergeCommit"]["oid"]
+        if all(r["sha"] != sha for r in rec.get("reverts", [])):
+            rec["reverts"] = rec.get("reverts", []) + [{"sha": sha, "commits": list(rec["deploy"]["commits"])}]
+        if ours(pr, rec) or rec["branch"] == rec["base"]:
             # one merged at another head is on the base, so on a base that deploys: released and followed all the same
-            revert.update(sha=pr["mergeCommit"]["oid"], step="merged")
+            revert.update(sha=sha, step="merged")
             save(rec)
             return
-        if pr["state"] == "MERGED":
-            stuck(repo, rec, f"The roll back was merged to {rec['base']} with commits it did not make, and was not "
-                             "released")
-            return
-        if pr["state"] != "OPEN":
-            stuck(repo, rec, f"The roll back was not merged: its pull request is {pr['state'].lower()}")
-            return
-        if not ours(pr, rec):
-            stuck(repo, rec, "The roll back was not merged: its pull request changed after it was made")
-            return
-        word, why = checks(pr)
-        if word == "green":
+        stuck(repo, rec, f"The roll back was merged to {rec['base']} with commits it did not make, and was not "
+                         "released")
+        return
+    if pr["state"] != "OPEN":
+        stuck(repo, rec, f"The roll back was not merged: its pull request is {pr['state'].lower()}")
+        return
+    if not ours(pr, rec):
+        stuck(repo, rec, "The roll back was not merged: its pull request changed after it was made")
+        return
+    word, why = checks(pr)
+    if word == "green":
+        error = None
+        try:
             core.run(["gh", "pr", "merge", revert["pr"], "--squash", "--match-head-commit", revert["head"]],
                      env=decisions.human_gh_env())
-            # read back on the next pass; once DEPLOY_WAIT is past, now: a merge GitHub accepted and never made
-            # (a merge queue) must not keep the roll back in progress for good
-            if not late or decisions.view(revert["pr"], "state", decisions.human_gh_env())["state"] == "MERGED":
+        except core.CommandError as caught:
+            if not late:
+                raise
+            error = caught
+        if not late:
+            return  # read back on the next pass
+        # once DEPLOY_WAIT is past, read back now: a merge GitHub accepted and never made (a merge queue), or one
+        # that keeps failing, must not keep the roll back in progress for good; one a failed call made goes on
+        try:
+            if decisions.view(revert["pr"], "state", decisions.human_gh_env())["state"] == "MERGED":
                 return
-    except core.CommandError as error:
-        if time.time() - revert["at"] <= DEPLOY_WAIT:
-            raise
-        stuck(repo, rec, f"The roll back was not merged: {adhoc.last_line(error)}")
+        except core.CommandError as caught:
+            unread(repo, rec, caught)
+            return
+        stuck(repo, rec, f"The roll back was not merged: {adhoc.last_line(error)}" if error
+              else f"The roll back was not merged: GitHub did not merge it within {DEPLOY_WAIT // 60} minutes")
         return
     if word == "no":
         stuck(repo, rec, f"The roll back was not merged: {why}")
     elif late:
-        stuck(repo, rec, "The roll back was not merged: " + (
-            f"its checks did not pass within {DEPLOY_WAIT // 60} minutes" if word == "wait"
-            else f"GitHub did not merge it within {DEPLOY_WAIT // 60} minutes"))
+        stuck(repo, rec, f"The roll back was not merged: its checks did not pass within {DEPLOY_WAIT // 60} minutes")
+
+
+def unread(repo, rec, error):
+    """The revert's pull request could not be read: tried again each pass. Before DEPLOY_WAIT the error reaches the
+    pass. After it, the roll back stops only once CHECK_TRIES reads in a row spanning RUN_GRACE failed, as the live
+    check does, so one failed read on waking never stops a revert GitHub already merged."""
+    revert, now = rec["deploy"]["revert"], time.time()
+    if now - revert["at"] <= DEPLOY_WAIT:
+        raise error
+    tries = revert.setdefault("unread", {"tries": 0, "since": now})
+    tries["tries"] += 1
+    save(rec)
+    if tries["tries"] >= CHECK_TRIES and now - tries["since"] >= RUN_GRACE:
+        stuck(repo, rec, f"The roll back's pull request could not be read within {DEPLOY_WAIT // 60} minutes "
+                         f"({adhoc.last_line(error)})")
 
 
 def revert_release(repo, rec):
@@ -1427,7 +1491,9 @@ def rollbacks():
             continue
         try:
             d = rec["deploy"]
-            if d["state"] == "failed" and (d.get("revert") or {}).get("step") in REVERTING:
+            # a change's move a crash cut short may have released it: the release pass compares it first
+            doubt = (rec["moving"] or {}).get("sha") not in (None, (d.get("revert") or {}).get("sha"))
+            if d["state"] == "failed" and (d.get("revert") or {}).get("step") in REVERTING and not doubt:
                 revert_step(repo, rec)
             d = rec["deploy"]
             if d["rollback"]:
