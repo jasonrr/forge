@@ -123,7 +123,7 @@ In the desktop app, that one check is `hc get <terminal>` plus `hc read --lines 
 
 Skip this section unless a step above sent you here.
 
-**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+**Check.** Nothing can be handed off from a worktree, because a hand-off needs a new branch and a worktree already holds one for its track. When `git rev-parse --show-toplevel` and `dirname "$(git rev-parse --path-format=absolute --git-common-dir)"` print different paths, run nothing else here: say nothing about handing off and go on as the step that sent you here says. In the main checkout, run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
 
 **Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
 

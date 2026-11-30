@@ -128,7 +128,9 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "**Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.",
     "**Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.",
     "muster status --json", "hermes muster status --json", "grep '^build-with:'", "ls-files --error-unmatch",
+    "Nothing can be handed off from a worktree",
   ]) assert.ok(first.includes(words), words);
+  assert.ok(skill("start").includes("it must be new: when it already exists locally or on `origin`"));
 });
 
 test("hand-off: each skill starts from its own written thing, and none sends a brief without a role", () => {
