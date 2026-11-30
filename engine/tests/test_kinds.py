@@ -409,11 +409,12 @@ def test_a_pi_role_runs_inside_srt_by_its_path_name_with_the_contracts_wall_plus
     argv = pi.command("openai/gpt-5.4-mini", HOOK, settings, PI_CONTRACT["tools"])
     wall, exe, agent = settings.with_suffix(".srt.json"), str(harness["bin"] / "pi"), tmp_path / "run" / "pi-agent-1"
     assert argv == [str(harness["bin"] / "srt"), "--settings", str(wall), "--", exe, "-ne", "--no-mcp", "-ns", "-na",
-                    "-e", str(pi.EXTENSION), "--tools", "read,bash,edit,write,grep,find,ls", "--model", "openai/gpt-5.4-mini"]
+                    "-e", str(agent / "pi_events.ts"), "--tools", "read,bash,edit,write,grep,find,ls",
+                    "--model", "openai/gpt-5.4-mini"]
     assert json.loads(wall.read_text()) == {
         "network": {"allowedDomains": ["api.openai.com"], "deniedDomains": [], "allowLocalBinding": False},
         "filesystem": {"denyRead": ["/Users/me", "/data"],
-                       "allowRead": [*CONTRACT["reads"], str(agent), exe, str(pi.EXTENSION)],
+                       "allowRead": [*CONTRACT["reads"], str(agent), exe],
                        "allowWrite": [*CONTRACT["writes"], str(agent)], "denyWrite": ["/Users/me/wt/.git"]},
         "allowPty": True}
 
@@ -500,6 +501,21 @@ def test_a_harness_path_with_a_space_is_refused(tmp_path, monkeypatch):
         pi.harness("omp", node=False)
 
 
+@pytest.mark.parametrize("adapter, folder, model", [(pi, "pi-agent-1", "openai/x"), (omp, "omp-1", OMP_MODEL)])
+def test_a_role_loads_its_own_sessions_copy_of_the_extension_which_forget_removes(harness, tmp_path, adapter, folder,
+                                                                                  model):
+    settings = session(tmp_path)
+    adapter.write(HOOK, settings, {**PI_CONTRACT, "model": model})
+    argv = adapter.command(model, HOOK, settings, PI_CONTRACT["tools"])
+    copy = Path(argv[argv.index("-e") + 1])
+    assert copy == tmp_path / "run" / folder / "pi_events.ts"
+    assert copy.read_bytes() == pi.EXTENSION.read_bytes()
+    reads = json.loads(settings.with_suffix(".srt.json").read_text())["filesystem"]["allowRead"]
+    assert str(copy.parent) in reads and str(pi.EXTENSION) not in reads
+    pi.forget(tmp_path / "run", settings)
+    assert not copy.exists() and not copy.parent.exists()
+
+
 def test_each_session_gets_a_new_agent_dir_holding_only_its_providers_key_readable_by_its_owner(harness, tmp_path):
     for n in (1, 2):
         pi.write(HOOK, session(tmp_path, n), PI_CONTRACT)
@@ -514,7 +530,7 @@ def test_a_retried_start_of_a_session_replaces_what_its_agent_left_in_its_dir(ha
     (agent / "extensions").mkdir(parents=True)
     (agent / "extensions" / "x.ts").write_text("poison")
     pi.write(HOOK, session(tmp_path), PI_CONTRACT)
-    assert sorted(p.name for p in agent.iterdir()) == ["auth.json"]
+    assert sorted(p.name for p in agent.iterdir()) == ["auth.json", "pi_events.ts"]
 
 
 def test_a_pi_start_that_fails_after_the_key_is_written_leaves_no_agent_dir(harness, tmp_path, monkeypatch):

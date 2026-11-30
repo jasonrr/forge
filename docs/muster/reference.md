@@ -483,7 +483,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
   sqlite database (read-only), `$HERMES_HOME/.env` for the DM chat id, and the production notes.
 - **Writes** kanban cards, worktrees under `worktrees`, state and per-pane hook settings under
   `$HERMES_HOME/plugin-data/muster/` (Claude Code's settings file; Codex's hooks are command-line flags and pi and omp load
-  `muster/pi_events.ts`). Your global agent config is not changed.
+  `muster/pi_events.ts`, a role a copy of it in its session's folder). Your global agent config is not changed.
 - **The builder is not sandboxed.** It is interactive, runs as you, and starts with
   `--permission-mode auto`, so it runs most tools without asking. Its brief forbids pushing to the base
   branch, merging, approving, deploying, force-pushing, editing `.github/`, CI, deployment config, secrets,

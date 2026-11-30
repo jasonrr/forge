@@ -7,7 +7,8 @@ extensions and login load, as Claude Code's do. Like prompts/, the file is found
 install, docs/muster/setup.md).
 
 A role runs whole inside srt: the contract's profile (sandbox.profile) plus what the harness needs, on a new agent
-directory per session that holds only its model's provider's API key. Inside the lock `muster hook` cannot run, so
+directory per session that holds only its model's provider's API key and a copy of the extension, which it loads from
+there (save_role). Inside the lock `muster hook` cannot run, so
 the extension writes each event as a file in the run's cache (MUSTER_EVENTS) and events.drain feeds them to the hook's
 code outside. omp.py shares this.
 """
@@ -190,20 +191,24 @@ def secret(path, text):
 
 def profile(contract, agent, reads):
     """srt's settings for a role: the contract's (sandbox.profile), plus the session's agent directory to write, the
-    harness's install and muster's extension to read, the model's API hosts, and a terminal (allowPty: without it
+    harness's install to read, the model's API hosts, and a terminal (allowPty: without it
     pi's TUI dies on setRawMode EPERM and omp's never reads a typed prompt, measured 2026-11-29)."""
     wall = sandbox.profile(contract)
-    wall["filesystem"]["allowRead"] += [str(agent), *reads, str(EXTENSION)]
+    wall["filesystem"]["allowRead"] += [str(agent), *reads]
     wall["filesystem"]["allowWrite"].append(str(agent))
     wall["network"]["allowedDomains"] += domains()
     return {**wall, "allowPty": True}
 
 
 def save_role(settings, contract, agent, reads, head, tools):
-    """The role's srt settings beside the settings file, and in it the launch line command() reads."""
+    """The role's srt settings beside the settings file, and in it the launch line command() reads. The extension is
+    copied into the session's folder (agent) and loaded from there: omp could not load a one-file read grant under the
+    hidden home ("Cannot find module", measured), and the same file loads from a folder the role may read."""
+    extension = agent / EXTENSION.name
+    shutil.copyfile(EXTENSION, extension)
     wall = Path(settings).with_suffix(".srt.json")
     core.save_json(wall, profile(contract, agent, reads))
-    core.save_json(Path(settings), {"argv": [sandbox.srt(), "--settings", str(wall), "--", *head, "-e", str(EXTENSION),
+    core.save_json(Path(settings), {"argv": [sandbox.srt(), "--settings", str(wall), "--", *head, "-e", str(extension),
                                              "--tools", tools]})
 
 

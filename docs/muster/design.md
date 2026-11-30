@@ -49,7 +49,8 @@ accessible alongside Muster's orchestration.
 
 Muster runs Claude Code, Codex, pi or omp (`agent_kind`; decision
 docs/decisions/2026-11-29-agent-kinds.md). One adapter module per kind builds the agent's command line, and every
-kind's events reach muster in Claude Code's hook shape. Roles run on Claude Code and Codex; pi and omp roles come next.
+kind's events reach muster in Claude Code's hook shape. Roles run on Claude Code and Codex, and on pi and omp on the
+herdr-core host only.
 
 ### Orca
 
