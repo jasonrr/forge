@@ -369,6 +369,37 @@ def test_quiet_refuses_a_background_job_but_not_a_helper(w):
         herdr_core.quiet(path)
 
 
+# A shut-in role's line (muster/pi.py, omp.py): srt stays in the foreground and the harness is its child, as ps
+# shows it (pi renames its process; omp keeps its command line).
+@pytest.mark.parametrize("kind, line, harness", [
+    ("pi", ["/opt/homebrew/bin/pi", "-ne"], "pi"),
+    ("pi", ["/opt/homebrew/bin/pi", "-ne"], "node /opt/homebrew/bin/pi -ne"),
+    ("omp", ["/bin/sh", "-c", hosts.SH_WRAPPER, "/opt/homebrew/bin/omp"], "/opt/homebrew/bin/omp --auto-approve"),
+])
+def test_quiet_passes_an_idle_agent_inside_srt_but_not_what_it_runs(w, kind, line, harness):
+    w.kind = kind
+    path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")
+    srt = w.hc[a]["foreground"]["pid"]
+    argv = ["node", "/opt/homebrew/bin/srt", "--settings", "/s.json", "--", *line]
+    w.hc[a]["foreground"]["argv"] = argv
+    w.procs[srt] = (w.hc[a]["pid"], " ".join(argv))
+    w.procs[995] = (srt, harness)
+    w.procs[996] = (995, "node /x/foo-mcp")
+    herdr_core.quiet(path)
+    for parent, command in ((995, "sleep 100"), (995, harness), (srt, "sleep 100"), (w.hc[a]["pid"], harness)):
+        w.procs[999] = (parent, command)
+        with pytest.raises(NotReady, match="background"):
+            herdr_core.quiet(path)
+
+
+def test_quiet_refuses_a_second_agent_under_one_not_inside_srt(w):
+    w.kind = "pi"
+    path, a = w.hc_live(w.clone, "muster/7", "run-x", state="done")
+    w.procs[999] = (w.hc[a]["foreground"]["pid"], "pi")
+    with pytest.raises(NotReady, match="background"):
+        herdr_core.quiet(path)
+
+
 def test_quiet_refuses_a_plain_program_in_a_shell(w):
     path, _ = w.hc_live(w.clone, "muster/7", "run-x", state="done")
     b = w.term(None, path)
