@@ -51,18 +51,38 @@ export function planTasks(planText, prBody) {
   return out;
 }
 
+const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision"]); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
+const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+const asks = (requests, run) => (requests ?? []).filter((q) => q.ledger === run.card && q.backend === run.backend);
+// The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
+// Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
+export function runFor(list, { root, nwo }, branch) {
+  const same = (list ?? []).filter((r) => r.branch === branch).sort((a, b) => b.at - a.at); // a re-launch leaves the older run listed
+  return same.find((r) => r.clone === root) ?? same.find((r) => sameRepo(r.repo, nwo)) ?? null;
+}
+// What a row says about a run, as the segments of one line, in the merge design's words (point 7): "handed off", or "not locked in" for a run
+// of the old builder; blocked: the engine's reason when the launch or setup failed; task n of m (the PR checklist first, else the pipeline's
+// count); the step or role while nothing waits on the human and nothing is blocked; the engine's own state text; then the coordinator's recommendation.
+export function runLine(t) {
+  const r = t.run, p = t.progress?.total ? t.progress : r.tasks, ask = t.requests?.length || r.state === "waiting";
+  const rec = (t.requests ?? []).find((q) => q.recommended)?.recommended;
+  return [r.lockedIn ? "handed off" : "not locked in", r.blocked ? `blocked: ${r.blocked}` : null, p?.total ? `task ${Math.min(p.done + 1, p.total)} of ${p.total}` : null,
+    ask || r.blocked ? null : r.step ?? r.role, r.text, rec ? `reviewed: ${rec}` : null].filter(Boolean);
+}
 function group(t) {
-  const st = t.agents.map((a) => a.status);
+  const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
+  if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // handed off: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
   if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "needs";
   if (st.includes("working")) return "flight";
-  if (t.pr?.state === "MERGED") return "done";
-  return "hold";
+  if (merged) return "done";
+  return RUN_FLIGHT.has(t.run?.state) ? "flight" : "hold";
 }
 
 // The Home row's / track pane's one line: what the agent says it is doing; without one, the facts on disk.
 export const lead = (t) => t.agents.find((x) => x.status === "blocked") ?? t.agents.find((x) => x.status === "working") ?? t.agents[0] ?? null;
 function reason(t) {
+  if (t.run) return runLine(t).join(" · ");
   const a = lead(t);
   if (a?.status === "blocked") return a.msg ? `blocked · ${a.msg}` : "agent asked you something";
   if (t.group === "needs") return `review PR #${t.pr.number}`;
@@ -73,7 +93,7 @@ function reason(t) {
   return [who, t.ahead == null ? null : `${t.ahead} commit${t.ahead === 1 ? "" : "s"} ahead`, pr].filter(Boolean).join(" · "); // ahead null: the count could not be read (no base ref, remote hiccup) — say nothing rather than 0
 }
 
-export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : t.merged ? "merged" : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
+export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : t.merged ? "merged" : t.run ? t.run.state : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
 // The first message that runs forge skill `skill` in an agent, by its Herdr program key (knownAgents / AgentInfo.program):
 // Claude Code runs plugin skills as /plugin:skill, Codex as $plugin:skill, pi and omp as /skill:name. Any other agent, custom programs.json
 // keys such as claude-alt included, gets plain words, which it matches to the skill's description.
@@ -178,6 +198,7 @@ export function tracks(input) {
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
+      run: w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null,
       agents: (input.agents ?? []).filter((a) => a.cwd && under(a.cwd, w.path)),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|parked|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,
@@ -185,6 +206,7 @@ export function tracks(input) {
       merged: pr?.state === "MERGED",
     };
     if (t.merged && pr.mergedAt) t.at = Date.parse(pr.mergedAt) / 1000; // Done sorts by merge time, like the PR-only items below
+    t.requests = t.run ? asks(input.requests, t.run) : [];
     t.group = group(t); t.progress = progress(pr?.body); t.reason = reason(t);
     return t;
   });
@@ -271,7 +293,7 @@ export function drafts(porcelain) {
 // Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/shelved: `gh search issues` rows
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
-export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [], now = Date.now() }) {
+export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
   const taken = new Set(), seenPr = new Set(), byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
   const withPath = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr.url))); // a PR that has a worktree anywhere: that row wins over PR-only copies
@@ -283,7 +305,21 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
       if (t.pr?.url) seenPr.add(t.pr.url);
       if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`);
     }
-    for (const d of r.drafts ?? []) items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
+    for (const d of r.drafts ?? []) {
+      if (r.tracks.some((t) => t.run && t.run.state !== "finished" && t.slug === d.slug)) continue; // handed off: the draft file left the main checkout, the git read has not caught up yet
+      items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
+    }
+  }
+  const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
+  const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
+  for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
+    if (shown.has(spot(m, run)) || run.state === "finished") continue; // a track or a newer run already shows this branch. Finished with no worktree: Done comes from gh
+    shown.add(spot(m, run));
+    const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
+    const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,
+      run, requests: asks(st.requests, run), progress: { done: 0, total: 0 }, repo: (run.repo ?? at?.root ?? "").split("/").pop(), root: at?.root ?? null, on: m || null };
+    t.group = group(t);
+    items[t.group === "hold" ? "flight" : t.group].push(t);
   }
   const seen = new Set();
   for (const [i, shelf] of [...shelved.map((i) => [i, true]), ...assigned.map((i) => [i, false])]) {
@@ -330,6 +366,11 @@ export function homeRow(lane, it, now = Date.now()) {
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta(["merged", age(it.at, now)].filter(Boolean).join(" ")), url };
+  if (it.run) {
+    const ask = it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = RUN_FLIGHT.has(it.run.state);
+    return { key: it.path ? key : `run:${it.on ?? ""}:${it.run.card}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
+      ref: null, title: it.pr?.title ?? it.run.title ?? title, meta: meta(...runLine(it)), url: url ?? it.run.pr, requests: it.requests ?? [] };
+  }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;
   const row = (tone, icon, ...parts) => ({ key, lane, dense: false, tone, icon, ref: null, title, meta: meta(...parts), url });
