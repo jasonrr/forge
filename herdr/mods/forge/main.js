@@ -441,7 +441,7 @@ export default class Forge extends View {
     }
     const single = q.questions.length === 1 && !q.questions[0].multi;
     q.questions.forEach((x, i) => {
-      box.child(div().max_h(180).overflow_hidden().child(TextView.markdown(id(i), x.text)));
+      box.child(div().child(TextView.markdown(id(i), x.text)));
       const picked = (label) => (x.multi ? this.ask.picks[q.id]?.[i]?.includes(label) : this.ask.picks[q.id]?.[i] === label);
       const buttons = h_flex().gap(6).flex_wrap();
       if (single && this.ask.confirm === q.id) return;
@@ -485,6 +485,14 @@ export default class Forge extends View {
     if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: "Forge", mod: "forge", props: { view: "home" } });
   }
   openStart(issue, root = this.root, on = this.on, draft = null) { openOverlay({ mod: "forge", props: { view: "start", root, on, issue, draft }, kind: "dialog", width: OVERLAY, height: OVERLAY }); }
+  // A run's tab: its agent when one is on it, else the pane sitting in its worktree, else nothing. Home's rows and a handed-off track's pane share it.
+  runTab(it, on = it.on) {
+    const a = it.agents ? lead(it) : null;
+    if (a) return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
+    if (!it.run.worktree) return null; // no worktree recorded: nothing to look up (spaceAt would throw)
+    const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
+    return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
+  }
   // The next verb for a track, run by an agent in that worktree.
   next(t, ctx = { root: this.root, on: this.on }) {
     if (!t.path) return { label: "Open PR", go: () => this.openGitHub(t.pr.url) };
@@ -588,17 +596,10 @@ export default class Forge extends View {
       return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
     };
     const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
-    const openTab = (it) => { // a run's tab: its agent when one is on it, else the pane sitting in its worktree
-      const a = it.agents ? lead(it) : null;
-      if (a) return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
-      if (!it.run.worktree) return null; // no worktree recorded: nothing to look up (spaceAt would throw)
-      const tabs = new Set((this.spaceAt(it.run.worktree, it.on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
-      return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
-    };
     const lanes = groups.filter((g) => this.loaded || g.key !== "done") // Done needs this.meBy: hidden until the first load ends
       .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => {
         const row = homeRow(g.key, it, now); // a run row never runs next(): that would start a second agent in the engine's worktree
-        const tab = it.run ? openTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
+        const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
         return { ...row, on: it.on ?? null, act: it.run ? ask ?? tab : act(g, it), tab: ask ? tab : null, jump: it.path ? jump(it) : null };
       }) }));
     if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
@@ -620,6 +621,7 @@ export default class Forge extends View {
   renderHome(cx) {
     const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs];
     this.order = order;
+    if (this.ask.typing) { const open = order.find((r) => r.key === this.ask.open); if (!(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
     const label = (r) => { const n = r.root.split("/").pop(); return r.on ? `${n} @ ${r.on}` : n; };
@@ -810,7 +812,7 @@ export default class Forge extends View {
         h_flex().gap(8).child(this.button(t, "start", "+ Start work", () => this.openStart(null), true))
           .child(this.button(t, "home", "Home", () => this.openHome())));
     }
-    const color = this.groupColor(t, tr.group), nx = this.next(tr), gh = this.repoUrl();
+    const color = this.groupColor(t, tr.group), live = !!tr.run && tr.run.state !== "finished", nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a handed-off run owns its worktree: no next step, no shelve, no second agent
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
       .on_click((_e, cx) => {
@@ -823,7 +825,7 @@ export default class Forge extends View {
     const doc = (key) => {
       const begin = (_cx, agent) => this.openAgent(tr.path, { skill: "start" }, { agent, track: tr });
       const d = this.docs[key];
-      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin)));
+      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).when(!live, (e) => e.child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin))));
       if (!d) return this.empty(t, "loading…");
       if (d.text === null) return this.empty(t, `can't read ${d.rel}: ${d.err}`);
       if (this.editing) return Editor.new(this.editor).flex_1().min_h(0);
@@ -854,13 +856,13 @@ export default class Forge extends View {
         .child(this.link(t, `ligh-${n}`, "Open on GitHub", i?.url ?? `${gh}/issues/${n}`));
     }) : [this.empty(t, "no linked issues")]);
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
-    const rail = v_flex().w(220).flex_none().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
+    const rail = v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
       .when(tr.requests.length || this.ask.open === "rail", (el) => el.child(v_flex().gap(4)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("REQUESTS"))
         .child(h_flex().child(Button("rail-ask", { label: "Answer", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
         .children(this.ask.open === "rail" ? [...tr.requests.map((q) => this.requestBlock(q, this.on)), this.askSaid()].filter(Boolean) : [])))
-      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))
+      .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
           .child(div().w(7).h(7).rounded(4).bg(t[a.status] ?? t.idle)).child(MONO(div()).child(a.address)).child(div().text_color(t.muted).child(a.status))) : [div().text_color(t.dim).child("none")]))
@@ -875,11 +877,11 @@ export default class Forge extends View {
         .children(tr.issues.slice(0, 3).map((n) => this.link(t, `hi-${n}`, `#${n}`, `${gh}/issues/${n}`)))
         .child(h_flex().flex_grow(1).justify_end().items_center().gap(8)
           .child(div().px(6).py(1).rounded(9).text_size(10.5).bg(alpha(color, "22")).text_color(color).child(chip(tr)))
-          .when(!tr.merged, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))).children(this.agentMenu("m-shelve", { on: this.on, track: tr }, (_cx, a) => this.shelve(tr, a))))))
+          .when(!tr.merged && !live, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))).children(this.agentMenu("m-shelve", { on: this.on, track: tr }, (_cx, a) => this.shelve(tr, a))))))
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
         .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
-        .child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
+        .when(nx, (e) => e.child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().px(8).items_center().gap(8).border_b(1).border_color(t.border)
@@ -899,7 +901,7 @@ export default class Forge extends View {
     this.brief = TextareaState.new({ placeholder: "Links, constraints, what you already ruled out…", rows: 6 });
     this.wayPick = null; this.from = null; this.buildWith = null; this.draft = props().draft ?? null; this.docsSet = false; this.bwFor = null;
     this.designDoc = InputState.new({ placeholder: "docs/decisions/….md" }); this.planDoc = InputState.new({ placeholder: "docs/plans/….md" }); this.verify = InputState.new({ placeholder: "the test command that must pass" });
-    for (const s of [this.designDoc, this.planDoc, this.verify]) s.on("change", (_e, cx) => { this.busy = null; cx.notify(); });
+    for (const s of [this.designDoc, this.planDoc, this.verify]) s.on("change", (_e, cx) => { if (!this.launching) this.busy = null; cx.notify(); });
     this.fillDocs();
   }
   // The answer a repo preselects, read once per repo: .claude/dev-loop.md, else .claude/tally-dev-loop.md (the first that exists decides, as the routing hook).
@@ -962,11 +964,11 @@ export default class Forge extends View {
     } finally { if (tmp) exec("rm", ["-f", tmp], { on: this.on }).catch(() => {}); } // the engine keeps its own copy of the brief
   }
   // After a hand-off the main checkout gives up what the launch carried to the branch (merge design, point 3): the launch JSON's `plan` and
-  // `design` paths, each only when git does not track it (`git ls-files --error-unmatch` fails). The launch names a design that is already
+  // `design` paths, each only when git neither tracks nor ignores it (`git ls-files --error-unmatch` fails, `git check-ignore` fails: the engine keeps ignored paths off the branch). The launch names a design that is already
   // committed on main too, and that file stays. Returns null, or the words to show when something stays behind. The one repo write Home makes itself.
   async clearCarried(run, draft) {
     const files = [run.plan, run.design].filter((f) => typeof f === "string" && f);
-    const sh = 'for f; do git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || { rm -f -- "$f" && printf "%s\\n" "$f"; } || exit 1; done';
+    const sh = 'for f; do git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || git check-ignore -q -- "$f" || { rm -f -- "$f" && printf "%s\\n" "$f"; } || exit 1; done';
     const r = files.length ? await exec("sh", ["-c", sh, "sh", ...files], { cwd: this.root, on: this.on }).catch(() => null) : { code: 0, stdout: "" };
     if (r?.code !== 0) return `Handed off, but ${files.join(" and ")} could not be removed from the main checkout.`;
     const gone = (r.stdout ?? "").split("\n").filter(Boolean), kept = draft ? [draft.plan, draft.design].filter((f) => f && !gone.includes(f)) : [];
@@ -997,6 +999,11 @@ export default class Forge extends View {
   // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo.
   // Then one agent tab there with /forge:start — the agent decides debug / brainstorm / plan / build by reading.
   async start(cx, picked = null) {
+    if (this.launching) return; // one launch at a time: a field edit clears busy, so busy alone cannot guard it
+    this.launching = true;
+    try { await this.launch(cx, picked); } finally { this.launching = false; cx.notify(); }
+  }
+  async launch(cx, picked) {
     if (this.handed) { this.dismiss(); return; } // a hand-off already launched; the dialog only shows its leftover line
     if (this.draft) return this.startDraft(cx, picked);
     const issue = this.mode === "issue" ? this.data.issues.find((i) => i.number === this.sel) : null;
@@ -1008,17 +1015,11 @@ export default class Forge extends View {
       this.busy = "Checking the branch…"; cx.notify();
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
       const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
-      const way = this.wayNow(agent), h = way.key === "handed-off" ? this.handOffInput() : null;
+      const way = this.wayNow(agent), h = way.key === "handed-off" ? this.handOffInput() : null, fromShelf = shelfBranch(issue) !== null;
+      if (h && fromShelf) { this.busy = "This issue was shelved with work on its branch. Work on it together to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base, or refuse after making a card
       if (way.refused || h?.gap) { this.busy = way.refused ? "That agent cannot take a hand-off yet. Pick another, or choose Work on it together." : h.gap; cx.notify(); return; }
       await this.git(["fetch", "-q", "origin", "main"]);
-      const has = async (b) => (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok;
-      const onOrigin = async (b) => { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
-        const r = await exec("git", [...GIT, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${b}`], { cwd: this.root, on: this.on });
-        if (r.code === 2) return false;
-        if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
-        return true;
-      };
-      const fromShelf = shelfBranch(issue) !== null;
+      const has = (b) => this.hasBranch(b), onOrigin = (b) => this.onOrigin(b);
       if (!fromShelf && await has(branch)) { // never silently reuse a branch that isn't this shelf's: first free -2, -3, …
         const base = branch; let n = 2;
         for (; n <= 9; n++) { branch = `${base}-${n}`; if (!(await has(branch)) && !(await onOrigin(branch))) break; }
@@ -1043,14 +1044,22 @@ export default class Forge extends View {
       this.dismiss();
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
   }
+  async hasBranch(b) { return (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok; }
+  async onOrigin(b) { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
+    const r = await exec("git", [...GIT, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${b}`], { cwd: this.root, on: this.on });
+    if (r.code === 2) return false;
+    if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
+    return true;
+  }
   // A draft's start: together runs what the row's button ran before; handed off starts from the draft's plan, else its design.
   async startDraft(cx, picked) {
     const d = this.draft, agent = picked ?? this.startAgent(), way = this.wayNow(agent);
     if (way.refused) { this.busy = "That agent cannot take a hand-off yet. Pick another, or choose Work on it together."; cx.notify(); return; }
     try {
-      if (way.key === "together") { await this.draftStart(d, this.root, this.on).go(cx, agent); this.dismiss(); return; }
+      if (way.key === "together") { this.busy = "Opening the agent…"; cx.notify(); await this.draftStart(d, this.root, this.on).go(cx, agent); this.dismiss(); return; }
       this.busy = "Reading the draft…"; cx.notify();
       const branch = draftBranch(d.plan ? await readTextFile(`${this.root}/${d.plan}`, { on: this.on }) : null, d.slug);
+      if (await this.hasBranch(branch) || await this.onOrigin(branch)) { this.busy = `The branch ${branch} already exists. Name another in the plan's header.`; cx.notify(); return; } // the engine's worktree code would reuse its work or refuse after making a card
       await this.handOff(cx, { from: d.plan ? "plan" : "design", file: d.plan ?? d.design, branch, title: humanize(d.slug), agent, draft: d });
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
   }
@@ -1081,8 +1090,8 @@ export default class Forge extends View {
     const k = tokens(), now = this.wayNow(), fr = this.fromNow(), handed = now.key === "handed-off", gap = handed && !this.draft ? this.handOffInput().gap : null;
     const fields = { design: this.designDoc, plan: this.planDoc, job: this.verify };
     const muted = (text) => div().text_size(TEXT.sm).text_color(k.mutedFg).child(text);
-    const way = ([key, label, hint]) => Radio(`way-${key}`, { label, w: 140, checked: now.key === key, onClick: (_e, cx) => { this.wayPick = key; this.busy = null; cx.notify(); } }).child(muted(hint).flex_1().min_w(0));
-    const from = (c) => { const el = Radio(`from-${c.key}`, { label: c.label, w: 220, checked: fr.from === c.key, onClick: (_e, cx) => { this.from = c.key; this.wayPick = "handed-off"; this.busy = null; cx.notify(); } }); return fields[c.key] ? el.child(Field(fields[c.key])) : el; };
+    const way = ([key, label, hint]) => Radio(`way-${key}`, { label, w: 140, checked: now.key === key, onClick: (_e, cx) => { this.wayPick = key; if (!this.launching) this.busy = null; cx.notify(); } }).child(muted(hint).flex_1().min_w(0));
+    const from = (c) => { const el = Radio(`from-${c.key}`, { label: c.label, w: 220, checked: fr.from === c.key, onClick: (_e, cx) => { this.from = c.key; this.wayPick = "handed-off"; if (!this.launching) this.busy = null; cx.notify(); } }); return fields[c.key] ? el.child(Field(fields[c.key])) : el; };
     const question = !now.offer ? null : v_flex().px(16).py(10).gap(6).flex_none().border_t(1).border_color(t.border)
       .child(div().font_medium().child(HAND_OVER))
       .children(WAYS.map(way))
@@ -1122,8 +1131,8 @@ export default class Forge extends View {
       .child(h_flex().px(16).py(12).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().id("msg").flex_1().min_w(0).truncate().tooltip(this.busy ?? footer).text_size(12).text_color(this.busy && !this.busy.endsWith("…") ? t.blocked : t.muted).child(this.busy ?? footer)) // shrinks and truncates (full text on hover), so a long issue line never pushes Start and its agent ▾ out of the dialog
         .child(this.button(t, "cancel", "Cancel", () => this.dismiss()))
-        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))
-          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))));
+        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.launching && !this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))
+          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.launching && !this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))));
   }
 
   // Which view this copy is. mod.open:forge (the ⌘⇧N key) opens the overlay with props {overlay} only — verified live 2026-11-06.
