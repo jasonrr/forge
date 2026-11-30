@@ -195,6 +195,38 @@ export function answerArgv(req, input) {
 // Merge is the one answer that cannot be taken back: Home asks before it runs.
 export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === "merge";
 
+// Kinds that have locked-in roles today: the engine refuses --role, --plan and --design for any other (engine/muster/adhoc.py). A3 adds pi and omp.
+const ROLE_KINDS = new Set(["claude", "codex"]);
+// Whether "Hand it off" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start is exactly as before.
+export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
+// The one question every surface asks and its two answers, in the merge design's words (point 7): [key, label, what happens].
+export const HAND_OVER = "How do you want to hand this over?";
+export const WAYS = [["together", "Work on it together", "It works in a tab here and asks you as it goes."],
+  ["handed-off", "Hand it off", "It works by itself, shut in with a copy of the code, and messages you when it has a question or the work is ready."]];
+// The answer a repo preselects: the exact line `build-with: together|handed-off` of its dev-loop file (the setup skill writes it); null when absent.
+export const buildWith = (text) => /^build-with: (together|handed-off)$/m.exec(text ?? "")?.[1] ?? null;
+// What a hand-off starts from. The two that send the brief need the Brief field (From scratch). The bug report needs an engine whose launch takes --bug.
+export function startsFrom({ scratch = false, bug = false } = {}) {
+  return [["design", "An approved design"], ["plan", "A plan"], ...(scratch ? [["job", "This brief, and a test command"]] : []),
+    ...(scratch && bug ? [["bug", "This brief, as a bug report"]] : [])].map(([key, label]) => ({ key, label }));
+}
+// A design or plan as the engine takes it: the path relative to the clone, under docs/decisions or docs/plans. null: not one.
+export function docFor(from, path) {
+  const p = (path ?? "").trim().replace(/^\.\//, ""), dir = { design: "decisions", plan: "plans" }[from];
+  return dir && new RegExp(`^docs/${dir}/[^/]+\\.md$`).test(p) ? p : null;
+}
+// Why a hand-off cannot start yet, in the dialog's words; null: it can. A hand-off starts from something written.
+export function handOffGap({ from, file, verify }) {
+  if (from === "design" || from === "plan") return docFor(from, file) ? null : `Name ${from === "design" ? "the approved design (docs/decisions/….md)" : "the plan (docs/plans/….md)"}. With nothing written yet, write the design together first.`;
+  return from === "job" && !(verify ?? "").trim() ? "Type the test command that must pass." : null;
+}
+// `launch` arguments of a hand-off (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
+// file's absolute path. `=` keeps a title or a test command that starts with "-". issue: its number, only when that engine's launch takes --issue.
+export function handOffArgv({ root, branch, title, from, file, verify = "", kind, issue = null }) {
+  const start = { design: ["--design", file], plan: ["--plan", file], job: ["--brief", file, "--role", "coder", `--verify=${verify.trim()}`], bug: ["--bug", file] }[from];
+  return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : [])];
+}
+
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.
 export function nextLabel(t) {

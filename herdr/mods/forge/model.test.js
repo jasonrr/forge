@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLine, answerArgv, isMerge } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -642,4 +642,30 @@ test("answerArgv: the exact `decisions answer` arguments per kind", () => {
   assert.equal(isMerge({ kind: "build", actions: ["merge", "send-back", "nothing"] }, 0), true);
   assert.equal(isMerge({ kind: "build", actions: ["send-back", "merge", "nothing"] }, 0), false);
   assert.equal(isMerge({ kind: "question", actions: null }, 0), false);
+});
+
+test("Start: when Hand it off is drawn, the question's words, the repo's preselected answer, what a hand-off starts from", () => {
+  for (const kind of ["claude", "codex"]) assert.equal(canHandOff({ muster: true, kind }), true);
+  for (const no of [{ muster: false, kind: "claude" }, { muster: true, kind: "pi" }, { muster: true, kind: null }]) assert.equal(canHandOff(no), false);
+  assert.equal(HAND_OVER, "How do you want to hand this over?");
+  assert.deepEqual(WAYS.map(([key, label]) => [key, label]), [["together", "Work on it together"], ["handed-off", "Hand it off"]]);
+  assert.equal(buildWith("# dev loop\nrouting: on\nbuild-with: handed-off\n"), "handed-off"); assert.equal(buildWith("build-with: together"), "together");
+  assert.equal(buildWith("build-with: handed-off please\n"), null); assert.equal(buildWith("build-with: walled\n"), null); assert.equal(buildWith(null), null);
+  assert.deepEqual(startsFrom().map((c) => c.label), ["An approved design", "A plan"]); // From an issue: there is no brief to send
+  assert.deepEqual(startsFrom({ scratch: true }).map((c) => c.key), ["design", "plan", "job"]);
+  assert.deepEqual(startsFrom({ scratch: true, bug: true }).map((c) => c.label), ["An approved design", "A plan", "This brief, and a test command", "This brief, as a bug report"]);
+  assert.deepEqual(startsFrom({ bug: true }).map((c) => c.key), ["design", "plan"]);
+});
+
+test("a hand-off's input and its launch arguments: one shape per start", () => {
+  assert.equal(docFor("plan", " ./docs/plans/2026-11-29-x.md "), "docs/plans/2026-11-29-x.md"); assert.equal(docFor("design", "docs/decisions/x.md"), "docs/decisions/x.md");
+  for (const [from, p] of [["design", "docs/plans/x.md"], ["plan", "README.md"], ["plan", "docs/plans/a/b.md"], ["design", null], ["job", "docs/plans/x.md"]]) assert.equal(docFor(from, p), null);
+  assert.equal(handOffGap({ from: "design", file: "docs/decisions/x.md" }), null); assert.match(handOffGap({ from: "design", file: "" }), /write the design together first/);
+  assert.match(handOffGap({ from: "plan", file: "docs/decisions/x.md" }), /^Name the plan/); assert.match(handOffGap({ from: "job", verify: " " }), /test command/);
+  assert.equal(handOffGap({ from: "job", verify: "node --test" }), null); assert.equal(handOffGap({ from: "bug" }), null);
+  const base = { root: "/r", branch: "feat/x", title: "X", kind: "claude" }, head = ["launch", "--cwd", "/r", "--branch", "feat/x", "--title=X"];
+  assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude"]);
+  assert.deepEqual(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", issue: 42 }), [...head, "--plan", "docs/plans/x.md", "--agent", "claude", "--issue", "42"]);
+  assert.deepEqual(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: " node --test show/*.test.mjs " }), [...head, "--brief", "/tmp/b.md", "--role", "coder", "--verify=node --test show/*.test.mjs", "--agent", "claude"]);
+  assert.deepEqual(handOffArgv({ ...base, from: "bug", file: "/tmp/b.md" }), [...head, "--bug", "/tmp/b.md", "--agent", "claude"]);
 });

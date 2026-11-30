@@ -143,6 +143,16 @@ export function Field(state, { h = 28 } = {}) {
     .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().w_full().text_size(TEXT.sm));
 }
 
+/** One option of a single choice: a dot and its label, `w` px wide when given. Add what follows it (a hint, a field) with .child(). */
+export function Radio(id, { label, checked = false, w, onClick } = {}) {
+  const k = tokens();
+  const text = div().flex_none().text_size(TEXT.base).child(label);
+  const el = h_flex().id(id).gap(8).items_center().min_w(0).cursor_pointer()
+    .child(div().w(12).h(12).flex_none().rounded(6).border(1.5).border_color(checked ? k.ring : k.idle).bg(checked ? k.ring : "#00000000"))
+    .child(w ? text.w(w) : text);
+  return onClick ? el.on_click((e, cx) => onClick(e, cx)) : el;
+}
+
 /** A pulsing placeholder while data loads. */
 export function Skeleton({ w, h = 16, radius = RADIUS.md } = {}) {
   const k = tokens();

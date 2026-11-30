@@ -5,8 +5,8 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, answerArgv, isMerge, musterCmd } from "./model.js";
-import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field } from "./ui.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, answerArgv, isMerge, musterCmd, kindFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv } from "./model.js";
+import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -175,6 +175,7 @@ export default class Forge extends View {
         this.error = !r.prs ? "gh unavailable — PRs may be stale" : wantIssues && !got ? "gh unavailable — issues may be stale" : null;
         this.fetched = Date.now();
         this.saveRepo(root, on, this.data, r.base);
+        if (this.route() === "start") this.fillDocs();
         if (this.route() === "track") { // the detail pane's first load: track() is null until this data exists; remote: re-read every tick (no folder watch)
           this.loadDoc(cx, !!this.on); if (this.tab === "issues") this.fetchIssues(cx);
           const pn = this.tab === "pr" ? this.track()?.pr?.number : null; if (pn) this.fetchPrBody(cx, pn); // the shown PR body follows the gh cache (60 s): a failed load retries here, not only on a tab re-click (#35)
@@ -182,6 +183,7 @@ export default class Forge extends View {
         cx.notify();
         await this.loadAgents(on, cx); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
         await this.loadMuster(on, cx);
+        if (this.route() === "start") await this.loadBuildWith(root, on, cx);
         cx.notify();
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag
     });
@@ -367,7 +369,7 @@ export default class Forge extends View {
   }
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
-  // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
+  // --- actions: every write is an agent's or the person's, never the panel's bookkeeping (clearCarried is the one exception) ---
   // Each machine's knownAgents() list (most picked first) in shared(), so every view and copy draws its launch menus at once. Written only on a change; a failed
   // or unanswered check keeps the last list. knownAgents documents no timeout: the race keeps a machine that stops answering from holding this.refreshing for good.
   async loadAgents(on, cx) {
@@ -882,6 +884,92 @@ export default class Forge extends View {
     this.title = InputState.new({ placeholder: "e.g. Shelve a track with a reason" });
     this.title.on("change", (_e, cx) => cx.notify());
     this.brief = TextareaState.new({ placeholder: "Links, constraints, what you already ruled out…", rows: 6 });
+    this.wayPick = null; this.from = null; this.buildWith = null; this.draft = null; this.docsSet = false; this.bwFor = null;
+    this.designDoc = InputState.new({ placeholder: "docs/decisions/….md" }); this.planDoc = InputState.new({ placeholder: "docs/plans/….md" }); this.verify = InputState.new({ placeholder: "the test command that must pass" });
+    for (const s of [this.designDoc, this.planDoc, this.verify]) s.on("change", (_e, cx) => { this.busy = null; cx.notify(); });
+    this.fillDocs();
+  }
+  // The answer a repo preselects, read once per repo: .claude/dev-loop.md, else .claude/tally-dev-loop.md (the first that exists decides, as the routing hook).
+  async loadBuildWith(root, on, cx) {
+    if (this.bwFor === root) return; this.bwFor = root; this.buildWith = null;
+    for (const f of ["dev-loop.md", "tally-dev-loop.md"]) { const t = await readTextFile(`${root}/.claude/${f}`, { on }).catch(() => null); if (t != null) { this.buildWith = buildWith(t); break; } }
+    cx.notify();
+  }
+  // Each file field takes the repo's first draft of its kind, once; a draft plan makes "A plan" the start that is picked first.
+  fillDocs() {
+    const ds = this.data.drafts ?? [], design = ds.find((d) => d.design)?.design, plan = ds.find((d) => d.plan)?.plan;
+    if (this.docsSet || !(design || plan)) return; this.docsSet = true;
+    if (design) this.designDoc.set_value(design);
+    if (plan) { this.planDoc.set_value(plan); this.from ??= "plan"; }
+  }
+  startAgent() { return pickAgent(this.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
+  // The answer Start runs with `agent`. offer: "Hand it off" is drawn (the files backend answers on this machine and the agent's kind has roles).
+  // key: the person's pick, else the repo's build-with line, else together; handed-off only while it is offered.
+  // refused: the question was drawn for the Start button's agent with Hand it off picked (by the person or the repo's line), and another agent
+  // whose kind has no roles was picked from the ▾.
+  wayNow(agent = this.startAgent()) {
+    const starts = this.musterOf(this.on)?.starts, want = this.wayPick ?? this.buildWith ?? "together";
+    const offer = canHandOff({ muster: starts, kind: kindFor(agent.key) });
+    return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && canHandOff({ muster: starts, kind: kindFor(this.startAgent().key) }) };
+  }
+  // The starts the dialog draws now, and the one that is picked (the first when the pick is no longer drawn).
+  fromNow() {
+    const list = startsFrom({ scratch: this.mode === "scratch", bug: !!this.musterOf(this.on)?.has.includes("bug") });
+    return { list, from: list.some((c) => c.key === this.from) ? this.from : list[0].key };
+  }
+  // What a hand-off from the dialog starts from, for handOff(): the file, or the brief's text, and `gap`: why it cannot start yet.
+  handOffInput() {
+    const { from } = this.fromNow(), typed = from === "design" ? this.designDoc.value() : from === "plan" ? this.planDoc.value() : null, verify = this.verify.value();
+    const extra = this.brief.value().trim(), brief = from === "job" || from === "bug" ? `${this.title.value().trim()}${extra ? `\n\n${extra}` : ""}\n` : null;
+    return { from, file: docFor(from, typed), verify, brief, gap: handOffGap({ from, file: typed, verify }) };
+  }
+  // A hand-off: the engine makes the worktree (through its host), the card and the pane, so Home makes none. Home writes the brief file when
+  // the start sends one, opens the track pane on the worktree the launch names, and removes the drafts the launch carried to the branch.
+  // It always runs on files, where Home can answer: with only Hermes answering, no hand-off is offered.
+  async handOff(cx, { from, file = null, verify = "", brief = null, branch, title, issue = null, agent, draft = null }) {
+    const m = this.musterOf(this.on), say = (s) => { this.busy = s; cx.notify(); };
+    if (!m?.starts) return say("Nothing on this machine can take a hand-off now. Choose Work on it together.");
+    let tmp = null;
+    try {
+      if (brief != null) file = tmp = await this.writeBrief(brief);
+      say("Handing it off…");
+      const [cmd, args] = musterCmd("files", handOffArgv({ root: this.root, branch, title, from, file, verify, kind: kindFor(agent.key), issue: issue && m.has.includes("issue") ? issue.number : null }));
+      const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
+      if (r.code !== 0) return say((r.stderr || r.stdout || "The hand-off failed.").trim().split("\n").pop().replace(/^muster launch: /, "")); // nothing is removed
+      const run = JSON.parse(r.stdout.trim().split("\n").pop()), wt = run.worktree ?? run.launch?.path;
+      const left = await this.clearCarried(run, draft);
+      await this.loadMuster(this.on, cx, true);
+      if (wt) this.openTrack(wt, branch);
+      if (left) return say(left);
+      this.dismiss();
+    } finally { if (tmp) exec("rm", ["-f", tmp], { on: this.on }).catch(() => {}); } // the engine keeps its own copy of the brief
+  }
+  // After a hand-off the main checkout gives up what the launch carried to the branch (merge design, point 3): the launch JSON's `plan` and
+  // `design` paths, each only when git does not track it (`git ls-files --error-unmatch` fails). The launch names a design that is already
+  // committed on main too, and that file stays. Returns null, or the words to show when something stays behind. The one repo write Home makes itself.
+  async clearCarried(run, draft) {
+    const files = [run.plan, run.design].filter((f) => typeof f === "string" && f);
+    const sh = 'for f; do git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || { rm -f -- "$f" && printf "%s\\n" "$f"; } || exit 1; done';
+    const r = files.length ? await exec("sh", ["-c", sh, "sh", ...files], { cwd: this.root, on: this.on }).catch(() => null) : { code: 0, stdout: "" };
+    if (r?.code !== 0) return `Handed off, but ${files.join(" and ")} could not be removed from the main checkout.`;
+    const gone = (r.stdout ?? "").split("\n").filter(Boolean), kept = draft ? [draft.plan, draft.design].filter((f) => f && !gone.includes(f)) : [];
+    return kept.length ? `Handed off. ${kept.join(" and ")} stayed in the main checkout.` : null;
+  }
+  // The brief as a file on the machine the engine runs on, by absolute path. This computer: under the app's data folder, as save() keeps
+  // its merge files. A connected machine: writeTextFile has no `on`, so one sh call writes it under that machine's temp folder.
+  async writeBrief(text) {
+    const name = `${Date.now()}.md`;
+    if (!this.on) { const dir = `${appHome()}/data/forge-briefs`; await mkdir(dir, { recursive: true }); await writeFile(`${dir}/${name}`, text); return `${dir}/${name}`; }
+    const r = await exec("sh", ["-c", 'd="${TMPDIR:-/tmp}/forge-briefs" && mkdir -p "$d" && printf %s "$2" > "$d/$1" && printf %s "$d/$1"', "sh", name, text], { on: this.on });
+    if (r.code !== 0 || !r.stdout) throw new Error(`The brief could not be written on ${this.on}.`);
+    return r.stdout;
+  }
+  // The track pane beside the pane the hand-off opened. With no Herdr space on that worktree (another host), a tab of its own.
+  openTrack(wt, name) {
+    const p = { view: "track", track: wt, root: this.root, on: this.on }, sp = this.spaceAt(wt, this.on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
+    const pane = sp ? panes().find((x) => tabs.has(x.tab) && x.terminal && x.cwd === wt)?.pane : null;
+    if (pane) { run("space.select", { id: sp.id }); run("pane.split", { direction: "right", pane, mod: "forge", props: p }); }
+    else run("tab.new", { name, mod: "forge", props: p });
   }
   findRepos(cx) { // once per open: discovery can take ~20 s with a connected machine
     if (this.route() !== "start" || this.discovered || this.finding) return;
@@ -898,9 +986,11 @@ export default class Forge extends View {
     if (!this.root) { this.busy = "No git repo here."; cx.notify(); return; }
     try {
       let branch = branchFor(issue, title);
-      this.busy = "Creating worktree…"; cx.notify();
+      this.busy = "Checking the branch…"; cx.notify();
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
       const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
+      const way = this.wayNow(agent), h = way.key === "handed-off" ? this.handOffInput() : null;
+      if (way.refused || h?.gap) { this.busy = way.refused ? "That agent cannot take a hand-off yet. Pick another, or choose Work on it together." : h.gap; cx.notify(); return; }
       await this.git(["fetch", "-q", "origin", "main"]);
       const has = async (b) => (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok;
       const onOrigin = async (b) => { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
@@ -915,6 +1005,8 @@ export default class Forge extends View {
         for (; n <= 9; n++) { branch = `${base}-${n}`; if (!(await has(branch)) && !(await onOrigin(branch))) break; }
         if (n > 9) throw new Error(`${base} and ${base}-2…-9 are all taken — pick another title.`);
       }
+      if (h) return await this.handOff(cx, { ...h, branch, title, issue, agent });
+      this.busy = "Creating worktree…"; cx.notify();
       let exists = await has(branch);
       if (fromShelf && !exists && await onOrigin(branch)) { // a shelf from another machine: resume its work, not a fresh branch from main
         const f = await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]);
@@ -956,7 +1048,17 @@ export default class Forge extends View {
       .on_click((_e, cx) => { this.root = r.root; this.on = r.on; this.here = null; this.error = null; this.busy = null; this.resetData(); this.seed(); this.refresh(cx); })
       .child(div().font_medium().child(r.root.split("/").pop()))
       .when(r.on, (e) => e.child(div().text_size(11).text_color(t.muted).child(r.on)));
-    const footer = picking ? "Pick a repo to start work in" : this.mode === "issue"
+    const k = tokens(), now = this.wayNow(), fr = this.fromNow(), handed = now.key === "handed-off", gap = handed && !this.draft ? this.handOffInput().gap : null;
+    const fields = { design: this.designDoc, plan: this.planDoc, job: this.verify };
+    const muted = (text) => div().text_size(TEXT.sm).text_color(k.mutedFg).child(text);
+    const way = ([key, label, hint]) => Radio(`way-${key}`, { label, w: 140, checked: now.key === key, onClick: (_e, cx) => { this.wayPick = key; this.busy = null; cx.notify(); } }).child(muted(hint).flex_1().min_w(0));
+    const from = (c) => { const el = Radio(`from-${c.key}`, { label: c.label, w: 220, checked: fr.from === c.key, onClick: (_e, cx) => { this.from = c.key; this.wayPick = "handed-off"; this.busy = null; cx.notify(); } }); return fields[c.key] ? el.child(Field(fields[c.key])) : el; };
+    const question = !now.offer ? null : v_flex().px(16).py(10).gap(6).flex_none().border_t(1).border_color(t.border)
+      .child(div().font_medium().child(HAND_OVER))
+      .children(WAYS.map(way))
+      .child(this.draft ? muted(`What it starts from: ${this.draft.plan ? `the plan ${this.draft.plan}` : `the approved design ${this.draft.design}`}`).pl(20)
+        : v_flex().pl(20).gap(4).child(muted("What it starts from")).children(fr.list.map(from)).when(gap, (e) => e.child(muted(gap))));
+    const footer = picking ? "Pick a repo to start work in" : handed ? "Handed off: it gets its own copy of the code and works by itself." : this.mode === "issue"
       ? (sel ? `Worktree ${branchFor(sel)}${/Branch: `/.test(sel.body ?? "") ? " (resumes the shelved branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
       : "Worktree from your one-liner · agent tab opens there with your brief";
     return v_flex().id("root").size_full().bg(t.surface).text_size(13).text_color(t.foreground).rounded(10).on_size_change(this.onSize)
@@ -976,15 +1078,16 @@ export default class Forge extends View {
             .child(div().font_semibold().flex_1().min_w(0).truncate().child(sel.title))
             .child(this.link(t, "gh", "View on GitHub", sel.url)))
           .child(div().text_size(12.5).text_color(t.muted).max_h(60).overflow_hidden().child((sel.body ?? "").split("\n").filter(Boolean).slice(0, 3).join(" ")))
-          .child(div().text_size(12).text_color(t.muted).child("The agent reads the issue and picks how to begin: a bug starts with debug, a feature with brainstorm; a design or plan already on a branch is resumed. Nothing to choose here.")))))
+          .child(div().text_size(12).text_color(t.muted).child(handed ? "Handed off, it starts from the design or plan below. The issue's text is not sent." : "The agent reads the issue and picks how to begin: a bug starts with debug, a feature with brainstorm; a design or plan already on a branch is resumed. Nothing to choose here.")))))
       .when(!picking && this.mode === "scratch", (el) => el.child(v_flex().flex_1().px(16).py(16).gap(14)
         .child(div().text_size(12).text_color(t.muted).child("What is it? One line — this becomes the slug"))
         .child(div().h(32).px(10).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.canvas).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.title).h_full().w_full().text_size(13)))
         .child(div().text_size(12).text_color(t.muted).child("Anything the agent should know (optional)"))
         .child(div().flex_1().min_h(120).p(8).rounded(6).border(1).border_color(t.input).bg(t.canvas).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.brief).w_full().h_full().text_size(12.5)))
-        .child(h_flex().id("also").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { this.alsoIssue = !this.alsoIssue; cx.notify(); })
+        .when(!handed, (e) => e.child(h_flex().id("also").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { this.alsoIssue = !this.alsoIssue; cx.notify(); })
           .child(div().w(14).h(14).rounded(3).border(1).border_color(t.input).bg(this.alsoIssue ? t.accent : NONE))
-          .child(div().text_size(12.5).child("Also open an issue so it shows in the backlog if this stalls")))))
+          .child(div().text_size(12.5).child("Also open an issue so it shows in the backlog if this stalls"))))))
+      .when(!picking && question, (el) => el.child(question))
       .child(h_flex().px(16).py(12).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().id("msg").flex_1().min_w(0).truncate().tooltip(this.busy ?? footer).text_size(12).text_color(this.busy && !this.busy.endsWith("…") ? t.blocked : t.muted).child(this.busy ?? footer)) // shrinks and truncates (full text on hover), so a long issue line never pushes Start and its agent ▾ out of the dialog
         .child(this.button(t, "cancel", "Cancel", () => this.dismiss()))
