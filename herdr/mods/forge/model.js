@@ -20,6 +20,11 @@ export function progress(body) {
   return { done: boxes.filter((b) => /x/i.test(b)).length, total: boxes.length };
 }
 
+// The #n a text says its track closes, not merely mentions: GitHub's closing keywords, or a design's own "Issue: #n" line.
+export function closed(text) {
+  return [...new Set([...(text ?? "").matchAll(/(?:\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b|^[ \t*_]*(?:from )?issue[*_: \t]+#(\d+)(?=[ \t]*(?:[.,;·(]|$)))/gim)].map((m) => Number(m[1] ?? m[2])))];
+}
+
 // #n references, once each, in order of first appearance; not inside words (abc#9).
 export function linked(text) {
   return [...new Set([...(text ?? "").matchAll(/(?:^|[^A-Za-z0-9_])#(\d+)\b/g)].map((m) => Number(m[1])))];
@@ -259,6 +264,7 @@ export function tracks(input) {
       design: d.design ?? null, plan: d.plan ?? null, pr,
       run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && r.state !== "finished" && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
       agents: (input.agents ?? []).filter((a) => a.cwd && under(a.cwd, w.path)),
+      closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|parked|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,
       ahead: input.ahead?.[w.path] ?? null, // null: unknown (see reason)
@@ -324,7 +330,7 @@ export function parkedFrom(issue) {
 // The shared gh cache persists to shared.json on every write: keep only the body lines the panel reads —
 // checklist boxes (progress, planTasks ticks) and lines with #refs (linked issues). The PR tab fetches the full body on demand.
 export function slimPr(p) {
-  const body = (p.body ?? "").split("\n").map((l) => /^\s*- \[[ xX]\]/.test(l) ? l : linked(l).map((n) => `#${n}`).join(" ")).filter(Boolean).join("\n"); // checklist lines whole; prose shrinks to its #refs (all linked() reads)
+  const body = (p.body ?? "").split("\n").map((l) => /^\s*- \[[ xX]\]/.test(l) ? l : linked(l).map((n) => (closed(l).includes(n) ? `closes #${n}` : `#${n}`)).join(" ")).filter(Boolean).join("\n"); // checklist lines whole; prose shrinks to its #refs and which it closes (all linked() and closed() read)
   return { ...p, body };
 }
 
@@ -354,6 +360,7 @@ export function drafts(porcelain) {
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
 export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
+  const built = new Set(); // the issues an unmerged track closes: it is being built
   const taken = new Set(), seenPr = new Set(), byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
   const withPath = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr.url))); // a PR that has a worktree anywhere: that row wins over PR-only copies
   for (const r of [...repos].sort((a, b) => (a.on == null ? 0 : 1) - (b.on == null ? 0 : 1))) { // this computer's copy first, so it wins a duplicate
@@ -363,6 +370,7 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
       items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null });
       if (t.pr?.url) seenPr.add(t.pr.url);
       if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`.toLowerCase());
+      if (!t.merged && r.nwo) for (const n of t.closes ?? []) built.add(`${r.nwo}#${n}`.toLowerCase());
     }
     for (const d of r.drafts ?? []) {
       if (r.tracks.some((t) => t.run && t.run.state !== "finished" && t.slug === d.slug)) continue; // handed off: the draft file left the main checkout, the git read has not caught up yet
@@ -381,7 +389,6 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
     t.group = group(t);
     items[t.group === "hold" ? "flight" : t.group].push(t);
   }
-  const built = new Set(taken); // the issues a track carries, before the rows below add their own
   for (const [m, st] of Object.entries(muster ?? {})) for (const v of st?.needed ?? []) { // a labelled issue that waits for a design: the person starts it
     const at = repos.find((r) => (r.on ?? "") === m && sameRepo(r.nwo, v.repo));
     if (built.has(`${v.repo}#${v.issue}`.toLowerCase())) continue; // already being built: its track is the row

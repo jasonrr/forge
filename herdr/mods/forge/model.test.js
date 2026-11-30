@@ -215,9 +215,9 @@ test("agentsOn: only that machine's agents; an unknown space is nobody's", () =>
   assert.deepEqual(agentsOn(ag, sp, undefined).map((a) => a.address), ["t1"]);
 });
 
-test("slimPr keeps checklist lines and only the #refs of prose", () => {
+test("slimPr keeps checklist lines, and of prose only the #refs and which it closes", () => {
   const p = { number: 1, headRefName: "feat/a", body: "Intro text\n- [x] T1 one\n- [ ] T2 two\nCloses #12, see #7 and abc#9\nlong prose\n" };
-  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\n#12 #7" });
+  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\ncloses #12 #7" });
   assert.equal(slimPr({ number: 2, body: null }).body, "");
 });
 
@@ -718,12 +718,16 @@ test("design needed: a status with no reviews, and no engine at all, change noth
   const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
   assert.deepEqual(homeGroups({ repos, muster: { "": { runs: [], requests: [] } } }), homeGroups({ repos }));
 });
-test("design needed: an unmerged track that carries the issue replaces the row", () => {
+test("design needed: only an unmerged track that closes the issue replaces the row, not one that mentions it", () => {
   const muster = { "": { runs: [], requests: [], needed: [{ ...NEED, repo: "O/R" }] } };
-  const lanes = (merged) => {
-    const track = { path: "/w/x", slug: "x", group: "flight", merged, pr: null, agents: [], issues: [12], at: 1 };
-    return homeGroups({ repos: [{ root: "/c/r", on: null, nwo: "o/r", tracks: [track] }], muster });
+  const rows = ({ body = "", designText = "", state = "OPEN" }) => {
+    const ts = tracks({ root: "/c/r", worktrees: [{ path: "/w/x", branch: "feat/x" }], docs: { "/w/x": { designText } },
+      prs: [slimPr({ number: 1, url: "u/1", headRefName: "feat/x", state, mergedAt: state === "MERGED" ? "2026-11-02T00:00:00Z" : null, body })] });
+    return homeGroups({ repos: [{ root: "/c/r", on: null, nwo: "o/r", tracks: ts }], muster }).find((x) => x.key === "needs").items.filter((it) => it.needed).length;
   };
-  assert.equal(lanes(false).find((x) => x.key === "needs").items.length, 0);
-  assert.equal(lanes(true).find((x) => x.key === "needs").items.length, 1); // a merged track's body files parked issues that must stay startable
+  assert.equal(rows({ body: "Closes #3. Out of scope: export is #12." }), 1);
+  assert.equal(rows({ designText: "Export is deferred to #12.\nIssue #12 stays out of scope." }), 1);
+  for (const body of ["Closes #12", "This fixes: #12.", "- [x] T1 done\nResolved #12"]) assert.equal(rows({ body }), 0, body);
+  for (const designText of ["Issue: #12 · branch `feat/x`", "**Issue:** #12", "From issue #12.", "Issue #12 (from PR #8)."]) assert.equal(rows({ designText }), 0, designText);
+  assert.equal(rows({ body: "Closes #12", state: "MERGED" }), 1); // a merged track's body files parked issues that must stay startable
 });
