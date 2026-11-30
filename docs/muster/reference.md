@@ -143,12 +143,26 @@ plan holds, muster commits the design and the plan, opens the draft pull request
 accepts the plan as written (the pull request then stays a draft); with no plan yet, Skip ends the run as Stop does.
 
 `--plan <file>` takes a plan in forge's format: each `## Task N` has a Model and a Verify command, and a task with
-no Verify is refused before any card exists. Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
+no Verify is refused before any card exists. Muster's first commit, `plan: <name>`, holds the plan and the design its
+header names (the line ``**Design:** `docs/decisions/<file>.md` ``, when that file is in the clone and matches the
+base's copy). It pushes and opens the draft pull request before task 1's check has run, and the checklist links each
+task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch. A file `.gitignore` covers is
+not committed: an ignored plan is not linked, and the Deviations bullets for an ignored design are a pull request
+comment.
+Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
 a walled coder, muster's check and commit (the first push opens a draft pull request whose body is a checklist), a
-walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each (from
-`docs/review-lenses.md` when the repo has one), with one fix round for p1 findings. Findings are posted as pull
-request comments. At the end muster marks the pull request ready and the card completes like any build; a coder
-session stays open so a send-back still works.
+walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each, three at most.
+Every lens in `docs/review-lenses.md` is read; with more than three, the first three in file order run and the
+findings comment names the rest on a line `Lenses not run: <names>`. A repo with no lens file gets correctness,
+invariants and simplicity, and simplicity findings rank no higher than p2. The per-task reviewer's default leaves simplicity out, since a p2 there
+sends the task back. One fix round follows for p1 findings.
+Findings are posted as pull request comments. At the end muster removes the plan from the branch when the branch added
+it, and writes one `- T<n> commit <hash> — deviation: … — parked: …` bullet per task, plus one for the review's fix
+round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
+worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready, and
+the card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
+none of this: its pull request stays a draft with its plan. If git or the push fails while muster records this (someone
+else pushed to the branch, say), muster asks you instead of retrying on its own.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. Typed text is a retry with that text as a note in the next brief.
@@ -156,7 +170,7 @@ Skip leaves the pull request a draft and blocks the card with what was skipped. 
 question (chat, or `muster decisions`).
 
 A pipeline run keeps these in `<data dir>/runs/<card>/`: `pipeline.json` (the task list, the current step, the
-sessions and the open request), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design, `--design` runs only), `settings-<n>.json` (the Claude Code settings of
+sessions and the open request), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
 session `n`) and `scratch/findings*.json` (what each reviewer wrote).
 
 ### Analysis workspaces
@@ -432,6 +446,7 @@ commands refuse: answer in your chat channel. A builder pane cannot run `answer`
 
 ```json
 {
+  "api": 1,
   "requests": [{"id": "...", "kind": "question|permission|build|feedback|design", "ledger": "<card>", "run": "...",
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
   "reviews": [{"kind": "design|build", "ledger": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>", "card": "<card>"}],
@@ -445,4 +460,15 @@ version's Approval question, so answer the design request, not the question.
 
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
 already answered or ended, or when carrying it out failed, and 2 on a bad argument.
+
+Two more commands serve a surface. The JSON from `status`, `decisions list --json`, `plan check --json` and `launch`
+carries `"api": 1`.
+
+- `muster status --json` prints every live run and what waits on a person, and changes no card or request. The
+  top-level keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
+  `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
+  `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title` and
+  `updated_at`. A request belongs to the run whose `card` equals the request's `ledger`.
+- `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
+  could not be read.
 

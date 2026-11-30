@@ -414,9 +414,16 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if (role or plan or design) and kind not in ("claude", "codex"):  # pi's and omp's walls land in PR 3
         raise core.LaunchError(f"--role, --plan and --design run on claude and codex only for now; this run's agent is "
                                f"{kind} (the agent_kind setting, or --agent claude for this run)")
+    design_name = design_text = None
     if plan:
+        plan_name = Path(plan).name
+        if not DESIGN_NAME.fullmatch(plan_name):
+            raise core.LaunchError("the plan's file name must be plain and end in .md")
         plan_text = (clone / Path(plan).expanduser()).read_text()
         tasks = pipeline.parse(plan_text)  # a refused plan creates nothing
+        named = pipeline.design_of(plan_text)
+        if named and (clone / "docs" / "decisions" / named).is_file():
+            design_name, design_text = read_design(clone, f"docs/decisions/{named}")
         role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
     elif design:
         design_name, design_text = read_design(clone, design)
@@ -461,7 +468,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         else:  # the untrusted-folder alternative: issue #119
             raise core.LaunchError(f".codex is on origin/{base}: a Codex role cannot be walled in a repository that "
                                    f"ships Codex settings (they can widen the wall). Run this role with --agent claude")
-    if design:  # the worktree is cut from the base: the planner would read the base's copy
+    if design_name:  # the worktree is cut from the base: its copy would be read, or replaced by an older one
         try:
             published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/decisions/{design_name}"])
         except core.CommandError:
@@ -469,6 +476,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if published is not None and published != design_text:
             raise core.LaunchError(f"docs/decisions/{design_name} on origin/{base} differs from the file given: "
                                    f"push the approved version first")
+    if design:
         try:  # a plan of that name already there: the planner's file would collide with it
             core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:docs/plans/{design_name}"])
         except core.CommandError:
@@ -503,9 +511,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             run["pipeline"] = True
             pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None))
             if plan:
-                (directory / "plan.md").write_text(plan_text)  # audit copy
-            else:
-                (directory / "design.md").write_text(design_text)  # what pipeline.place_design writes to the worktree
+                run["plan"] = f"docs/plans/{plan_name}"
+                (directory / "plan.md").write_text(plan_text)  # audit copy, and what pipeline.place_docs writes
+            if design_name:
+                run["design"] = f"docs/decisions/{design_name}"
+                (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
         core.save_json(directory / "run.json", run)
         (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
     step = "subscribe"
@@ -568,7 +578,7 @@ def launch(args):
     except runs.ERRORS as error:
         print(f"muster launch: {' '.join(str(error).split())}", file=sys.stderr)
         return 1
-    print(json.dumps(run))
+    print(json.dumps({"api": core.API, **run}))
     return 0
 
 

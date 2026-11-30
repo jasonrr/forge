@@ -72,7 +72,7 @@ def test_parse_the_real_plan():
 
 def test_lenses_from_the_real_file_and_defaults():
     got = pipeline.lenses((Path(__file__).parent / "golden" / "review-lenses.md").read_text())
-    assert [name for name, _ in got] == ["correctness", "invariants", "channel-safety"]
+    assert [name for name, _ in got] == ["correctness", "invariants", "channel-safety", "simplicity"]
     for empty in ("", None, "## Lenses\n- Bad Name: x\n"):
         got = pipeline.lenses(empty)
         assert got == pipeline.DEFAULT_LENSES and got is not pipeline.DEFAULT_LENSES
@@ -172,15 +172,33 @@ def test_checklist():
     tasks = [{"n": 1, "title": "A", "state": "done"}, {"n": 2, "title": "B  \n b", "state": "skipped"},
              {"n": 3, "title": "C" * 200, "state": "pending"}]
     lines = pipeline.checklist(tasks).split("\n")
-    assert lines[0].startswith("Built by a muster pipeline:") and lines[1] == ""
-    assert lines[2:] == ["- [x] Task 1: `A`",
-                         "- [ ] Task 2: `B b` (skipped by the human; commits made before the skip remain)",
-                         "- [ ] Task 3: `" + "C" * 120 + "`"]
+    assert lines[0].startswith("Handed off. ") and lines[1] == ""
+    assert lines[2:] == ["- [x] T1 — `A`",
+                         "- [ ] T2 — `B b` (skipped by the human; commits made before the skip remain)",
+                         "- [ ] T3 — `" + "C" * 120 + "`"]
 
 
 def test_a_checklist_title_is_a_code_span_a_backtick_cannot_end():
     [line] = pipeline.checklist([{"n": 1, "title": "x` @bob [l](https://e.x) `", "state": "done"}]).split("\n")[2:]
-    assert line == "- [x] Task 1: `x @bob [l](https://e.x)`"
+    assert line == "- [x] T1 — `x @bob [l](https://e.x)`"
+
+
+def test_design_of_reads_the_plan_header():
+    assert pipeline.design_of("# Plan: x\n\n**Design:** `docs/decisions/d.md`. More words.\n\n## Task 1\n") == "d.md"
+    assert pipeline.design_of("**Design:** docs/decisions/d.md\n") == "d.md"
+    assert pipeline.design_of("# Plan: x\n\n## Task 1\n") is None
+    assert pipeline.design_of("# Plan: x\n\n## Task 1\n**Design:** `docs/decisions/d.md`\n") is None
+    assert pipeline.design_of("**Design:** `docs/decisions/../x.md`\n") is None
+
+
+def test_checklist_links_each_task():
+    tasks = [{"n": 1, "title": "A", "state": "done"}, {"n": 2, "title": "B", "state": "skipped"}]
+    link = "https://github.com/o/r/blob/abc/docs/plans/x.md"
+    assert pipeline.checklist(tasks, link).split("\n")[2:] == [
+        f"- [x] T1 — `A` ({link}#task-1)",
+        f"- [ ] T2 — `B` ({link}#task-2) (skipped by the human; commits made before the skip remain)"]
+    [pending] = pipeline.checklist([{"n": 3, "title": "C", "state": "pending"}], link).split("\n")[2:]
+    assert pending == f"- [ ] T3 — `C` ({link}#task-3)"
 
 
 def test_comment():
@@ -245,3 +263,35 @@ def test_parse_a_task_ends_at_any_h2():
     text = "## Task 1\n**T**\n**Verify:** x\nbody\n\n## Deviations\nnot for the coder\n"
     [task] = pipeline.parse(text)
     assert task["text"].endswith("body") and "Deviations" not in task["text"]
+
+
+def test_the_default_task_review_has_no_capped_lens(monkeypatch):
+    monkeypatch.setattr(pipeline, "review_lenses", lambda run: None)  # a repo with no lens file
+    assert [line.split(":")[0] for line in pipeline.lens_text({}).splitlines()] == ["- correctness", "- invariants"]
+
+
+def test_deviations_and_the_design_section():
+    state = {"tasks": [{"n": 1, "state": "done", "rounds": 0, "p3": [], "head": "1a2b3c4d"},
+                       {"n": 2, "state": "done", "rounds": 2, "p3": [{}], "head": "5d6e7f80"}], "fix_head": "9a8b7c6d"}
+    fixture = (Path(__file__).parent / "contract" / "deviations.md").read_text()
+    bullets = pipeline.deviations(state)
+    assert bullets == [line for line in fixture.splitlines() if line.startswith("- ")]
+    assert pipeline.with_deviations("# D\n\ntext\n", bullets).endswith(fixture)
+    once = pipeline.with_deviations("# D\n\n## Deviations\n\nNone.\n\n## Later\nx\n", bullets)
+    assert "None." not in once and once.index(bullets[-1]) < once.index("## Later\nx\n")
+    assert pipeline.with_deviations(once, bullets) == once
+
+
+def test_the_deviations_section_is_never_taken_from_a_code_fence():
+    bullets = ["- T1 commit 1a2b3c4 — deviation: none — parked: none"]
+    example = "```markdown\n## Deviations\n\nNone.\n```\n"
+    quoted = f"# D\n\n## Shape\n\n{example}\n## Next\nx\n"
+    assert pipeline.with_deviations(quoted, bullets) == quoted + f"\n## Deviations\n\n{bullets[0]}\n"
+    # a fence inside the real section keeps its blank line, its "None." and its "## " line; a quoted bullet is not one
+    inside = f"```text\n## Later\n\nNone.\n{bullets[0]}\n```"
+    out = pipeline.with_deviations(f"# D\n\n## Deviations\n\n{inside}\n", bullets)
+    assert out == f"# D\n\n## Deviations\n\n{inside}\n{bullets[0]}\n"
+    for text in ("# D\n\n````\n```\n", "# D\n\n## Deviations\n\n~~~\nopen\n"):  # a fence left open is closed first
+        once = pipeline.with_deviations(text, bullets)
+        assert once.endswith(f"\n{bullets[0]}\n") and pipeline.with_deviations(once, bullets) == once
+        assert bullets[0] in pipeline._outside_fences(once.splitlines())

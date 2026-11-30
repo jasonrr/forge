@@ -17,6 +17,8 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "recommend-design": ("decisions", "recommend_design"),
     "decisions": ("inbox", "main"),
     "ledger": ("inbox", "ledger_cmd"),
+    "plan": ("pipeline", "check"),
+    "status": ("status", "main"),
 }
 
 
@@ -85,6 +87,13 @@ def setup(parser):
     how.add_argument("--allow", action="store_true")
     how.add_argument("--deny", action="store_true")
     p.add_argument("--message", help="with --deny: the reason the builder sees")
+    p = sub.add_parser("plan", help="read a plan file as the pipeline would")
+    plan = p.add_subparsers(dest="plan_command", required=True)
+    p = plan.add_parser("check", help="exit 0 when `launch --plan` would accept the file, 1 with the reason when not")
+    p.add_argument("file")
+    p.add_argument("--json", action="store_true")
+    sub.add_parser("status", help="every live run and what waits on a person, as one JSON object").add_argument(
+        "--json", action="store_true")
     sub.add_parser("ledger", help="the card ledger: the `hermes kanban` verbs (standalone only)").add_argument(
         "args", nargs=argparse.REMAINDER)
 

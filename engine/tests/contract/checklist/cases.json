@@ -1,0 +1,7 @@
+[{"name": "pipeline", "writer": "pipeline",
+  "tasks": [{"n": 1, "title": "Add the parser", "state": "done"}, {"n": 2, "title": "Wire the `flag`", "state": "skipped"}, {"n": 3, "title": "Docs", "state": "pending"}],
+  "body": "Handed off. Each task was written by a coder that is shut in, tested and committed, then checked by a reviewer that is shut in.\n\n- [x] T1 — `Add the parser`\n- [ ] T2 — `Wire the flag` (skipped by the human; commits made before the skip remain)\n- [ ] T3 — `Docs`",
+  "progress": {"done": 1, "total": 3}, "ticked": [1]},
+ {"name": "forge build", "writer": "build",
+  "body": "Plan: docs/plans/2026-11-29-x.md\n\n- [x] T1 — Add the parser (https://github.com/o/r/blob/abc/docs/plans/2026-11-29-x.md#task-1)\n- [X] T2 — Wire the flag (https://github.com/o/r/blob/abc/docs/plans/2026-11-29-x.md#task-2)\n- [ ] T3 — Docs (https://github.com/o/r/blob/abc/docs/plans/2026-11-29-x.md#task-3)\n\nAfter merge:\n- [ ] run the installer\n",
+  "progress": {"done": 2, "total": 3}, "ticked": [1, 2]}]

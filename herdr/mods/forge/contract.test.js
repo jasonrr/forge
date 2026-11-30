@@ -1,0 +1,105 @@
+// The formats forge and the engine share, read from engine/tests/contract/ (engine/tests/test_contract.py reads the same files).
+// Tests only: model.js imports nothing. Paths are relative to this file, as model.test.js reads skills/start/SKILL.md.
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { pickAgent, planTasks, progress, taskFor, tracks } from "./model.js";
+
+const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
+const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
+
+test("plan: planTasks reads the valid fixture as the engine does", () => {
+  const want = JSON.parse(fixture("plan", "valid.tasks.json")).map((t) => ({ n: t.n, title: t.title, done: false }));
+  assert.deepEqual(planTasks(fixture("plan", "valid.md"), null), want);
+});
+
+test("plan: the plan skill checks the plan with muster when muster is installed", () => {
+  const text = skill("plan");
+  assert.match(text, /command -v muster/);
+  assert.match(text, /muster plan check "\$ROOT\/docs\/plans\/<plan-file>"/);
+  // The step is a paragraph, not a bullet, so it sets ROOT in its own command: unset, the check exits 2 and is skipped.
+  assert.match(text, /`ROOT=\$\(dirname [^`]*; muster plan check "\$ROOT/);
+});
+
+test("checklist: progress and planTasks read every writer's body", () => {
+  const plan = "## Task 1\n**a**\n\n## Task 2\n**b**\n\n## Task 3\n**c**\n";
+  for (const c of JSON.parse(fixture("checklist", "cases.json"))) {
+    assert.deepEqual(progress(c.body), c.progress, c.name);
+    assert.deepEqual(planTasks(plan, c.body).filter((t) => t.done).map((t) => t.n), c.ticked, c.name);
+  }
+});
+
+test("checklist: the build skill still writes and ticks the fixture's line shape", () => {
+  const text = skill("build");
+  assert.ok(text.includes('echo "- [$box] T$n — $title'));
+  assert.ok(text.includes('sed "s/^- \\[ \\] T$N /- [x] T$N /"'));
+});
+
+test("lenses: the review skill holds the one default list and the three-reviewer rule", () => {
+  const cases = JSON.parse(fixture("lenses", "cases.json")), text = skill("review-branch");
+  const at = cases.default.map((name) => text.indexOf(`**${name}**`));
+  assert.ok(at.every((i) => i >= 0) && at.every((i, n) => n === 0 || i > at[n - 1]), "default lenses, in order");
+  assert.match(text, /at most three/);
+  assert.match(text, /Lenses not run: /);
+  assert.match(text, /cap at p2/);
+});
+
+test("findings: the review skill names every field of a finding and the engine's verdict words", () => {
+  const text = skill("review-branch"), f = JSON.parse(fixture("findings", "valid.json")).findings;
+  assert.ok(text.includes("`<severity> <verdict> <file:line>: <summary> Scenario: <scenario>`"));
+  for (const word of new Set(f.flatMap((x) => [x.severity, x.verdict]))) assert.match(text, new RegExp(word, "i"));
+});
+
+test("agents: pickAgent, the kind keys in model.js and the plan skill agree with agents.json", () => {
+  const table = JSON.parse(fixture("agents.json")), plan = skill("plan");
+  assert.deepEqual(Object.keys(table.kinds), ["claude", "codex", "pi", "omp"]);
+  const plain = taskFor("not-a-kind", "start");
+  for (const [kind, row] of Object.entries(table.kinds)) {
+    assert.deepEqual(Object.keys(row), ["hc_app", "herdr_key", "argv"], kind);
+    assert.equal(row.argv[0], kind);
+    assert.notEqual(taskFor(row.herdr_key, "start"), plain, `${kind} is a kind key in model.js`);
+    assert.equal(pickAgent([{ key: "zz", installed: true }, { key: row.herdr_key, installed: true }], [{ key: row.herdr_key, status: "idle" }]).key, row.herdr_key);
+  }
+  const shown = (argv) => JSON.stringify(argv).replace("{model}", (argv[0] === "pi" ? "<PI_MODEL>" : "<chosen-builder-model>")).replace("{provider}", "<PI_PROVIDER>");
+  for (const kind of ["claude", "pi", "codex"]) assert.ok(plan.includes(shown(table.kinds[kind].argv)), kind);
+});
+
+test("status: the fixtures carry the version and the keys Home reads", () => {
+  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "host", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at"];
+  const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
+  for (const name of ["files.json", "hermes.json"]) {
+    const s = JSON.parse(fixture("status", name));
+    assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "requests", "reviews", "blocked"], name);
+    assert.equal(s.api, 1);
+    for (const r of s.runs) {
+      assert.deepEqual(Object.keys(r), RUN, name);
+      assert.ok(typeof r.locked_in === "boolean" && (r.locked_in || r.role === null) && kinds.includes(r.agent) && !r.state.includes(":"));
+    }
+  }
+  assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 1);
+});
+
+test("deviations: the pipeline's bullets have the shape the build and review skills write", () => {
+  const bullets = fixture("deviations.md").split("\n").filter((l) => l.startsWith("- "));
+  assert.equal(bullets.length, 3);
+  for (const b of bullets) assert.match(b, /^- (T\d+|review) commit [0-9a-f]{7,40} — deviation: .+ — parked: .+$/);
+  assert.ok(skill("build").includes("`- T<n> commit <hash> — deviation: <what left the plan and why, or none> — parked: <issue urls or none>`"));
+  assert.ok(skill("review-branch").includes("`- review commit <hash> — deviation: <what changed and why> — parked: <issue urls or none>`"));
+});
+
+test("branches: Home reads every type and an issue run's branch, and the plan skill names the same types", () => {
+  const table = JSON.parse(fixture("branches.json"));
+  const all = [...table.valid, table.issue_run.branch];
+  const worktrees = [{ path: "/r", branch: "main", main: true }, ...all.map((b, i) => ({ path: `/w/${i}`, branch: b, main: false }))];
+  const got = tracks({ worktrees });
+  assert.deepEqual(got.map((t) => t.branch), all);
+  assert.deepEqual(got.map((t) => t.slug), all.map((b) => b.replace(/^[^/]+\//, "")));
+  assert.equal(got.at(-1).slug, table.issue_run.slug);
+  assert.ok(skill("plan").includes(`type ∈ ${table.types.join("|")}`));
+});
+
+test("plan skill: the header names the design on one line the engine can read", () => {
+  const text = skill("plan");
+  assert.ok(text.includes("**Design:** `docs/decisions/<file>.md`"));
+  assert.match(text, /\*\*Design:\*\* `docs\/decisions\/<file>\.md`/);
+});

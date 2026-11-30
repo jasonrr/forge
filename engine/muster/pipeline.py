@@ -10,6 +10,7 @@ import json
 import os
 import re
 import stat
+import sys
 import time
 from pathlib import Path
 
@@ -29,6 +30,8 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
           "folder. The pull request stays a draft.",
     "plan": "There is no plan to go on with: this ends the run, as Stop does.",
     "plan-review": "Accept the plan as written and build it. The pull request stays a draft.",
+    "unpushed": "Block the card: the plan removal and Deviations record could not be pushed. The pull request stays a "
+                "draft.",
 }
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
 FINDINGS_KEPT = 50  # findings kept from one file
@@ -43,13 +46,18 @@ PLAN_LENSES = [
                   "design no task builds is a finding. p1 = a task that, built as written, breaks a rule or ships a bug."],
 ]
 DEFAULT_LENSES = [["correctness", "attack logic, edge cases, restart and race paths; p1 = wrong behavior a real run hits."],
-                  ["invariants", "the repo's documented rules (AGENTS.md, CLAUDE.md); p1 = a broken rule."]]
+                  ["invariants", "the repo's documented rules (AGENTS.md, CLAUDE.md); p1 = a broken rule."],
+                  ["simplicity", "over-engineering and code that fails the repo's cut test; prefer deletion and an "
+                                 "existing feature. Its findings cap at p2."]]
+BRANCH_REVIEWERS = 3  # reviewers one branch review starts; later lenses are named in its comment, not run
+CAPPED = {"simplicity": "p2"}  # a lens whose findings never rank above this
 
 _FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 _HEADING = re.compile(r"^## Task (\d+)$")
 _MODEL = re.compile(r"^\s*(?:-\s*)?\*\*Model:\*\*\s*`?(\w+)`?")
 _VERIFY = re.compile(r"^\s*(?:-\s*)?\*\*Verify:\*\*\s*(.+)$")
 _LENS = re.compile(r"^- ([a-z][a-z0-9-]*):\s*(.+)$")
+_DESIGN = re.compile(r"^\*\*Design:\*\*\s*`?docs/decisions/([A-Za-z0-9][A-Za-z0-9._-]*\.md)`?")
 _SEVERITY = ("p1", "p2", "p3")
 _NOTE = "\n\n## A note from the human\n\n"
 FIX_TEXT = "Fix the branch review's p1 findings below, and nothing else. Every task's check must still pass."
@@ -116,15 +124,25 @@ def parse(text):
     return tasks
 
 
+def design_of(text):
+    """The file name of the design a plan's header names (before its first ## heading), or None."""
+    for line in text.splitlines():
+        if line.startswith("## "):
+            return None
+        if m := _DESIGN.match(line):
+            return m.group(1)
+    return None
+
+
 def lenses(text):
-    """[[name, charter]] from a review-lenses.md, at most 3; the defaults when there are none."""
+    """[[name, charter]] from a review-lenses.md; the defaults when there are none."""
     found, under = [], False
     for line in (text or "").splitlines():
         if line.startswith("## "):
             under = line == "## Lenses"
         elif under and (m := _LENS.match(line)):
             found.append([m.group(1), m.group(2).strip()])
-    return found[:3] or [list(lens) for lens in DEFAULT_LENSES]
+    return found or [list(lens) for lens in DEFAULT_LENSES]
 
 
 def _read_file(path, cap, what):
@@ -154,6 +172,26 @@ def read_plan(path):
         return raw.decode("utf-8"), None
     except UnicodeDecodeError:
         return None, "the plan file is not text"
+
+
+def check(args):
+    """`muster plan check <file>`: the plan as the pipeline would read it. 0 valid, 1 refused, 2 the file could not be read."""
+    text, why = read_plan(Path(args.file).expanduser())
+    if why:
+        print(f"muster plan check: {args.file}: {why}", file=sys.stderr)
+        return 2
+    try:
+        tasks = parse(text)
+    except core.LaunchError as error:
+        print(f"muster plan check: {error}", file=sys.stderr)
+        return 1
+    if args.json:
+        print(json.dumps({"api": core.API, "tasks": [{k: t[k] for k in ("n", "title", "model", "verify")} for t in tasks]}))
+        return 0
+    for t in tasks:
+        print(f"Task {t['n']}: {t['title']} [{t['model']}] verify: {t['verify']}")
+    print(f"ok: {len(tasks)} task{'' if len(tasks) == 1 else 's'}")
+    return 0
 
 
 def read_findings(path):
@@ -229,24 +267,61 @@ def branch_brief(lens, base, out, note=None):
             f"Write your findings to `{out}`." + (_NOTE + note if note else ""))
 
 
-def checklist(tasks):
-    head = ("Built by a muster pipeline: each task was written by a walled coder, checked and committed by muster, "
-            "and reviewed by a walled reviewer.")
+def checklist(tasks, link=None):
+    """link: the plan's URL on the branch; each line then links its task."""
+    head = "Handed off. Each task was written by a coder that is shut in, tested and committed, then checked by a reviewer that is shut in."
     lines = []
     for t in tasks:  # a title an agent wrote: a code span, so it neither mentions a person nor links anywhere
         title = "`" + " ".join(t["title"].replace("`", "").split())[:120] + "`"
+        at = f" ({link}#task-{t['n']})" if link else ""
         if t["state"] == "done":
-            lines.append(f"- [x] Task {t['n']}: {title}")
+            lines.append(f"- [x] T{t['n']} — {title}{at}")
         elif t["state"] == "skipped":
-            lines.append(f"- [ ] Task {t['n']}: {title} (skipped by the human; commits made before the skip remain)")
+            lines.append(f"- [ ] T{t['n']} — {title}{at} (skipped by the human; commits made before the skip remain)")
         else:
-            lines.append(f"- [ ] Task {t['n']}: {title}")
+            lines.append(f"- [ ] T{t['n']} — {title}{at}")
     return head + "\n\n" + "\n".join(lines)
 
 
 def comment(title, findings):
     body = "\n".join(_line(f) for f in findings).replace("`", "'")
     return f"{title}\n\n" + (f"```text\n{body}\n```" if findings else "No findings.")
+
+
+def deviations(state):
+    """The design's Deviations bullets in forge's shape (skills/build step 5, skills/review-branch gate step 2)."""
+    out = []
+    for t in (t for t in state["tasks"] if t["state"] == "done"):
+        what = "none" if not t["rounds"] else (f"{t['rounds']} fix round{'' if t['rounds'] == 1 else 's'} after a failed "
+                                               "check or a review finding")
+        parked = (f"p3 notes in the pull request comment \"Task {t['n']}: notes from the review, not fixed\""
+                  if t["p3"] else "none")
+        out.append(f"- T{t['n']} commit {(t.get('head') or 'unknown')[:7]} — deviation: {what} — parked: {parked}")
+    if state.get("fix_head"):
+        out.append(f"- review commit {state['fix_head'][:7]} — deviation: one fix round for the branch review's p1 "
+                   "findings — parked: none")
+    return out
+
+
+def with_deviations(text, bullets):
+    """The design's text with each bullet once under ## Deviations: the section is made at the end when missing, and
+    a lone "None." goes once there is a bullet. A heading or a line inside a code fence is the design's example and
+    stays as it is."""
+    lines = text.rstrip("\n").split("\n")
+    if not list(_scan(lines + [""]))[-1][1]:  # a fence left open would swallow the bullets, and a repeat adds more
+        lines.append(next(m.group(1) for i in reversed(range(len(lines)))  # close it: the last fence opened
+                          if (m := _FENCE.match(lines[i])) and list(_scan(lines[:i] + [""]))[-1][1]))
+    heads = [(i, s) for i, (s, outside) in enumerate(_scan(lines)) if outside and s.startswith("## ")]
+    at = next((i for i, s in heads if s == "## Deviations"), None)
+    if at is None:
+        lines += ["", "## Deviations"]
+        at = len(lines) - 1
+    start = at + 1
+    end = next((i for i, _ in heads if i > at), len(lines))
+    section = list(_scan(lines[start:end]))
+    body = [s for s, outside in section if not outside or s.strip() not in ("", "None.")]
+    body += [b for b in bullets if (b, True) not in section]
+    return "\n".join(lines[:start] + [""] + body + ([""] + lines[end:] if lines[end:] else [])) + "\n"
 
 
 def path(card):
@@ -266,7 +341,8 @@ def new_state(tasks, design=None):
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
             "at": 0, "step": "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None, "note": None,
             "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
-            "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False}
+            "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
+            "fix_head": None}
 
 
 def start_session(run, state, role, model, brief, out=None, label="run"):
@@ -305,6 +381,8 @@ def ensure_sessions(run, state):
         adhoc.role_prepare(run, rec["path"], git_dir)  # records where git lives, runs the repo's prepare, once
         if state.get("design"):  # after role_prepare's untracked list, so the first commit carries the design
             place_design(run, rec["path"], state["design"])
+        elif run.get("plan") and not state.get("plan_committed"):  # later the branch holds them, until record
+            place_docs(run, rec["path"])
         role_run = {**run, "role": rec["role"]}
         contract = roles.resolve(role_run)
         prompt = rec["brief"].rstrip() + "\n" + adhoc.role_footer(role_run, contract)
@@ -344,6 +422,46 @@ def place_design(run, worktree, name):
         target.write_text((runs.run_dir(run["card"]) / "design.md").read_text())
 
 
+def place_docs(run, worktree, fresh=False):
+    """A --plan run's plan and design in the worktree, from muster's own copies in the run folder. fresh: write them
+    again, so the plan commit holds what was launched, not a session's edit. Never through a link out."""
+    worktree, directory = Path(worktree), runs.run_dir(run["card"])
+    for key, copy in (("plan", "plan.md"), ("design", "design.md")):
+        if not run.get(key):
+            continue
+        target = worktree / run[key]
+        if target.is_symlink() or not target.parent.resolve().is_relative_to(worktree.resolve()):
+            raise core.LaunchError(f"{run[key]} leaves the worktree")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if fresh or not target.exists():
+            target.write_text((directory / copy).read_text())
+
+
+def commit_plan(run, state):
+    """A --plan run's first commit, `plan: <name>`: the plan and the design its header names and nothing else, as
+    accept_plan makes it for a --design run. Safe to repeat: nothing staged makes no commit, and a commit an earlier try
+    made is still pushed and gets its pull request. A path .gitignore covers stays off the branch, as in forge's build:
+    an ignored plan is not linked."""
+    if state.get("plan_committed") or not run.get("plan"):
+        return
+    publish.guard(run)
+    publish.refuse_merged(run)
+    place_docs(run, run["worktree"], fresh=True)
+    publish.stage_paths(run, add=[run[key] for key in ("plan", "design") if run.get(key)])
+    if publish.staged(run) or publish.ahead(run):
+        publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
+                        pr_body=checklist(state["tasks"]))
+    link = (None if publish.ignored(run, run["plan"])
+            else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}")
+    state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))
+    save(run["card"], state)
+    if state["pr"]:
+        try:
+            publish.set_body(run, checklist(state["tasks"], link))
+        except core.CommandError as error:  # the commit is pushed: the next tick or skip writes the body with the links
+            runs.log(f"{run['card']} pipeline: plan links not posted yet: {error}")
+
+
 def close_sessions(run, state):
     """Close every session's tab. A tab that will not close must not stop the pipeline."""
     close_tabs(run, state["sessions"])
@@ -381,7 +499,8 @@ def review_lenses(run):
 def lens_text(run):
     text = review_lenses(run)
     if text is None:
-        return "\n".join(f"- {name}: {charter}" for name, charter in DEFAULT_LENSES)
+        # no capped lens here: a task review blocks on p2, so its advice would send the task back
+        return "\n".join(f"- {name}: {charter}" for name, charter in DEFAULT_LENSES if name not in CAPPED)
     return text[:8000]
 
 
@@ -604,14 +723,17 @@ def accept_plan(run, state, found):
     except (core.LaunchError, core.CommandError) as error:
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     state["pr"] = publish.pr_url(run)
-    if p3s := [f for f in found if f["severity"] == "p3"]:
-        try:
+    try:
+        state["plan_link"] = (None if publish.ignored(run, f"docs/plans/{name}")  # not on the branch: no link
+                              else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/docs/plans/{name}")
+        publish.set_body(run, checklist(tasks, state["plan_link"]))
+        if p3s := [f for f in found if f["severity"] == "p3"]:
             publish.comment(run, comment("Plan review: notes, not fixed", p3s), "plan-review")
-        except core.LaunchError as error:
-            return stop(run, state, adhoc.said(error))
-        except core.CommandError as error:  # the next flush repeats the accept
-            runs.log(f"{card} pipeline: plan review notes not posted yet: {error}")
-            return
+    except core.LaunchError as error:
+        return stop(run, state, adhoc.said(error))
+    except core.CommandError as error:  # the next flush repeats the accept
+        runs.log(f"{card} pipeline: plan link or review notes not posted yet: {error}")
+        return
     run["verify"] = tasks[0]["verify"]  # first: a crash after it leaves a planning run whose unused verify is right
     core.save_json(runs.run_dir(card) / "run.json", run)
     (runs.run_dir(card) / "plan.md").write_text(text)
@@ -628,6 +750,10 @@ def coder_step(run, state):
     walls = contract(run, "coder")
     if (reason := adhoc.blocked_reason(walls)) is not None:
         return stop(run, state, f"the coder is blocked: {reason}")
+    try:
+        commit_plan(run, state)  # before task 1's base: its review diff does not hold the plan or the design
+    except (core.LaunchError, core.CommandError) as error:
+        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     try:
         publish.guard(run)
         publish.refuse_merged(run)
@@ -646,7 +772,7 @@ def coder_step(run, state):
     publish.exclude_untracked(run)
     try:
         publish.publish(run, message=f"Task {task['n']}: {task['title']}"[:72], draft=True,
-                        pr_body=checklist(state["tasks"]))
+                        pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     if publish.head(run) == task["base"]:
@@ -673,7 +799,8 @@ def tick(run, state, task):
     """The task is done. The outside effects come first and are idempotent, so a crash repeats them harmlessly."""
     n = task["n"]
     try:
-        publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]]))
+        publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]],
+                                        state.get("plan_link")))
         if task["p3"]:
             publish.comment(run, comment(f"Task {n}: notes from the review, not fixed", task["p3"]), f"task-{n}-p3")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
@@ -681,6 +808,7 @@ def tick(run, state, task):
     except core.CommandError as error:  # the next flush repeats the tick
         runs.log(f"{run['card']} pipeline: task {n} not ticked yet: {error}")
         return
+    task["head"] = publish.head(run)  # the reviewer is read-only: HEAD is the task's last commit
     task["state"] = "done"
     state["note"] = None
     save(run["card"], state)
@@ -693,8 +821,10 @@ def branch_review_step(run, state):
     found, why = lens_findings(state["lenses"], state["sessions"])
     if why:
         return stop(run, state, why)
+    left = state.get("lenses_left") or []  # get: a run started before this key existed
+    title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
     try:
-        publish.comment(run, comment("Branch review", found), "branch-review")
+        publish.comment(run, comment(title, found), "branch-review")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, adhoc.said(error))
     p1s = [f for f in found if f["severity"] == "p1"]
@@ -711,7 +841,9 @@ def lens_findings(lenses, sessions):
         some, why = read_findings(rec["out"])
         if why:
             return None, f"the {name} reviewer left no usable findings: {why}"
-        found += [{**f, "summary": f"[{name}] {f['summary']}"} for f in some]
+        # p1, p2, p3 sort as text, so max is the lower rank: a capped lens never ranks above its cap
+        found += [{**f, "severity": max(f["severity"], CAPPED.get(name, "p1")), "summary": f"[{name}] {f['summary']}"}
+                  for f in some]
     return found, None
 
 
@@ -739,11 +871,12 @@ def branch_fix_step(run, state):
         save(card, state)
     try:
         publish.publish(run, message="Fix the branch review's p1 findings", draft=True,
-                        pr_body=checklist(state["tasks"]))
+                        pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     if publish.head(run) == state["rereview_base"]:  # a fix that changed nothing must not ship the p1 as ready
         return stop(run, state, "the branch fix changed nothing: the branch review's p1 findings are still open")
+    state["fix_head"] = publish.head(run)
     goto(run, state, "branch-rereview")
 
 
@@ -769,6 +902,57 @@ def skipped(state):
     return " and ".join(words + (["the branch review"] if state["branch_skipped"] else []))
 
 
+@contextlib.contextmanager
+def publishing():
+    """A refused push or another git failure here can last until someone acts: it asks the human, as in the other
+    steps that publish."""
+    try:
+        yield
+    except core.CommandError as error:
+        raise core.LaunchError(f"publishing failed: {adhoc.last_line(error)}") from None
+
+
+class Unpushed(core.LaunchError):
+    """record could not commit or push the plan removal and the Deviations bullets."""
+
+
+def record(run, state):
+    """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
+    commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
+    in the file is not written again. With no design file in the worktree, or an ignored one, the
+    bullets are a pull request comment.
+    Raises LaunchError, for the human to decide, with no open pull request or when git or the push fails. A
+    CommandError from reading or commenting on the pull request propagates: the next flush repeats the step."""
+    old = state.get("design")  # a --design run names both files by the design's file name
+    plan = run.get("plan") or (f"docs/plans/{old}" if old else None)
+    design = run.get("design") or (f"docs/decisions/{old}" if old else None)
+    bullets, worktree = deviations(state), Path(run["worktree"])
+    publish.guard(run)
+    publish.refuse_merged(run)
+    if publish.pr_url(run) is None:  # closed by hand: publish below would open another one in its place
+        raise core.LaunchError("the run has no open pull request")
+    with publishing():
+        remove = [plan] if plan and publish.added(run, plan) else []
+    target, add = (worktree / design if design else None), []
+    if target and target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(worktree.resolve()) \
+            and not publish.ignored(run, design):
+        target.write_text(with_deviations(target.read_text(), bullets))  # muster's own process, never through a link out
+        add = [design]
+    else:
+        publish.comment(run, "Deviations\n\n" + "\n".join(bullets), "deviations")
+    try:
+        with publishing():
+            if remove or add:
+                publish.stage_paths(run, remove, add)
+            # `plan`, not `remove`: a removal that was committed and not pushed is no longer in `remove`, and still
+            # needs the push. A run with neither path has nothing to commit: its bullets are the comment above.
+            if plan or add:
+                publish.publish(run, message="Remove the plan; record deviations", draft=True,
+                                pr_body=checklist(state["tasks"], state.get("plan_link")))
+    except core.LaunchError as error:
+        raise Unpushed(str(error)) from None
+
+
 def conclude_step(run, state):
     """Hand the pull request back: finished as a build is, or left a draft on a blocked card when work was skipped.
     The outside move comes first and reads the card's status, so a crash before the save is repaired by advance."""
@@ -779,9 +963,10 @@ def conclude_step(run, state):
                         f"pull request stays a draft: {state['pr'] or 'none was opened'}")
     else:
         try:
+            record(run, state)
             publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
-        except core.LaunchError as error:  # a pull request closed by hand: the human decides
-            return stop(run, state, adhoc.said(error))
+        except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
+            return stop(run, state, adhoc.said(error), unpushed=isinstance(error, Unpushed))
         pr, why = adhoc.verify(run)
         if why:
             return stop(run, state, f"the pull request is not finished: {why}")
@@ -844,7 +1029,8 @@ def finish_tasks(run, state):
     state["at"] = len(state["tasks"])
     if not any(t["state"] == "done" for t in state["tasks"]):
         return goto(run, state, "conclude")
-    state["lenses"] = lenses(review_lenses(run))
+    every = lenses(review_lenses(run))
+    state["lenses"], state["lenses_left"] = every[:BRANCH_REVIEWERS], [name for name, _ in every[BRANCH_REVIEWERS:]]
     goto(run, state, "branch-review")
 
 
@@ -857,14 +1043,14 @@ def where(state):
     return "the branch review"
 
 
-def stop(run, state, why):
+def stop(run, state, why, unpushed=False):
     """Ask the human: a held question, then the page. The step and its sessions stay, so the human can look at the
     tab. A request a crash left behind is adopted, never asked twice."""
     card = run["card"]
     if state["request"]:
         page(run, state)
         return
-    state["why"] = why
+    state.update(why=why, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip)
     save(card, state)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
     req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
@@ -879,7 +1065,9 @@ def stop(run, state, why):
             questions=[{"text": text, "header": QUESTION_HEADER, "multi": False, "options": [
                 {"label": "Retry",
                  "description": "Run this step again in a fresh session. Type a note instead to retry with it."},
-                {"label": "Skip", "description": SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
+                {"label": "Skip",
+                 "description": SKIP_SAYS["unpushed"] if unpushed else
+                 SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
                 {"label": "Stop the pipeline", "description": "End the run here. The pull request stays a draft."}]}],
             choices=[CHOICES])
     state["request"] = req["id"]
@@ -946,6 +1134,12 @@ def skip(run, state):
         save(run["card"], state)
         answered(run, state)  # first: a replayed decision would skip task 1, and a stop would re-page the old request
         return accept_plan(run, state, [])
+    if state["step"] == "conclude" and state.get("unpushed"):  # the branch review ran: nothing is skipped or discarded
+        if events.status(run["card"]) == "ready":
+            core.kanban("block", "--kind", "needs_input", run["card"], "The plan removal and Deviations record could "
+                        f"not be pushed, so the pull request stays a draft: {state['pr']}")
+        state["step"] = "finished"
+        return answered(run, state)
     branch = state["step"] not in TASK_STEPS
     if not branch or state["step"] == "branch-fix":
         try:
@@ -966,7 +1160,7 @@ def skip(run, state):
     save(run["card"], state)
     if state["pr"]:
         try:
-            publish.set_body(run, checklist(state["tasks"]))
+            publish.set_body(run, checklist(state["tasks"], state.get("plan_link")))
         except (core.CommandError, core.LaunchError) as error:
             runs.log(f"{run['card']} pipeline: body not updated after the skip: {error}")
     answered(run, state)

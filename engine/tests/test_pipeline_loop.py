@@ -49,7 +49,7 @@ def fakes(board, srt, monkeypatch):
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
     monkeypatch.setattr(events, "muster_pages", lambda directory, link, bridged: False)  # no Hermes gateway here
     p = {"board": board, "world": board["world"], "calls": [], "commits": [], "bodies": [], "comments": [],
-         "waits": [], "head": "base0", "fail": None, "discard": None, "ran": srt}
+         "waits": [], "staged": [], "plan_commits": [], "head": "base0", "fail": None, "discard": None, "ran": srt}
 
     def rec(name, result=None):
         def fake(run, *a, **kw):
@@ -61,6 +61,9 @@ def fakes(board, srt, monkeypatch):
 
     def commit(run, message=None, draft=False, pr_body=None):
         p["calls"].append("publish")
+        if message.startswith("plan: "):  # a --plan run's first commit, kept apart from the task commits
+            p["plan_commits"].append(message)
+            return
         p["commits"].append({"message": message, "draft": draft, "body": pr_body})
         p["head"] = f"sha{len(p['commits'])}"
 
@@ -69,6 +72,14 @@ def fakes(board, srt, monkeypatch):
         if p["discard"]:
             raise core.LaunchError(p["discard"])
 
+    def stage_paths(run, remove=(), add=()):
+        p["calls"].append("stage_paths")
+        p["staged"].append((list(remove), list(add)))
+
+    monkeypatch.setattr(publish, "added", lambda run, path: False)
+    monkeypatch.setattr(publish, "stage_paths", stage_paths)
+    monkeypatch.setattr(publish, "staged", lambda run: True)
+    monkeypatch.setattr(publish, "ignored", lambda run, path: False)
     monkeypatch.setattr(publish, "publish", commit)
     monkeypatch.setattr(publish, "discard", discard)
     monkeypatch.setattr(publish, "head", lambda run: p["head"])
@@ -207,7 +218,7 @@ def test_a_passing_check_commits_and_starts_the_reviewer_in_a_new_tab(pipe):
     advance(pipe)  # replay: the reviewer is working
     assert [c["message"] for c in pipe["commits"]] == ["Task 1: Do part one"]
     assert pipe["commits"][0]["draft"] is True
-    assert pipe["commits"][0]["body"] == pipeline.checklist(state(pipe)["tasks"])
+    assert pipe["commits"][0]["body"] == pipeline.checklist(state(pipe)["tasks"], state(pipe)["plan_link"])
     s = state(pipe)
     [reviewer] = s["sessions"]
     assert reviewer["role"] == "reviewer" and reviewer["model"] == "sonnet" and reviewer["pane"] != coder["pane"]
@@ -216,7 +227,8 @@ def test_a_passing_check_commits_and_starts_the_reviewer_in_a_new_tab(pipe):
     assert "git diff base0..HEAD" in text and "Write part one." in text and "Write part two." not in text
     assert len(checks(pipe)) == 1 and len(pipe["world"].submitted) == 2
     # the worktree is guarded and the pull request checked before anything runs; what the check wrote is left out
-    assert pipe["calls"] == ["guard", "refuse_merged", "stage", "exclude_untracked", "publish"]
+    assert pipe["calls"] == ["guard", "refuse_merged", "stage_paths", "publish",  # the plan commit comes first
+                             "guard", "refuse_merged", "stage", "exclude_untracked", "publish"]
 
 
 def test_a_failing_check_starts_a_new_coder_with_its_output(pipe):
@@ -255,7 +267,7 @@ def test_a_p3_only_review_ticks_the_task_and_starts_the_next(pipe):
     findings(pipe, "p3")
     settle(pipe)
     advance(pipe)
-    assert "- [x] Task 1: `Do part one`" in pipe["bodies"][-1] and "- [ ] Task 2" in pipe["bodies"][-1]
+    assert "- [x] T1 — `Do part one`" in pipe["bodies"][-1] and "- [ ] T2" in pipe["bodies"][-1]
     assert [m for m, _ in pipe["comments"]] == ["task-1-p3"]
     assert pipe["comments"][0][1].startswith("Task 1: notes from the review, not fixed")
     s = state(pipe)
@@ -272,7 +284,7 @@ def test_a_failed_tick_is_repeated_by_the_next_flush(pipe, monkeypatch):
     assert state(pipe)["tasks"][0]["state"] == "pending" and state(pipe)["step"] == "review"
     monkeypatch.setattr(publish, "set_body", lambda run, text: pipe["bodies"].append(text))
     advance(pipe)
-    assert state(pipe)["tasks"][0]["state"] == "done" and len(pipe["bodies"]) == 1
+    assert state(pipe)["tasks"][0]["state"] == "done" and len(pipe["bodies"]) == 2  # the plan link, then the tick
 
 
 def test_a_fourth_failure_asks_the_human_once(pipe):
@@ -485,7 +497,7 @@ def test_finish_tasks_moves_to_the_branch_phase(pipe, monkeypatch):
         mp.setattr(pipeline, "begin", lambda run, state: None)
         pipeline.finish_tasks(run(pipe), s)
     s = state(pipe)
-    assert s["step"] == "branch-review" and s["at"] == 2 and s["sessions"] == [] and len(s["lenses"]) == 2
+    assert s["step"] == "branch-review" and s["at"] == 2 and s["sessions"] == [] and len(s["lenses"]) == 3
 
 
 def stuck_in_review(p):
@@ -632,8 +644,8 @@ def test_a_note_typed_for_one_task_does_not_reach_the_next_task(pipe):
 def test_a_tick_on_a_pull_request_closed_by_hand_asks_the_human(pipe, monkeypatch):
     def gone(run, text):
         raise core.LaunchError("the run has no open pull request")
-    monkeypatch.setattr(publish, "set_body", gone)
     to_review(pipe)
+    monkeypatch.setattr(publish, "set_body", gone)  # closed after the plan commit linked the checklist
     findings(pipe)
     settle(pipe)
     [req] = requests(pipe)
@@ -644,11 +656,24 @@ def test_a_tick_on_a_pull_request_closed_by_hand_asks_the_human(pipe, monkeypatc
 def test_a_tick_that_gh_briefly_refuses_is_repeated(pipe, monkeypatch):
     def flaky(run, text):
         raise core.CommandError("gh pr view: exit 1")
-    monkeypatch.setattr(publish, "set_body", flaky)
     to_review(pipe)
+    monkeypatch.setattr(publish, "set_body", flaky)
     findings(pipe)
     settle(pipe)
     assert requests(pipe) == [] and state(pipe)["tasks"][0]["state"] == "pending"
+
+
+def test_a_plan_link_that_gh_briefly_refuses_waits_for_the_tick(pipe, monkeypatch):
+    def flaky(run, text):
+        raise core.CommandError("gh pr view: exit 1")
+    monkeypatch.setattr(publish, "set_body", flaky)  # only the plan link: the plan commit is already pushed
+    to_review(pipe)  # the finished coder is still judged
+    assert requests(pipe) == [] and state(pipe)["plan_committed"] is True
+    assert [c["message"] for c in pipe["commits"]] == ["Task 1: Do part one"]
+    monkeypatch.setattr(publish, "set_body", lambda run, text: pipe["bodies"].append(text))
+    findings(pipe)
+    settle(pipe)
+    assert f"({state(pipe)['plan_link']}#task-1)" in pipe["bodies"][-1]
 
 
 def test_the_skip_option_says_what_happens_to_the_uncommitted_changes(pipe):

@@ -24,7 +24,8 @@ LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 @pytest.fixture
 def br(pipe, monkeypatch):
     """The pipe run, with the lens file, gh pr ready and the pull request check recorded instead of run."""
-    pipe.update(lens=None, ready=0, verify=[(None, f"{PR} is still a draft")], completed=[])
+    pipe.update(lens="## Lenses\n- correctness: attack\n- invariants: rules\n", ready=0,
+                verify=[(None, f"{PR} is still a draft")], completed=[])
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: pipe["lens"])
 
     def ready(run):
@@ -74,7 +75,7 @@ def to_conclude(p):
 
 
 @pytest.mark.parametrize("text, names", [
-    (None, ["correctness", "invariants"]),
+    (None, ["correctness", "invariants", "simplicity"]),
     (LENSES.read_text(), ["correctness", "invariants", "channel-safety"]),
 ])
 def test_the_last_tick_starts_one_reviewer_per_lens(br, text, names):
@@ -88,6 +89,22 @@ def test_the_last_tick_starts_one_reviewer_per_lens(br, text, names):
     assert {r["workspace"] for r in s["sessions"]} == {run(br)["workspace"]}
     assert all(r["role"] == "reviewer" for r in s["sessions"])
     assert f"through one lens, {names[-1]}:" in brief(br)
+
+
+def test_lenses_past_the_third_are_named_in_the_comment(br):
+    br["lens"] = (Path(__file__).parent / "contract" / "lenses" / "four.md").read_text()
+    built(br)
+    assert state(br)["lenses_left"] == ["simplicity"] and len(state(br)["sessions"]) == 3
+    reviewed(br, (), (), ())
+    assert br["comments"][0][1].startswith("Branch review\n\nLenses not run: simplicity\n\n")
+
+
+def test_a_simplicity_p1_is_capped_at_p2(br):
+    br["lens"] = None
+    built(br)
+    reviewed(br, (), (), ("p1",))
+    assert state(br)["step"] == "conclude"  # no branch-fix
+    assert "p2 real b.py:0: [simplicity] branch p1" in br["comments"][0][1]
 
 
 def test_a_crash_midway_starts_only_the_missing_reviewers(br):
@@ -127,7 +144,7 @@ def test_clean_reviews_hand_the_pull_request_back_through_a_standby_coder(br):
     assert br["board"]["cards"][br["card"]] == "done"
     assert s["sessions"] == [standby] and standby["pane"] not in closed(br) and r["launch"]["pane"] == standby["pane"]
     advance(br)
-    assert br["completed"] == [PR] and len(br["comments"]) == 1
+    assert br["completed"] == [PR] and [m for m, _ in br["comments"]] == ["branch-review", "deviations"]
 
 
 def test_a_stop_on_the_done_card_reaches_the_finish(br, monkeypatch):
@@ -367,3 +384,133 @@ def stuck_two(p):
     for _ in range(4):
         settle(p)
     assert len(requests(p)) == 1
+
+
+def with_design(p):
+    """A design file in the worktree."""
+    folder = Path(run(p)["worktree"]) / "docs" / "decisions"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "x.md").write_text("# D\n")
+    return folder / "x.md"
+
+
+def design_run(p):
+    """The pipe run made to look like a --design run. Returns what record should remove and add."""
+    s = state(p)
+    s["design"] = "x.md"
+    pipeline.save(p["card"], s)
+    core.save_json(runs.run_dir(p["card"]) / "run.json", {k: v for k, v in run(p).items() if k != "plan"})
+    return ["docs/plans/x.md"], ["docs/decisions/x.md"]
+
+
+def run_keys(p):
+    """The same, with the paths named by run.json."""
+    core.save_json(runs.run_dir(p["card"]) / "run.json",
+                   {**run(p), "plan": "docs/plans/p.md", "design": "docs/decisions/x.md"})
+    pipeline.save(p["card"], {**state(p), "plan_committed": True})  # these tests start after the plan commit
+    return ["docs/plans/p.md"], ["docs/decisions/x.md"]
+
+
+def finished(p):
+    to_conclude(p)
+    passing(p)
+    settle(p)
+    assert state(p)["step"] == "finished"
+
+
+@pytest.mark.parametrize("named", [design_run, run_keys])
+def test_the_plan_leaves_and_the_design_gets_its_bullets_before_ready(br, monkeypatch, named):
+    design = with_design(br)
+    paths = named(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    finished(br)
+    assert br["staged"][-1] == paths
+    assert br["calls"].index("stage_paths") < br["calls"].index("ready")
+    assert "- T1 commit " in design.read_text() and "- T2 commit " in design.read_text()
+    assert br["commits"][-1]["message"] == "Remove the plan; record deviations"
+    assert "deviations" not in [m for m, _ in br["comments"]]
+
+
+def test_a_run_with_no_design_file_posts_the_bullets_as_a_comment(br, monkeypatch):
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    finished(br)
+    [text] = [text for m, text in br["comments"] if m == "deviations"]
+    assert text.startswith("Deviations\n\n- T1 commit ")
+    plan = ["docs/plans/plan.md"]  # added by the plan commit, removed before ready
+    assert br["ready"] == 1 and br["staged"] == [([], plan), (plan, [])] and len(br["commits"]) == 3
+
+
+def test_a_replayed_conclude_writes_no_second_bullet(br, monkeypatch):
+    design = with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    finished(br)
+    s = state(br)
+    s["step"] = "conclude"
+    pipeline.save(br["card"], s)
+    br["board"]["cards"][br["card"]] = "ready"
+    settle(br)
+    assert br["ready"] == 2  # the conclude ran again
+    text = design.read_text()
+    assert text.count("- T1 commit ") == 1 and text.count("- T2 commit ") == 1
+
+
+def test_a_closed_pull_request_is_never_replaced_by_record(br, monkeypatch):
+    design = with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+    before = len(br["commits"])
+    monkeypatch.setattr(publish, "pr_url", lambda run: None)  # closed by hand: publish would open another one
+    passing(br)
+    settle(br)
+    assert "no open pull request" in requests(br)[0]["questions"][0]["text"] and state(br)["step"] == "conclude"
+    assert len(br["commits"]) == before and br["staged"] == [] and br["ready"] == 0 and design.read_text() == "# D\n"
+
+
+def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch):
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+    commit = publish.publish  # the pipe run: a plan to remove, and no design
+
+    def refused(run, **kw):
+        raise core.CommandError("git push: exit 1")
+    monkeypatch.setattr(publish, "publish", refused)
+    passing(br)
+    settle(br)  # a push that stays refused must reach the human, not repeat on every flush
+    [req] = requests(br)
+    assert "publishing failed: git push: exit 1" in req["questions"][0]["text"]
+    assert br["ready"] == 0 and state(br)["step"] == "conclude"
+    monkeypatch.setattr(publish, "publish", commit)
+    monkeypatch.setattr(publish, "added", lambda run, path: False)  # HEAD no longer has the plan
+    before = len(br["commits"])
+    answer(br, "Retry")
+    advance(br)
+    passing(br)
+    settle(br)
+    assert len(br["commits"]) == before + 1  # the fake records each call that would push
+    assert br["ready"] == 1 and state(br)["step"] == "finished"
+
+
+def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatch):
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    to_conclude(br)
+    run_keys(br)
+
+    def refused(run, **kw):
+        raise core.CommandError("git push: exit 1")
+    monkeypatch.setattr(publish, "publish", refused)
+    passing(br)
+    settle(br)
+    [req] = requests(br)
+    [skip] = [o["description"] for o in req["questions"][0]["options"] if o["label"] == "Skip"]
+    assert "plan removal and Deviations record" in skip and "draft" in skip and "patch" not in skip
+    answer(br, "Skip")
+    advance(br)
+    s = state(br)
+    assert s["step"] == "finished" and not s["branch_skipped"] and s["request"] is None
+    assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
+    assert br["board"]["kinds"][br["card"]] == "needs_input"
+    assert block_text(br["board"], br["card"]) == (
+        "The plan removal and Deviations record could not be pushed, so the pull request stays a draft: " + PR)
+
