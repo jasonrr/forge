@@ -300,12 +300,18 @@ def newest_held(rec):
 
 
 def shown(rec):
-    """The commit the standing request names while it can still be tapped, else None."""
+    """The commit the standing request names while it can still be tapped for the deploy branch configured now, else
+    None."""
     try:
         req = decisions.load(rec["standing"]) if rec["standing"] else None
     except (FileNotFoundError, TypeError):
         return None
-    return req["release"]["sha"] if req and req["status"] in ("open", "answered") else None
+    return req["release"]["sha"] if req and req["status"] in ("open", "answered") and not moved(rec, req) else None
+
+
+def moved(rec, req):
+    """True when the deploy branch is no longer the one the request asked about: its tap releases nothing."""
+    return req["release"].get("branch") != rec["branch"]
 
 
 def standing(repo, rec, refused=None):
@@ -376,7 +382,12 @@ def settle_asked(repo, rec, change):
     req, value = answered(change["request"])
     if req is not None and value is None:
         return
-    if value == NOW:
+    if value == NOW and moved(rec, req):
+        decisions.transition(req["id"], ("answered",), "done", outcome=f"Out of date\n{rec['branch']} is the deploy "
+                                                                       "branch now. A new request follows.")
+        change.update(state="merged", request=None)
+        save(rec)
+    elif value == NOW:
         change["decision"] = "release"
         save(rec)
         end(req["id"], releasing)
@@ -399,7 +410,7 @@ def settle_standing(repo, rec):
         return
     if value == NOW:
         change = next((c for c in rec["changes"] if c["sha"] == req["release"]["sha"]), None)
-        if change and change["state"] == "held":
+        if change and change["state"] == "held" and not moved(rec, req):
             change["decision"] = "release"
             save(rec)
             decisions.transition(req["id"], ("answered",), "done",
@@ -452,7 +463,22 @@ def advance(repo, rec, sha):
 
 
 def move(repo, rec, change):
-    """The release of one change and of everything merged before it."""
+    """The release of one change and of everything merged before it. The rule is read again first: a move a crash cut
+    short is not made once releasing is off, nor one the rule made once the repo asks."""
+    rule = config.repo_value("release_rule", repo) or "ask-me"
+    if rule == "never":
+        for c in upto(rec, change):
+            if c["request"]:
+                stale(c["request"], "Not released: this repo no longer releases")
+            c.update(state="never", decision=None)
+        rec["moving"] = None
+        save(rec)
+        standing(repo, rec)
+        return
+    if change["decision"] != "release" and rule != "by-itself":  # the pass asks about it as merged
+        rec["moving"] = None
+        save(rec)
+        return
     try:
         begin_deploy(repo, rec, change["sha"], advance(repo, rec, change["sha"]))
     except Refused as why:
@@ -466,10 +492,13 @@ def stale(rid, outcome):
         pass
 
 
-def upto(rec, change):
-    """The changes no release has carried that were merged no later than `change`, oldest first."""
-    return sorted((c for c in rec["changes"] if c["state"] in WAITING
-                   and (c["merged_at"] or "") <= (change["merged_at"] or "")), key=lambda c: c["merged_at"] or "")
+def upto(rec, change, commits=()):
+    """The changes no release has carried up to `change`, oldest first: `change`, those merged before it, and one merged
+    in the same second only when `commits` holds its commit (mergedAt has second resolution: a merge queue ties)."""
+    at = change["merged_at"] or ""
+    return sorted((c for c in rec["changes"] if c["state"] in WAITING and (
+        c is change or (c["merged_at"] or "") < at or ((c["merged_at"] or "") == at and c["sha"] in commits))),
+        key=lambda c: c["merged_at"] or "")
 
 
 def refuse(repo, rec, change, why):
@@ -491,7 +520,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     over: its cards and commits come first."""
     target = next((c for c in rec["changes"] if c["sha"] == sha), None)
     if cards is None:
-        carried = upto(rec, target)
+        carried = upto(rec, target, commits)
         for c in carried:
             c.update(state="deploying", decision=None)
         cards = [c["card"] for c in carried]
@@ -597,7 +626,8 @@ def releases():
                 continue
             if rec["branch"] == rec["base"]:  # the merge is the release
                 newest = fresh[-1]
-                begin_deploy(repo, rec, newest["sha"], [c["sha"] for c in upto(rec, newest)])
+                begin_deploy(repo, rec, newest["sha"],  # every merged commit is on the branch: a tie is carried
+                             [c["sha"] for c in upto(rec, newest, [c["sha"] for c in rec["changes"]])])
             elif rule == "by-itself":
                 move(repo, rec, fresh[-1])
             else:

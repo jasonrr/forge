@@ -967,3 +967,77 @@ def test_a_move_that_cannot_be_read_back_is_compared_again_and_never_called_refu
     release.releases()
     assert len(patches(shipped)) == 1 and changes()[7]["state"] == "deploying"
     assert release.load("o/r")["deploy"]["sha"] == "c7" and opened() == []
+
+
+def test_a_change_merged_in_the_same_second_is_carried_only_when_the_move_carried_its_commit(shipped):
+    first = merged_and_asked(shipped, "t_1", 7)
+    second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    rec = release.load("o/r")
+    for change in rec["changes"]:
+        change["merged_at"] = "2026-01-01T00:00:00Z"  # GitHub's mergedAt has second resolution: a merge queue ties
+    release.save(rec)
+    answer(first, release.NOW)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert shipped.branches["production"] == ["c0", "c7"]
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("deploying", "asked")
+    assert release.load("o/r")["deploy"]["cards"] == ["t_1"] and decisions.load(second)["status"] == "open"
+
+
+def lost_move(gh, monkeypatch, rule):
+    """A by-itself move whose PATCH and read-back both failed, so `moving` is kept, then the rule changed to `rule`."""
+    config.settings.update(release_rule=["o/r=by-itself"])
+    finished(gh, "t_1", 7)
+    gh.merge(7, "Export CSV")
+
+    failed = []
+
+    def down(argv, env=None, **kw):  # the PATCH fails before GitHub moves anything, and so does every read after it
+        if failed or argv[:4] == ["gh", "api", "-X", "PATCH"]:
+            failed.append(argv)
+            raise core.CommandError("gh api -X: HTTP 502")
+        return gh(argv, env, **kw)
+
+    monkeypatch.setattr(core, "run", down)
+    release.releases()
+    assert release.load("o/r")["moving"] == {"sha": "c7", "commits": ["c7"]} and gh.branches["production"] == ["c0"]
+    monkeypatch.setattr(core, "run", gh)
+    config.settings.update(release_rule=[f"o/r={rule}"])
+    release.releases()
+    assert patches(gh) == [] and gh.branches["production"] == ["c0"]
+    assert release.load("o/r")["moving"] is None and release.load("o/r")["deploy"] is None
+
+
+def test_a_move_a_crash_cut_short_is_not_made_once_releasing_is_turned_off(shipped, monkeypatch):
+    lost_move(shipped, monkeypatch, "never")
+    assert changes()[7]["state"] == "never" and opened() == []
+
+
+def test_a_move_by_itself_a_crash_cut_short_asks_once_the_repo_asks(shipped, monkeypatch):
+    lost_move(shipped, monkeypatch, "ask-me")
+    assert changes()[7]["state"] == "asked" and [r["id"] for r in opened()] == [changes()[7]["request"]]
+
+
+def test_release_now_for_a_deploy_branch_that_changed_since_it_was_asked_asks_again(shipped):
+    shipped.branches["staging"] = ["c0"]
+    rid = merged_and_asked(shipped, "t_1", 7)
+    config.settings.update(deploy_branch=["o/r=staging"])
+    answer(rid, release.NOW)
+    release.releases()
+    assert patches(shipped) == []
+    req = decisions.load(rid)
+    assert req["status"] == "done" and req["outcome"].startswith("Out of date")
+    new = decisions.load(changes()[7]["request"])
+    assert (changes()[7]["state"], new["status"], new["release"]["branch"]) == ("asked", "open", "staging")
+
+
+def test_release_now_on_a_standing_request_for_another_deploy_branch_asks_again(shipped):
+    shipped.branches["staging"] = ["c0"]
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    config.settings.update(deploy_branch=["o/r=staging"])
+    answer(rid, release.NOW)
+    release.releases()
+    assert patches(shipped) == [] and changes()[7]["state"] == "held"
+    assert decisions.load(rid)["outcome"].startswith("Out of date")
+    assert decisions.load(release.load("o/r")["standing"])["release"]["branch"] == "staging"
