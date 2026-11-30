@@ -134,6 +134,18 @@ def test_a_released_run_carries_its_release(home, monkeypatch):
     assert run["state"] == "deploying"
 
 
+@pytest.mark.parametrize("run, failed_run, shown", [
+    (None, {"url": "bad"}, "bad"),  # the first poll already found the run failed
+    ({"url": "passed"}, {"url": "bad"}, "bad"),  # one workflow passed, another failed
+    ({"url": "passed"}, None, "passed"),  # the deploy passed and the live check failed
+])
+def test_a_release_that_is_not_live_gives_the_run_that_did_not_pass(monkeypatch, run, failed_run, shown):
+    change = {"sha": "c9", "state": "not-live", "branch": "production",
+              "deploy": {"state": "failed", "run": run, "failed_run": failed_run}}
+    monkeypatch.setattr(release, "of", lambda ledger: change)
+    assert release.public(PIPE)["deploy"] == shown
+
+
 @pytest.mark.parametrize("state, shown", [("asked", "merged"), ("never", None), ("closed", None)])
 def test_release_prints_asked_as_merged_and_nothing_for_what_will_not_release(monkeypatch, state, shown):
     change = {"sha": "c9", "state": state, "branch": "production", "deploy": None}

@@ -1030,9 +1030,11 @@ def public(card):
     change = of(card)
     if change is None or change["state"] in ("never", "closed"):
         return None
+    deploy = change["deploy"] or {}
+    run = deploy.get("failed_run") or deploy.get("run")  # the run that did not pass says why it is not live
     return {"branch": change["branch"], "sha": change["sha"],
             "state": "merged" if change["state"] == "asked" else change["state"],
-            "deploy": ((change["deploy"] or {}).get("run") or {}).get("url"), "live_at": change.get("live_at")}
+            "deploy": (run or {}).get("url"), "live_at": change.get("live_at")}
 
 
 def deploys():
