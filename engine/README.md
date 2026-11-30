@@ -122,14 +122,17 @@ If a launch fails, the run's card says why; fix the cause and run `hermes muster
 
 ## Safety
 
-- **You are the control.** Nothing merges or deploys without your tap, and your Hermes agent only
-  recommends.
+- **You are the control.** Nothing merges, releases or rolls back without your tap unless the repository's
+  settings say `by-itself` for that step (`merge_rule`, `release_rule`, `rollback_rule`), and your Hermes agent
+  only recommends. When the deploy branch is the base branch, the merge is the release. A repository that sets
+  no rule and no deploy branch behaves as before. See
+  [merge, release and the live check](../docs/muster/setup.md#merge-release-and-the-live-check).
 - **The builder is not sandboxed.** It runs as you, in Claude Code's auto permission mode, so it runs
   most tools without asking. Its brief forbids pushing to the base branch, merging, deploying,
   force-pushing, editing CI, deployment config, secrets or lockfiles, and adding dependencies.
 - **GitHub access is configurable.** The builder uses your `gh` login by default; `gh_config_dir` can
   give it a restricted identity. GitHub permissions constrain that identity's repository operations,
-  not the agent's local access. Merges use your own login after your explicit decision.
+  not the agent's local access. Merges use your own login, on your explicit decision or by a rule you set.
 - **Issue text is data.** It never enters the builder's instructions.
 - **Only your listed approvers** can answer Muster's prompts, and only in the configured chat.
 - **On error, nothing is allowed.** A permission prompt Muster cannot handle falls back to the pane's own

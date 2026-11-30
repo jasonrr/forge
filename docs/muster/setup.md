@@ -445,9 +445,17 @@ It stops and tells you when code cannot go on: the revert conflicts, its checks 
 or releasing it would also release other commits of the base branch.
 
 With `rollback_rule` set to `by-itself`, the roll back starts when the release fails, without waiting, and the
-root cause request that follows offers `Fix it` and `Leave it`. No release moves while a roll back is in flight:
-the change is held and the standing request says why. A roll back is never rolled back. If it is not live either, it
-stops and tells you.
+root cause request that follows offers `Fix it` and `Leave it`. A roll back is never rolled back. If it is not live
+either, it stops and tells you.
+
+What happens to other changes while a roll back is in flight depends on the deploy branch:
+
+- **It is not the base branch.** No release moves it. A change that you or the rule would release is held, and the
+  standing request says why.
+- **It is the base branch.** Muster cannot hold a release, because the merge is the release. It does not stop a
+  merge, by your tap or by `merge_rule`, and your repository's pipeline deploys what is merged. The change stays
+  `merged` until the roll back ends: nothing is held and no request says why. Do not tap Merge until then, and expect
+  that a repo with `merge_rule` set to `by-itself` can still merge.
 
 ## Standalone
 
