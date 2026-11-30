@@ -421,7 +421,11 @@ def recommend(args):
     sent = sum(1 for r in for_ledger(args.ledger, "feedback") if r["status"] == "done" and r.get("outcome") in SENT)
     pr = progress.pr_name(args.pr)
     labels = {**LABELS, "merge": LABELS["merge"].format(pr=pr), **({"send-back": SEND_BACK} if feedback else {})}
-    hints = {"merge": f"puts it into {run['base']} now, as it stands. Muster does not deploy.",
+    after, branch = release.after_merge(run), config.repo_value("deploy_branch", run["repo"])
+    starts = {None: "Muster does not deploy.", "deploy": f"{run['base']} deploys: the deploy starts and is followed.",
+              "release": f"It is then released to {branch} by itself.",
+              "ask": f"You are then asked whether to release it to {branch}."}[after]
+    hints = {"merge": f"puts it into {run['base']} now, as it stands. {starts}",
              "send-back": f"sends the text above to the builder, asking it to revise {pr}. Nothing is merged."
              if feedback else "type what to change below; your words go to the builder. Nothing is merged.",
              "nothing": "nothing changes."}
@@ -447,6 +451,8 @@ def recommend(args):
                  questions=[{"text": text, "header": "Build", "multi": False,
                              "options": [{"label": labels[a], "description": ""} for a in order]}],
                  **({"rule": {"state": word, "why": why}} if word else {}),
+                 **({"release": {"ask": "merge", "repo": run["repo"], "branch": branch, "sha": None, "changes": []}}
+                    if after else {}),
                  **({"status": "answered", "answer": {"action": "merge", "by": "rule"}} if word == "merge" else {}))
     stale_others(args.ledger, ("build",), req["id"], "superseded by a newer recommendation")
     progress.touch(args.ledger, "recommended")

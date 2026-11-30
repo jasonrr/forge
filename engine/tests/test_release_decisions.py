@@ -371,3 +371,24 @@ def test_a_merge_the_rule_owned_unconfirmed_past_the_wait_goes_to_the_tap_withou
     assert status == "failed" and "Not merged" not in outcome and "could not be confirmed" in outcome
     [card] = fresh_cards(rid)
     assert card["status"] == "open" and "check the pull request" in text(card)
+
+
+@pytest.mark.parametrize("after, hint", [
+    (None, "puts it into main now, as it stands. Muster does not deploy."),
+    ("ask", "puts it into main now, as it stands. You are then asked whether to release it to production."),
+    ("release", "puts it into main now, as it stands. It is then released to production by itself."),
+    ("deploy", "puts it into main now, as it stands. main deploys: the deploy starts and is followed."),
+])
+def test_the_merge_hint_says_what_the_merge_starts(world, tmp_path, capsys, monkeypatch, told, after, hint):
+    from muster import config
+    rule(monkeypatch, None, None)
+    monkeypatch.setattr(release, "after_merge", lambda run: after)
+    branch = "main" if after == "deploy" else "production"
+    monkeypatch.setitem(config.settings, "repos", ["acme/app"])
+    monkeypatch.setitem(config.settings, "deploy_branch", [f"acme/app={branch}"] if after else [])
+    req = recommended(tmp_path, capsys)
+    assert req["hints"][0] == f"• {req['choices'][0][0]}: {hint}"
+    if after:
+        assert req["release"] == {"ask": "merge", "repo": "acme/app", "branch": branch, "sha": None, "changes": []}
+    else:
+        assert "release" not in req

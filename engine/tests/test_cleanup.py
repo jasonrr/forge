@@ -1916,3 +1916,15 @@ def test_an_issue_worktree_follows_its_cards_host(world, monkeypatch, capsys):
     main([])
     assert "orca down" in capsys.readouterr().out
     assert removes(world) == []
+
+
+def test_a_run_whose_release_is_not_settled_keeps_its_card_and_topic(world, monkeypatch):
+    from muster import release
+    resolvable(world)
+    handed = []
+    monkeypatch.setattr(release, "owns", lambda ledger: True)
+    monkeypatch.setattr(decisions, "handoff", lambda *a: handed.append(a) or "none")
+    with pytest.raises(cleanup.NotReady, match="its release is not settled"):
+        cleanup.owner_free("t_1")
+    assert cleanup.resolve(False) is False
+    assert handed and "resolved_at" not in topic()

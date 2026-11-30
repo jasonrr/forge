@@ -9,9 +9,12 @@ import pytest
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
+import muster.launcher as launcher
 import muster.pipeline as pipeline
+import muster.progress as progress
 import muster.release as release
 import muster.runs as runs
+import muster.status as status
 
 URL = "https://github.com/o/r/pull/7"
 HEAD = "a" * 40
@@ -28,6 +31,32 @@ def home(standalone_home):
 class FakeGh:
     def __init__(self):
         self.calls, self.prs, self.files, self.count = [], {}, {}, {}
+        self.branches = {"main": ["c0"], "production": ["c0"]}  # each branch's commits, oldest first
+        self.messages, self.merged = {}, 0
+
+    def merge(self, number, title):
+        """A squash merge of pull request `number` into main: the merge commit is c<number>."""
+        self.merged += 1
+        sha, url = f"c{number}", f"https://github.com/o/r/pull/{number}"
+        self.branches["main"].append(sha)
+        self.messages[sha] = f"{title} (#{number})"
+        self.prs[url] = {"mergeCommit": {"oid": sha}, "number": number, "url": url, "title": title, "state": "MERGED",
+                         "baseRefName": "main",
+                         "mergedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 60 * self.merged))}
+
+    def history(self, ref):
+        """The commits reachable from a branch name or a commit, oldest first."""
+        if ref in self.branches:
+            return list(self.branches[ref])
+        line = next(b for b in self.branches.values() if ref in b)
+        return line[:line.index(ref) + 1]
+
+    def compare(self, a, b):
+        old, new = self.history(a), self.history(b)
+        status = ("identical" if old[-1] == new[-1] else "ahead" if old[-1] in new
+                  else "behind" if new[-1] in old else "diverged")
+        return {"status": status, "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}}
+                                              for c in new if c not in old]}
 
     def __call__(self, argv, env=None, **_):
         self.calls.append((argv, env))
@@ -36,6 +65,8 @@ class FakeGh:
             return json.dumps({k: v for k, v in self.prs[argv[3]].items() if k in fields})
         if argv[:2] == ["gh", "api"]:
             path = argv[-1]
+            if path.startswith("repos/o/r/compare/"):
+                return json.dumps(self.compare(*path.removeprefix("repos/o/r/compare/").split("...")))
             for n in self.files:
                 if path == f"repos/o/r/pulls/{n}/files?per_page=100":
                     return json.dumps([self.files[n]])
@@ -298,3 +329,234 @@ def test_a_notice_says_whether_the_board_took_it(home, monkeypatch):
 
     monkeypatch.setattr(core, "kanban", busy)
     assert release.notice("t_1", "k", "T", "line") is False
+
+
+# -- release requests: the record of merged work (task 4) ------------------------------------------------------------
+
+
+@pytest.fixture
+def shipped(gh, monkeypatch):
+    """A repo that deploys from production, its finished runs registered by `finished`."""
+    config.settings.update(deploy_branch=["o/r=production"])
+    cards, records = [], []
+    monkeypatch.setattr(status, "cards", lambda: list(cards))
+    monkeypatch.setattr(status, "records", lambda: iter(list(records)))
+    monkeypatch.setattr(launcher, "base_of", lambda clone, configured=None: ("main", None))
+    gh.registered = (cards, records)
+    return gh
+
+
+def finished(gh, card, number, title="Export CSV"):
+    """A done card whose run opened pull request `number` from feat/<card>."""
+    cards, records = gh.registered
+    cards.append({"id": card, "status": "done"})
+    records.append((card, {"repo": "o/r", "title": title, "launch": {"base": "main", "branch": "feat/" + card}}, None))
+    progress.touch(card, "launched")
+    progress.touch(card, "review", f"https://github.com/o/r/pull/{number}")
+
+
+def changes():
+    return {c["number"]: c for c in release.load("o/r")["changes"]}
+
+
+def opened(card=None):
+    return [r for r in decisions.open_requests() if r["status"] == "open" and card in (None, r["ledger"])]
+
+
+def answer(rid, said):
+    decisions.transition(rid, ("open",), "answered", answer={"q": said})
+
+
+def merged_and_asked(gh, card, number, title="Export CSV"):
+    finished(gh, card, number, title)
+    gh.merge(number, title)
+    release.releases()
+    return changes()[number]["request"]
+
+
+def held(gh, card, number, title="Export CSV"):
+    answer(merged_and_asked(gh, card, number, title), release.LATER)
+    release.releases()
+
+
+def gh_calls(gh):
+    return [argv for argv, _ in gh.calls]
+
+
+def test_a_repo_with_no_deploy_branch_is_never_read(shipped):
+    config.settings.update(deploy_branch=[])
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Export CSV")
+    release.releases()
+    assert shipped.calls == [] and not release.path("o/r").exists()
+
+
+def test_a_base_branch_that_cannot_be_read_skips_the_repo(shipped, monkeypatch):
+    monkeypatch.setattr(launcher, "base_of", lambda clone, configured=None: ("main", "origin/HEAD is unset"))
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Export CSV")
+    release.releases()
+    assert shipped.calls == [] and release.load("o/r")["base"] is None
+
+
+def test_a_pull_request_merged_before_the_rule_was_set_is_never_asked(shipped):
+    release.releases()
+    assert time.strptime(release.load("o/r")["since"], "%Y-%m-%dT%H:%M:%SZ")
+    release.save({**release.load("o/r"), "since": "2999-01-01T00:00:00Z"})
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Export CSV")
+    release.releases()
+    assert changes()[7]["state"] == "closed" and opened() == []
+
+
+def test_a_merged_run_is_enrolled_once_and_asked(shipped):
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Export CSV")
+    release.releases()
+    release.releases()
+    [change] = release.load("o/r")["changes"]
+    assert (change["state"], change["sha"], change["run_branch"]) == ("asked", "c7", "feat/t_1")
+    [req] = opened("t_1")
+    assert req["id"] == change["request"]
+    assert req["kind"] == "question" and req["held"] is True
+    assert req["questions"][0]["header"] == "Release" and req["choices"] == [["Release now", "Hold for later"]]
+    assert req["release"] == {"ask": "release", "repo": "o/r", "branch": "production", "sha": "c7",
+                              "changes": [{"number": 7, "title": "Export CSV", "sha": "c7"}]}
+    assert req["questions"][0]["text"].startswith("PR #7 is merged into main. Release it to production now?")
+
+
+def test_an_open_pull_request_is_asked_about_each_pass_and_a_closed_one_once(shipped):
+    for card, number in (("t_1", 1), ("t_2", 2), ("t_3", 3)):
+        finished(shipped, card, number)
+    shipped.merge(2, "To dev")
+    shipped.prs["https://github.com/o/r/pull/2"]["baseRefName"] = "dev"
+    shipped.prs["https://github.com/o/r/pull/1"] = {"number": 1, "url": "https://github.com/o/r/pull/1", "title": "O",
+                                                    "state": "OPEN", "mergeCommit": None, "mergedAt": None,
+                                                    "baseRefName": "main"}
+    shipped.prs["https://github.com/o/r/pull/3"] = {**shipped.prs["https://github.com/o/r/pull/1"], "number": 3,
+                                                    "url": "https://github.com/o/r/pull/3", "state": "CLOSED"}
+    release.releases()
+    assert {n: c["state"] for n, c in changes().items()} == {2: "closed", 3: "closed"}
+    shipped.calls.clear()
+    release.releases()
+    assert gh_calls(shipped) == [["gh", "pr", "view", "https://github.com/o/r/pull/1", "--json",
+                                  "number,url,state,title,mergeCommit,mergedAt,baseRefName"]]
+
+
+def test_the_request_names_everything_a_release_would_carry(shipped):
+    held(shipped, "t_1", 7)
+    shipped.branches["main"].append("c8")
+    shipped.messages["c8"] = "Bump the parser\n\nA hand-made change."
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    text = decisions.load(rid)["questions"][0]["text"]
+    assert ("Releasing it also releases 2 earlier changes that are merged and not released yet:\n"
+            "• PR #7 Export CSV\n• c8 Bump the parser") in text
+    assert decisions.load(rid)["release"]["changes"] == [{"number": 7, "title": "Export CSV", "sha": "c7"},
+                                                         {"number": None, "title": "Bump the parser", "sha": "c8"},
+                                                         {"number": 9, "title": "Import CSV", "sha": "c9"}]
+
+
+def test_hold_for_later_collects_into_one_standing_request(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.LATER)
+    release.releases()
+    req = decisions.load(rid)
+    assert req["status"] == "done" and req["outcome"].startswith("⏸ Held for later")
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    first = decisions.load(release.load("o/r")["standing"])
+    assert first["ledger"] == "t_1" and first["status"] == "open"
+    assert first["questions"][0]["text"].startswith("**Release what is waiting (1 change)**")
+    assert first["choices"] == [["Release now"]]
+    assert (first["release"]["ask"], first["release"]["sha"]) == ("waiting", "c7")
+    held(shipped, "t_2", 9, "Import CSV")
+    old = decisions.load(first["id"])
+    assert old["status"] == "stale" and old["outcome"].startswith("Superseded")
+    new = decisions.load(release.load("o/r")["standing"])
+    text = new["questions"][0]["text"]
+    assert new["ledger"] == "t_2" and new["release"]["sha"] == "c9" and new["status"] == "open"
+    assert "(2 changes)" in text
+    assert text.endswith("This moves production to main as of PR #9. To keep holding, do nothing.")
+
+
+def test_release_now_saves_the_decision_and_ends_the_request(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.NOW)
+    release.releases()
+    req = decisions.load(rid)
+    assert (req["status"], req["outcome"]) == ("done", "🚀 Releasing\nproduction moves to main as of PR #7.")
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("asked", "release")
+    assert all(a[:3] == ["gh", "pr", "view"] or a[2].startswith("repos/o/r/compare/") for a in gh_calls(shipped))
+    before = release.load("o/r")
+    release.releases()
+    assert release.load("o/r") == before
+
+
+def test_release_now_on_the_standing_request_names_one_change(shipped):
+    held(shipped, "t_1", 7)
+    held(shipped, "t_2", 9, "Import CSV")
+    rid = release.load("o/r")["standing"]
+    assert decisions.load(rid)["release"]["sha"] == "c9"
+    answer(rid, release.NOW)
+    release.releases()
+    assert changes()[9]["decision"] == "release" and changes()[7]["decision"] is None
+    assert decisions.load(rid)["status"] == "done" and release.load("o/r")["standing"] is None
+
+
+def test_release_now_on_a_standing_request_that_is_out_of_date_asks_again(shipped):
+    held(shipped, "t_1", 7)
+    held(shipped, "t_2", 9, "Import CSV")
+    rec = release.load("o/r")
+    rid = rec["standing"]
+    next(c for c in rec["changes"] if c["number"] == 9)["state"] = "deploying"
+    release.save(rec)
+    answer(rid, release.NOW)
+    release.releases()
+    req = decisions.load(rid)
+    assert req["status"] == "done" and req["outcome"].startswith("Out of date")
+    assert changes()[9]["decision"] is None and changes()[7]["decision"] is None
+    new = decisions.load(release.load("o/r")["standing"])
+    assert new["id"] != rid and new["status"] == "open" and new["release"]["sha"] == "c7"
+
+
+def test_never_enrolls_and_stops(shipped):
+    config.settings.update(release_rule=["o/r=never"])
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Export CSV")
+    release.releases()
+    assert changes()[7]["state"] == "never" and opened() == []
+
+
+def test_a_typed_note_is_not_an_answer(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, "maybe tomorrow")
+    release.releases()
+    req = decisions.load(rid)
+    assert req["status"] == "done" and req["outcome"].startswith("Not understood")
+    release.releases()
+    [again] = opened("t_1")
+    assert again["id"] != rid and changes()[7] == {**changes()[7], "state": "asked", "request": again["id"]}
+
+
+def test_a_crash_after_hold_was_saved_finishes_the_hold(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = "hold"
+    release.save(rec)
+    decisions.transition(rid, ("open",), "done", outcome="⏸ Held for later")
+    release.releases()
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    assert decisions.load(release.load("o/r")["standing"])["status"] == "open"
+
+
+def test_owns_and_of(shipped):
+    merged_and_asked(shipped, "t_1", 7)
+    change = release.of("t_1")
+    assert change["number"] == 7 and change["state"] == "asked"
+    assert (change["repo"], change["branch"], change["base"], change["deploy"]) == ("o/r", "production", "main", None)
+    assert release.of("t_unknown") is None
+    rec = release.load("o/r")
+    for state, owned in [("merged", True), ("asked", True), ("deploying", True), ("held", False), ("live", False),
+                         ("never", False), ("closed", False)]:
+        rec["changes"][0]["state"] = state
+        release.save(rec)
+        assert release.owns("t_1") is owned

@@ -8,7 +8,7 @@ import json
 import os
 import time
 
-from . import config, core, decisions, progress, runs
+from . import adhoc, config, core, decisions, launcher, progress, runs, status
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -114,6 +114,288 @@ def notice(ledger, key, title, line):
         return False
 
 
+OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
+HEADER, NOW, LATER = "Release", "Release now", "Hold for later"
+SHOWN = 20  # commits a request lists; the rest are counted
+
+
+def path(repo):
+    return config.data_dir() / "release" / (repo.replace("/", "__") + ".json")  # as config.production_note names a repo
+
+
+def load(repo):
+    try:
+        return json.loads(path(repo).read_text())
+    except (OSError, ValueError):
+        return {"repo": repo, "branch": None, "base": None, "since": None, "live": None, "standing": None,
+                "moving": None, "deploy": None, "changes": []}
+
+
+def save(rec):
+    core.save_json(path(rec["repo"]), rec)
+
+
+def every():
+    """(repo, record) for each configured repo that names a deploy branch: the only repos anything here touches."""
+    return [(slug, load(slug)) for slug in config.repos() if config.repo_value("deploy_branch", slug)]
+
+
+def of(ledger):
+    """The change this run's merged pull request became, with its repo's deploy branch and deploy, or None.
+    ponytail: one small file read per repo that names a deploy branch, on every call. Cache it per pass if a scan
+    shows it."""
+    for _, rec in every():
+        for change in rec["changes"]:
+            if change["card"] == ledger:
+                return {**change, "repo": rec["repo"], "branch": rec["branch"], "base": rec["base"],
+                        "deploy": rec["deploy"] if ledger in ((rec["deploy"] or {}).get("cards") or []) else None}
+    return None
+
+
+def owns(ledger):
+    change = of(ledger)
+    return bool(change and change["state"] in OWNED)
+
+
+def answered(rid):
+    """(request, value) of a held question: value is its one answer once answered, None while it is open. (None, None)
+    when it ended unanswered. As pipeline.answer reads its own request."""
+    try:
+        req = decisions.load(rid)
+    except (FileNotFoundError, TypeError):
+        return None, None
+    if req["status"] not in ("open", "answered"):
+        return None, None
+    if req["status"] == "open":
+        return req, None
+    values = list(req["answer"].values()) if isinstance(req.get("answer"), dict) else []
+    return req, values[0] if len(values) == 1 and isinstance(values[0], str) else ""
+
+
+def pr_of(card, run):
+    """The run's pull request address, or None: a run with no pull request (a debugger run) is never asked about."""
+    if run.get("pipeline"):
+        from . import pipeline  # lazy: pipeline imports adhoc, which imports decisions
+
+        return pipeline.load(card).get("pr")
+    review = progress.activity(card) / "review"
+    return review.read_text().strip() or None if review.is_file() else None
+
+
+def discover(repo, rec):
+    """Enroll each finished run of this repo whose pull request has settled: merged into the base since the record
+    began (`merged`), or anything else (`closed`). One still open is read again next pass."""
+    done = {c["id"] for c in status.cards() if c["status"] == "done"}
+    known = {c["card"] for c in rec["changes"]}
+    for card, run, _ in status.records():
+        if run["repo"].lower() != repo.lower() or card not in done or card in known:
+            continue
+        url = pr_of(card, run)
+        if not url:
+            continue
+        # ponytail: one gh call a pass per finished run still in review, in a repo that names a deploy branch
+        pr = decisions.view(url, "number,url,state,title,mergeCommit,mergedAt,baseRefName")
+        if pr["state"] == "OPEN":
+            continue
+        merged = (pr["state"] == "MERGED" and pr.get("baseRefName") == rec["base"] and (pr.get("mergeCommit") or {})
+                  .get("oid") and (pr.get("mergedAt") or "") >= rec["since"])
+        rec["changes"].append({"card": card, "number": pr["number"], "pr": pr["url"],
+                               "sha": (pr.get("mergeCommit") or {}).get("oid"), "title": pr["title"],
+                               "run_branch": run["launch"].get("branch"), "merged_at": pr.get("mergedAt"),
+                               "state": "merged" if merged else "closed", "request": None, "decision": None})
+        known.add(card)
+        save(rec)
+
+
+def waiting(repo, branch, sha):
+    """(status, commits) of what moving `branch` to `sha` would carry: commits [{"sha", "title"}], oldest first."""
+    got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{branch}...{sha}"], env=decisions.human_gh_env()))
+    return got["status"], [{"sha": c["sha"], "title": adhoc.said((c["commit"]["message"].splitlines() or [""])[0], 120)}
+                           for c in got["commits"]]
+
+
+def named(rec, commits):
+    """Each commit as a change entry {"number", "title", "sha"}: an enrolled change's number and title, else None."""
+    by_sha = {c["sha"]: c for c in rec["changes"] if c.get("sha")}
+    return [{"number": by_sha[c["sha"]]["number"], "title": by_sha[c["sha"]]["title"], "sha": c["sha"]}
+            if c["sha"] in by_sha else {"number": None, "title": c["title"], "sha": c["sha"]} for c in commits]
+
+
+def lines(entries):
+    shown = [f"• PR #{e['number']} {e['title']}" if e["number"] is not None else f"• {e['sha'][:7]} {e['title']}"
+             for e in entries[:SHOWN]]
+    return "\n".join(shown + ([f"• and {len(entries) - SHOWN} more"] if len(entries) > SHOWN else []))
+
+
+def found(card, ask, sha):
+    """The open held question on this card for this ask and commit, so a replay adopts the request it made."""
+    return next((r for r in decisions.for_ledger(card, "question") if r["status"] == "open"
+                 and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
+
+
+def question(repo, rec, change, ask, entries, text, options, choices):
+    return decisions.create(
+        "question", change["card"], held=True, wait=None,
+        run={"repo": repo, "pane": None, "kind": "adhoc", "branch": change["run_branch"], "title": change["title"]},
+        release={"ask": ask, "repo": repo, "branch": rec["branch"], "sha": change["sha"], "changes": entries},
+        questions=[{"text": text, "header": HEADER, "multi": False, "options": options}], choices=choices)
+
+
+def ask(repo, rec, change):
+    """Ask whether to release this one change now, naming everything else the release would carry."""
+    req = found(change["card"], "release", change["sha"])
+    if req is None:
+        _, commits = waiting(repo, rec["branch"], change["sha"])
+        entries = named(rec, commits)
+        n, base, branch = change["number"], rec["base"], rec["branch"]
+        text = f"PR #{n} is merged into {base}. Release it to {branch} now?"
+        others = [e for e in entries if e["sha"] != change["sha"]]
+        if others:
+            text += (f"\n\nReleasing it also releases {len(others)} earlier change{'s' * (len(others) != 1)} that "
+                     f"{'are' if len(others) != 1 else 'is'} merged and not released yet:\n{lines(others)}")
+        checked = " and is checked live" if config.repo_value("live_check", repo) else ""
+        options = [{"label": NOW,
+                    "description": f"Moves {branch} to {base} as of PR #{n}. The deploy starts{checked}."},
+                   {"label": LATER, "description": "Nothing is released. It waits with the other held changes."}]
+        req = question(repo, rec, change, "release", entries, text, options, [[NOW, LATER]])
+    change.update(state="asked", request=req["id"])
+    save(rec)
+
+
+def standing(repo, rec, refused=None):
+    """The one standing request that releases everything held: made again whenever the held list changes."""
+    if rec["standing"]:
+        decisions.transition(rec["standing"], ("open",), "stale",
+                             outcome="Superseded: the list of waiting changes changed")
+    holding = [c for c in rec["changes"] if c["state"] == "held"]
+    if not holding:
+        rec["standing"] = None
+        save(rec)
+        return
+    newest = max(holding, key=lambda c: c["merged_at"] or "")
+    req = found(newest["card"], "waiting", newest["sha"])
+    if req is None:
+        _, commits = waiting(repo, rec["branch"], newest["sha"])
+        entries = named(rec, commits)
+        text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
+                f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}. To keep holding, do "
+                "nothing.")
+        if refused:
+            text = f"The last release was refused: {refused}. {rec['branch']} is unchanged.\n\n" + text
+        options = [{"label": NOW, "description": f"Moves {rec['branch']} to {rec['base']} as of PR "
+                                                 f"#{newest['number']}."}]
+        req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW]])
+    rec["standing"] = req["id"]
+    save(rec)
+
+
+def after_merge(run):
+    """What a merge starts in this repo, for the build card's hint: None, "deploy", "release" or "ask"."""
+    branch = config.repo_value("deploy_branch", run["repo"])
+    rule = config.repo_value("release_rule", run["repo"])
+    if not branch or rule == "never":
+        return None
+    if branch == run["base"]:
+        return "deploy"
+    return "release" if rule == "by-itself" else "ask"
+
+
+RELEASING = "🚀 Releasing\n{branch} moves to {base} as of PR #{n}."
+
+
+def hold(repo, rec, change):
+    change.update(state="held", decision=None)
+    save(rec)
+    standing(repo, rec)
+
+
+def settle_asked(repo, rec, change):
+    """Act on the answer to one change's request. Each answer is saved as `decision` before it is performed."""
+    req, value = answered(change["request"])
+    if req is not None and value is None:
+        return
+    if value == NOW:
+        change["decision"] = "release"
+        save(rec)
+        decisions.transition(req["id"], ("answered",), "done",
+                             outcome=RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"]))
+    elif value == LATER:
+        change["decision"] = "hold"
+        save(rec)
+        decisions.transition(req["id"], ("answered",), "done",
+                             outcome="⏸ Held for later\nIt waits with the other held changes.")
+        hold(repo, rec, change)
+    else:
+        if req is not None:
+            decisions.transition(req["id"], ("answered",), "done",
+                                 outcome="Not understood\nTap Release now or Hold for later.")
+        change.update(state="merged", request=None)
+        save(rec)
+
+
+def settle_standing(repo, rec):
+    """Act on the answer to the standing request. A tap never releases more than it was shown."""
+    req, value = answered(rec["standing"])
+    if req is not None and value is None:
+        return
+    if value == NOW:
+        change = next((c for c in rec["changes"] if c["sha"] == req["release"]["sha"]), None)
+        if change and change["state"] == "held":
+            change["decision"] = "release"
+            save(rec)
+            decisions.transition(req["id"], ("answered",), "done",
+                                 outcome=RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"]))
+            rec["standing"] = None
+            save(rec)
+            return
+        outcome = "Out of date\nWhat is waiting changed. A new request follows."
+    else:
+        outcome = "Not understood\nTap Release now."
+    if req is not None:
+        decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
+    rec["standing"] = None
+    save(rec)
+    standing(repo, rec)
+
+
+def releases():
+    """The pass: enroll each merged change, ask about it by the repo's release rule, and act on the answers."""
+    for repo, rec in every():
+        try:
+            rec["branch"] = config.repo_value("deploy_branch", repo)
+            if not rec["base"]:
+                clone, _, configured = config.repos()[repo]
+                base, why = launcher.base_of(clone, configured)
+                if why:  # a wrong base would close every change for good
+                    runs.log(f"release {repo}: skipped: {why}")
+                    continue
+                rec["base"] = base
+                save(rec)
+            if not rec["since"]:
+                rec["since"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
+                save(rec)
+            for change in rec["changes"]:
+                if change["decision"] == "hold":
+                    hold(repo, rec, change)
+            discover(repo, rec)
+            for change in rec["changes"]:
+                if change["state"] == "asked" and not change["decision"]:
+                    settle_asked(repo, rec, change)
+            if rec["standing"]:
+                settle_standing(repo, rec)
+            rule = config.repo_value("release_rule", repo) or "ask-me"
+            for change in sorted(rec["changes"], key=lambda c: c["merged_at"] or ""):
+                if change["state"] != "merged" or change["decision"]:
+                    continue
+                if rule == "never":
+                    change["state"] = "never"
+                    save(rec)
+                elif rec["branch"] != rec["base"] and rule != "by-itself":  # else task 5 releases it
+                    ask(repo, rec, change)
+        except Exception as caught:  # noqa: BLE001 - one repo must not stop another
+            runs.log(f"release {repo}: {caught!r}")
+
+
 def untold():
     return config.data_dir() / "release" / "untold"
 
@@ -195,6 +477,7 @@ def merges():
 
 
 PASSES = [merges, retell]  # tasks 4 to 8 add theirs
+PASSES.append(releases)
 
 
 def tick():
