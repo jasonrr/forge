@@ -47,3 +47,37 @@ What muster did wrong or awkwardly while it was used for this program. Each entr
 - **What happened:** task 3's step 7 kept the review skill's sentence "Add security or data integrity only if the diff touches those surfaces" under a new cap of three reviewers and did not say which lens an added one displaces. Round after round a fresh reviewer raised a p2 (once a p1) on that one line: the coder's displacement rule "goes beyond the task"; then the coordinator's first ruling "deletes a sentence step 7 keeps"; then the second ruling "limits the sentence to repos with no lens file". Three stops ("task 3 is still failing after 3 fix rounds"), three answers. A note with Retry buys one round, and the next reviewer judges against the plan's literal words, not against the ruling. The coordinator answered Skip the third time; the task's commits stay, its box stays unticked and the pull request stays a draft.
 - **Expected:** a ruling given at a stop is binding on later reviewers of that task (the note is in the reviewer's brief, but as "a note from the human" beside a task text that contradicts it), or the stop offers "accept this finding as answered" so a settled line stops blocking.
 - **Plan defect behind it:** the phase 2 plan, task 3 step 7. The plan's two reviewers did not catch it.
+
+## 2026-11-29, phase 2 run, from the role agents' own sessions (47 transcripts, card t_e6ccdecf)
+
+Gathered by searching the transcripts in `~/.claude/projects/-Users-jasonrosoff--herdr-worktrees-forge-feat-loop-contract`. Session ids are the first eight characters of the file names. Counts by keyword search are approximate.
+
+### 7. Claude Code's command check refused ordinary shell lines in 28 of 47 sessions; five roles ended without running their check
+
+- **Commands refused:** the Verify with anything added (`TMPDIR=… `, `-p no:cacheprovider`, `| tail`, `cd … &&`, `; echo "exit=$?"`, `PYTEST_ADDOPTS`); heredocs (`cat > …/scratch/findings.json <<'EOF'`, `python3 - <<'EOF'`); `mkdir -p … && cp -R …`; git commits in a scratch repo; a reviewer's `test_probe.py`.
+- **Error:** "Permission to use Bash has been denied because Claude Code is running in don't ask mode".
+- **Effect:** the brief says a refused command "is not retried in another spelling", and the agents obeyed. Five sessions finished with the check not run or half run (038e6a1a, 2ca64fe5, 35240bb5, a27a9864, 3ff84307). Reviewers marked findings "traced, not reproduced" (18b0722a, 18eb1199, 9941d959) because their probes were refused (95c0b3f7). Seven reviewers had their findings-file heredoc refused and wrote it another way.
+- **Expected:** a role can run its check with a flag added, write a file with a heredoc and run a probe script under its cache folder. The wall is the control; the command check on top of it refuses harmless lines and the brief forbids the second try.
+
+### 8. Pytest's cache cannot be written inside the wall, and avoiding the warning is what got commands refused
+
+- **Text:** `PytestCacheWarning … [Errno 1] Operation not permitted: '…/engine/.pytest_cache/v/cache/nodeids'`, in 12 sessions. Harmless, but agents added `-p no:cacheprovider` or `TMPDIR=` to silence it, which led to finding 7's refusals. Python's `tempfile` fails the same way (`/tmp/…`, `/var/folders/…`: 3da08159, 9941d959).
+- **Expected:** the wall gives a role a writable `TMPDIR` and pytest cache folder (the run's cache folder), set in its environment.
+
+### 9. A task's filtered check let a regression through
+
+- **What happened:** task 1's Verify used `-k "plan or parser"`, which deselects `test_every_subcommand_is_wired_to_its_own_function` in `tests/test_cli.py`. The new `plan` subcommand broke that test; the coder found it only because it ran more than its check (3da08159). Muster would have published the failing commit.
+- **Expected (plan rule, not a muster bug):** a Verify names whole test files, no `-k`.
+
+### 10. Defects in the phase 2 plan's own text that roles had to work around
+
+- Task 3 step 7: the kept "add security or data integrity" sentence against the cap of three (finding 6; flagged by 15b59a16, 36988074, 4e82a37d, 69ddb0fd).
+- Task 5 step 7 led to a new `unsent` state the design does not allow (da83cf86, 95c0b3f7); the coder removed it and wrote that it "couldn't ask for approval" (b24385d6).
+- Task 6 and task 8 snippets carried bugs: `with_deviations` ignored code fences and stripped blank lines (2ca64fe5, a27a9864); the retry and error-passing instructions made a failure repeat on every flush (33288201, 511fcabc, 1736fbb6).
+- `skills/plan/SKILL.md:36` uses `$ROOT` without setting it (9eb358a5).
+- The Hermes half of task 5's tests skips inside the wall (20 skipped), so `status.cards()` against the real Hermes `tasks` table was never run by a role (829dae8b, b24385d6). The coordinator runs it outside.
+
+### 11. A retry after a failed publish starts a coder with nothing to do
+
+- **What happened:** after the 403 (finding 5), Retry started a new coder for task 1 whose input was the 403 message. The work was already in the worktree; it could change nothing and could verify nothing (3ff84307).
+- **Expected:** Retry after "publishing failed" retries the publish, with no new agent.
