@@ -24,3 +24,4 @@ Phase 2 of the forge and muster merge was the first phase built by a handed-off 
 
 ## Deviations
 - T1 commit 64e91aa — deviation: none. Review notes, p3: a stale comment about the command check in `tests/test_claude.py` (fixed in the review commit) — parked: none
+- T2 commit 6024b90 — deviation: none. Whether `env.sh` wins over the `TMPDIR` Claude Code sets is proven only by the live run — parked: none
