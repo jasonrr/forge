@@ -167,7 +167,8 @@ def judged(req):
 
 def merges():
     """The build requests the merge rule owns. One that waits for checks is judged again. One the rule answered is
-    merged. One a dead pass left executing is settled by reading GitHub back (decisions.recover never merges)."""
+    merged. One a dead pass left executing, or one GitHub could not be read back for (`unconfirmed`), is settled by
+    reading GitHub back (decisions.recover never merges)."""
     from . import inbox  # lazy: inbox imports gateway
 
     for req in decisions.open_requests():
@@ -184,7 +185,8 @@ def merges():
                 decisions.update(rid, untold=False)
             if req["status"] == "answered" and ruled:
                 decisions.execute(rid, f"cli:{os.getpid()}")
-            elif req["status"] == "executing" and ruled and not inbox.running(req.get("executing_boot", "")):
+            elif req["status"] == "executing" and ruled and (
+                    req.get("unconfirmed") or not inbox.running(req.get("executing_boot", ""))):
                 req = decisions.load(rid)  # read again: a gateway scan may have settled it since the list was read
                 if req["status"] == "executing":
                     decisions.recover(req)

@@ -1,6 +1,9 @@
 from tests.test_decisions import HEAD, LINES, URL, build, rec_args, state, world  # noqa: F401 - fixture
 from muster import core, decisions, release
 
+import os
+import time
+
 import pytest
 
 
@@ -309,3 +312,62 @@ def test_a_notice_of_a_merge_the_board_did_not_take_is_sent_on_the_next_pass(wor
 
 def test_the_release_tick_retells():
     assert release.retell in release.PASSES
+
+
+# -- the third review: a merge the rule made that GitHub cannot read back is not called unmerged
+
+
+def blind_after_merge(world, monkeypatch):
+    """GitHub merges, then every `gh pr view` fails until the returned function is called."""
+    real, blind = world.run, []
+
+    def run(argv, env=None):
+        if argv[:3] == ["gh", "pr", "view"] and blind:
+            world.calls.append((argv, env))
+            raise core.CommandError("gh pr view: exit 1\nHTTP 502")
+        out = real(argv, env)
+        if argv[:3] == ["gh", "pr", "merge"]:
+            blind.append(True)
+        return out
+
+    monkeypatch.setattr(core, "run", run)
+    return blind.clear
+
+
+def test_a_merge_the_rule_made_that_github_cannot_read_back_waits_and_is_told_when_read(world, monkeypatch, told):
+    rid = ruled(world)
+    rule(monkeypatch, "merge", None)
+    see = blind_after_merge(world, monkeypatch)
+    decisions.execute(rid, f"cli:{os.getpid()}")
+    req = decisions.load(rid)
+    assert req["status"] == "executing" and req.get("unconfirmed") and fresh_cards(rid) == [] and told == []
+    release.merges()  # still blind: the pass reads again, and still says nothing
+    assert decisions.load(rid)["status"] == "executing" and fresh_cards(rid) == [] and told == []
+    see()
+    release.merges()
+    status, outcome = state(rid)
+    assert status == "done" and outcome.startswith("✅ Merged by itself") and len(world.merge_calls()) == 1
+    [(ledger, key, title, line)] = told
+    assert key == "merged:" + HEAD and fresh_cards(rid) == []
+
+
+def test_a_merge_the_rule_owned_recovered_while_github_cannot_be_read_waits(world, monkeypatch, told):
+    rid = ruled(world)
+    decisions.transition(rid, ("answered",), "executing", executing_boot="cli:999999")
+    world.gh_missing = True
+    decisions.recover(decisions.load(rid))
+    req = decisions.load(rid)
+    assert req["status"] == "executing" and req.get("unconfirmed") and fresh_cards(rid) == [] and told == []
+
+
+def test_a_merge_the_rule_owned_unconfirmed_past_the_wait_goes_to_the_tap_without_saying_not_merged(world, monkeypatch,
+                                                                                                      told):
+    rid = ruled(world)
+    decisions.transition(rid, ("answered",), "executing", executing_boot="cli:999999",
+                         unconfirmed=time.time() - release.WAIT_MAX - 1)
+    world.gh_missing = True
+    decisions.recover(decisions.load(rid))
+    status, outcome = state(rid)
+    assert status == "failed" and "Not merged" not in outcome and "could not be confirmed" in outcome
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and "check the pull request" in text(card)

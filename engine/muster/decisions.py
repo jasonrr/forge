@@ -989,12 +989,13 @@ def _merge(req, boot):
         error = None
     except core.CommandError as caught:  # it may still have merged (a timeout): GitHub's read-back decides
         error = caught
-    state = {}
+    state, read = {}, False
     for attempt in range(READBACK_TRIES):
         if attempt:
             time.sleep(READBACK_WAIT)
         try:
             state = view(req["pr"], "state,headRefOid,mergeCommit,autoMergeRequest", env)
+            read = True
         except (core.CommandError, ValueError):
             continue
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
@@ -1010,7 +1011,9 @@ def _merge(req, boot):
             if by_rule:
                 ruled_notice(req, head)
             return
-    if error:
+    if by_rule and not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
+        unconfirmed(req)
+    elif error:
         stop(error)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
         transition(rid, ("executing",), "done", outcome="⏳ Merge queued\nGitHub merges it once its checks pass; not "
@@ -1036,13 +1039,27 @@ def fresh(req, why=None, waits=None):
     return update(card["id"], created_at=req.get("created_at", card["created_at"]))
 
 
-def handed_back(req, why):
+def handed_back(req, why, lead="Not merged by itself"):
     """A merge the rule owned did not happen. That request was never shown to anyone, so its failure is not enough: the
     same card follows, open and saying why, and the human's tap decides. Only the call that moves the request makes
     the card: a second mover, working from an older read, makes none."""
     why = redact(" ".join(str(why).split()))[:300].rstrip(".")
-    if fail(req["id"], f"Not merged by itself: {why}. A fresh card follows for your tap")[1]:
+    if fail(req["id"], f"{lead}: {why}. A fresh card follows for your tap")[1]:
         fresh(req, why)
+
+
+def unconfirmed(req):
+    """A merge the rule owned that GitHub could not be read back for: it may have merged. It stays `executing`, marked
+    from when it was first unread, and release.merges reads it back on each pass (decisions.recover), which tells the
+    human once if it merged. Past release.WAIT_MAX unread, the human's tap decides, told to check the pull request."""
+    from . import release  # lazy: release imports decisions
+
+    since = req.get("unconfirmed") or time.time()
+    if time.time() - since <= release.WAIT_MAX:
+        transition(req["id"], ("executing",), "executing", unconfirmed=since)
+    else:
+        handed_back(req, "GitHub could not be read to confirm the merge; check the pull request before tapping",
+                    lead="Merged by itself could not be confirmed")
 
 
 def rewait(req, why):
@@ -1266,6 +1283,9 @@ def _recover(req):
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head), head))
             if by_rule:
                 ruled_notice(req, head)
+            return
+        if by_rule and pr is None:  # it may have merged: read again on the next pass, not called unmerged
+            unconfirmed(req)
             return
         if by_rule:  # never shown to anyone: the card follows for the tap, which refuses a pull request moved on
             handed_back(req, "Muster was interrupted while merging it")
