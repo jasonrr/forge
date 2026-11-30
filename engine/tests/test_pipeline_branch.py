@@ -769,3 +769,44 @@ def test_a_state_from_before_the_reviewed_head_is_never_clean(br):
     headed(br)
     settle(br)
     assert state(br)["verdict"]["clean"] is False
+
+
+def test_the_reviewed_head_is_the_commit_when_the_reviewers_started(br):
+    """A commit made while the branch reviewers run is not one they read: the head saved is the one at their start."""
+    built(br)
+    started = br["head"]
+    br["head"] = "c" * 40
+    reviewed(br, (), ())
+    assert state(br)["reviewed_head"] == started
+
+
+def test_a_crash_midway_keeps_the_head_the_first_reviewer_read(br):
+    built(br)
+    started = br["head"]
+    s = state(br)
+    s["sessions"] = s["sessions"][:1]
+    pipeline.save(br["card"], s)
+    br["head"] = "c" * 40
+    advance(br)
+    assert state(br)["reviewed_head"] == started
+
+
+def test_changed_since_lists_a_submodule_pointer(tmp_path, monkeypatch):
+    """SAFE hides gitlinks from diffs: a moved submodule pointer after the review must still be listed."""
+    monkeypatch.setattr(publish, "repo_only_env", lambda: {"GIT_CONFIG_GLOBAL": "/dev/null",
+                                                           "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"})
+    tree = tmp_path / "w"
+    tree.mkdir()
+    run = {"worktree": str(tree), "tree_git_dir": str(tree / ".git")}
+
+    def git(*args):
+        return core.run([*publish.git_of(run), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                        env=publish.repo_only_env()).strip()
+
+    core.run(["git", "init", "-q", str(tree)], env=publish.repo_only_env())
+    git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},vendor/lib")
+    git("commit", "-qm", "reviewed")
+    reviewed = git("rev-parse", "HEAD")
+    git("update-index", "--cacheinfo", f"160000,{'2' * 40},vendor/lib")
+    git("commit", "-qm", "moved")
+    assert pipeline.changed_since(run, reviewed, git("rev-parse", "HEAD")) == ["vendor/lib"]

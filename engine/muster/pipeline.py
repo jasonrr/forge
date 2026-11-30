@@ -579,6 +579,8 @@ def begin(run, state):
     again repairs a crash between "step saved" and "session started"."""
     step, directory = state["step"], runs.run_dir(run["card"])
     if step == "branch-review":  # side by side, read-only; sessions[i] reviews through lenses[i]
+        if not state["sessions"]:  # the commit the reviewers read: HEAD as the first starts, saved with its record
+            state["reviewed_head"] = publish.head(run)
         for i in range(len(state["sessions"]), len(state["lenses"])):
             lens = state["lenses"][i]
             out = directory / "scratch" / f"findings-{lens[0]}.json"
@@ -900,7 +902,6 @@ def branch_review_step(run, state):
     if why:
         return stop(run, state, why)
     state["blocking"] = len(blocking(found))
-    state["reviewed_head"] = publish.head(run)  # the reviewers are read-only: HEAD is the commit they read
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
     try:
@@ -1031,8 +1032,11 @@ def record_paths(run, state):
 
 
 def changed_since(run, base, head):
-    """The paths that differ between two commits of the run's worktree."""
-    return core.run([*publish.git_of(run), "diff", "--name-only", base, head], env=publish.repo_only_env()).split()
+    """The paths that differ between two commits of the run's worktree, a moved submodule pointer included."""
+    # --ignore-submodules=none: SAFE hides gitlinks from diffs, as in publish.stage. A diff of two commits starts no
+    # git inside the nested repository.
+    return core.run([*publish.git_of(run), "diff", "--name-only", "--ignore-submodules=none", base, head],
+                    env=publish.repo_only_env()).split()
 
 
 def reviewed_only(run, state, head):
