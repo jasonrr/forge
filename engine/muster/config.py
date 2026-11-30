@@ -35,6 +35,7 @@ DEFAULTS = {
     "sandbox_reads": [],  # extra paths every role may read (a toolchain under your home); home is unreadable otherwise
     "role_prepare": [],  # ["owner/name=command"]: run once per worktree, inside the wall, before a role starts
     "role_prepare_domains": ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"],  # all role_prepare may reach
+    "role_agent_domains": [],  # ["api.openai.com"]: the model API hosts a pi or omp role reaches; empty refuses those roles
     "reviewer_model": [],  # ["owner/name=model"]: the reviewer role's model for that repo; default sonnet
     "merge_rule": [],  # ["owner/name=by-itself"]: merge with no tap when the rule holds (release.merge_rule); else ask-me
     "merge_paths": [],  # ["owner/name=src/,docs/,README.md"]: the folders and files a by-itself merge must stay inside
@@ -169,7 +170,8 @@ def require():
             raise ConfigError(f"muster: auto_approvers[{i}] {what}")
     if not isinstance(settings["srt_bin"], str) or not settings["srt_bin"].strip():
         raise ConfigError("muster: srt_bin must be a command name or path")
-    for key in ("sandbox_reads", "role_prepare", "role_prepare_domains", "reviewer_model", "model_tiers"):
+    for key in ("sandbox_reads", "role_prepare", "role_prepare_domains", "role_agent_domains", "reviewer_model",
+                "model_tiers"):
         if not isinstance(settings[key], list) or not all(isinstance(v, str) and v.strip() for v in settings[key]):
             raise ConfigError(f"muster: {key} must be a list of non-empty strings")
     if not all(Path(p).expanduser().is_absolute() for p in settings["sandbox_reads"]):
@@ -180,7 +182,8 @@ def require():
             raise ConfigError(f"muster: role_prepare entry {item!r} is not owner/name=command")
     for item in settings["reviewer_model"]:
         slug, eq, model = item.partition("=")
-        if not eq or not SLUG.match(slug) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]*", model.strip()):
+        # "/": a pi or omp role's provider/model; adhoc.launch_run refuses it for claude and codex
+        if not eq or not SLUG.match(slug) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", model.strip()):
             raise ConfigError(f"muster: reviewer_model entry {item!r} is not owner/name=model")
     for item in settings["model_tiers"]:
         name, eq, model = item.partition("=")
@@ -189,9 +192,13 @@ def require():
     names = [item.partition("=")[0].strip() for item in settings["model_tiers"]]
     if len(set(names)) < len(names):
         raise ConfigError("muster: model_tiers names a tier twice")
-    for domain in settings["role_prepare_domains"]:
-        if not re.fullmatch(r"[A-Za-z0-9*][A-Za-z0-9.*-]*", domain):
-            raise ConfigError(f"muster: role_prepare_domains entry {domain!r} is not a bare domain")
+    for key in ("role_prepare_domains", "role_agent_domains"):
+        for domain in settings[key]:
+            if not re.fullmatch(r"[A-Za-z0-9*][A-Za-z0-9.*-]*", domain):
+                raise ConfigError(f"muster: {key} entry {domain!r} is not a bare domain")
+    for domain in settings["role_agent_domains"]:  # cut test: "*" would leave a pi or omp role with no network wall
+        if "*" in domain:
+            raise ConfigError(f"muster: role_agent_domains entry {domain!r} has a wildcard: name each API host")
     require_rules()
     wf = workflow_path()
     if not wf.is_file() or not wf.read_text().strip():

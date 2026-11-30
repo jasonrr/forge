@@ -281,6 +281,10 @@ def test_topics_are_off_by_default():
     ("role_prepare", ["not a slug=cmd"], "role_prepare"),
     ("role_prepare", ["o/a="], "role_prepare"),
     ("role_prepare_domains", ["https://pypi.org"], "role_prepare_domains"),
+    ("role_agent_domains", ["https://api.openai.com"], "role_agent_domains"),
+    ("role_agent_domains", [7], "role_agent_domains"),
+    ("role_agent_domains", ["*"], "role_agent_domains"),
+    ("role_agent_domains", ["*.openai.com"], "role_agent_domains"),
     ("reviewer_model", ["o/r"], "reviewer_model"),
     ("reviewer_model", ["not a slug=opus"], "reviewer_model"),
     ("reviewer_model", ["o/r="], "reviewer_model"),
@@ -300,6 +304,13 @@ def test_require_rejects_bad_role_settings(key, value, match):
         config.require()
 
 
+def test_agent_domains_and_a_provider_model_for_a_reviewer_are_accepted():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, role_agent_domains=["api.openai.com"],
+                           reviewer_model=["o/a=openai/gpt-5.4-mini"])
+    config.require()
+    assert config.DEFAULTS["role_agent_domains"] == []
+
+
 def test_model_tiers_take_one_model_per_tier_name():
     config.settings.update(approver_login="me", repos=["o/a"], approver_id=7,
                            model_tiers=["sonnet=gpt-6.2-sol", "opus=gpt-6.2", "haiku=provider/small-1"])
@@ -308,8 +319,8 @@ def test_model_tiers_take_one_model_per_tier_name():
 
 def test_role_settings_are_in_the_plugin_schema():
     text = (Path(__file__).resolve().parent.parent / "plugin.yaml").read_text()
-    for key in ("srt_bin", "sandbox_reads", "role_prepare", "role_prepare_domains", "reviewer_model",
-                "model_tiers"):
+    for key in ("srt_bin", "sandbox_reads", "role_prepare", "role_prepare_domains", "role_agent_domains",
+                "reviewer_model", "model_tiers"):
         assert f"\n  {key}: " in text
 
 
