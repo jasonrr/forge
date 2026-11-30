@@ -133,7 +133,7 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
   // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
   assert.doesNotMatch(first, /from a worktree/);
   // The launch also prints a path git ignores, which its commit does not carry: that copy must not be removed.
-  assert.ok(first.includes('check-ignore -q -- "$p" || rm -f -- "$ROOT/$p"'));
+  assert.ok(first.includes('check-ignore -q -- "$p" || rm -f -- "${ROOT:?}/${p:?}"'));
   assert.ok(skill("start").includes("it must be new: when it already exists locally or on `origin`"));
   // The coordinator removes drafts too, and a track's own worktree may hold the name a hand-off would take.
   assert.ok(skill("coordinate").includes('check-ignore -q -- "$p" || rm -f -- "<clone>/$p"'));
