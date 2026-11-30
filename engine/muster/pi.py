@@ -50,14 +50,25 @@ def agent_dir(settings):
     return settings.with_name(settings.stem.replace("settings", "pi-agent", 1))
 
 
+def interpreter(program):
+    """The program a script's first line runs it with, through env too; "" for a binary."""
+    with open(program, "rb") as file:
+        line = file.readline(256)
+    words = line[2:].decode(errors="replace").split() if line.startswith(b"#!") else []
+    if words and os.path.basename(words[0]) == "env":
+        words = [word for word in words[1:] if not word.startswith("-") and "=" not in word]
+    return words[0] if words else ""
+
+
 def harness(kind, node=True):
     """(the harness's PATH-found path, what of its install a role reads). The path goes into argv as found, never
     resolved, so hosts.runs knows the pane by the kind's name. The reads name the found program and its resolved
     target as files, never their folders (here ~/.local/bin, which holds other programs); the target's package (the
     nearest package.json above it) only when its path has a node_modules component; and pi's managed releases
     (~/.pi/agent/bin/pi runs ~/.pi/agent/install/releases/<version>, measured 2026-11-29, pi 1.7). Cut test: a read
-    that is, or holds, a hidden path would re-open what no role may read, so it refuses the launch. A node under a
-    hidden path cannot run pi inside the lock: refused, naming sandbox_reads, rather than granted silently."""
+    that is, or holds, a hidden path would re-open what no role may read, so it refuses the launch. The runtime (node
+    when asked for, else what the target's first line names: omp installed by bun is a bun script) cannot run the
+    harness inside the lock from under a hidden path: refused, naming sandbox_reads, rather than granted silently."""
     found = shutil.which(kind)
     if not found:
         raise core.LaunchError(f"{kind} is not on PATH")
@@ -75,15 +86,16 @@ def harness(kind, node=True):
             if Path(hidden).expanduser().is_relative_to(read):
                 raise core.LaunchError(f"{kind}'s install path {read} is, or holds, {hidden}, which a role must not read: "
                                        f"install {kind} somewhere else")
-    if node:
-        runtime = shutil.which("node")
+    needs = "node" if node else interpreter(real)
+    if needs:
+        name, runtime = os.path.basename(needs), shutil.which(needs)
         if not runtime:
-            raise core.LaunchError(f"node is not on PATH: {kind} needs it")
+            raise core.LaunchError(f"{name} is not on PATH: {kind} needs it")
         runtime = os.path.realpath(runtime)
         under = lambda path, roots: any(Path(path).is_relative_to(Path(r).expanduser()) for r in roots)  # noqa: E731
         if under(runtime, roles.hidden()) and not under(runtime, config.settings["sandbox_reads"]):
             raise core.LaunchError(f"{kind} runs on {runtime}, which a role cannot read: add its install folder to "
-                                   f"sandbox_reads (docs/muster/setup.md#roles), or install node outside your home")
+                                   f"sandbox_reads (docs/muster/setup.md#roles), or install {name} outside your home")
     return found, reads
 
 

@@ -482,6 +482,30 @@ def test_a_pi_role_whose_node_is_hidden_is_refused_pointing_at_sandbox_reads(har
     assert pi.harness("pi")[0] == str(harness["bin"] / "pi")
 
 
+@pytest.mark.parametrize("shebang", ["#!/usr/bin/env bun", "#!/usr/bin/env -S bun --smol", "#!{bun}"])
+def test_an_omp_script_whose_runtime_is_hidden_is_refused_before_any_credential_command(
+        harness, tmp_path, monkeypatch, shebang):
+    folder = tmp_path / "home" / ".bun" / "bin"
+    folder.mkdir(parents=True)
+    (folder / "bun").write_text("#!/bin/sh\n")
+    (folder / "bun").chmod(0o755)
+    (harness["bin"] / "omp").write_text(shebang.format(bun=folder / "bun") + "\n")
+    monkeypatch.setenv("PATH", f"{harness['bin']}:{folder}")
+    monkeypatch.setattr(roles, "hidden", lambda: [str(tmp_path / "home")])
+    with pytest.raises(core.LaunchError, match="sandbox_reads"):
+        omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
+    assert harness["calls"] == [] and not (tmp_path / "run").exists()
+    monkeypatch.setitem(config.settings, "sandbox_reads", [str(tmp_path / "home" / ".bun")])
+    assert pi.harness("omp", node=False)[0] == str(harness["bin"] / "omp")
+
+
+def test_an_omp_script_whose_runtime_is_not_on_path_is_refused(harness, monkeypatch):
+    (harness["bin"] / "omp").write_text("#!/usr/bin/env bun\n")
+    monkeypatch.setenv("PATH", str(harness["bin"]))
+    with pytest.raises(core.LaunchError, match="bun is not on PATH"):
+        pi.harness("omp", node=False)
+
+
 def test_a_harness_path_with_a_space_is_refused(tmp_path, monkeypatch):
     folder = tmp_path / "my tools"
     folder.mkdir()
