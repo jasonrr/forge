@@ -1618,3 +1618,15 @@ def test_a_walled_roles_late_prompt_file_leaves_musters_own_question_open(board,
     events.drain(d)
     assert decisions.load(req["id"])["status"] == "open"
     assert launcher.seen_at(d, hashlib.sha256(b"the brief").hexdigest())  # still delivery evidence
+
+
+@pytest.mark.parametrize("kind", ["pi", "omp"])
+def test_a_prompt_typed_into_a_walled_roles_pane_ends_the_question_asked_before_it(board, kind):
+    import muster.decisions as decisions
+
+    d = walled_run(kind, pipeline=True)
+    req = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
+    typed = (int(req["created_at"] * 1000) + 1) * 1_000_000  # the name's time: the millisecond after the question
+    event_file(d, typed, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
+    events.drain(d)
+    assert decisions.load(req["id"])["status"] == "stale"

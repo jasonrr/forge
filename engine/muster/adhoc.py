@@ -803,8 +803,8 @@ def handle(card, event, stream):
             return bridge.wait(runs.run_dir(card), as_link(runs.load(card)), payload)
         if event == "prompt":
             try:  # before the early return: the pane may have ended a dialog muster still holds open
-                # Not for a shut-in pi or omp role: it opens no dialog, and its prompt's file is taken later, when
-                # the open question can be muster's own, asked since (a pipeline's stop).
+                # Not here for a shut-in pi or omp role: its prompt's file is taken later than it was written, so
+                # events.take settles only what was asked before then.
                 if not events.walled(runs.load(card)):
                     bridge.settle(card, payload)
             except Exception as error:  # noqa: BLE001 - a hook never fails the agent

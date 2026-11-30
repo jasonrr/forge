@@ -697,6 +697,7 @@ def drain(directory):
 def take(card, folder, name):
     """One event file, claimed by unlinking it (a second drain finds it gone), fed to adhoc.handle with its payload
     rebuilt from WALLED: hook_event_name, a UserPromptSubmit's prompt, a session end's reason as quit or clear.
+    A UserPromptSubmit ends the requests asked before the time in its name (bridge.settle), not one asked since.
     Returns (event, reason) when fed, else None. Every descriptor it opens is closed, whatever the entry is; a folder
     is removed when it is empty and left otherwise."""
     from . import adhoc  # lazy: adhoc imports events at module level
@@ -744,5 +745,10 @@ def take(card, folder, name):
         clean["prompt"] = payload["prompt"]
     if event == "session-end":
         clean["reason"] = "quit" if payload.get("reason") == "quit" else "clear"
+    if clean["hook_event_name"] == "UserPromptSubmit":
+        try:  # the name starts with the milliseconds it was written at (pi_events.ts)
+            bridge.settle(card, clean, before=int(name[:15]) / 1000)
+        except Exception as error:  # noqa: BLE001 - the prompt is still fed
+            log(f"{card}: event {name!r} settle: {error}")
     adhoc.handle(card, event, io.StringIO(json.dumps(clean)))
     return event, clean.get("reason")
