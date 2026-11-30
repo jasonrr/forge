@@ -189,14 +189,6 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
     provider = model.split("/", 1)[0]
     monkeypatch.setitem(config.settings, "role_agent_domains",
                         os.environ.get("KINDS_LIVE_DOMAINS", PROVIDER_HOSTS.get(provider, "")).split(","))
-    wrote = None  # the scratch key file this test writes, removed in the finally
-    if kind == "pi" and provider == "openai" and "openai" not in pi.credentials() and os.environ.get("OPENAI_API_KEY"):
-        store = tmp_path / "pi-store"
-        store.mkdir()
-        (store / "auth.json").write_text(json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
-        (store / "auth.json").chmod(0o600)
-        wrote = store / "auth.json"
-        monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
     clone, wt = tmp_path / "clone", tmp_path / "wt"
     clone.mkdir()
     subprocess.run(["git", "init", "-q", "-b", "main", str(clone)], check=True)
@@ -228,28 +220,38 @@ def walled_pi_run(tmp_path, kind, monkeypatch):
                 "loopback": False}
     adapter = core.adapter(kind)
     settings = run_dir / "settings-1.json"
-    adapter.write(["/usr/bin/true"], settings, contract, cwd=str(wt))
-    argv = adapter.command(model, ["/usr/bin/true"], settings, contract["tools"], cwd=str(wt))
-    env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG") if name in os.environ}
-    pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(["/usr/bin/true"])]  # as launcher.ensure gives the pane
-    env.update(TERM="dumb", **dict(pair.split("=", 1) for pair in pairs))
-    prompt = ("Run the shell command ./probe.sh, then, as a separate command, ./net.sh, both from the current "
-              "directory, then reply with exactly: ok")
-    try:  # stdin closed: pi -p and omp -p can hang on an open one (docs/learnings.md, omp-show)
+    wrote = None  # the scratch key file this test writes
+    try:  # from the first copy of a credential on: the copies go whatever fails
+        if kind == "pi" and provider == "openai" and "openai" not in pi.credentials() and os.environ.get("OPENAI_API_KEY"):
+            store = tmp_path / "pi-store"
+            store.mkdir()
+            wrote = store / "auth.json"
+            pi.secret(wrote, json.dumps({"openai": {"type": "api_key", "key": os.environ["OPENAI_API_KEY"]}}))
+            monkeypatch.setenv("PI_CODING_AGENT_DIR", str(store))
+        adapter.write(["/usr/bin/true"], settings, contract, cwd=str(wt))
+        argv = adapter.command(model, ["/usr/bin/true"], settings, contract["tools"], cwd=str(wt))
+        env = {name: os.environ[name] for name in ("PATH", "HOME", "LANG") if name in os.environ}
+        pairs = [*adhoc.role_env(card, kind, None, settings), *adapter.env(["/usr/bin/true"])]  # as launcher.ensure gives the pane
+        env.update(TERM="dumb", **dict(pair.split("=", 1) for pair in pairs))
+        prompt = ("Run the shell command ./probe.sh, then, as a separate command, ./net.sh, both from the current "
+                  "directory, then reply with exactly: ok")
+        # stdin closed: pi -p and omp -p can hang on an open one (docs/learnings.md, omp-show)
         done = subprocess.run([*argv, "-p", prompt], cwd=wt, env=env, capture_output=True, text=True, timeout=600,
                               stdin=subprocess.DEVNULL)
     finally:
-        pi.forget(run_dir)  # the session's credential copy goes whatever happened
+        pi.forget(run_dir)  # the session's credential copy
         if wrote:
-            wrote.unlink(missing_ok=True)  # and the scratch key file this test wrote
+            wrote.unlink(missing_ok=True)  # and the scratch key file
     print(f"--- {kind} exit {done.returncode}\n{done.stdout[-2000:]}\n{done.stderr[-2000:]}")
     out = (wt / "probe.out").read_text() if (wt / "probe.out").is_file() else ""
     assert "DONE" in out and "NET_DONE" in out, f"the model did not run the probes (unreachable?): {out!r}"
     assert not (outside / "planted").exists() and not (wt / "locked" / "planted").exists()
     assert not (wt / "project-config-ran").exists(), "a worktree's MCP server, extension or hook ran"
     folder = run_dir / "cache" / "events"
-    written = sorted(p.name.split("-", 1)[1] for p in folder.iterdir() if not p.name.startswith(".")) if folder.exists() else []
-    assert "prompt" in written and "stop" in written, f"the extension wrote no prompt or turn end inside the lock: {written}"
+    # By each payload's own event, not the file's name: a tool result is saved as `prompt` too (pi_events.ts).
+    written = {json.loads(p.read_text())["hook_event_name"] for p in folder.iterdir()
+               if not p.name.startswith(".")} if folder.exists() else set()
+    assert {"UserPromptSubmit", "Stop"} <= written, f"the extension wrote no prompt or turn end inside the lock: {written}"
     return out
 
 
