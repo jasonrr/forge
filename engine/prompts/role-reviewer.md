@@ -14,7 +14,8 @@ The operating system enforces these walls. They are not suggestions and there is
   your turn. The human is told.$command_check
 
 Run the task's own check and any probe you need. A wider run, such as a repository's whole test suite, can fail here
-for reasons of the walls and is run outside them by the coordinator.
+for reasons of the walls and is run outside them by the coordinator: do not run it, and do not try to prove such
+a failure is not the change's own.
 
 You are finished when the findings file your brief names exists under `$scratch`. Write it as JSON, exactly this shape:
 
