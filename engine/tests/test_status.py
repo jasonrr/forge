@@ -1,5 +1,7 @@
 """status: the one read-only picture of every live run and of what waits on a person (surface API v1)."""
+import contextlib
 import json
+import sqlite3
 import time
 
 import pytest
@@ -79,6 +81,23 @@ def hermes_world(monkeypatch):
     now = time.time()
     monkeypatch.setattr(launcher, "seen_at", lambda directory, sha: now)
     return status.snapshot(now)
+
+
+def test_hermes_cards_come_from_the_board_db_with_bare_block_reasons(tmp_path, monkeypatch):
+    """muster's half of the private reads, with no Hermes; test_kanban_contract.py checks Hermes's half."""
+    file = tmp_path / "kanban.db"
+    with contextlib.closing(sqlite3.connect(file)) as db, db:
+        db.execute("CREATE TABLE tasks (id, title, status, idempotency_key, block_kind, created_at)")
+        db.executemany("INSERT INTO tasks VALUES (?, ?, ?, ?, ?, ?)",
+                       [("t_2", "b", "blocked", "k", "capability", 2), ("t_1", "a", "ready", None, None, 1),
+                        ("t_3", "c", "archived", None, None, 3)])
+    monkeypatch.setattr(config, "standalone", False)
+    monkeypatch.setattr(core, "board_db", lambda: file)
+    monkeypatch.setattr(core, "kanban", lambda *args: json.dumps({"comments": [{"body": "BLOCKED: why"}]}))
+    assert status.cards() == [
+        {"id": "t_1", "title": "a", "status": "ready", "key": None, "block_kind": None, "comments": []},
+        {"id": "t_2", "title": "b", "status": "blocked", "key": "k", "block_kind": "capability",
+         "comments": [{"body": "why"}]}]
 
 
 def test_a_pipeline_run_is_locked_in_with_step_and_tasks(home):

@@ -1,31 +1,25 @@
 """status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v1).
 Nothing here moves a card, answers a request or starts a process that writes."""
 
-import contextlib
 import json
-import sqlite3
 import time
 
-from . import config, conversation, core, decisions, inbox, progress, runs
+from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs
 
 
 def cards():
     """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
-    block_kind, comments. Under Hermes the key and the block kind are read from the board db, read-only, as
-    launcher.block_kind does: `kanban list --json` carries neither, and it writes to the board."""
+    block_kind, comments. Under Hermes the cards come from hermes_private.task_rows."""
     if config.standalone:
         from . import ledger
 
         return [c for c in ledger.cards(config.settings["board"]) if c["status"] != "archived"]
-    with contextlib.closing(sqlite3.connect(f"file:{core.board_db()}?mode=ro", uri=True)) as db:
-        rows = db.execute("SELECT id, title, status, idempotency_key, block_kind FROM tasks "
-                          "WHERE status != 'archived' ORDER BY created_at").fetchall()
     found = []
-    for card, title, status, key, kind in rows:
+    for card, title, status, key, kind in hermes_private.task_rows(core.board_db()):
         comments = []
-        if status == "blocked":  # Hermes writes a block's reason as "BLOCKED: <reason>"; the files ledger writes it bare
+        if status == "blocked":
             shown = json.loads(core.kanban("show", card, "--json"))["comments"]
-            comments = [{**c, "body": c["body"].removeprefix("BLOCKED: ")} for c in shown]
+            comments = [{**c, "body": hermes_private.block_reason(c["body"])} for c in shown]
         found.append({"id": card, "title": title, "status": status, "key": key, "block_kind": kind, "comments": comments})
     return found
 

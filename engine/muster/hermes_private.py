@@ -5,7 +5,33 @@ see jasonrr/hermes-muster#20. tests/test_hermes_private.py fails loudly when
 a shape here changes.
 """
 
+import contextlib
+import sqlite3
 from types import SimpleNamespace
+
+
+def task_rows(board_db):
+    """(id, title, status, idempotency_key, block_kind) of every card not archived, oldest first, read-only.
+
+    Relies on the `tasks` table of Hermes's board db and these columns of it (schema in hermes_cli/kanban_db.py;
+    line not recorded: no Hermes source was readable when this was written). `hermes kanban list --json` carries
+    neither the key nor the block kind, and it writes to the board. Upstream issue: drafted here, not filed.
+    "Add idempotency_key and block_kind to `hermes kanban list --json`, and let that call leave the board unwritten."
+    tests/test_kanban_contract.py test_status_cards_reads_both_ledgers_alike checks this against the real CLI.
+    """
+    with contextlib.closing(sqlite3.connect(f"file:{board_db}?mode=ro", uri=True)) as db:
+        return db.execute("SELECT id, title, status, idempotency_key, block_kind FROM tasks "
+                          "WHERE status != 'archived' ORDER BY created_at").fetchall()
+
+
+def block_reason(body):
+    """A card comment without the prefix Hermes puts on a block's reason: `block` writes "BLOCKED: <reason>".
+
+    Relies on that wording (`hermes kanban block`, hermes_cli/kanban*.py; line not recorded, as above). Upstream
+    issue: drafted here, not filed. "Return a card's current block reason as its own field of
+    `hermes kanban show --json`, without a text prefix." The same contract test checks the wording.
+    """
+    return body.removeprefix("BLOCKED: ")
 
 
 def await_approval(session_key, notify, command, request_id):
