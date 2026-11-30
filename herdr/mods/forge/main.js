@@ -381,7 +381,7 @@ export default class Forge extends View {
   async loadMuster(on, cx, force = false) {
     const k = MUSTER + (on ?? ""), hit = shared(k), now = Date.now();
     if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return;
-    const r = await exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 60000 }).catch(() => null);
+    const r = await exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null);
     if (r?.code !== 0) return;
     const next = musterEntry(r.stdout, hit);
     if (next) setShared(k, { ...next, at: now }); else if (hit) setShared(k, null); else return;
