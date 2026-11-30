@@ -35,7 +35,8 @@ class FakeGh:
         self.calls, self.prs, self.files, self.count = [], {}, {}, {}
         self.branches = {"main": ["c0"], "production": ["c0"]}  # each branch's commits, oldest first
         self.messages, self.merged, self.refuse_patch = {}, 0, False
-        self.runs, self.check = {}, 0  # deploy runs by commit; the live check's exit status
+        self.runs, self.check = {}, 0  # deploy runs by commit; the live check's exit status, or what it raises
+        self.runs_error = None  # what `gh run list` fails with
 
     def merge(self, number, title):
         """A squash merge of pull request `number` into main: the merge commit is c<number>."""
@@ -67,6 +68,8 @@ class FakeGh:
     def __call__(self, argv, env=None, **_):
         self.calls.append((argv, env))
         if argv[:2] == ["/bin/sh", "-c"]:
+            if isinstance(self.check, Exception):
+                raise self.check
             if self.check:
                 raise core.CommandError("sh -c: exit 1\nhealth: 503")
             return ""
@@ -74,6 +77,8 @@ class FakeGh:
             sha, branch = argv[argv.index("--commit") + 1], argv[argv.index("--branch") + 1]
             assert argv == ["gh", "run", "list", "-R", "o/r", "--commit", sha, "--branch", branch, "--event", "push",
                             "--json", "databaseId,status,conclusion,url,workflowName"], argv
+            if self.runs_error:
+                raise core.CommandError(self.runs_error)
             return json.dumps(self.runs.get(sha, []))
         if argv[:3] == ["gh", "pr", "view"] and argv[3] in self.prs:
             fields = argv[argv.index("--json") + 1].split(",")
@@ -1205,7 +1210,7 @@ def test_a_passing_check_marks_every_carried_change_live_and_tells_once(deployin
     release.deploys()
     folder = config.data_dir() / "release" / "check"
     [(argv, env)] = live_checks(deploying)
-    assert argv == ["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {CHECK}"]
+    assert argv == ["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {{ {CHECK}\n}} >/dev/null"]
     assert folder.is_dir() and list(folder.iterdir()) == []
     assert (env["LIVE_SHA"], env["LIVE_BRANCH"], env["LIVE_REPO"]) == ("c9", "production", "o/r")
     assert "GH_CONFIG_DIR" not in env
@@ -1327,3 +1332,45 @@ def test_a_later_live_release_makes_an_earlier_not_live_change_live(deploying, r
     key, line = deploying.told[-1][1:]
     assert key == "live:r1"
     assert line.startswith("↩️ Rolled back · PR #9 Change 9 · the revert is live on production · checked ")
+
+
+def test_a_check_whose_error_output_is_not_text_counts_as_a_failed_try(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run()]
+    deploying.check = UnicodeDecodeError("utf-8", b"\x89PNG", 0, 1, "invalid start byte")
+    release.deploys()
+    d = deploy()
+    assert (d["state"], d["tries"]) == ("checking", 1) and "not text" in d["output"]
+    later(deploying, 61)
+    release.deploys()
+    assert deploy()["state"] == "failed" and changes()[7]["state"] == "not-live"
+
+
+def test_runs_that_cannot_be_read_for_an_hour_fail_the_deploy(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs_error = "gh run list: exit 1\nHTTP 403: Resource not accessible"
+    later(deploying, 59)
+    release.deploys()
+    assert deploy()["state"] == "following" and deploying.told == []
+    later(deploying, 61)
+    release.deploys()
+    d = deploy()
+    assert (d["state"], d["why"]) == ("failed", "GitHub's deploy runs could not be read within 60 minutes")
+    assert d["output"].endswith("HTTP 403: Resource not accessible")
+    [(_, key, line)] = deploying.told
+    assert key == "failed:c7" and line.startswith("⚠️ Not live · PR #7 Change 7 · GitHub's deploy runs could not")
+
+
+def test_a_deploy_is_followed_on_the_branch_it_was_released_to(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    config.settings.update(deploy_branch=["o/r=staging"])
+    release.releases()
+    assert release.load("o/r")["branch"] == "staging" and deploy()["branch"] == "production"
+    deploying.runs["c7"] = [deploy_run()]
+    release.deploys()
+    [branch] = [argv[argv.index("--branch") + 1] for argv, _ in deploying.calls if argv[:3] == ["gh", "run", "list"]]
+    [(_, env)] = live_checks(deploying)
+    assert (branch, env["LIVE_BRANCH"]) == ("production", "production")
+    [(_, _, line)] = deploying.told
+    assert "released to production" in line and "staging" not in line
+    assert release.of("t_7")["branch"] == "production"

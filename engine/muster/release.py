@@ -152,8 +152,9 @@ def of(ledger):
     for _, rec in every():
         for change in rec["changes"]:
             if change["card"] == ledger:
-                return {**change, "repo": rec["repo"], "branch": rec["branch"], "base": rec["base"],
-                        "deploy": rec["deploy"] if ledger in ((rec["deploy"] or {}).get("cards") or []) else None}
+                deploy = rec["deploy"] if ledger in ((rec["deploy"] or {}).get("cards") or []) else None
+                return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
+                        "deploy": deploy}
     return None
 
 
@@ -547,8 +548,8 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     if rec["standing"] and not still_held:
         stale(rec["standing"], outcome)
         rec["standing"] = None
-    rec["deploy"] = {"sha": sha, "commits": commits, "cards": cards, "moved_at": time.time(), "state": "following",
-                     "run": None, "tries": 0, "output": "", "rollback": rollback}
+    rec["deploy"] = {"sha": sha, "branch": rec["branch"], "commits": commits, "cards": cards, "moved_at": time.time(),
+                     "state": "following", "run": None, "tries": 0, "output": "", "rollback": rollback}
     rec["moving"] = None
     save(rec)
     if still_held:
@@ -748,6 +749,13 @@ def merges():
 RUNS = "databaseId,status,conclusion,url,workflowName"
 
 
+def deployed_to(rec, deploy=None):
+    """The branch `deploy` (else the record's) was released to: a deploy branch changed since then never holds it.
+    A deploy saved before deploys named their branch reads the record's."""
+    deploy = rec["deploy"] if deploy is None else deploy
+    return (deploy or {}).get("branch") or rec["branch"]
+
+
 def to_check(rec):
     rec["deploy"].update(state="checking", checking_at=time.time())
     save(rec)
@@ -756,10 +764,19 @@ def to_check(rec):
 def follow(repo, rec):
     """For a deploy `following`: read the deploy branch's push runs for its commit. One still running is waited for,
     up to DEPLOY_WAIT; one that did not pass fails the deploy; once all passed, the live check runs. A branch that
-    starts no run gets RUN_GRACE to show one, then goes to the check with `run` None. Reads only: a replay reads again."""
+    starts no run gets RUN_GRACE to show one, then goes to the check with `run` None. Runs that cannot be read (gh
+    logged out, a token without Actions) are read again each pass, and fail the deploy after DEPLOY_WAIT, so the human
+    is told. Reads only: a replay reads again."""
     d = rec["deploy"]
-    found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", d["sha"], "--branch", rec["branch"],
-                                 "--event", "push", "--json", RUNS], env=decisions.human_gh_env()))
+    try:
+        found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", d["sha"], "--branch",
+                                     deployed_to(rec), "--event", "push", "--json", RUNS], env=decisions.human_gh_env()))
+    except (core.CommandError, ValueError) as error:
+        if time.time() - d["moved_at"] <= DEPLOY_WAIT:
+            raise
+        d["output"] = str(error)[-4000:]
+        failed(repo, rec, f"GitHub's deploy runs could not be read within {DEPLOY_WAIT // 60} minutes", d["run"])
+        return
     if not found:
         if time.time() - d["moved_at"] >= RUN_GRACE:
             to_check(rec)
@@ -788,11 +805,12 @@ def check(repo, rec):
     d, command = rec["deploy"], config.repo_value("live_check", repo)
     folder = config.data_dir() / "release" / "check"  # empty, and outside every checkout: a merged change cannot reach it
     folder.mkdir(parents=True, exist_ok=True)
-    env = {**decisions.human_gh_env(), "LIVE_SHA": d["sha"], "LIVE_BRANCH": rec["branch"], "LIVE_REPO": repo}
-    try:
-        core.run(["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {command}"], env=env)
-    except core.CommandError as error:
-        d.update(tries=d["tries"] + 1, output=str(error)[-4000:])
+    env = {**decisions.human_gh_env(), "LIVE_SHA": d["sha"], "LIVE_BRANCH": deployed_to(rec), "LIVE_REPO": repo}
+    try:  # its exit status is the verdict: stdout (a page, an image) is never read, and must not need to be text
+        core.run(["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {{ {command}\n}} >/dev/null"], env=env)
+    except (core.CommandError, UnicodeDecodeError) as error:
+        said = str(error) if isinstance(error, core.CommandError) else f"its error output is not text ({error})"
+        d.update(tries=d["tries"] + 1, output=said[-4000:])
         save(rec)
         late = time.time() - d["moved_at"] > DEPLOY_WAIT
         spread = time.time() - (d.get("checking_at") or time.time()) >= RUN_GRACE  # three tries over five minutes at least
@@ -839,7 +857,7 @@ def settle(repo, rec, state):
     save(rec)
     if newest is None:
         return
-    branch, pr = rec["branch"], f"PR #{newest['number']} {newest['title']}"
+    branch, pr = deployed_to(rec), f"PR #{newest['number']} {newest['title']}"
     when = f"{'merged' if branch == rec['base'] else f'released to {branch}'} {progress.hm(d['moved_at'])}"
     others = len(cards) - 1
     if d["rollback"]:
