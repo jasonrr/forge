@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, runLine, answerArgv, isMerge } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -513,4 +513,189 @@ test("pickAgent: the track's agent when installed, else the most-picked installe
   assert.equal(pickAgent(list).key, "claude");
   assert.equal(pickAgent(null), null);
   assert.equal(pickAgent([{ key: "pi", installed: false, run: ["pi"] }]), null);
+});
+
+const fx = (name) => JSON.parse(readFileSync(new URL(`../../../engine/tests/contract/${name}`, import.meta.url), "utf8"));
+test("runs: a status fixture as plain data, tagged with its backend; another API number is refused", () => {
+  const s = runs(fx("status/files.json"), "files");
+  assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, false]);
+  const w = s.runs.find((r) => r.lockedIn);
+  assert.equal(w.backend, "files"); assert.equal(w.state, "waiting"); assert.ok(w.tasks.total > 0); assert.ok(w.step); assert.ok(w.at > 0);
+  assert.equal(s.requests.length, 1); assert.equal(s.requests[0].backend, "files"); assert.equal(s.requests[0].ledger, w.card);
+  assert.equal(runs(fx("status/hermes.json"), "hermes").runs[0].backend, "hermes");
+  const bad = runs(fx("status/unknown-api.json"), "files");
+  assert.equal(bad.ok, false); assert.match(bad.error, /surface API 2.*update forge/);
+});
+test("runs: a raw progress key is cut to its word, an archived run is dropped, only an explicit locked_in is shut in, a blocked card gives its run the reason, garbage is refused", () => {
+  const run = { card: "t_1", repo: "me/r", clone: "/r", branch: "feat/x", state: "waiting:1:1764424920", text: "Your decision: question" };
+  const s = runs({ api: 1, runs: [run, { ...run, card: "t_2", state: "archived" }, { branch: "feat/y" }, { ...run, card: "t_3", locked_in: true, role: "debugger" }], requests: [{ id: "a".repeat(16) }], blocked: [{ card: "t_3", reason: "launch failed at pane: no window" }] }, "files");
+  assert.deepEqual(s.runs.map((r) => [r.card, r.state, r.lockedIn, r.role, r.tasks]), [["t_1", "waiting", false, null, null], ["t_3", "waiting", true, "debugger", null]]);
+  assert.deepEqual(s.requests, []);
+  assert.deepEqual(s.runs.map((r) => r.blocked), [null, "launch failed at pane: no window"]); // only the run whose card is in `blocked` gets the reason
+  assert.equal(runs(null, "files").ok, false); assert.equal(runs("x", "files").ok, false);
+});
+test("musterEntry: a section per backend, the union for the views, the launch flags, a failure or a status with no JSON keeps the last runs, only Hermes answering starts nothing, nothing configured is null", () => {
+  const sec = (b, code, body) => `@@${b} ${code}\n${body}\n`, files = JSON.stringify(fx("status/files.json")), hermes = JSON.stringify(fx("status/hermes.json"));
+  assert.equal(musterEntry(""), null); assert.equal(musterView(null), null); assert.deepEqual(musterErrors(null), []);
+  const both = musterEntry(sec("files", 0, `a warning line\n${files}`) + sec("hermes", 0, hermes) + "@@hermes-has bug\n");
+  assert.deepEqual(musterView(both).backends, ["files", "hermes"]); assert.equal(musterView(both).runs.length, 3); assert.deepEqual(musterErrors(both), []);
+  assert.deepEqual(musterView(both).has, []); // Home starts new work on files, and that one named neither flag
+  const hOnly = musterEntry(sec("files", 2, "boom") + sec("hermes", 0, hermes)); // only Hermes answers: its runs show, Home starts nothing
+  assert.equal(musterView(both).starts, true); assert.equal(musterView(hOnly).starts, false); assert.deepEqual(musterView(hOnly).has, []);
+  assert.deepEqual(musterView(musterEntry(sec("files", 0, files) + "@@files-has bug\n@@files-has issue\n")).has, ["bug", "issue"]);
+  const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both); // no hermes section: its plugin is gone
+  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 2);
+  assert.deepEqual(musterErrors(failed), ["hand-off: /h/config.toml: unknown settings ['x']"]);
+  const mute = musterEntry(sec("files", 0, "no JSON here"), both); // exit 0 with no JSON line keeps the last runs like a failure
+  assert.equal(musterView(mute).runs.length, 2); assert.deepEqual(musterErrors(mute), ["hand-off: status printed no JSON"]);
+  assert.equal(musterEntry(sec("hermes", 2, "invalid choice: 'muster'")), null); // a hermes that never answered here is silent
+  assert.deepEqual(musterErrors(musterEntry(sec("hermes", 1, "boom"), both)), ["hand-off through Hermes: boom"]);
+  const old = musterEntry(sec("files", 0, JSON.stringify(fx("status/unknown-api.json"))), both);
+  assert.equal(musterView(old), null); assert.match(musterErrors(old)[0], /^hand-off: it speaks surface API 2/);
+});
+test("MUSTER_SCRIPT: runs against a stand-in engine, reads its status and the flags its launch help names; silent with none set up", () => {
+  const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge-muster-`)), env = { PATH: `${dir}/bin:/usr/bin:/bin`, HOME: dir, MUSTER_HOME: `${dir}/home`, HERMES_HOME: `${dir}/none` };
+  try {
+    mkdirSync(`${dir}/bin`); mkdirSync(`${dir}/home`);
+    assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // no command, no settings file
+    writeFileSync(`${dir}/bin/muster`, `#!/bin/sh\ncase "$1 $2" in "status --json") echo 'a warning'; echo '{"api": 1, "runs": [], "requests": []}';; "launch --help") echo 'usage: muster launch [--bug BUG] [--agent {claude}]';; *) exit 9;; esac\n`, { mode: 0o755 });
+    assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // the command without its settings file
+    writeFileSync(`${dir}/home/config.toml`, "");
+    const v = musterView(musterEntry(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" })));
+    assert.deepEqual([v.backends, v.runs, v.has], [["files"], [], ["bug"]]);
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+test("kindFor and musterCmd: Herdr's agent key as the engine's kind; the program per backend", () => {
+  for (const [kind, v] of Object.entries(fx("agents.json").kinds)) assert.equal(kindFor(v.herdr_key), kind);
+  assert.equal(kindFor("claude-alt"), null); assert.equal(kindFor("constructor"), null); assert.equal(kindFor(null), null);
+  assert.deepEqual(musterCmd("files", ["status", "--json"]), ["muster", ["status", "--json"]]);
+  assert.deepEqual(musterCmd("hermes", ["launch"]), ["hermes", ["muster", "launch"]]);
+});
+
+const RUN = { backend: "files", card: "t_1", repo: "Me/R", clone: "/r", branch: "feat/ring", worktree: "/elsewhere/ring", agent: "claude", lockedIn: true, role: null, state: "working", text: "Working · last activity 2 min ago", step: "coder", tasks: { done: 0, total: 4 }, pr: null, blocked: null, title: "Ring", at: 5 };
+const ASK = { backend: "files", id: "a".repeat(16), kind: "question", ledger: "t_1", questions: [{ text: "Retry?", multi: false, hints: [] }], choices: [["Retry", "Skip"]], actions: null, recommended: null, card: null, tool: null, note: null };
+test("runFor: same branch and the same clone, else the same GitHub name; the newest of several; the worktree path is not compared", () => {
+  assert.equal(runFor([RUN], { root: "/r", nwo: null }, "feat/ring"), RUN);
+  assert.equal(runFor([RUN], { root: "/other", nwo: "me/r" }, "feat/ring"), RUN);
+  assert.equal(runFor([RUN], { root: "/other", nwo: "me/else" }, "feat/ring"), null);
+  assert.equal(runFor([RUN], { root: "/r", nwo: "me/r" }, "feat/x"), null);
+  assert.equal(runFor([{ ...RUN, card: "t_2", clone: "/other" }, RUN], { root: "/r", nwo: "me/r" }, "feat/ring"), RUN);
+  assert.equal(runFor([{ ...RUN, card: "t_0", at: 1 }, RUN], { root: "/r", nwo: null }, "feat/ring"), RUN);
+  assert.equal(runFor([{ ...RUN, branch: "muster/12" }], { root: "/r", nwo: null }, "muster/12").branch, "muster/12");
+  assert.equal(runFor(undefined, { root: "/r", nwo: null }, "feat/ring"), null);
+});
+test("tracks with a run: a request or `waiting` needs you, a working run is in flight, the reason says handed off and the chip its state", () => {
+  const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", ...over })).find((t) => t.branch === "feat/ring");
+  const fly = tr({ runs: [RUN] });
+  assert.equal(fly.run.card, "t_1"); assert.deepEqual(fly.requests, []); assert.equal(fly.group, "flight"); assert.equal(chip(fly), "working");
+  assert.equal(fly.reason, "handed off · task 2 of 2 · coder · Working · last activity 2 min ago"); // the PR checklist (1 of 2 ticked) leads
+  assert.equal(tr({ runs: [{ ...RUN, state: "quiet" }], requests: [ASK] }).group, "needs");
+  assert.deepEqual(tr({ runs: [RUN], requests: [{ ...ASK, backend: "hermes" }] }).requests, []); // the same card id on the other backend is another run's
+  assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }] }).group, "needs");
+  assert.equal(tr({ runs: [{ ...RUN, blocked: "launch failed at pane: no window" }] }).group, "needs"); // a blocked launch needs you even while the state text says working
+  assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }], prs: [{ ...input().prs[0], state: "MERGED" }] }).group, "done");
+  assert.equal(tr({ runs: [{ ...RUN, state: "turn" }] }).group, "hold");
+});
+test("runLive: a run whose builder is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
+  for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
+  for (const state of ["ended", "turn", "reviewed", "finished"]) assert.equal(runLive({ state, blocked: null }), false, state);
+  assert.equal(runLive({ state: "ended", blocked: "launch failed" }), true); assert.equal(runLive(null), false);
+});
+test("runLine: handed off or not locked in, the task, the step or role, the engine's text, the recommendation", () => {
+  const bare = { requests: [], progress: { done: 0, total: 0 } };
+  assert.equal(runLine({ ...bare, run: RUN }).join(" · "), "handed off · task 1 of 4 · coder · Working · last activity 2 min ago");
+  assert.equal(runLine({ ...bare, run: { ...RUN, role: "debugger", step: null, tasks: null } }).join(" · "), "handed off · debugger · Working · last activity 2 min ago");
+  assert.equal(runLine({ ...bare, run: { ...RUN, state: "waiting", text: "🟡 Your decision: question · since 14:02", tasks: { done: 2, total: 5 } } }).join(" · "), "handed off · task 3 of 5 · 🟡 Your decision: question · since 14:02");
+  assert.equal(runLine({ ...bare, run: { ...RUN, tasks: null, blocked: "launch failed at pane: no window" } }).join(" · "), "handed off · blocked: launch failed at pane: no window · Working · last activity 2 min ago"); // blocked follows the first segment and the step is dropped
+  assert.equal(runLine({ ...bare, run: { ...RUN, lockedIn: false, step: null, tasks: null, state: "waiting", text: "🟡 Your decision: PR #214 · since 14:02" }, requests: [{ ...ASK, kind: "build", recommended: "merge" }] }).join(" · "), "not locked in · 🟡 Your decision: PR #214 · since 14:02 · reviewed: merge");
+});
+test("no engine: tracks, homeGroups and homeRow give the same result with runs absent, null or empty", () => {
+  const plain = tracks(input()).map(({ run, requests, ...t }) => t);
+  for (const over of [{ runs: null }, { runs: [], requests: [] }]) assert.deepEqual(tracks(input(over)).map(({ run, requests, ...t }) => t), plain);
+  const repos = [{ root: "/r", on: null, nwo: "me/r", tracks: tracks(input()), drafts: [] }];
+  assert.deepEqual(homeGroups({ repos, muster: {}, now: 1e12 }), homeGroups({ repos, now: 1e12 }));
+  for (const g of homeGroups({ repos })) for (const it of g.items) assert.equal("requests" in homeRow(g.key, it), false);
+});
+test("homeGroups and homeRow with runs: a run no track shows is a row of its own, an older run on a shown branch is not; its draft is hidden", () => {
+  const repos = [{ root: "/r", on: null, nwo: "me/r", tracks: tracks(input({ root: "/r", nwo: "me/r", runs: [RUN] })), drafts: [{ slug: "ring", design: "docs/decisions/2026-11-01-ring.md", plan: null }] }];
+  const stray = { ...RUN, card: "t_9", repo: "me/far", clone: "/far", branch: "fix/far", state: "waiting", text: "Your decision: question", tasks: null, step: null, title: "Far" };
+  const g = homeGroups({ repos, muster: { "": { runs: [{ ...RUN, card: "t_0", at: 1 }, RUN, stray, { ...stray, card: "t_7", at: 1 }, { ...stray, card: "t_8", branch: "fix/gone", state: "finished" }], requests: [{ ...ASK, ledger: "t_9" }] } } });
+  const needs = g.find((x) => x.key === "needs").items, flight = g.find((x) => x.key === "flight").items;
+  assert.deepEqual(needs.map((i) => [i.path, i.run.card, i.repo, i.root]), [[null, "t_9", "far", null]]);
+  assert.deepEqual(flight.filter((i) => i.run || i.draft).map((i) => i.run?.card), ["t_1"]); assert.equal(flight[0].run.card, "t_1");
+  const row = homeRow("needs", needs[0], 1e12);
+  assert.deepEqual([row.key, row.tone, row.icon, row.title, row.meta, row.requests.length], ["run::t_9", "blocked", "circle-help", "Far", "far · handed off · Your decision: question", 1]);
+  const fl = homeRow("flight", flight[0], 1e12);
+  assert.deepEqual([fl.tone, fl.meta], ["working", "r · handed off · task 2 of 2 · coder · Working · last activity 2 min ago"]);
+});
+test("homeGroups: a stray run whose PR is merged is not a row, and the PR shows once under Done", () => {
+  const now = Date.parse("2026-11-29T00:00:00Z"), pr = "https://github.com/me/far/pull/117";
+  const stray = { ...RUN, card: "t_9", repo: "me/far", clone: "/far", branch: "fix/far", state: "blocked", pr };
+  const mergedRows = [{ repository: { name: "far", nameWithOwner: "me/far" }, number: 117, title: "Far", url: pr, closedAt: "2026-11-28T00:00:00Z" }];
+  const lanes = (merged) => homeGroups({ repos: [], merged, now, muster: { "": { runs: [stray, { ...stray, card: "t_8", branch: "fix/two", state: "ended", pr: "x/other" }], requests: [] } } });
+  const g = lanes(mergedRows), all = g.flatMap((x) => x.items);
+  assert.deepEqual(all.filter((i) => i.run).map((i) => i.run.card), ["t_8"]); // the other run's PR is not known as merged: today's behaviour
+  assert.deepEqual(g.find((x) => x.key === "done").items.map((i) => i.pr.url), [pr]);
+  assert.deepEqual(lanes([]).flatMap((x) => x.items).filter((i) => i.run).map((i) => i.run.card).sort(), ["t_8", "t_9"]); // no merged data: kept
+});
+test("tracks: a finished run, or a run of another PR, does not claim a new track on a reused branch name", () => {
+  const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", ...over })).find((t) => t.branch === "feat/ring");
+  assert.equal(tr({ runs: [{ ...RUN, state: "finished", pr: "u/1" }] }).run, null);
+  assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }] }).run, null); // the track's own PR is another url
+  assert.equal(tr({ runs: [{ ...RUN, pr: input().prs[0].url }] }).run.card, "t_1");
+  assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }], prs: [] }).run.card, "t_1"); // no PR on the track: nothing to compare
+});
+test("words a person reads: the mod never says ad hoc, supervised, walled, sandboxed or grade", () => {
+  for (const f of ["model.js", "main.js", "ui.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|sandboxed|grades?)\b/i, f);
+});
+
+test("answerArgv: the exact `decisions answer` arguments per kind", () => {
+  const id = "a".repeat(16), base = ["decisions", "answer", id], perm = { id, kind: "permission", questions: [] };
+  const q = (n) => ({ id, kind: "question", questions: Array.from({ length: n }, () => ({ text: "?", multi: false })), choices: [] });
+  assert.deepEqual(answerArgv(perm, { allow: true }).argv, [...base, "--allow"]);
+  assert.deepEqual(answerArgv(perm, { deny: true, message: " no " }).argv, [...base, "--deny", "--message=no"]);
+  assert.deepEqual(answerArgv(perm, { deny: true }).argv, [...base, "--deny"]);
+  assert.deepEqual(answerArgv(q(1), { picks: ["Retry"] }).argv, [...base, "--choice=Retry"]);
+  assert.deepEqual(answerArgv(q(2), { picks: ["A", ["B", "C"]] }).argv, [...base, "--choice=A", '--choice=["B","C"]']);
+  assert.deepEqual(answerArgv(q(1), { text: " -v first " }).argv, [...base, "--text=-v first"]);
+  assert.match(answerArgv(q(2), { text: "x" }).error, /one question/); assert.match(answerArgv(q(2), { picks: ["A"] }).error, /each of the 2/);
+  const sparse = []; sparse[1] = "B"; assert.match(answerArgv(q(2), { picks: sparse }).error, /each of the 2/);
+  assert.match(answerArgv(q(1), { picks: [[]] }).error, /Pick/); assert.match(answerArgv(q(1), { text: "  " }).error, /Type/);
+  assert.equal(isMerge({ kind: "build", actions: ["merge", "send-back", "nothing"] }, 0), true);
+  assert.equal(isMerge({ kind: "build", actions: ["send-back", "merge", "nothing"] }, 0), false);
+  assert.equal(isMerge({ kind: "question", actions: null }, 0), false);
+});
+
+test("Start: when Hand it off is drawn, the question's words, the repo's preselected answer, what a hand-off starts from", () => {
+  for (const kind of ["claude", "codex"]) assert.equal(canHandOff({ muster: true, kind }), true);
+  for (const no of [{ muster: false, kind: "claude" }, { muster: true, kind: "pi" }, { muster: true, kind: null }]) assert.equal(canHandOff(no), false);
+  assert.equal(HAND_OVER, "How do you want to hand this over?");
+  assert.deepEqual(WAYS.map(([key, label]) => [key, label]), [["together", "Work on it together"], ["handed-off", "Hand it off"]]);
+  assert.equal(buildWith("# dev loop\nrouting: on\nbuild-with: handed-off\n"), "handed-off"); assert.equal(buildWith("build-with: together"), "together");
+  assert.equal(buildWith("build-with: handed-off please\n"), null); assert.equal(buildWith("build-with: walled\n"), null); assert.equal(buildWith(null), null);
+  assert.deepEqual(startsFrom().map((c) => c.label), ["An approved design", "A plan"]); // From an issue: there is no brief to send
+  assert.deepEqual(startsFrom({ scratch: true }).map((c) => c.key), ["design", "plan", "job"]);
+  assert.deepEqual(startsFrom({ scratch: true, bug: true }).map((c) => c.label), ["An approved design", "A plan", "This brief, and a test command", "This brief, as a bug report"]);
+  assert.deepEqual(startsFrom({ bug: true }).map((c) => c.key), ["design", "plan"]);
+});
+
+test("a hand-off's input and its launch arguments: one shape per start", () => {
+  assert.equal(docFor("plan", " ./docs/plans/2026-11-29-x.md "), "docs/plans/2026-11-29-x.md"); assert.equal(docFor("design", "docs/decisions/x.md"), "docs/decisions/x.md");
+  for (const [from, p] of [["design", "docs/plans/x.md"], ["plan", "README.md"], ["plan", "docs/plans/a/b.md"], ["design", null], ["job", "docs/plans/x.md"]]) assert.equal(docFor(from, p), null);
+  assert.equal(handOffGap({ from: "design", file: "docs/decisions/x.md" }), null); assert.match(handOffGap({ from: "design", file: "" }), /write the design together first/);
+  assert.match(handOffGap({ from: "plan", file: "docs/decisions/x.md" }), /^Name the plan/); assert.match(handOffGap({ from: "job", verify: " " }), /test command/);
+  assert.equal(handOffGap({ from: "job", verify: "node --test" }), null); assert.equal(handOffGap({ from: "bug" }), null);
+  const base = { root: "/r", branch: "feat/x", title: "X", kind: "claude" }, head = ["launch", "--cwd", "/r", "--branch", "feat/x", "--title=X"];
+  assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude"]);
+  assert.deepEqual(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", issue: 42 }), [...head, "--plan", "docs/plans/x.md", "--agent", "claude", "--issue", "42"]);
+  assert.deepEqual(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: " node --test show/*.test.mjs " }), [...head, "--brief", "/tmp/b.md", "--role", "coder", "--verify=node --test show/*.test.mjs", "--agent", "claude"]);
+  assert.deepEqual(handOffArgv({ ...base, from: "bug", file: "/tmp/b.md" }), [...head, "--bug", "/tmp/b.md", "--agent", "claude"]);
+});
+
+test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {
+  assert.equal(draftBranch("# Plan: X\n\n**Branch:** `fix/lens-cap`\n", "lens-cap"), "fix/lens-cap");
+  assert.equal(draftBranch("Branch: `deps/bump-node`", "x"), "deps/bump-node");
+  assert.equal(draftBranch("**Branch:** `Feature/Bad Name`", "lens-cap"), "feat/lens-cap");
+  assert.equal(draftBranch(null, "lens-cap"), "feat/lens-cap");
+  assert.equal(draftBranch(null, "My_Feature v2"), "feat/my_feature-v2"); // the engine's branch rule takes lowercase only
 });

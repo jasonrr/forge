@@ -51,18 +51,40 @@ export function planTasks(planText, prBody) {
   return out;
 }
 
+const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision"]);
+// Whether a run owns its worktree now (a builder is or may be at work, or the human must decide): Home then offers no next step, no shelve, no second agent there.
+export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
+const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+const asks = (requests, run) => (requests ?? []).filter((q) => q.ledger === run.card && q.backend === run.backend);
+// The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
+// Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
+export function runFor(list, { root, nwo }, branch) {
+  const same = (list ?? []).filter((r) => r.branch === branch).sort((a, b) => b.at - a.at); // a re-launch leaves the older run listed
+  return same.find((r) => root && r.clone === root) ?? same.find((r) => sameRepo(r.repo, nwo)) ?? null;
+}
+// What a row says about a run, as the segments of one line, in the merge design's words (point 7): "handed off", or "not locked in" for a run
+// of the old builder; blocked: the engine's reason when the launch or setup failed; task n of m (the PR checklist first, else the pipeline's
+// count); the step or role while nothing waits on the human and nothing is blocked; the engine's own state text; then the coordinator's recommendation.
+export function runLine(t) {
+  const r = t.run, p = t.progress?.total ? t.progress : r.tasks, ask = t.requests?.length || r.state === "waiting";
+  const rec = (t.requests ?? []).find((q) => q.recommended)?.recommended;
+  return [r.lockedIn ? "handed off" : "not locked in", r.blocked ? `blocked: ${r.blocked}` : null, p?.total ? `task ${Math.min(p.done + 1, p.total)} of ${p.total}` : null,
+    ask || r.blocked ? null : r.step ?? r.role, r.text, rec ? `reviewed: ${rec}` : null].filter(Boolean);
+}
 function group(t) {
-  const st = t.agents.map((a) => a.status);
+  const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
+  if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // handed off: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
   if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "needs";
   if (st.includes("working")) return "flight";
-  if (t.pr?.state === "MERGED") return "done";
-  return "hold";
+  if (merged) return "done";
+  return RUN_FLIGHT.has(t.run?.state) ? "flight" : "hold";
 }
 
 // The Home row's / track pane's one line: what the agent says it is doing; without one, the facts on disk.
 export const lead = (t) => t.agents.find((x) => x.status === "blocked") ?? t.agents.find((x) => x.status === "working") ?? t.agents[0] ?? null;
 function reason(t) {
+  if (t.run) return runLine(t).join(" · ");
   const a = lead(t);
   if (a?.status === "blocked") return a.msg ? `blocked · ${a.msg}` : "agent asked you something";
   if (t.group === "needs") return `review PR #${t.pr.number}`;
@@ -73,7 +95,7 @@ function reason(t) {
   return [who, t.ahead == null ? null : `${t.ahead} commit${t.ahead === 1 ? "" : "s"} ahead`, pr].filter(Boolean).join(" · "); // ahead null: the count could not be read (no base ref, remote hiccup) — say nothing rather than 0
 }
 
-export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : t.merged ? "merged" : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
+export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : t.merged ? "merged" : t.run ? t.run.state : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
 // The first message that runs forge skill `skill` in an agent, by its Herdr program key (knownAgents / AgentInfo.program):
 // Claude Code runs plugin skills as /plugin:skill, Codex as $plugin:skill, pi and omp as /skill:name. Any other agent, custom programs.json
 // keys such as claude-alt included, gets plain words, which it matches to the skill's description.
@@ -90,6 +112,126 @@ export function pickAgent(list, agents = []) {
   const ok = (list ?? []).filter((a) => a.installed);
   for (const a of [lead({ agents }), ...agents]) { const m = a && ok.find((x) => x.key === a.key); if (m) return m; }
   return ok[0] ?? null;
+}
+
+// --- the hand-off engine (muster). Surface API v1: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
+export const MUSTER_API = 1;
+const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
+// One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
+// line for each of --bug and --issue that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
+// Configured: the command plus its settings file (files), the command plus the installed plugin's folder (hermes). Always exits 0.
+export const MUSTER_SCRIPT = `one() { n=$1; shift; out=$("$@" status --json 2>&1); printf '@@%s %s\\n%s\\n' "$n" "$?" "$out"
+  h=$("$@" launch --help 2>/dev/null); for f in bug issue; do case $h in *"--$f "*|*"--$f]"*|*"--$f="*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
+command -v muster >/dev/null 2>&1 && [ -f "\${MUSTER_HOME:-$HOME/.muster}/config.toml" ] && one files muster
+command -v hermes >/dev/null 2>&1 && [ -d "\${HERMES_HOME:-$HOME/.hermes}/plugins/muster" ] && one hermes hermes muster
+exit 0`;
+// One backend's status as plain data, every run and request tagged with that backend. { ok: false, error }: this Forge cannot read it.
+// lockedIn: only an explicit true counts, so a status that leaves the key out is never shown as shut in.
+export function runs(status, backend) {
+  if (!status || typeof status !== "object") return { ok: false, error: "status printed no JSON object" };
+  if (status.api !== MUSTER_API) return { ok: false, error: `it speaks surface API ${status.api ?? "?"} and this Forge reads ${MUSTER_API}: update forge` };
+  const str = (v) => (typeof v === "string" && v ? v : null), list = (v) => (Array.isArray(v) ? v : []);
+  const why = new Map(list(status.blocked).filter((b) => b && str(b.card)).map((b) => [b.card, str(b.reason) ?? "blocked"])); // card -> why its launch or setup failed
+  const rs = list(status.runs).filter((r) => r && str(r.card) && str(r.branch)).map((r) => ({
+    backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: r.branch, worktree: str(r.worktree), agent: str(r.agent),
+    lockedIn: r.locked_in === true, role: str(r.role),
+    state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step),
+    tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
+    pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
+  })).filter((r) => r.state !== "archived"); // its card is gone: a branch that reuses the name is a new track
+  const qs = list(status.requests).filter((q) => q && str(q.id) && str(q.ledger)).map((q) => ({
+    backend, id: q.id, kind: q.kind, ledger: q.ledger, // ledger: the run's card. `card` is a permission's {command, why}, not an id
+    questions: list(q.questions).map((x) => ({ text: String(x?.text ?? ""), multi: !!x?.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
+    choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
+  }));
+  return { ok: true, runs: rs, requests: qs };
+}
+// MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files?, hermes? }. null: no backend is configured here.
+// Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps that
+// backend's last runs and adds `error` (stale beats empty); so does a code-0 section whose JSON does not parse. A hermes that fails and never answered here is left out: its plugin may be
+// installed and switched off, and an engine that is not set up is silent.
+export function musterEntry(out, prev = null) {
+  const next = {}, has = {}, parts = (out ?? "").split(/^@@/m).slice(1).map((p) => p.split("\n").filter(Boolean));
+  for (const [head] of parts) { const m = /^(files|hermes)-has (\w+)$/.exec(head); if (m) (has[m[1]] ??= []).push(m[2]); }
+  for (const [head, ...body] of parts) {
+    const [b, code] = head.split(" ");
+    if (!BACKENDS.includes(b)) continue;
+    const { error: _was, ...last } = prev?.[b] ?? { ok: false };
+    if (code === "0") { try { next[b] = { ...runs(JSON.parse(body.reverse().find((l) => l.startsWith("{"))), b), has: has[b] ?? [] }; } catch { next[b] = { ...last, error: "status printed no JSON" }; } continue; }
+    if (b === "hermes" && !prev?.hermes) continue;
+    next[b] = { ...last, error: (body.pop() ?? `status exited ${code}`).replace(/^muster: /, "") };
+  }
+  return Object.keys(next).length ? next : null;
+}
+// What the views read: the runs and requests of every backend that answered, which did, and the launch flags of the files backend, the one
+// Home starts new work on because that is where Home can answer. starts: it answers. A machine where only Hermes answers shows its runs
+// read-only and starts nothing from Home. null: none answered.
+export function musterView(entry) {
+  const ok = BACKENDS.filter((b) => entry?.[b]?.ok);
+  return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
+}
+// Each configured backend whose last read failed, for the health indicator. A person reads these, so they name what failed, not the product.
+export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `${b === "hermes" ? "hand-off through Hermes" : "hand-off"}: ${entry[b].error}`);
+// A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
+const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
+export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
+// The program and arguments of an engine subcommand on a run's own backend.
+export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
+// The arguments of one answer (engine/muster/inbox.py answer): a permission takes --allow or --deny [--message]; any other kind takes --choice once per
+// listed question, in order (a multi-select's value is a JSON array of labels), or --text when it lists one question. `=` keeps a value that starts with "-".
+// input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }. Returns { argv } or { error }: the words the row shows.
+export function answerArgv(req, input) {
+  const base = ["decisions", "answer", req.id], n = req.questions.length;
+  if (req.kind === "permission") {
+    if (input.allow) return { argv: [...base, "--allow"] };
+    return input.deny ? { argv: [...base, "--deny", ...(input.message?.trim() ? [`--message=${input.message.trim()}`] : [])] } : { error: "Allow or deny." };
+  }
+  if (input.text != null) {
+    if (!input.text.trim()) return { error: "Type a note first." };
+    return n === 1 ? { argv: [...base, `--text=${input.text.trim()}`] } : { error: "A typed note answers one question; this request has several. Pick a choice for each." };
+  }
+  const picks = Array.from({ length: n }, (_, i) => (input.picks ?? [])[i]); // a sparse array has holes: they read as unpicked
+  if (picks.some((p) => p == null || (Array.isArray(p) && !p.length))) return { error: n === 1 ? "Pick a choice." : `Pick a choice for each of the ${n} questions.` };
+  return { argv: [...base, ...picks.map((p) => `--choice=${Array.isArray(p) ? JSON.stringify(p) : p}`)] };
+}
+// Merge is the one answer that cannot be taken back: Home asks before it runs.
+export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === "merge";
+
+// Kinds that have locked-in roles today: the engine refuses --role, --plan and --design for any other (engine/muster/adhoc.py). A3 adds pi and omp.
+const ROLE_KINDS = new Set(["claude", "codex"]);
+// Whether "Hand it off" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start is exactly as before.
+export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
+// The one question every surface asks and its two answers, in the merge design's words (point 7): [key, label, what happens].
+export const HAND_OVER = "How do you want to hand this over?";
+export const WAYS = [["together", "Work on it together", "It works in a tab here and asks you as it goes."],
+  ["handed-off", "Hand it off", "It works by itself, shut in with a copy of the code, and messages you when it has a question or the work is ready."]];
+// The answer a repo preselects: the exact line `build-with: together|handed-off` of its dev-loop file (the setup skill writes it); null when absent.
+export const buildWith = (text) => /^build-with: (together|handed-off)$/m.exec(text ?? "")?.[1] ?? null;
+// What a hand-off starts from. The two that send the brief need the Brief field (From scratch). The bug report needs an engine whose launch takes --bug.
+export function startsFrom({ scratch = false, bug = false } = {}) {
+  return [["design", "An approved design"], ["plan", "A plan"], ...(scratch ? [["job", "This brief, and a test command"]] : []),
+    ...(scratch && bug ? [["bug", "This brief, as a bug report"]] : [])].map(([key, label]) => ({ key, label }));
+}
+// A design or plan as the engine takes it: the path relative to the clone, under docs/decisions or docs/plans. null: not one.
+export function docFor(from, path) {
+  const p = (path ?? "").trim().replace(/^\.\//, ""), dir = { design: "decisions", plan: "plans" }[from];
+  return dir && new RegExp(`^docs/${dir}/[^/]+\\.md$`).test(p) ? p : null;
+}
+// Why a hand-off cannot start yet, in the dialog's words; null: it can. A hand-off starts from something written.
+export function handOffGap({ from, file, verify }) {
+  if (from === "design" || from === "plan") return docFor(from, file) ? null : `Name ${from === "design" ? "the approved design (docs/decisions/….md)" : "the plan (docs/plans/….md)"}. With nothing written yet, write the design together first.`;
+  return from === "job" && !(verify ?? "").trim() ? "Type the test command that must pass." : null;
+}
+// `launch` arguments of a hand-off (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
+// file's absolute path. `=` keeps a title or a test command that starts with "-". issue: its number, only when that engine's launch takes --issue.
+export function handOffArgv({ root, branch, title, from, file, verify = "", kind, issue = null }) {
+  const start = { design: ["--design", file], plan: ["--plan", file], job: ["--brief", file, "--role", "coder", `--verify=${verify.trim()}`], bug: ["--bug", file] }[from];
+  return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : [])];
+}
+
+// The branch a draft's run takes: the one its plan's header names (the engine's branch rule, engine/muster/adhoc.py BRANCH), else feat/<slug>.
+export function draftBranch(planText, slug) {
+  return /^\**Branch:?\**:?\s*`((?:feat|fix|chore|deps)\/[a-z0-9][a-z0-9._-]*)`/m.exec(planText ?? "")?.[1] ?? `feat/${slug.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "")}`;
 }
 
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
@@ -114,6 +256,7 @@ export function tracks(input) {
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
+      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && r.state !== "finished" && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
       agents: (input.agents ?? []).filter((a) => a.cwd && under(a.cwd, w.path)),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|parked|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,
@@ -121,6 +264,7 @@ export function tracks(input) {
       merged: pr?.state === "MERGED",
     };
     if (t.merged && pr.mergedAt) t.at = Date.parse(pr.mergedAt) / 1000; // Done sorts by merge time, like the PR-only items below
+    t.requests = t.run ? asks(input.requests, t.run) : [];
     t.group = group(t); t.progress = progress(pr?.body); t.reason = reason(t);
     return t;
   });
@@ -207,7 +351,7 @@ export function drafts(porcelain) {
 // Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/shelved: `gh search issues` rows
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
-export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [], now = Date.now() }) {
+export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
   const taken = new Set(), seenPr = new Set(), byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
   const withPath = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr.url))); // a PR that has a worktree anywhere: that row wins over PR-only copies
@@ -219,7 +363,22 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
       if (t.pr?.url) seenPr.add(t.pr.url);
       if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`);
     }
-    for (const d of r.drafts ?? []) items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
+    for (const d of r.drafts ?? []) {
+      if (r.tracks.some((t) => t.run && t.run.state !== "finished" && t.slug === d.slug)) continue; // handed off: the draft file left the main checkout, the git read has not caught up yet
+      items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
+    }
+  }
+  const mergedUrls = new Set([...merged.map((p) => p.url), ...repos.flatMap((r) => r.tracks.filter((t) => t.merged && t.pr?.url).map((t) => t.pr.url))]); // PRs known as merged: their run is history, Done shows the PR
+  const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
+  const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
+  for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
+    if (shown.has(spot(m, run)) || run.state === "finished" || (run.pr && mergedUrls.has(run.pr))) continue; // a track or a newer run already shows this branch. Finished with no worktree: Done comes from gh
+    shown.add(spot(m, run));
+    const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
+    const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,
+      run, requests: asks(st.requests, run), progress: { done: 0, total: 0 }, repo: (run.repo ?? at?.root ?? "").split("/").pop(), root: at?.root ?? null, on: m || null };
+    t.group = group(t);
+    items[t.group === "hold" ? "flight" : t.group].push(t);
   }
   const seen = new Set();
   for (const [i, shelf] of [...shelved.map((i) => [i, true]), ...assigned.map((i) => [i, false])]) {
@@ -266,6 +425,11 @@ export function homeRow(lane, it, now = Date.now()) {
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta(["merged", age(it.at, now)].filter(Boolean).join(" ")), url };
+  if (it.run) {
+    const ask = it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = RUN_FLIGHT.has(it.run.state);
+    return { key: it.path ? key : `run:${it.on ?? ""}:${it.run.card}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
+      ref: null, title: it.pr?.title ?? it.run.title ?? title, meta: meta(...runLine(it)), url: url ?? it.run.pr, requests: it.requests ?? [] };
+  }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;
   const row = (tone, icon, ...parts) => ({ key, lane, dense: false, tone, icon, ref: null, title, meta: meta(...parts), url });
