@@ -724,7 +724,8 @@ def accept_plan(run, state, found):
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     state["pr"] = publish.pr_url(run)
     try:
-        state["plan_link"] = f"https://github.com/{run['repo']}/blob/{publish.head(run)}/docs/plans/{name}"
+        state["plan_link"] = (None if publish.ignored(run, f"docs/plans/{name}")  # not on the branch: no link
+                              else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/docs/plans/{name}")
         publish.set_body(run, checklist(tasks, state["plan_link"]))
         if p3s := [f for f in found if f["severity"] == "p3"]:
             publish.comment(run, comment("Plan review: notes, not fixed", p3s), "plan-review")

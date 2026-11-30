@@ -445,6 +445,13 @@ def test_a_review_with_only_notes_commits_the_plan_and_starts_task_one(dz):
     assert coder["role"] == "coder" and coder["model"] == "haiku" and "Write part one." in brief(dz)
 
 
+def test_an_ignored_design_run_plan_is_not_linked(dz, monkeypatch):
+    monkeypatch.setattr(publish, "ignored", lambda run, path: path == f"docs/plans/{NAME}")
+    accepted(dz)
+    s = state(dz)
+    assert s["plan_link"] is None and dz["bodies"][-1] == pipeline.checklist(s["tasks"])
+
+
 def test_a_plan_commit_that_would_carry_another_file_is_a_failed_round(dz):
     planned(dz)
     (plan_file(dz).parent / "conftest.py").write_text("import os\n")
