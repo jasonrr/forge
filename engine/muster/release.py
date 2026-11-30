@@ -415,8 +415,116 @@ def settle_standing(repo, rec):
     standing(repo, rec)
 
 
+WAITING = ("merged", "asked", "held")  # a merged change no release has carried yet
+FOLLOWED = ("following", "checking")  # a deploy still being followed
+
+
+class Refused(Exception):
+    """Why a release did not move the deploy branch, in words a person reads."""
+
+
+def advance(repo, rec, sha):
+    """The one function that moves the deploy branch: a fast-forward to `sha`, a commit of the base. The shas the move
+    put on the branch, oldest first, or Refused(why). `moving` is saved before the call, so a replay compares again
+    and never moves twice. Never a force, never a push."""
+    base, branch = rec["base"], rec["branch"]
+    got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{sha}...{base}"], env=decisions.human_gh_env()))
+    if got["status"] not in ("ahead", "identical"):
+        raise Refused(f"{sha[:7]} is not a commit of {base}")
+    status, commits = waiting(repo, branch, sha)
+    if status in ("identical", "behind"):  # the branch holds it already: a replay, or a release made by hand
+        return (rec.get("moving") or {}).get("commits") or [sha]
+    if status != "ahead":
+        raise Refused(f"{branch} has commits {base} does not")
+    rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
+    save(rec)
+    try:
+        core.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/git/refs/heads/{branch}", "-f", f"sha={sha}",
+                  "-F", "force=false"], env=decisions.human_gh_env())
+    except core.CommandError as error:
+        raise Refused(adhoc.last_line(error)) from error
+    return rec["moving"]["commits"]
+
+
+def move(repo, rec, change):
+    """The release of one change and of everything merged before it."""
+    try:
+        begin_deploy(repo, rec, change["sha"], advance(repo, rec, change["sha"]))
+    except Refused as why:
+        refuse(repo, rec, change, str(why))
+
+
+def stale(rid, outcome):
+    try:
+        decisions.transition(rid, ("open", "answered"), "stale", outcome=outcome)
+    except (FileNotFoundError, TypeError):
+        pass
+
+
+def upto(rec, change):
+    """The changes no release has carried that were merged no later than `change`, oldest first."""
+    return sorted((c for c in rec["changes"] if c["state"] in WAITING
+                   and (c["merged_at"] or "") <= (change["merged_at"] or "")), key=lambda c: c["merged_at"] or "")
+
+
+def refuse(repo, rec, change, why):
+    """A release that did not move the branch: what it would have carried is held, and the standing request says why.
+    A by-itself repo asks this way from now on: only a `merged` change is released by itself."""
+    for c in upto(rec, change):
+        if c["request"]:
+            stale(c["request"], f"Refused: {why}")
+        c.update(state="held", decision=None)
+    rec["moving"] = None
+    save(rec)
+    standing(repo, rec, refused=why)
+
+
+def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
+    """Record the deploy a move to `sha` started, for task 6 to follow. Without `cards`, every change the move carried
+    becomes `deploying` and its decision is cleared in the same save, so a saved decision is acted on once. With
+    `cards` (a roll back passes the failed deploy's), no change's state moves. A deploy still being followed is taken
+    over: its cards and commits come first."""
+    target = next((c for c in rec["changes"] if c["sha"] == sha), None)
+    if cards is None:
+        carried = upto(rec, target)
+        for c in carried:
+            c.update(state="deploying", decision=None)
+        cards = [c["card"] for c in carried]
+    prior = rec["deploy"]
+    if prior and prior["state"] in FOLLOWED:
+        cards = prior["cards"] + [c for c in cards if c not in prior["cards"]]
+        commits = prior["commits"] + [c for c in commits if c not in prior["commits"]]
+    outcome = f"Released with PR #{target['number']}" if target else f"Released {sha[:7]}"
+    for c in rec["changes"]:
+        if c["card"] in cards and c["request"]:
+            stale(c["request"], outcome)
+    still_held = any(c["state"] == "held" for c in rec["changes"])
+    if rec["standing"] and not still_held:
+        stale(rec["standing"], outcome)
+        rec["standing"] = None
+    rec["deploy"] = {"sha": sha, "commits": commits, "cards": cards, "moved_at": time.time(), "state": "following",
+                     "run": None, "tries": 0, "output": "", "rollback": rollback}
+    rec["moving"] = None
+    save(rec)
+    if still_held:
+        standing(repo, rec)
+
+
+def decided(repo, rec):
+    """Move the newest change whose saved decision releases it. A release decision on a change a release already
+    carried was acted on: it is cleared."""
+    for change in rec["changes"]:
+        if change["decision"] == "release" and change["state"] not in WAITING:
+            change["decision"] = None
+            save(rec)
+    releasing = [c for c in rec["changes"] if c["decision"] == "release"]
+    if releasing:
+        move(repo, rec, max(releasing, key=lambda c: c["merged_at"] or ""))
+
+
 def releases():
-    """The pass: enroll each merged change, ask about it by the repo's release rule, and act on the answers."""
+    """The pass: enroll each merged change, ask about it by the repo's release rule, act on the answers, and release
+    what the answers or the rule say to."""
     for repo, rec in every():
         try:
             rec["branch"] = config.repo_value("deploy_branch", repo)
@@ -431,6 +539,10 @@ def releases():
             if not rec["since"]:
                 rec["since"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time()))
                 save(rec)
+            if rec["moving"]:  # a move a crash cut short: compared again, so it never moves twice
+                moving = next((c for c in rec["changes"] if c["sha"] == rec["moving"]["sha"]), None)
+                if moving:
+                    move(repo, rec, moving)
             for change in rec["changes"]:
                 if change["decision"] == "hold":
                     hold(repo, rec, change)
@@ -442,14 +554,23 @@ def releases():
                 settle_standing(repo, rec)
             if shown(rec) != (newest_held(rec) or {}).get("sha"):
                 standing(repo, rec)  # one a failed call or a crash did not make, or made before the held list changed
+            decided(repo, rec)  # a decision saved above, or before a crash, moves in this pass
             rule = config.repo_value("release_rule", repo) or "ask-me"
-            for change in sorted(rec["changes"], key=lambda c: c["merged_at"] or ""):
-                if change["state"] != "merged" or change["decision"]:
-                    continue
-                if rule == "never":
+            fresh = sorted((c for c in rec["changes"] if c["state"] == "merged" and not c["decision"]),
+                           key=lambda c: c["merged_at"] or "")
+            if not fresh:
+                continue
+            if rule == "never":
+                for change in fresh:
                     change["state"] = "never"
-                    save(rec)
-                elif rec["branch"] != rec["base"] and rule != "by-itself":  # else task 5 releases it
+                save(rec)
+            elif rec["branch"] == rec["base"]:  # the merge is the release
+                newest = fresh[-1]
+                begin_deploy(repo, rec, newest["sha"], [c["sha"] for c in upto(rec, newest)])
+            elif rule == "by-itself":
+                move(repo, rec, fresh[-1])
+            else:
+                for change in fresh:
                     ask(repo, rec, change)
         except Exception as caught:  # noqa: BLE001 - one repo must not stop another
             runs.log(f"release {repo}: {caught!r}")

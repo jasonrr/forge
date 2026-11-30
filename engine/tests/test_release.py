@@ -33,7 +33,7 @@ class FakeGh:
     def __init__(self):
         self.calls, self.prs, self.files, self.count = [], {}, {}, {}
         self.branches = {"main": ["c0"], "production": ["c0"]}  # each branch's commits, oldest first
-        self.messages, self.merged = {}, 0
+        self.messages, self.merged, self.refuse_patch = {}, 0, False
 
     def merge(self, number, title):
         """A squash merge of pull request `number` into main: the merge commit is c<number>."""
@@ -49,11 +49,14 @@ class FakeGh:
         """The commits reachable from a branch name or a commit, oldest first."""
         if ref in self.branches:
             return list(self.branches[ref])
-        line = next(b for b in self.branches.values() if ref in b)
-        return line[:line.index(ref) + 1]
+        line = next((b for b in self.branches.values() if ref in b), None)
+        return None if line is None else line[:line.index(ref) + 1]
 
     def compare(self, a, b):
         old, new = self.history(a), self.history(b)
+        if old is None or new is None:  # a commit on neither list
+            return {"status": "diverged", "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}}
+                                                      for c in new or []]}
         status = ("identical" if old[-1] == new[-1] else "ahead" if old[-1] in new
                   else "behind" if new[-1] in old else "diverged")
         return {"status": status, "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}}
@@ -68,6 +71,15 @@ class FakeGh:
             head, fields = argv[argv.index("--head") + 1], argv[argv.index("--json") + 1].split(",")
             return json.dumps([{k: v for k, v in pr.items() if k in fields} for pr in self.prs.values()
                                if pr.get("headRefName") == head])
+        if argv[:4] == ["gh", "api", "-X", "PATCH"]:
+            branch, sha = argv[4].removeprefix("repos/o/r/git/refs/heads/"), argv[6].removeprefix("sha=")
+            assert argv == ["gh", "api", "-X", "PATCH", f"repos/o/r/git/refs/heads/{branch}", "-f", f"sha={sha}",
+                            "-F", "force=false"], argv
+            if self.refuse_patch or self.compare(branch, sha)["status"] != "ahead":
+                raise core.CommandError("gh api -X: exit 1\nUpdate is not a fast forward")
+            main = self.branches["main"]
+            self.branches[branch] = main[:main.index(sha) + 1]
+            return "{}"
         if argv[:2] == ["gh", "api"]:
             path = argv[-1]
             if path.startswith("repos/o/r/compare/"):
@@ -503,8 +515,8 @@ def test_release_now_saves_the_decision_and_ends_the_request(shipped):
     release.releases()
     req = decisions.load(rid)
     assert (req["status"], req["outcome"]) == ("done", "🚀 Releasing\nproduction moves to main as of PR #7.")
-    assert (changes()[7]["state"], changes()[7]["decision"]) == ("asked", "release")
-    assert all(a[:3] == ["gh", "pr", "view"] or a[2].startswith("repos/o/r/compare/") for a in gh_calls(shipped))
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("deploying", None)
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
     before = release.load("o/r")
     release.releases()
     assert release.load("o/r") == before
@@ -517,7 +529,7 @@ def test_release_now_on_the_standing_request_names_one_change(shipped):
     assert decisions.load(rid)["release"]["sha"] == "c9"
     answer(rid, release.NOW)
     release.releases()
-    assert changes()[9]["decision"] == "release" and changes()[7]["decision"] is None
+    assert [(changes()[n]["state"], changes()[n]["decision"]) for n in (7, 9)] == [("deploying", None)] * 2
     assert decisions.load(rid)["status"] == "done" and release.load("o/r")["standing"] is None
 
 
@@ -662,7 +674,7 @@ def test_a_request_tapped_before_its_id_was_saved_is_adopted(shipped):
     answer(rid, release.NOW)
     release.releases()
     release.releases()
-    assert changes()[7]["request"] == rid and changes()[7]["decision"] == "release"
+    assert changes()[7]["request"] == rid and changes()[7]["state"] == "deploying"
     assert decisions.load(rid)["status"] == "done" and opened() == []
 
 
@@ -673,7 +685,7 @@ def test_a_standing_request_tapped_before_its_id_was_saved_is_adopted(shipped):
     answer(rid, release.NOW)
     release.releases()
     release.releases()
-    assert changes()[7]["decision"] == "release" and decisions.load(rid)["status"] == "done"
+    assert changes()[7]["state"] == "deploying" and decisions.load(rid)["status"] == "done"
     assert opened() == [] and release.load("o/r")["standing"] is None
 
 
@@ -687,7 +699,7 @@ def test_a_crash_after_the_standing_request_ended_posts_nothing_new(shipped):
     decisions.transition(rid, ("answered",), "done", outcome="🚀 Releasing")
     release.releases()
     assert opened() == [] and release.load("o/r")["standing"] is None
-    assert changes()[7]["decision"] == "release"
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("deploying", None)
 
 
 def test_a_crash_between_a_hold_and_its_standing_request_rebuilds_it(shipped):
@@ -718,3 +730,134 @@ def test_a_run_merged_before_its_completion_was_recorded_is_found_by_its_branch(
     shipped.calls.clear()
     release.releases()
     assert not any(a[:3] == ["gh", "pr", "list"] for a in gh_calls(shipped))
+
+
+# -- the release itself (task 5) -------------------------------------------------------------------------------------
+
+
+def patches(gh):
+    return [(argv, env) for argv, env in gh.calls if argv[:4] == ["gh", "api", "-X", "PATCH"]]
+
+
+def patch_to(sha):
+    return ["gh", "api", "-X", "PATCH", "repos/o/r/git/refs/heads/production", "-f", f"sha={sha}", "-F", "force=false"]
+
+
+def standing_text():
+    return decisions.load(release.load("o/r")["standing"])["questions"][0]["text"]
+
+
+def test_release_now_moves_the_branch_and_closes_what_it_covered(shipped, monkeypatch):
+    monkeypatch.setenv("GH_CONFIG_DIR", "/bot")
+    held(shipped, "t_1", 7)
+    standing = release.load("o/r")["standing"]
+    answer(merged_and_asked(shipped, "t_2", 9, "Import CSV"), release.NOW)
+    release.releases()
+    [(argv, env)] = patches(shipped)
+    assert argv == patch_to("c9") and env is not None and "GH_CONFIG_DIR" not in env
+    assert shipped.branches["production"] == ["c0", "c7", "c9"]
+    assert [(c["state"], c["decision"]) for c in changes().values()] == [("deploying", None)] * 2
+    req = decisions.load(standing)
+    assert req["status"] == "stale" and "Released with PR #9" in req["outcome"]
+    deploy = release.load("o/r")["deploy"]
+    assert (deploy["sha"], deploy["commits"], deploy["cards"]) == ("c9", ["c7", "c9"], ["t_1", "t_2"])
+    assert deploy["state"] == "following" and deploy["rollback"] is False
+    assert release.load("o/r")["standing"] is None and release.load("o/r")["moving"] is None
+
+
+def test_release_now_on_the_standing_request_releases_only_the_change_it_named(shipped):
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    shipped.branches["main"].append("c8")
+    answer(rid, release.NOW)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert shipped.branches["production"] == ["c0", "c7"]
+
+
+def test_by_itself_releases_the_newest_merged_change_once(shipped):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    for card, number in (("t_1", 7), ("t_2", 9)):
+        finished(shipped, card, number)
+        shipped.merge(number, "Export CSV")
+    release.releases()
+    assert opened() == []
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c9")]
+    assert [c["state"] for c in changes().values()] == ["deploying", "deploying"]
+
+
+def test_when_the_base_branch_deploys_the_merge_is_the_release(shipped):
+    config.settings.update(deploy_branch=["o/r=main"])
+    finished(shipped, "t_1", 7)
+    shipped.merge(7, "Export CSV")
+    release.releases()
+    assert opened() == [] and patches(shipped) == []
+    assert changes()[7]["state"] == "deploying" and release.load("o/r")["deploy"]["commits"] == ["c7"]
+
+
+def test_a_commit_that_is_not_on_the_base_branch_is_never_released(shipped):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0].update(sha="zz", decision="release")
+    release.save(rec)
+    release.releases()
+    assert patches(shipped) == [] and changes()[7]["state"] == "held"
+    assert ("The last release was refused: zz is not a commit of main. production is unchanged."
+            in standing_text())
+
+
+def test_a_refused_move_holds_the_changes_and_says_why(shipped):
+    held(shipped, "t_1", 7)
+    shipped.branches["production"] = ["c0", "hotfix"]
+    answer(release.load("o/r")["standing"], release.NOW)
+    release.releases()
+    assert patches(shipped) == [] and (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    assert "production has commits main does not" in standing_text()
+    shipped.branches["production"], shipped.refuse_patch = ["c0"], True
+    answer(release.load("o/r")["standing"], release.NOW)
+    release.releases()
+    assert len(patches(shipped)) == 1 and "Update is not a fast forward" in standing_text()
+    assert changes()[7]["state"] == "held" and release.load("o/r")["moving"] is None
+    config.settings.update(release_rule=["o/r=by-itself"])
+    finished(shipped, "t_2", 9, "Import CSV")
+    shipped.merge(9, "Import CSV")
+    release.releases()
+    assert len(patches(shipped)) == 2 and changes()[9]["state"] == "held"
+    release.releases()
+    assert len(patches(shipped)) == 2 and changes()[9]["state"] == "held"
+
+
+def test_a_change_already_on_the_deploy_branch_is_not_moved_again(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    shipped.branches["production"] = ["c0", "c7", "c9"]
+    answer(rid, release.NOW)
+    release.releases()
+    assert patches(shipped) == [] and changes()[7]["state"] == "deploying"
+    assert release.load("o/r")["deploy"]["sha"] == "c7"
+
+
+def test_a_crash_after_the_decision_was_saved_moves_once(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = "release"
+    release.save(rec)
+    decisions.transition(rid, ("open",), "done", outcome="🚀 Releasing")
+    release.releases()
+    assert len(patches(shipped)) == 1 and opened() == []
+    moved_at = release.load("o/r")["deploy"]["moved_at"]
+    release.releases()
+    release.releases()
+    assert len(patches(shipped)) == 1 and release.load("o/r")["deploy"]["moved_at"] == moved_at
+
+
+def test_a_crash_after_moving_was_saved_goes_on_without_a_patch(shipped):
+    merged_and_asked(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"][0]["decision"] = "release"
+    rec["moving"] = {"sha": "c7", "commits": ["c7"]}
+    release.save(rec)
+    shipped.branches["production"] = ["c0", "c7"]
+    release.releases()
+    assert patches(shipped) == [] and changes()[7]["state"] == "deploying"
+    deploy = release.load("o/r")["deploy"]
+    assert (deploy["sha"], deploy["commits"]) == ("c7", ["c7"])
