@@ -1341,8 +1341,9 @@ def test_a_check_whose_error_output_is_not_text_counts_as_a_failed_try(deploying
     release.deploys()
     d = deploy()
     assert (d["state"], d["tries"]) == ("checking", 1) and "not text" in d["output"]
-    later(deploying, 61)
-    release.deploys()
+    for minute in (1, 2, 6):
+        later(deploying, minute)
+        release.deploys()
     assert deploy()["state"] == "failed" and changes()[7]["state"] == "not-live"
 
 
@@ -1357,10 +1358,11 @@ def test_runs_that_cannot_be_read_for_an_hour_leave_the_verdict_to_the_live_chec
     later(deploying, 59)
     release.deploys()
     assert deploy()["state"] == "following" and deploying.told == [] and live_checks(deploying) == []
-    later(deploying, 61)
-    release.deploys()
+    for minute in (61, 62, 63, 67)[:1 if check == 0 else 4]:  # a failing check gets three tries over five minutes
+        later(deploying, minute)
+        release.deploys()
     d = deploy()
-    assert len(live_checks(deploying)) == 1 and (d["state"], d["run"]) == (state, None)
+    assert len(live_checks(deploying)) == (1 if check == 0 else 4) and (d["state"], d["run"]) == (state, None)
     assert changes()[7]["state"] == cards
     [(_, key, line)] = deploying.told
     if state == "failed":
@@ -1405,3 +1407,73 @@ def test_a_deploy_is_followed_on_the_branch_it_was_released_to(deploying, releas
     [(_, _, line)] = deploying.told
     assert "released to production" in line and "staging" not in line
     assert release.of("t_7")["branch"] == "production"
+
+
+def test_runs_seen_running_then_unreadable_reach_the_check_with_no_run(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run("in_progress", None)]
+    later(deploying, 1)
+    release.deploys()
+    assert deploy()["run"]["status"] == "in_progress"
+    deploying.runs_error, deploying.check = FORBIDDEN, 1
+    later(deploying, 61)
+    release.deploys()
+    assert (deploy()["state"], deploy()["run"]) == ("checking", None)
+    for minute in (62, 63, 67):
+        later(deploying, minute)
+        release.deploys()
+    d = deploy()
+    assert (d["state"], d["why"], d["failed_run"]) == ("failed", "the live check did not pass within 60 minutes", None)
+
+
+def test_a_late_check_that_fails_once_is_tried_again(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"], deploying.check = [deploy_run()], 1
+    later(deploying, 90)
+    release.deploys()
+    assert (deploy()["state"], deploy()["tries"], deploying.told) == ("checking", 1, [])
+    for minute in (91, 92):
+        later(deploying, minute)
+        release.deploys()
+    assert deploy()["state"] == "checking" and deploying.told == []
+    deploying.check = 0
+    later(deploying, 93)
+    release.deploys()
+    assert deploy()["state"] == "live" and changes()[7]["state"] == "live"
+
+
+def test_three_late_failures_span_five_minutes_from_the_first(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run()]
+    release.follow("o/r", release.load("o/r"))  # checking from T0; the machine sleeps before the first check
+    deploying.check = 1
+    for minute in (90, 91, 92):
+        later(deploying, minute)
+        release.deploys()
+    assert (deploy()["state"], deploy()["tries"]) == ("checking", 3)
+    later(deploying, 95)
+    release.deploys()
+    assert deploy()["state"] == "failed"
+
+
+def test_a_repo_with_no_live_check_and_no_deploy_run_does_not_say_the_deploy_passed(deploying, released):
+    released()
+    later(deploying, 6)
+    release.deploys()
+    assert deploy()["state"] == "released" and changes()[7]["state"] == "released"
+    [(_, key, line)] = deploying.told
+    assert key == "released:c7" and line.endswith(" · no deploy run was found · not checked live")
+    assert "the deploy passed" not in line
+
+
+def test_a_later_released_release_makes_an_earlier_not_live_change_released(deploying, released):
+    released()
+    deploying.runs["c7"] = [deploy_run(conclusion="failure")]
+    release.deploys()
+    assert changes()[7]["state"] == "not-live"
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    deploying.runs["c9"] = [deploy_run()]
+    release.deploys()
+    assert [(n, c["state"]) for n, c in changes().items()] == [(7, "released"), (9, "released")]

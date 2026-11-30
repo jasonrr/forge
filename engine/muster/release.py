@@ -756,8 +756,10 @@ def deployed_to(rec, deploy=None):
     return (deploy or {}).get("branch") or rec["branch"]
 
 
-def to_check(rec):
-    rec["deploy"].update(state="checking", checking_at=time.time())
+def to_check(rec, run):
+    """Go to the live check. `run` is the deploy run seen to pass, else None: the check never reads a run that was
+    last seen running, or not seen, as one that passed."""
+    rec["deploy"].update(state="checking", checking_at=time.time(), run=run)
     save(rec)
 
 
@@ -777,13 +779,13 @@ def follow(repo, rec):
             raise
         d["output"] = str(error)[-4000:]
         if config.repo_value("live_check", repo):
-            to_check(rec)
+            to_check(rec, None)
             return
         failed(repo, rec, f"GitHub's deploy runs could not be read within {DEPLOY_WAIT // 60} minutes", d["run"])
         return
     if not found:
         if time.time() - d["moved_at"] >= RUN_GRACE:
-            to_check(rec)
+            to_check(rec, None)
         return
     running = next((r for r in found if r["status"] != "completed"), None)
     if running:
@@ -796,13 +798,14 @@ def follow(repo, rec):
     if broke:
         failed(repo, rec, "the deploy failed", broke)
         return
-    d["run"] = max(found, key=lambda r: r["databaseId"])
-    to_check(rec)
+    to_check(rec, max(found, key=lambda r: r["databaseId"]))
 
 
 def check(repo, rec):
     """For a deploy `checking`: run the repo's live check, one try a pass. A repo with none is released, never live.
-    A check that passed and was not saved runs again on the next pass, which is harmless."""
+    A check that passed and was not saved runs again on the next pass, which is harmless. It fails only after
+    CHECK_TRIES failed tries spanning RUN_GRACE from the first, so one failure on waking (the network not up yet) is
+    tried again; with no deploy run seen to pass it keeps trying until DEPLOY_WAIT, since the deploy may still run."""
     if not config.repo_value("live_check", repo):
         settle(repo, rec, "released")
         return
@@ -814,11 +817,12 @@ def check(repo, rec):
         core.run(["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {{ {command}\n}} >/dev/null"], env=env)
     except (core.CommandError, UnicodeDecodeError) as error:
         said = str(error) if isinstance(error, core.CommandError) else f"its error output is not text ({error})"
-        d.update(tries=d["tries"] + 1, output=said[-4000:])
+        now = time.time()
+        d.update(tries=d["tries"] + 1, output=said[-4000:], failing_since=d.get("failing_since") or now)
         save(rec)
-        late = time.time() - d["moved_at"] > DEPLOY_WAIT
-        spread = time.time() - (d.get("checking_at") or time.time()) >= RUN_GRACE  # three tries over five minutes at least
-        if late or (d["run"] and d["tries"] >= CHECK_TRIES and spread):
+        late = now - d["moved_at"] > DEPLOY_WAIT
+        spread = now - d["failing_since"] >= RUN_GRACE  # three tries over five minutes at least, even after a sleep
+        if (late or d["run"]) and d["tries"] >= CHECK_TRIES and spread:
             failed(repo, rec, f"the live check did not pass within {DEPLOY_WAIT // 60} minutes" if late and not d["run"]
                    else "the live check failed after the deploy passed", None)
         return
@@ -839,8 +843,9 @@ def tell_about(repo, rec, change, key, what, line):
 
 def settle(repo, rec, state):
     """The deploy ended well: `live` (its check passed) or `released` (the repo names no check). One save, then one
-    notice keyed by the commit, so a replay tells once. A live release also makes live every change not live or still
-    deploying that was merged before what it carried: the branch now holds it. A roll back's cards read rolled back."""
+    notice keyed by the commit, so a replay tells once. Every change not live or still deploying that was merged
+    before what it carried ends the same way (live, or released): the branch now holds it. A roll back's cards read
+    rolled back, and move no other change."""
     d, now = rec["deploy"], time.time()
     cards, newest = cards_of(rec)
     for c in cards:
@@ -850,12 +855,12 @@ def settle(repo, rec, state):
             c.update(state="live", live_at=now)
         else:
             c["state"] = "released"
+    if newest and not d["rollback"]:
+        for c in rec["changes"]:
+            if c not in cards and c["state"] in ("not-live", "deploying") and (
+                    c["merged_at"] or "") <= (newest["merged_at"] or ""):
+                c.update({"state": "live", "live_at": now} if state == "live" else {"state": "released"})
     if state == "live":
-        if newest and not d["rollback"]:
-            for c in rec["changes"]:
-                if c not in cards and c["state"] in ("not-live", "deploying") and (
-                        c["merged_at"] or "") <= (newest["merged_at"] or ""):
-                    c.update(state="live", live_at=now)
         rec["live"] = d["sha"]
     d["state"] = state
     save(rec)
@@ -864,17 +869,17 @@ def settle(repo, rec, state):
     branch, pr = deployed_to(rec), f"PR #{newest['number']} {newest['title']}"
     when = f"{'merged' if branch == rec['base'] else f'released to {branch}'} {progress.hm(d['moved_at'])}"
     others = len(cards) - 1
+    ran = "the deploy passed" if d["run"] else "no deploy run was found"  # a branch no workflow runs on says nothing
     if d["rollback"]:
         line = (f"↩️ Rolled back · {pr} · the revert is live on {branch} · checked {progress.hm(now)}" if state == "live"
-                else f"↩️ Rolled back · {pr} · the revert is released to {branch} · the deploy passed · not checked "
-                     "live")
+                else f"↩️ Rolled back · {pr} · the revert is released to {branch} · {ran} · not checked live")
         what = "rolled back"
     elif state == "live":
         line = f"✅ Live · {pr} · {when} · checked {progress.hm(now)}" + (
             f" · with {others} other change{'s' * (others != 1)}" if others else "")
         what = "live"
     else:
-        line = f"✅ {pr} · {when} · the deploy passed · not checked live"
+        line = f"✅ {pr} · {when} · {ran} · not checked live"
         what = "released"
     tell_about(repo, rec, newest, f"{state}:{d['sha']}", what, line)
 
