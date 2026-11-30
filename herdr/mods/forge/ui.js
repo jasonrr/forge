@@ -2,7 +2,7 @@
 // shadcn/ui proportions drawn with GPUI elements, colored from Herdr's theme(). Changed here: Icon's path, Mono's font.
 // Rhythm: a 4px grid, 13px body, 12px secondary, 11px captions; radius 6 (controls), 4 (kbd); color only for state.
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, Input } from "gpui-base";
 import { theme, settings } from "herdr";
 
 export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12 };
@@ -134,6 +134,23 @@ export function Button(id, { label, icon, iconRight, variant = "default", size =
   if (onClick) el = el.on_click((e, cx) => onClick(e, cx));
   if (tooltip) el = el.tooltip(tooltip);
   return el;
+}
+
+/** The frame around an Input: the kit's text field. */
+export function Field(state, { h = 28 } = {}) {
+  const k = tokens();
+  return div().h(h).px(8).flex().flex_1().min_w(0).items_center().rounded(RADIUS.md).border_1().border_color(k.input).bg(k.canvas)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().w_full().text_size(TEXT.sm));
+}
+
+/** One option of a single choice: a dot and its label, `w` px wide when given. Add what follows it (a hint, a field) with .child(). */
+export function Radio(id, { label, checked = false, w, onClick } = {}) {
+  const k = tokens();
+  const text = div().flex_none().text_size(TEXT.base).child(label);
+  const el = h_flex().id(id).gap(8).items_center().min_w(0).cursor_pointer()
+    .child(div().w(12).h(12).flex_none().rounded(6).border(1.5).border_color(checked ? k.ring : k.idle).bg(checked ? k.ring : "#00000000"))
+    .child(w ? text.w(w) : text);
+  return onClick ? el.on_click((e, cx) => onClick(e, cx)) : el;
 }
 
 /** A pulsing placeholder while data loads. */
