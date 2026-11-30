@@ -386,11 +386,12 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
   const built = new Set(); // the issues an unmerged track closes: it is being built
   const taken = new Set(), seenPr = new Set(), byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
   const withPath = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr.url))); // a PR that has a worktree anywhere: that row wins over PR-only copies
+  const rel = new Map(Object.values(muster ?? {}).flatMap((st) => (st?.runs ?? []).filter((r) => r.pr && r.release).map((r) => [r.pr, r.release.state]))); // by pull request: a track with no worktree, or whose run finished, has no run to read it from
   for (const r of [...repos].sort((a, b) => (a.on == null ? 0 : 1) - (b.on == null ? 0 : 1))) { // this computer's copy first, so it wins a duplicate
     const repo = r.root.split("/").pop();
     for (const t of r.tracks) {
       if (!t.path && t.pr?.url && (seenPr.has(t.pr.url) || withPath.has(t.pr.url))) continue; // the same PR-only Done item from another machine's copy of the repo
-      items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null, release: t.run?.release?.state ?? null });
+      items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null, release: t.run?.release?.state ?? rel.get(t.pr?.url) ?? null });
       if (t.pr?.url) seenPr.add(t.pr.url);
       if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`.toLowerCase());
       if (!t.merged && r.nwo) for (const n of t.closes ?? []) built.add(`${r.nwo}#${n}`.toLowerCase());
@@ -404,14 +405,17 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
   const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
   const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
-    if (shown.has(spot(m, run)) || (RUN_SETTLED.has(run.state) && !asks(st.requests, run).length) || (run.pr && mergedUrls.has(run.pr) && !asks(st.requests, run).length)) continue; // a track or a newer run already shows this branch. Settled or merged with no request: Done comes from gh
+    if (shown.has(spot(m, run)) || (RUN_SETTLED.has(run.state) && !asks(st.requests, run).length) || (run.pr && mergedUrls.has(run.pr) && !asks(st.requests, run).some((q) => q.release))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
     shown.add(spot(m, run));
     const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
     const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,
       run, requests: asks(st.requests, run), progress: { done: 0, total: 0 }, repo: (run.repo ?? at?.root ?? "").split("/").pop(), root: at?.root ?? null, on: m || null };
     t.group = group(t);
     items[t.group === "hold" ? "flight" : t.group].push(t);
-    if (run.pr) seenPr.add(run.pr); // its gh search row is not drawn a second time
+    if (run.pr) {
+      seenPr.add(run.pr); // its gh search row is not drawn a second time
+      items.done = items.done.filter((it) => it.path || it.pr?.url !== run.pr); // nor the PR-only row of a worktree that is gone
+    }
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const v of st?.needed ?? []) { // a labelled issue that waits for a design: the person starts it
     const at = repos.find((r) => (r.on ?? "") === m && sameRepo(r.nwo, v.repo));
@@ -427,7 +431,6 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
     const r = byNwo.get(nwo);
     items.planned.push({ issue: i, shelved: shelf, repo: i.repository?.name ?? nwo, root: r?.root ?? null, on: r?.on ?? null, at: Date.parse(i.createdAt) / 1000 || 0 });
   }
-  const rel = new Map(Object.values(muster ?? {}).flatMap((st) => (st?.runs ?? []).filter((r) => r.pr && r.release).map((r) => [r.pr, r.release.state])));
   for (const p of merged) {
     const ms = Date.parse(p.closedAt);
     if (seenPr.has(p.url) || !(now - ms <= DONE_WINDOW_MS)) continue;
@@ -468,7 +471,7 @@ export function homeRow(lane, it, now = Date.now()) {
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta(["merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release)), url };
   if (it.run) {
     const ask = it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = RUN_FLIGHT.has(it.run.state);
-    const deploy = ["deploying", "not-live"].includes(it.run.state) ? it.run.release?.deploy : null;
+    const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     return { key: it.path ? key : `run:${it.on ?? ""}:${it.run.card}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
       ref: null, title: it.pr?.title ?? it.run.title ?? title, meta: meta(...runLine(it)), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }

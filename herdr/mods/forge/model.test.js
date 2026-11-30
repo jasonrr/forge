@@ -793,3 +793,34 @@ test("confirmOf: Merge, Release now and Roll back ask first, and a merge into a 
   assert.equal(confirmOf({ kind: "question", actions: null, choices: [["Roll back", "Fix it", "Leave it"]], release: { ask: "not-live", branch: "production" } }, 0, null), "Roll back now? What that release carried is reverted, and production moves again.");
   assert.equal(confirmOf({ kind: "question", actions: null, choices: [["Retry", "Skip"]], release: null }, 0, null), null);
 });
+
+// A merged PR #5 as Home sees it: tracks() read from the repo, with its worktree or without, plus the gh search row and the engine's run.
+const mergedHome = ({ worktree = false, run = {}, requests = [] }) => {
+  const url = "https://github.com/me/r/pull/5", at = new Date(1e12 - 3600e3).toISOString();
+  const ts = tracks({ root: "/r", nwo: "me/r", now: 1e12, worktrees: [{ path: "/r", branch: "main", main: true }, ...(worktree ? [{ path: "/w/fast", branch: "feat/fast", main: false }] : [])],
+    prs: [{ number: 5, title: "Faster list", body: "", url, state: "MERGED", headRefName: "feat/fast", mergedAt: at }], runs: [{ ...RUN, card: "t_5", branch: "feat/fast", pr: url, ...run }], requests });
+  const groups = homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: ts }], now: 1e12,
+    merged: [{ repository: { name: "r", nameWithOwner: "me/r" }, number: 5, title: "Faster list", url, closedAt: at }],
+    muster: { "": { runs: [{ ...RUN, card: "t_5", branch: "feat/fast", pr: url, ...run }], requests } } });
+  return groups.flatMap((g) => g.items.map((it) => [g.key, homeRow(g.key, it, 1e12)]));
+};
+test("release: a Done row keeps its word whether the worktree is there or gone, and when the engine calls the run finished", () => {
+  for (const worktree of [false, true]) {
+    for (const [state, release] of [["live", "live"], ["held", "held"], ["rolled-back", "rolled-back"], ["finished", "released"]]) {
+      const rows = mergedHome({ worktree, run: { state, release: { branch: "production", state: release, deploy: null } } });
+      assert.deepEqual(rows.map(([lane, r]) => [lane, r.meta]), [["done", `r · merged 1h · ${releaseWord(release)}`]], `${release}, worktree ${worktree}`);
+    }
+  }
+});
+test("release: a merged PR with no worktree is one row: Needs you for a release request, Done for a leftover build request", () => {
+  const run = { state: "waiting", release: { branch: "production", state: "held", deploy: null } };
+  const asked = mergedHome({ run, requests: [{ ...ASK, ledger: "t_5", release: { ask: "waiting" } }] });
+  assert.deepEqual(asked.map(([lane]) => lane), ["needs"]);
+  const leftover = mergedHome({ run: { state: "waiting", release: null }, requests: [{ ...ASK, ledger: "t_5", kind: "build", release: null }] });
+  assert.deepEqual(leftover.map(([lane]) => lane), ["done"]);
+});
+test("release: a not-live run that asks reads waiting, and its row still links to the deploy", () => {
+  const deploy = "https://github.com/me/r/actions/runs/55";
+  const [[lane, row]] = mergedHome({ run: { state: "waiting", release: { branch: "production", state: "not-live", deploy } }, requests: [{ ...ASK, ledger: "t_5", release: { ask: "not-live" } }] });
+  assert.deepEqual([lane, row.url, row.urlLabel], ["needs", deploy, "Open deploy"]);
+});
