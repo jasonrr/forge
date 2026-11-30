@@ -381,8 +381,10 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
     t.group = group(t);
     items[t.group === "hold" ? "flight" : t.group].push(t);
   }
+  const built = new Set(taken); // the issues a track carries, before the rows below add their own
   for (const [m, st] of Object.entries(muster ?? {})) for (const v of st?.needed ?? []) { // a labelled issue that waits for a design: the person starts it
     const at = repos.find((r) => (r.on ?? "") === m && sameRepo(r.nwo, v.repo));
+    if (built.has(`${v.repo}#${v.issue}`.toLowerCase())) continue; // already being built: its track is the row
     items.needs.push({ needed: v, repo: v.repo.split("/").pop(), root: at?.root ?? null, on: m || null, agents: [], issues: [v.issue], at: 0 });
     taken.add(`${at?.nwo ?? v.repo}#${v.issue}`.toLowerCase()); // its Up-next row would be the same issue twice
   }

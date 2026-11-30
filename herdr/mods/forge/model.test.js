@@ -718,3 +718,12 @@ test("design needed: a status with no reviews, and no engine at all, change noth
   const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
   assert.deepEqual(homeGroups({ repos, muster: { "": { runs: [], requests: [] } } }), homeGroups({ repos }));
 });
+test("design needed: an unmerged track that carries the issue replaces the row", () => {
+  const muster = { "": { runs: [], requests: [], needed: [{ ...NEED, repo: "O/R" }] } };
+  const lanes = (merged) => {
+    const track = { path: "/w/x", slug: "x", group: "flight", merged, pr: null, agents: [], issues: [12], at: 1 };
+    return homeGroups({ repos: [{ root: "/c/r", on: null, nwo: "o/r", tracks: [track] }], muster });
+  };
+  assert.equal(lanes(false).find((x) => x.key === "needs").items.length, 0);
+  assert.equal(lanes(true).find((x) => x.key === "needs").items.length, 1); // a merged track's body files parked issues that must stay startable
+});
