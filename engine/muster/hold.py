@@ -3,7 +3,9 @@ live run in its repository (issue #34). On "duplicate of run X" the new issue is
 judgment goes to run X's agent, which evaluates it and answers `hermes muster hook duplicate <n> same|different`.
 
   live run    an intake run of the same repository whose ledger is not archived and whose agent is still ours in
-              its pane; at most LIVE, newest first
+              its pane, newest first; then handed-off runs of an issue (runs/<card>/) whose card is not archived and
+              whose pipeline has not ended. At most LIVE. A handed-off run is shut in, so nothing is sent to it: the
+              card is only blocked, and the human releases it with `recover` or closes the issue.
   judge       one `ctx.llm.complete_structured` call on muster's own auxiliary task `muster_dedupe` (Hermes picks
               the model: `auxiliary.muster_dedupe` in config.yaml). The model can only name a live run or none.
               Any failure launches as before: a broken dedupe never blocks an error fix.
@@ -99,7 +101,8 @@ def ours(launch):
 
 
 def live(repo, card=None):
-    """The repository's live runs, newest first: [{card, issue, title}]."""
+    """The repository's live runs: [{card, issue, title}], the old builder's newest first, then handed-off ones
+    (marked handed_off)."""
     found = []
     for directory in core.intake_dir().iterdir() if core.intake_dir().is_dir() else []:
         rec = run_of(directory.name)
@@ -118,6 +121,22 @@ def live(repo, card=None):
         except FAILURES:
             continue  # unknown: no delivery possible, so not a candidate
         out.append({"card": rec["card"], "issue": rec["issue"], "title": rec.get("title", "")})
+    from . import runs  # runs imports events, which imports core
+
+    for file in sorted(runs.runs_dir().glob("*/run.json")):
+        if len(out) >= LIVE:
+            break
+        other = file.parent.name
+        try:
+            rec = json.loads(file.read_text())
+            if other == card or str(rec.get("repo", "")).lower() != repo.lower() or not rec.get("issue"):
+                continue
+            step = json.loads((file.parent / "pipeline.json").read_text()).get("step")
+            if step in ("finished", "stopped", "left") or events.status(other) == "archived":
+                continue
+        except FAILURES:
+            continue
+        out.append({"card": other, "issue": rec["issue"], "title": rec.get("title", ""), "handed_off": True})
     return out
 
 
@@ -163,20 +182,24 @@ def wire(rec):
 
 def message(rec):
     cand = rec["candidates"][0]
-    return (f"Possible duplicate of {rec['repo']}#{cand['issue']} (card {cand['card']}); sent to that run's agent to "
-            f"evaluate; not dispatched. Model's reason (untrusted): {rec['reason']}\nTo launch it anyway: "
+    what = (", which is being worked on by itself, shut in, so nothing was sent to it. Not dispatched."
+            if cand.get("handed_off") else "; sent to that run's agent to evaluate; not dispatched.")
+    return (f"Possible duplicate of {rec['repo']}#{cand['issue']} (card {cand['card']}){what} Model's reason "
+            f"(untrusted): {rec['reason']}\nTo launch it anyway: "
             f"`{shlex.join([*core.muster_cmd(), 'recover', rec['card']])}`. If it is a duplicate, closing the issue drops it.")
 
 
 def hold(repo, issue, card, event, auto, cand, reason):
     """Record the hold and do its setup. Never launches; the delivery is the sweep's."""
     rec = {"card": card, "repo": repo, "issue": issue["number"], "title": issue["title"], "event": event["id"],
-           "auto": auto, "created": issue.get("created_at"), "candidates": [{"card": cand["card"], "issue": cand["issue"]}],
+           "auto": auto, "created": issue.get("created_at"),
+           "candidates": [{"card": cand["card"], "issue": cand["issue"], "handed_off": cand.get("handed_off", False)}],
            "reason": reason, "held_at": clock(), "steps": {"subscribed": False, "blocked": False, "noted": False},
            "delivery": {"text": None, "sha": None, "sent_at": None, "sends": 0, "delivered": False}, "verdict": None,
            "reminder": None, "resolution": None, "finished": False}
-    text = wire(rec)  # fixed at hold time: the evidence must match what is sent, whatever changes later
-    rec["delivery"].update(text=text, sha=hashlib.sha256(text.encode()).hexdigest())
+    if not cand.get("handed_off"):  # nothing is sent to a handed-off run
+        text = wire(rec)  # fixed at hold time: the evidence must match what is sent, whatever changes later
+        rec["delivery"].update(text=text, sha=hashlib.sha256(text.encode()).hexdigest())
     with launcher.launch_lock(core.intake_dir() / card):
         save(rec)
         setup(rec)
@@ -295,12 +318,16 @@ def sweep_one(card, dry):
             return None
         if state == "released":
             archive(rec["reminder"])
-            if run_of(card) or (core.intake_dir() / card / "launch.json").is_file():
+            if (run_of(card) or (core.intake_dir() / card / "launch.json").is_file()
+                    or (config.data_dir() / "runs" / card / "run.json").is_file()  # a handed-off route took it
+                    or (core.intake_dir() / card / intake.NEEDED).is_file()):
                 rec["finished"] = True
                 save(rec)
                 return None
             return "release" if status in ("ready", "blocked") else None
         setup(rec)
+        if rec["candidates"][0].get("handed_off"):
+            return None  # nothing to deliver and no agent to remind about
         deliver(rec)
         if rec["verdict"] == "different":
             return "release"
@@ -363,8 +390,8 @@ def record_verdict(link, number, verdict):
 
 
 def launch(issue, rec):
-    """Launch a released hold; then its card's pings follow the run's topic only."""
-    launched = intake.launch(rec["repo"], issue, rec["card"], {"id": rec["event"]}, rec["auto"])
+    """Start a released hold (intake.start_issue); then its card's pings follow the run's topic only."""
+    launched = intake.start_issue(rec["repo"], issue, rec["card"], {"id": rec["event"]}, rec["auto"])
     if launched is None:
         return None
     with launcher.launch_lock(core.intake_dir() / rec["card"]):
@@ -414,5 +441,8 @@ def release(card, why="recover"):
     launched = launch(issue, rec)
     if launched is None:
         return 1
-    print(f"{repo}#{number} task {card} pane {launched[1]} released ({why}; first prompt: {launched[0]})")
+    if launched is True:
+        print(f"{repo}#{number} task {card} released ({why}), handed off")
+    else:
+        print(f"{repo}#{number} task {card} pane {launched[1]} released ({why}; first prompt: {launched[0]})")
     return 0
