@@ -410,7 +410,7 @@ export default class Forge extends View {
       const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 120000 }); // a Merge runs `gh pr merge` inside this call
       say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, r.code !== 0);
     } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
-    finally { this.ask.busy = null; this.ask.typing = false; this.keys?.focus(); await this.loadMuster(on, cx, true); cx.notify(); } // the focused note field may vanish with the answered request without a blur: give the keys back
+    finally { this.ask.typing = false; this.keys?.focus(); try { await this.loadMuster(on, cx, true); } finally { this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
   }
   // The last answer's line, drawn under the open blocks: in tokens().blocked when `bad`, else muted. null: nothing was sent yet.
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
@@ -580,6 +580,7 @@ export default class Forge extends View {
     const openTab = (it) => { // a run's tab: its agent when one is on it, else the pane sitting in its worktree
       const a = it.agents ? lead(it) : null;
       if (a) return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
+      if (!it.run.worktree) return null; // no worktree recorded: nothing to look up (spaceAt would throw)
       const tabs = new Set((this.spaceAt(it.run.worktree, it.on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
       return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
     };
@@ -638,6 +639,8 @@ export default class Forge extends View {
     };
     const openBacklog = (r) => run("tab.new", { name: "Backlog", mod: "forge", props: { view: "backlog", root: r.root, on: r.on } });
     const kids = [], at = {}; // the scroll area's direct children, and each row's index among them (scroll_to_item counts direct children)
+    const drawn = new Set(lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows.map((r) => r.key))));
+    if (this.ask.open && this.ask.open !== "rail" && !drawn.has(this.ask.open)) { const said = this.askSaid(); if (said) kids.push(said); } // the answered row left the lists: its result line still shows (Escape closes it)
     for (const l of lanes) {
       const folded = l.key === "done" && !this.doneOpen;
       const title = div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
