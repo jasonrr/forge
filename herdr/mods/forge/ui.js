@@ -2,7 +2,7 @@
 // shadcn/ui proportions drawn with GPUI elements, colored from Herdr's theme(). Changed here: Icon's path, Mono's font.
 // Rhythm: a 4px grid, 13px body, 12px secondary, 11px captions; radius 6 (controls), 4 (kbd); color only for state.
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
+import { h_flex, Input } from "gpui-base";
 import { theme, settings } from "herdr";
 
 export const RADIUS = { sm: 4, md: 6, lg: 8, xl: 12 };
@@ -134,6 +134,13 @@ export function Button(id, { label, icon, iconRight, variant = "default", size =
   if (onClick) el = el.on_click((e, cx) => onClick(e, cx));
   if (tooltip) el = el.tooltip(tooltip);
   return el;
+}
+
+/** The frame around an Input: the kit's text field. */
+export function Field(state, { h = 28 } = {}) {
+  const k = tokens();
+  return div().h(h).px(8).flex().flex_1().min_w(0).items_center().rounded(RADIUS.md).border_1().border_color(k.input).bg(k.canvas)
+    .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(state).h_full().w_full().text_size(TEXT.sm));
 }
 
 /** A pulsing placeholder while data loads. */

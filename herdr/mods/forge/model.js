@@ -175,6 +175,25 @@ const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // The program and arguments of an engine subcommand on a run's own backend.
 export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
+// The arguments of one answer (engine/muster/inbox.py answer): a permission takes --allow or --deny [--message]; any other kind takes --choice once per
+// listed question, in order (a multi-select's value is a JSON array of labels), or --text when it lists one question. `=` keeps a value that starts with "-".
+// input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }. Returns { argv } or { error }: the words the row shows.
+export function answerArgv(req, input) {
+  const base = ["decisions", "answer", req.id], n = req.questions.length;
+  if (req.kind === "permission") {
+    if (input.allow) return { argv: [...base, "--allow"] };
+    return input.deny ? { argv: [...base, "--deny", ...(input.message?.trim() ? [`--message=${input.message.trim()}`] : [])] } : { error: "Allow or deny." };
+  }
+  if (input.text != null) {
+    if (!input.text.trim()) return { error: "Type a note first." };
+    return n === 1 ? { argv: [...base, `--text=${input.text.trim()}`] } : { error: "A typed note answers one question; this request has several. Pick a choice for each." };
+  }
+  const picks = Array.from({ length: n }, (_, i) => (input.picks ?? [])[i]); // a sparse array has holes: they read as unpicked
+  if (picks.some((p) => p == null || (Array.isArray(p) && !p.length))) return { error: n === 1 ? "Pick a choice." : `Pick a choice for each of the ${n} questions.` };
+  return { argv: [...base, ...picks.map((p) => `--choice=${Array.isArray(p) ? JSON.stringify(p) : p}`)] };
+}
+// Merge is the one answer that cannot be taken back: Home asks before it runs.
+export const isMerge = (req, j) => req.kind === "build" && req.actions?.[j] === "merge";
 
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
 // merged docs, and fix/ branches never have any); then which docs exist. /forge:start routes by itself; this is for the human.

@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLine } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLine, answerArgv, isMerge } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -625,4 +625,21 @@ test("homeGroups and homeRow with runs: a run no track shows is a row of its own
 });
 test("words a person reads: the mod never says ad hoc, supervised, walled, sandboxed or grade", () => {
   for (const f of ["model.js", "main.js", "ui.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|sandboxed|grades?)\b/i, f);
+});
+
+test("answerArgv: the exact `decisions answer` arguments per kind", () => {
+  const id = "a".repeat(16), base = ["decisions", "answer", id], perm = { id, kind: "permission", questions: [] };
+  const q = (n) => ({ id, kind: "question", questions: Array.from({ length: n }, () => ({ text: "?", multi: false })), choices: [] });
+  assert.deepEqual(answerArgv(perm, { allow: true }).argv, [...base, "--allow"]);
+  assert.deepEqual(answerArgv(perm, { deny: true, message: " no " }).argv, [...base, "--deny", "--message=no"]);
+  assert.deepEqual(answerArgv(perm, { deny: true }).argv, [...base, "--deny"]);
+  assert.deepEqual(answerArgv(q(1), { picks: ["Retry"] }).argv, [...base, "--choice=Retry"]);
+  assert.deepEqual(answerArgv(q(2), { picks: ["A", ["B", "C"]] }).argv, [...base, "--choice=A", '--choice=["B","C"]']);
+  assert.deepEqual(answerArgv(q(1), { text: " -v first " }).argv, [...base, "--text=-v first"]);
+  assert.match(answerArgv(q(2), { text: "x" }).error, /one question/); assert.match(answerArgv(q(2), { picks: ["A"] }).error, /each of the 2/);
+  const sparse = []; sparse[1] = "B"; assert.match(answerArgv(q(2), { picks: sparse }).error, /each of the 2/);
+  assert.match(answerArgv(q(1), { picks: [[]] }).error, /Pick/); assert.match(answerArgv(q(1), { text: "  " }).error, /Type/);
+  assert.equal(isMerge({ kind: "build", actions: ["merge", "send-back", "nothing"] }, 0), true);
+  assert.equal(isMerge({ kind: "build", actions: ["send-back", "merge", "nothing"] }, 0), false);
+  assert.equal(isMerge({ kind: "question", actions: null }, 0), false);
 });

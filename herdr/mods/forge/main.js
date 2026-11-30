@@ -5,8 +5,8 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor } from "./model.js";
-import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono } from "./ui.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, answerArgv, isMerge, musterCmd } from "./model.js";
+import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -58,7 +58,7 @@ export default class Forge extends View {
     const r = this.route();
     if (r === "moved") return; // an old docked copy: no git or gh work
     if (r === "home") { // Home spans every repo: no this.root, no this.here
-      this.cur = null; this.order = []; this.doneOpen = false; this.scroll = ScrollHandle.new(); // Home's selection (a row key), the rows in screen order, the Done fold, the list's scroll
+      this.initAsk(); this.cur = null; this.order = []; this.doneOpen = false; this.scroll = ScrollHandle.new(); // Home's selection (a row key), the rows in screen order, the Done fold, the list's scroll
       this.keys = cx.focus_handle(); this.reveal = false;
       cx.spawn(async (cx) => { await cx.sleep(100); if (focused()?.terminal) return; try { this.keys.focus(); } catch {} }); // Home takes the keyboard once its first render has attached the handle (track_focus), unless a terminal has it (a Home restored in a background tab must not take the keys from the terminal in front); otherwise the first click does (root on_mouse_down)
       this.seedHome();
@@ -387,6 +387,81 @@ export default class Forge extends View {
     if (next) setShared(k, { ...next, at: now }); else if (hit) setShared(k, null); else return;
     cx.notify();
   }
+  initAsk() { this.ask = { open: null, on: null, notes: {}, picks: {}, busy: null, said: null, confirm: null, typing: false }; }
+  // Opens or closes the request blocks under `key` (a Home row's key, or "rail" in a track pane).
+  toggleAsk(key, reqs, on, cx) {
+    const open = this.ask.open === key;
+    for (const s of Object.values(this.ask.notes)) s.release();
+    Object.assign(this.ask, { open: open ? null : key, on, notes: {}, picks: {}, said: null, confirm: null, typing: false });
+    if (!open) for (const q of reqs) if (q.backend === "files" && (q.kind === "permission" || q.questions.length === 1)) {
+      const s = this.ask.notes[q.id] = InputState.new({ placeholder: q.kind === "permission" ? "reason, if you deny" : q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back" });
+      s.on("focus", () => { this.ask.typing = true; }); s.on("blur", () => { this.ask.typing = false; });
+      s.on("submit", (_e, cx) => { if (q.kind !== "permission") cx.spawn((cx) => this.sendAnswer(q, on, { text: s.value() }, cx)); });
+    }
+    cx.notify();
+  }
+  // Runs one answer on the files backend (no button is drawn for a hermes request). What the engine printed stays under the row while its
+  // block is open: after a success, a failed merge or "already answered or ended" the request itself is gone from the next status.
+  async sendAnswer(q, on, input, cx) {
+    const a = answerArgv(q, input), say = (text, bad) => { this.ask.said = { text, bad }; };
+    if (a.error) { say(a.error, true); cx.notify(); return; }
+    this.ask.busy = q.id; this.ask.confirm = null; cx.notify();
+    try {
+      const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 120000 }); // a Merge runs `gh pr merge` inside this call
+      say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, r.code !== 0);
+    } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
+    finally { this.ask.busy = null; this.ask.typing = false; this.keys?.focus(); await this.loadMuster(on, cx, true); cx.notify(); } // the focused note field may vanish with the answered request without a blur: give the keys back
+  }
+  // The last answer's line, drawn under the open blocks: in tokens().blocked when `bad`, else muted. null: nothing was sent yet.
+  askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
+  // One request as a block under its row: the question or review card, one button per choice, and (files backend) a note field.
+  requestBlock(q, on) {
+    const k = tokens(), caption = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back" }[q.kind] ?? q.kind;
+    const head = h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(div().font_medium().child(caption)).when(q.tool, (e) => e.child(Mono(q.tool))).when(q.note, (e) => e.child(div().truncate().child(q.note)));
+    const box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none().child(head);
+    if (q.backend === "hermes") {
+      for (const x of q.questions) box.child(div().text_size(TEXT.sm).child(x.text));
+      return box.child(div().text_size(TEXT.sm).text_color(k.mutedFg).child("Answer in your chat channel. A question or a permission prompt can also be answered in the agent's tab."));
+    }
+    const send = (input) => (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendAnswer(q, on, input(), cx)); };
+    const note = this.ask.notes[q.id], id = (s) => `rq-${q.id}-${s}`;
+    if (this.ask.busy === q.id) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
+    if (q.kind === "permission") {
+      if (q.card?.command) box.child(Mono(q.card.command));
+      if (q.card?.why) box.child(div().text_size(TEXT.sm).child(q.card.why));
+      return box.child(h_flex().gap(6).items_center()
+        .child(Button(id("allow"), { label: "Allow", size: "sm", onClick: send(() => ({ allow: true })) }))
+        .child(Button(id("deny"), { label: "Deny", size: "sm", variant: "outline", onClick: send(() => ({ deny: true, message: note?.value() })) }))
+        .when(note, (e) => e.child(Field(note))));
+    }
+    const single = q.questions.length === 1 && !q.questions[0].multi;
+    q.questions.forEach((x, i) => {
+      box.child(div().max_h(180).overflow_hidden().child(TextView.markdown(id(i), x.text)));
+      const picked = (label) => (x.multi ? this.ask.picks[q.id]?.[i]?.includes(label) : this.ask.picks[q.id]?.[i] === label);
+      const buttons = h_flex().gap(6).flex_wrap();
+      if (single && this.ask.confirm === q.id) return;
+      (q.choices[i] ?? []).forEach((label, j) => {
+        const hint = x.hints?.[j], rec = q.recommended && q.actions?.[j] === q.recommended;
+        buttons.child(Button(id(`${i}-${j}`), { label, size: "sm", variant: picked(label) ? "secondary" : rec ? "default" : "outline", tooltip: hint || undefined, onClick: (_e, cx) => {
+          cx.stop_propagation();
+          if (single) { if (isMerge(q, j)) { this.ask.confirm = q.id; cx.notify(); } else cx.spawn((cx) => this.sendAnswer(q, on, { picks: [label] }, cx)); return; }
+          const mine = (this.ask.picks[q.id] ??= []);
+          if (x.multi) { const set = (mine[i] ??= []), at = set.indexOf(label); if (at < 0) set.push(label); else set.splice(at, 1); } else mine[i] = label;
+          cx.notify();
+        } }));
+      });
+      box.child(buttons);
+    });
+    if (single && this.ask.confirm === q.id) {
+      const j = (q.actions ?? []).indexOf("merge");
+      box.child(h_flex().gap(6).items_center().flex_wrap().text_size(TEXT.sm)
+        .child(div().child("Merge now, as it stands? Nothing is deployed."))
+        .child(Button(id("merge"), { label: q.choices[0][j], size: "sm", variant: "destructive", onClick: send(() => ({ picks: [q.choices[0][j]] })) }))
+        .child(Button(id("cancel"), { label: "Cancel", size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); this.ask.confirm = null; cx.notify(); } })));
+    } else if (!single) box.child(Button(id("answer"), { label: "Answer", size: "sm", onClick: send(() => ({ picks: this.ask.picks[q.id] })) }));
+    if (note) box.child(h_flex().gap(6).items_center().child(Field(note)).child(Button(id("note"), { label: "Send note", size: "sm", variant: "ghost", onClick: send(() => ({ text: note.value() })) })));
+    return box;
+  }
   musterOf(on) { return musterView(shared(MUSTER + (on ?? ""))); }
   agentList(on) { return shared(AGENTS)?.[on ?? ""] ?? null; }
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
@@ -465,6 +540,8 @@ export default class Forge extends View {
   // Home's keys (e.keystroke: gpui's chord spelling). true: handled, the caller stops propagation.
   homeKey(e, cx) {
     if (this.menu) return false; // an open launch menu has the keyboard: Enter must not run the selected row's action behind it
+    if (this.ask.typing) return false; // a note field has the keyboard
+    if (this.ask.open && e.keystroke === "escape") { this.toggleAsk(this.ask.open, [], this.ask.on, cx); this.keys.focus(); return true; }
     const order = this.order ?? [], i = Math.max(0, order.findIndex((r) => r.key === this.cur)), r = order[i];
     const move = (n) => { const to = order[Math.max(0, Math.min(order.length - 1, n))]; if (to) { this.cur = to.key; this.reveal = true; } };
     if (e.is_held && !["j", "k", "up", "down"].includes(e.keystroke)) return true; // key repeat moves the selection, never re-runs an action or opens a second browser tab
@@ -500,8 +577,18 @@ export default class Forge extends View {
       return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
     };
     const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
+    const openTab = (it) => { // a run's tab: its agent when one is on it, else the pane sitting in its worktree
+      const a = it.agents ? lead(it) : null;
+      if (a) return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
+      const tabs = new Set((this.spaceAt(it.run.worktree, it.on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
+      return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
+    };
     const lanes = groups.filter((g) => this.loaded || g.key !== "done") // Done needs this.meBy: hidden until the first load ends
-      .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => ({ ...homeRow(g.key, it, now), act: act(g, it), jump: it.path ? jump(it) : null })) }));
+      .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => {
+        const row = homeRow(g.key, it, now); // a run row never runs next(): that would start a second agent in the engine's worktree
+        const tab = it.run ? openTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
+        return { ...row, on: it.on ?? null, act: it.run ? ask ?? tab : act(g, it), tab: ask ? tab : null, jump: it.path ? jump(it) : null };
+      }) }));
     if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
       const cached = shared(issuesKey(here.on, here.root))?.data;
       const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
@@ -529,7 +616,8 @@ export default class Forge extends View {
     const rowEl = (r) => {
       const on = r.key === this.cur;
       const actions = h_flex().id(`x-${r.key}`).flex_none().gap(4).items_center().on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a button is not a press on the row (the same guard as button(), main.js)
-        .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
+        .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, iconRight: r.requests?.length ? "chevron-down" : undefined, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
+        .when(r.tab, (e) => e.child(Button(`t-${r.key}`, { label: r.tab.label, size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); r.tab.go(cx); } })))
         .children(this.agentMenu(`m-${r.key}`, r.act?.pick, r.act?.go))
         .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));
       const el = h_flex().id(`r-${r.key}`).px(8).gap(10).min_w(0).flex_none().items_center().rounded(RADIUS.md).cursor_pointer()
@@ -559,7 +647,8 @@ export default class Forge extends View {
       if (l.key !== "needs" && l.key !== "backlog" && !l.rows.length) kids.push(note("Nothing loaded. A source failed, see the warning above.")); // only drawn when errs is non-empty (homeView)
       if (l.key === "backlog" && l.loading) kids.push(this.hereErr ? note(this.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
-      if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r)); }
+      if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
+        if (this.ask.open === r.key) { for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on)); const said = this.askSaid(); if (said) kids.push(said); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
@@ -627,6 +716,7 @@ export default class Forge extends View {
           .when(rows.length > this.shown, (e) => e.child(this.button(t, "more", "Load 50 more", (cx) => { this.shown += 50; cx.notify(); })))));
   }
   initDetail(cx) {
+    this.initAsk();
     this.tab = "design"; this.docs = {}; this.editing = false; this.editor = null; this.saveMsg = null; this.log = []; this.reloading = false; this.issueInfo = {}; this.prBody = null;
     cx.spawn(async (cx) => { if (this.on) return; // a remote track: refresh() (GH_TTL timer) reloads it
       while (!this.trackPath()) { if ((this.fetched && this.data.worktrees.length) || (this.error && !this.root)) return; await cx.sleep(1000); } // this.fetched: seeded worktrees are not a verdict — a worktree newer than the snapshot is still coming // a key-opened pane has no path until refresh() has the worktrees; loaded and still none: not in a track, nothing will change that
