@@ -71,6 +71,7 @@ export const releaseWord = (state) => ({ held: "held for later", deploying: "dep
 export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 const asks = (requests, run) => (requests ?? []).filter((q) => q.ledger === run.card && q.backend === run.backend);
+const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
 // Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
 export function runFor(list, { root, nwo }, branch) {
@@ -90,7 +91,7 @@ function group(t) {
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
   if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // handed off: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
-  if (merged && t.requests?.some((q) => q.release)) return "needs"; // a release request on merged work (task 4)
+  if (merged && t.requests?.some(releaseAsk)) return "needs"; // a release request on merged work (task 4)
   if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "needs";
   if (st.includes("working")) return "flight";
   if (merged) return t.run?.state === "deploying" ? "flight" : "done";
@@ -405,7 +406,7 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
   const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
   const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
-    if (shown.has(spot(m, run)) || (RUN_SETTLED.has(run.state) && !asks(st.requests, run).length) || (run.pr && mergedUrls.has(run.pr) && !asks(st.requests, run).some((q) => q.release))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
+    if (shown.has(spot(m, run)) || (RUN_SETTLED.has(run.state) && !asks(st.requests, run).length) || (run.pr && mergedUrls.has(run.pr) && !asks(st.requests, run).some(releaseAsk))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
     shown.add(spot(m, run));
     const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
     const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,

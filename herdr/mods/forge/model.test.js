@@ -816,8 +816,12 @@ test("release: a merged PR with no worktree is one row: Needs you for a release 
   const run = { state: "waiting", release: { branch: "production", state: "held", deploy: null } };
   const asked = mergedHome({ run, requests: [{ ...ASK, ledger: "t_5", release: { ask: "waiting" } }] });
   assert.deepEqual(asked.map(([lane]) => lane), ["needs"]);
-  const leftover = mergedHome({ run: { state: "waiting", release: null }, requests: [{ ...ASK, ledger: "t_5", kind: "build", release: null }] });
-  assert.deepEqual(leftover.map(([lane]) => lane), ["done"]);
+  for (const worktree of [false, true]) { // the engine gives a build request `release: {ask: "merge"}` in a repo with release rules, `null` in one without
+    for (const release of [null, { ask: "merge", branch: "main" }]) {
+      const leftover = mergedHome({ worktree, run: { state: "waiting", release: null }, requests: [{ ...ASK, ledger: "t_5", kind: "build", release }] });
+      assert.deepEqual(leftover.map(([lane]) => lane), ["done"], `${release?.ask}, worktree ${worktree}`);
+    }
+  }
 });
 test("release: a not-live run that asks reads waiting, and its row still links to the deploy", () => {
   const deploy = "https://github.com/me/r/actions/runs/55";
