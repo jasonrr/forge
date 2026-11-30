@@ -2,9 +2,12 @@
 point 11). A role judges, code acts: every function here reads a verdict a role or GitHub gave, reads the repo's rule,
 and acts with the human's own gh login (decisions.human_gh_env). In a repo with no rule set nothing here calls GitHub."""
 
+import fcntl
 import json
+import os
+import time
 
-from . import config, core, decisions, runs
+from . import config, core, decisions, progress, runs
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -86,3 +89,72 @@ def merge_rule(run, pr_url, head):
         return "ask", f"{outside[0]} is outside the paths this repo lists{more}"
     word, why = checks(decisions.view(pr_url, "mergeStateStatus,statusCheckRollup", decisions.human_gh_env()))
     return {"green": ("merge", None), "wait": ("wait", why)}.get(word, ("ask", why))
+
+
+WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the human's tap decides
+
+
+def notice(ledger, key, title, line):
+    """Tell the human one thing that needs no answer: a small card, subscribed, completed with the line, as
+    decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
+    Unlike rereview it subscribes with the default mode (notify and wake) and expects no event: no status message
+    said this, so the human is pinged and the coordinator is woken to say it in one sentence."""
+    try:
+        card = json.loads(core.kanban("create", "--body", f"{line}\nledger {ledger}\n{core.PROVENANCE}",
+                                      "--idempotency-key", f"notice:{ledger}:{key}", "--created-by", core.CREATED_BY,
+                                      "--json", "--", title))
+        if card["status"] == "ready":
+            core.subscribe(card["id"], ledger)
+            core.kanban("complete", card["id"], "--summary", line[:200])
+    except runs.ERRORS as error:
+        runs.log(f"{ledger} notice {key}: {error}")
+
+
+def merges():
+    """The build requests the merge rule owns. One that waits for checks is judged again. One the rule answered is
+    merged. One a dead pass left executing is settled by reading GitHub back (decisions.recover never merges)."""
+    from . import inbox  # lazy: inbox imports gateway
+
+    for req in decisions.open_requests():
+        if req["kind"] != "build" or not req.get("rule"):
+            continue
+        rid, ruled = req["id"], (req.get("answer") or {}).get("by") == "rule"
+        try:
+            if req["status"] == "open" and req["rule"]["state"] == "wait":
+                word, why = merge_rule(decisions.run_of(req["ledger"]), req["pr"], req["head"])
+                if word == "wait" and time.time() - req.get("created_at", 0) > WAIT_MAX:
+                    word, why = "ask", "its checks did not settle within 60 minutes"
+                if word == "merge":
+                    req, ruled = decisions.transition(rid, ("open",), "answered", answer={"action": "merge", "by": "rule"})
+                elif word != "wait":
+                    decisions.update(rid, rule={"state": "ask", "why": why})
+                    notice(req["ledger"], f"rule:{req['head']}", f"{decisions.short(req['run'])}: needs your tap",
+                           f"⚠️ {progress.pr_name(req['pr'])} was not merged by itself: {why}. It waits for your tap.")
+            if req["status"] == "answered" and ruled:
+                decisions.execute(rid, f"cli:{os.getpid()}")
+            elif req["status"] == "executing" and ruled and not inbox.running(req.get("executing_boot", "")):
+                decisions.recover(req)
+        except Exception as caught:  # noqa: BLE001 - one request must not stop the others
+            runs.log(f"release merge {rid}: {caught!r}")
+
+
+PASSES = [merges]  # tasks 4 to 8 add theirs
+
+
+def tick():
+    """One pass, from runs.flush, on both backends. Never raises. One at a time: a merge can outlast a minute."""
+    try:
+        folder = config.data_dir() / "release"
+        folder.mkdir(parents=True, exist_ok=True)
+        with open(folder / "tick.lock", "w") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return
+            for step in PASSES:
+                try:
+                    step()
+                except Exception as caught:  # noqa: BLE001
+                    runs.log(f"release {step.__name__}: {caught!r}")
+    except OSError as caught:
+        runs.log(f"release tick: {caught!r}")

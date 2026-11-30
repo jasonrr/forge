@@ -1,11 +1,14 @@
 """release: the repo's merge rule, read by code from the reviewer's saved verdict, GitHub's file list and checks."""
 
 import json
+import os
+import time
 
 import pytest
 
 import muster.config as config
 import muster.core as core
+import muster.decisions as decisions
 import muster.pipeline as pipeline
 import muster.release as release
 import muster.runs as runs
@@ -158,3 +161,91 @@ def test_a_failed_check_asks(ready):
 def test_a_running_check_waits(ready):
     ready.prs[URL]["statusCheckRollup"] = [run_check(status="IN_PROGRESS", conclusion=None)]
     assert release.merge_rule(RUN, URL, HEAD)[0] == "wait"
+
+
+# -- the pass that acts on the rule (task 3) -------------------------------------------------------------------------
+
+
+@pytest.fixture
+def acts(home, monkeypatch):
+    """Recorders for what the pass may do; the run is RUN."""
+    calls = {"execute": [], "recover": [], "notice": []}
+    monkeypatch.setattr(decisions, "run_of", lambda ledger: dict(RUN))
+    monkeypatch.setattr(decisions, "execute", lambda rid, boot="": calls["execute"].append((rid, boot)))
+    monkeypatch.setattr(decisions, "recover", lambda req: calls["recover"].append(req["id"]))
+    monkeypatch.setattr(release, "notice", lambda *a: calls["notice"].append(a))
+    return calls
+
+
+def waiting(**fields):
+    return decisions.create("build", "t_1", run=RUN, pr=URL, head=HEAD, questions=[{"text": "T"}], choices=[["M"]],
+                            **{"rule": {"state": "wait", "why": "its checks pass"}, **fields})["id"]
+
+
+def rules(monkeypatch, *answers):
+    left = list(answers)
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head: left.pop(0) if len(left) > 1 else left[0])
+
+
+def test_a_waiting_request_is_answered_and_merged_when_its_checks_pass(acts, monkeypatch):
+    rules(monkeypatch, ("wait", "x"), ("merge", None))
+    rid = waiting()
+    release.merges()
+    assert decisions.load(rid)["status"] == "open" and acts["execute"] == []
+    release.merges()
+    req = decisions.load(rid)
+    assert req["status"] == "answered" and req["answer"] == {"action": "merge", "by": "rule"}
+    [(got, boot)] = acts["execute"]
+    assert got == rid and boot.startswith("cli:")
+
+
+def test_a_waiting_request_the_rule_stops_holding_for_keeps_the_tap_and_tells_once(acts, monkeypatch):
+    rules(monkeypatch, ("ask", "the check ci did not pass"))
+    rid = waiting()
+    release.merges()
+    req = decisions.load(rid)
+    assert req["status"] == "open" and req["rule"]["state"] == "ask"
+    [(ledger, key, title, line)] = acts["notice"]
+    assert "was not merged by itself" in line
+    release.merges()
+    assert len(acts["notice"]) == 1 and acts["execute"] == []
+
+
+def test_a_request_that_waits_an_hour_asks(acts, monkeypatch):
+    rules(monkeypatch, ("wait", "x"))
+    rid = waiting()
+    decisions.update(rid, created_at=time.time() - 3601)
+    release.merges()
+    req = decisions.load(rid)
+    assert req["status"] == "open"
+    assert req["rule"] == {"state": "ask", "why": "its checks did not settle within 60 minutes"}
+    assert len(acts["notice"]) == 1
+
+
+def test_a_dead_pass_is_settled_by_reading_back(acts, monkeypatch):
+    rules(monkeypatch, ("merge", None))
+    rid = waiting(rule={"state": "merge", "why": None})
+    decisions.transition(rid, ("open",), "answered", answer={"action": "merge", "by": "rule"})
+    decisions.transition(rid, ("answered",), "executing", executing_boot="cli:999999")
+    release.merges()
+    assert acts["recover"] == [rid] and acts["execute"] == []
+
+
+def test_a_tapped_merge_and_a_repo_with_no_rule_are_left_alone(acts, monkeypatch):
+    monkeypatch.setattr(release, "merge_rule", lambda *a: pytest.fail("read the rule"))
+    rid = decisions.create("build", "t_1", run=RUN, pr=URL, head=HEAD, questions=[{"text": "T"}], choices=[["M"]])["id"]
+    release.merges()
+    decisions.transition(rid, ("open",), "answered", answer={"action": "merge"})
+    release.merges()
+    assert acts == {"execute": [], "recover": [], "notice": []}
+
+
+def test_one_pass_at_a_time_and_a_failing_step_does_not_stop_the_next(home, monkeypatch):
+    ran = []
+
+    def broken():
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(release, "PASSES", [broken, lambda: ran.append(os.getpid())])
+    assert release.tick() is None
+    assert ran == [os.getpid()]
