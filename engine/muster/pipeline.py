@@ -249,19 +249,35 @@ def _data(text, limit):
 
 def quoted_issue(repo, issue, comments=()):
     """An issue as a role reads it: a fixed header and note, then every line of its title, body and comments behind
-    "> ", so no line of it opens a heading or a fence of the brief. At most ISSUE_MAX bytes of quote. Only a role's
-    brief may carry this: never intake.brief."""
-    parts = [f"Title: {' '.join(_data(issue.get('title'), 300).split())}", "", *_data(issue.get("body"), 8000).splitlines()]
+    "> ", so no line of it opens a heading or a fence of the brief. At most ISSUE_MAX bytes of quote, and what the
+    caps cut or leave out is said after it. Only a role's brief may carry this: never intake.brief."""
+    cut = {}  # the parts that are not whole, in order
+
+    def capped(text, limit, part):
+        text = _data(text, limit + 1)
+        if len(text) > limit:
+            cut[part] = None
+        return text[:limit]
+
+    title = " ".join(capped(issue.get("title"), 300, "the title").split())
+    parts = [f"Title: {title}", "", *capped(issue.get("body"), 8000, "the issue body").splitlines()]
     left = 0
     for n, entry in enumerate(comments):
         who = " ".join(_data((entry.get("user") or {}).get("login"), 60).split())
-        block = ["", f"Comment by {who}:", *_data(entry.get("body"), 2000).splitlines()]
+        body = _data(entry.get("body"), 2001)
+        block = ["", f"Comment by {who}:", *body[:2000].splitlines()]
         if len("\n".join(f"> {line}" for line in parts + block).encode()) > ISSUE_MAX:
             left = len(comments) - n
             break
         parts += block
-    lines = "\n".join(f"> {line}" for line in parts).encode()[:ISSUE_MAX].decode("utf-8", "ignore")
-    tail = f"\n\n({left} later comments left out: the size cap.)" if left else ""
+        if len(body) > 2000:
+            cut[f"comment {n + 1}"] = None
+    whole = "\n".join(f"> {line}" for line in parts).encode()
+    if len(whole) > ISSUE_MAX:  # a comment that does not fit is left out above, so this is the end of the body
+        cut["the issue body"] = None
+    lines = whole[:ISSUE_MAX].decode("utf-8", "ignore")
+    tail = f"\n\n(Cut short by the size cap, so not the whole text: {', '.join(cut)}.)" if cut else ""
+    tail += f"\n\n({left} later comments left out: the size cap.)" if left else ""
     return f"{ISSUE_HEADER}\n\nIssue {repo}#{issue['number']}. {ISSUE_NOTE}\n\n{lines}{tail}"
 
 

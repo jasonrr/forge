@@ -317,3 +317,18 @@ def test_an_issue_over_the_cap_says_what_was_left_out():
     assert len(out.encode()) <= pipeline.ISSUE_MAX + 200
     assert sum(line.count("x") for line in out.splitlines() if line.startswith("> ")) == 8000
     assert out.endswith("later comments left out: the size cap.)")
+
+
+def test_an_issue_cut_short_says_which_part():
+    def out(title="t", body="b", comments=()):
+        return pipeline.quoted_issue("o/r", {"number": 7, "title": title, "body": body},
+                                     [{"user": {"login": "bob"}, "body": c} for c in comments])
+
+    note = "\n\n(Cut short by the size cap, so not the whole text: {}.)"
+    assert out(body="x" * 9000 + "END").endswith(note.format("the issue body"))
+    assert out(body="\U0001F600" * 5000).endswith(note.format("the issue body"))  # only the byte cap reaches this
+    assert out(title="t" * 301).endswith(note.format("the title"))
+    assert out(comments=["ok", "y" * 2001]).endswith(note.format("comment 2"))
+    assert "Cut short" not in out(title="t" * 300, body="x" * 8000, comments=["y" * 2000])
+    both = out(body="x" * 9000, comments=["y" * 2001] * 30)  # a comment that is left out is not also named as cut
+    assert note.format("the issue body, comment 1, comment 2, comment 3, comment 4") + "\n\n(26 later" in both
