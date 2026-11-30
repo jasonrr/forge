@@ -156,3 +156,14 @@ test('the bot skill calls a run that is not locked in by that name', () => {
   const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
   assert.match(skill, /## Watching\n[\s\S]*"locked_in": false[^\n]*"not locked in"[\s\S]*## Who may answer/)
 })
+
+test('the bot skill ties an answer to the request id the operator was shown', () => {
+  const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
+  const rule = skill.split('## Who may answer')[1]
+  assert.doesNotMatch(rule, /exactly one open request/)
+  assert.match(rule, /\n- The line names the request's id, or it answers your own question card that names that id\./)
+  assert.match(rule, /A line that names only a choice answers nothing/)
+  assert.match(rule, /Never move an answer to another id/)
+  assert.match(rule, /question card[^\n]*write the request's id and question in it/)
+  assert.match(rule, /`already answered or ended` or `Not shown:`[^\n]*ask again/)
+})
