@@ -928,11 +928,12 @@ READBACK_TRIES = 3
 
 
 def committed(run, path):
-    """The text of `path` at HEAD, or None when git has no such file there."""
-    try:
-        return core.run([*publish.git_of(run), "show", f"HEAD:{path}"], env=publish.repo_only_env())
-    except core.CommandError:
+    """The text of `path` at HEAD, or None when git has no such file there. Any other git failure propagates, so
+    a failed read is never taken for "nothing was reviewed"."""
+    git, env = publish.git_of(run), publish.repo_only_env()
+    if not core.run([*git, "ls-tree", "--name-only", "HEAD", "--", path], env=env).strip():
         return None
+    return core.run([*git, "show", f"HEAD:{path}"], env=env)
 
 
 class Unpushed(core.LaunchError):
