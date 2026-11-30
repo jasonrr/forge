@@ -403,7 +403,7 @@ def recommend(args):
     except (ValueError, OSError, core.CommandError) as caught:
         print(f"recommend: {caught}", file=sys.stderr)
         return 1
-    order = [args.choice] + [a for a in LABELS if a != args.choice]
+    order = [args.choice] + [a for a in LABELS if a != args.choice and not (skipped and a == "send-back")]
     sent = sum(1 for r in for_ledger(args.ledger, "feedback") if r["status"] == "done" and r.get("outcome") in SENT)
     pr = progress.pr_name(args.pr)
     labels = {**LABELS, "merge": LABELS["merge"].format(pr=pr), **({"send-back": SEND_BACK} if feedback else {})}
@@ -825,6 +825,11 @@ def _feedback_from_build(req, boot=""):
     feedback request (`_send`: delivery evidence, a retry offered on failure). The card ends with that send's outcome.
     Idempotent per build request: a recovery finds the feedback request, whose own recovery settles it."""
     answer, base = req["answer"], req.get("feedback")
+    if skipped_pipeline(req["ledger"]):  # its card offers no send-back, but a typed reply reads as one
+        fresh(req)
+        fail(req["id"], "no agent is left to send it back to: the pipeline finished with skipped work. Nothing was "
+                        "sent; a fresh card follows below")
+        return
     if "text" in answer:
         text = amend(base, answer["text"])
     elif base:
@@ -884,16 +889,21 @@ def _merge(req, boot):
         except (core.CommandError, core.LaunchError) as caught:
             fail(rid, (str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1])
             return
-        for attempt in range(READBACK_TRIES):
+        read_error = None
+        for attempt in range(READBACK_TRIES):  # GitHub recomputes the merge state after ready: UNKNOWN for a while
             if attempt:
                 time.sleep(READBACK_WAIT)
             try:
                 pr = view(req["pr"], fields, env)
-            except (core.CommandError, ValueError):
+                read_error = None
+            except (core.CommandError, ValueError) as caught:
+                read_error = caught
                 continue
-            if not pr.get("isDraft"):
+            if not pr.get("isDraft") and pr.get("mergeStateStatus") != "UNKNOWN":
                 break
-        why = refusal(run, req["pr"], pr, head)  # a fresh read: still ours, and no longer a draft
+        # a fresh read: still ours, and no longer a draft; when every read failed, that failure, not the stale first read
+        why = f"could not read the pull request after marking it ready: {read_error}" if read_error else \
+            refusal(run, req["pr"], pr, head)
     if not why and pr.get("mergeStateStatus") not in MERGEABLE:
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if why:
@@ -915,6 +925,13 @@ def _merge(req, boot):
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head, run["repo"]), head))
+            if draft_ok:  # the run's card still blocks on its draft: complete it as a normal run's is, for cleanup
+                from . import adhoc, runs
+
+                try:
+                    adhoc.complete(runs.load(req["ledger"]), {"url": req["pr"], "state": "MERGED"})
+                except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
+                    core.log("decisions", f"{rid}: merged, but the run's card was not completed: {caught}")
             return
     if error:
         fail(rid, error)

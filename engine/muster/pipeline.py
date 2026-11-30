@@ -30,8 +30,7 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
           "folder. The pull request stays a draft.",
     "plan": "There is no plan to go on with: this ends the run, as Stop does.",
     "plan-review": "Accept the plan as written and build it. The pull request stays a draft.",
-    "unpushed": "Block the card: the plan removal and Deviations record could not be pushed. The pull request stays a "
-                "draft.",
+    "unpushed": "Block the card: the plan removal and Deviations record {what}. The pull request stays a draft.",
 }
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
 FINDINGS_KEPT = 50  # findings kept from one file
@@ -940,6 +939,15 @@ def committed(run, path):
 
 class Unpushed(core.LaunchError):
     """record could not commit or push the plan removal and the Deviations bullets."""
+    block = "could not be pushed"  # what the blocked card and Skip's description say of the record
+
+
+class Unseen(Unpushed):
+    """record found an edit no reviewer saw in the plan or design, and made no commit."""
+
+    def __init__(self, path):
+        super().__init__(f"{path} has changes no reviewer saw: commit or discard them in the worktree, then Retry")
+        self.block = f"were not made because {path} has uncommitted changes"
 
 
 def record(run, state):
@@ -971,8 +979,7 @@ def record(run, state):
     if remove and (worktree / plan).is_file() and (worktree / plan).read_text() != committed(run, plan):
         unseen.append(plan)
     if unseen:
-        raise core.LaunchError(f"{unseen[0]} has changes no reviewer saw: commit or discard them in the worktree, "
-                               "then Retry")
+        raise Unseen(unseen[0])
     if use_design:
         target.write_text(with_deviations(old if old is not None else target.read_text(), bullets))  # never through a link out
         add = [design]
@@ -1004,7 +1011,7 @@ def conclude_step(run, state):
             record(run, state)
             publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
         except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
-            return stop(run, state, adhoc.said(error), unpushed=isinstance(error, Unpushed))
+            return stop(run, state, adhoc.said(error), unpushed=error.block if isinstance(error, Unpushed) else False)
         for attempt in range(READBACK_TRIES):  # GitHub can take a moment to show the push and the ready mark
             if attempt:
                 time.sleep(READBACK_WAIT)
@@ -1109,7 +1116,7 @@ def stop(run, state, why, unpushed=False):
                 {"label": "Retry",
                  "description": "Run this step again in a fresh session. Type a note instead to retry with it."},
                 {"label": "Skip",
-                 "description": SKIP_SAYS["unpushed"] if unpushed else
+                 "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
                  SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
                 {"label": "Stop the pipeline", "description": "End the run here. The pull request stays a draft."}]}],
             choices=[CHOICES])
@@ -1179,8 +1186,8 @@ def skip(run, state):
         return accept_plan(run, state, [])
     if state["step"] == "conclude" and state.get("unpushed"):  # the branch review ran: nothing is skipped or discarded
         if events.status(run["card"]) == "ready":
-            core.kanban("block", "--kind", "needs_input", run["card"], "The plan removal and Deviations record could "
-                        f"not be pushed, so the pull request stays a draft: {state['pr']}")
+            core.kanban("block", "--kind", "needs_input", run["card"], "The plan removal and Deviations record "
+                        f"{state['unpushed']}, so the pull request stays a draft: {state['pr']}")
         state["step"] = "finished"
         return answered(run, state)
     branch = state["step"] not in TASK_STEPS

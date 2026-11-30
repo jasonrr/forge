@@ -544,6 +544,27 @@ def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatc
         "The plan removal and Deviations record could not be pushed, so the pull request stays a draft: " + PR)
 
 
+def test_skip_after_an_unreviewed_edit_blocks_with_that_reason(br, monkeypatch):
+    with_design(br)
+    design_run(br)
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
+    br["committed"]["docs/decisions/x.md"] = "older text"
+    to_conclude(br)
+    passing(br)
+    settle(br)
+    [req] = requests(br)
+    [skip] = [o["description"] for o in req["questions"][0]["options"] if o["label"] == "Skip"]
+    assert "uncommitted changes" in skip and "patch" not in skip
+    answer(br, "Skip")
+    advance(br)
+    s = state(br)
+    assert s["step"] == "finished" and not s["branch_skipped"] and pipeline.skipped(s) == ""
+    assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
+    assert block_text(br["board"], br["card"]) == (
+        "The plan removal and Deviations record were not made because docs/decisions/x.md has uncommitted changes, "
+        "so the pull request stays a draft: " + PR)
+
+
 def test_conclude_waits_for_github(br):
     br["verify_seq"] = [(None, "the newest commits are not pushed to <url>"), (None, "<url> is still a draft")]
     to_conclude(br)

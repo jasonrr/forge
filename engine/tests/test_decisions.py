@@ -386,6 +386,24 @@ def test_send_back_is_refused_for_a_skipped_pipeline(world, tmp_path, capsys, mo
     assert decisions.for_ledger("t_1") == []
 
 
+def test_a_skipped_pipelines_card_offers_no_send_back(world, tmp_path, capsys, monkeypatch):
+    skipped(monkeypatch, world)
+    assert decisions.recommend(rec_args(tmp_path, feedback="Fix it.")) == 0
+    req = decisions.load(capsys.readouterr().out.strip())
+    assert req["actions"] == ["merge", "nothing"]
+    assert not any("sends" in h or "type what to change" in h for h in req["hints"])
+    assert all("Send back" not in label for label in req["choices"][0])
+
+
+def test_a_typed_reply_on_a_skipped_pipelines_card_is_refused_with_a_fresh_card(world, monkeypatch):
+    skipped(monkeypatch, world)
+    rid = build(world, {"action": "nothing", "text": "do this"})
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and "no agent is left to send it back to" in outcome and world.prompts == []
+    assert [r["status"] for r in decisions.for_ledger("t_1", "build") if r["id"] != rid] == ["open"]
+
+
 def test_refuses_a_url_of_another_repo(world, tmp_path, capsys):
     assert decisions.recommend(rec_args(tmp_path, pr="https://github.com/acme/other/pull/9")) == 1
     assert "acme/app" in capsys.readouterr().err
@@ -488,12 +506,12 @@ def test_merge_revalidates_then_squash_merges_pinned_to_the_head_with_the_humans
     assert [a["step"] for a in req["audit"]][-2:] == ["executing", "done"]
 
 
-def ready_first(world, monkeypatch, lag=0, error=None):
+def ready_first(world, monkeypatch, lag=0, error=None, unknown=0, unreadable=False):
     """A skipped pipeline's draft card; publish.ready marks it ready, and GitHub shows that after `lag` more reads."""
     from muster import publish, runs
 
     skipped(monkeypatch, world)
-    readies, left = [], [lag]
+    readies, left, unsure = [], [lag], [unknown]
     monkeypatch.setattr(runs, "load", lambda ledger: {"repo": "acme/app", "ledger": ledger})
 
     def ready(run):
@@ -509,6 +527,10 @@ def ready_first(world, monkeypatch, lag=0, error=None):
         if argv[:3] == ["gh", "pr", "view"] and readies and not error:
             left[0] -= 1
             world.pr["isDraft"] = left[0] > 0
+            world.pr["mergeStateStatus"] = "UNKNOWN" if unsure[0] > 0 else "CLEAN"
+            unsure[0] -= 1
+            if unreadable:
+                raise core.CommandError("gh: exit 1\nHTTP 502")
         return plain(argv, env)
 
     monkeypatch.setattr(core, "run", run)
@@ -521,6 +543,32 @@ def test_merge_marks_a_skipped_pipelines_draft_ready_first(world, monkeypatch):
     decisions.execute(rid)
     assert state(rid)[0] == "done" and len(readies) == 1
     assert [a[2] for a, _ in world.calls] == ["view", "view", "view", "merge", "view"]
+
+
+def test_merge_waits_out_an_unknown_merge_state_after_ready(world, monkeypatch):
+    ready_first(world, monkeypatch, unknown=2)
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid)[0] == "done" and len(world.merge_calls()) == 1
+
+
+def test_merge_reports_a_failed_read_after_ready_not_the_stale_draft(world, monkeypatch):
+    ready_first(world, monkeypatch, unreadable=True)
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and "HTTP 502" in outcome and "draft" not in outcome and world.merge_calls() == []
+
+
+def test_merging_a_skipped_pipelines_draft_completes_the_runs_card(world, monkeypatch):
+    from muster import adhoc
+
+    ready_first(world, monkeypatch)
+    done = []
+    monkeypatch.setattr(adhoc, "complete", lambda run, pr: done.append((run["ledger"], pr)))
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid)[0] == "done" and done == [("t_1", {"url": URL, "state": "MERGED"})]
 
 
 def test_merge_refuses_a_moved_draft_before_marking_it_ready(world, monkeypatch):
