@@ -667,8 +667,8 @@ test("answerArgv: the exact `decisions answer` arguments per kind", () => {
 });
 
 test("Start: when Hand it off is drawn, the question's words, the repo's preselected answer, what a hand-off starts from", () => {
-  for (const kind of ["claude", "codex"]) assert.equal(canHandOff({ muster: true, kind }), true);
-  for (const no of [{ muster: false, kind: "claude" }, { muster: true, kind: "pi" }, { muster: true, kind: null }]) assert.equal(canHandOff(no), false);
+  for (const kind of ["claude", "codex", "pi", "omp"]) assert.equal(canHandOff({ muster: true, kind }), true);
+  for (const no of [{ muster: false, kind: "claude" }, { muster: false, kind: "omp" }, { muster: true, kind: "gemini" }, { muster: true, kind: null }]) assert.equal(canHandOff(no), false);
   assert.equal(HAND_OVER, "How do you want to hand this over?");
   assert.deepEqual(WAYS.map(([key, label]) => [key, label]), [["together", "Work on it together"], ["handed-off", "Hand it off"]]);
   assert.equal(buildWith("# dev loop\nrouting: on\nbuild-with: handed-off\n"), "handed-off"); assert.equal(buildWith("build-with: together"), "together");

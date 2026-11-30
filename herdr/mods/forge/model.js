@@ -229,8 +229,8 @@ export function confirmOf(req, j, run) {
   return null;
 }
 
-// Kinds that have locked-in roles today: the engine refuses --role, --plan and --design for any other (engine/muster/adhoc.py). A3 adds pi and omp.
-const ROLE_KINDS = new Set(["claude", "codex"]);
+// Kinds that have locked-in roles (engine/muster/roles.py ROLE_KINDS). On the herdr TUI and Orca the engine refuses a pi or omp hand-off before any card, and Home shows that line.
+const ROLE_KINDS = new Set(["claude", "codex", "pi", "omp"]);
 // Whether "Hand it off" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start is exactly as before.
 export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
 // The one question every surface asks and its two answers, in the merge design's words (point 7): [key, label, what happens].

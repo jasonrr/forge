@@ -563,24 +563,37 @@ def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(bo
     assert second[second.index("-m") + 1] == "gpt-x"
 
 
-def test_a_role_on_pi_or_omp_is_refused_before_any_card(board, clone):
+@pytest.mark.parametrize("host, match", [("herdr", "herdr host starts {} itself"), ("orca", "issues/104")])
+def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(board, clone, monkeypatch, host, match):
+    monkeypatch.setitem(config.settings, "host", host)
     for agent in ("pi", "omp"):
-        with pytest.raises(core.LaunchError, match="claude and codex only"):
+        with pytest.raises(core.LaunchError, match=match.format(agent)):
             adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
     assert calls(board, "create") == []
 
 
-def test_a_bug_on_pi_is_refused_before_any_card(board, clone):
-    with pytest.raises(core.LaunchError, match="claude and codex only"):
+def test_a_bug_on_pi_is_refused_on_the_herdr_tui_before_any_card(board, clone, monkeypatch):
+    monkeypatch.setitem(config.settings, "host", "herdr")
+    with pytest.raises(core.LaunchError, match="herdr host starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
     assert calls(board, "create") == []
 
 
 @pytest.mark.parametrize("given", [{"plan": "no-such-plan.md"}, {"design": "no-such-design.md"}])
-def test_a_plan_or_design_on_pi_is_refused_before_its_file_is_read(board, clone, given):
-    with pytest.raises(core.LaunchError, match="claude and codex only"):
+def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_read(board, clone, monkeypatch, given):
+    monkeypatch.setitem(config.settings, "host", "herdr")
+    with pytest.raises(core.LaunchError, match="herdr host starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", **given)
     assert calls(board, "create") == []
+
+
+@pytest.mark.parametrize("host, kind, handed", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
+                                                ("herdr", "pi", False), ("orca", "omp", False),
+                                                ("herdr", "codex", True), ("orca", "claude", True)])
+def test_a_labelled_issue_is_handed_off_on_pi_and_omp_only_where_their_roles_run(monkeypatch, host, kind, handed):
+    monkeypatch.setitem(config.settings, "host", host)
+    monkeypatch.setitem(config.settings, "agent_kind", kind)
+    assert intake.handed_off() is handed
 
 
 def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(board, clone, monkeypatch):
@@ -1597,7 +1610,7 @@ def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind
     d = walled_run(pipeline=True)
     written = []
     rec = {"kind": kind, "role": "coder", "brief": "b", "settings": str(d / "settings-2.json"), "path": str(d),
-           "workspace": "w", "pane": "p"}
+           "workspace": "w", "pane": "p", "model": ""}
     monkeypatch.setattr(adhoc, "role_prepare", lambda *args: None)
     monkeypatch.setattr(adhoc, "role_footer", lambda *args: "")
     monkeypatch.setattr(roles, "resolve", lambda run: {})

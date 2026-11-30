@@ -444,9 +444,9 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
     state["seq"] += 1
     # Unique per live session: two sessions of one run share its workspace.
     name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[-1]}-s{state['seq']}")
+    settings = directory / f"settings-{state['seq']}.json"
     rec = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40], name, model,
-                        directory / f"settings-{state['seq']}.json", label,
-                        adhoc.role_env(card, kind, run.get("codex_home")), kind=kind)
+                        settings, label, adhoc.role_env(card, kind, run.get("codex_home"), settings), kind=kind)
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
@@ -483,7 +483,7 @@ def ensure_sessions(run, state):
         # write makes an agent directory with a credential: one only, which close_tabs removes.
         walled = core.kind_of(rec) in ("pi", "omp")
         for file in (rec["settings"], *(() if walled else (directory / "settings.json",))):
-            adapter.write(hook, file, contract, cwd=rec["path"])
+            adapter.write(hook, file, {**contract, "model": rec["model"]}, cwd=rec["path"])
         return prompt
 
     for rec in state["sessions"]:

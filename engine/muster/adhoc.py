@@ -42,8 +42,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, pi, progress, publish, roles,
-               runs, sandbox)
+from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, pi, progress, publish,
+               roles, runs, sandbox)
 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
@@ -225,19 +225,32 @@ def footer(run):
                                                   f"{config.muster_cli()} hook --card {run['card']}")) + "\n"
 
 
-def role_env(card, kind="claude", codex_home=None):
+def role_env(card, kind="claude", codex_home=None, settings=None):
     """A role pane's env pairs: no gh login at all (muster publishes), git blind to the unreadable home (its config
     and its ignore file, $XDG_CONFIG_HOME/git/ignore), caches in the run's own folder, and env.sh (role_prepare: PATH
     and TMPDIR for a Claude role) sourced by Claude Code before each Bash command. For Codex also TMPDIR, inside the run's cache (the macOS default
     is outside the wall, and xcrun and clang need one, measured 2026-11-29), and CODEX_HOME (the run's, fixed at
     launch: run["codex_home"]; this process's only for a record from before), so the Codex the clean pane starts
-    reads the config whose MCP servers muster turned off (codex.mcp_ids)."""
-    cache = runs.run_dir(card) / "cache"
+    reads the config whose MCP servers muster turned off (codex.mcp_ids). For pi and omp also TMPDIR, the session's
+    own agent directory (pi.agent_dir, omp.agent_dir of its settings file, default the run's settings.json), no update
+    check or start-up download for pi, PI_CONFIG_DIR relative to the home folder for omp (omp.config_dir), and MUSTER_EVENTS, where their extension writes each hook event (events.drain)."""
+    directory = runs.run_dir(card)
+    cache = directory / "cache"
+    settings = settings or directory / "settings.json"
     pairs = [p for p in launcher.pane_env() if not p.startswith(("GH_CONFIG_DIR=", "GH_TOKEN=", "GITHUB_TOKEN="))]
-    own = [f"TMPDIR={cache / 'tmp'}", f"CODEX_HOME={codex_home or codex.home()}"] if kind == "codex" else []
+    own = []
+    if kind == "codex":
+        own = [f"TMPDIR={cache / 'tmp'}", f"CODEX_HOME={codex_home or codex.home()}"]
+    elif kind == "pi":
+        own = [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+               f"PI_CODING_AGENT_DIR={pi.agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
+    elif kind == "omp":
+        own = [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+               f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
+               f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}"]
     return [*pairs, "GH_TOKEN=", "GITHUB_TOKEN=", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
             f"XDG_CACHE_HOME={cache}", f"XDG_CONFIG_HOME={cache / 'config'}", f"npm_config_cache={cache / 'npm'}",
-            f"CLAUDE_ENV_FILE={runs.run_dir(card) / 'env.sh'}", *own]
+            f"CLAUDE_ENV_FILE={directory / 'env.sh'}", *own]
 
 
 def role_prepare(run, path, git_dir):
@@ -376,7 +389,8 @@ def relaunch(run, prepare_text):
         contract = role_prepare(run, rec["path"], git_dir) if run.get("role") else None
         prompt = prepare_text.rstrip() + "\n" + (role_footer(run, contract) if contract else footer(run))
         (directory / "brief.md").write_text(prompt)  # the audit copy of what the agent was told
-        core.adapter(core.kind_of(rec)).write(hook, rec["settings"], contract, cwd=rec["path"])
+        core.adapter(core.kind_of(rec)).write(hook, rec["settings"], contract and {**contract, "model": rec["model"]},
+                                              cwd=rec["path"])
         return prompt
 
     def known(git_dir):
@@ -434,9 +448,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError("--role planner runs only inside a pipeline (--design)")
     kind = agent or config.settings["agent_kind"]
     codex_home = None
-    if (role or plan or design or bug is not None) and kind not in roles.ROLE_KINDS:  # pi's and omp's walls: PR 3
-        raise core.LaunchError(f"--role, --plan, --design and --bug run on claude and codex only for now; this run's "
-                               f"agent is {kind} (the agent_kind setting, or --agent claude for this run)")
+    refused = (roles.host_refusal(kind) if kind in roles.ROLE_KINDS else
+               f"--role, --plan, --design and --bug run on {', '.join(roles.ROLE_KINDS)} only; this run's agent is "
+               f"{kind} (the agent_kind setting, or --agent claude for this run)")
+    if (role or plan or design or bug is not None) and refused:
+        raise core.LaunchError(refused)
     design_name = design_text = None
     if plan:
         plan_name = Path(plan).name
@@ -498,6 +514,20 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                       *(config.TIERS if design or bug is not None else ())}
         for each in reach:
             roles.tier(kind, each)
+        if kind in ("pi", "omp"):  # each start checks again (pi.write, omp.write); here before any card or worktree
+            pi.domains()  # first: no credential is read for a role that cannot reach its model
+            pi.harness(kind, node=kind == "pi")
+            found = core.adapter(kind).credentials()  # omp: one export for the whole check
+            for each in reach:
+                pi.need_credential(kind, roles.tier(kind, each), found)
+        else:  # only names from reviewer_model or model_tiers: one typed with --model passes (a Bedrock ARN has a "/")
+            configured = {roles.tier(kind, t) for t in reach if t in config.TIERS}
+            if plan or design or bug is not None:
+                configured.add(roles.reviewer_model(repo))
+            if any("/" in m for m in configured):
+                raise core.LaunchError(f"a provider/model name from reviewer_model or model_tiers is for a pi or omp "
+                                       f"role; this {kind} role reaches {sorted(m for m in configured if '/' in m)}: "
+                                       f"set reviewer_model or model_tiers to {kind} models")
         chosen = roles.tier(kind, chosen)
     if role and kind == "codex":  # codex.write refuses both again before each start; here before any card or worktree
         codex_home = codex.home()  # decided once: every session of this run, wherever it starts, uses it
@@ -577,7 +607,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if deploy is not None:
             run["deploy"] = deploy
         if role:
-            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home))
+            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
         if plan or design or bug is not None:  # before run.json, the commit point: never a pipeline run without its state
             run["pipeline"] = True
@@ -751,7 +781,8 @@ def recover(card, resend=False, adopt=False):
                 raise launcher.LaunchFailure("refused", f"{prs[0]} is already open or merged from {run['branch']}; "
                                                     f"nothing to relaunch")
             # The recorded env pairs were fixed at launch; the hermes homes may have moved since.
-            run["launch"]["env"] = role_env(card, core.kind_of(run["launch"]), run.get("codex_home")) if run.get("role") else launcher.pane_env()
+            run["launch"]["env"] = (role_env(card, core.kind_of(run["launch"]), run.get("codex_home"),
+                                             run["launch"].get("settings")) if run.get("role") else launcher.pane_env())
             if resend:
                 run["launch"]["resend"] = True
             if adopt:
