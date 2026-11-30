@@ -1346,9 +1346,40 @@ def test_a_check_whose_error_output_is_not_text_counts_as_a_failed_try(deploying
     assert deploy()["state"] == "failed" and changes()[7]["state"] == "not-live"
 
 
-def test_runs_that_cannot_be_read_for_an_hour_fail_the_deploy(deploying, released):
+FORBIDDEN = "gh run list: exit 1\nHTTP 403: Resource not accessible"
+
+
+@pytest.mark.parametrize("check, state, cards", [(0, "live", "live"), (1, "failed", "not-live")])
+def test_runs_that_cannot_be_read_for_an_hour_leave_the_verdict_to_the_live_check(deploying, released, check, state,
+                                                                                  cards):
     released(live_check=[f"o/r={CHECK}"])
-    deploying.runs_error = "gh run list: exit 1\nHTTP 403: Resource not accessible"
+    deploying.runs_error, deploying.check = FORBIDDEN, check
+    later(deploying, 59)
+    release.deploys()
+    assert deploy()["state"] == "following" and deploying.told == [] and live_checks(deploying) == []
+    later(deploying, 61)
+    release.deploys()
+    d = deploy()
+    assert len(live_checks(deploying)) == 1 and (d["state"], d["run"]) == (state, None)
+    assert changes()[7]["state"] == cards
+    [(_, key, line)] = deploying.told
+    if state == "failed":
+        assert (key, d["why"]) == ("failed:c7", "the live check did not pass within 60 minutes")
+    else:
+        assert key == "live:c7" and line.startswith("✅ Live · PR #7 Change 7")
+
+
+def test_runs_that_cannot_be_read_once_after_a_sleep_do_not_fail_a_healthy_deploy(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs_error = FORBIDDEN
+    later(deploying, 90)
+    release.deploys()
+    assert deploy()["state"] == "live" and changes()[7]["state"] == "live" and len(live_checks(deploying)) == 1
+
+
+def test_runs_that_cannot_be_read_for_an_hour_with_no_live_check_fail_the_deploy(deploying, released):
+    released()
+    deploying.runs_error = FORBIDDEN
     later(deploying, 59)
     release.deploys()
     assert deploy()["state"] == "following" and deploying.told == []

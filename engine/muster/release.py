@@ -765,8 +765,9 @@ def follow(repo, rec):
     """For a deploy `following`: read the deploy branch's push runs for its commit. One still running is waited for,
     up to DEPLOY_WAIT; one that did not pass fails the deploy; once all passed, the live check runs. A branch that
     starts no run gets RUN_GRACE to show one, then goes to the check with `run` None. Runs that cannot be read (gh
-    logged out, a token without Actions) are read again each pass, and fail the deploy after DEPLOY_WAIT, so the human
-    is told. Reads only: a replay reads again."""
+    logged out, a token without Actions, one failed call on waking) are read again each pass; after DEPLOY_WAIT a repo
+    with a live check goes to it with `run` None, since unread runs say nothing of the site, and a repo with none fails
+    the deploy, so the human is told. Reads only: a replay reads again."""
     d = rec["deploy"]
     try:
         found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", d["sha"], "--branch",
@@ -775,6 +776,9 @@ def follow(repo, rec):
         if time.time() - d["moved_at"] <= DEPLOY_WAIT:
             raise
         d["output"] = str(error)[-4000:]
+        if config.repo_value("live_check", repo):
+            to_check(rec)
+            return
         failed(repo, rec, f"GitHub's deploy runs could not be read within {DEPLOY_WAIT // 60} minutes", d["run"])
         return
     if not found:
