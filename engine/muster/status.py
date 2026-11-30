@@ -58,15 +58,18 @@ def entry(card, rec, file, now, waits):
     if pr is None and "review" in times:
         pr = (progress.activity(card) / "review").read_text().strip() or None
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False)
-    if rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and (minutes := unchecked(now)):
-        text += f" · nothing has run `muster flush` for {minutes} min, so this run is not moving"
+    updated = int(max(times.values(), default=file.stat().st_mtime))
+    # Only a handed-off run that waits on muster, and not one that moved since the last flush.
+    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and now - updated >= 300
+            and (minutes := unchecked(now))):
+        text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
             "host": launch.get("host") or "herdr", "agent": core.kind_of(launch),
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": int(max(times.values(), default=file.stat().st_mtime)), "release": release.public(card)}
+            "updated_at": updated, "release": release.public(card)}
 
 
 def snapshot(now=None):

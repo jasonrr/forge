@@ -66,9 +66,16 @@ _VERIFY = re.compile(r"^\s*(?:-\s*)?\*\*Verify:\*\*\s*(.+)$")
 _LENS = re.compile(r"^- ([a-z][a-z0-9-]*):\s*(.+)$")
 _DESIGN = re.compile(r"^\*\*Design:\*\*\s*`?docs/decisions/([A-Za-z0-9][A-Za-z0-9._-]*\.md)`?")
 # Each refusal below is a stop that happened in a handed-off run (docs/decisions/2026-11-30-compounding-runs.md).
-_K_FILTER = re.compile(r"(?:^|\s)-k(?:\s|=|$)")
+_K_FILTER = re.compile(r"(?:^|\s)-k")
 _RUNNER = re.compile(r"(?:^|[\s/])(?:pytest|test-engine\.sh|node --test|npm test|npm run test)(?=\s|$)([^;|&]*)")
-_BARE_MKTEMP = re.compile(r"\bmktemp(?:\s+-d)?\s*(?:[)`;|&]|$)")
+_BARE_MKTEMP = re.compile(r"\bmktemp\b(?![^;|&)`]*XXX)")
+
+
+def _whole_suite(verify):
+    """True when a test runner in the command names no test file. ponytail: a word with a / or a . is a file, so a
+    folder or `-c cfg.ini` passes; parse the runner's own flags if that lets a real whole run through."""
+    return any(not any(("/" in w or "." in w) and not w.startswith("-") and ">" not in w for w in m.group(1).split())
+               for m in _RUNNER.finditer(verify))
 _SEVERITY = ("p1", "p2", "p3")
 _NOTE = "\n\n## A note from the human\n\n"
 _RULING = "\n\n## A ruling from the human\n\n"
@@ -133,14 +140,14 @@ def parse(text):
             verify = (raw.split("`")[1] if "`" in raw else raw).strip()  # the first code span only
         if not verify:
             raise core.LaunchError(f"Task {n} has no Verify command")
-        if _K_FILTER.search(verify):
+        if _RUNNER.search(verify) and _K_FILTER.search(verify):
             raise core.LaunchError(f"Task {n}: Verify uses a -k filter, which hides the tests it leaves out; name whole test files")
-        if (m := _RUNNER.search(verify)) and all(word.startswith("-") for word in m.group(1).split()):
+        if _whole_suite(verify):
             raise core.LaunchError(f"Task {n}: Verify runs a whole suite; name the test files this task must pass")
         tasks.append({"n": n, "title": title[2:-2].strip(), "model": model, "verify": verify,
                       "text": "\n".join(lines).strip()})
-    for at, line in enumerate(text.splitlines(), 1):
-        if _BARE_MKTEMP.search(line):
+    for at, (line, outside) in enumerate(_scan(text.splitlines()), 1):  # commands only: prose may name the rule
+        if (not outside or _VERIFY.match(line)) and _BARE_MKTEMP.search(line):
             raise core.LaunchError(f"line {at}: mktemp with no template cannot write where the work is shut in; "
                                    'write mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"')
     return tasks
@@ -246,8 +253,11 @@ def keep(run, state, found):
     """Add this round's findings to the run's findings.jsonl: the comment on the pull request holds only the last round.
     ponytail: a step repeated after a failed publish adds its line twice; dedupe by reading the last line if it matters."""
     task = state["tasks"][state["at"]]["n"] if state["step"] == "review" else None
-    with open(runs.run_dir(run["card"]) / "findings.jsonl", "a") as out:
-        out.write(json.dumps({"at": int(time.time()), "step": state["step"], "task": task, "findings": found}) + "\n")
+    try:
+        with open(runs.run_dir(run["card"]) / "findings.jsonl", "a") as out:
+            out.write(json.dumps({"at": int(time.time()), "step": state["step"], "task": task, "findings": found}) + "\n")
+    except OSError as error:  # a side record: the run goes on without it
+        runs.log(f"{run['card']} pipeline: findings not kept: {error}")
 
 
 def blocking(findings):

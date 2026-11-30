@@ -124,6 +124,12 @@ PLAN_WITH = "## Task 1\n**One**\n\n{body}\n**Verify:** `{verify}`\n"
     ("bash scripts/test-engine.sh", "", "Task 1: Verify runs a whole suite"),
     ("cd engine && pytest -q", "", "Task 1: Verify runs a whole suite"),
     ("npm test", "", "Task 1: Verify runs a whole suite"),
+    ("pytest -q 2>&1 | tail -5", "", "Task 1: Verify runs a whole suite"),
+    ("pytest -n 4", "", "Task 1: Verify runs a whole suite"),
+    ("pytest tests/a.py && pytest", "", "Task 1: Verify runs a whole suite"),
+    ("pytest -kfoo tests/a.py", "", "Task 1: Verify uses a -k filter"),
+    ("bash scripts/x.test.sh", "```bash\nT=$(mktemp -u)\n```", "line 5: mktemp with no template"),
+    ("f=$(mktemp) && bash scripts/x.test.sh", "", "line 5: mktemp with no template"),
     ("bash scripts/x.test.sh", "```bash\nT=$(mktemp -d)\n```", "line 5: mktemp with no template"),
 ])
 def test_a_plan_that_repeats_a_known_stop_is_refused(verify, body, message):
@@ -135,7 +141,8 @@ def test_a_plan_that_repeats_a_known_stop_is_refused(verify, body, message):
     ("bash scripts/test-engine.sh tests/test_cli.py", ""),
     ("pytest -q tests/test_parser.py", ""),
     ("node --test show/blocks.test.mjs", ""),
-    ("make test", 'T=$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")'),
+    ("make test", '```\nT=$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")\n```'),
+    ("sort -k 2 names.txt", "Never use a bare `mktemp`."),
 ])
 def test_a_plan_that_names_its_test_files_is_accepted(verify, body):
     assert pipeline.parse(PLAN_WITH.format(verify=verify, body=body))[0]["verify"] == verify

@@ -1,6 +1,7 @@
 """status: the one read-only picture of every live run and of what waits on a person (surface API v1)."""
 import contextlib
 import json
+import os
 import sqlite3
 import time
 
@@ -231,6 +232,9 @@ def test_a_pipeline_run_nothing_has_flushed_for_five_minutes_says_so(home):
     assert "muster flush" not in one(PIPE)["text"]  # a home never flushed says nothing
     runs.flush()
     assert "muster flush" not in one(PIPE)["text"]
-    now = time.time()
-    run = next(r for r in status.snapshot(now + 12 * 60)["runs"] if r["card"] == PIPE)
-    assert run["text"].endswith(" · nothing has run `muster flush` for 12 min, so this run is not moving")
+    later = time.time() + 12 * 60
+    run = next(r for r in status.snapshot(later)["runs"] if r["card"] == PIPE)
+    assert run["text"].endswith(" · nothing has run `muster flush` for 12 min, so muster is not checking this run")
+    progress.touch(PIPE, "launched")  # a run that moved since the last flush is not called unchecked
+    os.utime(progress.activity(PIPE) / "launched", (later - 60, later - 60))
+    assert "muster flush" not in next(r for r in status.snapshot(later)["runs"] if r["card"] == PIPE)["text"]
