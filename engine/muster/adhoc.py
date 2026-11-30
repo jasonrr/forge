@@ -3,7 +3,7 @@ session end and a turn end with a finished pull request become verified kanban e
 human and wake the agent.
 
   launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> [--base <branch>] [--model m] [--role coder|debugger] [--verify <command>] [--agent claude|codex|pi|omp]
-      [--plan <file> | --design <file>]   a pipeline run instead of a brief (muster.pipeline)
+      [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
       (--base defaults to the repos entry's @base, else origin's default branch, else main)
       the ledger card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then the
       notify+wake subscription, then launcher.ensure: a trusted herdr worktree, an agent pane (its own
@@ -392,11 +392,12 @@ def relaunch(run, prepare_text):
 
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
-               agent=None):
+               agent=None, bug=None):
     """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
     design: an approved design a walled planner turns into the plan first; then as plan.
+    bug: a bug report's text: a walled debugger finds the root cause, and the human's "Fix it" makes it the design.
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
     from . import pipeline  # lazy: pipeline imports adhoc at module level
@@ -412,9 +413,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError("--role planner runs only inside a pipeline (--design)")
     kind = agent or config.settings["agent_kind"]
     codex_home = None
-    if (role or plan or design) and kind not in ("claude", "codex"):  # pi's and omp's walls land in PR 3
-        raise core.LaunchError(f"--role, --plan and --design run on claude and codex only for now; this run's agent is "
-                               f"{kind} (the agent_kind setting, or --agent claude for this run)")
+    if (role or plan or design or bug is not None) and kind not in ("claude", "codex"):  # pi's and omp's walls: PR 3
+        raise core.LaunchError(f"--role, --plan, --design and --bug run on claude and codex only for now; this run's "
+                               f"agent is {kind} (the agent_kind setting, or --agent claude for this run)")
     design_name = design_text = None
     if plan:
         plan_name = Path(plan).name
@@ -429,6 +430,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     elif design:
         design_name, design_text = read_design(clone, design)
         tasks, role, verify, model = [], "coder", "true", pipeline.PLANNER_TIER  # verify: unused until the plan names one
+    elif bug is not None:
+        if not bug.strip():
+            raise core.LaunchError("the bug report is empty")
+        tasks, role, verify, model = [], "debugger", None, "opus"
+        bug_name = f"{time.strftime('%Y-%m-%d')}-{design_slug(branch)}.md"
     if role:
         contract = roles.get(role)  # raises before any card, like a bad branch
         if contract["done"] == "verify" and not (verify or "").strip():
@@ -441,7 +447,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     elif verify:
         raise core.LaunchError("--verify needs --role")
     text = (pipeline.coder_brief(tasks[0]) if plan else pipeline.planner_brief(design_name) if design
-            else Path(brief).read_text())
+            else bug if bug is not None else Path(brief).read_text())
     if not text.strip():
         raise core.LaunchError(f"the brief {brief} is empty")
     origin = core.run(["git", "-C", str(clone), "remote", "get-url", "origin"]).strip()
@@ -451,7 +457,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     repo = match.group(1)
     configured = next((b for slug, (_, _, b) in config.repos().items() if slug.lower() == repo.lower()), None)
     base, why = launcher.base_of(clone, base or configured)
-    if role and contract["done"] == "verify":  # muster publishes this run itself: refuse now, not after the whole task
+    if role and (contract["done"] == "verify" or bug is not None):  # muster publishes this run itself: refuse now, not after the whole task
         try:
             pushes = publish.can_push(repo)
         except (core.CommandError, OSError) as error:  # OSError: no gh on PATH
@@ -462,8 +468,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     chosen = config.model_for(kind, model)
     if role:  # every tier this run can reach, mapped now: a missing one refuses before any card or worktree
         reach = {chosen}
-        if plan or design:  # branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any tier
-            reach |= {pipeline.FIX_TIER, roles.reviewer_model(repo), *(t["model"] for t in tasks), *(config.TIERS if design else ())}
+        if plan or design or bug is not None:  # branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any tier
+            reach |= {pipeline.FIX_TIER, roles.reviewer_model(repo), *(t["model"] for t in tasks),
+                      *(config.TIERS if design or bug is not None else ())}
         for each in reach:
             roles.tier(kind, each)
         chosen = roles.tier(kind, chosen)
@@ -500,6 +507,13 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             pass
         else:
             raise core.LaunchError(f"docs/plans/{design_name} is already on origin/{base}: use --plan with it")
+    if bug is not None:  # the root cause becomes docs/decisions/<bug_name>, and its plan docs/plans/<bug_name>
+        for folder in ("decisions", "plans"):
+            try:
+                core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:docs/{folder}/{bug_name}"])
+            except core.CommandError:
+                continue
+            raise core.LaunchError(f"docs/{folder}/{bug_name} is already on origin/{base}: use another branch name")
     # Every input is checked before the card: the plan refuses a bad branch or agent name.
     name = launcher.agent_name("run", f"{repo.split('/', 1)[1]}-{branch.split('/', 1)[1]}")  # one branch, two repos
     rec = launcher.plan(None, repo, clone, branch, base, title[:40], name,
@@ -524,9 +538,10 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if role:
             rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home))
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
-        if plan or design:  # before run.json, the commit point: a pipeline run never exists without its state
+        if plan or design or bug is not None:  # before run.json, the commit point: never a pipeline run without its state
             run["pipeline"] = True
-            pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None))
+            pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None,
+                                                   bug=bug_name if bug is not None else None))
             if plan:
                 run["plan"] = f"docs/plans/{plan_name}"
                 (directory / "plan.md").write_text(plan_text)  # audit copy, and what pipeline.place_docs writes
@@ -541,7 +556,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             launcher.topic(card, repo, title, branch=branch)  # never raises; the subscription names the topic
             core.subscribe(card, card)
             step = "launch"
-            if plan or design:
+            if plan or design or bug is not None:
                 pipeline.begin(run, pipeline.load(card))
                 run = runs.load(card)
             else:
@@ -577,10 +592,32 @@ def read_design(clone, design):
     return source.name, text
 
 
+def design_slug(branch):
+    """The slug of the design a bug's root cause becomes: the branch after its first slash, issue-<n> for a number."""
+    tail = re.sub(r"[^A-Za-z0-9._-]+", "-", branch.split("/", 1)[-1]).strip("-._") or "bug"
+    return f"issue-{tail}" if tail.isdigit() else tail
+
+
+def read_bug(path):
+    """The text of a bug report file, or LaunchError: checked before any card."""
+    from . import pipeline  # lazy: pipeline imports adhoc at module level
+
+    try:
+        text = Path(path).expanduser().read_text()
+    except (OSError, UnicodeDecodeError) as error:
+        raise core.LaunchError(f"the bug report {path} cannot be read: {error}") from None
+    if not text.strip():
+        raise core.LaunchError("the bug report is empty")
+    if len(text.encode()) > pipeline.PLAN_MAX:
+        raise core.LaunchError(f"the bug report {path} is over 256 KB")
+    return text
+
+
 def launch(args):
-    plan, design = getattr(args, "plan", None), getattr(args, "design", None)
-    given = "--plan" if plan else "--design" if design else None
-    why = ("give one of --brief, --plan or --design" if len([x for x in (args.brief, plan, design) if x]) != 1
+    plan, design, bug = getattr(args, "plan", None), getattr(args, "design", None), getattr(args, "bug", None)
+    given = "--plan" if plan else "--design" if design else "--bug" if bug else None
+    why = ("give one of --brief, --plan, --design or --bug"
+           if len([x for x in (args.brief, plan, design, bug) if x]) != 1
            else f"{given} takes no --role, --verify or --model: the plan names them"
            if given and (getattr(args, "role", None) or getattr(args, "verify", None) or args.model) else None)
     if why:
@@ -591,7 +628,7 @@ def launch(args):
     try:
         run = launch_run(args.cwd, args.branch, args.title, args.brief, args.base,
                          args.model, getattr(args, "role", None), getattr(args, "verify", None), plan, design,
-                         getattr(args, "agent", None))
+                         getattr(args, "agent", None), bug=read_bug(bug) if bug else None)
     except runs.ERRORS as error:
         print(f"muster launch: {' '.join(str(error).split())}", file=sys.stderr)
         return 1

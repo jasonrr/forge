@@ -37,6 +37,9 @@ def setup(parser):
                    help="run a forge-format plan file as a pipeline: a walled coder and reviewer per task (muster/pipeline.py)")
     p.add_argument("--design", default=None,
                    help="write the plan from this approved design with a walled planner, then run it (muster/pipeline.py)")
+    p.add_argument("--bug", default=None,
+                   help="hand off a bug report: a debugger that is shut in finds the root cause, you choose fix it or "
+                        "leave it, and a fix is planned and built from it")
     p.add_argument("--base", default=None, help="default: the repos entry's @base, else origin's default branch")
     p.add_argument("--model", default=None)
     p.add_argument("--agent", default=None, choices=config.KINDS, help="the agent kind for this run (default: the agent_kind setting)")

@@ -559,6 +559,12 @@ def test_a_role_on_pi_or_omp_is_refused_before_any_card(board, clone):
     assert calls(board, "create") == []
 
 
+def test_a_bug_on_pi_is_refused_before_any_card(board, clone):
+    with pytest.raises(core.LaunchError, match="claude and codex only"):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
+    assert calls(board, "create") == []
+
+
 @pytest.mark.parametrize("given", [{"plan": "no-such-plan.md"}, {"design": "no-such-design.md"}])
 def test_a_plan_or_design_on_pi_is_refused_before_its_file_is_read(board, clone, given):
     with pytest.raises(core.LaunchError, match="claude and codex only"):

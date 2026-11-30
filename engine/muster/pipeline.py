@@ -31,7 +31,13 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
     "plan": "There is no plan to go on with: this ends the run, as Stop does.",
     "plan-review": "Accept the plan as written and build it. The pull request stays a draft.",
     "unpushed": "Block the card: the plan removal and Deviations record {what}. The pull request stays a draft.",
+    "debug": "There is no root cause to go on with: this ends the run, as Stop does.",
 }
+ROOT_HEADER = "Root cause"
+ROOT_CHOICES = ["Fix it", "Leave it"]
+ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note"}
+ROOT_SHOWN = 1500  # characters of the root cause muster keeps and the request shows whole, as decisions.FEEDBACK_MAX
+ROOT_CUT = "\n\n(Cut here: the debugger wrote more, which no one was shown.)"
 FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
 FINDINGS_KEPT = 50  # findings kept from one file
 PLAN_MAX = 256 * 1024  # bytes of a plan file muster will read
@@ -385,13 +391,15 @@ def save(card, state):
     core.save_json(path(card), state)
 
 
-def new_state(tasks, design=None):
-    """design: the design's file name, for a run whose planner writes the plan (tasks is then [])."""
+def new_state(tasks, design=None, bug=None):
+    """design: the design's file name, for a run whose planner writes the plan (tasks is then []). bug: the file name
+    the root cause becomes as a design, for a run whose debugger starts it (read it with state.get("bug"))."""
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
-            "at": 0, "step": "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None, "note": None,
+            "at": 0, "step": "debug" if bug else "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None,
+            "note": None,
             "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
             "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
-            "fix_head": None}
+            "fix_head": None, "bug": bug}
 
 
 def start_session(run, state, role, model, brief, out=None, label="run"):
@@ -587,6 +595,13 @@ def begin(run, state):
         return
     if state["sessions"]:
         return
+    if step == "debug":
+        for name in ("root-cause.md", "repro.sh"):  # a retry is judged by its own files
+            (directory / "scratch" / name).unlink(missing_ok=True)
+        text = (directory / "caller-brief.md").read_text()  # the bug report, fixed at launch
+        start_session(run, state, "debugger", "opus", text + (_NOTE + state["note"] if state["note"] else ""),
+                      label="debugger")
+        return
     if step == "plan":
         start_session(run, state, "planner", PLANNER_TIER, planner_brief(state["design"], state["feedback"], state["note"]),
                       label="planner")
@@ -640,7 +655,7 @@ def advance(run):
             return
         run = runs.load(card)  # loaded by the flush before the lock: a recover may have saved a newer one since
         state = load(card)
-        if state["step"] in ("finished", "stopped"):
+        if state["step"] in ("finished", "stopped", "left"):
             return
         if state["decision"]:  # before the card's status: a stop that blocked the card, then crashed, finishes
             return act(run, state)
@@ -653,6 +668,8 @@ def advance(run):
             return
         if state["request"] and not answer(run, state):
             return
+        if state["step"] == "root-cause":
+            return ask_root_cause(run, state)  # no session to wait for
         tasks = state["tasks"]
         if state["step"] in TASK_STEPS and (state["at"] >= len(tasks) or tasks[state["at"]]["state"] != "pending"):
             return next_task(run, state)  # a crash after a skip or a tick was saved
@@ -1072,7 +1089,93 @@ def conclude_step(run, state):
     save(card, state)
 
 
-STEPS = {"plan": plan_step, "plan-review": plan_review_step, "coder": coder_step, "review": review_step,
+def debug_step(run, state):
+    """The debugger's turn ended: both report files, read as muster reads any file a role wrote, become muster's own
+    copies. What the human is shown is then what gets built, whatever a later session writes."""
+    walls, directory = contract(run, "debugger"), runs.run_dir(run["card"])
+    if (reason := adhoc.blocked_reason(walls)) is not None:
+        return stop(run, state, f"the debugger is blocked: {reason}")
+    texts = []
+    for out in walls["outputs"]:  # root-cause.md, then repro.sh (roles.ROLES)
+        raw, why = _read_file(out, FINDINGS_MAX, Path(out).name)
+        text = _data(raw.decode("utf-8", "replace"), FINDINGS_MAX) if raw is not None else ""
+        if why or not text.strip():
+            return stop(run, state, f"the debugger did not finish: {why or Path(out).name + ' is empty'}")
+        texts.append(text)
+    cause = texts[0] if len(texts[0]) <= ROOT_SHOWN else texts[0][:ROOT_SHOWN] + ROOT_CUT  # all of it is shown
+    (directory / "root-cause.md").write_text(cause)
+    (directory / "repro.sh").write_text(texts[1])
+    state["note"] = None
+    goto(run, state, "root-cause")
+
+
+def ask_root_cause(run, state):
+    """Show the human the root cause and ask: fix it, or leave it. Safe to repeat: a design already set means "fix it"
+    was chosen and a crash cut the move to the plan, and a request a crash left open is adopted."""
+    card, directory = run["card"], runs.run_dir(run["card"])
+    if state.get("design"):
+        return goto(run, state, "plan")
+    if not state["request"]:
+        req = next((r for r in decisions.for_ledger(card, "question") if r.get("held") and r["status"] == "open"
+                    and r["questions"][0].get("header") == ROOT_HEADER), None)
+        if req is None:
+            cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
+            text = (f"The root cause of {adhoc.said(run['title'], 120)} is found.\n\n{cause}\n\n"
+                    f"The script that shows the failure is {directory / 'repro.sh'}: read it before you run it. "
+                    "Fix it puts it in the design whole.\n\nFix it, leave it, or type a note to fix it with that note.")
+            req = decisions.create(
+                "question", card, held=True, wait=None,
+                run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
+                questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": [
+                    {"label": "Fix it", "description": "Plan and build a fix from this root cause, then open a pull "
+                                                       "request. You approve the root cause, not the plan."},
+                    {"label": "Leave it", "description": "End here. Nothing is built."}]}],
+                choices=[ROOT_CHOICES])
+        state.update(request=req["id"], why="the root cause is ready to read")
+        save(card, state)
+    page(run, state)
+
+
+def root_kind(decision):
+    return {"fix it": "fix", "fix": "fix", "leave it": "leave", "leave": "leave"}.get(decision.strip().lower(), "note")
+
+
+def leave(run, state):
+    """Nothing is built: the card completes as a debugger run's does (adhoc.complete_report reads the status first)."""
+    close_sessions(run, state)
+    adhoc.complete_report(run, {"report": str(runs.run_dir(run["card"]) / "root-cause.md")})
+    state["step"] = "left"
+    answered(run, state)
+
+
+def root_design(heading, cause, repro, note=None):
+    """The design a fix is planned from. A fence longer than any run of tildes in the script holds it."""
+    fence = "~" * max(4, 1 + max((len(m) for m in re.findall(r"~+", repro)), default=0))
+    return (f"# Root cause: {heading}\n\n"
+            "Status: the human read this root cause and chose to fix it. A debugger that was shut in wrote it and the "
+            "script below. The fix removes the cause, makes the script stop showing the failure, and adds a test that "
+            "fails without the fix.\n\n"
+            f"## Root cause\n\n{cause.strip()}\n\n## How to see the failure\n\nRun from the repository root:\n\n"
+            f"{fence}sh\n{repro.strip()}\n{fence}\n" + (f"\n## A note from the human\n\n{note}\n" if note else ""))
+
+
+def fix_it(run, state):
+    """The human approved the root cause: it becomes the design, and the run goes on as a --design run. Every write
+    is the same on a replay, and the step moves last."""
+    directory, name = runs.run_dir(run["card"]), state["bug"]
+    note = adhoc.said(state["decision"], 2000) if root_kind(state["decision"]) == "note" else None
+    heading = f"{run['repo']}#{run['issue']}" if run.get("issue") else adhoc.said(run["title"], 120)
+    (directory / "design.md").write_text(root_design(heading, (directory / "root-cause.md").read_text(),
+                                                     (directory / "repro.sh").read_text(), note))
+    run.update(role="coder", verify="true", design=f"docs/decisions/{name}")  # verify: unused until the plan names one
+    core.save_json(directory / "run.json", run)
+    state.update(design=name, note=None, feedback=None)
+    answered(run, state)
+    goto(run, state, "plan")
+
+
+STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step, "coder": coder_step,
+         "review": review_step,
          "branch-review": branch_review_step,
          "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step}
 
@@ -1132,6 +1235,8 @@ def finish_tasks(run, state):
 
 
 def where(state):
+    if state["step"] in ("debug", "root-cause"):
+        return "the root cause"
     if state["step"] in PLAN_STEPS:
         return "the plan"
     if state["step"] in TASK_STEPS and state["at"] < len(state["tasks"]):
@@ -1177,7 +1282,8 @@ def page(run, state):
     card = run["card"]
     try:  # bridged: when muster's gateway shows the question itself, the wait card pings no one a second time
         events.open_wait(runs.run_dir(card), run,
-                         f"The pipeline stopped at {where(state)}: {adhoc.said(state['why'])}",
+                         "The root cause is ready to read: fix it or leave it." if state["step"] == "root-cause"
+                         else f"The pipeline stopped at {where(state)}: {adhoc.said(state['why'])}",
                          f"{card}:pipeline:{state['request']}", bridged=True)
     except runs.ERRORS as error:  # the request is saved and stands
         runs.log(f"{card} pipeline: no wait card: {error}")
@@ -1217,13 +1323,20 @@ def kind(decision):
 def act(run, state):
     """Perform the human's saved decision. Safe to repeat: the request is closed first, so a crash after the decision
     was saved never leaves it answered for a later stop to adopt."""
+    root = state["step"] == "root-cause"
+    word = root_kind(state["decision"]) if root else kind(state["decision"])
     if state["request"]:
         with contextlib.suppress(FileNotFoundError):
-            decisions.transition(state["request"], ("answered",), "done", outcome=OUTCOMES[kind(state["decision"])])
-    {"skip": skip, "stop": halt}.get(kind(state["decision"]), retry)(run, state)
+            decisions.transition(state["request"], ("answered",), "done",
+                                 outcome=(ROOT_OUTCOMES if root else OUTCOMES)[word])
+    if root:
+        return leave(run, state) if word == "leave" else fix_it(run, state)
+    {"skip": skip, "stop": halt}.get(word, retry)(run, state)
 
 
 def skip(run, state):
+    if state["step"] == "debug":
+        return halt(run, state)  # no root cause to go on with
     if state["step"] in PLAN_STEPS:  # never publish.discard here: it would drop the plan file
         if state["step"] == "plan":
             return halt(run, state)  # no plan to go on with

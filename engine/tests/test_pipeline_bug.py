@@ -1,0 +1,200 @@
+"""pipeline bug runs: `muster launch --bug` has a walled debugger find the root cause, the human is asked once to fix
+it or leave it, and a fix is planned and built from it as for --design."""
+
+import os
+import time
+from pathlib import Path
+
+import pytest
+
+import muster.adhoc as adhoc
+import muster.core as core
+import muster.events as events
+import muster.pipeline as pipeline
+import muster.runs as runs
+from tests.test_pipeline_design import PLAN, env  # noqa: F401 - fixture
+from tests.test_pipeline_loop import advance, answer, brief, requests, run, settle, state
+from tests.test_role_runs import srt  # noqa: F401 - fixture
+from tests.test_runs import board, calls, clone  # noqa: F401 - fixtures
+
+CAUSE = "Off by one in parse(), src/a.py:3."
+REPRO = "python -c 'import a'"
+
+
+@pytest.fixture
+def bug(env):
+    """A launched --bug run: its debugger is at work."""
+    env["card"] = adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None,
+                                   bug="It crashes on empty input.")["card"]
+    return env
+
+
+def scratch(p):
+    out = runs.run_dir(p["card"]) / "scratch"
+    out.mkdir(parents=True, exist_ok=True)
+    return out
+
+
+def report(p, cause=CAUSE, repro=REPRO):
+    (scratch(p) / "root-cause.md").write_text(cause)
+    (scratch(p) / "repro.sh").write_text(repro)
+
+
+def asked(p, **kw):
+    """The debugger's report read and the human asked."""
+    report(p, **kw)
+    settle(p)
+    advance(p)
+    assert state(p)["step"] == "root-cause"
+
+
+def headed(p, header):
+    return [r for r in requests(p) if r["questions"][0].get("header") == header]
+
+
+def design_file(p):
+    return Path(run(p)["worktree"]) / "docs" / "decisions" / state(p)["bug"]
+
+
+def test_a_bug_launches_a_debugger(bug):
+    p = bug
+    s = state(p)
+    assert s["step"] == "debug" and s["tasks"] == [] and s["bug"] == time.strftime("%Y-%m-%d") + "-x.md"
+    assert run(p)["role"] == "debugger" and run(p)["pipeline"] is True
+    assert s["sessions"][0]["role"] == "debugger"
+    assert "It crashes on empty input." in brief(p) and "(debugger)" in brief(p)
+
+
+def test_a_turn_that_ends_without_both_files_asks_retry_skip_stop(bug):
+    p = bug
+    settle(p)
+    [req] = requests(p)
+    assert req["questions"][0]["header"] == "Pipeline"
+    assert "no root-cause.md file was written" in req["questions"][0]["text"]
+    assert state(p)["step"] == "debug"
+    answer(p, "Skip")
+    advance(p)
+    assert state(p)["step"] == "stopped"
+
+
+def test_a_root_cause_opens_one_request_and_never_a_second(bug):
+    p = bug
+    report(p)
+    settle(p)
+    advance(p)
+    advance(p)
+    assert state(p)["step"] == "root-cause" and len(requests(p)) == 1
+    [req] = requests(p)
+    assert req["questions"][0]["header"] == "Root cause" and req["choices"] == [["Fix it", "Leave it"]]
+    assert CAUSE in req["questions"][0]["text"]
+    assert (runs.run_dir(p["card"]) / "root-cause.md").read_text() == CAUSE
+    assert p["waits"][-1]["bridged"] is True
+
+
+def test_a_secret_or_a_link_in_the_report_is_not_shown(bug, tmp_path):
+    p = bug
+    (tmp_path / "outside.md").write_text(CAUSE)
+    os.symlink(tmp_path / "outside.md", scratch(p) / "root-cause.md")
+    (scratch(p) / "repro.sh").write_text(REPRO)
+    settle(p)
+    assert len(headed(p, "Pipeline")) == 1 and not headed(p, "Root cause")
+    answer(p, "Retry")
+    advance(p)
+    assert state(p)["step"] == "debug"
+    asked(p, cause="The token ghp_" + "a" * 36 + " leaks.")
+    [req] = headed(p, "Root cause")
+    assert "[redacted]" in req["questions"][0]["text"] and "ghp_" not in req["questions"][0]["text"]
+
+
+def test_leave_it_completes_the_card_as_a_debugger_run_does(bug):
+    p = bug
+    asked(p)
+    answer(p, "Leave it")
+    advance(p)
+    assert events.status(p["card"]) == "done" and state(p)["step"] == "left" and p["commits"] == []
+    before = state(p)
+    advance(p)
+    assert state(p) == before
+
+
+def test_fix_it_makes_the_root_cause_the_design_and_plans_it(bug):
+    p = bug
+    asked(p)
+    answer(p, "Fix it")
+    advance(p)
+    s, r = state(p), run(p)
+    assert s["step"] == "plan" and s["design"] == s["bug"]
+    assert r["role"] == "coder" and r["design"] == "docs/decisions/" + s["bug"]
+    text = design_file(p).read_text()
+    assert "# Root cause: Fix the crash" in text and CAUSE in text and REPRO in text
+    assert "docs/decisions/" + s["bug"] in brief(p)
+    (Path(r["worktree"]) / "docs" / "plans" / s["bug"]).write_text(PLAN)
+    settle(p)
+    assert state(p)["step"] == "plan-review"
+
+
+def test_a_typed_note_fixes_it_with_the_note_in_the_design(bug):
+    p = bug
+    asked(p)
+    answer(p, "Keep the public API as it is")
+    advance(p)
+    assert design_file(p).read_text().endswith("## A note from the human\n\nKeep the public API as it is\n")
+
+
+def test_a_crash_after_fix_it_was_saved_goes_on_without_asking(bug):
+    p = bug
+    report(p)
+    settle(p)
+    advance(p)
+    answer(p, "Fix it")
+    advance(p)
+    s = state(p)
+    s["step"] = "root-cause"
+    s["sessions"] = []
+    pipeline.save(p["card"], s)
+    advance(p)
+    assert state(p)["step"] == "plan" and state(p)["sessions"][0]["role"] == "planner"
+    assert len(requests(p)) == 1
+
+
+def test_a_bug_is_refused_before_any_card(env):
+    with pytest.raises(core.LaunchError, match="the bug report is empty"):
+        adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None, bug="  ")
+    assert not calls(env["board"], "create")
+    env["plan_on_base"] = True
+    with pytest.raises(core.LaunchError, match="is already on origin/"):
+        adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None, bug="It crashes.")
+    assert not calls(env["board"], "create")
+
+
+def test_a_long_root_cause_is_cut_to_what_the_request_shows(bug):
+    p = bug
+    report(p, cause="a" * 2000)
+    settle(p)
+    advance(p)
+    kept = "a" * pipeline.ROOT_SHOWN + pipeline.ROOT_CUT
+    assert (runs.run_dir(p["card"]) / "root-cause.md").read_text() == kept
+    [req] = requests(p)
+    assert kept in req["questions"][0]["text"]
+    assert str(runs.run_dir(p["card"]) / "repro.sh") in req["questions"][0]["text"]
+    answer(p, "Fix it")
+    advance(p)
+    assert "a" * 2000 not in design_file(p).read_text()
+
+
+def test_read_bug_refuses_what_it_cannot_use(tmp_path):
+    with pytest.raises(core.LaunchError, match="cannot be read"):
+        adhoc.read_bug(tmp_path / "gone.md")
+    (tmp_path / "blank.md").write_text(" \n")
+    with pytest.raises(core.LaunchError, match="the bug report is empty"):
+        adhoc.read_bug(tmp_path / "blank.md")
+    (tmp_path / "big.md").write_text("x" * (pipeline.PLAN_MAX + 1))
+    with pytest.raises(core.LaunchError, match="over 256 KB"):
+        adhoc.read_bug(tmp_path / "big.md")
+    (tmp_path / "ok.md").write_text("It crashes.")
+    assert adhoc.read_bug(tmp_path / "ok.md") == "It crashes."
+
+
+@pytest.mark.parametrize("branch, slug", [("fix/x", "x"), ("fix/123", "issue-123"), ("fix/a b", "a-b")])
+def test_design_slug(branch, slug):
+    assert adhoc.design_slug(branch) == slug

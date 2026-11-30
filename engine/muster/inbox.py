@@ -62,14 +62,15 @@ def requests():
 
 
 def reviewed_run(card):
-    """Whether this done card is a run: its record exists (listed until a build request or archiving covers it)."""
+    """Whether this done card is a run that built something: its record exists and is not a debugger's, which ends in a
+    report (listed until a build request or archiving covers it)."""
     for path in (config.data_dir() / "runs" / card / "run.json", config.data_dir() / "intake" / card / "launch.json"):
         if path.is_file():
             try:
-                json.loads(path.read_text())
+                record = json.loads(path.read_text())
             except (OSError, ValueError):
                 return False  # a corrupt record is skipped, not a reason to hide every other card
-            return True
+            return not (isinstance(record, dict) and record.get("role") == "debugger")  # a report, not a pull request
     return False
 
 

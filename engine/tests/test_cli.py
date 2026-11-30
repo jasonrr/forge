@@ -34,6 +34,7 @@ def parse(argv):
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--plan", "p"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--design", "d.md"],
+        ["launch", "--cwd", ".", "--branch", "fix/x", "--title", "t", "--bug", "b.md"],
         ["open", "--cwd", ".", "--label", "x"],
         ["plan", "check", "x.md"],
         ["plan", "check", "--json", "x.md"],

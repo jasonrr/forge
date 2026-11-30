@@ -499,3 +499,14 @@ def test_sweep_goes_on_after_a_request_raises(home, monkeypatch):
     monkeypatch.setattr(decisions, "execute", execute)
     inbox.sweep()
     assert decisions.load(second)["status"] == "done"
+
+
+def test_a_finished_debugger_run_is_not_a_build_to_review(home):
+    made = card("run", "done")
+    (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
+    record = config.data_dir() / "runs" / made["id"] / "run.json"
+    cards = [{"id": made["id"], "key": "run", "status": "done"}]
+    record.write_text('{"role": "debugger"}')
+    assert inbox.reviews(cards) == []
+    record.write_text('{"role": "coder"}')
+    assert [r["ledger"] for r in inbox.reviews(cards)] == [made["id"]]
