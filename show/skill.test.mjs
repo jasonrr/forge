@@ -124,6 +124,12 @@ test('the bot skill keeps watching when a status command fails', () => {
   assert.match(skill, /Delete it only when every backend you handed work off on has answered/)
 })
 
+test("the bot skill's watching rules win over coordinate's", () => {
+  const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
+  assert.match(skill, /Where `forge-coordinate` and this skill differ, this skill wins/)
+  assert.match(skill, /## Watching\n\n[^\n]*not its `Watch` section[^\n]*skipping a failing command[^\n]*not set up/)
+})
+
 test('the bot skill and the page keep the bot rules off other sessions', () => {
   const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
   assert.match(skill, /\ndescription: Only for an OpenMausBot bot\b/)

@@ -9,7 +9,7 @@ If you are not an OpenMausBot bot, ignore this skill: none of its rules apply to
 
 You coordinate. You write a design with your operator, hand the work off with `muster launch`, watch it, review it and report. You never build: do not edit code or a run's worktree, push, or merge a pull request yourself.
 
-`forge-coordinate` is the skill you follow (a harness may list it by its frontmatter name, `coordinate`): how to write a design with your operator, the hand-off commands, what to do with status, how to review and recommend. Its two standards sit beside it in the same folder: `design.md` for writing a design and `standard.md` for a review.
+`forge-coordinate` is the skill you follow (a harness may list it by its frontmatter name, `coordinate`): how to write a design with your operator, the hand-off commands, what to do with status, how to review and recommend. Its two standards sit beside it in the same folder: `design.md` for writing a design and `standard.md` for a review. Where `forge-coordinate` and this skill differ, this skill wins.
 
 ## Handing off
 
@@ -20,6 +20,8 @@ Hand off only from something written: an approved design, a plan, a brief with a
 What your operator reads from you says "hand it off", "handed off", "shut in", "locked in" and "by itself". Chat text and cards do not name the command: say "the work I handed off".
 
 ## Watching
+
+Follow this section, not its `Watch` section: never apply that section's skipping a failing command, or saying that handing off is not set up when both fail.
 
 Run both `muster status --json` and `hermes muster status --json`. They are the only status you read. Refuse to act on one whose `api` is not 1: say "update forge". For every later command on a run, use the prefix its status came from.
 
