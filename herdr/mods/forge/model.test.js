@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, runLine, answerArgv, isMerge } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, runLine, answerArgv, isMerge } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -217,7 +217,7 @@ test("agentsOn: only that machine's agents; an unknown space is nobody's", () =>
 
 test("slimPr keeps checklist lines, and of prose only the #refs and which it closes", () => {
   const p = { number: 1, headRefName: "feat/a", body: "Intro text\n- [x] T1 one\n- [ ] T2 two\nCloses #12, see #7 and abc#9\nlong prose\n" };
-  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\ncloses #12 #7" });
+  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\ncloses #12, #7" });
   assert.equal(slimPr({ number: 2, body: null }).body, "");
 });
 
@@ -729,5 +729,16 @@ test("design needed: only an unmerged track that closes the issue replaces the r
   assert.equal(rows({ designText: "Export is deferred to #12.\nIssue #12 stays out of scope." }), 1);
   for (const body of ["Closes #12", "This fixes: #12.", "- [x] T1 done\nResolved #12"]) assert.equal(rows({ body }), 0, body);
   for (const designText of ["Issue: #12 · branch `feat/x`", "**Issue:** #12", "From issue #12.", "Issue #12 (from PR #8)."]) assert.equal(rows({ designText }), 0, designText);
+  for (const text of ["This will not close #12.", "This does not fix #12", "Doesn't resolve #12.", "Not in this PR: fix #12", "Issue #12, deferred to later.", "Issue #12 (out of scope).", "Issue #12. Deferred.", "- Issue #12"]) {
+    assert.equal(rows({ body: text }), 1, text);
+    assert.equal(rows({ designText: text }), 1, text);
+  }
+  for (const body of ["This PR closes #12.", "Closes #3, closes #12", "See #7. Fixes #12", "Part of #7, closes #12"]) assert.equal(rows({ body }), 0, body);
+  for (const designText of ["- **Issue:** #12", "- Issue: #12"]) assert.equal(rows({ designText }), 0, designText);
   assert.equal(rows({ body: "Closes #12", state: "MERGED" }), 1); // a merged track's body files parked issues that must stay startable
+});
+test("design needed: the design is asked to name its issue, in the form that later replaces the row", () => {
+  const args = designArgs(12);
+  assert.match(args, /^issue #12\b/);
+  assert.deepEqual(closed(/"([^"]+)"/.exec(args)[1]), [12]);
 });

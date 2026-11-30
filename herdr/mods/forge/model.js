@@ -20,10 +20,17 @@ export function progress(body) {
   return { done: boxes.filter((b) => /x/i.test(b)).length, total: boxes.length };
 }
 
-// The #n a text says its track closes, not merely mentions: GitHub's closing keywords, or a design's own "Issue: #n" line.
+// The #n a text says its track closes, not merely mentions: one of GitHub's closing keywords where a statement starts, or a design's own
+// "Issue: #n" line with nothing said after it. Strict on purpose: a miss leaves a "design needed" row in sight, a false match hides one,
+// so "does not fix #n" and "Issue #n, deferred" must not count.
+const CLOSES = /(?<=^[ \t]*(?:[-+>*][ \t]+)?[*_]*|[.!?;][ \t]+|#\d+[,;]?[ \t]+(?:and[ \t]+)?)(?:(?:this(?: PR| change)?|it|and|also)[ \t]+)?(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b/.source;
+const ISSUE_LINE = /^[ \t]*(?:[-+*][ \t]+(?=[*_]*issue[*_]*:))?[*_]*(?:from )?issue[*_: \t]+#(\d+)(?=[*_]*(?:[ \t]*\(from [^)\n]*\))?[.;]?[ \t]*(?:$|·[ \t]*branch\b))/.source;
 export function closed(text) {
-  return [...new Set([...(text ?? "").matchAll(/(?:\b(?:close[sd]?|fix(?:es|ed)?|resolve[sd]?):?[ \t]+#(\d+)\b|^[ \t*_]*(?:from )?issue[*_: \t]+#(\d+)(?=[ \t]*(?:[.,;·(]|$)))/gim)].map((m) => Number(m[1] ?? m[2])))];
+  return [...new Set([...(text ?? "").matchAll(new RegExp(`${CLOSES}|${ISSUE_LINE}`, "gim"))].map((m) => Number(m[1] ?? m[2])))];
 }
+// What Home's "Write the design" gives brainstorm. It asks for the line closed() reads: without it the work built from the design is not
+// tied to its issue, and Home goes on offering a second design.
+export const designArgs = (n) => `issue #${n} (give the design file this line on its own: "Issue: #${n}")`;
 
 // #n references, once each, in order of first appearance; not inside words (abc#9).
 export function linked(text) {
@@ -330,7 +337,7 @@ export function parkedFrom(issue) {
 // The shared gh cache persists to shared.json on every write: keep only the body lines the panel reads —
 // checklist boxes (progress, planTasks ticks) and lines with #refs (linked issues). The PR tab fetches the full body on demand.
 export function slimPr(p) {
-  const body = (p.body ?? "").split("\n").map((l) => /^\s*- \[[ xX]\]/.test(l) ? l : linked(l).map((n) => (closed(l).includes(n) ? `closes #${n}` : `#${n}`)).join(" ")).filter(Boolean).join("\n"); // checklist lines whole; prose shrinks to its #refs and which it closes (all linked() and closed() read)
+  const body = (p.body ?? "").split("\n").map((l) => /^\s*- \[[ xX]\]/.test(l) ? l : linked(l).map((n) => (closed(l).includes(n) ? `closes #${n}` : `#${n}`)).join(", ")).filter(Boolean).join("\n"); // checklist lines whole; prose shrinks to its #refs and which it closes (all linked() and closed() read)
   return { ...p, body };
 }
 
