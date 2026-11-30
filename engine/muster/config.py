@@ -36,6 +36,12 @@ DEFAULTS = {
     "role_prepare": [],  # ["owner/name=command"]: run once per worktree, inside the wall, before a role starts
     "role_prepare_domains": ["pypi.org", "files.pythonhosted.org", "registry.npmjs.org"],  # all role_prepare may reach
     "reviewer_model": [],  # ["owner/name=model"]: the reviewer role's model for that repo; default sonnet
+    "merge_rule": [],  # ["owner/name=by-itself"]: merge with no tap when the rule holds (release.merge_rule); else ask-me
+    "merge_paths": [],  # ["owner/name=src/,docs/,README.md"]: the folders and files a by-itself merge must stay inside
+    "deploy_branch": [],  # ["owner/name=production"]: the branch that deploys; unset: nothing after a merge changes
+    "release_rule": [],  # ["owner/name=ask-me|by-itself|never"]: how merged work reaches deploy_branch; default ask-me
+    "live_check": [],  # ["owner/name=command"]: exits 0 when the release is live; run outside every checkout
+    "rollback_rule": [],  # ["owner/name=by-itself"]: revert a release that is not live without asking; default ask-me
     "model_tiers": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
     "project_owner": "",  # "" → no GitHub Project move; else with project_number: `gh project view <number> --owner <owner>`
     "project_number": 0,
@@ -186,6 +192,7 @@ def require():
     for domain in settings["role_prepare_domains"]:
         if not re.fullmatch(r"[A-Za-z0-9*][A-Za-z0-9.*-]*", domain):
             raise ConfigError(f"muster: role_prepare_domains entry {domain!r} is not a bare domain")
+    require_rules()
     wf = workflow_path()
     if not wf.is_file() or not wf.read_text().strip():
         raise ConfigError(f"muster: workflow prompt file missing or empty: {wf}")
@@ -196,6 +203,61 @@ def require():
 def is_id(value):
     """A GitHub account id: an int. A quoted YAML id or a float is a typo, not an id."""
     return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+REPO_RULES = {"merge_rule": ("ask-me", "by-itself"), "release_rule": ("ask-me", "by-itself", "never"),
+              "rollback_rule": ("ask-me", "by-itself")}
+REPO_KEYS = ("merge_rule", "merge_paths", "deploy_branch", "release_rule", "live_check", "rollback_rule")
+
+
+def repo_value(key, repo):
+    """The repo's value in a ["owner/name=value"] setting, or None. Only the first "=" splits: a command may hold one."""
+    for item in settings[key]:
+        slug, _, value = str(item).partition("=")
+        if slug.lower() == repo.lower():
+            return value.strip()
+    return None
+
+
+def merge_paths(repo):
+    """The folders (ending "/") and files a by-itself merge must stay inside. [] when the repo lists none."""
+    return [p.strip() for p in (repo_value("merge_paths", repo) or "").split(",") if p.strip()]
+
+
+def require_rules():
+    """The merge, release and live settings (design point 11). plugin.yaml cannot type list entries, so this is the
+    only check of their shape. Every refusal names the setting."""
+    known = {slug.lower() for slug in repos()}
+    for key in REPO_KEYS:
+        value, seen = settings[key], set()
+        if not isinstance(value, list) or not all(isinstance(v, str) and v.strip() for v in value):
+            raise ConfigError(f"muster: {key} must be a list of owner/name=value strings")
+        for item in value:
+            slug, eq, said = item.partition("=")
+            if not eq or not SLUG.match(slug) or not said.strip():
+                raise ConfigError(f"muster: {key} entry {item!r} is not owner/name=value")
+            if slug.lower() not in known:
+                raise ConfigError(f"muster: {key} entry {item!r} names a repo not in repos")
+            if slug.lower() in seen:
+                raise ConfigError(f"muster: {key} names {slug} twice")
+            seen.add(slug.lower())
+            if key in REPO_RULES and said.strip() not in REPO_RULES[key]:
+                raise ConfigError(f"muster: {key} entry {item!r}: the value is one of {', '.join(REPO_RULES[key])}")
+    for slug in repos():
+        for path in merge_paths(slug):
+            if path.startswith("/") or "\\" in path or "*" in path or ".." in path.split("/"):
+                raise ConfigError(f"muster: merge_paths entry {path!r} of {slug} is not a folder (src/) or a file "
+                                  f"(README.md) inside the repo")
+        if repo_value("merge_rule", slug) == "by-itself" and not merge_paths(slug):
+            raise ConfigError(f"muster: merge_rule {slug}=by-itself needs a merge_paths entry for {slug}")
+        branch = repo_value("deploy_branch", slug)
+        if branch and subprocess.run(["git", "check-ref-format", "--branch", branch], capture_output=True).returncode:
+            raise ConfigError(f"muster: deploy_branch entry {slug}={branch} is not a valid branch name")
+        for key in ("release_rule", "live_check"):
+            if repo_value(key, slug) and not branch:
+                raise ConfigError(f"muster: {key} is set for {slug}, which has no deploy_branch")
+        if repo_value("rollback_rule", slug) == "by-itself" and not repo_value("live_check", slug):
+            raise ConfigError(f"muster: rollback_rule {slug}=by-itself needs a live_check for {slug}")
 
 
 def data_dir() -> Path:

@@ -313,6 +313,55 @@ def test_role_settings_are_in_the_plugin_schema():
         assert f"\n  {key}: " in text
 
 
+def test_no_rule_is_set_by_default():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7)
+    for key in config.REPO_KEYS:
+        assert config.DEFAULTS[key] == []
+        assert config.repo_value(key, "o/a") is None
+    assert config.merge_paths("o/a") == []
+    config.require()
+
+
+def test_a_whole_set_of_rules_passes():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7)
+    config.settings.update(merge_rule=["o/a=by-itself"], merge_paths=["o/a=src/, docs/decisions/,README.md"],
+                           deploy_branch=["O/A=production"], release_rule=["o/a=ask-me"],
+                           live_check=["o/a=curl -fsS https://x.test/health?v=1"], rollback_rule=["o/a=by-itself"])
+    config.require()
+    assert config.merge_paths("o/a") == ["src/", "docs/decisions/", "README.md"]
+    assert config.repo_value("deploy_branch", "o/a") == "production"
+    assert config.repo_value("live_check", "o/a").endswith("health?v=1")
+
+
+@pytest.mark.parametrize("changes, match", [
+    ({"merge_rule": "by-itself"}, "merge_rule"),
+    ({"merge_rule": ["o/a"]}, "owner/name=value"),
+    ({"merge_rule": ["o/a=auto"]}, "ask-me, by-itself"),
+    ({"merge_rule": ["o/b=ask-me"]}, "not in repos"),
+    ({"release_rule": ["o/a=never", "O/A=ask-me"], "deploy_branch": ["o/a=production"]}, "twice"),
+    ({"merge_rule": ["o/a=by-itself"]}, "needs a merge_paths entry"),
+    ({"merge_paths": ["o/a=/src/"]}, "merge_paths"),
+    ({"merge_paths": ["o/a=../x/"]}, "merge_paths"),
+    ({"merge_paths": ["o/a=src/*.py"]}, "merge_paths"),
+    ({"merge_paths": ["o/a=a\\b"]}, "merge_paths"),
+    ({"deploy_branch": ["o/a=bad..ref"]}, "deploy_branch"),
+    ({"release_rule": ["o/a=by-itself"]}, "has no deploy_branch"),
+    ({"live_check": ["o/a=true"]}, "has no deploy_branch"),
+    ({"rollback_rule": ["o/a=by-itself"], "deploy_branch": ["o/a=production"]}, "needs a live_check"),
+])
+def test_require_rejects_bad_rule_settings(changes, match):
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7)
+    config.settings.update(changes)
+    with pytest.raises(config.ConfigError, match=match):
+        config.require()
+
+
+def test_rule_settings_are_in_the_plugin_schema():
+    text = (Path(__file__).resolve().parent.parent / "plugin.yaml").read_text()
+    for key in config.REPO_KEYS:
+        assert f"\n  {key}: " in text
+
+
 def test_agent_model_belongs_to_the_configured_kind(monkeypatch):
     monkeypatch.setitem(config.settings, "agent_kind", "claude")
     monkeypatch.setitem(config.settings, "agent_model", "sonnet")
