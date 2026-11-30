@@ -165,7 +165,7 @@ none of this: its pull request stays a draft with its plan. If git or the push f
 else pushed to the branch, say), muster asks you instead of retrying on its own.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
-**Retry**, **Skip** and **Stop the pipeline**. Typed text is a retry with that text as a note in the next brief.
+**Retry**, **Skip** and **Stop the pipeline**. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
 Skip leaves the pull request a draft and blocks the card with what was skipped. Answer it where you answer any
 question (chat, or `muster decisions`).
 

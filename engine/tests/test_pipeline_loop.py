@@ -334,6 +334,43 @@ def test_a_typed_answer_retries_with_the_note(pipe):
     assert decisions.load(requests(pipe)[0]["id"])["outcome"] == "Retrying with your note"
 
 
+def test_a_note_reaches_the_reviewer_of_the_same_task(pipe):
+    stuck(pipe)
+    answer(pipe, "Use the fixture.")
+    advance(pipe)
+    pipe["fail"] = None
+    settle(pipe)
+    assert state(pipe)["step"] == "review"
+    assert "## A ruling from the human\n\nUse the fixture." in brief(pipe)
+
+
+def test_a_plain_retry_keeps_the_note(pipe):
+    stuck(pipe)
+    answer(pipe, "Use the fixture.")
+    advance(pipe)
+    settle(pipe)
+    assert len([r for r in requests(pipe) if r["status"] == "open"]) == 1
+    answer(pipe, "Retry")
+    advance(pipe)
+    assert "## A note from the human\n\nUse the fixture." in brief(pipe)
+
+
+def test_a_note_does_not_reach_the_branch_review(pipe, monkeypatch):
+    monkeypatch.setattr(pipeline, "review_lenses", lambda run: None)
+    s = state(pipe)
+    s["tasks"][0]["state"], s["at"] = "done", 1
+    pipeline.save(pipe["card"], s)
+    stuck(pipe)
+    answer(pipe, "Use the fixture.")
+    advance(pipe)
+    settle(pipe)
+    answer(pipe, "Skip")
+    advance(pipe)
+    advance(pipe)
+    assert state(pipe)["step"] == "branch-review" and state(pipe)["note"] is None
+    assert "Use the fixture." not in brief(pipe)
+
+
 @pytest.mark.parametrize("word", ["Skip", "SKIP", " skip "])
 def test_skip_discards_and_starts_the_next_task(pipe, word):
     stuck(pipe)
