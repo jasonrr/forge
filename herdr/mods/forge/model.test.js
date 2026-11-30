@@ -675,4 +675,5 @@ test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {
   assert.equal(draftBranch("Branch: `deps/bump-node`", "x"), "deps/bump-node");
   assert.equal(draftBranch("**Branch:** `Feature/Bad Name`", "lens-cap"), "feat/lens-cap");
   assert.equal(draftBranch(null, "lens-cap"), "feat/lens-cap");
+  assert.equal(draftBranch(null, "My_Feature v2"), "feat/my_feature-v2"); // the engine's branch rule takes lowercase only
 });
