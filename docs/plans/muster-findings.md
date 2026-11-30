@@ -145,6 +145,7 @@ Gathered by searching the transcripts in `~/.claude/projects/-Users-jasonrosoff-
 - **What happened:** every one-line task sat at "Dispatched · waiting for the builder to start" for ten minutes after its coder had finished. The end-of-turn hook writes `activity/stop` only when the run's `activity` folder exists (`progress.touch`), and `progress.launched` makes that folder after the brief is sent. A six-second turn ends first, the marker is skipped, and `pipeline.turn_ended` falls back to `IDLE_AFTER`.
 - **Command:** `muster launch --plan` of a one-line task; `muster flush` every 25 seconds changed nothing until the ten minutes were up.
 - **Expected:** the folder exists before the brief is sent, so the first turn's markers are always written.
+- **Fixed:** pull request #142, released as v0.14.1. A live one-line task then moved from coder to review in 49 seconds.
 
 ## 23. A run moves only on a flush, and its status does not say when nothing is flushing (phase 9 live run)
 
