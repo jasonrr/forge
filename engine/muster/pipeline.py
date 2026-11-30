@@ -454,7 +454,10 @@ def commit_plan(run, state):
     state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))
     save(run["card"], state)
     if state["pr"]:
-        publish.set_body(run, checklist(state["tasks"], link))
+        try:
+            publish.set_body(run, checklist(state["tasks"], link))
+        except core.CommandError as error:  # the commit is pushed: the next tick or skip writes the body with the links
+            runs.log(f"{run['card']} pipeline: plan links not posted yet: {error}")
 
 
 def close_sessions(run, state):

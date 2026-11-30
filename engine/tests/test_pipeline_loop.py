@@ -662,6 +662,19 @@ def test_a_tick_that_gh_briefly_refuses_is_repeated(pipe, monkeypatch):
     assert requests(pipe) == [] and state(pipe)["tasks"][0]["state"] == "pending"
 
 
+def test_a_plan_link_that_gh_briefly_refuses_waits_for_the_tick(pipe, monkeypatch):
+    def flaky(run, text):
+        raise core.CommandError("gh pr view: exit 1")
+    monkeypatch.setattr(publish, "set_body", flaky)  # only the plan link: the plan commit is already pushed
+    to_review(pipe)  # the finished coder is still judged
+    assert requests(pipe) == [] and state(pipe)["plan_committed"] is True
+    assert [c["message"] for c in pipe["commits"]] == ["Task 1: Do part one"]
+    monkeypatch.setattr(publish, "set_body", lambda run, text: pipe["bodies"].append(text))
+    findings(pipe)
+    settle(pipe)
+    assert f"({state(pipe)['plan_link']}#task-1)" in pipe["bodies"][-1]
+
+
 def test_the_skip_option_says_what_happens_to_the_uncommitted_changes(pipe):
     stuck(pipe)
     options = requests(pipe)[0]["questions"][0]["options"]
