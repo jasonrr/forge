@@ -24,6 +24,7 @@ esac
 ! git rev-parse -q --verify "refs/tags/v$new" >/dev/null || die "tag v$new already exists"
 
 bash hooks/session-start.test.sh
+bash hooks/standards.test.sh
 node --test show/*.test.mjs
 node --test herdr/mods/forge/model.test.js herdr/mods/forge/contract.test.js
 node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
