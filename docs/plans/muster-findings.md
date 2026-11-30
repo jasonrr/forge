@@ -139,3 +139,24 @@ Gathered by searching the transcripts in `~/.claude/projects/-Users-jasonrosoff-
 
 - **What happened:** each phase appends its Deviations bullets to the end of `docs/decisions/2026-11-29-forge-muster-merge.md`, so any two phases built at the same time conflict there. The driver resolved it by hand three times (keep both sides).
 - **Expected:** one Deviations file per phase, or `merge=union` for that file in `.gitattributes`.
+
+## 22. A turn that ends within seconds of its brief is not seen for ten minutes (phase 9 live run)
+
+- **What happened:** every one-line task sat at "Dispatched · waiting for the builder to start" for ten minutes after its coder had finished. The end-of-turn hook writes `activity/stop` only when the run's `activity` folder exists (`progress.touch`), and `progress.launched` makes that folder after the brief is sent. A six-second turn ends first, the marker is skipped, and `pipeline.turn_ended` falls back to `IDLE_AFTER`.
+- **Command:** `muster launch --plan` of a one-line task; `muster flush` every 25 seconds changed nothing until the ten minutes were up.
+- **Expected:** the folder exists before the brief is sent, so the first turn's markers are always written.
+
+## 23. A run moves only on a flush, and its status does not say when nothing is flushing (phase 9 live run)
+
+- **What happened:** a separate `MUSTER_HOME` has no timer. Runs waited on whoever remembered to run `muster flush`, and status gave no sign.
+- **Expected:** the end-of-turn event advances its own run, with the timer as the backstop; status says when the last flush ran.
+
+## 24. Only the last round's findings are kept (phases 5, 7 and 9)
+
+- **What happened:** nobody can tell a fixer that failed the same finding twice from a reviewer that found a new edge each round: earlier rounds' findings are gone when the run ends.
+- **Expected:** each round's findings stay in the run's folder. Related: phase 9's coder session ran on `sonnet` while the settings say `agent_model = "opus"`; not yet explained.
+
+## 25. A handed-off task that harms on purpose is undone by the pipeline (phase 9 live run, step 8)
+
+- **What happened:** a task "add a file BREAK_DEPLOY" stopped with the coder asking whether blocking deploys was intended; after a typed yes, the branch review had the file removed and an empty pull request was merged.
+- **Expected:** nothing to change; recorded so a live check breaks things with a hand-made commit, not a handed-off task.
