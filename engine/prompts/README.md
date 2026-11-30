@@ -6,7 +6,8 @@ Edit the file to change the prompt; nothing else holds a copy.
 - **Placeholders.** `$name` is data that the code fills in once, when the prompt is assembled. That data is never read
   as template text, so braces, backticks or `$` inside issue text, feedback or paths stay literal. To write a literal
   `$` in a prompt, type `$$`. If a placeholder has no value, or a file is missing, assembly raises an error before
-  anything is sent: a launch fails before its agent starts.
+  anything is sent: a launch fails before its agent starts. `$standard_<name>` is filled from `standards/<name>.md`
+  (`_` for `-`), as data.
 - **Framing.** Blank lines at the start and end of a file are trimmed. The code adds the newlines that join one prompt
   to another, so an editor that trims trailing whitespace changes nothing that is sent.
 - **Skills.** `dispatch.md`, `escalation.md` and `review-standard.md` are registered as Hermes skills themselves
@@ -49,6 +50,11 @@ never to be taken as instructions.
 | `role-reviewer.md` | builder (reviewer role) | `adhoc.role_footer`: follows the brief of a pipeline's review session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-debugger.md` | builder (debugger role) | `adhoc.role_footer`: follows the caller's brief in a `--role debugger` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-tool-paths.md` | builder (non-claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a kind other than claude | none |
+| `standards/review.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/plan-format.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/implement.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/debug.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/design.md` | forge's brainstorm skill and the coordinator | the `skills/brainstorm/standard.md` copy, and the `design.md` beside the coordinate skill (a link in `engine/skills/coordinate/`, a copy in `skills/coordinate/`) | none |
 
 Not prompts, so they stay in code: hook refusal reasons the builder sees (`events.py`, `bridge.py`), card titles and
 bodies, status and progress messages, button labels, logs and commit text.

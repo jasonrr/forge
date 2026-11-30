@@ -245,10 +245,20 @@ def notes_dir() -> Path:
 PROMPTS = Path(__file__).resolve().parent.parent / "prompts"
 
 
+def standard(name) -> str:
+    """prompts/standards/<name>.md: the one copy of a loop rule that forge's skills and the role prompts both read."""
+    return (PROMPTS / "standards" / f"{name}.md").read_text().strip("\n")
+
+
 def prompt(name, **values) -> str:
     """prompts/<name>.md, outer blank lines trimmed, with its $placeholders filled once with data (never re-read
-    as template). A missing file or placeholder raises, so nothing is sent with part of its instructions."""
-    return string.Template((PROMPTS / f"{name}.md").read_text().strip("\n")).substitute(values)
+    as template). A placeholder $standard_<x> is filled with standards/<x, _ as ->.md, as data like any other.
+    A missing file or placeholder raises, so nothing is sent with part of its instructions."""
+    template = string.Template((PROMPTS / f"{name}.md").read_text().strip("\n"))
+    for key in template.get_identifiers():
+        if key.startswith("standard_"):
+            values.setdefault(key, standard(key[len("standard_"):].replace("_", "-")))
+    return template.substitute(values)
 
 
 def workflow_path() -> Path:
