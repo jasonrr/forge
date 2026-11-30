@@ -88,3 +88,28 @@ Gathered by searching the transcripts in `~/.claude/projects/-Users-jasonrosoff-
 - **What happened:** `recommend: https://github.com/jasonrr/forge/pull/117 is still a draft`. The pipeline finished with task 3 skipped, blocked the card ("the pull request stays a draft") and stopped. The coordinator's review (suites run outside the wall, the open p1 fixed in 8bf6d80, three p2 issues filed) could not be recorded on the card; the merge decision went to Jason in the driver session instead.
 - **Expected:** a finished pipeline with a skipped task can still be reviewed and recommended (the skip named in the review), or the block says what the human does next to get there.
 - **Also:** the first try was refused for a summary without "Merge triggers: …" and "After merge: …" lines; `muster recommend --help` does not say the summary needs them.
+
+## 13. A check that needs `hermes` to exist cannot pass inside the wall (phase 3, task 4)
+
+- **Command:** the task's Verify, `bash scripts/test-engine.sh … tests/test_cleanup.py …`, run by the coder and by muster inside the wall.
+- **What happened:** 189 tests failed with `ConfigError: muster: cannot find the hermes executable on PATH or in ~/.local/bin`. A role cannot see the home folder. The plan's reviewer had tried the files with `hermes` off PATH but with home readable, so it passed there. The coder wrote `BLOCKED.md` and the pipeline stopped.
+- **Expected:** config validation in tests does not depend on what is installed in the home folder.
+- **Done:** ruling at the stop; `engine/tests/bin/hermes` (a stand-in) is appended to PATH by `engine/tests/conftest.py`. Merged with phase 3.
+
+## 14. A bare `mktemp -d` cannot work inside the wall on macOS (phase 3, task 5)
+
+- **Command:** `bash hooks/session-start.test.sh` in a task's Verify.
+- **What happened:** `mktemp: mkdtemp failed on /var/folders/…/T/tmp.XXXX: Operation not permitted`. On macOS `mktemp -d` with no template uses the per-user temp folder and ignores `TMPDIR`. The pipeline stopped.
+- **Expected:** a repo's own script tests run inside the wall.
+- **Done:** ruling at the stop; the three script tests use `mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX"`. Merged with phase 3. Any other repo handed off will meet the same thing: worth a line in the plan-format standard.
+
+## 15. A reviewer ran the whole suite inside the wall (phase 3, task 4)
+
+- **What happened:** after a ruling changed `conftest.py`, the reviewer ran the whole engine suite twice inside the wall (13 minutes, 60 failures that were the wall's). Its brief said a wider run is the coordinator's, but not "do not run it" as the coder's does.
+- **Done:** the reviewer brief now says so (#133).
+
+## 16. Three review rounds, three new p2 edges each time (phase 3, task 5)
+
+- **What happened:** each fix round on the skills' hand-off text drew new p2 findings in neighbouring text; the round limit stopped the pipeline. A p2 blocks a task the same as a p1.
+- **Expected:** open question: should a p2 that is an edge outside the task's own text be parked by the pipeline (a comment on the pull request) instead of costing a round?
+- **Done:** ruled accepted at the stop and parked in forge#132.
