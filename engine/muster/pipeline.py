@@ -1194,6 +1194,9 @@ def retry(run, state):
         task["rounds"] = min(task["rounds"], MAX_ROUNDS)  # one more round
     elif step == "plan":
         state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
+    if (kind(decision) == "retry" and step in ("coder", "branch-fix")
+            and (state["why"] or "").startswith("publishing failed")):  # the work is in the worktree: publish it again
+        return answered(run, state)
     if step in ("coder", "plan"):
         state["feedback"] = state["feedback"] or "> " + adhoc.said(state["why"] or "")  # why the last attempt stopped
     answered(run, state)

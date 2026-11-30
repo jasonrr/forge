@@ -49,7 +49,7 @@ def fakes(board, srt, monkeypatch):
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
     monkeypatch.setattr(events, "muster_pages", lambda directory, link, bridged: False)  # no Hermes gateway here
     p = {"board": board, "world": board["world"], "calls": [], "commits": [], "bodies": [], "comments": [],
-         "waits": [], "staged": [], "plan_commits": [], "head": "base0", "fail": None, "discard": None, "ran": srt}
+         "waits": [], "staged": [], "plan_commits": [], "head": "base0", "fail": None, "refuse": 0, "discard": None, "ran": srt}
 
     def rec(name, result=None):
         def fake(run, *a, **kw):
@@ -61,6 +61,9 @@ def fakes(board, srt, monkeypatch):
 
     def commit(run, message=None, draft=False, pr_body=None):
         p["calls"].append("publish")
+        if p["refuse"] > 0:
+            p["refuse"] -= 1
+            raise core.CommandError("git push: exit 1")
         if message.startswith("plan: "):  # a --plan run's first commit, kept apart from the task commits
             p["plan_commits"].append(message)
             return
@@ -190,6 +193,21 @@ def test_advance_reloads_run_json_under_the_lock(pipe, monkeypatch):
     monkeypatch.setattr(pipeline, "ensure_sessions", lambda run, state: seen.append(run.get("marker")))
     pipeline.advance(stale)
     assert seen == ["newer"]
+
+
+def test_retry_after_a_refused_publish_starts_no_new_session(pipe):
+    pipe["refuse"] = 1
+    settle(pipe)
+    [req] = requests(pipe)
+    assert state(pipe)["why"].startswith("publishing failed") and req["status"] == "open"
+    seq = state(pipe)["seq"]  # one more per session started
+    answer(pipe, "Retry")
+    for _ in range(3):
+        advance(pipe)
+        if state(pipe)["step"] != "coder":
+            break
+    assert [c["message"] for c in pipe["commits"]] == ["Task 1: Do part one"]
+    assert state(pipe)["step"] == "review" and state(pipe)["seq"] == seq + 1
 
 
 def test_a_working_agent_is_left_alone_and_an_idle_one_waits_for_its_stop_hook(pipe, monkeypatch):

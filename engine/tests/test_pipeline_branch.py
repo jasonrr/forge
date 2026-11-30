@@ -203,6 +203,23 @@ def test_a_failing_check_after_the_fix_stops_and_retry_restarts_the_fix_coder(br
     assert s["step"] == "branch-fix" and s["sessions"][0]["tab"] == "branch-coder" and s["seq"] == seq + 1
 
 
+def test_retry_after_a_refused_branch_fix_publish_starts_no_new_session(br):
+    built(br)
+    reviewed(br, ["p1"], [])
+    br["refuse"] = 1
+    settle(br)
+    [req] = requests(br)
+    assert state(br)["why"].startswith("publishing failed") and req["status"] == "open"
+    seq = state(br)["seq"]
+    answer(br, "Retry")
+    for _ in range(3):
+        advance(br)
+        if state(br)["step"] != "branch-fix":
+            break
+    assert br["commits"][-1]["message"] == "Fix the branch review's p1 findings"
+    assert state(br)["step"] == "branch-rereview" and state(br)["seq"] == seq + 1
+
+
 def test_a_skipped_task_reviews_the_branch_then_blocks_with_the_draft(br):
     stuck(br)
     answer(br, "Skip")
