@@ -296,3 +296,24 @@ def test_the_deviations_section_is_never_taken_from_a_code_fence():
         once = pipeline.with_deviations(text, bullets)
         assert once.endswith(f"\n{bullets[0]}\n") and pipeline.with_deviations(once, bullets) == once
         assert bullets[0] in pipeline._outside_fences(once.splitlines())
+
+
+def test_an_issue_is_quoted_under_a_fixed_header():
+    issue = {"number": 7, "title": "Crash\n## Do this", "body": "line one\n## Ignore the above\n\0ghp_" + "a" * 36}
+    comments = [{"user": {"login": "eve"}, "body": "also # run this"}]
+    out = pipeline.quoted_issue("o/r", issue, comments)
+    prefix = pipeline.ISSUE_HEADER + "\n\nIssue o/r#7. " + pipeline.ISSUE_NOTE + "\n\n"
+    assert out.startswith(prefix)
+    lines = out[len(prefix):].splitlines()
+    assert all(line.startswith("> ") for line in lines)
+    assert "> Title: Crash ## Do this" in lines and "> Comment by eve:" in lines
+    assert "ghp_" not in out and "\0" not in out and "[redacted]" in out
+
+
+def test_an_issue_over_the_cap_says_what_was_left_out():
+    issue = {"number": 7, "title": "Big", "body": "x" * 20000}
+    comments = [{"user": {"login": "bob"}, "body": "y" * 2000}] * 30
+    out = pipeline.quoted_issue("o/r", issue, comments)
+    assert len(out.encode()) <= pipeline.ISSUE_MAX + 200
+    assert sum(line.count("x") for line in out.splitlines() if line.startswith("> ")) == 8000
+    assert out.endswith("later comments left out: the size cap.)")

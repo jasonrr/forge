@@ -1084,3 +1084,31 @@ def test_prepare_env_finds_orca_and_lsof_under_crons_path(monkeypatch):
     core.prepare_env()
     path = os.environ["PATH"].split(":")
     assert "/Applications/Orca.app/Contents/Resources/bin" in path and "/usr/sbin" in path
+
+
+def test_issue_data_is_two_gh_reads_and_refuses_what_is_not_an_open_issue(monkeypatch):
+    calls = []
+    issue = {"number": 7, "state": "open", "title": "t", "body": "b"}
+
+    def fake(argv):
+        calls.append(argv)
+        if argv[-1].endswith("repos/o/r/issues/7"):
+            return json.dumps(issue)
+        assert argv[-1].endswith("repos/o/r/issues/7/comments?per_page=100")
+        return "[]"
+
+    monkeypatch.setattr(core, "run", fake)
+    assert intake.issue_data("o/r", 7) == (issue, [])
+    assert [argv[:2] for argv in calls] == [["gh", "api"]] * 2
+    for change in ({"state": "closed"}, {"pull_request": {"url": "x"}}):
+        issue = {"number": 7, "state": "open", "title": "t", "body": "b", **change}
+        with pytest.raises(core.LaunchError, match="is not an open issue"):
+            intake.issue_data("o/r", 7)
+
+
+def test_the_old_builders_brief_file_never_holds_issue_text(tmp_path, monkeypatch):
+    calls = []
+    fake, worktree, git_dir = fake_world(tmp_path, calls)
+    monkeypatch.setattr(core, "run", fake)
+    assert tick() == 0
+    assert "Add a unit test" not in (git_dir / core.BRIEF_FILE).read_text()

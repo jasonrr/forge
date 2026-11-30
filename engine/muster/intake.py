@@ -124,6 +124,16 @@ def timeline(repo, number):
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
+def issue_data(repo, number):
+    """(issue, comments) as GitHub has them now, read with muster's own gh login: the issue and its first 100
+    comments, oldest first. LaunchError for a pull request or an issue that is not open. What this returns goes only
+    into a role's brief, quoted (pipeline.quoted_issue): never into brief()."""
+    issue = json.loads(core.run(["gh", "api", f"repos/{repo}/issues/{number}"]))
+    if "pull_request" in issue or issue.get("state") != "open":
+        raise core.LaunchError(f"{repo}#{number} is not an open issue")
+    return issue, json.loads(core.run(["gh", "api", f"repos/{repo}/issues/{number}/comments?per_page=100"]))
+
+
 def project_status(repo, number):
     """Set the issue's Status in the configured GitHub Project; one line saying what happened, or None when unset.
     Ids are resolved every launch, never hard-coded."""
