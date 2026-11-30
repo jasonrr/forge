@@ -6,6 +6,7 @@ import fcntl
 import hashlib
 import json
 import os
+import shlex
 import time
 
 from . import adhoc, config, core, decisions, launcher, progress, runs, status
@@ -117,6 +118,10 @@ def notice(ledger, key, title, line):
 OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
 HEADER, NOW, LATER = "Release", "Release now", "Hold for later"
 SHOWN = 20  # commits a request lists; the rest are counted
+DEPLOY_WAIT = 60 * 60  # s from the release to a passing check before it counts as failed
+RUN_GRACE = 5 * 60  # s to wait for a deploy run to appear; also the least time three failed checks span
+CHECK_TRIES = 3  # failed checks in a row, one a pass, once the deploy run has ended
+PASSED = ("success", "skipped", "neutral")
 
 
 def path(repo):
@@ -740,8 +745,179 @@ def merges():
             runs.log(f"release merge {rid}: {caught!r}")
 
 
+RUNS = "databaseId,status,conclusion,url,workflowName"
+
+
+def to_check(rec):
+    rec["deploy"].update(state="checking", checking_at=time.time())
+    save(rec)
+
+
+def follow(repo, rec):
+    """For a deploy `following`: read the deploy branch's push runs for its commit. One still running is waited for,
+    up to DEPLOY_WAIT; one that did not pass fails the deploy; once all passed, the live check runs. A branch that
+    starts no run gets RUN_GRACE to show one, then goes to the check with `run` None. Reads only: a replay reads again."""
+    d = rec["deploy"]
+    found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", d["sha"], "--branch", rec["branch"],
+                                 "--event", "push", "--json", RUNS], env=decisions.human_gh_env()))
+    if not found:
+        if time.time() - d["moved_at"] >= RUN_GRACE:
+            to_check(rec)
+        return
+    running = next((r for r in found if r["status"] != "completed"), None)
+    if running:
+        d["run"] = running
+        save(rec)
+        if time.time() - d["moved_at"] > DEPLOY_WAIT:
+            failed(repo, rec, f"the deploy did not end within {DEPLOY_WAIT // 60} minutes", running)
+        return
+    broke = next((r for r in found if r["conclusion"] not in PASSED), None)
+    if broke:
+        failed(repo, rec, "the deploy failed", broke)
+        return
+    d["run"] = max(found, key=lambda r: r["databaseId"])
+    to_check(rec)
+
+
+def check(repo, rec):
+    """For a deploy `checking`: run the repo's live check, one try a pass. A repo with none is released, never live.
+    A check that passed and was not saved runs again on the next pass, which is harmless."""
+    if not config.repo_value("live_check", repo):
+        settle(repo, rec, "released")
+        return
+    d, command = rec["deploy"], config.repo_value("live_check", repo)
+    folder = config.data_dir() / "release" / "check"  # empty, and outside every checkout: a merged change cannot reach it
+    folder.mkdir(parents=True, exist_ok=True)
+    env = {**decisions.human_gh_env(), "LIVE_SHA": d["sha"], "LIVE_BRANCH": rec["branch"], "LIVE_REPO": repo}
+    try:
+        core.run(["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {command}"], env=env)
+    except core.CommandError as error:
+        d.update(tries=d["tries"] + 1, output=str(error)[-4000:])
+        save(rec)
+        late = time.time() - d["moved_at"] > DEPLOY_WAIT
+        spread = time.time() - (d.get("checking_at") or time.time()) >= RUN_GRACE  # three tries over five minutes at least
+        if late or (d["run"] and d["tries"] >= CHECK_TRIES and spread):
+            failed(repo, rec, f"the live check did not pass within {DEPLOY_WAIT // 60} minutes" if late and not d["run"]
+                   else "the live check failed after the deploy passed", None)
+        return
+    settle(repo, rec, "live")
+
+
+def cards_of(rec):
+    """The deploy's changes, and the newest of them (None for a deploy that carried none)."""
+    cards = [c for c in rec["changes"] if c["card"] in rec["deploy"]["cards"]]
+    return cards, max(cards, key=lambda c: c["merged_at"] or "", default=None)
+
+
+def tell_about(repo, rec, change, key, what, line):
+    if change is not None:
+        title = decisions.short({"title": change["title"], "repo": repo, "card": change["card"]})
+        tell(change["card"], key, f"{title}: {what}", line)
+
+
+def settle(repo, rec, state):
+    """The deploy ended well: `live` (its check passed) or `released` (the repo names no check). One save, then one
+    notice keyed by the commit, so a replay tells once. A live release also makes live every change not live or still
+    deploying that was merged before what it carried: the branch now holds it. A roll back's cards read rolled back."""
+    d, now = rec["deploy"], time.time()
+    cards, newest = cards_of(rec)
+    for c in cards:
+        if d["rollback"]:
+            c["state"] = "rolled-back"
+        elif state == "live":
+            c.update(state="live", live_at=now)
+        else:
+            c["state"] = "released"
+    if state == "live":
+        if newest and not d["rollback"]:
+            for c in rec["changes"]:
+                if c not in cards and c["state"] in ("not-live", "deploying") and (
+                        c["merged_at"] or "") <= (newest["merged_at"] or ""):
+                    c.update(state="live", live_at=now)
+        rec["live"] = d["sha"]
+    d["state"] = state
+    save(rec)
+    if newest is None:
+        return
+    branch, pr = rec["branch"], f"PR #{newest['number']} {newest['title']}"
+    when = f"{'merged' if branch == rec['base'] else f'released to {branch}'} {progress.hm(d['moved_at'])}"
+    others = len(cards) - 1
+    if d["rollback"]:
+        line = (f"↩️ Rolled back · {pr} · the revert is live on {branch} · checked {progress.hm(now)}" if state == "live"
+                else f"↩️ Rolled back · {pr} · the revert is released to {branch} · the deploy passed · not checked "
+                     "live")
+        what = "rolled back"
+    elif state == "live":
+        line = f"✅ Live · {pr} · {when} · checked {progress.hm(now)}" + (
+            f" · with {others} other change{'s' * (others != 1)}" if others else "")
+        what = "live"
+    else:
+        line = f"✅ {pr} · {when} · the deploy passed · not checked live"
+        what = "released"
+    tell_about(repo, rec, newest, f"{state}:{d['sha']}", what, line)
+
+
+def failed(repo, rec, what, run=None):
+    """The deploy did not go live. Its cards read not live (a roll back's stay as they are), one save, one notice keyed
+    by the commit. Nothing else: tasks 7 and 8 act on a `failed` deploy in their own pass, which resumes after a
+    crash."""
+    d = rec["deploy"]
+    d.update(state="failed", why=what, failed_at=time.time(), failed_run=run)
+    cards, newest = cards_of(rec)
+    if not d["rollback"]:
+        for c in cards:
+            c["state"] = "not-live"
+    save(rec)
+    if newest is not None:
+        tell_about(repo, rec, newest, f"failed:{d['sha']}", "not live",
+                   f"⚠️ Not live · PR #{newest['number']} {newest['title']} · {what}. Nothing was rolled back.")
+
+
+SETTLED = ("left", "fixing", "stuck")  # a failed deploy tasks 7 and 8 finished with: its not-live line is final
+
+
+def words(change):
+    """(key, text, final) for progress.state: where this run's merged change is on its way to live, or None while
+    nothing is released (merged, asked) or nothing will be (never, closed)."""
+    state, d = change["state"], change.get("deploy") or {}
+    pr, branch, sha = f"PR #{change['number']}", change["branch"], change["sha"]
+    if state == "held":
+        return f"held:{sha}", f"⏸ {pr} merged · held for later", False
+    if state == "deploying":
+        where = (f"merged · {branch} deploys" if branch == change["base"]
+                 else f"released to {branch}" + (f" {progress.hm(d['moved_at'])}" if d.get("moved_at") else ""))
+        doing = "running the live check" if d.get("state") == "checking" else "following the deploy"
+        return f"deploying:{d.get('state')}:{d.get('sha')}", f"🚀 {pr} {where} · {doing}", False
+    if state == "live":
+        return f"live:{sha}", f"✅ Live · {pr} on {branch} · checked {progress.hm(change['live_at'])}", True
+    if state == "released":
+        return f"finished:{sha}", f"✅ {pr} released to {branch} · not checked live", True
+    if state == "not-live":
+        why = f" · {d['why']}" if d.get("why") else ""
+        return (f"not-live:{d.get('state')}:{d.get('sha')}", f"⚠️ Not live · {pr} on {branch}{why}",
+                d.get("state") in SETTLED)
+    if state == "rolled-back":
+        return f"rolled-back:{sha}", f"↩️ Rolled back · {pr} · reverted on {branch}", True
+    return None
+
+
+def deploys():
+    """The pass: follow each deploy still followed, then run its live check."""
+    for repo, rec in every():
+        if not rec["deploy"]:
+            continue
+        try:
+            if rec["deploy"]["state"] == "following":
+                follow(repo, rec)
+            if rec["deploy"]["state"] == "checking":
+                check(repo, rec)
+        except Exception as caught:  # noqa: BLE001 - one repo must not stop another
+            runs.log(f"release deploys {repo}: {caught!r}")
+
+
 PASSES = [merges, retell]  # tasks 4 to 8 add theirs
 PASSES.append(releases)
+PASSES.append(deploys)
 
 
 def tick():

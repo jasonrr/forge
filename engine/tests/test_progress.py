@@ -2,7 +2,9 @@ import json
 import os
 import time
 
-from muster import config, launcher, progress
+import pytest
+
+from muster import config, launcher, progress, release
 
 NOW = 1_800_000_000.0
 L = "t_run1"
@@ -334,3 +336,61 @@ def test_a_decision_outlives_the_builders_session():
     received(directory, NOW - 3000)
     at("end", NOW - 300)
     assert state(waits=[(NOW - 100, "PR #9")])[1] == f"🟡 Your decision: PR #9 · since {hm(NOW - 100)}"
+
+
+def released_change(state, deploy=None, branch="production", **fields):
+    """A change as release.of returns it for L."""
+    return {"card": L, "number": 7, "pr": "https://github.com/o/r/pull/7", "sha": "c7", "title": "Export CSV",
+            "merged_at": "2027-01-15T08:00:00Z", "state": state, "request": None, "decision": None, "repo": "o/r",
+            "branch": branch, "base": "main", "deploy": deploy and {"sha": "c7", "cards": [L], "moved_at": NOW - 600,
+                                                                     "state": deploy, "run": None, "tries": 0},
+            **fields}
+
+
+@pytest.mark.parametrize("change, key, start, final, end", [
+    (released_change("held"), "held", "⏸ PR #7 merged · held for later", False, ""),
+    (released_change("deploying", "following"), "deploying", "🚀 PR #7 released to production", False,
+     "following the deploy"),
+    (released_change("deploying", "checking"), "deploying", "🚀 PR #7 released to production", False,
+     "running the live check"),
+    (released_change("deploying", "following", branch="main"), "deploying", "🚀 PR #7 merged · main deploys", False,
+     "following the deploy"),
+    (released_change("live", "live", live_at=NOW - 60), "live", "✅ Live · PR #7 on production · checked ", True,
+     hm(NOW - 60)),
+    (released_change("released", "released"), "finished", "✅ PR #7 released to production · not checked live", True,
+     ""),
+    (released_change("not-live", "failed"), "not-live", "⚠️ Not live · PR #7 on production", False, ""),
+    (released_change("not-live", "left"), "not-live", "⚠️ Not live · PR #7 on production", True, ""),
+    (released_change("rolled-back"), "rolled-back", "↩️ Rolled back · PR #7", True, ""),
+])
+def test_a_released_run_says_where_its_release_is(monkeypatch, change, key, start, final, end):
+    launched()
+    monkeypatch.setattr(release, "of", lambda ledger: change if ledger == L else None)
+    got_key, text, got_final = state()
+    assert (got_key.split(":")[0], got_final) == (key, final)
+    assert text.startswith(start) and text.endswith(end)
+
+
+def test_a_released_runs_key_changes_as_its_deploy_moves(monkeypatch):
+    launched()
+    keys = []
+    for deploy in ("following", "checking"):
+        monkeypatch.setattr(release, "of", lambda ledger, d=deploy: released_change("deploying", d))
+        keys.append(state()[0])
+    assert keys[0] != keys[1]
+
+
+def test_an_open_request_still_outranks_the_release(monkeypatch):
+    launched()
+    monkeypatch.setattr(release, "of", lambda ledger: released_change("held"))
+    waits = [(NOW - 100, "question")]
+    for ref in (None, {"state": "closing", "resolved_at": 5}):
+        key, _, final = state(waits=waits, ref=ref)
+        assert key.startswith("waiting:") and not final
+
+
+def test_a_run_with_no_release_reads_as_before(monkeypatch):
+    launched()
+    monkeypatch.setattr(release, "of", lambda ledger: None)
+    assert state(ref={"state": "closing", "resolved_at": 5}) == ("finished", "✅ Finished · the pull request merged", True)
+    assert state(waits=[(NOW - 100, "question")], ref={"state": "closing", "resolved_at": 5})[0] == "finished"

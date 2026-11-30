@@ -2,6 +2,7 @@
 
 import json
 import os
+import shlex
 import time
 
 import pytest
@@ -34,6 +35,7 @@ class FakeGh:
         self.calls, self.prs, self.files, self.count = [], {}, {}, {}
         self.branches = {"main": ["c0"], "production": ["c0"]}  # each branch's commits, oldest first
         self.messages, self.merged, self.refuse_patch = {}, 0, False
+        self.runs, self.check = {}, 0  # deploy runs by commit; the live check's exit status
 
     def merge(self, number, title):
         """A squash merge of pull request `number` into main: the merge commit is c<number>."""
@@ -64,6 +66,15 @@ class FakeGh:
 
     def __call__(self, argv, env=None, **_):
         self.calls.append((argv, env))
+        if argv[:2] == ["/bin/sh", "-c"]:
+            if self.check:
+                raise core.CommandError("sh -c: exit 1\nhealth: 503")
+            return ""
+        if argv[:3] == ["gh", "run", "list"]:
+            sha, branch = argv[argv.index("--commit") + 1], argv[argv.index("--branch") + 1]
+            assert argv == ["gh", "run", "list", "-R", "o/r", "--commit", sha, "--branch", branch, "--event", "push",
+                            "--json", "databaseId,status,conclusion,url,workflowName"], argv
+            return json.dumps(self.runs.get(sha, []))
         if argv[:3] == ["gh", "pr", "view"] and argv[3] in self.prs:
             fields = argv[argv.index("--json") + 1].split(",")
             return json.dumps({k: v for k, v in self.prs[argv[3]].items() if k in fields})
@@ -1111,3 +1122,208 @@ def test_a_compare_that_fails_refuses_the_release_and_says_why(shipped, monkeypa
     assert changes()[9]["state"] == "asked" and decisions.load(changes()[9]["request"])["status"] == "open"
     release.releases()
     assert patches(shipped) == [] and changes()[7]["state"] == "held"
+
+
+# -- following the deploy and checking it live (task 6) -------------------------------------------------------------
+
+T0 = 1_800_000_000.0
+CHECK = "curl -fsS https://x.test/health"
+
+
+@pytest.fixture
+def deploying(shipped, monkeypatch):
+    """A clock the test moves, and a recorder in place of the board's notice."""
+    clock, told = [T0], []
+    monkeypatch.setattr(time, "time", lambda: clock[0])
+    monkeypatch.setattr(release, "notice", lambda ledger, key, title, line: told.append((ledger, key, line)) or True)
+    shipped.clock, shipped.told = clock, told
+    return shipped
+
+
+@pytest.fixture
+def released(deploying):
+    def make(numbers=(7,), **settings):
+        """Each number merged as PR #<n> from the run t_<n>, then released by itself: the deploy is `following`."""
+        config.settings.update(release_rule=["o/r=by-itself"], **settings)
+        for n in numbers:
+            finished(deploying, f"t_{n}", n, f"Change {n}")
+            deploying.merge(n, f"Change {n}")
+        release.releases()
+        rec = release.load("o/r")
+        assert rec["deploy"]["state"] == "following"
+        return rec
+
+    return make
+
+
+def later(gh, minutes, since=T0):
+    gh.clock[0] = since + 60 * minutes
+
+
+def deploy_run(status="completed", conclusion="success", n=1):
+    return {"databaseId": n, "status": status, "conclusion": conclusion, "workflowName": "deploy",
+            "url": f"https://github.com/o/r/actions/runs/{n}"}
+
+
+def deploy():
+    return release.load("o/r")["deploy"]
+
+
+def live_checks(gh):
+    return [(argv, env) for argv, env in gh.calls if argv[:2] == ["/bin/sh", "-c"]]
+
+
+def failing(monkeypatch):
+    calls = []
+    monkeypatch.setattr(release, "failed", lambda repo, rec, what, run=None: calls.append((what, run)))
+    return calls
+
+
+def test_a_deploy_run_that_still_runs_is_waited_for(deploying, released):
+    released()
+    deploying.runs["c7"] = [deploy_run("in_progress", None)]
+    release.deploys()
+    assert deploy()["state"] == "following" and deploy()["run"]["url"] == deploy_run()["url"]
+    assert live_checks(deploying) == [] and deploying.told == []
+
+
+def test_no_deploy_run_waits_five_minutes_then_goes_to_the_check(deploying, released):
+    released()
+    later(deploying, 4)
+    release.follow("o/r", release.load("o/r"))
+    assert deploy()["state"] == "following" and "checking_at" not in deploy()
+    later(deploying, 6)
+    release.follow("o/r", release.load("o/r"))
+    assert (deploy()["state"], deploy()["checking_at"], deploy()["run"]) == ("checking", T0 + 360, None)
+
+
+def test_a_passing_check_marks_every_carried_change_live_and_tells_once(deploying, released, monkeypatch):
+    monkeypatch.setenv("GH_CONFIG_DIR", "/bot")
+    released((7, 9), live_check=[f"o/r={CHECK}"])
+    deploying.runs["c9"] = [deploy_run()]
+    release.deploys()
+    release.deploys()
+    folder = config.data_dir() / "release" / "check"
+    [(argv, env)] = live_checks(deploying)
+    assert argv == ["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {CHECK}"]
+    assert folder.is_dir() and list(folder.iterdir()) == []
+    assert (env["LIVE_SHA"], env["LIVE_BRANCH"], env["LIVE_REPO"]) == ("c9", "production", "o/r")
+    assert "GH_CONFIG_DIR" not in env
+    assert [(c["state"], c["live_at"]) for c in changes().values()] == [("live", T0)] * 2
+    rec = release.load("o/r")
+    assert rec["live"] == "c9" and rec["deploy"]["state"] == "live"
+    [(ledger, key, line)] = deploying.told
+    assert (ledger, key) == ("t_9", "live:c9")
+    assert line.startswith("✅ Live · PR #9") and "released to production" in line and " · checked " in line
+    assert line.endswith(" · with 1 other change")
+
+
+def test_a_repo_with_no_live_check_is_released_never_live(deploying, released):
+    released((7, 9))
+    deploying.runs["c9"] = [deploy_run()]
+    release.deploys()
+    assert [c["state"] for c in changes().values()] == ["released"] * 2 and deploy()["state"] == "released"
+    assert release.load("o/r")["live"] is None and live_checks(deploying) == []
+    [(_, key, line)] = deploying.told
+    assert key == "released:c9" and line.startswith("✅ PR #9 Change 9 · released to production ")
+    assert line.endswith(" · the deploy passed · not checked live")
+
+
+def test_a_failed_deploy_run_fails_at_once(deploying, released, monkeypatch):
+    released(live_check=[f"o/r={CHECK}"])
+    calls = failing(monkeypatch)
+    deploying.runs["c7"] = [deploy_run(n=1), deploy_run(conclusion="failure", n=2)]
+    release.deploys()
+    assert calls == [("the deploy failed", deploy_run(conclusion="failure", n=2))]
+    assert live_checks(deploying) == []
+
+
+def test_a_check_that_fails_three_times_over_five_minutes_fails(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.check, deploying.runs["c7"] = 1, [deploy_run()]
+    for minute in (0, 1, 2):
+        later(deploying, minute)
+        release.deploys()
+    assert (deploy()["state"], deploy()["tries"]) == ("checking", 3)
+    later(deploying, 6)
+    release.deploys()
+    d = deploy()
+    assert (d["state"], d["why"], d["failed_at"], d["failed_run"]) == (
+        "failed", "the live check failed after the deploy passed", T0 + 360, None)
+    assert d["output"].endswith("health: 503") and d["tries"] == 4
+    assert changes()[7]["state"] == "not-live"
+    [(_, key, line)] = deploying.told
+    assert key == "failed:c7"
+    assert line == "⚠️ Not live · PR #7 Change 7 · the live check failed after the deploy passed. Nothing was rolled back."
+    release.deploys()
+    assert len(deploying.told) == 1 and len(live_checks(deploying)) == 4
+
+
+def test_an_hour_without_a_passing_check_fails(deploying, released, monkeypatch):
+    released(live_check=[f"o/r={CHECK}"])
+    calls = failing(monkeypatch)
+    deploying.runs["c7"] = [deploy_run("in_progress", None)]
+    later(deploying, 59)
+    release.deploys()
+    assert calls == []
+    later(deploying, 61)
+    release.deploys()
+    assert calls == [("the deploy did not end within 60 minutes", deploy_run("in_progress", None))]
+
+    calls.clear()
+    deploying.runs.clear()
+    deploying.check = 1
+    since = deploying.clock[0]
+    rec = release.load("o/r")
+    rec["deploy"].update(run=None, moved_at=since)
+    release.save(rec)
+    for minute in (6, 7, 8, 30):
+        later(deploying, minute, since)
+        release.deploys()
+    assert calls == [] and deploy()["tries"] == 4
+    later(deploying, 61, since)
+    release.deploys()
+    assert calls == [("the live check did not pass within 60 minutes", None)]
+
+
+def test_a_newer_release_takes_over_the_one_being_followed(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert (deploy()["sha"], deploy()["cards"]) == ("c9", ["t_7", "t_9"])
+    deploying.runs["c9"] = [deploy_run()]
+    release.deploys()
+    release.deploys()
+    assert [c["state"] for c in changes().values()] == ["live", "live"]
+    assert [key for _, key, _ in deploying.told] == ["live:c9"]
+
+
+def test_a_later_live_release_makes_an_earlier_not_live_change_live(deploying, released):
+    released(live_check=[f"o/r={CHECK}"])
+    deploying.runs["c7"] = [deploy_run(conclusion="failure")]
+    release.deploys()
+    assert changes()[7]["state"] == "not-live" and deploy()["state"] == "failed"
+    rec = release.load("o/r")
+    rec["changes"].append({**rec["changes"][0], "card": "t_6", "number": 6, "sha": "c6", "state": "rolled-back"})
+    release.save(rec)
+    finished(deploying, "t_9", 9, "Change 9")
+    deploying.merge(9, "Change 9")
+    release.releases()
+    assert deploy()["cards"] == ["t_9"]
+    deploying.runs["c9"] = [deploy_run()]
+    release.deploys()
+    assert [(n, c["state"]) for n, c in changes().items()] == [(7, "live"), (6, "rolled-back"), (9, "live")]
+    assert release.load("o/r")["live"] == "c9"
+
+    rec = release.load("o/r")
+    next(c for c in rec["changes"] if c["number"] == 7)["state"] = "not-live"
+    release.begin_deploy("o/r", rec, "r1", ["r1"], cards=["t_9"], rollback=True)
+    deploying.runs["r1"] = [deploy_run()]
+    release.deploys()
+    assert [(n, c["state"]) for n, c in changes().items()] == [(7, "not-live"), (6, "rolled-back"),
+                                                               (9, "rolled-back")]
+    assert release.load("o/r")["live"] == "r1" and deploy()["state"] == "live"
+    key, line = deploying.told[-1][1:]
+    assert key == "live:r1"
+    assert line.startswith("↩️ Rolled back · PR #9 Change 9 · the revert is live on production · checked ")
