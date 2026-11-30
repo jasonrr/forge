@@ -51,7 +51,9 @@ export function planTasks(planText, prBody) {
   return out;
 }
 
-const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision"]); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
+const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision"]);
+// Whether a run owns its worktree now (a builder is or may be at work, or the human must decide): Home then offers no next step, no shelve, no second agent there.
+export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 const asks = (requests, run) => (requests ?? []).filter((q) => q.ledger === run.card && q.backend === run.backend);
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).

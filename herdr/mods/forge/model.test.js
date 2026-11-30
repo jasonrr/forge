@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLine, answerArgv, isMerge } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, runLine, answerArgv, isMerge } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -595,6 +595,11 @@ test("tracks with a run: a request or `waiting` needs you, a working run is in f
   assert.equal(tr({ runs: [{ ...RUN, blocked: "launch failed at pane: no window" }] }).group, "needs"); // a blocked launch needs you even while the state text says working
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }], prs: [{ ...input().prs[0], state: "MERGED" }] }).group, "done");
   assert.equal(tr({ runs: [{ ...RUN, state: "turn" }] }).group, "hold");
+});
+test("runLive: a run whose builder is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
+  for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
+  for (const state of ["ended", "turn", "reviewed", "finished"]) assert.equal(runLive({ state, blocked: null }), false, state);
+  assert.equal(runLive({ state: "ended", blocked: "launch failed" }), true); assert.equal(runLive(null), false);
 });
 test("runLine: handed off or not locked in, the task, the step or role, the engine's text, the recommendation", () => {
   const bare = { requests: [], progress: { done: 0, total: 0 } };

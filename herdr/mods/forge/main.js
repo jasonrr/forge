@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, answerArgv, isMerge, musterCmd, kindFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, humanize, draftBranch } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, answerArgv, isMerge, musterCmd, kindFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, humanize, draftBranch, runLive } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -600,7 +600,7 @@ export default class Forge extends View {
       .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => {
         const row = homeRow(g.key, it, now); // a run row never runs next(): that would start a second agent in the engine's worktree
         const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
-        return { ...row, on: it.on ?? null, act: it.run ? ask ?? tab : act(g, it), tab: ask ? tab : null, jump: it.path ? jump(it) : null };
+        return { ...row, on: it.on ?? null, act: ask ?? (it.run && (!it.path || (runLive(it.run) && !it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, jump: it.path ? jump(it) : null };
       }) }));
     if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
       const cached = shared(issuesKey(here.on, here.root))?.data;
@@ -812,7 +812,7 @@ export default class Forge extends View {
         h_flex().gap(8).child(this.button(t, "start", "+ Start work", () => this.openStart(null), true))
           .child(this.button(t, "home", "Home", () => this.openHome())));
     }
-    const color = this.groupColor(t, tr.group), live = !!tr.run && tr.run.state !== "finished", nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a handed-off run owns its worktree: no next step, no shelve, no second agent
+    const color = this.groupColor(t, tr.group), live = runLive(tr.run) && !tr.merged, nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a handed-off run owns its worktree: no next step, no shelve, no second agent
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
       .on_click((_e, cx) => {
