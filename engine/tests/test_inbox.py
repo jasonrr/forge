@@ -220,6 +220,20 @@ def test_a_closed_run_is_still_a_review_until_a_request_exists(home, capsys):
     assert [(r["kind"], r["ledger"]) for r in reviews] == [("build", made["id"])]
 
 
+def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys):
+    made = card("design-needed:t_1", "done")
+    core.save_json(core.intake_dir() / "t_1" / "needed.json",
+                   {"card": "t_1", "repo": "o/r", "issue": 7, "title": "Add a page", "event": 1, "cue": made["id"]})
+    reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
+    assert reviews == [{"kind": "design-needed", "ledger": "t_1", "card": made["id"], "repo": "o/r", "issue": 7,
+                        "title": "Add a page"}]
+    assert "--design FILE --issue N" in next(line for line in run(capsys, "decisions", "list")[1].splitlines()
+                                              if line.startswith("Next:"))
+    (config.data_dir() / "runs" / "t_1").mkdir(parents=True)
+    (config.data_dir() / "runs" / "t_1" / "run.json").write_text("{}")
+    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
+
+
 def test_display_without_hermes_fails_when_the_flag_is_off(monkeypatch):
     monkeypatch.setattr(config, "standalone", False)
     monkeypatch.setitem(sys.modules, "agent.redact", None)
@@ -499,3 +513,14 @@ def test_sweep_goes_on_after_a_request_raises(home, monkeypatch):
     monkeypatch.setattr(decisions, "execute", execute)
     inbox.sweep()
     assert decisions.load(second)["status"] == "done"
+
+
+def test_a_finished_debugger_run_is_not_a_build_to_review(home):
+    made = card("run", "done")
+    (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
+    record = config.data_dir() / "runs" / made["id"] / "run.json"
+    cards = [{"id": made["id"], "key": "run", "status": "done"}]
+    record.write_text('{"role": "debugger"}')
+    assert inbox.reviews(cards) == []
+    record.write_text('{"role": "coder"}')
+    assert [r["ledger"] for r in inbox.reviews(cards)] == [made["id"]]

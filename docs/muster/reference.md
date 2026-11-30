@@ -23,7 +23,7 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | Command | Run by | What it does |
 |---|---|---|
 | `hermes muster tick [--dry-run]` | cron, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
-| `hermes muster launch --cwd <dir> --branch <type>/<name> --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file>]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan` and `--design` are alternatives: give one of the three. |
+| `hermes muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--branch` may be left out only with `--issue`. |
 | `hermes muster open --cwd <dir> --label "<label>"` | Hermes agent | Opens an [analysis workspace](#analysis-workspaces). |
 | `hermes muster recover <card> [--resend] [--adopt]` | you | Retries a failed launch. See [recovery](#recovery). |
 | `hermes muster cleanup [--dry-run]` | cron, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
@@ -59,6 +59,31 @@ To read any card: `hermes kanban --board <board> show <card> --json`.
 Issues opened by a bot listed in `auto_approvers` can be approved by that bot; see
 [setup](setup.md#automatic-approvals). A bot re-applying `label` starts a new run, as yours does;
 re-applying only its own label does not. When no entry matches, only you can approve.
+
+Steps 3 to 5 are the old builder's route. With an agent kind that has roles (`claude` or `codex`), a labelled issue
+is handed off instead, shut in:
+
+- A bug (the `bug_label`, or an automatic approval) gets a `--bug` run on the issue's own card, with the issue as
+  quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
+- Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
+  needed" card (key `design-needed:<card>`) that wakes the coordinator, which tells you. Write the design with the
+  coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
+- The approval rule, the card key, the tick lock and the duplicate hold are unchanged: who may label is still the
+  control.
+- A tick skips an issue whose card already has a launch record, a run, or a "design needed" record whose cue card
+  was sent; a record a killed tick left half done is finished by the next tick. It skips an issue that a live run
+  (card ready or blocked) already names before making any card. A run whose card is done does not mute a deliberate
+  relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
+- A label event that a run was handed off under never starts another, whatever became of that run (done, retired by
+  cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/handed.json`), or a design
+  run that took the event's "design needed" record (`<intake dir>/<card>/needed.json`, `launch --design --issue`).
+- A "design needed" record whose issue left the open labelled list, and that no run took, is closed: both cards
+  archived, the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
+  newer record.
+- The issue's card is subscribed before anything else is tried, so a block on it reaches you.
+- A failed hand-off blocks the issue's card, and the block says how to retry: `muster recover <card>` when the run
+  was registered, otherwise remove the label, wait one tick (which closes a "design needed" record), and apply it
+  again, which is a new label event and so a new card.
 
 ### Ad-hoc runs
 
@@ -134,6 +159,18 @@ What the wall does not cover:
 - Issue runs (the label) have no roles yet.
 
 #### Pipeline runs
+
+`--bug <file>` hands off a bug report. A debugger that is shut in finds the root cause, and one request with the
+header `Root cause` shows it to you: it takes `Fix it`, `Leave it` or a typed note. `Leave it` ends the run with
+nothing built. `Fix it`, or a note, makes the root cause the design, and the run goes on as `--design` does.
+
+`--issue <n>` ties a run to an open issue; it goes with `--design`, `--plan`, `--bug` or `--role coder`. Every
+pull request body of the run ends `Closes #<n>`, so the merge closes the issue. `--branch` may be left out: the
+branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" card when there is one (a done
+or archived card is not open); the launch is refused if that card already has a run, or if another run that is not
+archived holds the branch. With
+`--bug`, the issue's text and comments are quoted to the debugger after the report, read once at launch; no other
+start is given issue text. The configured GitHub Project's Status is set as for an issue run.
 
 `--design <file>` takes an approved design (`docs/decisions/<file>.md`) and starts with two steps before the
 task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: two walled reviewers
@@ -450,7 +487,8 @@ commands refuse: answer in your chat channel. A builder pane cannot run `answer`
   "api": 1,
   "requests": [{"id": "...", "kind": "question|permission|build|feedback|design", "ledger": "<card>", "run": "...",
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
-  "reviews": [{"kind": "design|build", "ledger": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>", "card": "<card>"}],
+  "reviews": [{"kind": "design|build|design-needed", "ledger": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>",
+               "card": "<card>", "repo": "owner/name", "issue": 7, "title": "..."}],
   "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "..."}]
 }
 ```
@@ -458,6 +496,9 @@ commands refuse: answer in your chat channel. A builder pane cannot run `answer`
 A `reviews` entry is work no request covers yet. The calling agent reviews it and runs `muster recommend-design` (a
 design) or `muster recommend` (a build); that opens the request a person answers. A design request decides its
 version's Approval question, so answer the design request, not the question.
+A `design-needed` entry (keys `ledger`, `card`, `repo`, `issue` and `title`) is a labelled issue that waits for a
+design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `ledger`. It
+leaves the list once a run takes that card.
 
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
 already answered or ended, or when carrying it out failed, and 2 on a bad argument.
@@ -470,6 +511,7 @@ carries `"api": 1`.
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title` and
   `updated_at`. A request belongs to the run whose `card` equals the request's `ledger`.
+  A bug run adds the `step` values `debug`, `root-cause` and `left`.
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
   could not be read.
 

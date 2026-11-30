@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, runLine, answerArgv, isMerge } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, runLine, answerArgv, isMerge } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -215,9 +215,9 @@ test("agentsOn: only that machine's agents; an unknown space is nobody's", () =>
   assert.deepEqual(agentsOn(ag, sp, undefined).map((a) => a.address), ["t1"]);
 });
 
-test("slimPr keeps checklist lines and only the #refs of prose", () => {
+test("slimPr keeps checklist lines, and of prose only the #refs and which it closes", () => {
   const p = { number: 1, headRefName: "feat/a", body: "Intro text\n- [x] T1 one\n- [ ] T2 two\nCloses #12, see #7 and abc#9\nlong prose\n" };
-  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\n#12 #7" });
+  assert.deepEqual(slimPr(p), { number: 1, headRefName: "feat/a", body: "- [x] T1 one\n- [ ] T2 two\ncloses #12, #7" });
   assert.equal(slimPr({ number: 2, body: null }).body, "");
 });
 
@@ -698,4 +698,47 @@ test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {
   assert.equal(draftBranch("**Branch:** `Feature/Bad Name`", "lens-cap"), "feat/lens-cap");
   assert.equal(draftBranch(null, "lens-cap"), "feat/lens-cap");
   assert.equal(draftBranch(null, "My_Feature v2"), "feat/my_feature-v2"); // the engine's branch rule takes lowercase only
+});
+
+const NEED = { kind: "design-needed", ledger: "t_1", card: "t_2", repo: "o/r", issue: 12, title: "Add export" };
+test("design needed: only that review kind is kept, and it is a Needs-you row that hides the issue's Up-next row", () => {
+  const st = runs({ api: 1, runs: [], requests: [], reviews: [NEED, { kind: "build", ledger: "t_3", card: "t_3" }, { kind: "design-needed", card: "t_4" }] }, "files");
+  assert.deepEqual(st.needed, [{ backend: "files", card: "t_2", ledger: "t_1", repo: "o/r", issue: 12, title: "Add export" }]);
+  assert.deepEqual(musterView({ files: { ...st, has: [] } }).needed, st.needed);
+  const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
+  const assigned = [{ repository: { name: "r", nameWithOwner: "o/r" }, number: 12, title: "Add export", url: "u", labels: [], createdAt: "2026-11-01T00:00:00Z" }];
+  const g = homeGroups({ repos, assigned, muster: { "": { runs: [], requests: [], needed: st.needed } } });
+  const [it] = g.find((x) => x.key === "needs").items;
+  assert.equal(g.find((x) => x.key === "planned").items.length, 0);
+  assert.deepEqual(homeRow("needs", it), { key: "needed::o/r#12", lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: "#12", title: "Add export", meta: "r · needs a design before it can be built", url: "https://github.com/o/r/issues/12" });
+  assert.equal(it.root, "/c/r");
+});
+test("design needed: a status with no reviews, and no engine at all, change nothing", () => {
+  assert.deepEqual(runs({ api: 1, runs: [], requests: [] }, "files").needed, []);
+  const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
+  assert.deepEqual(homeGroups({ repos, muster: { "": { runs: [], requests: [] } } }), homeGroups({ repos }));
+});
+test("design needed: only an unmerged track that closes the issue replaces the row, not one that mentions it", () => {
+  const muster = { "": { runs: [], requests: [], needed: [{ ...NEED, repo: "O/R" }] } };
+  const rows = ({ body = "", designText = "", state = "OPEN" }) => {
+    const ts = tracks({ root: "/c/r", worktrees: [{ path: "/w/x", branch: "feat/x" }], docs: { "/w/x": { designText } },
+      prs: [slimPr({ number: 1, url: "u/1", headRefName: "feat/x", state, mergedAt: state === "MERGED" ? "2026-11-02T00:00:00Z" : null, body })] });
+    return homeGroups({ repos: [{ root: "/c/r", on: null, nwo: "o/r", tracks: ts }], muster }).find((x) => x.key === "needs").items.filter((it) => it.needed).length;
+  };
+  assert.equal(rows({ body: "Closes #3. Out of scope: export is #12." }), 1);
+  assert.equal(rows({ designText: "Export is deferred to #12.\nIssue #12 stays out of scope." }), 1);
+  for (const body of ["Closes #12", "This fixes: #12.", "- [x] T1 done\nResolved #12"]) assert.equal(rows({ body }), 0, body);
+  for (const designText of ["Issue: #12 · branch `feat/x`", "**Issue:** #12", "From issue #12.", "Issue #12 (from PR #8)."]) assert.equal(rows({ designText }), 0, designText);
+  for (const text of ["This will not close #12.", "This does not fix #12", "Doesn't resolve #12.", "Not in this PR: fix #12", "Issue #12, deferred to later.", "Issue #12 (out of scope).", "Issue #12. Deferred.", "- Issue #12"]) {
+    assert.equal(rows({ body: text }), 1, text);
+    assert.equal(rows({ designText: text }), 1, text);
+  }
+  for (const body of ["This PR closes #12.", "Closes #3, closes #12", "See #7. Fixes #12", "Part of #7, closes #12"]) assert.equal(rows({ body }), 0, body);
+  for (const designText of ["- **Issue:** #12", "- Issue: #12"]) assert.equal(rows({ designText }), 0, designText);
+  assert.equal(rows({ body: "Closes #12", state: "MERGED" }), 1); // a merged track's body files parked issues that must stay startable
+});
+test("design needed: the design is asked to name its issue, in the form that later replaces the row", () => {
+  const args = designArgs(12);
+  assert.match(args, /^issue #12\b/);
+  assert.deepEqual(closed(/"([^"]+)"/.exec(args)[1]), [12]);
 });

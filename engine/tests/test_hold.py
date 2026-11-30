@@ -9,13 +9,19 @@ from types import SimpleNamespace
 import pytest
 
 import muster.core as core
-from muster import config, events, hold, intake, launcher
+from muster import adhoc, config, events, hold, intake, launcher, runs
 from tests.fake_herdr import World
 
 REPO = "Radical-Candor-LLC/radicalcandorai"
 SENTRY = {"login": "sentry[bot]", "id": 39604003}
 JASON = {"login": "jasonrr", "id": 108170}
 CREATED = {493: "2026-10-15T23:34:11Z", 494: "2026-10-15T23:34:13Z", 495: "2026-10-15T23:34:16Z"}
+
+
+@pytest.fixture(autouse=True)
+def old_route(monkeypatch):
+    """The file's tests predate the handed-off route: pinned to the old builder. A new test sets it to True."""
+    monkeypatch.setattr(intake, "handed_off", lambda: False)
 
 
 def tick(dry_run=False):
@@ -78,7 +84,8 @@ class Fake:
                                "body": rest[rest.index("--body") + 1], "created_at": int(time.time()) - 60}
             self.keys.setdefault(key, []).append(cid)
             return json.dumps({"id": cid, "status": "ready", "assignee": None, "created_at": int(time.time())})
-        card = rest[rest.index("--") + 1] if verb == "block" else rest[0]
+        # block's two forms: `block -- <card> <text>` (hold) and `block --kind <kind> <card> <text>` (report_failure)
+        card = (rest[rest.index("--") + 1] if "--" in rest else rest[-2]) if verb == "block" else rest[0]
         if card not in self.cards:
             raise core.CommandError(f"hermes kanban: exit 1\nno such task: {card}")
         c = self.cards[card]
@@ -89,7 +96,8 @@ class Fake:
             c["comments"].append(rest[1])
         elif verb == "block":
             assert c["status"] == "ready", "hermes refuses a second block"
-            kind = rest[rest.index("--kind") + 1] if "--kind" in rest[:rest.index("--")] else None
+            options = rest[:rest.index("--")] if "--" in rest else rest[:-2]
+            kind = options[options.index("--kind") + 1] if "--kind" in options else None
             c["blocks"].append(kind)
             c["status"] = "blocked"
         elif verb == "unblock":
@@ -187,7 +195,7 @@ def test_the_incident_replay_launches_one_builder_and_hands_two_reports_to_it(fa
         assert card["status"] == "blocked" and card["blocks"] == [None]  # generic: never needs_input
         assert card["body"].startswith(f"{REPO}#{n}")
         rec = held(fake, n)
-        assert rec["candidates"] == [{"card": fake.card_of(493), "issue": 493}] and rec["resolution"] is None
+        assert rec["candidates"] == [{"card": fake.card_of(493), "issue": 493, "handed_off": False}] and rec["resolution"] is None
     # Tick 2: 493's agent is busy with its brief: nothing is sent.
     pane = fake.pane(493)
     assert tick() == 0 and len(fake.prompts(pane)) == 1  # only its brief
@@ -472,3 +480,129 @@ def test_standalone_hold_texts_name_muster_recover(fake, standalone_home, monkey
     texts = [hold.message(rec), sent[0][2]]
     for text in texts:
         assert f"`/bin/muster recover {rec['card']}`" in text and "hermes" not in text.replace(core.PROVENANCE, "")  # PROVENANCE stays as is
+
+
+# handed-off runs ------------------------------------------------------------------------------------------------
+
+@pytest.fixture
+def handed(fake, monkeypatch):
+    """The handed-off route: launch_run is a recorder that registers the run, at its debug step."""
+    launches = []
+
+    def launch_run(clone, branch, title, brief, **kw):
+        launches.append(kw)
+        directory = runs.run_dir(kw["card"])
+        core.save_json(directory / "run.json", {"repo": REPO, "issue": kw["issue"], "pipeline": True})
+        core.save_json(directory / "pipeline.json", {"step": "debug"})
+        return {"state": "working", "pane": "p"}
+
+    monkeypatch.setattr(intake, "handed_off", lambda: True)
+    monkeypatch.setattr(adhoc, "launch_run", launch_run)
+    fake.issues = {n: fake.issues[n] for n in (493, 494)}
+    fake.order = [494, 493]
+    return launches
+
+
+def test_a_handed_off_run_is_a_candidate_and_gets_no_message(fake, handed):
+    assert tick() == 0
+    card = fake.cards[fake.card_of(494)]
+    assert card["status"] == "blocked" and [kw["issue"] for kw in handed] == [493]
+    assert held(fake, 494)["candidates"][0]["handed_off"] is True
+    assert "nothing was sent to it" in hold.message(held(fake, 494))
+    for _ in range(3):
+        assert tick() == 0
+    assert not [c for c in fake.calls if c[:3] == ["herdr", "agent", "prompt"]]
+    assert card["blocks"] == [None] and not [c for c in fake.cards.values() if c["title"].startswith("Still held")]
+
+
+def test_the_block_of_a_handed_off_candidate_says_nothing_was_sent(fake, handed, monkeypatch):
+    texts, kanban = [], fake.kanban
+
+    def record(argv):
+        if argv[4] == "block":
+            texts.append(argv[-1])
+        return kanban(argv)
+
+    monkeypatch.setattr(fake, "kanban", record)
+    assert tick() == 0
+    [text] = texts
+    assert text.startswith(f"Possible duplicate of {REPO}#493 (card {fake.card_of(493)}), which is being worked on by "
+                           f"itself, shut in, so nothing was sent to it. Not dispatched. Model's reason")
+
+
+@pytest.mark.parametrize("how", ["recover", "sweep"])
+def test_recover_releases_a_hold_onto_the_handed_off_route(fake, handed, capsys, how):
+    tick()
+    card = fake.card_of(494)
+    if how == "recover":
+        assert intake.recover(argparse.Namespace(card=card, resend=False, adopt=False)) == 0
+        assert f"{REPO}#494 task {card} released (recover), handed off" in capsys.readouterr().out
+    else:  # a crash after the release was recorded: the next tick launches it
+        hold.resolve(held(fake, 494), "released", "recover")
+        assert tick() == 0
+    assert [kw["issue"] for kw in handed] == [493, 494] and handed[1]["card"] == card
+    assert tick() == 0 and held(fake, 494)["finished"] is True and len(handed) == 2
+
+
+def test_a_released_hold_whose_start_failed_is_not_started_again_unasked(fake, handed, monkeypatch):
+    tick()
+    card, working, refused = fake.card_of(494), adhoc.launch_run, []
+
+    def refuse(*args, **kw):
+        refused.append(kw["issue"])
+        raise core.LaunchError("srt is not on PATH")  # before the run is registered
+
+    monkeypatch.setattr(adhoc, "launch_run", refuse)
+    recover = lambda: intake.recover(argparse.Namespace(card=card, resend=False, adopt=False))  # noqa: E731
+    assert recover() == 1
+    for _ in range(3):
+        assert tick() == 0
+    assert refused == [494] and held(fake, 494)["finished"] is True
+    assert fake.cards[card]["status"] == "blocked" and fake.cards[card]["blocks"] == [None, "capability"]
+    monkeypatch.setattr(adhoc, "launch_run", working)  # the cause is fixed and the human asks again
+    assert recover() == 0 and [kw["issue"] for kw in handed] == [493, 494]
+
+
+@pytest.mark.parametrize("record", [("runs", "run.json"), ("intake", "needed.json")])
+def test_a_released_hold_that_a_handed_off_route_took_is_finished_not_relaunched(fake, handed, record):
+    tick()
+    card = fake.card_of(494)
+    hold.resolve(held(fake, 494), "released", "recover")  # a crash before launch() saved "finished"
+    directory = runs.run_dir(card) if record[0] == "runs" else core.intake_dir() / card
+    core.save_json(directory / record[1], {"repo": REPO, "issue": 494, "card": card})
+    assert tick() == 0
+    assert held(fake, 494)["finished"] is True and [kw["issue"] for kw in handed] == [493]
+
+
+@pytest.mark.parametrize("step", ["finished", "stopped", "left"])
+def test_a_finished_handed_off_run_is_no_candidate(fake, handed, step):
+    fake.order = [493]
+    tick()
+    core.save_json(runs.run_dir(fake.card_of(493)) / "pipeline.json", {"step": step})
+    fake.order = [494, 493]
+    assert tick() == 0
+    assert fake.model.calls == [] and [kw["issue"] for kw in handed] == [493, 494]
+
+
+@pytest.mark.parametrize("gone", ["archived", "no-state", "other-repo"])
+def test_a_handed_off_run_that_is_not_live_is_no_candidate(fake, handed, gone):
+    fake.order = [493]
+    tick()
+    card = fake.card_of(493)
+    assert [c["issue"] for c in hold.live(REPO)] == [493] and hold.live(REPO, card) == []
+    if gone == "archived":
+        fake.cards[card]["status"] = "archived"
+    elif gone == "no-state":
+        (runs.run_dir(card) / "pipeline.json").write_text("{torn")
+    else:
+        core.save_json(runs.run_dir(card) / "run.json", {"repo": "o/other", "issue": 493})
+    assert hold.live(REPO) == []
+
+
+def test_beyond_the_limit_the_newest_handed_off_issues_are_the_candidates(fake, monkeypatch):
+    monkeypatch.setattr(hold, "LIVE", 2)
+    for card, issue in (("t_a", 7), ("t_b", 9), ("t_c", 100)):  # the newest sorts last by card id
+        fake.cards[card] = {"status": "ready", "comments": []}
+        core.save_json(runs.run_dir(card) / "run.json", {"repo": REPO, "issue": issue})
+        core.save_json(runs.run_dir(card) / "pipeline.json", {"step": "debug"})
+    assert [c["issue"] for c in hold.live(REPO)] == [100, 9]

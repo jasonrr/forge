@@ -180,10 +180,12 @@ def test_plan_review_brief_gives_the_repos_rules_only_to_the_adversary():
 
 
 @pytest.mark.parametrize("given, words", [
-    ({"design": "d", "plan": "p"}, "give one of --brief, --plan or --design"),
-    ({"design": "d", "brief": "b"}, "give one of --brief, --plan or --design"),
+    ({"design": "d", "plan": "p"}, "give one of --brief, --plan, --design or --bug"),
+    ({"design": "d", "brief": "b"}, "give one of --brief, --plan, --design or --bug"),
     ({"design": "d", "role": "coder"}, "--design takes no --role, --verify or --model: the plan names them"),
     ({"design": "d", "model": "opus"}, "--design takes no --role, --verify or --model: the plan names them"),
+    ({"bug": "b", "plan": "p"}, "give one of --brief, --plan, --design or --bug"),
+    ({"bug": "b", "role": "debugger"}, "--bug takes no --role, --verify or --model: the plan names them"),
 ])
 def test_launch_refuses_a_design_with_another_input(given, words, capsys):
     assert adhoc.launch(args(**given)) == 1

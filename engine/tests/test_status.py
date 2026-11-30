@@ -151,6 +151,6 @@ def test_decisions_list_and_launch_carry_the_api(home, capsys, monkeypatch):
     assert cli.standalone(["decisions", "list", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert list(out)[0] == "api" and out["api"] == 1
-    monkeypatch.setattr(adhoc, "launch_run", lambda *args: {"card": "t_1"})
+    monkeypatch.setattr(adhoc, "launch_run", lambda *args, **kwargs: {"card": "t_1"})
     assert cli.standalone(["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b.md"]) == 0
     assert json.loads(capsys.readouterr().out) == {"api": 1, "card": "t_1"}

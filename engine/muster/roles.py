@@ -67,6 +67,7 @@ ROLES = {
         "prompt": "role-planner",
     },
 }
+ROLE_KINDS = ("claude", "codex")  # the agent kinds that have roles; A3 adds pi and omp
 
 
 def get(name):

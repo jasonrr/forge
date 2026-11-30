@@ -432,3 +432,17 @@ def test_can_push_is_false_only_for_a_plain_false(monkeypatch, answer, expected)
     assert publish.can_push("o/r") is expected
     assert seen[0][0] == ["gh", "api", "repos/o/r", "-q", ".permissions.push"]
     assert seen[0][1] == publish.bot_env()
+
+
+def test_a_run_tied_to_an_issue_closes_it(git):
+    assert publish.closing({"issue": 12}, "body") == "body\n\nCloses #12"
+    assert publish.closing({"issue": 12}, publish.closing({"issue": 12}, "body")) == "body\n\nCloses #12"
+    assert publish.closing({}, "body") == "body"
+    tied = {**RUN, "issue": 12}
+    publish.stage(tied)
+    publish.publish(tied, pr_body="B")
+    create = argvs(git, "create")[0]["argv"]
+    assert create[create.index("--body") + 1].endswith("Closes #12")
+    publish.set_body(tied, "new")
+    [edit] = argvs(git, "edit")
+    assert edit["argv"][edit["argv"].index("--body") + 1].endswith("Closes #12")

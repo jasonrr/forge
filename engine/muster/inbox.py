@@ -62,14 +62,15 @@ def requests():
 
 
 def reviewed_run(card):
-    """Whether this done card is a run: its record exists (listed until a build request or archiving covers it)."""
+    """Whether this done card is a run that built something: its record exists and is not a debugger's, which ends in a
+    report (listed until a build request or archiving covers it)."""
     for path in (config.data_dir() / "runs" / card / "run.json", config.data_dir() / "intake" / card / "launch.json"):
         if path.is_file():
             try:
-                json.loads(path.read_text())
+                record = json.loads(path.read_text())
             except (OSError, ValueError):
                 return False  # a corrupt record is skipped, not a reason to hide every other card
-            return True
+            return not (isinstance(record, dict) and record.get("role") == "debugger")  # a report, not a pull request
     return False
 
 
@@ -81,7 +82,10 @@ def with_run(entry):
 
 
 def reviews(cards):
-    """Work the coordinator must review: design versions and finished builds that no request covers yet."""
+    """Work the coordinator must review: design versions and finished builds that no request covers yet, and
+    labelled issues that wait for a design no run has taken."""
+    from . import intake
+
     every = decisions.read_all(False) + decisions.read_all(True)
     builds = [r for r in every if r.get("kind") == "build"]
     found = []
@@ -105,6 +109,12 @@ def reviews(cards):
             _, led, head = parts
             if not any(r.get("ledger") == led and r.get("head") == head for r in builds):
                 found.append(with_run({"kind": "build", "ledger": led, "head": head, "card": card["id"]}))
+        elif key.startswith("design-needed:"):
+            led = key.split(":", 1)[1]
+            rec = intake.needed(led)
+            if rec and not (config.data_dir() / "runs" / led / "run.json").is_file():
+                found.append({"kind": "design-needed", "ledger": led, "card": card["id"], "repo": rec["repo"],
+                              "issue": rec["issue"], "title": rec["title"]})
         elif status == "done" and reviewed_run(card["id"]) and not any(r.get("ledger") == card["id"] for r in builds):
             found.append(with_run({"kind": "build", "ledger": card["id"], "card": card["id"]}))
     return found
@@ -135,6 +145,8 @@ def list_(args):
     if any(r["kind"] == "build" for r in out.get("reviews", [])):
         print("Next: muster recommend <ledger> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
               "--activation FILE")
+    if any(r["kind"] == "design-needed" for r in out.get("reviews", [])):
+        print("Next: write the design with the human, then muster launch --cwd CLONE --title TITLE --design FILE --issue N")
 
 
 def show(args):

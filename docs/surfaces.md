@@ -10,7 +10,8 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Hand off a plan | `muster launch --cwd DIR --branch NAME --title TEXT --plan FILE` |
 | Hand off a small job | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role coder --verify CMD` (the test command must pass before anything is published) |
 | Find a root cause only | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role debugger` |
-| Options | `muster launch --agent KIND --base BRANCH` on any of these. `muster launch --model NAME` only with `--brief`: `--plan` and `--design` take no `--model`, `--role` or `--verify` (the plan names them). Each hand-off prints the run as JSON. The worktree is `worktree` in it when present, otherwise `launch.path`, as Home and `status` read it. For a plan handed off from a draft, the JSON's `plan` and `design` are the paths it carried to the branch. The caller deletes each of those from the main checkout only when git neither tracks nor ignores it (`git ls-files --error-unmatch PATH` and `git check-ignore -q PATH` both fail), and deletes nothing else. An ignored file is not on the branch, so it stays. |
+| Hand off a bug | `muster launch --cwd DIR --branch NAME --title TEXT --bug FILE` (a debugger finds the root cause, the human gets a request to fix it or leave it, with a note, and "fix it" continues the run as a design run) |
+| Options | `muster launch --agent KIND --base BRANCH` on any of these. `muster launch --issue N` ties the run to that issue's card, so the pull request closes it. `muster launch --model NAME` only with `--brief`: `--plan` and `--design` take no `--model`, `--role` or `--verify` (the plan names them). Each hand-off prints the run as JSON. The worktree is `worktree` in it when present, otherwise `launch.path`, as Home and `status` read it. For a plan handed off from a draft, the JSON's `plan` and `design` are the paths it carried to the branch. The caller deletes each of those from the main checkout only when git neither tracks nor ignores it (`git ls-files --error-unmatch PATH` and `git check-ignore -q PATH` both fail), and deletes nothing else. An ignored file is not on the branch, so it stays. |
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the old builder's permission prompts only: they go with it in phase 8, and a surface offers them only on a run labelled "not locked in". |
@@ -40,6 +41,8 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
   the run whose `card` equals the request's `ledger`. On the Hermes backend `reviews` and `blocked` are read
   from the board's database read-only (`engine/muster/status.py`, `cards()`, through
   `hermes_private.task_rows`): `hermes kanban list` carries no idempotency key and writes to the board.
+
+A labelled feature issue opens a "design needed" card. On the files backend it is listed under `reviews`. On the Hermes backend it wakes the coordinator. The coordinator writes the design with the human and hands it off with `--design` and `--issue`.
 
 No push channel is added, and no folder watch. A surface polls `status`. Cut test for a daemon, a watch or
 muster wait: nothing breaks at a one-minute poll, and OpenMausBot has its own schedules (point 6).
