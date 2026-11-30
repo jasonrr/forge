@@ -161,11 +161,11 @@ it, and writes one `- T<n> commit <hash> — deviation: … — parked: …` bul
 round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
 worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready, and
 the card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
-none of this: its pull request stays a draft with its plan. If git or the push fails while muster records this (someone
+none of this: its pull request stays a draft with its plan. It can still be recommended for merge: `muster recommend` accepts that draft, the card says what was skipped and that the plan file is still on the branch, and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left. If git or the push fails while muster records this (someone
 else pushed to the branch, say), muster asks you instead of retrying on its own.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
-**Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent; typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
+**Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
 Skip leaves the pull request a draft and blocks the card with what was skipped. Answer it where you answer any
 question (chat, or `muster decisions`).
 
@@ -272,7 +272,7 @@ triggers: …") and what is left after it ("After merge: …").
 
 - **Leave PR open** records your choice.
 - **Merge** first re-checks that the pull request is still the run's own (same branch, base and
-  repository, not a fork or a draft), that its head is the reviewed commit, and that GitHub reports it
+  repository, not a fork or, unless the pipeline finished with skipped work, a draft), that its head is the reviewed commit, and that GitHub reports it
   mergeable (`mergeStateStatus` CLEAN, HAS_HOOKS or UNSTABLE). Required checks are GitHub's call, so
   without branch protection a red check does not block it. Muster then runs
   `gh pr merge --squash --match-head-commit <sha>` with **your own** `gh` login, not the bot's, and reads
