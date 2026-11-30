@@ -23,6 +23,8 @@ If this session has a tool named `mcp__forge__show`, stop here and use that tool
    node "$HOME/.claude/skills/forge-show/page.mjs" .forge-show/<name>.json
    ```
 
+   Only if that file does not exist (the skill was installed into a bot's working folder), run `node "<this skill's folder>/page.mjs" .forge-show/<name>.json` instead, with the full path of the folder this SKILL.md is in.
+
    It prints one JSON line. `{"result": ...}` means the page is in `.forge-show/<name>/` and says what to do next. `{"deny": ...}` names what is wrong and where (`at /blocks/2/rows: ...`): fix the view and run it again.
 
 3. **Show it**, when the result says to: call `show_html` with `path` set to `.forge-show/<name>`, `live` set to true, and a `title` (one line, at most 80 characters).
