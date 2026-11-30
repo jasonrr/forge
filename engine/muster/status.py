@@ -36,6 +36,16 @@ def records():
             yield file.parent.name, rec, file
 
 
+def unchecked(now):
+    """Whole minutes since the last flush when that is five or more, else 0. A handed-off run moves only when
+    something runs `muster flush`. ponytail: a home that was never flushed has no file and says nothing."""
+    try:
+        gone = now - (runs.runs_dir() / "flush.lock").stat().st_mtime
+    except OSError:
+        return 0
+    return int(gone // 60) if gone >= 300 else 0
+
+
 def entry(card, rec, file, now, waits):
     from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at module level
 
@@ -48,6 +58,8 @@ def entry(card, rec, file, now, waits):
     if pr is None and "review" in times:
         pr = (progress.activity(card) / "review").read_text().strip() or None
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False)
+    if rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and (minutes := unchecked(now)):
+        text += f" · nothing has run `muster flush` for {minutes} min, so this run is not moving"
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
             "host": launch.get("host") or "herdr", "agent": core.kind_of(launch),

@@ -114,3 +114,28 @@ def test_deviations_fixture_is_what_the_pipeline_writes():
                        {"n": 2, "state": "done", "rounds": 2, "p3": [{}], "head": "5d6e7f80"}], "fix_head": "9a8b7c6d"}
     lines = (CONTRACT / "deviations.md").read_text().splitlines()
     assert pipeline.deviations(state) == [line for line in lines if line.startswith("- ")]
+
+
+PLAN_WITH = "## Task 1\n**One**\n\n{body}\n**Verify:** `{verify}`\n"
+
+
+@pytest.mark.parametrize("verify, body, message", [
+    ('pytest tests/test_cli.py -k "plan or parser"', "", "Task 1: Verify uses a -k filter"),
+    ("bash scripts/test-engine.sh", "", "Task 1: Verify runs a whole suite"),
+    ("cd engine && pytest -q", "", "Task 1: Verify runs a whole suite"),
+    ("npm test", "", "Task 1: Verify runs a whole suite"),
+    ("bash scripts/x.test.sh", "```bash\nT=$(mktemp -d)\n```", "line 5: mktemp with no template"),
+])
+def test_a_plan_that_repeats_a_known_stop_is_refused(verify, body, message):
+    with pytest.raises(core.LaunchError, match=re.escape(message)):
+        pipeline.parse(PLAN_WITH.format(verify=verify, body=body))
+
+
+@pytest.mark.parametrize("verify, body", [
+    ("bash scripts/test-engine.sh tests/test_cli.py", ""),
+    ("pytest -q tests/test_parser.py", ""),
+    ("node --test show/blocks.test.mjs", ""),
+    ("make test", 'T=$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")'),
+])
+def test_a_plan_that_names_its_test_files_is_accepted(verify, body):
+    assert pipeline.parse(PLAN_WITH.format(verify=verify, body=body))[0]["verify"] == verify

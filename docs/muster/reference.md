@@ -209,7 +209,8 @@ question (chat, or `muster decisions`).
 
 A pipeline run keeps these in `<data dir>/runs/<card>/`: `pipeline.json` (the task list, the current step, the
 sessions and the open request), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
-session `n`) and `scratch/findings*.json` (what each reviewer wrote).
+session `n`), `scratch/findings*.json` (what each reviewer wrote last) and `findings.jsonl` (every round's findings, one line a
+round: the time, the step, the task and the findings).
 
 A repo that names a deploy branch has one record, `<data dir>/release/<owner>__<name>.json`. Its keys are `repo`,
 `branch` (the deploy branch), `base`, `since` (when the rules were first read), `live` (the last commit checked live),
@@ -547,5 +548,6 @@ carries `"api": 1`.
   `branch`, `sha` and `changes`, or null.
   A bug run adds the `step` values `debug`, `root-cause` and `left`.
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
-  could not be read.
+  could not be read. It also refuses what stopped earlier runs: a Verify with a `-k` filter, a Verify that runs a
+  whole suite with no test file named, and a `mktemp` with no template anywhere in the plan.
 

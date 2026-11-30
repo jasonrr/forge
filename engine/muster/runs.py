@@ -13,6 +13,7 @@ replays them through events.replay.
 import contextlib
 import fcntl
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -268,6 +269,7 @@ def flush(args=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
+        os.utime(lock.fileno())  # status reads this file's time as the last flush
         issue_runs()
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name

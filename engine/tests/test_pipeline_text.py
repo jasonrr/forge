@@ -22,7 +22,7 @@ PLAN = f"""# Plan
 **Verify:** `fake`
 {FENCE}
 - **Verify:** `echo one` and more
-**Verify:** run it: `pytest -q` now
+**Verify:** run it: `pytest -q tests/a.py` now
 
 ## Task 2
 **Second**
@@ -32,7 +32,7 @@ PLAN = f"""# Plan
 
 def test_parse_reads_titles_models_verify_and_ignores_fences():
     one, two = pipeline.parse(PLAN)
-    assert (one["n"], one["title"], one["model"], one["verify"]) == (1, "First task", "opus", "pytest -q")
+    assert (one["n"], one["title"], one["model"], one["verify"]) == (1, "First task", "opus", "pytest -q tests/a.py")
     assert (two["n"], two["model"], two["verify"]) == (2, "sonnet", "make test")
     assert "## Task 9" in one["text"] and one["text"].startswith("## Task 1") and "Task 2" not in one["text"]
     assert pipeline.parse("## Task 1\n**  Padded  **\n**Verify:** x\n")[0]["title"] == "Padded"
@@ -65,7 +65,10 @@ def test_parse_refusals(text, message):
 
 
 def test_parse_the_real_plan():
-    tasks = pipeline.parse(Path("docs/plans/2026-11-28-role-contracts.md").read_text())
+    text = Path("docs/plans/2026-11-28-role-contracts.md").read_text()
+    with pytest.raises(core.LaunchError, match="Task 7: Verify runs a whole suite"):  # written before that was refused
+        pipeline.parse(text)
+    tasks = pipeline.parse(text.replace("pytest -q`", "pytest -q tests/test_roles.py`"))
     assert len(tasks) == 7 and tasks[3]["model"] == "opus"
     assert tasks[0]["verify"] == ".venv/bin/python -m pytest -q tests/test_roles.py tests/test_config.py"
 
@@ -244,7 +247,7 @@ def test_parse_verify_is_the_first_code_span():
     def verify(line):
         return pipeline.parse(f"## Task 1\n**T**\n**Verify:** {line}\n")[0]["verify"]
     assert verify("`make test` and then `make lint`") == "make test"
-    assert verify("`pytest -q` (expect `3 passed`)") == "pytest -q"
+    assert verify("`pytest -q tests/a.py` (expect `3 passed`)") == "pytest -q tests/a.py"
     assert verify("make test") == "make test"
 
 

@@ -323,6 +323,25 @@ cover. Add discovery when someone outside the repository writes a surface.
   **is not built until the human approves that trade-off separately.** Telegram stays Hermes-only: it rides
   Hermes's clarify and approval internals (`telegram.py`, `hermes_private.py`), which have no standalone
   equivalent.
+- **Parked for phase 6 (2026-11-30): the engine as the core that surfaces connect to.** Not approved and not
+  built. Recorded so phase 6 starts from it. The model is Paperclip's design, not its code.
+  - The engine owns all state: the ledger, the decisions file, the runs outbox and `status --json`. A connector
+    shows that state and passes answers back. It keeps none of its own. "First answer wins" and "a double tap
+    never repeats an effect" already hold.
+  - A connector says what it can do (buttons, threads, files, edited messages). Where it lacks one it falls back
+    to plain text and a link, and the engine makes no exception per connector.
+  - One outside thread is one run, bound by the thread's root id so a replayed message cannot bind twice. The
+    Telegram topic per run already works this way.
+  - A connector is a Python module. Connectors as separate processes are worth it only when one arrives in
+    another language.
+  - Not taken: a database, tenants and access roles, an org chart, budgets, one bot per agent.
+  - **One always-on process could serve two needs.** The live runs of phases 3 to 9 stalled whenever nothing ran
+    `muster flush`. `muster serve` could flush on a timer and hold the Slack connection, with no state of its
+    own. It is still an added process and needs the human's yes.
+  - **Two things it needs first:** that yes, and a decision record that replaces "Hermes is one host… no other
+    Hermes feature may be reimplemented" in `engine/AGENTS.md`.
+  - Until then the acceptance gate's `notify_platform: slack` mismatch with the production Hermes settings is
+    left alone: no Slack setup for muster is added to Hermes.
 
 Who may answer, per surface (the control and its cut test):
 

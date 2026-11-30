@@ -65,6 +65,10 @@ _MODEL = re.compile(r"^\s*(?:-\s*)?\*\*Model:\*\*\s*`?(\w+)`?")
 _VERIFY = re.compile(r"^\s*(?:-\s*)?\*\*Verify:\*\*\s*(.+)$")
 _LENS = re.compile(r"^- ([a-z][a-z0-9-]*):\s*(.+)$")
 _DESIGN = re.compile(r"^\*\*Design:\*\*\s*`?docs/decisions/([A-Za-z0-9][A-Za-z0-9._-]*\.md)`?")
+# Each refusal below is a stop that happened in a handed-off run (docs/decisions/2026-11-30-compounding-runs.md).
+_K_FILTER = re.compile(r"(?:^|\s)-k(?:\s|=|$)")
+_RUNNER = re.compile(r"(?:^|[\s/])(?:pytest|test-engine\.sh|node --test|npm test|npm run test)(?=\s|$)([^;|&]*)")
+_BARE_MKTEMP = re.compile(r"\bmktemp(?:\s+-d)?\s*(?:[)`;|&]|$)")
 _SEVERITY = ("p1", "p2", "p3")
 _NOTE = "\n\n## A note from the human\n\n"
 _RULING = "\n\n## A ruling from the human\n\n"
@@ -129,8 +133,16 @@ def parse(text):
             verify = (raw.split("`")[1] if "`" in raw else raw).strip()  # the first code span only
         if not verify:
             raise core.LaunchError(f"Task {n} has no Verify command")
+        if _K_FILTER.search(verify):
+            raise core.LaunchError(f"Task {n}: Verify uses a -k filter, which hides the tests it leaves out; name whole test files")
+        if (m := _RUNNER.search(verify)) and all(word.startswith("-") for word in m.group(1).split()):
+            raise core.LaunchError(f"Task {n}: Verify runs a whole suite; name the test files this task must pass")
         tasks.append({"n": n, "title": title[2:-2].strip(), "model": model, "verify": verify,
                       "text": "\n".join(lines).strip()})
+    for at, line in enumerate(text.splitlines(), 1):
+        if _BARE_MKTEMP.search(line):
+            raise core.LaunchError(f"line {at}: mktemp with no template cannot write where the work is shut in; "
+                                   'write mktemp -d "${TMPDIR:-/tmp}/name.XXXXXX"')
     return tasks
 
 
@@ -228,6 +240,14 @@ def read_findings(path):
         kept.append(finding)
     kept.sort(key=lambda f: f["severity"])
     return kept[:FINDINGS_KEPT], None
+
+
+def keep(run, state, found):
+    """Add this round's findings to the run's findings.jsonl: the comment on the pull request holds only the last round.
+    ponytail: a step repeated after a failed publish adds its line twice; dedupe by reading the last line if it matters."""
+    task = state["tasks"][state["at"]]["n"] if state["step"] == "review" else None
+    with open(runs.run_dir(run["card"]) / "findings.jsonl", "a") as out:
+        out.write(json.dumps({"at": int(time.time()), "step": state["step"], "task": task, "findings": found}) + "\n")
 
 
 def blocking(findings):
@@ -762,6 +782,7 @@ def plan_review_step(run, state):
     found, why = lens_findings(PLAN_LENSES, state["sessions"])
     if why:
         return stop(run, state, why)
+    keep(run, state, found)
     if blocking(found):
         return plan_fix(run, state, quoted(blocking(found)))
     accept_plan(run, state, found)
@@ -871,6 +892,7 @@ def review_step(run, state):
     found, why = read_findings(state["sessions"][0]["out"])
     if why:
         return stop(run, state, f"the reviewer left no usable findings: {why}")
+    keep(run, state, found)
     task["p3"] = [f for f in found if f["severity"] == "p3"]
     if blocking(found):
         return fix(run, state, quoted(blocking(found)))
@@ -903,6 +925,7 @@ def branch_review_step(run, state):
     found, why = lens_findings(state["lenses"], state["sessions"])
     if why:
         return stop(run, state, why)
+    keep(run, state, found)
     state["blocking"] = len(blocking(found))
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
@@ -969,6 +992,7 @@ def branch_rereview_step(run, state):
     found, why = read_findings(state["sessions"][0]["out"])
     if why:
         return stop(run, state, f"the re-reviewer left no usable findings: {why}")
+    keep(run, state, found)
     # What it still finds is left to the coordinator and the human: one fix round, one re-review.
     try:
         publish.comment(run, comment("Re-review after the branch fix", found), "branch-rereview")

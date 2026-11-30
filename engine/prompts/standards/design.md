@@ -4,7 +4,7 @@ Goal: an approved design the size of the problem. No code, scaffolding or file e
 
 ## With the human
 
-1. Read the code first. Know the areas the request touches before you ask anything.
+1. Read the code first. Know the areas the request touches before you ask anything. Read `docs/learnings.md` and the files in `docs/decisions/` that touch the same areas too, when the repository has them, and say in the design which ones you followed.
 2. Ask one question at a time, with concrete options when the choice is discrete. Stop asking when the next answer would not change the design.
 3. Propose two or three approaches, with the one you recommend and what each trades away. If only one sane approach exists, say so and skip the menu.
 4. Apply the cut test to every element: "what breaks if we don't build this?" No concrete answer means cut it, and say what was cut. Prefer the version that ships less.
