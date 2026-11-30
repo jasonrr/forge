@@ -26,3 +26,4 @@ Phase 2 of the forge and muster merge was the first phase built by a handed-off 
 - T1 commit 64e91aa — deviation: none. Review notes, p3: a stale comment about the command check in `tests/test_claude.py` (fixed in the review commit) — parked: none
 - T2 commit 6024b90 — deviation: none. Whether `env.sh` wins over the `TMPDIR` Claude Code sets is proven only by the live run — parked: none
 - T3 commit 51de000 — deviation: none. Review notes, p3: `tick` clears the note just before `next_task` does (kept: the plan said to leave every other clear); a note typed at a branch-fix stop reaches the branch re-review under the "ruling" heading — parked: none
+- T4 commit ee62c72 — deviation: none. The plan asked for a recorded list of started sessions; the tests count them with the state's `seq` instead — parked: none
