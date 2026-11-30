@@ -17,6 +17,8 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "recommend-design": ("decisions", "recommend_design"),
     "decisions": ("inbox", "main"),
     "ledger": ("inbox", "ledger_cmd"),
+    "plan": ("pipeline", "check"),
+    "status": ("status", "main"),
 }
 
 
@@ -28,13 +30,18 @@ def setup(parser):
     p.add_argument("--resend", action="store_true")
     p.add_argument("--adopt", action="store_true")
     p = sub.add_parser("launch", help="ad-hoc coding run (no issue)")
-    for flag in ("--cwd", "--branch", "--title"):
+    for flag in ("--cwd", "--title"):
         p.add_argument(flag, required=True)
+    p.add_argument("--branch", default=None, help="<feat|fix|chore|deps>/<name>; with --issue it may be left out")
     p.add_argument("--brief", default=None)
     p.add_argument("--plan", default=None,
                    help="run a forge-format plan file as a pipeline: a walled coder and reviewer per task (muster/pipeline.py)")
     p.add_argument("--design", default=None,
                    help="write the plan from this approved design with a walled planner, then run it (muster/pipeline.py)")
+    p.add_argument("--bug", default=None,
+                   help="hand off a bug report: a debugger that is shut in finds the root cause, you choose fix it or "
+                        "leave it, and a fix is planned and built from it")
+    p.add_argument("--issue", type=int, default=None, help="tie the run to this issue: its pull request body ends Closes #<n>")
     p.add_argument("--base", default=None, help="default: the repos entry's @base, else origin's default branch")
     p.add_argument("--model", default=None)
     p.add_argument("--agent", default=None, choices=config.KINDS, help="the agent kind for this run (default: the agent_kind setting)")
@@ -60,7 +67,9 @@ def setup(parser):
     p.add_argument("--choice", required=True, choices=["merge", "send-back", "nothing"])
     p.add_argument("--review", required=True, help="file with the review text")
     p.add_argument("--feedback", default=None, help="file with the feedback to send the agent (needed for send-back)")
-    p.add_argument("--summary", default=None, help="file with the card's short summary; the review stays whole above it")
+    p.add_argument("--summary", default=None, help="file with the card's short summary; the review stays whole above it. "
+                   "For a build it (or the review, when there is no summary) must hold the lines "
+                   "'Merge triggers: …' and 'After merge: …'")
     p.add_argument("--activation", required=True, help="file with the checked activation handoff; its text is "
                                                          "'none: <why>' when there is nothing to activate")
     p = sub.add_parser("recommend-design", help="record the coordinator's review of one proposal version")
@@ -85,6 +94,13 @@ def setup(parser):
     how.add_argument("--allow", action="store_true")
     how.add_argument("--deny", action="store_true")
     p.add_argument("--message", help="with --deny: the reason the builder sees")
+    p = sub.add_parser("plan", help="read a plan file as the pipeline would")
+    plan = p.add_subparsers(dest="plan_command", required=True)
+    p = plan.add_parser("check", help="exit 0 when `launch --plan` would accept the file, 1 with the reason when not")
+    p.add_argument("file")
+    p.add_argument("--json", action="store_true")
+    sub.add_parser("status", help="every live run and what waits on a person, as one JSON object").add_argument(
+        "--json", action="store_true")
     sub.add_parser("ledger", help="the card ledger: the `hermes kanban` verbs (standalone only)").add_argument(
         "args", nargs=argparse.REMAINDER)
 

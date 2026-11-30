@@ -13,6 +13,7 @@ replays them through events.replay.
 import contextlib
 import fcntl
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
@@ -268,6 +269,7 @@ def flush(args=None):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
+        os.utime(lock.fileno())  # status reads this file's time as the last flush
         issue_runs()
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
@@ -290,6 +292,9 @@ def flush(args=None):
                         core.save_json(directory / "run.json", {**load(card), "closed": True})
             except ERRORS as error:
                 log(f"{card} flush: {error}")
+    from . import release  # lazy: release imports runs
+
+    release.tick()  # never raises; in a repo with no rule set it reads local files only
     if config.standalone:  # no gateway scan runs the requests' housekeeping; after the lock: execute can take a while
         from . import inbox  # lazy: inbox imports gateway
 

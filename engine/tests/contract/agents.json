@@ -1,0 +1,9 @@
+{
+  "api": 1,
+  "kinds": {
+    "claude": {"hc_app": "claude-code", "herdr_key": "claude", "argv": ["claude", "--model", "{model}"]},
+    "codex": {"hc_app": "codex", "herdr_key": "codex", "argv": ["codex", "--no-daemon"]},
+    "pi": {"hc_app": "pi", "herdr_key": "pi", "argv": ["pi", "--provider", "{provider}", "--model", "{model}"]},
+    "omp": {"hc_app": "omp", "herdr_key": "omp", "argv": ["omp"]}
+  }
+}

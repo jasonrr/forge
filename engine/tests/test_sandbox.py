@@ -26,6 +26,9 @@ def test_suite_ignores_the_shell_profile(tmp_path):
     env = {**os.environ, "HERMES_PROFILE": "bean", "HERMES_PROFILE_NAME": "bean",
            "HERMES_KANBAN_DB": str(tmp_path / "live-kanban.db")}
     node = "tests/test_sandbox.py::test_sandbox_identity_is_hermess_native_default"
-    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", node], env=env,
+    # Its own --basetemp: without one, the nested pytest deletes an old run's folder under the shared pytest-of-<user>
+    # root at start-up (about a million files after a full run with KANBAN_LIVE=1), which took a minute.
+    done = subprocess.run([sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", f"--basetemp={tmp_path / 'inner'}",
+                           node], env=env,
                           cwd=Path(__file__).resolve().parent.parent, capture_output=True, text=True)
     assert done.returncode == 0, done.stdout + done.stderr

@@ -6,12 +6,12 @@ Edit the file to change the prompt; nothing else holds a copy.
 - **Placeholders.** `$name` is data that the code fills in once, when the prompt is assembled. That data is never read
   as template text, so braces, backticks or `$` inside issue text, feedback or paths stay literal. To write a literal
   `$` in a prompt, type `$$`. If a placeholder has no value, or a file is missing, assembly raises an error before
-  anything is sent: a launch fails before its agent starts.
+  anything is sent: a launch fails before its agent starts. `$standard_<name>` is filled from `standards/<name>.md`
+  (`_` for `-`), as data.
 - **Framing.** Blank lines at the start and end of a file are trimmed. The code adds the newlines that join one prompt
   to another, so an editor that trims trailing whitespace changes nothing that is sent.
-- **Skills.** `dispatch.md`, `escalation.md` and `review-standard.md` are registered as Hermes skills themselves
-  (`ctx.register_skill`, in `__init__.py`). Hermes serves the file whole, frontmatter included; `__init__.py` reads the
-  frontmatter's `description` line and registers it, which is what Hermes lists. Keep `name` and `description`.
+- **Skills.** `engine/skills/coordinate/SKILL.md`, `standards/review.md` and `standards/design.md` are registered as
+  Hermes skills (`ctx.register_skill`, in `__init__.py`). Hermes serves the file whole.
 - **Overrides.** `workflow_prompt_file` replaces `builder-workflow.md`. No other prompt has an override.
 
 ## Inventory
@@ -22,10 +22,8 @@ never to be taken as instructions.
 
 | File | Read by | Consumer | Dynamic inputs |
 |---|---|---|---|
-| `dispatch.md` | coordinator | skill `muster:dispatch`: ad-hoc dispatch, analysis workspaces, messages the human asks to send to a running agent; wakes are `escalation.md`'s | none |
-| `review-standard.md` | coordinator | skill `muster:review-standard`, loaded by `muster:escalation`: review judgment, evidence and the human summary | none |
-| `escalation.md` | coordinator | skill `muster:escalation`: wakes, build and design reviews, recommendations | none |
 | `design-review-cue.md` | coordinator | `core.REVIEW_CUE`: end of a design-review card's summary, which routes the wake to the skill | none |
+| `design-needed-cue.md` | coordinator | `intake.need_design`: the cue card's body and its completion summary | `$repo`, `$number` |
 | `cleanup-warning-cue.md` | coordinator | `cleanup.ASK_LINE`: a line in a cleanup-warning card's body | none |
 | `issue-dispatch.md` | builder | `intake.brief`: the whole brief for a labeled issue | `$repo` `$number` `$branch` `$base` `$kind` (bug/feature) `$muster` (the command: `<hermes> muster` or `muster`); `$approved_by` and `$bot`: identity sentences computed in code; `$workflow`: `builder-workflow.md` or the override; `$ask`: `ask-the-human.md`; `$setup`: `dependency-setup.md`; `$production`: the repo's production note or `no-production-note.md`, then `activation-handoff.md`. Issue text never enters it. |
 | `ask-the-human.md` | builder | "Asking the human" in the issue brief and the ad-hoc footer: questions and the proposal rule | `$hook`: `<muster command> hook`, with `--card <card>` for an ad-hoc run |
@@ -48,8 +46,12 @@ never to be taken as instructions.
 | `role-planner.md` | builder (planner role) | `adhoc.role_footer`: follows the brief of a pipeline's plan session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-reviewer.md` | builder (reviewer role) | `adhoc.role_footer`: follows the brief of a pipeline's review session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-debugger.md` | builder (debugger role) | `adhoc.role_footer`: follows the caller's brief in a `--role debugger` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
-| `role-command-check.md` | builder (claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a Claude Code run | `$work` |
 | `role-tool-paths.md` | builder (non-claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a kind other than claude | none |
+| `standards/review.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/plan-format.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/implement.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/debug.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/design.md` | forge's brainstorm skill and the coordinator | the `skills/brainstorm/standard.md` copy, and the `design.md` beside the coordinate skill (a link in `engine/skills/coordinate/`, a copy in `skills/coordinate/`) | none |
 
 Not prompts, so they stay in code: hook refusal reasons the builder sees (`events.py`, `bridge.py`), card titles and
 bodies, status and progress messages, button labels, logs and commit text.

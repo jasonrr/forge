@@ -1,5 +1,5 @@
 name: muster
-version: "0.1.0"
+version: "0.15.0"
 description: Brings human-directed coding agents into your workflow. An approved GitHub issue or an ad-hoc request becomes a coding-agent run (Claude Code, Codex, pi or omp) in a herdr TUI, Orca or Herdr desktop app (herdr-core) worktree pane, tracked on a Hermes kanban card; questions, design approvals, build reviews and merges are decided in Telegram or Slack, and finished workspaces are cleaned up. Disclosure — shells out to gh, git, herdr, orca, hc or herdr-app, lsof and hermes; starts interactive agent panes on this machine; uses your gh login (or a GH_CONFIG_DIR you name); writes worktrees under ~/.herdr/worktrees or ~/orca/workspaces and removes finished ones after backing up unsaved work; registers Telegram callback guards or Slack action handlers, for the selected platform only, and a pre_gateway_dispatch hook in the gateway; presents decisions with Hermes's own clarify prompts and approval cards on Telegram, and its own Block Kit messages on Slack; with notify_topics, keeps one Telegram forum topic or Slack thread per run; merges a pull request only on an approver's tap.
 manifest_version: 2
 provides_hooks: [pre_gateway_dispatch]
@@ -10,7 +10,7 @@ config_schema:
   bug_label: {type: str, default: bug, description: Issues carrying it are briefed as bugs}
   approver_login: {type: str, default: "", required: true, description: GitHub login allowed to approve (case-insensitive)}
   approver_id: {type: int, default: 0, required: true, description: "Numeric GitHub id of the approver (gh api user --jq .id)"}
-  auto_approvers: {type: list, default: [], description: "Bots whose own label starts work: [{login, id, label, repos}]; see docs/setup.md"}
+  auto_approvers: {type: list, default: [], description: "Bots whose own label starts work: [{login, id, label, repos}]; see https://github.com/jasonrr/forge/blob/main/docs/muster/setup.md"}
   repos: {type: list, default: [], required: true, description: "owner/name or owner/name=/abs/clone/path"}
   clone_root: {type: str, default: "~/Code", description: Where owner/name clones live when no path is given}
   board: {type: str, default: muster, description: Hermes kanban board slug; give muster its own board}
@@ -23,7 +23,7 @@ config_schema:
   notify_chat_id: {type: str, default: "", description: "Telegram: empty = DM the TELEGRAM_HOME_CHANNEL from $HERMES_HOME/.env. Slack: the channel id, required"}
   notify_user_id: {type: str, default: "", description: "Who may answer: one id, or approver ids separated by commas"}
   notify_chat_type: {type: str, default: group}
-  notify_topics: {type: bool, default: false, description: "One forum topic (Telegram) or thread (Slack) per run in the notify_chat_id chat; see docs/channels.md"}
+  notify_topics: {type: bool, default: false, description: "One forum topic (Telegram) or thread (Slack) per run in the notify_chat_id chat; see https://github.com/jasonrr/forge/blob/main/docs/muster/channels.md"}
   coordinator_name: {type: str, default: Coordinator, description: "The Hermes agent's name in muster's messages (\"Ella is reviewing\")"}
   gh_config_dir: {type: str, default: "", description: Optional GH_CONFIG_DIR for a bot login used by gh/git in the pane}
   notes_dir: {type: str, default: "", description: Per-repo production notes; empty = plugin-data/muster/repos}
@@ -35,6 +35,12 @@ config_schema:
   role_prepare_domains: {type: list, default: [pypi.org, files.pythonhosted.org, registry.npmjs.org], description: "The only domains role_prepare may reach"}
   role_agent_domains: {type: list, default: [], description: "The model API hosts (api.openai.com) a pi or omp role may reach, no wildcards; empty refuses pi and omp roles"}
   reviewer_model: {type: list, default: [], description: "owner/name=model: the reviewer role's model for that repo; default sonnet"}
+  merge_rule: {type: list, default: [], description: "owner/name=by-itself: merge with no tap when the reviewer's verdict is clean, checks are green, the coordinator recommends merge and the change stays inside merge_paths. Default ask-me"}
+  merge_paths: {type: list, default: [], description: "owner/name=src/,docs/,README.md: the folders (ending /) and files a by-itself merge must stay inside"}
+  deploy_branch: {type: list, default: [], description: "owner/name=production: the branch that deploys. It may be the base branch"}
+  release_rule: {type: list, default: [], description: "owner/name=ask-me, by-itself or never: how merged work reaches deploy_branch. Default ask-me"}
+  live_check: {type: list, default: [], description: "owner/name=command: exits 0 when the release is live. Run outside every checkout with LIVE_SHA, LIVE_BRANCH and LIVE_REPO set"}
+  rollback_rule: {type: list, default: [], description: "owner/name=by-itself: revert a release that is not live without asking. Default ask-me"}
   model_tiers: {type: list, default: [], description: "tier=model (sonnet=gpt-6.2-sol): the model a role or pipeline on an agent kind other than claude gets for haiku, sonnet or opus; a missing tier refuses the launch; ignored for claude"}
   project_owner: {type: str, default: "", description: "Optional GitHub Project (v2) owner; with project_number, its status moves on launch. Empty = off"}
   project_number: {type: int, default: 0, description: "That Project's number (gh project view <number> --owner <owner>); set both or neither"}

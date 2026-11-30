@@ -1,0 +1,184 @@
+{
+  "api": 1,
+  "backend": "files",
+  "runs": [
+    {
+      "card": "t_rel1",
+      "repo": "jasonrr/forge",
+      "clone": "/Users/j/Code/forge",
+      "branch": "feat/export",
+      "base": "main",
+      "worktree": "/Users/j/.herdr/worktrees/forge/feat-export",
+      "host": "herdr-core",
+      "agent": "claude",
+      "locked_in": false,
+      "role": null,
+      "state": "waiting",
+      "text": "🟡 Your decision: release · since 06:47",
+      "step": null,
+      "tasks": null,
+      "pr": null,
+      "title": "Status JSON",
+      "updated_at": 1796039224,
+      "release": {
+        "branch": "production",
+        "sha": "c7",
+        "state": "held",
+        "deploy": null,
+        "live_at": null
+      }
+    },
+    {
+      "card": "t_rel2",
+      "repo": "jasonrr/forge",
+      "clone": "/Users/j/Code/forge",
+      "branch": "feat/fast",
+      "base": "main",
+      "worktree": "/Users/j/.herdr/worktrees/forge/feat-fast",
+      "host": "herdr-core",
+      "agent": "claude",
+      "locked_in": false,
+      "role": null,
+      "state": "deploying",
+      "text": "🚀 PR #9 released to production · following the deploy",
+      "step": null,
+      "tasks": null,
+      "pr": null,
+      "title": "Status JSON",
+      "updated_at": 1796039224,
+      "release": {
+        "branch": "production",
+        "sha": "c9",
+        "state": "deploying",
+        "deploy": "https://github.com/o/r/actions/runs/55",
+        "live_at": null
+      }
+    },
+    {
+      "card": "t_rel3",
+      "repo": "jasonrr/forge",
+      "clone": "/Users/j/Code/forge",
+      "branch": "feat/list",
+      "base": "main",
+      "worktree": "/Users/j/.herdr/worktrees/forge/feat-list",
+      "host": "herdr-core",
+      "agent": "claude",
+      "locked_in": false,
+      "role": null,
+      "state": "live",
+      "text": "✅ Live · PR #5 on production · checked 06:47",
+      "step": null,
+      "tasks": null,
+      "pr": null,
+      "title": "Status JSON",
+      "updated_at": 1796039224,
+      "release": {
+        "branch": "production",
+        "sha": "c5",
+        "state": "live",
+        "deploy": null,
+        "live_at": 1796039224.142578
+      }
+    }
+  ],
+  "requests": [
+    {
+      "id": "b44234116e520241",
+      "kind": "question",
+      "ledger": "t_rel1",
+      "run": {
+        "repo": "o/r",
+        "pane": null,
+        "kind": "adhoc",
+        "branch": "feat/export"
+      },
+      "questions": [
+        {
+          "text": "**Release what is waiting (1 change)**",
+          "header": "Release",
+          "multi": false,
+          "options": [
+            {
+              "label": "Release now",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "choices": [
+        [
+          "Release now"
+        ]
+      ],
+      "actions": null,
+      "recommended": null,
+      "card": null,
+      "tool": null,
+      "release": {
+        "ask": "waiting",
+        "repo": "o/r",
+        "branch": "production",
+        "sha": "c7",
+        "changes": [
+          {
+            "number": 7,
+            "title": "Export CSV",
+            "sha": "c7"
+          }
+        ]
+      }
+    },
+    {
+      "id": "09b559ed8a9d7bee",
+      "kind": "question",
+      "ledger": "t_bug",
+      "run": {
+        "repo": "o/r",
+        "pane": null,
+        "kind": "adhoc",
+        "branch": "feat/export"
+      },
+      "questions": [
+        {
+          "text": "The release is not live.",
+          "header": "Root cause",
+          "multi": false,
+          "options": [
+            {
+              "label": "Roll back",
+              "description": ""
+            },
+            {
+              "label": "Fix it",
+              "description": ""
+            },
+            {
+              "label": "Leave it",
+              "description": ""
+            }
+          ]
+        }
+      ],
+      "choices": [
+        [
+          "Roll back",
+          "Fix it",
+          "Leave it"
+        ]
+      ],
+      "actions": null,
+      "recommended": null,
+      "card": null,
+      "tool": null,
+      "release": {
+        "ask": "not-live",
+        "repo": "o/r",
+        "branch": "production",
+        "sha": "c9",
+        "changes": []
+      }
+    }
+  ],
+  "reviews": [],
+  "blocked": []
+}

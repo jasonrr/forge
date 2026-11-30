@@ -1,0 +1,29 @@
+{
+  "api": 1,
+  "backend": "hermes",
+  "runs": [
+    {
+      "card": "t_220",
+      "repo": "jasonrr/forge",
+      "clone": "/Users/j/Code/forge",
+      "branch": "muster/12",
+      "base": "main",
+      "worktree": "/Users/j/.herdr/worktrees/forge/muster-12",
+      "host": "herdr",
+      "agent": "claude",
+      "locked_in": false,
+      "role": null,
+      "state": "working",
+      "text": "Working · last activity 0 min ago (14:02)",
+      "step": null,
+      "tasks": null,
+      "pr": null,
+      "title": "Lens cap",
+      "updated_at": 1764424920,
+      "release": null
+    }
+  ],
+  "requests": [],
+  "reviews": [],
+  "blocked": []
+}

@@ -1,0 +1,18 @@
+│ *Make Muster docs a manual*
+│
+│ *Release what is waiting (3 changes)*
+│
+│ • PR #229 Fix the date filter
+│ • PR #230 Rename the report tab
+│ • PR #231 Export CSV
+│
+│ This moves production to main as of PR #231. To keep holding, do nothing.
+│
+│ • Release now: Moves production to main as of PR #231.
+│
+│ Pick one, or type your own answer below. Typing here answers the builder; a thread reply goes to the
+│ coordinator.
+│
+│ [ Release now ]
+│
+│ Your own words: [ … ]

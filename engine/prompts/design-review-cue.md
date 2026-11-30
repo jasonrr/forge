@@ -1,1 +1,1 @@
-review it with the muster:escalation skill
+review it with the muster:coordinate skill

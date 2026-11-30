@@ -1,7 +1,8 @@
 """The real hermes kanban CLI, in a throwaway home, does exactly the moves core and events rely on.
 
-The unit tests stub hermes; this file checks the stubs against the real CLI. It skips when hermes is
-not installed, and says so: a skip here is not evidence the contract holds.
+The unit tests stub hermes; this file checks the stubs against the real CLI. The hermes cases run only with
+KANBAN_LIVE=1 (about 4 minutes; publish.sh sets it) and skip when hermes is not installed, and say so: a skip
+here is not evidence the contract holds. The files cases always run.
 """
 
 import json
@@ -14,8 +15,12 @@ import pytest
 import muster.core as core
 import muster.launcher as launcher
 from muster import config, ledger
+from muster import status as status_  # `status` is this file's card-status helper
 
-HERMES = shutil.which("hermes") or os.path.expanduser("~/.local/bin/hermes")
+# conftest's stand-in hermes (tests/bin) is not a real one: search PATH without it, so these cases still skip.
+_STAND_IN = os.path.join(os.path.dirname(__file__), "bin")
+_PATH = os.pathsep.join(p for p in os.environ.get("PATH", "").split(os.pathsep) if p != _STAND_IN)
+HERMES = shutil.which("hermes", path=_PATH) or os.path.expanduser("~/.local/bin/hermes")
 
 
 @pytest.fixture(params=["hermes", "files"])
@@ -34,6 +39,8 @@ def k(request, tmp_path, monkeypatch):
             return out
         run.backend = "files"
         return run
+    if os.environ.get("KANBAN_LIVE") != "1":
+        pytest.skip("opt-in real-hermes contract; set KANBAN_LIVE=1: kanban contract NOT checked")
     if not os.path.exists(HERMES):
         pytest.skip("hermes not installed: kanban contract NOT checked")
     monkeypatch.setenv("HERMES_HOME", str(tmp_path))
@@ -276,3 +283,15 @@ def test_a_card_id_that_is_not_a_card_id_never_reaches_a_file(tmp_path, monkeypa
         for argv in (["show", card], ["comment", card, "x"]):
             with pytest.raises(core.CommandError, match="no such task"):
                 ledger.call("muster", argv)
+
+
+def test_status_cards_reads_both_ledgers_alike(k, monkeypatch):
+    if k.backend == "hermes":  # status.cards runs `hermes kanban show`, and finds the throwaway home's board db
+        monkeypatch.setenv("PATH", f"{os.path.dirname(HERMES)}{os.pathsep}{os.environ['PATH']}")
+    monkeypatch.setitem(config.settings, "board", "muster")
+    card = new(k, "design:t_1:v1:abc")["id"]
+    k("block", "--kind", "capability", card, "why")
+    k("archive", new(k)["id"])
+    [got] = status_.cards()
+    assert (got["id"], got["key"], got["status"], got["block_kind"]) == (card, "design:t_1:v1:abc", "blocked", "capability")
+    assert got["comments"][-1]["body"] == "why"

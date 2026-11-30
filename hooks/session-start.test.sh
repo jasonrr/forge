@@ -5,7 +5,7 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 run() { CLAUDE_PROJECT_DIR="$1" bash "$here/session-start.sh"; }
-t="$(mktemp -d)"; export GIT_CEILING_DIRECTORIES="$t"; trap 'chmod -R u+rwx "$t"; rm -rf "$t"' EXIT
+t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; export GIT_CEILING_DIRECTORIES="$t"; trap 'chmod -R u+rwx "$t"; rm -rf "$t"' EXIT
 export FORGE_SHOW_DIR="$t/show"; mkdir -p "$FORGE_SHOW_DIR"
 mkdir -p "$t/new/.claude" "$t/old/.claude" "$t/off/.claude" "$t/none" "$t/locked/.claude"
 printf '# dev loop\nrouting: on\n' > "$t/new/.claude/dev-loop.md"

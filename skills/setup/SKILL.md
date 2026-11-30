@@ -5,11 +5,11 @@ description: One-time, consent-gated setup of the dev loop for this repo — ask
 
 # Setup
 
-You are configuring, never assuming. This skill writes one file — `.claude/dev-loop.md` at the repo root, only after the user approves its exact content — plus the ignore lines in step 5. Never touch `.claude/settings.json`, global config, or anything else. Ask every question of the user (use AskUserQuestion when available).
+You are configuring, never assuming. This skill writes one file in the repo — `.claude/dev-loop.md` at the repo root, only after the user approves its exact content — plus the ignore lines in step 5. Section 3b may write one more, outside the repo, with its own yes. Never touch `.claude/settings.json`, Claude Code's own global config, or anything else, except the muster config file of section 3b, with its own yes. Ask every question of the user (use AskUserQuestion when available).
 
 ## 1. Current state
 
-If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, lens edits — then apply just that and stop. A file written before the `builder-model` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
+If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, lens edits, which answer is offered first when work is handed over (section 3b) — then apply just that and stop. A file written before the `builder-model` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
 
@@ -37,9 +37,22 @@ Say what the key is, in one line: it is the **default offered at dispatch, not a
 `/forge:plan` shows it prefilled and the human can override it per build. Only Claude- and
 Pi-kind panes consume it; other agent kinds launch bare, as today.
 
+## 3b. Handing work over (only when it can be)
+
+Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "How do you want to hand this over?": **Work on it together** (the default) or **Hand it off**. Give each the sentence the **Handing off** section of /forge:plan gives it. Write the answer as the exact line `build-with: together` or `build-with: handed-off`.
+
+Say what the key is, in one line: it is the answer offered first, not a lock. /forge:brainstorm, /forge:plan, /forge:debug, /forge:start and the Herdr panel read it with `grep '^build-with:'`.
+
+If `command -v muster` succeeds, `muster status --json` fails and `${MUSTER_HOME:-$HOME/.muster}/config.toml` does not exist, the engine is installed and not set up. Offer to write that file. Show the exact content and get a yes first. This is the one file outside the repo this skill may write, and never when it already exists. Then run the two commands at the top of this section again.
+
+    repos = ["<owner>/<name>=<ROOT>"]
+    approver_login = "<gh api user -q .login>"
+    approver_id = <gh api user -q .id>
+    host = "<herdr-core when $HC_TERMINAL_ID is set, herdr when HERDR_ENV=1, else ask: herdr, orca or herdr-core>"
+
 ## 4. Reviewer lenses — scan, propose, confirm
 
-Read the repo before proposing: CLAUDE.md (especially invariants / gotchas / "do not fix" sections), migration dirs or persisted formats, auth and input-parsing surfaces, protocol surfaces (MCP, APIs), UI/TUI code. Propose 2–4 lenses, one line each — `name: charter`, where the charter says what to attack and what counts as p1 for that lens. Always include `correctness` and `simplicity` (simplicity findings cap at p2). Add an `invariants` lens whenever the repo documents frozen contracts — its charter IS that list, compressed. Confirm with the user (AskUserQuestion multiSelect when available, user can edit via Other).
+Read the repo before proposing: CLAUDE.md (especially invariants / gotchas / "do not fix" sections), migration dirs or persisted formats, auth and input-parsing surfaces, protocol surfaces (MCP, APIs), UI/TUI code. Propose 2–3 lenses (a branch review runs only the first three in file order), one line each — `name: charter`, where the charter says what to attack and what counts as p1 for that lens. Always include `correctness` and `simplicity` (simplicity findings cap at p2). Add an `invariants` lens whenever the repo documents frozen contracts — its charter IS that list, compressed. Confirm with the user (AskUserQuestion multiSelect when available, user can edit via Other).
 
 ## 5. Write and recap
 
@@ -48,11 +61,14 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
     # dev loop
     routing: on
     builder-model: opus
+    build-with: together
 
     ## Lenses
     - correctness: ...
     - invariants: ...
     - simplicity: ...
+
+The `build-with` line is there only when section 3b asked.
 
 Recap in two lines: what was written and where; that `rm .claude/dev-loop.md` (or `routing: off`) undoes everything.
 

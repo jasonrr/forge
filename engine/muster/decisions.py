@@ -187,6 +187,20 @@ def stale_others(ledger, kinds, keep, why):
             transition(req["id"], ("open",), "stale", outcome=why)
 
 
+def skipped_pipeline(ledger):
+    """What a finished pipeline's human skipped ("task 3"), else None: the run of `ledger` is not a pipeline, it has no
+    state yet, or it did not finish with skipped work."""
+    from . import pipeline, runs  # pipeline imports decisions
+
+    try:
+        if not runs.load(ledger).get("pipeline"):
+            return None
+        state = pipeline.load(ledger)
+    except (OSError, ValueError, KeyError):
+        return None
+    return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
+
+
 def run_of(ledger):
     """The run a ledger card stands for: an ad-hoc run's run.json, else its newest `muster links:` comment."""
     from . import runs  # runs imports events, which imports core
@@ -258,6 +272,9 @@ LABELS = {"merge": "Merge {pr}", "send-back": "Send back…", "nothing": "Leave 
 SEND_BACK = "Send back with this feedback"  # the send-back label once the feedback is on the card
 LEADS = {"merge": "{who} recommends merging it.", "send-back": "{who} recommends sending it back.",
          "nothing": "{who} recommends leaving it open for now."}
+RULE_LINES = {"merge": "**By itself:** this repo's merge rule holds. It is merged without a tap.",
+              "wait": "**By itself:** it merges without a tap once {why}. Your tap works too.",
+              "ask": "**Needs your tap:** it does not merge by itself, because {why}."}
 SUMMARY_MAX = 900  # characters: the card shows this summary whole; the full review is attached as a Markdown file
 PR_FIELDS = "url,state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository"  # what refusal checks
 MERGEABLE = ("CLEAN", "HAS_HOOKS", "UNSTABLE")  # GitHub's mergeStateStatus; it stays the authority on checks
@@ -267,7 +284,7 @@ def view(url, fields, env=None):
     return json.loads(core.run(["gh", "pr", "view", url, "--json", fields], env=env))
 
 
-def refusal(run, url, pr, head):
+def refusal(run, url, pr, head, draft_ok=False):
     """Why `pr` (read from GitHub) is not the run's own open pull request at `head`, else None."""
     match = events.PR_URL.fullmatch(url or "")
     if not match or match.group(1).lower() != run["repo"].lower():
@@ -278,7 +295,7 @@ def refusal(run, url, pr, head):
         return f"{url} targets {pr.get('baseRefName')}, not {run['base']}"
     if pr.get("isCrossRepository"):
         return f"{url} is from a fork"
-    if pr.get("isDraft"):
+    if pr.get("isDraft") and not draft_ok:
         return f"{url} is still a draft"
     if pr.get("state") != "OPEN":
         return f"{url} is {pr.get('state')}, not OPEN"
@@ -297,7 +314,7 @@ def obsolete(req):
         core.log("decisions", f"{req['id']}: pull request unreadable, shown anyway: {caught}")
         return None
     if req["kind"] == "build":
-        return refusal(req["run"], req["pr"], pr, req["head"])
+        return refusal(req["run"], req["pr"], pr, req["head"], draft_ok=bool(skipped_pipeline(req["ledger"])))
     return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
 
 
@@ -374,41 +391,106 @@ def recommend(args):
                              f"pull request's own Activation section can hold the rest")
         if NONE.match(activation) and not none_reason(activation):
             raise ValueError("the activation says 'none:' with no reason: say why there is nothing to activate")
+        withdrawn = []
         for req in for_ledger(args.ledger, "build"):
-            if req["status"] == "open" and req.get("head") == args.head:
+            live = OPEN if req.get("rule") else ("open",)  # a request with no rule matches as it always did
+            if req["status"] in live and req.get("head") == args.head and withdrawable(req, args.choice):
+                withdrawn.append(req)
+            elif req["status"] in live and req.get("head") == args.head:
                 print("an open build request already exists for this head; the new text was ignored", file=sys.stderr)
                 print(req["id"])
                 return 0
         run = run_of(args.ledger)
-        why = refusal(run, args.pr, view(args.pr, PR_FIELDS),
-                      args.head)
+        skipped = skipped_pipeline(args.ledger)
+        if skipped and args.choice == "send-back":
+            raise ValueError("no agent is left to send it back to: the pipeline finished with skipped work")
+        why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
         if why:
             raise ValueError(why)
     except (ValueError, OSError, core.CommandError) as caught:
         print(f"recommend: {caught}", file=sys.stderr)
         return 1
-    order = [args.choice] + [a for a in LABELS if a != args.choice]
+    from . import release  # lazy: release imports decisions
+
+    word = why = None
+    if args.choice == "merge":  # the coordinator's recommendation is one of the rule's conditions (release.merge_rule)
+        try:
+            word, why = release.merge_rule(run, args.pr, args.head)
+        except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
+            word, why = "ask", f"the rule could not be checked ({redact(' '.join(str(caught).split()))[:200]})"
+        if word and held_back(args.ledger, args.head):
+            word, why = "ask", "you already left it open or sent it back at this commit"
+    order = [args.choice] + [a for a in LABELS if a != args.choice and not (skipped and a == "send-back")]
     sent = sum(1 for r in for_ledger(args.ledger, "feedback") if r["status"] == "done" and r.get("outcome") in SENT)
     pr = progress.pr_name(args.pr)
     labels = {**LABELS, "merge": LABELS["merge"].format(pr=pr), **({"send-back": SEND_BACK} if feedback else {})}
-    hints = {"merge": f"puts it into {run['base']} now, as it stands. Muster does not deploy.",
+    after, branch = release.after_merge(run), config.repo_value("deploy_branch", run["repo"])
+    starts = {None: "Muster does not deploy.", "deploy": f"{run['base']} deploys: the deploy starts and is followed.",
+              "release": f"It is then released to {branch} by itself.",
+              "ask": f"You are then asked whether to release it to {branch}."}[after]
+    hints = {"merge": f"puts it into {run['base']} now, as it stands. {starts}",
              "send-back": f"sends the text above to the builder, asking it to revise {pr}. Nothing is merged."
              if feedback else "type what to change below; your words go to the builder. Nothing is merged.",
              "nothing": "nothing changes."}
     # the feedback a tap sends comes first, whole (FEEDBACK_MAX); then the reason, the one part a long card may cut
-    text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, summary or review,
+    shown = summary or review
+    if skipped:
+        shown = (f"Skipped by the human: {skipped}. The pull request is a draft, and its plan file is still on the "
+                 f"branch.\n\n{shown}")
+    text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, shown,
                 sending=args.choice == "send-back")
+    if word:
+        text += rule_line({"state": word, "why": why})
+    for old in withdrawn:  # from the status seen: one the pass took meanwhile, or the human tapped, is not withdrawn
+        if not transition(old["id"], (old["status"],), "stale", outcome="superseded by a newer recommendation")[1]:
+            print("this head's merge was already answered; the new text was ignored", file=sys.stderr)
+            print(old["id"])
+            return 0
     req = create("build", args.ledger, run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
                  summary=summary, feedback=feedback,
                  activation=activation, cycle=1 + sent, proposal=None, wait=None, actions=order,
                  choices=[[labels[a] for a in order]], recommended=args.choice,
                  hints=[f"• {labels[a]}: {hints[a]}" for a in order],
                  questions=[{"text": text, "header": "Build", "multi": False,
-                             "options": [{"label": labels[a], "description": ""} for a in order]}])
+                             "options": [{"label": labels[a], "description": ""} for a in order]}],
+                 **({"rule": {"state": word, "why": why}} if word else {}),
+                 **({"release": {"ask": "merge", "repo": run["repo"], "branch": branch, "sha": None, "changes": []}}
+                    if after else {}),
+                 **({"status": "answered", "answer": {"action": "merge", "by": "rule"}} if word == "merge" else {}))
     stale_others(args.ledger, ("build",), req["id"], "superseded by a newer recommendation")
     progress.touch(args.ledger, "recommended")
     print(req["id"])
     return 0
+
+
+def withdrawable(req, choice):
+    """Whether a new recommendation of `choice` replaces this request for the same head: one the merge rule owns, which
+    nothing has acted on yet (open, or answered by the rule and not yet merging), and the coordinator changed its mind.
+    In a repo with no rule a later recommendation for the same head is ignored, as before."""
+    by_rule = (req.get("answer") or {}).get("by") == "rule"
+    return bool(req.get("rule")) and choice != req.get("recommended") and (
+        req["status"] == "open" or (req["status"] == "answered" and by_rule))
+
+
+def held_back(ledger, head):
+    """True when the human answered a build request for this head with anything but a merge (Leave PR open, a send-back,
+    typed words): no later recommendation lets the rule override that."""
+    answers = (r.get("answer") or {} for r in for_ledger(ledger, "build") if r.get("head") == head)
+    return any(a.get("by") != "rule" and ("text" in a or a.get("action") in ("nothing", "send-back")) for a in answers)
+
+
+def rule_line(rule):
+    """The paragraph a rule-owned card's text ends with, for its rule {"state", "why"}."""
+    return "\n\n" + RULE_LINES[rule["state"]].format(why=rule["why"])
+
+
+def reruled(req, rule):
+    """The request's questions with the card's rule paragraph replaced by `rule`'s, or removed when `rule` is None, so
+    the card never promises what the request will not do."""
+    old = rule_line(req["rule"]) if req.get("rule") else ""
+    first, *rest = req["questions"]
+    text = first["text"].removesuffix(old) if old else first["text"]
+    return [{**first, "text": text + (rule_line(rule) if rule else "")}, *rest]
 
 
 # -- recommend-design: the coordinator's review of one proposal version becomes a `design` request ----------
@@ -516,7 +598,8 @@ def redact(text):
 
 
 def fail(rid, why, to="failed"):
-    transition(rid, ("answered", "executing"), to, outcome=redact(" ".join(str(why).split()))[:500])
+    """(request, True) when this call moved it, as transition answers: a second mover gets False."""
+    return transition(rid, ("answered", "executing"), to, outcome=redact(" ".join(str(why).split()))[:500])
 
 
 def execute(rid, boot=""):
@@ -805,6 +888,11 @@ def _feedback_from_build(req, boot=""):
     feedback request (`_send`: delivery evidence, a retry offered on failure). The card ends with that send's outcome.
     Idempotent per build request: a recovery finds the feedback request, whose own recovery settles it."""
     answer, base = req["answer"], req.get("feedback")
+    if skipped_pipeline(req["ledger"]):  # its card offers no send-back, but a typed reply reads as one
+        fresh(req)
+        fail(req["id"], "no agent is left to send it back to: the pipeline finished with skipped work. Nothing was "
+                        "sent; a fresh card follows below")
+        return
     if "text" in answer:
         text = amend(base, answer["text"])
     elif base:
@@ -849,48 +937,163 @@ def _merge(req, boot):
     req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, intent={"action": "merge", "head": head})
     if not ok:
         return
+    by_rule = (req.get("answer") or {}).get("by") == "rule"
+
+    def stop(why):  # nobody saw a request the rule answered: its failure comes back as a fresh card for the tap
+        if by_rule:
+            handed_back(req, why)
+        else:
+            fail(rid, why)
+
     env = human_gh_env()
-    run = run_of(req["ledger"])
-    pr = view(req["pr"], "state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
-                         "autoMergeRequest", env)
-    why = refusal(run, req["pr"], pr, head)
+    fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
+              "autoMergeRequest")
+    try:
+        run = run_of(req["ledger"])  # an issue run reads the board: it can fail as GitHub can
+        pr = view(req["pr"], fields, env)
+    except (OSError, ValueError, KeyError, core.CommandError) as caught:
+        stop(caught)
+        return
+    draft_ok = bool(skipped_pipeline(req["ledger"]))
+    why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
+    if not why and draft_ok and pr.get("isDraft"):  # a pipeline with skipped work left its pull request a draft
+        from . import publish, runs
+
+        try:
+            publish.ready(runs.load(req["ledger"]))
+        except (core.CommandError, core.LaunchError) as caught:
+            stop((str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1])
+            return
+        read_error = None
+        for attempt in range(READBACK_TRIES):  # GitHub recomputes the merge state after ready: UNKNOWN for a while
+            if attempt:
+                time.sleep(READBACK_WAIT)
+            try:
+                pr = view(req["pr"], fields, env)
+                read_error = None
+            except (core.CommandError, ValueError) as caught:
+                read_error = caught
+                continue
+            if not pr.get("isDraft") and pr.get("mergeStateStatus") != "UNKNOWN":
+                break
+        # a fresh read: still ours, and no longer a draft; when every read failed, that failure, not the stale first read
+        why = f"could not read the pull request after marking it ready: {read_error}" if read_error else \
+            refusal(run, req["pr"], pr, head)
+    from . import release  # lazy: release imports decisions
+
+    waits = by_rule or (req.get("rule") or {}).get("state") == "wait"  # a card that said it merges once checks pass
     if not why and pr.get("mergeStateStatus") not in MERGEABLE:
+        if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
+            rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
+            return
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
+    if not why and by_rule:  # read again right before the act, in the process that acts
+        try:
+            word, reason = release.merge_rule(run, req["pr"], head)
+        except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
+            word, reason = "ask", f"the rule could not be checked ({' '.join(str(caught).split())[:200]})"
+        if word == "wait":
+            rewait(req, reason)
+            return
+        if word != "merge":
+            why = reason if word == "ask" else "this repo no longer merges by itself"
     if why:
-        fail(rid, why)
+        stop(why)
         return
     try:
         core.run(["gh", "pr", "merge", req["pr"], "--squash", "--match-head-commit", head], env=env)
         error = None
     except core.CommandError as caught:  # it may still have merged (a timeout): GitHub's read-back decides
         error = caught
-    state = {}
+    state, read = {}, False
     for attempt in range(READBACK_TRIES):
         if attempt:
             time.sleep(READBACK_WAIT)
         try:
             state = view(req["pr"], "state,headRefOid,mergeCommit,autoMergeRequest", env)
+            read = True
         except (core.CommandError, ValueError):
             continue
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head, run["repo"]), head))
+            if draft_ok:  # the run's card still blocks on its draft: complete it as a normal run's is, for cleanup
+                from . import adhoc, runs
+
+                try:
+                    adhoc.complete(runs.load(req["ledger"]), {"url": req["pr"], "state": "MERGED"})
+                except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
+                    core.log("decisions", f"{rid}: merged, but the run's card was not completed: {caught}")
+            if by_rule:
+                ruled_notice(req, head)
             return
-    if error:
-        fail(rid, error)
+    if by_rule and not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
+        unconfirmed(req)
+    elif error:
+        stop(error)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
         transition(rid, ("executing",), "done", outcome="⏳ Merge queued\nGitHub merges it once its checks pass; not "
                                                         "merged yet.")
     else:
-        fail(rid, f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping "
-                  "again.")
+        stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again.")
 
 
-def fresh(req):
-    """The same build card again, open, for a tap that could not act: the human decides again from it."""
-    return create("build", req["ledger"], **{k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
+def fresh(req, why=None, waits=None):
+    """The same build card again, open, for a tap that could not act: the human decides again from it. It does not
+    carry the merge rule: its rule paragraph goes, and `why` the rule did not merge it, when given, ends the card
+    instead. With `waits`, the rule's wait comes back: the card waits for its checks again ("it merges without a tap
+    once {waits}"), from when the first one began, so release.WAIT_MAX still bounds the whole wait."""
+    fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
-        "actions", "choices", "questions", "recommended", "hints") if k in req})
+        "actions", "choices", "questions", "recommended", "hints", "release") if k in req}
+    rule = {"state": "wait", "why": waits} if waits else {"state": "ask", "why": why} if why else None
+    if fields.get("questions"):
+        fields["questions"] = reruled(req, rule)
+    if not waits:
+        return create("build", req["ledger"], **fields)
+    card = create("build", req["ledger"], rule=rule, **fields)
+    return update(card["id"], created_at=req.get("created_at", card["created_at"]))
+
+
+def handed_back(req, why, lead="Not merged by itself"):
+    """A merge the rule owned did not happen. That request was never shown to anyone, so its failure is not enough: the
+    same card follows, open and saying why, and the human's tap decides. Only the call that moves the request makes
+    the card: a second mover, working from an older read, makes none."""
+    why = redact(" ".join(str(why).split()))[:300].rstrip(".")
+    if fail(req["id"], f"{lead}: {why}. A fresh card follows for your tap")[1]:
+        fresh(req, why)
+
+
+def unconfirmed(req):
+    """A merge the rule owned that GitHub could not be read back for: it may have merged. It stays `executing`, marked
+    from when it was first unread, and release.merges reads it back on each pass (decisions.recover), which tells the
+    human once if it merged. Past release.WAIT_MAX unread, the human's tap decides, told to check the pull request."""
+    from . import release  # lazy: release imports decisions
+
+    since = req.get("unconfirmed") or time.time()
+    if time.time() - since <= release.WAIT_MAX:
+        transition(req["id"], ("executing",), "executing", unconfirmed=since)
+    else:
+        handed_back(req, "GitHub could not be read to confirm the merge; check the pull request before tapping",
+                    lead="Merged by itself could not be confirmed")
+
+
+def rewait(req, why):
+    """A merge the rule owns, or a tap on a card that said it merges once its checks pass, found GitHub still working
+    out its checks (release.checks reads that as "wait"). Not merged yet, and not handed to the tap for good: the same
+    card follows, waiting for its checks again, and the pass judges it as it judges any card that waits."""
+    if fail(req["id"], f"Not merged yet: {why}. A fresh card waits for its checks", to="stale")[1]:
+        fresh(req, waits=why)
+
+
+def ruled_notice(req, head):
+    """The one notice of a merge the repo's rule made. release.tell keys it by head, so a replay tells once, and keeps
+    it until the board takes it: the request is done, so no later pass would find it to tell again."""
+    from . import release  # lazy: release imports decisions
+
+    release.tell(req["ledger"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
+                 f"✅ Merged by itself · {progress.pr_name(req['pr'])} · the reviewer found nothing to fix, checks "
+                 f"passed, {who()} recommended merging and the change stays inside the listed paths")
 
 
 def merged(req, kind, text, head):
@@ -904,7 +1107,10 @@ def merged(req, kind, text, head):
                         f"when it closes the run. Steps: the pull request's Activation section, {text}"}[kind]
     how = ("as reviewed" if head == req["head"] else "but GitHub did not say which commit merged" if not head else
            "but not the reviewed commit: GitHub reports another head was merged")
-    return f"✅ Merged\nMerged into {req['base']}, {how}. {after}"
+    by = (req.get("answer") or {}).get("by") == "rule"
+    lead = (f"✅ Merged by itself\nThe reviewer found nothing to fix, checks passed, {who()} recommended merging and "
+            "the change stays inside the listed paths. " if by else "✅ Merged\n")
+    return f"{lead}Merged into {req['base']}, {how}. {after}"
 
 
 # -- the activation handoff: what is left after a merge, on one Activate card per merged head -----------------
@@ -1083,14 +1289,25 @@ def _recover(req):
     elif req["kind"] == "build" and ("text" in answer or answer.get("action") == "send-back"):
         _feedback_from_build(req)
     elif req["kind"] == "build":
+        by_rule = answer.get("by") == "rule"
         try:
             pr = view(req["pr"], "state,headRefOid,mergeCommit", human_gh_env())
         except (OSError, core.CommandError, ValueError):
-            fail(rid, "interrupted; not merged (could not read the pull request)")
-            return
-        if pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow that head
+            pr = None
+        if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
             head = pr.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head), head))
+            if by_rule:
+                ruled_notice(req, head)
+            return
+        if by_rule and pr is None:  # it may have merged: read again on the next pass, not called unmerged
+            unconfirmed(req)
+            return
+        if by_rule:  # never shown to anyone: the card follows for the tap, which refuses a pull request moved on
+            handed_back(req, "Muster was interrupted while merging it")
+            return
+        if pr is None:
+            fail(rid, "interrupted; not merged (could not read the pull request)")
             return
         if pr.get("state") == "OPEN" and pr.get("headRefOid") == req["head"]:  # unchanged: the human may click again
             fresh(req)

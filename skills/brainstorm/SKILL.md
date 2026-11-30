@@ -9,19 +9,46 @@ Goal: an approved design the size of the problem. No code, scaffolding, or file 
 
 ## Process
 
-1. Ground yourself in the code first. Read the relevant areas; delegate broad scans to an Explore subagent and keep the judgment here.
-2. Ask one question at a time, with concrete options when the choice is discrete (use AskUserQuestion when available). Stop asking when the next answer wouldn't change the design.
-3. Propose 2–3 approaches with a stated recommendation and what each trades away. If only one sane approach exists, say so and skip the menu.
-4. Apply the cut test to every element: "what breaks if we don't build this?" No concrete answer means cut it, and say what was cut. Prefer the version that ships less.
-5. For any UI/TUI change, present ASCII mockups with realistic data and get sign-off on a mockup, not on prose.
+Read `standard.md` beside this file and follow it: the questions, the approaches, the cut test, the mockups, the file's sections and who approves. Two things are this harness's own. Delegate broad scans of the code to an Explore subagent and keep the judgment here. Ask with AskUserQuestion when available.
 
 ## Output
 
-Write the design to `docs/decisions/YYYY-MM-DD-<slug>.md` in the main checkout (today's date; `<slug>` is a short kebab-case name you will reuse for the branch). `mkdir -p docs/decisions` first. Do **not** commit it: /forge:plan moves it into the build's worktree, where build commits it as the feature's decision record. Sections: Problem, Chosen approach, Cut and why, Open questions. Keep it under a page — it's a handoff artifact for the next session, not a spec ritual. For any question deferred rather than answered, open an issue (title in single quotes with no quote characters inside):
+Write the design to `docs/decisions/YYYY-MM-DD-<slug>.md` in the main checkout (today's date; `<slug>` is a short kebab-case name you will reuse for the branch). `mkdir -p docs/decisions` first. Do **not** commit it: /forge:plan moves it into the build's worktree, where build commits it as the feature's decision record. Its sections and its size are in `standard.md`. For any question deferred rather than answered, open an issue (title in single quotes with no quote characters inside):
 ```bash
 gh issue create --title '[p3] <question, one line>' --body-file - <<'EOF'
 Deferred from design docs/decisions/<file>.
 EOF
 ```
 
-Design approval comes from the user, not from you. Once approved, offer /forge:plan. If this repo has no dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md`), also offer /forge:setup once — one line, not a pitch.
+Once the human has approved the design, go to **Handing off** below. When nothing can be handed off, or the answer is **Work on it together**, offer /forge:plan. For **Hand it off**: `<what it starts from>` is `--design docs/decisions/<design-file>`, `<branch>` is `<type>/<slug>` with the design's slug, and `<title>` is the design's title. A planner then writes the plan from the design alone and two reviewers check it, so before you launch, reread the design as someone who saw none of this conversation and fix what they would have to guess. Do not run /forge:plan. If this repo has no dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md`), also offer /forge:setup once — one line, not a pitch.
+
+## Handing off
+
+Skip this section unless a step above sent you here.
+
+**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+
+**Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
+
+> How do you want to hand this over?
+>
+> - **Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.
+> - **Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.
+
+List first, with `(default)` after its name, the answer the dev-loop file names: `grep '^build-with:'` in `.claude/dev-loop.md` (or the older `.claude/tally-dev-loop.md` when only that exists) prints `build-with: together` or `build-with: handed-off`. No such line means `together`.
+
+**Work on it together:** go on as the step that sent you here says.
+
+**Hand it off:** if both commands in the check exited 0, ask one more question first: "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
+
+    ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+    OUT=$(<M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>) &&
+      printf '%s' "$OUT" | jq -r '.plan // empty, .design // empty' | while IFS= read -r p; do git -C "$ROOT" ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || git -C "$ROOT" check-ignore -q -- "$p" || rm -f -- "${ROOT:?}/${p:?}"; done
+
+- `<branch>` is new and is `feat/<slug>`, `fix/<slug>`, `chore/<slug>` or `deps/<slug>`, in lower case. `<title>` is one line with no quote characters.
+- Check that the name is new before you launch: this track's own worktree may already have it checked out, and a launch on that name blocks. It is free when `git -C "$ROOT" show-ref --verify --quiet refs/heads/<branch>` exits 1 and `git -C "$ROOT" ls-remote --exit-code --heads origin refs/heads/<branch>` exits 2. Exit 0 from either means it is taken: use the first free `<branch>-2` to `-9`, and if all are taken, stop and ask for another title. Any other exit means stop and say so.
+- Add `--issue <n>` when the work came from issue `<n>` and `<M> launch --help | grep -q -- --issue` exits 0.
+- The last line removes the drafts the hand-off took. The launch prints, as `plan` and `design`, the paths of the files it took, and its first commit carries each one git does not ignore. A draft left in the main checkout would block the pull that later brings the merged file back. It removes a file only when git neither tracks nor ignores it: an ignored file is not on the branch, so it stays.
+- After a launch that worked, tell the human: "Handed off on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to handed-off work.
+- A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to work on it together. Do not launch again on another branch.
+- Never pass `--brief` without `--role`.

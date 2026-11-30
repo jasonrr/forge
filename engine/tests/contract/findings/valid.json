@@ -1,0 +1,1 @@
+{"findings": [{"severity": "p2", "verdict": "plausible", "where": "src/a.py:10", "summary": "empty input is not handled", "scenario": "an empty list, then an IndexError"}, {"severity": "p1", "verdict": "confirmed", "where": "src/b.py:42", "summary": "the retry loses the note", "scenario": "a second Retry, then the note is gone"}]}

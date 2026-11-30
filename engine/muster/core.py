@@ -23,6 +23,7 @@ CREATED_BY = "muster"
 WAIT_KIND = "muster-wait"
 PIN_FILE = "muster-pin"  # the proposal an approval request carried, for the bridge (bridge.write_pin)
 LINKS_PREFIX = "muster links:"
+API = 1  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
 # Hermes wakes the coordinator with a generic "[kanban] Task ... completed" turn whose only card-specific text is
 # this summary's first line (gateway/kanban_watchers_notifier.py _fmt_completed): naming the skill there is what
 # makes the woken agent review and record a recommendation instead of answering in prose.
@@ -108,7 +109,7 @@ def intake_dir():
 def worktrees_dir():
     """herdr's own worktree layout (<worktrees.directory>/<repo>/<branch-slug>); passed as --path so a
     launch knows its checkout before it exists."""
-    return Path(config.settings["worktrees"]).expanduser()
+    return Path(config.settings["worktrees"]).expanduser().resolve()
 
 
 def log_path(name):

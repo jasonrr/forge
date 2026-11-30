@@ -1916,3 +1916,34 @@ def test_an_issue_worktree_follows_its_cards_host(world, monkeypatch, capsys):
     main([])
     assert "orca down" in capsys.readouterr().out
     assert removes(world) == []
+
+
+def test_a_run_whose_release_is_not_settled_keeps_its_card_and_topic(world, monkeypatch):
+    from muster import release
+    resolvable(world)
+    handed = []
+    monkeypatch.setattr(release, "owns", lambda ledger: True)
+    monkeypatch.setattr(decisions, "handoff", lambda *a: handed.append(a) or "none")
+    with pytest.raises(cleanup.NotReady, match="its release is not settled"):
+        cleanup.owner_free("t_1")
+    assert cleanup.resolve(False) is False
+    assert handed and "resolved_at" not in topic()
+
+
+def test_a_merged_run_its_release_pass_has_not_enrolled_keeps_its_topic(world, monkeypatch):
+    from muster import release
+    resolvable(world)
+    monkeypatch.setattr(release, "awaited", lambda ledger, repo: True)
+    monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
+    assert cleanup.resolve(False) is False
+    assert "resolved_at" not in topic()
+
+
+def test_a_vanished_run_its_release_pass_has_not_enrolled_is_kept(world, monkeypatch):
+    from muster import release
+    vanished(world)
+    monkeypatch.setattr(release, "awaited", lambda ledger, repo: True)
+    main([])
+    assert world.cards["t_1"]["status"] == "done"
+    with pytest.raises(cleanup.NotReady, match="its release is not settled"):
+        cleanup.vanished("t_1", cleanup.provenance("t_1"))

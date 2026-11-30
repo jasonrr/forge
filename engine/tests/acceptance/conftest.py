@@ -240,7 +240,7 @@ def start(rig):
     created = rig.gw.run_cli("kanban", "boards", "create", rig.settings["board"])
     assert created.returncode == 0, created.stdout + created.stderr
     board = rig.hermes / "kanban" / "boards" / rig.settings["board"] / "board.json"
-    board.write_text(json.dumps({**json.loads(board.read_text()), "human_notices": True}))  # docs/setup.md step 3
+    board.write_text(json.dumps({**json.loads(board.read_text()), "human_notices": True}))  # docs/muster/setup.md step 3
     rig.started = time.monotonic()
     rig.gw.start()
     preflight_dynamic(rig)

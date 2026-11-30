@@ -17,6 +17,10 @@ Before you end a turn, run this yourself from the worktree root and make it pass
 
     $verify
 
+That command is the whole of your check. A wider run, such as a repository's whole test suite, can fail here for
+reasons of the walls and is run outside them by the coordinator: do not run it, and do not try to prove such a
+failure is not yours.
+
 When you end a turn, muster runs the same command inside the same walls. If it passes, muster commits every
 change you made, pushes `$branch` and opens the pull request into `$base`. A deleted file is a change too: to take
 a file out of the branch, delete it from the worktree; you need no git command. Files that were untracked before you
@@ -25,3 +29,5 @@ nothing tells you, and the human is paged. Leave no file in the worktree that sh
 and no git repository inside it.
 
 Never write a secret, a token or the contents of a file outside this worktree into the worktree.
+
+$standard_implement

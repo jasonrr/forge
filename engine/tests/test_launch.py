@@ -570,3 +570,25 @@ def test_a_prompt_hc_wrapped_is_evidence_of_the_text_inside(world):
     launcher.prompt_seen(world.dir, {"prompt": '<hc from="t48">Approve: the human approved Proposal v1 abc.</hc>',
                                      "session_id": "s"})
     assert launcher.seen(world.dir, hashlib.sha256(b"Approve: the human approved Proposal v1 abc.").hexdigest())
+
+
+def test_the_worktrees_folder_is_resolved_once(tmp_path, monkeypatch):
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    monkeypatch.setitem(config.settings, "worktrees", str(tmp_path / "link"))
+    assert core.worktrees_dir() == real.resolve()
+
+
+def test_the_activity_folder_exists_before_the_brief_is_sent(world, monkeypatch):
+    """A turn can end before send_prompt returns; its stop marker is dropped if the folder is not there yet."""
+    real, seen = launcher.send_prompt, {}
+
+    def send(rec, save, directory, agent):
+        seen["dir"] = progress.activity(rec["owner"]).is_dir()
+        progress.hooked(rec["owner"], "stop", {})
+        seen["stop"] = (progress.activity(rec["owner"]) / "stop").exists()
+        return real(rec, save, directory, agent)
+    monkeypatch.setattr(launcher, "send_prompt", send)
+    ensure(world, new_rec(world))
+    assert seen == {"dir": True, "stop": True}

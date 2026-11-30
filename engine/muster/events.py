@@ -22,7 +22,7 @@ Telegram ping for the human and a queued agent turn.
                  is armed or another wait card is open; the armed version is consumed only once a
                  wait card carries it
                  Each version also queues a `design` event: a design review card, subscribed `wake` in the run's
-                 topic and completed, so the coordinator reviews that version (review; muster:escalation)
+                 topic and completed, so the coordinator reviews that version (review; muster:coordinate)
 
 Every block reason and completion summary is written for the human to read whole: the board's
 "human_notices" setting makes the gateway's Telegram ping lead with the card's title and show the
@@ -253,7 +253,7 @@ def post_proposal(ledger, proposal):
 
 
 def review(ledger, proposal, title=None):
-    """Wake the coordinator to review this version (muster:escalation): one card per version, as decisions.rereview.
+    """Wake the coordinator to review this version (muster:coordinate): one card per version, as decisions.rereview.
 
     Keyed by version and hash, so a replay or the same text proposed again finds the card done and wakes no one.
     Delivery mode `wake`: the run's status message says the review started (progress.state), and a ping would stay

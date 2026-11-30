@@ -2425,3 +2425,20 @@ def test_telegram_says_files_it_could_not_send_to_a_recreated_topic(forum):
     card = [s for s in forum.adapter.sent if s["thread"] == new and s["cid"] == f"mu{req['id']}q0"][-1]
     assert "could not be attached" in card["text"] and "the Markdown files above" not in card["text"]
     telegram.release(req["id"])
+
+
+def test_the_first_scan_leaves_a_merge_a_live_flush_is_making(monkeypatch):
+    import os
+
+    rec = []
+    monkeypatch.setattr(decisions, "recover", lambda req: rec.append(req["id"]))
+    monkeypatch.setattr(decisions, "execute", lambda rid, boot="": None)
+    live = tap_request("build", "executing", executing_boot=f"cli:{os.getpid()}")
+    dead = tap_request("build", "executing", executing_boot="cli:999999")
+
+    async def go():
+        await gateway.scan()
+        await until(lambda: rec)
+
+    run(go())
+    assert rec == [dead] and live not in rec

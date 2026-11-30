@@ -36,7 +36,7 @@ def board(tmp_path, monkeypatch):
     monkeypatch.setattr(runs, "last_event", lambda card: state["events"].get(card, 0))
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
-    def fake_run(argv):
+    def fake_run(argv, env=None):
         state["calls"].append(argv)
         if argv[:1] == ["git"]:
             if argv[3:] == ["rev-parse", "HEAD"]:
@@ -45,6 +45,8 @@ def board(tmp_path, monkeypatch):
                 assert "--untracked-files=no" in argv, argv
                 return state["dirty"]
             raise AssertionError(argv)
+        if argv[:2] == ["gh", "api"] and argv[3:] == ["-q", ".permissions.push"]:
+            return "true\n"
         if argv[:3] == ["gh", "pr", "list"]:
             assert argv[argv.index("--head") + 1] == "fix/x" and argv[argv.index("--state") + 1] == "all"
             assert "state" in argv[argv.index("--json") + 1].split(","), argv
@@ -446,7 +448,7 @@ def clone(board, tmp_path, monkeypatch):
     world = board["world"] = World(tmp_path)
     world.on_submit = lambda text: None
 
-    def fake_run(argv):
+    def fake_run(argv, env=None):
         if argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]:
             board["calls"].append(argv)
             return f"git@github.com:{board.get('origin', 'o/r')}.git\n"
@@ -454,7 +456,7 @@ def clone(board, tmp_path, monkeypatch):
                                   and "--untracked-files=no" not in argv):
             board["calls"].append(argv)
             return world.handle(argv)
-        return base_run(argv)
+        return base_run(argv, env=env)
     monkeypatch.setattr(core, "run", fake_run)
     return {"brief": brief, "path": tmp_path / "clone"}
 
@@ -519,6 +521,14 @@ def test_launch_brief_is_the_callers_text_plus_the_run_footer(board, clone):
     assert "## Dependency setup" in brief  # the builder owns setup (prompts/dependency-setup.md)
 
 
+@pytest.mark.parametrize("role", [None, "debugger"])
+def test_issue_is_refused_for_a_brief_alone_and_for_a_debugger(board, clone, role):
+    with pytest.raises(core.LaunchError, match="--issue goes with --design, --plan, --bug or --role coder: "
+                                               "the run whose pull request closes it"):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role=role, issue=12)
+    assert calls(board, "create") == []
+
+
 def test_launch_opens_a_trusted_worktree_and_starts_claude_in_auto_mode(board, clone):
     launch(clone)
     create = next(c for c in board["calls"] if c[:3] == ["herdr", "worktree", "create"])
@@ -554,6 +564,12 @@ def test_a_role_on_pi_or_omp_is_refused_before_any_card(board, clone):
     for agent in ("pi", "omp"):
         with pytest.raises(core.LaunchError, match="claude and codex only"):
             adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
+    assert calls(board, "create") == []
+
+
+def test_a_bug_on_pi_is_refused_before_any_card(board, clone):
+    with pytest.raises(core.LaunchError, match="claude and codex only"):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
     assert calls(board, "create") == []
 
 
@@ -1364,3 +1380,12 @@ def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, ru
     if kept:
         fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="Use hello.txt", session_id="s1")
         assert board["cards"]["t_wait1"] == "archived"
+
+
+def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
+    import muster.release as release
+
+    ticks = []
+    monkeypatch.setattr(release, "tick", lambda: ticks.append(1))
+    runs.flush()
+    assert ticks == [1]

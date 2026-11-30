@@ -31,7 +31,7 @@ HOOKS = {"UserPromptSubmit": "prompt", "PostToolUse": "prompt", "Stop": "stop"}
 PROFILE = "muster"  # the permission profile's name: -c default_permissions="muster" -c permissions.muster={...}
 # What of the user's own Codex setup a role turns off (measured 2026-11-29, codex 0.171): plugins (and their hooks),
 # the app connectors, computer and browser use, web search; MCP servers go in one -c mcp_servers={...} (write).
-# image_gen and view_image stay (docs/setup.md).
+# image_gen and view_image stay (docs/muster/setup.md).
 # Cut test for NOT turning off the user's own hooks (approver's explicit yes, 2026-11-29): they run outside the wall,
 # but they are the operator's own programs, and --disable hooks would stop muster's hooks too. Accepted risk.
 OFF = ["--disable", "plugins", "--disable", "apps", "--disable", "computer_use", "--disable", "browser_use",

@@ -11,7 +11,7 @@ A design is required input: an uncommitted `docs/decisions/YYYY-MM-DD-<slug>.md`
 
 ## The plan (file)
 
-Author the plan as `$ROOT/docs/plans/YYYY-MM-DD-<slug>.md` in the main checkout (ROOT as defined at the end of this paragraph — not your cwd, which may be another worktree) — today's date, the design's `<slug>` — uncommitted (`mkdir -p "$ROOT/docs/plans"`). The date in the name is fixed now; every later skill uses the name as written, never today's date. Header: goal, design file path, branch name (`<type>/<slug>`, type ∈ feat|fix|chore), and the verification command for the whole feature. Every task is a heading that is exactly `## Task N` (no trailing spaces, never inside a code fence), with `**<title>**` on the next line — the build's PR checklist links to the `#task-n` anchors GitHub makes from those headings. /forge:build commits this file and the design file as its first commit in the worktree; the design reaches `main` with the PR, and /forge:review-branch removes the plan before merge. In every bullet below, `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")` is the main checkout — set it in each bullet that uses it.
+Author the plan as `$ROOT/docs/plans/YYYY-MM-DD-<slug>.md` in the main checkout (ROOT as defined at the end of this paragraph — not your cwd, which may be another worktree) — today's date, the design's `<slug>` — uncommitted (`mkdir -p "$ROOT/docs/plans"`). The date in the name is fixed now; every later skill uses the name as written, never today's date. The file's shape is in `standard.md` beside this file: read it now. The build's PR checklist links to the `#task-n` anchors GitHub makes from its `## Task N` headings. /forge:build commits this file and the design file as its first commit in the worktree; the design reaches `main` with the PR, and /forge:review-branch removes the plan before merge. In every bullet below, `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")` is the main checkout — set it in each bullet that uses it.
 
 ## Research before tasks
 
@@ -19,13 +19,7 @@ Dispatch one Explore subagent before writing any task: for each major task area,
 
 ## Tasks
 
-Size each task so it is independently implementable and reviewable — a reviewer could approve it while rejecting its neighbor. Each task states:
-
-- **Exists because:** one line naming what breaks without it, or why the dumb alternative fails. If you can't write that line, the task shouldn't exist — cut it now, not after it's built. A wasted task costs a full implement+review cycle.
-- **Model:** `haiku` only for mechanical transcription where the plan already contains the complete code; `sonnet` for everything else (the default); `opus` only when the task is itself architectural. /forge:build dispatches with exactly this.
-- **Files** touched, and **interfaces** consumed from / produced for neighboring tasks.
-- **Steps, test-first:** the failing test to write, then the minimal implementation. Include complete code where you already know it. Placeholders — "TBD", "add appropriate error handling", "similar to task 2" — are plan defects; resolve them here.
-- **Verify:** the exact command that proves this task done (usually the scoped test invocation) — /forge:build runs it after the implementer reports.
+Each task's required lines and its size rule are in `standard.md`. /forge:build dispatches each task with exactly the model it names and runs its Verify after the implementer reports.
 
 ## Ledger
 
@@ -33,12 +27,16 @@ There is no separate ledger to create. /forge:build opens a draft PR whose body 
 
 ## Before handing off
 
+**When muster is installed** (`command -v muster >/dev/null 2>&1`), run `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); muster plan check "$ROOT/docs/plans/<plan-file>"` first. Exit 1 prints why a muster pipeline would refuse the plan (a task with no `**Verify:**` command, a model that is not haiku, sonnet or opus, a heading out of order): that is a plan defect, fix it and run the check again. Any other non-zero exit means the check could not run (no muster settings file, or the file could not be read): say so in one line and go on. Without muster, skip this step.
+
 First reread the plan yourself for placeholders and interface mismatches. Then dispatch **two** fresh `sonnet` subagents in parallel, each given only the plan file path. Every finding either returns is a plan defect — fix them all before handing off.
 
 1. **Ambiguity (zero-context implementer):** "List every place you would have to guess — missing file paths, undefined interfaces, placeholder steps, decisions the plan assumes you know."
-2. **Correctness/invariants (adversary):** brief it with the repo's lens charters — `docs/review-lenses.md` when it exists, else the `## Lenses` section of the dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md` when only that exists) — when either is present, else correctness + invariants. "This plan is confident and may be confidently wrong. For each task: name every documented invariant the task touches, and trace one concrete failure sequence — state/input → wrong behavior — through the plan's own code. Review the plan's code as shipped code; the implementer will transcribe it verbatim." Severity definitions and the probe-log rule are /forge:review-branch's: zero findings is legal only with a probe log naming which invariants were checked per task.
+2. **Correctness/invariants (adversary):** brief it with the repo's lens charters — `docs/review-lenses.md` when it exists, else the `## Lenses` section of the dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md` when only that exists) — when either is present, else correctness + invariants. "This plan is confident and may be confidently wrong. For each task: name every documented invariant the task touches, and trace one concrete failure sequence — state/input → wrong behavior — through the plan's own code. Review the plan's code as shipped code; the implementer will transcribe it verbatim." Severity definitions and the probe-log rule are in `review-standard.md` beside this file, which you paste into the brief: zero findings is legal only with a probe log naming which invariants were checked per task.
 
 The ambiguity pass cannot find a plan that is unambiguous and wrong, and that is where the expensive defects live — a design error in the plan's own code reaches the implementer as an instruction not to deviate.
+
+**First, go to Handing off below**, in every environment. When nothing can be handed off, or the answer is **Work on it together**, go on with the bullets below, unchanged. In herdr or the desktop app, put the hand-over question first in the same prompt as the two questions below, so there is still one round trip, and ignore the other two answers when the answer is **Hand it off**. On a connected machine without a Herdr window (`$HC_TERMINAL_ID` set but `herdr-app status` fails), where the prompt below is skipped and **Inline** is taken, ask the hand-over question alone. Outside herdr it is the only question. For **Hand it off**: `<what it starts from>` is `--plan docs/plans/<plan-file>`, `<branch>` is the branch in the plan's header, and `<title>` is the plan's goal. The run's first commit carries the plan and the design its `**Design:**` line names. A plan that `muster plan check` (above) refused is refused again at launch, so fix it first.
 
 Then hand off to the build:
 
@@ -51,6 +49,7 @@ Then hand off to the build:
 
 ## Dispatch contract
 
+None of this section applies to work handed off under **Handing off**.
 A dispatched build is fire-and-**report**, not fire-and-forget. You still never poll it: no
 `herdr agent wait`, no reading its pane to mirror progress. The child pushes exactly once, at
 its final exit. (The worktree-dispatch design rejected *the dispatcher pulling*; this is *the
@@ -119,3 +118,34 @@ Monitor on the pane's agent status, or a wakeup sized to the plan's expected dur
 polling (see above).
 
 In the desktop app, that one check is `hc get <terminal>` plus `hc read --lines 40 <terminal>`, once — then tell the human what you saw. A plain shell at that terminal means the build *agent* is gone (most likely a reboot: the app brings terminals back as shells, not as the agent). The work is not: the worktree, its commits, and any uncommitted changes are still on disk. Tell the human, and offer to resume it in that shell — for a Claude build, `hc send <terminal> "claude --continue"` (the shell's folder is the worktree, so it picks up that session; the original report-back instruction is in it).
+
+## Handing off
+
+Skip this section unless a step above sent you here.
+
+**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+
+**Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
+
+> How do you want to hand this over?
+>
+> - **Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.
+> - **Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.
+
+List first, with `(default)` after its name, the answer the dev-loop file names: `grep '^build-with:'` in `.claude/dev-loop.md` (or the older `.claude/tally-dev-loop.md` when only that exists) prints `build-with: together` or `build-with: handed-off`. No such line means `together`.
+
+**Work on it together:** go on as the step that sent you here says.
+
+**Hand it off:** if both commands in the check exited 0, ask one more question first: "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
+
+    ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+    OUT=$(<M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>) &&
+      printf '%s' "$OUT" | jq -r '.plan // empty, .design // empty' | while IFS= read -r p; do git -C "$ROOT" ls-files --error-unmatch -- "$p" >/dev/null 2>&1 || git -C "$ROOT" check-ignore -q -- "$p" || rm -f -- "${ROOT:?}/${p:?}"; done
+
+- `<branch>` is new and is `feat/<slug>`, `fix/<slug>`, `chore/<slug>` or `deps/<slug>`, in lower case. `<title>` is one line with no quote characters.
+- Check that the name is new before you launch: this track's own worktree may already have it checked out, and a launch on that name blocks. It is free when `git -C "$ROOT" show-ref --verify --quiet refs/heads/<branch>` exits 1 and `git -C "$ROOT" ls-remote --exit-code --heads origin refs/heads/<branch>` exits 2. Exit 0 from either means it is taken: use the first free `<branch>-2` to `-9`, and if all are taken, stop and ask for another title. Any other exit means stop and say so.
+- Add `--issue <n>` when the work came from issue `<n>` and `<M> launch --help | grep -q -- --issue` exits 0.
+- The last line removes the drafts the hand-off took. The launch prints, as `plan` and `design`, the paths of the files it took, and its first commit carries each one git does not ignore. A draft left in the main checkout would block the pull that later brings the merged file back. It removes a file only when git neither tracks nor ignores it: an ignored file is not on the branch, so it stays.
+- After a launch that worked, tell the human: "Handed off on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to handed-off work.
+- A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to work on it together. Do not launch again on another branch.
+- Never pass `--brief` without `--role`.

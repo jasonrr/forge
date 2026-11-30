@@ -1,12 +1,12 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache and each machine's agent list (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list and each machine's last hand-off status (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the host's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor } from "./model.js";
-import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono } from "./ui.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, answerArgv, confirmOf, musterCmd, kindFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -40,6 +40,7 @@ const emptyData = () => ({ worktrees: [], docs: {}, prs: [], issues: [], ages: {
 const repoKey = (on, root) => `forge.repo.${on ?? ""}:${root}`, issuesKey = (on, root) => `forge.issues.${shared(repoKey(on, root))?.nwo ?? `${on ?? ""}:${root}`}`;
 const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,labels,author,createdAt"];
 const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
+const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files?, hermes? } (model.js musterEntry)
 const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 // One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
 const agentRows = (on) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null })); };
@@ -57,7 +58,7 @@ export default class Forge extends View {
     const r = this.route();
     if (r === "moved") return; // an old docked copy: no git or gh work
     if (r === "home") { // Home spans every repo: no this.root, no this.here
-      this.cur = null; this.order = []; this.doneOpen = false; this.scroll = ScrollHandle.new(); // Home's selection (a row key), the rows in screen order, the Done fold, the list's scroll
+      this.initAsk(); this.cur = null; this.order = []; this.doneOpen = false; this.scroll = ScrollHandle.new(); // Home's selection (a row key), the rows in screen order, the Done fold, the list's scroll
       this.keys = cx.focus_handle(); this.reveal = false;
       cx.spawn(async (cx) => { await cx.sleep(100); if (focused()?.terminal) return; try { this.keys.focus(); } catch {} }); // Home takes the keyboard once its first render has attached the handle (track_focus), unless a terminal has it (a Home restored in a background tab must not take the keys from the terminal in front); otherwise the first click does (root on_mouse_down)
       this.seedHome();
@@ -157,7 +158,10 @@ export default class Forge extends View {
           }
           if (!common.ok) { this.root = null; this.resetData(); this.watch([], cx, machine); this.error = "no git repo in this space"; this.findRepos(cx); cx.notify(); return; }
           const r0 = common.out.replace(/\/\.git$/, "");
-          if (r0 !== this.root) { this.root = r0; this.resetData(); this.seed(); } // another repo's PRs, issues and url must never show; its own last snapshot may
+          if (r0 !== this.root) {
+            this.root = r0; this.resetData(); this.seed();
+            if (this.designDoc) { this.docsSet = false; this.designDoc.set_value(""); this.planDoc.set_value(""); this.from = null; this.bwFor = null; this.buildWith = null; } // the Start dialog's per-repo state belongs to the old repo
+          } // another repo's PRs, issues and url must never show; its own last snapshot may
         }
         const root = this.root, on = this.on; // captured: after the first await below, never read this.root / this.on again (only refresh() writes these and each refresh bumps seq)
         const wantIssues = this.needIssues() && Date.now() - this.issuesAt >= GH_TTL - 1000; // only where the list is shown
@@ -174,12 +178,15 @@ export default class Forge extends View {
         this.error = !r.prs ? "gh unavailable — PRs may be stale" : wantIssues && !got ? "gh unavailable — issues may be stale" : null;
         this.fetched = Date.now();
         this.saveRepo(root, on, this.data, r.base);
+        if (this.route() === "start") this.fillDocs();
         if (this.route() === "track") { // the detail pane's first load: track() is null until this data exists; remote: re-read every tick (no folder watch)
           this.loadDoc(cx, !!this.on); if (this.tab === "issues") this.fetchIssues(cx);
           const pn = this.tab === "pr" ? this.track()?.pr?.number : null; if (pn) this.fetchPrBody(cx, pn); // the shown PR body follows the gh cache (60 s): a failed load retries here, not only on a tab re-click (#35)
         }
         cx.notify();
         await this.loadAgents(on, cx); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
+        await this.loadMuster(on, cx);
+        if (this.route() === "start") await this.loadBuildWith(root, on, cx);
         cx.notify();
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag
     });
@@ -277,7 +284,7 @@ export default class Forge extends View {
         this.saveHome();
         cx.notify();
         const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
-        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); }
+        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); await this.loadMuster(m, cx); }
         this.homeIssues(cx); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
         cx.notify();
         this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
@@ -315,10 +322,11 @@ export default class Forge extends View {
   }
   homeModel() { // live: agents() changes re-render this view by themselves
     const repos = this.repos.map(({ root, on, data }) => {
-      const ag = agentRows(on);
-      return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null }) }; // that machine's gh user filters Done
+      const ag = agentRows(on), mu = this.musterOf(on);
+      return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
     });
-    return homeGroups({ repos, ...this.found });
+    const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
+    return homeGroups({ repos, muster, ...this.found });
   }
   needIssues() { const r = this.route(); return r === "backlog" || r === "start"; }
   // One loop per docs/ dir (main root + each linked worktree); the set restarts only when the path list changes. A missing dir rejects: wait and retry while the set is current.
@@ -331,7 +339,8 @@ export default class Forge extends View {
   }
   // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
   live() {
-    return tracks({ ...this.data, agents: agentRows(this.on) });
+    const mu = this.musterOf(this.on);
+    return tracks({ ...this.data, agents: agentRows(this.on), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
   }
   // Start passes props.track. A key-opened pane (props {view:"track"}) resolves once from where the person was (this.here) and keeps that for its life (this.pinned).
   // Nothing is stored: localStorage is shared by every copy opened with the same props (one store file per mod + props, seen live 2026-11-20), so a stored pin
@@ -363,7 +372,7 @@ export default class Forge extends View {
   }
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
-  // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
+  // --- actions: every write is an agent's or the person's, never the panel's bookkeeping (clearCarried is the one exception) ---
   // Each machine's knownAgents() list (most picked first) in shared(), so every view and copy draws its launch menus at once. Written only on a change; a failed
   // or unanswered check keeps the last list. knownAgents documents no timeout: the race keeps a machine that stops answering from holding this.refreshing for good.
   async loadAgents(on, cx) {
@@ -372,6 +381,93 @@ export default class Forge extends View {
       if (v && JSON.stringify(all[on ?? ""]) !== JSON.stringify(v)) setShared(AGENTS, { ...all, [on ?? ""]: v });
     } catch {}
   }
+  // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
+  // a timeout or any other code is "unknown" and changes nothing. No section at all: no engine here, and a stored entry is cleared.
+  async loadMuster(on, cx, force = false) {
+    const k = MUSTER + (on ?? ""), hit = shared(k), now = Date.now();
+    if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return;
+    const r = await exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null);
+    if (r?.code !== 0) return;
+    const next = musterEntry(r.stdout, hit);
+    if (next) setShared(k, { ...next, at: now }); else if (hit) setShared(k, null); else return;
+    cx.notify();
+  }
+  initAsk() { this.ask = { open: null, on: null, notes: {}, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
+  // Opens or closes the request blocks under `key` (a Home row's key, or "rail" in a track pane).
+  toggleAsk(key, reqs, on, cx) {
+    const open = this.ask.open === key;
+    for (const s of Object.values(this.ask.notes)) s.release();
+    Object.assign(this.ask, { open: open ? null : key, on, notes: {}, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
+    if (!open) for (const q of reqs) if (q.backend === "files" && (q.kind === "permission" || q.questions.length === 1)) {
+      const s = this.ask.notes[q.id] = InputState.new({ placeholder: q.kind === "permission" ? "reason, if you deny" : q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back" });
+      s.on("focus", () => { this.ask.typing = true; }); s.on("blur", () => { this.ask.typing = false; });
+      s.on("submit", (_e, cx) => { if (q.kind !== "permission") cx.spawn((cx) => this.sendAnswer(q, on, { text: s.value() }, cx)); });
+    }
+    cx.notify();
+  }
+  // Runs one answer on the files backend (no button is drawn for a hermes request). What the engine printed stays under the row while its
+  // block is open: after a success, a failed merge or "already answered or ended" the request itself is gone from the next status.
+  async sendAnswer(q, on, input, cx) {
+    const a = answerArgv(q, input), say = (text, bad) => { this.ask.said = { text, bad }; };
+    if (a.error) { say(a.error, true); cx.notify(); return; }
+    this.ask.busy = q.id; this.ask.confirm = null; this.ask.confirmJ = null; cx.notify();
+    try {
+      const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 120000 }); // a Merge runs `gh pr merge` inside this call
+      say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, r.code !== 0);
+    } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
+    finally { this.ask.typing = false; this.keys?.focus(); try { await this.loadMuster(on, cx, true); } finally { this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
+  }
+  // The last answer's line, drawn under the open blocks: in tokens().blocked when `bad`, else muted. null: nothing was sent yet.
+  askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
+  // One request as a block under its row: the question or review card, one button per choice, and (files backend) a note field.
+  requestBlock(q, on, run = null) {
+    const k = tokens(), caption = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back" }[q.kind] ?? q.kind;
+    const head = h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(div().font_medium().child(caption)).when(q.tool, (e) => e.child(Mono(q.tool))).when(q.note, (e) => e.child(div().truncate().child(q.note)));
+    const box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none().child(head);
+    if (q.backend === "hermes") {
+      for (const x of q.questions) box.child(div().text_size(TEXT.sm).child(x.text));
+      return box.child(div().text_size(TEXT.sm).text_color(k.mutedFg).child("Answer in your chat channel. A question or a permission prompt can also be answered in the agent's tab."));
+    }
+    const send = (input) => (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendAnswer(q, on, input(), cx)); };
+    const note = this.ask.notes[q.id], id = (s) => `rq-${q.id}-${s}`;
+    if (this.ask.busy === q.id) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
+    if (q.kind === "permission") {
+      if (q.card?.command) box.child(Mono(q.card.command));
+      if (q.card?.why) box.child(div().text_size(TEXT.sm).child(q.card.why));
+      return box.child(h_flex().gap(6).items_center()
+        .child(Button(id("allow"), { label: "Allow", size: "sm", onClick: send(() => ({ allow: true })) }))
+        .child(Button(id("deny"), { label: "Deny", size: "sm", variant: "outline", onClick: send(() => ({ deny: true, message: note?.value() })) }))
+        .when(note, (e) => e.child(Field(note))));
+    }
+    const single = q.questions.length === 1 && !q.questions[0].multi;
+    q.questions.forEach((x, i) => {
+      box.child(div().child(TextView.markdown(id(i), x.text)));
+      const picked = (label) => (x.multi ? this.ask.picks[q.id]?.[i]?.includes(label) : this.ask.picks[q.id]?.[i] === label);
+      const buttons = h_flex().gap(6).flex_wrap();
+      if (single && this.ask.confirm === q.id) return;
+      (q.choices[i] ?? []).forEach((label, j) => {
+        const hint = x.hints?.[j], rec = q.recommended && q.actions?.[j] === q.recommended;
+        buttons.child(Button(id(`${i}-${j}`), { label, size: "sm", variant: picked(label) ? "secondary" : rec ? "default" : "outline", tooltip: hint || undefined, onClick: (_e, cx) => {
+          cx.stop_propagation();
+          if (single) { if (confirmOf(q, j, run)) { this.ask.confirm = q.id; this.ask.confirmJ = j; cx.notify(); } else cx.spawn((cx) => this.sendAnswer(q, on, { picks: [label] }, cx)); return; }
+          const mine = (this.ask.picks[q.id] ??= []);
+          if (x.multi) { const set = (mine[i] ??= []), at = set.indexOf(label); if (at < 0) set.push(label); else set.splice(at, 1); } else mine[i] = label;
+          cx.notify();
+        } }));
+      });
+      box.child(buttons);
+    });
+    if (single && this.ask.confirm === q.id) {
+      const j = this.ask.confirmJ, label = q.choices[0][j];
+      box.child(h_flex().gap(6).items_center().flex_wrap().text_size(TEXT.sm)
+        .child(div().child(confirmOf(q, j, run)))
+        .child(Button(id("merge"), { label: label, size: "sm", variant: "destructive", onClick: send(() => ({ picks: [label] })) }))
+        .child(Button(id("cancel"), { label: "Cancel", size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); this.ask.confirm = null; this.ask.confirmJ = null; cx.notify(); } })));
+    } else if (!single) box.child(Button(id("answer"), { label: "Answer", size: "sm", onClick: send(() => ({ picks: this.ask.picks[q.id] })) }));
+    if (note) box.child(h_flex().gap(6).items_center().child(Field(note)).child(Button(id("note"), { label: "Send note", size: "sm", variant: "ghost", onClick: send(() => ({ text: note.value() })) })));
+    return box;
+  }
+  musterOf(on) { return musterView(shared(MUSTER + (on ?? ""))); }
   agentList(on) { return shared(AGENTS)?.[on ?? ""] ?? null; }
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
   // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
@@ -388,7 +484,15 @@ export default class Forge extends View {
     const open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === "Forge");
     if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: "Forge", mod: "forge", props: { view: "home" } });
   }
-  openStart(issue, root = this.root, on = this.on) { openOverlay({ mod: "forge", props: { view: "start", root, on, issue }, kind: "dialog", width: OVERLAY, height: OVERLAY }); }
+  openStart(issue, root = this.root, on = this.on, draft = null) { openOverlay({ mod: "forge", props: { view: "start", root, on, issue, draft }, kind: "dialog", width: OVERLAY, height: OVERLAY }); }
+  // A run's tab: its agent when one is on it, else the pane sitting in its worktree, else nothing. Home's rows and a handed-off track's pane share it.
+  runTab(it, on = it.on) {
+    const a = it.agents ? lead(it) : null;
+    if (a) return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
+    if (!it.run.worktree) return null; // no worktree recorded: nothing to look up (spaceAt would throw)
+    const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
+    return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
+  }
   // The next verb for a track, run by an agent in that worktree.
   next(t, ctx = { root: this.root, on: this.on }) {
     if (!t.path) return { label: "Open PR", go: () => this.openGitHub(t.pr.url) };
@@ -407,6 +511,13 @@ export default class Forge extends View {
   draftStart(d, root, on) { // /forge:plan moves the uncommitted draft into a fresh worktree; /forge:start would not see it there
     const args = d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the hand-off` : d.design;
     return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
+  }
+  designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: designArgs(it.needed.issue) }, { agent, on: it.on }) }; } // together, in the main checkout: the skill hands the approved design off with --issue
+  // A draft's button asks the hand-over question (in the Start dialog) only where a hand-off can be offered; elsewhere it starts as before.
+  draftAct(d, root, on) {
+    const ds = this.draftStart(d, root, on), agent = pickAgent(this.agentList(on)) ?? CLAUDE;
+    if (!canHandOff({ muster: !!this.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
+    return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
   shelve(t, agent = null) { this.openAgent(t.path, { skill: "shelve" }, { agent, track: t }); }
 
@@ -449,6 +560,8 @@ export default class Forge extends View {
   // Home's keys (e.keystroke: gpui's chord spelling). true: handled, the caller stops propagation.
   homeKey(e, cx) {
     if (this.menu) return false; // an open launch menu has the keyboard: Enter must not run the selected row's action behind it
+    if (this.ask.typing) return false; // a note field has the keyboard
+    if (this.ask.open && e.keystroke === "escape") { this.toggleAsk(this.ask.open, [], this.ask.on, cx); this.keys.focus(); return true; }
     const order = this.order ?? [], i = Math.max(0, order.findIndex((r) => r.key === this.cur)), r = order[i];
     const move = (n) => { const to = order[Math.max(0, Math.min(order.length - 1, n))]; if (to) { this.cur = to.key; this.reveal = true; } };
     if (e.is_held && !["j", "k", "up", "down"].includes(e.keystroke)) return true; // key repeat moves the selection, never re-runs an action or opens a second browser tab
@@ -479,13 +592,18 @@ export default class Forge extends View {
   homeView() {
     const groups = this.homeModel(), now = Date.now(), here = this.hereRepo(), BACKLOG_ROWS = 8;
     const act = (g, it) => {
+      if (it.needed) return it.root ? this.designStart(it) : null;
       if (g.key === "planned") return it.root ? { label: it.shelved ? "Resume" : "Start", go: () => this.openStart(it.issue.number, it.root, it.on) } : null;
-      if (it.draft) return this.draftStart(it, it.root, it.on);
+      if (it.draft) return this.draftAct(it, it.root, it.on);
       return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
     };
     const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
     const lanes = groups.filter((g) => this.loaded || g.key !== "done") // Done needs this.meBy: hidden until the first load ends
-      .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => ({ ...homeRow(g.key, it, now), act: act(g, it), jump: it.path ? jump(it) : null })) }));
+      .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => {
+        const row = homeRow(g.key, it, now); // a run row never runs next(): that would start a second agent in the engine's worktree
+        const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
+        return { ...row, on: it.on ?? null, run: it.run ?? null, act: ask ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, jump: it.path ? jump(it) : null };
+      }) }));
     if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
       const cached = shared(issuesKey(here.on, here.root))?.data;
       const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
@@ -496,14 +614,16 @@ export default class Forge extends View {
       lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
     }
     const errs = [this.homeErr, here ? this.hereErr : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
+    const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(shared(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
     const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
-    return { lanes: shown, errs, order: shown.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
+    return { lanes: shown, errs, musterErrs, order: shown.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
 
 
   renderHome(cx) {
-    const k = tokens(), { lanes, order, errs } = this.homeView();
+    const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs];
     this.order = order;
+    if (this.ask.typing) { const open = order.find((r) => r.key === this.ask.open); if (!(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
     const label = (r) => { const n = r.root.split("/").pop(); return r.on ? `${n} @ ${r.on}` : n; };
@@ -512,9 +632,10 @@ export default class Forge extends View {
     const rowEl = (r) => {
       const on = r.key === this.cur;
       const actions = h_flex().id(`x-${r.key}`).flex_none().gap(4).items_center().on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a button is not a press on the row (the same guard as button(), main.js)
-        .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
+        .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, iconRight: r.requests?.length ? "chevron-down" : undefined, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
+        .when(r.tab, (e) => e.child(Button(`t-${r.key}`, { label: r.tab.label, size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); r.tab.go(cx); } })))
         .children(this.agentMenu(`m-${r.key}`, r.act?.pick, r.act?.go))
-        .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));
+        .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: r.urlLabel ?? "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));
       const el = h_flex().id(`r-${r.key}`).px(8).gap(10).min_w(0).flex_none().items_center().rounded(RADIUS.md).cursor_pointer()
         .bg(on ? k.selected : NONE).hover((s) => s.bg(on ? k.selected : k.accent))
         .on_click((_e, cx) => { this.cur = r.key; cx.notify(); if (r.jump) r.jump(); });
@@ -533,6 +654,8 @@ export default class Forge extends View {
     };
     const openBacklog = (r) => run("tab.new", { name: "Backlog", mod: "forge", props: { view: "backlog", root: r.root, on: r.on } });
     const kids = [], at = {}; // the scroll area's direct children, and each row's index among them (scroll_to_item counts direct children)
+    const drawn = new Set(lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows.map((r) => r.key))));
+    if (this.ask.open && this.ask.open !== "rail" && !drawn.has(this.ask.open)) { const said = this.askSaid(); if (said) kids.push(said); } // the answered row left the lists: its result line still shows (Escape closes it)
     for (const l of lanes) {
       const folded = l.key === "done" && !this.doneOpen;
       const title = div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
@@ -542,7 +665,8 @@ export default class Forge extends View {
       if (l.key !== "needs" && l.key !== "backlog" && !l.rows.length) kids.push(note("Nothing loaded. A source failed, see the warning above.")); // only drawn when errs is non-empty (homeView)
       if (l.key === "backlog" && l.loading) kids.push(this.hereErr ? note(this.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
-      if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r)); }
+      if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
+        if (this.ask.open === r.key) { for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
@@ -555,9 +679,9 @@ export default class Forge extends View {
       .child(h_flex().px(20).py(10).gap(10).items_center().flex_none().border_b(1).border_color(k.border)
         .child(div().flex_none().font_semibold().text_size(TEXT.lg).child("Forge"))
         .child(div().flex_1().min_w(0))
-        .when(errs.length, (e) => e.child(h_flex().id("health").min_w(0).flex_shrink(1).gap(6).items_center().text_size(TEXT.xs).text_color(k.warning).tooltip(errs.join(" · "))
+        .when(warns.length, (e) => e.child(h_flex().id("health").min_w(0).flex_shrink(1).gap(6).items_center().text_size(TEXT.xs).text_color(k.warning).tooltip(warns.join(" · "))
           .child(Icon("triangle-alert", { size: 14, color: k.warning }))
-          .child(div().truncate().min_w(0).child(errs.length === 1 ? errs[0] : `${errs.length} sources are stale`))))
+          .child(div().truncate().min_w(0).child(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`))))
         .child(this.force ? h_flex().w(28).h(28).flex_none().items_center().justify_center().child(Spinner({ size: 14, color: k.mutedFg }))
           : Button("refresh", { icon: "refresh-cw", size: "icon-sm", variant: "ghost", tooltip: "Refresh", onClick: (_e, cx) => { this.force = true; cx.notify(); this.refreshHome(cx); } }))
         .child(Button("start", { label: "Start work", icon: "plus", size: "sm", onClick: () => this.openStart(null, null, null) })))
@@ -610,6 +734,7 @@ export default class Forge extends View {
           .when(rows.length > this.shown, (e) => e.child(this.button(t, "more", "Load 50 more", (cx) => { this.shown += 50; cx.notify(); })))));
   }
   initDetail(cx) {
+    this.initAsk();
     this.tab = "design"; this.docs = {}; this.editing = false; this.editor = null; this.saveMsg = null; this.log = []; this.reloading = false; this.issueInfo = {}; this.prBody = null;
     cx.spawn(async (cx) => { if (this.on) return; // a remote track: refresh() (GH_TTL timer) reloads it
       while (!this.trackPath()) { if ((this.fetched && this.data.worktrees.length) || (this.error && !this.root)) return; await cx.sleep(1000); } // this.fetched: seeded worktrees are not a verdict — a worktree newer than the snapshot is still coming // a key-opened pane has no path until refresh() has the worktrees; loaded and still none: not in a track, nothing will change that
@@ -679,7 +804,7 @@ export default class Forge extends View {
       const here = this.data.drafts ?? [];
       return pane(div().font_semibold().text_size(14).text_color(t.foreground).child(this.repoName() || "No repo"), this.data.worktrees.length ? "Not in a track." : this.error,
         ...(here.length ? [div().text_size(12).text_color(t.muted).child("Drafts here (not dispatched yet)"), ...here.map((d) => {
-          const ds = this.draftStart(d, this.root, this.on);
+          const ds = this.draftAct(d, this.root, this.on);
           return h_flex().gap(8).items_center().min_w(0)
             .child(MONO(div()).flex_1().min_w(0).truncate().text_color(t.foreground).child(`${d.slug} · ${d.design ? "design ✓" : "design –"} · ${d.plan ? "plan ✓" : "plan –"}`))
             .children([["design", "Read design"], ["plan", "Read plan"]].filter(([k]) => d[k] && !this.on).map(([k, l]) => this.button(t, `rd-${d.slug}-${k}`, l, () => exec("open", [`${this.root}/${d[k]}`]))))
@@ -689,7 +814,7 @@ export default class Forge extends View {
         h_flex().gap(8).child(this.button(t, "start", "+ Start work", () => this.openStart(null), true))
           .child(this.button(t, "home", "Home", () => this.openHome())));
     }
-    const color = this.groupColor(t, tr.group), nx = this.next(tr), gh = this.repoUrl();
+    const color = this.groupColor(t, tr.group), live = ownsTree(tr.run, tr.merged), nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a handed-off run owns its worktree: no next step, no shelve, no second agent
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
       .on_click((_e, cx) => {
@@ -702,7 +827,7 @@ export default class Forge extends View {
     const doc = (key) => {
       const begin = (_cx, agent) => this.openAgent(tr.path, { skill: "start" }, { agent, track: tr });
       const d = this.docs[key];
-      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin)));
+      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).when(!live, (e) => e.child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin))));
       if (!d) return this.empty(t, "loading…");
       if (d.text === null) return this.empty(t, `can't read ${d.rel}: ${d.err}`);
       if (this.editing) return Editor.new(this.editor).flex_1().min_h(0);
@@ -733,9 +858,13 @@ export default class Forge extends View {
         .child(this.link(t, `ligh-${n}`, "Open on GitHub", i?.url ?? `${gh}/issues/${n}`));
     }) : [this.empty(t, "no linked issues")]);
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
-    const rail = v_flex().w(220).flex_none().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
+    const rail = v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
-      .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))
+      .when(tr.requests.length || this.ask.open === "rail", (el) => el.child(v_flex().gap(4)
+        .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("REQUESTS"))
+        .child(h_flex().child(Button("rail-ask", { label: "Answer", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
+        .children(this.ask.open === "rail" ? [...tr.requests.map((q) => this.requestBlock(q, this.on, tr.run)), this.askSaid()].filter(Boolean) : [])))
+      .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
           .child(div().w(7).h(7).rounded(4).bg(t[a.status] ?? t.idle)).child(MONO(div()).child(a.address)).child(div().text_color(t.muted).child(a.status))) : [div().text_color(t.dim).child("none")]))
@@ -750,11 +879,11 @@ export default class Forge extends View {
         .children(tr.issues.slice(0, 3).map((n) => this.link(t, `hi-${n}`, `#${n}`, `${gh}/issues/${n}`)))
         .child(h_flex().flex_grow(1).justify_end().items_center().gap(8)
           .child(div().px(6).py(1).rounded(9).text_size(10.5).bg(alpha(color, "22")).text_color(color).child(chip(tr)))
-          .when(!tr.merged, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))).children(this.agentMenu("m-shelve", { on: this.on, track: tr }, (_cx, a) => this.shelve(tr, a))))))
+          .when(!tr.merged && !live, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))).children(this.agentMenu("m-shelve", { on: this.on, track: tr }, (_cx, a) => this.shelve(tr, a))))))
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
         .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
-        .child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
+        .when(nx, (e) => e.child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().px(8).items_center().gap(8).border_b(1).border_color(t.border)
@@ -772,6 +901,96 @@ export default class Forge extends View {
     this.title = InputState.new({ placeholder: "e.g. Shelve a track with a reason" });
     this.title.on("change", (_e, cx) => cx.notify());
     this.brief = TextareaState.new({ placeholder: "Links, constraints, what you already ruled out…", rows: 6 });
+    this.wayPick = null; this.from = null; this.buildWith = null; this.draft = props().draft ?? null; this.docsSet = false; this.bwFor = null;
+    this.designDoc = InputState.new({ placeholder: "docs/decisions/….md" }); this.planDoc = InputState.new({ placeholder: "docs/plans/….md" }); this.verify = InputState.new({ placeholder: "the test command that must pass" });
+    for (const s of [this.designDoc, this.planDoc, this.verify]) s.on("change", (_e, cx) => { if (!this.launching) this.busy = null; cx.notify(); });
+    this.fillDocs();
+  }
+  // The answer a repo preselects, read once per repo: .claude/dev-loop.md, else .claude/tally-dev-loop.md (the first that exists decides, as the routing hook).
+  async loadBuildWith(root, on, cx) {
+    if (this.bwFor === root) return; this.bwFor = root; this.buildWith = null;
+    for (const f of ["dev-loop.md", "tally-dev-loop.md"]) { const t = await readTextFile(`${root}/.claude/${f}`, { on }).catch(() => null); if (t != null) { this.buildWith = buildWith(t); break; } }
+    cx.notify();
+  }
+  // Each file field takes the repo's first draft of its kind, once; a draft plan makes "A plan" the start that is picked first.
+  fillDocs() {
+    const ds = this.data.drafts ?? [], design = ds.find((d) => d.design)?.design, plan = ds.find((d) => d.plan)?.plan;
+    if (this.docsSet || !(design || plan)) return; this.docsSet = true;
+    if (design) this.designDoc.set_value(design);
+    if (plan) { this.planDoc.set_value(plan); this.from ??= "plan"; }
+  }
+  startAgent() { return pickAgent(this.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
+  // The answer Start runs with `agent`. offer: "Hand it off" is drawn (the files backend answers on this machine and the agent's kind has roles).
+  // key: the person's pick, else the repo's build-with line, else together; handed-off only while it is offered.
+  // refused: the question was drawn for the Start button's agent with Hand it off picked (by the person or the repo's line), and another agent
+  // whose kind has no roles was picked from the ▾.
+  wayNow(agent = this.startAgent()) {
+    const starts = this.musterOf(this.on)?.starts, shown = canHandOff({ muster: starts, kind: kindFor(this.startAgent().key) });
+    const want = shown ? (this.wayPick ?? this.buildWith ?? "together") : "together"; // no question drawn for the Start button's agent: always together
+    const offer = canHandOff({ muster: starts, kind: kindFor(agent.key) });
+    return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && shown };
+  }
+  // The starts the dialog draws now, and the one that is picked (the first when the pick is no longer drawn).
+  fromNow() {
+    const list = startsFrom({ scratch: this.mode === "scratch", bug: !!this.musterOf(this.on)?.has.includes("bug") });
+    return { list, from: list.some((c) => c.key === this.from) ? this.from : list[0].key };
+  }
+  // What a hand-off from the dialog starts from, for handOff(): the file, or the brief's text, and `gap`: why it cannot start yet.
+  handOffInput() {
+    const { from } = this.fromNow(), typed = from === "design" ? this.designDoc.value() : from === "plan" ? this.planDoc.value() : null, verify = this.verify.value();
+    const extra = this.brief.value().trim(), brief = from === "job" || from === "bug" ? `${this.title.value().trim()}${extra ? `\n\n${extra}` : ""}\n` : null;
+    return { from, file: docFor(from, typed), verify, brief, gap: handOffGap({ from, file: typed, verify }) };
+  }
+  // A hand-off: the engine makes the worktree (through its host), the card and the pane, so Home makes none. Home writes the brief file when
+  // the start sends one, opens the track pane on the worktree the launch names, and removes the drafts the launch carried to the branch.
+  // It always runs on files, where Home can answer: with only Hermes answering, no hand-off is offered.
+  async handOff(cx, { from, file = null, verify = "", brief = null, branch, title, issue = null, agent, draft = null }) {
+    const m = this.musterOf(this.on), say = (s) => { this.busy = s; cx.notify(); };
+    if (!m?.starts) return say("Nothing on this machine can take a hand-off now. Choose Work on it together.");
+    let tmp = null;
+    try {
+      if (brief != null) file = tmp = await this.writeBrief(brief);
+      say("Handing it off…");
+      const [cmd, args] = musterCmd("files", handOffArgv({ root: this.root, branch, title, from, file, verify, kind: kindFor(agent.key), issue: issue && m.has.includes("issue") ? issue.number : null }));
+      const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
+      if (r.code !== 0) return say((r.stderr || r.stdout || "The hand-off failed.").trim().split("\n").pop().replace(/^muster launch: /, "")); // nothing is removed
+      let run; try { run = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate
+        await this.loadMuster(this.on, cx, true); this.handed = true; return say("Handed off, but its output could not be read: open Home to find the run.");
+      }
+      const wt = run.worktree ?? run.launch?.path;
+      const left = await this.clearCarried(run, draft);
+      await this.loadMuster(this.on, cx, true);
+      if (wt) this.openTrack(wt, branch);
+      if (left) { this.handed = true; return say(left); }
+      this.dismiss();
+    } finally { if (tmp) exec("rm", ["-f", tmp], { on: this.on }).catch(() => {}); } // the engine keeps its own copy of the brief
+  }
+  // After a hand-off the main checkout gives up what the launch carried to the branch (merge design, point 3): the launch JSON's `plan` and
+  // `design` paths, each only when git neither tracks nor ignores it (`git ls-files --error-unmatch` fails, `git check-ignore` fails: the engine keeps ignored paths off the branch). The launch names a design that is already
+  // committed on main too, and that file stays. Returns null, or the words to show when something stays behind. The one repo write Home makes itself.
+  async clearCarried(run, draft) {
+    const files = [run.plan, run.design].filter((f) => typeof f === "string" && f);
+    const sh = 'for f; do git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 || git check-ignore -q -- "$f" || { rm -f -- "$f" && printf "%s\\n" "$f"; } || exit 1; done';
+    const r = files.length ? await exec("sh", ["-c", sh, "sh", ...files], { cwd: this.root, on: this.on }).catch(() => null) : { code: 0, stdout: "" };
+    if (r?.code !== 0) return `Handed off, but ${files.join(" and ")} could not be removed from the main checkout.`;
+    const gone = (r.stdout ?? "").split("\n").filter(Boolean), kept = draft ? [draft.plan, draft.design].filter((f) => f && !gone.includes(f)) : [];
+    return kept.length ? `Handed off. ${kept.join(" and ")} stayed in the main checkout.` : null;
+  }
+  // The brief as a file on the machine the engine runs on, by absolute path. This computer: under the app's data folder, as save() keeps
+  // its merge files. A connected machine: writeTextFile has no `on`, so one sh call writes it under that machine's temp folder.
+  async writeBrief(text) {
+    const name = `${Date.now()}.md`;
+    if (!this.on) { const dir = `${appHome()}/data/forge-briefs`; await mkdir(dir, { recursive: true }); await writeFile(`${dir}/${name}`, text); return `${dir}/${name}`; }
+    const r = await exec("sh", ["-c", 'd="${TMPDIR:-/tmp}/forge-briefs" && mkdir -p "$d" && printf %s "$2" > "$d/$1" && printf %s "$d/$1"', "sh", name, text], { on: this.on });
+    if (r.code !== 0 || !r.stdout) throw new Error(`The brief could not be written on ${this.on}.`);
+    return r.stdout;
+  }
+  // The track pane beside the pane the hand-off opened. With no Herdr space on that worktree (another host), a tab of its own.
+  openTrack(wt, name) {
+    const p = { view: "track", track: wt, root: this.root, on: this.on }, sp = this.spaceAt(wt, this.on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
+    const pane = sp ? panes().find((x) => tabs.has(x.tab) && x.terminal && x.cwd === wt)?.pane : null;
+    if (pane) { run("space.select", { id: sp.id }); run("pane.split", { direction: "right", pane, mod: "forge", props: p }); }
+    else run("tab.new", { name, mod: "forge", props: p });
   }
   findRepos(cx) { // once per open: discovery can take ~20 s with a connected machine
     if (this.route() !== "start" || this.discovered || this.finding) return;
@@ -782,29 +1001,34 @@ export default class Forge extends View {
   // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo.
   // Then one agent tab there with /forge:start — the agent decides debug / brainstorm / plan / build by reading.
   async start(cx, picked = null) {
+    if (this.launching) return; // one launch at a time: a field edit clears busy, so busy alone cannot guard it
+    this.launching = true;
+    try { await this.launch(cx, picked); } finally { this.launching = false; cx.notify(); }
+  }
+  async launch(cx, picked) {
+    if (this.handed) { this.dismiss(); return; } // a hand-off already launched; the dialog only shows its leftover line
+    if (this.draft) return this.startDraft(cx, picked);
     const issue = this.mode === "issue" ? this.data.issues.find((i) => i.number === this.sel) : null;
     const title = this.mode === "issue" ? issue?.title : this.title.value().trim();
     if (!title) { this.busy = "Pick an issue or type a title."; cx.notify(); return; }
     if (!this.root) { this.busy = "No git repo here."; cx.notify(); return; }
     try {
       let branch = branchFor(issue, title);
-      this.busy = "Creating worktree…"; cx.notify();
+      this.busy = "Checking the branch…"; cx.notify();
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
       const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
+      const way = this.wayNow(agent), h = way.key === "handed-off" ? this.handOffInput() : null, fromShelf = shelfBranch(issue) !== null;
+      if (h && fromShelf) { this.busy = "This issue was shelved with work on its branch. Work on it together to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base, or refuse after making a card
+      if (way.refused || h?.gap) { this.busy = way.refused ? "That agent cannot take a hand-off yet. Pick another, or choose Work on it together." : h.gap; cx.notify(); return; }
       await this.git(["fetch", "-q", "origin", "main"]);
-      const has = async (b) => (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok;
-      const onOrigin = async (b) => { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
-        const r = await exec("git", [...GIT, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${b}`], { cwd: this.root, on: this.on });
-        if (r.code === 2) return false;
-        if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
-        return true;
-      };
-      const fromShelf = shelfBranch(issue) !== null;
+      const has = (b) => this.hasBranch(b), onOrigin = (b) => this.onOrigin(b);
       if (!fromShelf && await has(branch)) { // never silently reuse a branch that isn't this shelf's: first free -2, -3, …
         const base = branch; let n = 2;
         for (; n <= 9; n++) { branch = `${base}-${n}`; if (!(await has(branch)) && !(await onOrigin(branch))) break; }
         if (n > 9) throw new Error(`${base} and ${base}-2…-9 are all taken — pick another title.`);
       }
+      if (h) return await this.handOff(cx, { ...h, branch, title, issue, agent });
+      this.busy = "Creating worktree…"; cx.notify();
       let exists = await has(branch);
       if (fromShelf && !exists && await onOrigin(branch)) { // a shelf from another machine: resume its work, not a fresh branch from main
         const f = await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]);
@@ -820,6 +1044,25 @@ export default class Forge extends View {
       await this.openAgent(path, task, { agent });
       if (!hadSpace) run("pane.split", { direction: "right", mod: "forge", props: { view: "track", track: path, root: this.root, on: this.on } }); // run() returns no ids: this splits the focused pane, which openAgent's space.new/tab.new just made
       this.dismiss();
+    } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
+  }
+  async hasBranch(b) { return (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok; }
+  async onOrigin(b) { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
+    const r = await exec("git", [...GIT, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${b}`], { cwd: this.root, on: this.on });
+    if (r.code === 2) return false;
+    if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
+    return true;
+  }
+  // A draft's start: together runs what the row's button ran before; handed off starts from the draft's plan, else its design.
+  async startDraft(cx, picked) {
+    const d = this.draft, agent = picked ?? this.startAgent(), way = this.wayNow(agent);
+    if (way.refused) { this.busy = "That agent cannot take a hand-off yet. Pick another, or choose Work on it together."; cx.notify(); return; }
+    try {
+      if (way.key === "together") { this.busy = "Opening the agent…"; cx.notify(); await this.draftStart(d, this.root, this.on).go(cx, agent); this.dismiss(); return; }
+      this.busy = "Reading the draft…"; cx.notify();
+      const branch = draftBranch(d.plan ? await readTextFile(`${this.root}/${d.plan}`, { on: this.on }) : null, d.slug);
+      if (await this.hasBranch(branch) || await this.onOrigin(branch)) { this.busy = `The branch ${branch} already exists. Name another in the plan's header.`; cx.notify(); return; } // the engine's worktree code would reuse its work or refuse after making a card
+      await this.handOff(cx, { from: d.plan ? "plan" : "design", file: d.plan ?? d.design, branch, title: humanize(d.slug), agent, draft: d });
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
   }
   dismiss() { if (props().overlay) closeOverlay(props().overlay); } // only the overlay closes; the tab-mounted view (scriptable check) never runs tab.close. NOT named close(): close(cx) is Herdr's lifecycle hook, called when this tab or pane goes
@@ -846,7 +1089,17 @@ export default class Forge extends View {
       .on_click((_e, cx) => { this.root = r.root; this.on = r.on; this.here = null; this.error = null; this.busy = null; this.resetData(); this.seed(); this.refresh(cx); })
       .child(div().font_medium().child(r.root.split("/").pop()))
       .when(r.on, (e) => e.child(div().text_size(11).text_color(t.muted).child(r.on)));
-    const footer = picking ? "Pick a repo to start work in" : this.mode === "issue"
+    const k = tokens(), now = this.wayNow(), fr = this.fromNow(), handed = now.key === "handed-off", gap = handed && !this.draft ? this.handOffInput().gap : null;
+    const fields = { design: this.designDoc, plan: this.planDoc, job: this.verify };
+    const muted = (text) => div().text_size(TEXT.sm).text_color(k.mutedFg).child(text);
+    const way = ([key, label, hint]) => Radio(`way-${key}`, { label, w: 140, checked: now.key === key, onClick: (_e, cx) => { this.wayPick = key; if (!this.launching) this.busy = null; cx.notify(); } }).child(muted(hint).flex_1().min_w(0));
+    const from = (c) => { const el = Radio(`from-${c.key}`, { label: c.label, w: 220, checked: fr.from === c.key, onClick: (_e, cx) => { this.from = c.key; this.wayPick = "handed-off"; if (!this.launching) this.busy = null; cx.notify(); } }); return fields[c.key] ? el.child(Field(fields[c.key])) : el; };
+    const question = !now.offer ? null : v_flex().px(16).py(10).gap(6).flex_none().border_t(1).border_color(t.border)
+      .child(div().font_medium().child(HAND_OVER))
+      .children(WAYS.map(way))
+      .child(this.draft ? muted(`What it starts from: ${this.draft.plan ? `the plan ${this.draft.plan}` : `the approved design ${this.draft.design}`}`).pl(20)
+        : v_flex().pl(20).gap(4).child(muted("What it starts from")).children(fr.list.map(from)).when(gap, (e) => e.child(muted(gap))));
+    const footer = picking ? "Pick a repo to start work in" : this.draft && !handed ? "Opens an agent tab with the draft" : handed ? "Handed off: it gets its own copy of the code and works by itself." : this.mode === "issue"
       ? (sel ? `Worktree ${branchFor(sel)}${/Branch: `/.test(sel.body ?? "") ? " (resumes the shelved branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
       : "Worktree from your one-liner · agent tab opens there with your brief";
     return v_flex().id("root").size_full().bg(t.surface).text_size(13).text_color(t.foreground).rounded(10).on_size_change(this.onSize)
@@ -854,8 +1107,8 @@ export default class Forge extends View {
       .when(picking, (el) => el.child(v_flex().flex_1().overflow_y_scroll().px(8).py(8).gap(2)
         .child(div().px(8).pb(4).text_size(12).text_color(t.muted).child("Start work in…"))
         .children(this.pickRepos ? this.pickRepos.map(pick) : [this.empty(t, "finding repos…")])))
-      .when(!picking, (el) => el.child(h_flex().px(16).border_b(1).border_color(t.border).child(tab("issue", "From an issue")).child(tab("scratch", "From scratch"))))
-      .when(!picking && this.mode === "issue", (el) => el
+      .when(!picking && !this.draft, (el) => el.child(h_flex().px(16).border_b(1).border_color(t.border).child(tab("issue", "From an issue")).child(tab("scratch", "From scratch"))))
+      .when(!picking && !this.draft && this.mode === "issue", (el) => el
         .child(h_flex().px(16).py(10).gap(8).items_center()
           .child(div().flex_1().h(28).px(8).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.canvas).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).h_full().w_full().text_size(12)))
           .child(div().text_size(12).text_color(t.muted).child(`${this.data.issues.length} open · ${[...taken.keys()].filter((n) => this.data.issues.some((i) => i.number === n)).length} already in a track`)))
@@ -866,20 +1119,22 @@ export default class Forge extends View {
             .child(div().font_semibold().flex_1().min_w(0).truncate().child(sel.title))
             .child(this.link(t, "gh", "View on GitHub", sel.url)))
           .child(div().text_size(12.5).text_color(t.muted).max_h(60).overflow_hidden().child((sel.body ?? "").split("\n").filter(Boolean).slice(0, 3).join(" ")))
-          .child(div().text_size(12).text_color(t.muted).child("The agent reads the issue and picks how to begin: a bug starts with debug, a feature with brainstorm; a design or plan already on a branch is resumed. Nothing to choose here.")))))
-      .when(!picking && this.mode === "scratch", (el) => el.child(v_flex().flex_1().px(16).py(16).gap(14)
+          .child(div().text_size(12).text_color(t.muted).child(handed ? "Handed off, it starts from the design or plan below. The issue's text is not sent." : "The agent reads the issue and picks how to begin: a bug starts with debug, a feature with brainstorm; a design or plan already on a branch is resumed. Nothing to choose here.")))))
+      .when(!picking && !this.draft && this.mode === "scratch", (el) => el.child(v_flex().flex_1().px(16).py(16).gap(14)
         .child(div().text_size(12).text_color(t.muted).child("What is it? One line — this becomes the slug"))
         .child(div().h(32).px(10).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.canvas).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.title).h_full().w_full().text_size(13)))
         .child(div().text_size(12).text_color(t.muted).child("Anything the agent should know (optional)"))
         .child(div().flex_1().min_h(120).p(8).rounded(6).border(1).border_color(t.input).bg(t.canvas).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.brief).w_full().h_full().text_size(12.5)))
-        .child(h_flex().id("also").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { this.alsoIssue = !this.alsoIssue; cx.notify(); })
+        .when(!handed, (e) => e.child(h_flex().id("also").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { this.alsoIssue = !this.alsoIssue; cx.notify(); })
           .child(div().w(14).h(14).rounded(3).border(1).border_color(t.input).bg(this.alsoIssue ? t.accent : NONE))
-          .child(div().text_size(12.5).child("Also open an issue so it shows in the backlog if this stalls")))))
+          .child(div().text_size(12.5).child("Also open an issue so it shows in the backlog if this stalls"))))))
+      .when(this.draft, (el) => el.child(div().flex_1().px(16).py(16).text_color(t.muted).child(`Draft · ${humanize(this.draft.slug)} · ${this.draft.plan ?? this.draft.design}`)))
+      .when(!picking && question, (el) => el.child(question))
       .child(h_flex().px(16).py(12).gap(8).items_center().border_t(1).border_color(t.border)
         .child(div().id("msg").flex_1().min_w(0).truncate().tooltip(this.busy ?? footer).text_size(12).text_color(this.busy && !this.busy.endsWith("…") ? t.blocked : t.muted).child(this.busy ?? footer)) // shrinks and truncates (full text on hover), so a long issue line never pushes Start and its agent ▾ out of the dialog
         .child(this.button(t, "cancel", "Cancel", () => this.dismiss()))
-        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))
-          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))));
+        .when(!picking, (e) => e.child(this.button(t, "go", this.mode === "issue" ? (sel ? `Start from #${sel.number}` : "Start") : "Start", (cx) => { if (!this.launching && !this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx)); }, true))
+          .children(this.agentMenu("m-go", { on: this.on, track: null }, (cx, a) => { if (!this.launching && !this.busy?.endsWith("…")) cx.spawn((cx) => this.start(cx, a)); }))));
   }
 
   // Which view this copy is. mod.open:forge (the ⌘⇧N key) opens the overlay with props {overlay} only — verified live 2026-11-06.

@@ -15,6 +15,7 @@ the cron log. Nothing is retried until the approver labels again.
 import contextlib
 import fcntl
 import json
+import re
 import sys
 import time
 import urllib.parse
@@ -124,6 +125,40 @@ def timeline(repo, number):
     return [json.loads(line) for line in out.splitlines() if line.strip()]
 
 
+def issue_data(repo, number):
+    """(issue, comments) as GitHub has them now, read with muster's own gh login: the issue and its first 100
+    comments, oldest first. LaunchError for a pull request or an issue that is not open. What this returns goes only
+    into a role's brief, quoted (pipeline.quoted_issue): never into brief()."""
+    issue = json.loads(core.run(["gh", "api", f"repos/{repo}/issues/{number}"]))
+    if "pull_request" in issue or issue.get("state") != "open":
+        raise core.LaunchError(f"{repo}#{number} is not an open issue")
+    return issue, json.loads(core.run(["gh", "api", f"repos/{repo}/issues/{number}/comments?per_page=100"]))
+
+
+NEEDED = "needed.json"  # <intake dir>/<card>/needed.json: a labelled issue that waits for a design (need_design)
+HANDED = "handed.json"  # <intake dir>/<card>/handed.json: the label event a bug run was handed off under (hand_off_bug)
+
+
+def issue_card(repo, number):
+    """The card of this issue's open "design needed" record, or None. A done or archived card's record is not open;
+    of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
+    started = None
+    for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
+        try:
+            rec = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") != number:
+            continue
+        card = rec.get("card")
+        if launcher.card_status(card) in ("done", "archived"):
+            continue
+        if not (config.data_dir() / "runs" / card / "run.json").exists():
+            return card
+        started = started or card
+    return started
+
+
 def project_status(repo, number):
     """Set the issue's Status in the configured GitHub Project; one line saying what happened, or None when unset.
     Ids are resolved every launch, never hard-coded."""
@@ -146,6 +181,18 @@ def project_status(repo, number):
     core.run(["gh", "project", "item-edit", "--project-id", project["id"], "--id", item["id"],
          "--field-id", field["id"], "--single-select-option-id", option["id"]])
     return s["project_status_value"]
+
+
+def project_moved(repo, number, card):
+    """project_status for a run that is already started: what happened is one card comment and one log line."""
+    try:
+        moved = project_status(repo, number)
+    except (core.CommandError, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        moved = f"failed: {' '.join(str(error).split())}"
+    if moved:
+        print(f"{repo}#{number} project: {moved}", file=sys.stderr)  # stdout is `muster launch`'s JSON
+        with contextlib.suppress(core.CommandError, OSError):
+            core.kanban("comment", card, f"project: {moved}")
 
 
 def intake_known(repo, number):
@@ -256,6 +303,166 @@ def launch(repo, issue, card, event=None, auto=None):
         return None
 
 
+def handed_off():
+    """True when the configured agent kind has roles: a labelled issue is then handed off, shut in. False: the old
+    builder takes it, exactly as before."""
+    from . import roles
+
+    return config.settings["agent_kind"] in roles.ROLE_KINDS
+
+
+def needed(card):
+    """The card's "design needed" record, or None."""
+    try:
+        return json.loads((core.intake_dir() / card / NEEDED).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def issue_run(repo, number):
+    """The card of a live run (card ready or blocked) that already names this issue (launch --issue), or None."""
+    from . import events, runs
+
+    for file in sorted(runs.runs_dir().glob("*/run.json")):
+        try:
+            rec = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if (str(rec.get("repo", "")).lower() == repo.lower() and rec.get("issue") == number
+                and events.status(file.parent.name) in ("ready", "blocked")):  # done: a relabel starts anew
+            return file.parent.name
+    return None
+
+
+def handed(repo, number, event_id):
+    """The card of a registered run that this approval event was already handed off to, or None: a bug run
+    (handed.json), or a design run that took the event's "design needed" record (launch --design --issue). Whatever
+    became of that run since (done, retired, archived), the same event never starts another: a relabel does."""
+    for file in sorted([*core.intake_dir().glob(f"*/{HANDED}"), *core.intake_dir().glob(f"*/{NEEDED}")]):
+        try:
+            rec = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        card = file.parent.name
+        if ((str(rec.get("repo", "")).lower(), rec.get("issue"), rec.get("event")) == (repo.lower(), number, event_id)
+                and (config.data_dir() / "runs" / card / "run.json").is_file()):  # else a killed tick: try again
+            return card
+    return None
+
+
+def waiting(card):
+    """True when the card's "design needed" record is settled: its cue card was made and is no longer ready. A record
+    a killed tick left half done is not: need_design runs again (it is idempotent)."""
+    rec = needed(card)
+    return bool(rec and rec.get("cue")) and launcher.card_status(rec["cue"]) != "ready"
+
+
+def close_needed(file, rec):
+    """Archive a "design needed" record's cue card and issue card, and remove the record."""
+    from . import hold
+
+    hold.archive(rec.get("cue"))
+    hold.archive(rec["card"])
+    file.unlink()
+
+
+def start_issue(repo, issue, card, event, auto=None):
+    """Start what a newly approved issue gets. (prompt state, pane) from the old builder's launch, True from a
+    handed-off route, None after blocking the card."""
+    if not handed_off():
+        return launch(repo, issue, card, event, auto)
+    started = (hand_off_bug(repo, issue, card, event) if auto or is_bug(issue)
+               else need_design(repo, issue, card, event))
+    if started:
+        replace_needed(repo, issue["number"], card)
+    return started
+
+
+def replace_needed(repo, number, card):
+    """A label removed and applied again within one tick: an older "design needed" record of this issue that no run
+    took is replaced by what this card started, a bug run or a newer record (the closing rule in intake() only sees
+    issues that left the list)."""
+    from . import runs
+
+    for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
+        try:
+            rec = json.loads(file.read_text())
+            if (rec.get("card") == card or str(rec.get("repo", "")).lower() != repo.lower()
+                    or rec.get("issue") != number or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
+                continue
+            close_needed(file, rec)
+            print(f"{repo}#{number}: design-needed card {rec['card']} closed, replaced by {card}")
+        except runs.ERRORS as error:
+            print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
+
+
+def hand_off_failed(repo, number, card, what, error):
+    """Name the failure and block the card once, with the retry. Not called `failed`: intake() has a local of that name."""
+    from . import runs
+
+    said = " ".join(str(error).split())
+    retry = (f"muster recover {card}" if (config.data_dir() / "runs" / card / "run.json").is_file()
+             else f"remove the {config.settings['label']} label, wait one tick, and apply it again")
+    print(f"{repo}#{number}: {what} failed: {said}. To retry: {retry}")
+    with contextlib.suppress(*runs.ERRORS):
+        if launcher.card_status(card) == "ready":  # launch_run blocks the card itself once the run is registered
+            launcher.report_failure(card, what, core.LaunchError(f"{said}. To retry: {retry}"))
+
+
+def hand_off_bug(repo, issue, card, event=None):
+    """A labelled bug: a --bug run on the issue's own card, with the issue as quoted data (adhoc.launch_run). The
+    approval event is recorded first, so a run it started is never started again under it (handed)."""
+    from . import adhoc, pipeline, runs
+
+    number = issue["number"]
+    try:
+        launcher.topic(card, repo, issue["title"], issue=number)
+        core.subscribe(card, card)  # first, so a block at any later step pings the human; launch_run's own
+        # subscribe of the same card and chat repeats it harmlessly (Hermes keeps one row per card, platform, chat)
+        # A relabel after a run that is done (issue_run let it through) still finds the issue's own branch held by
+        # that run until its card is archived: the new run gets a branch of its own.
+        if event is not None:
+            core.save_json(core.intake_dir() / card / HANDED, {"card": card, "repo": repo, "issue": number,
+                                                              "event": event["id"]})
+        own = f"{config.settings['branch_prefix']}{number}"
+        branch = (f"fix/issue-{number}-{re.sub(r'[^a-z0-9._-]', '', card.lower().removeprefix('t_'))}"
+                  if adhoc.branch_holder(repo, own) else None)
+        run = adhoc.launch_run(config.repos()[repo][0], branch, issue["title"], None, bug=pipeline.BUG_FROM_ISSUE,
+                               issue=number, card=card)
+    except runs.ERRORS as error:
+        return hand_off_failed(repo, number, card, "hand-off", error)
+    print(f"{repo}#{number} task {card} handed off as a bug (first prompt: {run.get('state')})")
+    return True
+
+
+def need_design(repo, issue, card, event):
+    """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it, and wake the
+    coordinator with a card of its own, as events.review does for a design version. Safe to repeat."""
+    from . import events, runs
+
+    number, short, directory = issue["number"], config.repos()[repo][1], core.intake_dir() / card
+    record = {"card": card, "repo": repo, "issue": number, "title": issue["title"], "event": event["id"], "cue": None}
+    cue_text = config.prompt("design-needed-cue", repo=repo, number=number)
+    try:
+        with launcher.launch_lock(directory):
+            core.save_json(directory / NEEDED, record)
+            launcher.topic(card, repo, issue["title"], issue=number)
+            core.subscribe(card, card)  # first, so a failure below blocks a card that pings the human
+            cue = json.loads(core.kanban(
+                "create", "--body", f"{cue_text} ledger {card} | https://github.com/{repo}/issues/{number}\n"
+                + core.PROVENANCE, "--idempotency-key", f"design-needed:{card}", "--created-by", core.CREATED_BY,
+                "--json", "--", f"{short}#{number}: design needed"))
+            core.save_json(directory / NEEDED, {**record, "cue": cue["id"]})
+            if cue["status"] == "ready":
+                core.subscribe(cue["id"], card, mode="wake")
+                core.kanban("complete", cue["id"], "--summary", cue_text[:200])
+                events.expect(cue["id"], "done", "design-needed")
+    except runs.ERRORS as error:
+        return hand_off_failed(repo, number, card, "design-needed card", error)
+    print(f"{repo}#{number} task {card}: design needed")
+    return True
+
+
 def start():
     """What tick and recover do first: the env, the config, and the lock file's directory."""
     core.prepare_env()
@@ -355,6 +562,19 @@ def intake(repo, dry=False):
                f"repos/{repo}/issues?labels={urllib.parse.quote(label)}&state=open&per_page=100"])
     issues = [i for i in (json.loads(line) for line in out.splitlines() if line.strip())
               if "pull_request" not in i]
+    # A "design needed" record whose issue left the open labelled list, and that no run took, is closed.
+    listed = {i["number"] for i in issues}
+    for file in [] if dry else sorted(core.intake_dir().glob(f"*/{NEEDED}")):
+        try:
+            rec = json.loads(file.read_text())
+            if (str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") in listed
+                    or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
+                continue
+            close_needed(file, rec)
+            print(f"{repo}#{rec['issue']}: design-needed card closed, the issue left the list")
+        except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
+            print(f"{repo}: {file}: {error}")
+            failed = True
     # Oldest first: an issue is judged against the runs launched before it.
     for issue in sorted(issues, key=lambda item: (item.get("created_at") or "", item["number"])):
         number = issue["number"]
@@ -368,9 +588,20 @@ def intake(repo, dry=False):
                 print(f"{repo}#{number} skipped: approval event {event['id']} already resolved; a new label event "
                       f"is needed")
                 continue
+            if (took := handed(repo, number, event["id"])):
+                print(f"{repo}#{number} skipped: approval event {event['id']} already handed off to run {took}; a new "
+                      f"label event is needed")
+                continue
+            if (busy := issue_run(repo, number)):
+                print(f"{repo}#{number} skipped: run {busy} already works on it")
+                continue
             if dry and auto and hold.live(repo):
                 print(f"{repo}#{number} would judge against "
                       + ", ".join(f"#{c['issue']}" for c in hold.live(repo)))
+                continue
+            if dry and handed_off():
+                print(f"{repo}#{number} would {'hand off as a bug' if auto or is_bug(issue) else 'ask for a design'}"
+                      f"{' (automatic)' if auto else ''}: {repo}#{number}@{event['id']}")
                 continue
             if dry:
                 print(f"{repo}#{number} would launch{' automatically' if auto else ''}: {repo}#{number}@{event['id']} "
@@ -384,7 +615,9 @@ def intake(repo, dry=False):
             if hold.path(task["id"]).is_file():
                 continue  # hold.sweep owns it
             if task["created_at"] < before and (task.get("status") != "ready"
-                                                or (core.intake_dir() / task["id"] / "launch.json").is_file()):
+                                                or (core.intake_dir() / task["id"] / "launch.json").is_file()
+                                                or waiting(task["id"])
+                                                or (config.data_dir() / "runs" / task["id"] / "run.json").is_file()):
                 print(f"{repo}#{number} task {task['id']} ({task.get('status')}) card exists")
                 continue
             unjudged = None
@@ -399,7 +632,7 @@ def intake(repo, dry=False):
                     hold.hold(repo, issue, task["id"], event, auto, cand, reason)
                     print(f"{repo}#{number} task {task['id']} held: possible duplicate of #{duplicate}")
                     continue
-            launched = launch(repo, issue, task["id"], event, auto)
+            launched = start_issue(repo, issue, task["id"], event, auto)
             if unjudged:  # launched as before; the card says why it was not judged
                 print(f"{repo}#{number}: dedupe check failed: {unjudged}")
                 with contextlib.suppress(core.CommandError, OSError):
@@ -407,6 +640,8 @@ def intake(repo, dry=False):
             if launched is None:
                 failed = True
                 continue
+            if launched is True:
+                continue  # the handed-off routes print their own line
             state, pane = launched
             print(f"{repo}#{number} task {task['id']} pane {pane} (first prompt: {state})")
         except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:

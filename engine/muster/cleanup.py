@@ -89,7 +89,7 @@ import tomllib
 from datetime import datetime
 from pathlib import Path
 
-from . import config, conversation, core, decisions, events, hosts, launcher, runs
+from . import config, conversation, core, decisions, events, hosts, launcher, release, runs
 from .hosts import NotReady
 
 
@@ -434,6 +434,8 @@ def owner_free(ledger):
     """NotReady while anything still owns the run: an open decision request or an undelivered outbox event.
     Unreadable evidence counts as an owner. Terminal requests are the only ones archived, so only decisions/ is read."""
     try:
+        if release.owns(ledger):
+            raise NotReady("its release is not settled")
         for path in sorted(decisions.root().glob("*.json")):
             req = json.loads(path.read_text())
             if req.get("kind") == "design" and req.get("status") == "open":
@@ -827,6 +829,8 @@ def vanished(ledger, link):
     if any(pr.get("state") == "open" for pr in pull_requests(link["repo"], link["branch"])):
         raise NotReady(f"a pull request from {link['branch']} is open")
     owner_free(ledger)
+    if release.awaited(ledger, link["repo"]):  # a done card the release pass has not enrolled: it reads done cards only
+        raise NotReady("its release is not settled")
 
 
 def settle(dry):
@@ -902,6 +906,9 @@ def resolve(dry):
                 if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
                     decisions.transition(req["id"], ("open",), "stale",
                                          outcome=f"The work is resolved: PR #{newest['number']} merged")
+            if release.owns(ledger) or release.awaited(ledger, link["repo"]):
+                say(f"{ledger}: PR #{newest['number']} merged; its topic stays open until its release is settled")
+                continue
             conversation.update(ledger, resolved_at=clock())
             conversation.finish(ledger)
             say(f"{ledger}: work resolved, PR #{newest['number']} merged; activation {kind}; its topic closes, its "

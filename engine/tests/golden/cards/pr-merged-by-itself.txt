@@ -1,0 +1,3 @@
+│ *✅ Merged by itself · PR #9 · Make Muster docs a manual*
+│ The reviewer found nothing to fix, checks passed, Ella recommended merging and the change stays
+│ inside the listed paths. Merged into main, as reviewed. Nothing to activate: tests only.

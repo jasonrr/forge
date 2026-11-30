@@ -181,6 +181,37 @@ def test_head_reads_rev_parse(git):
     assert git["calls"][-1]["argv"] == [*GIT, "rev-parse", "HEAD"]
 
 
+def test_stage_paths_names_only_the_given_paths(git):
+    publish.stage_paths(RUN, ["docs/plans/x.md"], ["docs/decisions/x.md"])
+    assert [c["argv"] for c in git["calls"]] == [
+        [*GIT, "rm", "-q", "-f", "--ignore-unmatch", "--", "docs/plans/x.md"],
+        [*GIT, "ls-files", "--others", "--ignored", "--exclude-standard", "--", "docs/decisions/x.md"],
+        [*GIT, "add", "-f", "--", "docs/decisions/x.md"]]
+    assert not argvs(git, "-A")
+
+
+def test_added_asks_git_for_files_the_branch_added(git):
+    assert publish.added(RUN, "docs/plans/x.md") is False
+    git["staged"] = ["docs/plans/x.md"]  # what the fake answers to --name-only
+    assert publish.added(RUN, "docs/plans/x.md") is True
+    assert argvs(git, "diff")[0]["argv"] == [*GIT, "diff", "--name-only", "--diff-filter=A", "origin/main...HEAD",
+                                             "--", "docs/plans/x.md"]
+
+
+def test_staged_reads_the_index(git):
+    assert publish.staged(RUN) is False
+    git["staged"] = ["docs/plans/x.md"]
+    assert publish.staged(RUN) is True
+    assert argvs(git, "diff")[0]["argv"] == [*GIT, "diff", "--cached", "--name-only"]
+
+
+def test_ahead_counts_the_commits_the_base_does_not_have(git):
+    assert publish.ahead(RUN) is True
+    git["ahead"] = "0\n"
+    assert publish.ahead(RUN) is False
+    assert argvs(git, "rev-list")[0]["argv"] == [*GIT, "rev-list", "--count", "origin/main..HEAD"]
+
+
 OPEN = [{"url": "https://github.com/o/r/pull/9", "state": "OPEN"}]
 
 
@@ -368,3 +399,50 @@ def test_discard_saves_what_it_drops_as_a_patch(tmp_path):
     text = patch.read_text(errors="replace")
     assert "+x = 2" in text and "new.py" in text and (tree / "app.py").read_text() == "x = 1\n"
     assert "GIT binary patch" in text and "latin.txt" in text
+
+
+def test_stage_paths_removes_a_plan_with_uncommitted_edits(tmp_path):
+    run = real_tree(tmp_path)  # app.py is committed
+    plan = Path(run["worktree"]) / "app.py"
+    plan.write_text("edited after the last commit\n")
+    publish.stage_paths(run, ["app.py"])
+    publish.stage_paths(run, ["app.py"])  # a repeat is not an error
+    assert not plan.exists()
+
+
+def test_stage_paths_leaves_an_ignored_path_out_and_takes_a_tracked_one(tmp_path):
+    """git add refuses an ignored path, so a repo that ignores docs/plans stopped on every Retry."""
+    run = real_tree(tmp_path)  # app.py is committed
+    tree = Path(run["worktree"])
+    (tree / "docs" / "plans").mkdir(parents=True)
+    (tree / "docs" / "plans" / "p.md").write_text("plan\n")
+    (tree / ".gitignore").write_text("docs/plans/\napp.py\n")
+    (tree / "app.py").write_text("x = 2\n")
+    publish.stage_paths(run, add=["docs/plans/p.md"])  # nothing left to add: not an error
+    assert publish.staged(run) is False and publish.ignored(run, "docs/plans/p.md") is True
+    publish.stage_paths(run, add=["docs/plans/p.md", "app.py"])
+    assert sh(*publish.git_of(run), "diff", "--cached", "--name-only", cwd=tmp_path).split() == ["app.py"]
+    assert publish.ignored(run, "app.py") is False
+
+
+@pytest.mark.parametrize("answer, expected", [("true\n", True), ("false\n", False), ("", True), ("null\n", True)])
+def test_can_push_is_false_only_for_a_plain_false(monkeypatch, answer, expected):
+    seen = []
+    monkeypatch.setattr(core, "run", lambda argv, env=None: seen.append((argv, env)) or answer)
+    assert publish.can_push("o/r") is expected
+    assert seen[0][0] == ["gh", "api", "repos/o/r", "-q", ".permissions.push"]
+    assert seen[0][1] == publish.bot_env()
+
+
+def test_a_run_tied_to_an_issue_closes_it(git):
+    assert publish.closing({"issue": 12}, "body") == "body\n\nCloses #12"
+    assert publish.closing({"issue": 12}, publish.closing({"issue": 12}, "body")) == "body\n\nCloses #12"
+    assert publish.closing({}, "body") == "body"
+    tied = {**RUN, "issue": 12}
+    publish.stage(tied)
+    publish.publish(tied, pr_body="B")
+    create = argvs(git, "create")[0]["argv"]
+    assert create[create.index("--body") + 1].endswith("Closes #12")
+    publish.set_body(tied, "new")
+    [edit] = argvs(git, "edit")
+    assert edit["argv"][edit["argv"].index("--body") + 1].endswith("Closes #12")

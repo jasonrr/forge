@@ -501,6 +501,7 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
                                                     f"sent before. Look at the pane, then recover with --resend")
     else:
         agent = take_agent(rec, save, hook, env)
+    progress.activity(rec["owner"]).mkdir(parents=True, exist_ok=True)  # a turn can end before send_prompt returns
     state = send_prompt(rec, save, directory, agent)
     rec["step"] = "done"
     save(rec)

@@ -34,13 +34,23 @@ def parse(argv):
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--plan", "p"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--design", "d.md"],
+        ["launch", "--cwd", ".", "--title", "t", "--design", "d.md", "--issue", "12"],
+        ["launch", "--cwd", ".", "--branch", "fix/x", "--title", "t", "--bug", "b.md"],
         ["open", "--cwd", ".", "--label", "x"],
+        ["plan", "check", "x.md"],
+        ["plan", "check", "--json", "x.md"],
+        ["status", "--json"],
         ["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "send-back", "--review", "r", "--feedback", "f",
          "--activation", "a"],
     ],
 )
 def test_parser_accepts(argv):
     assert parse(argv).muster_command == argv[0]
+
+
+def test_launch_takes_an_issue_without_a_branch():
+    args = parse(["launch", "--cwd", ".", "--title", "t", "--design", "d.md", "--issue", "12"])
+    assert args.issue == 12 and args.branch is None
 
 
 @pytest.fixture
@@ -89,7 +99,8 @@ def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
 WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush",
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
          "recommend": "decisions.recommend", "recommend-design": "decisions.recommend_design",
-         "decisions": "inbox.main", "ledger": "inbox.ledger_cmd"}
+         "decisions": "inbox.main", "ledger": "inbox.ledger_cmd", "plan": "pipeline.check",
+         "status": "status.main"}
 
 
 def test_every_subcommand_is_wired_to_its_own_function():
@@ -120,12 +131,14 @@ def test_root_loads_as_package_and_dispatches(monkeypatch):
 
     ctx = Ctx()
     module.register(ctx)
-    # The skills are the prompt files themselves, and Hermes reads each one's name from its frontmatter.
-    assert calls["skills"] == {"escalation": ROOT / "prompts" / "escalation.md", "dispatch": ROOT / "prompts" / "dispatch.md",
-                               "review-standard": ROOT / "prompts" / "review-standard.md"}
-    for skill, path in calls["skills"].items():
-        assert path.read_text().startswith(f"---\nname: {skill}\ndescription: ")
-        assert calls["descriptions"][skill] == re.search(r"^description: (.+)$", path.read_text(), re.M).group(1)
+    # The skills are the files themselves, and Hermes reads coordinate's name from its frontmatter.
+    assert calls["skills"] == {"coordinate": ROOT / "skills" / "coordinate" / "SKILL.md",
+                               "review": ROOT / "prompts" / "standards" / "review.md",
+                               "design": ROOT / "prompts" / "standards" / "design.md"}
+    coordinate = calls["skills"]["coordinate"].read_text()
+    assert coordinate.startswith("---\nname: coordinate\ndescription: ")
+    assert calls["descriptions"]["coordinate"] == re.search(r"^description: (.+)$", coordinate, re.M).group(1)
+    assert calls["descriptions"]["review"] and calls["descriptions"]["design"]
     monkeypatch.setitem(
         sys.modules, f"{name}.muster.intake", types.SimpleNamespace(tick=lambda args: 9)
     )
@@ -134,6 +147,39 @@ def test_root_loads_as_package_and_dispatches(monkeypatch):
     finally:
         for key in [k for k in sys.modules if k.startswith(f"{name}.")]:
             sys.modules.pop(key, None)
+
+
+def test_every_registered_skill_is_inside_the_plugin_folder_and_covers_the_coordinator_commands(monkeypatch):
+    name = "hermes_plugins.muster_y"
+    spec = importlib.util.spec_from_file_location(
+        name, ROOT / "__init__.py", submodule_search_locations=[str(ROOT)]
+    )
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "hermes_plugins", types.ModuleType("hermes_plugins"))
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    calls = {}
+
+    class Ctx(StubCtx):
+        def register_cli_command(self, **kw):
+            calls.update(kw)
+
+        def register_skill(self, name, path, description=""):
+            calls.setdefault("skills", {})[name] = path
+            calls.setdefault("descriptions", {})[name] = description
+
+    module.register(Ctx())
+    # Hermes installs engine/ alone, so a skill outside it cannot be read.
+    assert set(calls["skills"]) == {"coordinate", "review", "design"}
+    for path in calls["skills"].values():
+        assert path.resolve().is_relative_to(ROOT.resolve()) and path.is_file(), path
+    text = calls["skills"]["coordinate"].read_text()
+    for words in ("muster launch", "--design", "--plan", "--role", "muster status", "muster recommend",
+                  "muster recommend-design", "never"):
+        assert words in text, f"coordinate lacks {words!r}"
+    for line in text.splitlines():
+        assert not ("muster launch" in line and "--brief" in line and "--role" not in line), line
+    assert not re.search(r"\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b", text, re.I)
 
 
 def test_recommend_needs_a_valid_choice():
@@ -146,6 +192,14 @@ def test_recommend_dispatches_to_decisions(monkeypatch):
     args = parse(["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "merge", "--review", "r",
                   "--activation", "a"])
     assert cli.main(args, StubCtx()) == 1
+
+
+def test_recommend_help_names_the_summary_lines():
+    parser = argparse.ArgumentParser()
+    cli.setup(parser)
+    choices = next(a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction))
+    help_text = " ".join(choices["recommend"].format_help().split())
+    assert "Merge triggers:" in help_text and "After merge:" in help_text
 
 
 def test_recommend_design_takes_its_choices_and_dispatches_to_decisions(monkeypatch):
