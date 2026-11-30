@@ -298,6 +298,17 @@ def test_a_plan_run_commits_its_plan_and_design_first(env, tmp_path):
     assert p["plan_commits"] == ["plan: plan"]
 
 
+def test_an_ignored_plan_and_design_are_not_committed_or_linked(env, tmp_path, monkeypatch):
+    p = env
+    p["card"] = launch_plan(p, "fix/y", plan_with_design(p, tmp_path))["card"]
+    monkeypatch.setattr(publish, "ignored", lambda run, path: True)
+    monkeypatch.setattr(publish, "staged", lambda run: False)  # stage_paths left both out
+    monkeypatch.setattr(publish, "ahead", lambda run: False)
+    settle(p)
+    assert p["plan_commits"] == [] and state(p)["plan_committed"] is True and state(p)["plan_link"] is None
+    assert [c["message"] for c in p["commits"]] == ["Task 1: Do part one"]
+
+
 def test_a_plan_launch_without_its_design_or_with_a_bad_name(env, tmp_path):
     launched = launch_plan(env, "fix/z", plan_with_design(env, tmp_path, header="missing.md"))
     assert launched["plan"] == "docs/plans/plan.md" and "design" not in launched

@@ -110,15 +110,24 @@ def added(run, path):
                           "--", path], env=repo_only_env()).strip())
 
 
+def ignored(run, path):
+    """Whether .gitignore (or the clone's exclude file) keeps the file at `path` off the branch. A tracked file is not
+    ignored, whatever the rules say."""
+    return bool(core.run([*git_of(run), "ls-files", "--others", "--ignored", "--exclude-standard", "--", path],
+                         env=repo_only_env()).strip())
+
+
 def stage_paths(run, remove=(), add=()):
     """Stage exactly these paths, never `add -A`: `remove` leaves the branch, `add` is taken as the worktree has it.
     -f: a removed path goes even with uncommitted edits (a check or the standby coder wrote it), which git rm would
-    refuse on every try. --ignore-unmatch: a repeat after a try that removed it and did not commit is not an error."""
+    refuse on every try. --ignore-unmatch: a repeat after a try that removed it and did not commit is not an error.
+    An ignored path in `add` stays out, as everywhere muster publishes: git add would refuse it on every try. add -f:
+    git can also refuse a tracked file that sits in an ignored directory."""
     git = git_of(run)
     for path in remove:
         core.run([*git, "rm", "-q", "-f", "--ignore-unmatch", "--", path], env=repo_only_env())
-    if add:
-        core.run([*git, "add", "--", *add], env=repo_only_env())
+    if add := [path for path in add if not ignored(run, path)]:
+        core.run([*git, "add", "-f", "--", *add], env=repo_only_env())
 
 
 def staged(run):

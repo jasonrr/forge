@@ -440,7 +440,8 @@ def place_docs(run, worktree, fresh=False):
 def commit_plan(run, state):
     """A --plan run's first commit, `plan: <name>`: the plan and the design its header names and nothing else, as
     accept_plan makes it for a --design run. Safe to repeat: nothing staged makes no commit, and a commit an earlier try
-    made is still pushed and gets its pull request."""
+    made is still pushed and gets its pull request. A path .gitignore covers stays off the branch, as in forge's build:
+    an ignored plan is not linked."""
     if state.get("plan_committed") or not run.get("plan"):
         return
     publish.guard(run)
@@ -450,7 +451,8 @@ def commit_plan(run, state):
     if publish.staged(run) or publish.ahead(run):
         publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
                         pr_body=checklist(state["tasks"]))
-    link = f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}"
+    link = (None if publish.ignored(run, run["plan"])
+            else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}")
     state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))
     save(run["card"], state)
     if state["pr"]:
@@ -916,7 +918,8 @@ class Unpushed(core.LaunchError):
 def record(run, state):
     """Before the pull request is ready: the plan leaves the branch and the design gets its Deviations bullets, in one
     commit of those two paths. Safe to repeat: a removed plan is no longer added by the branch, and a bullet already
-    in the file is not written again. With no design file in the worktree the bullets are a pull request comment.
+    in the file is not written again. With no design file in the worktree, or an ignored one, the
+    bullets are a pull request comment.
     Raises LaunchError, for the human to decide, with no open pull request or when git or the push fails. A
     CommandError from reading or commenting on the pull request propagates: the next flush repeats the step."""
     old = state.get("design")  # a --design run names both files by the design's file name
@@ -930,7 +933,8 @@ def record(run, state):
     with publishing():
         remove = [plan] if plan and publish.added(run, plan) else []
     target, add = (worktree / design if design else None), []
-    if target and target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(worktree.resolve()):
+    if target and target.is_file() and not target.is_symlink() and target.resolve().is_relative_to(worktree.resolve()) \
+            and not publish.ignored(run, design):
         target.write_text(with_deviations(target.read_text(), bullets))  # muster's own process, never through a link out
         add = [design]
     else:

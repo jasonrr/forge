@@ -183,8 +183,10 @@ def test_head_reads_rev_parse(git):
 
 def test_stage_paths_names_only_the_given_paths(git):
     publish.stage_paths(RUN, ["docs/plans/x.md"], ["docs/decisions/x.md"])
-    assert [c["argv"] for c in git["calls"]] == [[*GIT, "rm", "-q", "-f", "--ignore-unmatch", "--", "docs/plans/x.md"],
-                                                 [*GIT, "add", "--", "docs/decisions/x.md"]]
+    assert [c["argv"] for c in git["calls"]] == [
+        [*GIT, "rm", "-q", "-f", "--ignore-unmatch", "--", "docs/plans/x.md"],
+        [*GIT, "ls-files", "--others", "--ignored", "--exclude-standard", "--", "docs/decisions/x.md"],
+        [*GIT, "add", "-f", "--", "docs/decisions/x.md"]]
     assert not argvs(git, "-A")
 
 
@@ -406,3 +408,18 @@ def test_stage_paths_removes_a_plan_with_uncommitted_edits(tmp_path):
     publish.stage_paths(run, ["app.py"])
     publish.stage_paths(run, ["app.py"])  # a repeat is not an error
     assert not plan.exists()
+
+
+def test_stage_paths_leaves_an_ignored_path_out_and_takes_a_tracked_one(tmp_path):
+    """git add refuses an ignored path, so a repo that ignores docs/plans stopped on every Retry."""
+    run = real_tree(tmp_path)  # app.py is committed
+    tree = Path(run["worktree"])
+    (tree / "docs" / "plans").mkdir(parents=True)
+    (tree / "docs" / "plans" / "p.md").write_text("plan\n")
+    (tree / ".gitignore").write_text("docs/plans/\napp.py\n")
+    (tree / "app.py").write_text("x = 2\n")
+    publish.stage_paths(run, add=["docs/plans/p.md"])  # nothing left to add: not an error
+    assert publish.staged(run) is False and publish.ignored(run, "docs/plans/p.md") is True
+    publish.stage_paths(run, add=["docs/plans/p.md", "app.py"])
+    assert sh(*publish.git_of(run), "diff", "--cached", "--name-only", cwd=tmp_path).split() == ["app.py"]
+    assert publish.ignored(run, "app.py") is False

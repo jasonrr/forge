@@ -146,7 +146,9 @@ accepts the plan as written (the pull request then stays a draft); with no plan 
 no Verify is refused before any card exists. Muster's first commit, `plan: <name>`, holds the plan and the design its
 header names (the line ``**Design:** `docs/decisions/<file>.md` ``, when that file is in the clone and matches the
 base's copy). It pushes and opens the draft pull request before task 1's check has run, and the checklist links each
-task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch.
+task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch. A file `.gitignore` covers is
+not committed: an ignored plan is not linked, and the Deviations bullets for an ignored design are a pull request
+comment.
 Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
 a walled coder, muster's check and commit (the first push opens a draft pull request whose body is a checklist), a
 walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each, three at most.

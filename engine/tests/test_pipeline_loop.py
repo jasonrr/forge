@@ -79,6 +79,7 @@ def fakes(board, srt, monkeypatch):
     monkeypatch.setattr(publish, "added", lambda run, path: False)
     monkeypatch.setattr(publish, "stage_paths", stage_paths)
     monkeypatch.setattr(publish, "staged", lambda run: True)
+    monkeypatch.setattr(publish, "ignored", lambda run, path: False)
     monkeypatch.setattr(publish, "publish", commit)
     monkeypatch.setattr(publish, "discard", discard)
     monkeypatch.setattr(publish, "head", lambda run: p["head"])
