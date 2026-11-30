@@ -211,6 +211,13 @@ A pipeline run keeps these in `<data dir>/runs/<card>/`: `pipeline.json` (the ta
 sessions and the open request), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
 session `n`) and `scratch/findings*.json` (what each reviewer wrote).
 
+A repo that names a deploy branch has one record, `<data dir>/release/<owner>__<name>.json`. Its keys are `repo`,
+`branch` (the deploy branch), `base`, `since` (when the rules were first read), `live` (the last commit checked live),
+`standing` (the request for held changes), `moving` (a branch move under way), `deploy` (the last release and how it
+ended), `refused` (why the last move was refused) and `changes`, plus `reverted` and `reverts` after a roll back. Each
+change has a `state`: `merged`, `asked`, `held`, `deploying`, `live`, `released` (no live check), `not-live`,
+`rolled-back`, `never` (this repo does not release it) or `closed` (the run ended with nothing merged to release).
+
 ### Analysis workspaces
 
 For research that ends in no pull request, your Hermes agent runs
@@ -356,6 +363,26 @@ Limits: cleanup finds merges made outside the Merge button only for runs with a 
 (`notify_topics: true`). Once a run is archived, its cards' thread subscriptions end, so completing an Activate
 card after that may not ping; your Hermes agent's reply is the notice.
 
+A repo with [release rules](setup.md#merge-release-and-the-live-check) changes nothing here: the Activate card is
+unchanged, and a live check does not complete it.
+
+### Release requests
+
+A repo that names a `deploy_branch` can ask you these. Each is a question on the run's card, answered where you answer
+other questions (the channel, or `muster decisions answer`). The coordinator never answers them. See
+[merge, release and the live check](setup.md#merge-release-and-the-live-check) for the rules behind them.
+
+| Header | When | Answer | What it does |
+|---|---|---|---|
+| `Release` | A change merged and `release_rule` is `ask-me` | `Release now` | Fast-forwards the deploy branch to that change's merge commit, releasing everything merged before it |
+| | | `Hold for later` | Releases nothing. The change joins the standing request |
+| `Release` | Changes are held ("Release what is waiting") | `Release now` | Releases up to the newest change the request names. To keep holding, do nothing |
+| `Root cause` | The debugger found why a release is not live | `Roll back` | The third choice, listed first, while that release can still be rolled back: reverts it, then releases and checks the revert. Nothing is built |
+| | | `Fix it`, or a typed note | Plans and builds a fix from the root cause |
+| | | `Leave it` | Ends there. The run stays not live |
+| `Not live` | No debugger could start, or it found no cause | `Roll back` | As above. Not offered once a roll back has started |
+| | | `Leave it` | Changes nothing. A roll back already started goes on |
+
 ## Cards
 
 Each run is tracked on Muster's Hermes kanban board.
@@ -458,8 +485,11 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
   `--permission-mode auto`, so it runs most tools without asking. Its brief forbids pushing to the base
   branch, merging, approving, deploying, force-pushing, editing `.github/`, CI, deployment config, secrets,
   lockfiles or agent-instruction files, and adding dependencies. Issue text is treated as data.
-- **Your review is the control.** Nothing merges or deploys without you. Muster merges only on your Merge
-  tap, as a squash pinned to the reviewed commit, with your own `gh` login.
+- **Your review is the control.** It merges on your tap, or by the
+  repo's rule when you set one, always as a squash pinned to the reviewed commit with your own `gh` login. It moves
+  the deploy branch on your answer or by the repo's rule. It never runs a deploy itself. A roll back's revert pull
+  request, which muster makes, is squash-merged pinned to the commit muster pushed. The rules are
+  [off by default](setup.md#merge-release-and-the-live-check).
 - **In the gateway,** Muster scans `<data dir>/decisions/` every 2 seconds and registers only the selected
   platform's handlers: on Telegram, callback guards and a `pre_gateway_dispatch` hook that swallows only
   your replies to its own messages; on Slack, handlers for its own `muster_*` buttons and inputs. With
@@ -509,8 +539,12 @@ carries `"api": 1`.
 - `muster status --json` prints every live run and what waits on a person, and changes no card or request. The
   top-level keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
-  `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title` and
-  `updated_at`. A request belongs to the run whose `card` equals the request's `ledger`.
+  `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
+  `updated_at` and `release`. A request belongs to the run whose `card` equals the request's `ledger`.
+  `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
+  a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
+  `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,
+  `branch`, `sha` and `changes`, or null.
   A bug run adds the `step` values `debug`, `root-cause` and `left`.
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
   could not be read.

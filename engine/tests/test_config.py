@@ -369,3 +369,15 @@ def test_agent_model_belongs_to_the_configured_kind(monkeypatch):
     assert config.model_for("codex") == ""
     assert config.model_for("codex", "gpt-x") == "gpt-x"
     assert config.model_for("claude", "opus") == "opus"
+
+
+def test_every_rule_setting_is_in_the_manual():
+    page = (Path(__file__).resolve().parents[2] / "docs" / "muster" / "setup.md").read_text()
+    heading = "\n## Merge, release and the live check\n"
+    assert heading in page
+    section = page.split(heading, 1)[1].split("\n## ", 1)[0]
+    for key in config.REPO_KEYS:
+        assert f"\x60{key}\x60" in section
+    for words in ("LIVE_SHA", "Release now", "Hold for later"):
+        assert words in section
+    assert not re.search(r"supervised|walled|sandboxed|ad[ -]hoc", section, re.IGNORECASE)

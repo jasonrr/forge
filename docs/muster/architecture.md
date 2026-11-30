@@ -79,6 +79,13 @@ The three processes share no memory. They communicate only through files under `
 | `claude` | The Claude Code adapter: launch arguments, hook settings, and payload parsing |
 | `hermes_private` | The only module that touches private Hermes names (see [AGENTS.md](../../engine/AGENTS.md)) |
 
+**Release.** `release.py` is what happens to a repo after a pull request is ready, when its settings ask for it. A
+role judges, code acts. `flush` calls `release.tick`, which holds one lock and runs its passes in turn: `merges`
+(by-itself merges, and cards waiting for checks), `releases` (enroll merged changes, ask, move the deploy branch),
+`rollbacks` (revert a release that is not live, or hand it to a debugger) and `deploys` (follow the deploy run, then
+the live check). It keeps one record per repo, saved around each act so a crash is replayed. See
+[setup](setup.md#merge-release-and-the-live-check).
+
 ## Two backends
 
 `config.standalone` picks the backend. `hermes muster` leaves it `False`: the ledger is `hermes kanban`, settings come
