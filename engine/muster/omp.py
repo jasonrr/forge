@@ -2,10 +2,10 @@
 approval mode is already yolo, so it never asks (measured 2026-11-29, omp 19.3).
 
 A role is shut in as pi's is (muster/pi.py), with omp's own differences, each measured on omp 19.3: its config root
-(PI_CONFIG_DIR) and agent directory are the session's; a new config root opens a setup wizard the host reports as
-idle, and project MCP files run even with --no-extensions, so the session's config.yml turns both off; omp reads its
-native addon from ~/.omp/natives; and it sends model calls through PI_PROXY only, so the lock's proxy (srt's
-HTTPS_PROXY, new at each start) is copied into it (hosts.SH_WRAPPER).
+(PI_CONFIG_DIR, relative to the home folder: config_dir) and agent directory are the session's; a new config root
+opens a setup wizard the host reports as idle, and project MCP files run even with --no-extensions, so the session's
+config.yml turns both off; omp reads its native addon from ~/.omp/natives; and it sends model calls through PI_PROXY
+only, so the lock's proxy (srt's HTTPS_PROXY, new at each start) is copied into it (hosts.SH_WRAPPER).
 
 Its one credential, for the model's provider, is one entry imported into the session's own new store outside the lock
 (carry): a login's short-lived access token with no refresh token when the user's store has a login for it, else its
@@ -45,6 +45,13 @@ def agent_dir(settings):
     """A session's own omp config root (PI_CONFIG_DIR), beside its settings file: settings-3.json -> omp-3. Its agent
     directory (PI_CODING_AGENT_DIR) is agent/ in it."""
     return pi.agent_dir(settings).with_name(pi.agent_dir(settings).name.replace("pi-agent", "omp", 1))
+
+
+def config_dir(root):
+    """PI_CONFIG_DIR for a session's config root, for every omp that gets it: omp joins the value under the home folder
+    even when it is absolute (path.join(os.homedir(), it)), so an absolute path would leave logs in
+    $HOME/<that path> (measured, omp 19.3). PI_CODING_AGENT_DIR is taken as it is."""
+    return os.path.relpath(root, Path.home())
 
 
 def exe():
@@ -104,7 +111,7 @@ def session_env(root):
     So the import (carry) runs only with this, both variables pointed at the session's folders, and no profile: with
     OMP_PROFILE or PI_PROFILE set omp ignores PI_CODING_AGENT_DIR and writes under $HOME (measured, omp 19.3)."""
     kept = {k: v for k, v in os.environ.items() if k not in ("OMP_PROFILE", "PI_PROFILE")}
-    return {**kept, "PI_CONFIG_DIR": str(root), "PI_CODING_AGENT_DIR": str(root / "agent")}
+    return {**kept, "PI_CONFIG_DIR": config_dir(root), "PI_CODING_AGENT_DIR": str(root / "agent")}
 
 
 def carried(entry):
@@ -120,9 +127,10 @@ def carried(entry):
 def carry(root, head, entry):
     """The provider's one credential into the session's own store, outside the lock. A login is renewed first: `omp
     token` (omp renews the access token in the user's own store when it has run out, and with --force-refresh, given
-    when under MIN_LEFT is left, while it is still valid; its output is discarded), then the login with the latest expires from a new export, refused with under MIN_LEFT left. The entry (carried) is
-    refused if the login's refresh token appears anywhere in it, written to a 0600 file in the session's folder,
-    imported (only into a store whose export lists nothing, only with session_env), and the file removed.
+    when under MIN_LEFT is left, while it is still valid; its output is discarded), then the login with the latest
+    expires from a new export, refused with under MIN_LEFT left. The entry (carried) is refused if the login's refresh
+    token appears anywhere in it, written to a 0600 file in the session's folder, imported (only into a store whose
+    export lists nothing, only with session_env), and the file removed.
 
     Cut test: without it a person whose omp holds only logins cannot hand off to omp at all. What goes inside the lock
     is an access token that expires (measured 2026-11-30: anthropic 8 h, openai-codex about 9 days, cursor about 59
@@ -153,8 +161,9 @@ def carry(root, head, entry):
 
 def write(hook_cmd, settings, contract=None, cwd=None):
     """A role: the checks, then the session's folder, then everything else; any failure after the folder exists
-    removes the whole folder, credential and all, and re-raises."""
-    if contract is None:
+    removes the whole folder, credential and all, and re-raises. A session whose agent still runs keeps what it has
+    (pi.in_use)."""
+    if contract is None or pi.in_use(agent_dir(settings), settings):
         return
     pi.domains()
     path, reads = pi.harness(NAME, node=False)

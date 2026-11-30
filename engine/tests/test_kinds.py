@@ -372,10 +372,12 @@ def harness(tmp_path, monkeypatch):
                "type": "oauth", "access": "at-anthropic", "refresh": "rt-anthropic", "expires": LATER,
                "email": "me@example.com", "refreshToken": "rt-anthropic", "refreshExpires": LATER,
                "nested": {"token": "rt-anthropic"}}}]
-    sessions, calls = {}, []
+    sessions, calls, processes = {}, [], []
 
     def fake_run(argv, env=None, timeout=300):
-        on = (env or {}).get("PI_CONFIG_DIR")
+        if argv[0] == "ps":
+            return "".join(f"{line}\n" for line in processes)
+        on = omps_config_root(env)
         calls.append((argv[1:3], on, timeout))
         if argv[1:] == ["auth", "export"]:
             return json.dumps({"version": 1, "credentials": sessions.get(on, []) if on else own})
@@ -387,7 +389,14 @@ def harness(tmp_path, monkeypatch):
             return "Imported 1 credential(s)\n"
         pytest.fail(f"unexpected command {argv} on store {on}")
     monkeypatch.setattr(core, "run", fake_run)
-    return {"bin": folder, "calls": calls, "sessions": sessions, "own": own}
+    return {"bin": folder, "calls": calls, "sessions": sessions, "own": own, "processes": processes}
+
+
+def omps_config_root(env):
+    """The config root omp 19.3 makes of PI_CONFIG_DIR: path.join(os.homedir(), it), which puts even an absolute value
+    under the home folder (measured). None when unset."""
+    value = (env or {}).get("PI_CONFIG_DIR")
+    return os.path.normpath(f"{Path.home()}/{value}") if value else None
 
 
 def session(tmp_path, n=1):
@@ -596,7 +605,7 @@ def test_a_login_with_less_than_ten_minutes_left_is_refused_telling_the_person_t
 
 def test_the_import_runs_only_on_the_sessions_own_store_and_never_into_one_that_holds_credentials(harness, tmp_path):
     root = tmp_path / "run" / "omp-1"
-    assert omp.session_env(root)["PI_CONFIG_DIR"] == str(root)
+    assert omps_config_root(omp.session_env(root)) == str(root)  # never $HOME/<the absolute path>
     assert omp.session_env(root)["PI_CODING_AGENT_DIR"] == str(root / "agent")
     harness["sessions"][str(root)] = [{"provider": "x", "credential": {"type": "api_key", "key": "k"}}]
     with pytest.raises(core.LaunchError, match="already holds omp credentials"):
@@ -726,3 +735,31 @@ def test_a_pi_key_that_reads_a_variable_counts_only_when_its_own_entry_defines_i
     entry = {"type": "api_key", "key": key, **({"env": env} if env else {})}
     (tmp_path / "pi-store" / "auth.json").write_text(json.dumps({"openai": entry}))
     assert pi.credentials() == ({"openai": entry} if usable else {})
+
+
+@pytest.mark.parametrize("adapter, model", [(pi, "openai/x"), (omp, OMP_MODEL)])
+def test_a_retried_start_leaves_alone_the_directory_of_a_session_whose_agent_still_runs(harness, tmp_path, adapter,
+                                                                                       model):
+    settings, contract = session(tmp_path), {**PI_CONTRACT, "model": model}
+    adapter.write(HOOK, settings, contract)
+    store = adapter.agent_dir(settings) / "agent.db"
+    store.write_text("open")
+    wall = settings.with_suffix(".srt.json")
+    harness["processes"].append(f"node /opt/bin/srt --settings {wall} -- /opt/bin/{adapter.NAME} -e x.ts")
+    launch, read = settings.read_text(), len(harness["calls"])
+    adapter.write(HOOK, settings, contract)
+    assert store.read_text() == "open" and settings.read_text() == launch
+    assert len(harness["calls"]) == read  # no credential read, renewed or imported again
+
+
+@pytest.mark.parametrize("adapter, model", [(pi, "openai/x"), (omp, OMP_MODEL)])
+def test_another_sessions_running_agent_does_not_keep_a_dead_sessions_directory(harness, tmp_path, adapter, model):
+    settings, contract = session(tmp_path), {**PI_CONTRACT, "model": model}
+    adapter.write(HOOK, settings, contract)
+    stale = adapter.agent_dir(settings) / "stale"
+    stale.write_text("x")
+    other = session(tmp_path, 2).with_suffix(".srt.json")
+    harness["processes"].append(f"node /opt/bin/srt --settings {other} -- /opt/bin/{adapter.NAME}")
+    harness["sessions"].clear()  # the fake's stores do not go with their folders, as agent.db does
+    adapter.write(HOOK, settings, contract)
+    assert not stale.exists()

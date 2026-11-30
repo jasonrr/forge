@@ -148,6 +148,14 @@ def credentials():
     return found
 
 
+def in_use(agent, settings):
+    """Whether the session's agent still runs on its directory: a process was started with its srt settings (srt stays
+    the harness's parent). Cut test: a retried launch prepares again before it looks for the agent (launcher.ensure),
+    so without this write() would delete a live agent's store and credential."""
+    wall = Path(settings).with_suffix(".srt.json")
+    return agent.exists() and f"--settings {wall} -- " in core.run(["ps", "-A", "-ww", "-o", "command="])
+
+
 def fresh(kind, contract, agent):
     """The session's agent directory, new: a link in a writable path refuses the start (the agent writes these and can
     swap one for a link, which would grant writes to its target, as codex.write refuses, aa09478); what this same
@@ -205,8 +213,8 @@ def forget(directory, settings=None):
 def write(hook_cmd, settings, contract=None, cwd=None):
     """A plain run: nothing (the extension is this package's own file, the hook command an env pair). A role: the
     checks, in an order that reads and writes no key before a refusal, then the session's agent directory with its
-    one key, and its lock."""
-    if contract is None:
+    one key, and its lock. A session whose agent still runs keeps what it has (in_use)."""
+    if contract is None or in_use(agent_dir(settings), settings):
         return
     domains()
     exe, reads = harness(NAME)
