@@ -50,25 +50,16 @@ def agent_dir(settings):
     return settings.with_name(settings.stem.replace("settings", "pi-agent", 1))
 
 
-def interpreter(program):
-    """The program a script's first line runs it with, through env too; "" for a binary."""
-    with open(program, "rb") as file:
-        line = file.readline(256)
-    words = line[2:].decode(errors="replace").split() if line.startswith(b"#!") else []
-    if words and os.path.basename(words[0]) == "env":
-        words = [word for word in words[1:] if not word.startswith("-") and "=" not in word]
-    return words[0] if words else ""
-
-
 def harness(kind, node=True):
     """(the harness's PATH-found path, what of its install a role reads). The path goes into argv as found, never
     resolved, so hosts.runs knows the pane by the kind's name. The reads name the found program and its resolved
     target as files, never their folders (here ~/.local/bin, which holds other programs); the target's package (the
     nearest package.json above it) only when its path has a node_modules component; and pi's managed releases
     (~/.pi/agent/bin/pi runs ~/.pi/agent/install/releases/<version>, measured 2026-11-29, pi 1.7). Cut test: a read
-    that is, or holds, a hidden path would re-open what no role may read, so it refuses the launch. The runtime (node
-    when asked for, else what the target's first line names: omp installed by bun is a bun script) cannot run the
-    harness inside the lock from under a hidden path: refused, naming sandbox_reads, rather than granted silently."""
+    that is, or holds, a hidden path would re-open what no role may read, so it refuses the launch. A node under a
+    hidden path cannot run pi inside the lock: refused, naming sandbox_reads, rather than granted silently. Without
+    node (omp) the target must be a compiled program: a script (a bun install) needs a runtime and hoisted
+    dependencies these reads do not name, so it is refused."""
     found = shutil.which(kind)
     if not found:
         raise core.LaunchError(f"{kind} is not on PATH")
@@ -77,6 +68,11 @@ def harness(kind, node=True):
         raise core.LaunchError(f"{found}: a path with a space, which the hosts would not know as {kind}; put {kind} "
                                f"on PATH in a folder without one")
     real = Path(os.path.realpath(found))
+    if not node:
+        with open(real, "rb") as file:
+            if file.read(2) == b"#!":
+                raise core.LaunchError(f"{found} is a script: a {kind} role needs the compiled {kind} (Homebrew), because "
+                                       f"a script's runtime and hoisted dependencies are not granted to the role")
     package = next((p for p in real.parents if (p / "package.json").is_file()), None)
     install = real.parent.parent / "install"
     reads = list(dict.fromkeys([found, str(real), *([str(package)] if package and "node_modules" in package.parts else []),
@@ -86,16 +82,15 @@ def harness(kind, node=True):
             if Path(hidden).expanduser().is_relative_to(read):
                 raise core.LaunchError(f"{kind}'s install path {read} is, or holds, {hidden}, which a role must not read: "
                                        f"install {kind} somewhere else")
-    needs = "node" if node else interpreter(real)
-    if needs:
-        name, runtime = os.path.basename(needs), shutil.which(needs)
+    if node:
+        runtime = shutil.which("node")
         if not runtime:
-            raise core.LaunchError(f"{name} is not on PATH: {kind} needs it")
+            raise core.LaunchError(f"node is not on PATH: {kind} needs it")
         runtime = os.path.realpath(runtime)
         under = lambda path, roots: any(Path(path).is_relative_to(Path(r).expanduser()) for r in roots)  # noqa: E731
         if under(runtime, roles.hidden()) and not under(runtime, config.settings["sandbox_reads"]):
             raise core.LaunchError(f"{kind} runs on {runtime}, which a role cannot read: add its install folder to "
-                                   f"sandbox_reads (docs/muster/setup.md#roles), or install {name} outside your home")
+                                   f"sandbox_reads (docs/muster/setup.md#roles), or install node outside your home")
     return found, reads
 
 
@@ -225,7 +220,8 @@ def forget(directory, settings=None):
 def write(hook_cmd, settings, contract=None, cwd=None):
     """A plain run: nothing (the extension is this package's own file, the hook command an env pair). A role: the
     checks, in an order that reads and writes no key before a refusal, then the session's agent directory with its
-    one key, and its lock. A session whose agent still runs keeps what it has (in_use)."""
+    one key, and its lock; any failure after the directory exists removes it, key and all, and re-raises. A session
+    whose agent still runs keeps what it has (in_use)."""
     if contract is None or in_use(agent_dir(settings), settings):
         return
     domains()
@@ -233,8 +229,12 @@ def write(hook_cmd, settings, contract=None, cwd=None):
     found = credentials()
     head = need_credential(NAME, contract["model"], found)
     agent = fresh(NAME, contract, agent_dir(settings))
-    secret(agent / "auth.json", json.dumps({head: found[head]}))
-    save_role(settings, contract, agent, reads, [exe, *OFF], TOOLS.get(contract["prompt"], OTHER_TOOLS))
+    try:
+        secret(agent / "auth.json", json.dumps({head: found[head]}))
+        save_role(settings, contract, agent, reads, [exe, *OFF], TOOLS.get(contract["prompt"], OTHER_TOOLS))
+    except BaseException:
+        shutil.rmtree(agent, ignore_errors=True)
+        raise
 
 
 def command(model, hook_cmd, settings, tools=None, cwd=None):

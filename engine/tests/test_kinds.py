@@ -350,7 +350,7 @@ def harness(tmp_path, monkeypatch):
     folder = tmp_path / "bin"
     folder.mkdir()
     for name in ("pi", "omp", "srt", "node"):
-        (folder / name).write_text("#!/bin/sh\n")
+        (folder / name).write_text("compiled\n" if name == "omp" else "#!/bin/sh\n")  # Homebrew's omp is a binary
         (folder / name).chmod(0o755)
     monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
     own_home(tmp_path, monkeypatch)
@@ -482,28 +482,12 @@ def test_a_pi_role_whose_node_is_hidden_is_refused_pointing_at_sandbox_reads(har
     assert pi.harness("pi")[0] == str(harness["bin"] / "pi")
 
 
-@pytest.mark.parametrize("shebang", ["#!/usr/bin/env bun", "#!/usr/bin/env -S bun --smol", "#!{bun}"])
-def test_an_omp_script_whose_runtime_is_hidden_is_refused_before_any_credential_command(
-        harness, tmp_path, monkeypatch, shebang):
-    folder = tmp_path / "home" / ".bun" / "bin"
-    folder.mkdir(parents=True)
-    (folder / "bun").write_text("#!/bin/sh\n")
-    (folder / "bun").chmod(0o755)
-    (harness["bin"] / "omp").write_text(shebang.format(bun=folder / "bun") + "\n")
-    monkeypatch.setenv("PATH", f"{harness['bin']}:{folder}")
-    monkeypatch.setattr(roles, "hidden", lambda: [str(tmp_path / "home")])
-    with pytest.raises(core.LaunchError, match="sandbox_reads"):
+@pytest.mark.parametrize("shebang", ["#!/usr/bin/env bun", "#!/bin/sh"])
+def test_an_omp_that_is_a_script_is_refused_before_any_credential_command(harness, tmp_path, shebang):
+    (harness["bin"] / "omp").write_text(shebang + "\n")
+    with pytest.raises(core.LaunchError, match=r"compiled omp \(Homebrew\).*hoisted dependencies"):
         omp.write(HOOK, session(tmp_path), {**PI_CONTRACT, "model": OMP_LOGIN})
     assert harness["calls"] == [] and not (tmp_path / "run").exists()
-    monkeypatch.setitem(config.settings, "sandbox_reads", [str(tmp_path / "home" / ".bun")])
-    assert pi.harness("omp", node=False)[0] == str(harness["bin"] / "omp")
-
-
-def test_an_omp_script_whose_runtime_is_not_on_path_is_refused(harness, monkeypatch):
-    (harness["bin"] / "omp").write_text("#!/usr/bin/env bun\n")
-    monkeypatch.setenv("PATH", str(harness["bin"]))
-    with pytest.raises(core.LaunchError, match="bun is not on PATH"):
-        pi.harness("omp", node=False)
 
 
 def test_a_harness_path_with_a_space_is_refused(tmp_path, monkeypatch):
@@ -531,6 +515,16 @@ def test_a_retried_start_of_a_session_replaces_what_its_agent_left_in_its_dir(ha
     (agent / "extensions" / "x.ts").write_text("poison")
     pi.write(HOOK, session(tmp_path), PI_CONTRACT)
     assert sorted(p.name for p in agent.iterdir()) == ["auth.json"]
+
+
+def test_a_pi_start_that_fails_after_the_key_is_written_leaves_no_agent_dir(harness, tmp_path, monkeypatch):
+    def failing(*args):
+        assert (tmp_path / "run" / "pi-agent-1" / "auth.json").exists()
+        raise core.LaunchError("srt is not on PATH")
+    monkeypatch.setattr(pi, "save_role", failing)
+    with pytest.raises(core.LaunchError, match="srt is not on PATH"):
+        pi.write(HOOK, session(tmp_path), PI_CONTRACT)
+    assert not (tmp_path / "run" / "pi-agent-1").exists()
 
 
 @pytest.mark.parametrize("model, match", [("", "provider/model"), ("gpt-5.4-mini", "provider/model"),
