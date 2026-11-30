@@ -57,6 +57,7 @@ _HEADING = re.compile(r"^## Task (\d+)$")
 _MODEL = re.compile(r"^\s*(?:-\s*)?\*\*Model:\*\*\s*`?(\w+)`?")
 _VERIFY = re.compile(r"^\s*(?:-\s*)?\*\*Verify:\*\*\s*(.+)$")
 _LENS = re.compile(r"^- ([a-z][a-z0-9-]*):\s*(.+)$")
+_DESIGN = re.compile(r"^\*\*Design:\*\*\s*`?docs/decisions/([A-Za-z0-9][A-Za-z0-9._-]*\.md)`?")
 _SEVERITY = ("p1", "p2", "p3")
 _NOTE = "\n\n## A note from the human\n\n"
 FIX_TEXT = "Fix the branch review's p1 findings below, and nothing else. Every task's check must still pass."
@@ -121,6 +122,16 @@ def parse(text):
         tasks.append({"n": n, "title": title[2:-2].strip(), "model": model, "verify": verify,
                       "text": "\n".join(lines).strip()})
     return tasks
+
+
+def design_of(text):
+    """The file name of the design a plan's header names (before its first ## heading), or None."""
+    for line in text.splitlines():
+        if line.startswith("## "):
+            return None
+        if m := _DESIGN.match(line):
+            return m.group(1)
+    return None
 
 
 def lenses(text):
@@ -256,17 +267,19 @@ def branch_brief(lens, base, out, note=None):
             f"Write your findings to `{out}`." + (_NOTE + note if note else ""))
 
 
-def checklist(tasks):
+def checklist(tasks, link=None):
+    """link: the plan's URL on the branch; each line then links its task."""
     head = "Handed off. Each task was written by a coder that is shut in, tested and committed, then checked by a reviewer that is shut in."
     lines = []
     for t in tasks:  # a title an agent wrote: a code span, so it neither mentions a person nor links anywhere
         title = "`" + " ".join(t["title"].replace("`", "").split())[:120] + "`"
+        at = f" ({link}#task-{t['n']})" if link else ""
         if t["state"] == "done":
-            lines.append(f"- [x] T{t['n']} — {title}")
+            lines.append(f"- [x] T{t['n']} — {title}{at}")
         elif t["state"] == "skipped":
-            lines.append(f"- [ ] T{t['n']} — {title} (skipped by the human; commits made before the skip remain)")
+            lines.append(f"- [ ] T{t['n']} — {title}{at} (skipped by the human; commits made before the skip remain)")
         else:
-            lines.append(f"- [ ] T{t['n']} — {title}")
+            lines.append(f"- [ ] T{t['n']} — {title}{at}")
     return head + "\n\n" + "\n".join(lines)
 
 
@@ -368,6 +381,8 @@ def ensure_sessions(run, state):
         adhoc.role_prepare(run, rec["path"], git_dir)  # records where git lives, runs the repo's prepare, once
         if state.get("design"):  # after role_prepare's untracked list, so the first commit carries the design
             place_design(run, rec["path"], state["design"])
+        elif run.get("plan"):
+            place_docs(run, rec["path"])
         role_run = {**run, "role": rec["role"]}
         contract = roles.resolve(role_run)
         prompt = rec["brief"].rstrip() + "\n" + adhoc.role_footer(role_run, contract)
@@ -405,6 +420,40 @@ def place_design(run, worktree, name):
     target = decided / name
     if not (target.exists() or target.is_symlink()):
         target.write_text((runs.run_dir(run["card"]) / "design.md").read_text())
+
+
+def place_docs(run, worktree, fresh=False):
+    """A --plan run's plan and design in the worktree, from muster's own copies in the run folder. fresh: write them
+    again, so the plan commit holds what was launched, not a session's edit. Never through a link out."""
+    worktree, directory = Path(worktree), runs.run_dir(run["card"])
+    for key, copy in (("plan", "plan.md"), ("design", "design.md")):
+        if not run.get(key):
+            continue
+        target = worktree / run[key]
+        if target.is_symlink() or not target.parent.resolve().is_relative_to(worktree.resolve()):
+            raise core.LaunchError(f"{run[key]} leaves the worktree")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if fresh or not target.exists():
+            target.write_text((directory / copy).read_text())
+
+
+def commit_plan(run, state):
+    """A --plan run's first commit, `plan: <name>`: the plan and the design its header names and nothing else, as
+    accept_plan makes it for a --design run. Safe to repeat: nothing staged makes no commit."""
+    if state.get("plan_committed") or not run.get("plan"):
+        return
+    publish.guard(run)
+    publish.refuse_merged(run)
+    place_docs(run, run["worktree"], fresh=True)
+    publish.stage_paths(run, add=[run[key] for key in ("plan", "design") if run.get(key)])
+    if publish.staged(run):
+        publish.publish(run, message=f"plan: {Path(run['plan']).stem}"[:72], draft=True,
+                        pr_body=checklist(state["tasks"]))
+    link = f"https://github.com/{run['repo']}/blob/{publish.head(run)}/{run['plan']}"
+    state.update(plan_committed=True, plan_link=link, pr=publish.pr_url(run))
+    save(run["card"], state)
+    if state["pr"]:
+        publish.set_body(run, checklist(state["tasks"], link))
 
 
 def close_sessions(run, state):
@@ -668,14 +717,16 @@ def accept_plan(run, state, found):
     except (core.LaunchError, core.CommandError) as error:
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     state["pr"] = publish.pr_url(run)
-    if p3s := [f for f in found if f["severity"] == "p3"]:
-        try:
+    try:
+        state["plan_link"] = f"https://github.com/{run['repo']}/blob/{publish.head(run)}/docs/plans/{name}"
+        publish.set_body(run, checklist(tasks, state["plan_link"]))
+        if p3s := [f for f in found if f["severity"] == "p3"]:
             publish.comment(run, comment("Plan review: notes, not fixed", p3s), "plan-review")
-        except core.LaunchError as error:
-            return stop(run, state, adhoc.said(error))
-        except core.CommandError as error:  # the next flush repeats the accept
-            runs.log(f"{card} pipeline: plan review notes not posted yet: {error}")
-            return
+    except core.LaunchError as error:
+        return stop(run, state, adhoc.said(error))
+    except core.CommandError as error:  # the next flush repeats the accept
+        runs.log(f"{card} pipeline: plan link or review notes not posted yet: {error}")
+        return
     run["verify"] = tasks[0]["verify"]  # first: a crash after it leaves a planning run whose unused verify is right
     core.save_json(runs.run_dir(card) / "run.json", run)
     (runs.run_dir(card) / "plan.md").write_text(text)
@@ -692,6 +743,10 @@ def coder_step(run, state):
     walls = contract(run, "coder")
     if (reason := adhoc.blocked_reason(walls)) is not None:
         return stop(run, state, f"the coder is blocked: {reason}")
+    try:
+        commit_plan(run, state)  # before task 1's base: its review diff does not hold the plan or the design
+    except (core.LaunchError, core.CommandError) as error:
+        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     try:
         publish.guard(run)
         publish.refuse_merged(run)
@@ -710,7 +765,7 @@ def coder_step(run, state):
     publish.exclude_untracked(run)
     try:
         publish.publish(run, message=f"Task {task['n']}: {task['title']}"[:72], draft=True,
-                        pr_body=checklist(state["tasks"]))
+                        pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     if publish.head(run) == task["base"]:
@@ -737,7 +792,8 @@ def tick(run, state, task):
     """The task is done. The outside effects come first and are idempotent, so a crash repeats them harmlessly."""
     n = task["n"]
     try:
-        publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]]))
+        publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]],
+                                        state.get("plan_link")))
         if task["p3"]:
             publish.comment(run, comment(f"Task {n}: notes from the review, not fixed", task["p3"]), f"task-{n}-p3")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
@@ -808,7 +864,7 @@ def branch_fix_step(run, state):
         save(card, state)
     try:
         publish.publish(run, message="Fix the branch review's p1 findings", draft=True,
-                        pr_body=checklist(state["tasks"]))
+                        pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     if publish.head(run) == state["rereview_base"]:  # a fix that changed nothing must not ship the p1 as ready
@@ -883,7 +939,7 @@ def record(run, state):
             # needs the push. A run with neither path has nothing to commit: its bullets are the comment above.
             if plan or add:
                 publish.publish(run, message="Remove the plan; record deviations", draft=True,
-                                pr_body=checklist(state["tasks"]))
+                                pr_body=checklist(state["tasks"], state.get("plan_link")))
     except core.LaunchError as error:
         raise Unpushed(str(error)) from None
 
@@ -1095,7 +1151,7 @@ def skip(run, state):
     save(run["card"], state)
     if state["pr"]:
         try:
-            publish.set_body(run, checklist(state["tasks"]))
+            publish.set_body(run, checklist(state["tasks"], state.get("plan_link")))
         except (core.CommandError, core.LaunchError) as error:
             runs.log(f"{run['card']} pipeline: body not updated after the skip: {error}")
     answered(run, state)

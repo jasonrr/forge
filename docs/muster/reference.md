@@ -143,7 +143,11 @@ plan holds, muster commits the design and the plan, opens the draft pull request
 accepts the plan as written (the pull request then stays a draft); with no plan yet, Skip ends the run as Stop does.
 
 `--plan <file>` takes a plan in forge's format: each `## Task N` has a Model and a Verify command, and a task with
-no Verify is refused before any card exists. Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
+no Verify is refused before any card exists. Muster's first commit, `plan: <name>`, holds the plan and the design its
+header names (the line ``**Design:** `docs/decisions/<file>.md` ``, when that file is in the clone and matches the
+base's copy). It pushes and opens the draft pull request before task 1's check has run, and the checklist links each
+task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch.
+Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
 a walled coder, muster's check and commit (the first push opens a draft pull request whose body is a checklist), a
 walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each, three at most.
 Every lens in `docs/review-lenses.md` is read; with more than three, the first three in file order run and the
@@ -164,7 +168,7 @@ Skip leaves the pull request a draft and blocks the card with what was skipped. 
 question (chat, or `muster decisions`).
 
 A pipeline run keeps these in `<data dir>/runs/<card>/`: `pipeline.json` (the task list, the current step, the
-sessions and the open request), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design, `--design` runs only), `settings-<n>.json` (the Claude Code settings of
+sessions and the open request), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
 session `n`) and `scratch/findings*.json` (what each reviewer wrote).
 
 ### Analysis workspaces

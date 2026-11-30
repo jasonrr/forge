@@ -196,6 +196,13 @@ def test_added_asks_git_for_files_the_branch_added(git):
                                              "--", "docs/plans/x.md"]
 
 
+def test_staged_reads_the_index(git):
+    assert publish.staged(RUN) is False
+    git["staged"] = ["docs/plans/x.md"]
+    assert publish.staged(RUN) is True
+    assert argvs(git, "diff")[0]["argv"] == [*GIT, "diff", "--cached", "--name-only"]
+
+
 OPEN = [{"url": "https://github.com/o/r/pull/9", "state": "OPEN"}]
 
 

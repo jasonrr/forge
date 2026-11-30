@@ -183,6 +183,24 @@ def test_a_checklist_title_is_a_code_span_a_backtick_cannot_end():
     assert line == "- [x] T1 — `x @bob [l](https://e.x)`"
 
 
+def test_design_of_reads_the_plan_header():
+    assert pipeline.design_of("# Plan: x\n\n**Design:** `docs/decisions/d.md`. More words.\n\n## Task 1\n") == "d.md"
+    assert pipeline.design_of("**Design:** docs/decisions/d.md\n") == "d.md"
+    assert pipeline.design_of("# Plan: x\n\n## Task 1\n") is None
+    assert pipeline.design_of("# Plan: x\n\n## Task 1\n**Design:** `docs/decisions/d.md`\n") is None
+    assert pipeline.design_of("**Design:** `docs/decisions/../x.md`\n") is None
+
+
+def test_checklist_links_each_task():
+    tasks = [{"n": 1, "title": "A", "state": "done"}, {"n": 2, "title": "B", "state": "skipped"}]
+    link = "https://github.com/o/r/blob/abc/docs/plans/x.md"
+    assert pipeline.checklist(tasks, link).split("\n")[2:] == [
+        f"- [x] T1 — `A` ({link}#task-1)",
+        f"- [ ] T2 — `B` ({link}#task-2) (skipped by the human; commits made before the skip remain)"]
+    [pending] = pipeline.checklist([{"n": 3, "title": "C", "state": "pending"}], link).split("\n")[2:]
+    assert pending == f"- [ ] T3 — `C` ({link}#task-3)"
+
+
 def test_comment():
     f = [dict(F[0], summary="uses `x` @bob")]
     assert pipeline.comment("Title", f) == "Title\n\n```text\np1 real a.py:1: uses 'x' @bob Scenario: C\n```"

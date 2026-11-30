@@ -121,6 +121,11 @@ def stage_paths(run, remove=(), add=()):
         core.run([*git, "add", "--", *add], env=repo_only_env())
 
 
+def staged(run):
+    """Whether the index holds anything a commit would take."""
+    return bool(core.run([*git_of(run), "diff", "--cached", "--name-only"], env=repo_only_env()).strip())
+
+
 def head(run):
     return core.run([*git_of(run), "rev-parse", "HEAD"], env=repo_only_env()).strip()
 

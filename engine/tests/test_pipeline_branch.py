@@ -399,6 +399,7 @@ def design_run(p):
     s = state(p)
     s["design"] = "x.md"
     pipeline.save(p["card"], s)
+    core.save_json(runs.run_dir(p["card"]) / "run.json", {k: v for k, v in run(p).items() if k != "plan"})
     return ["docs/plans/x.md"], ["docs/decisions/x.md"]
 
 
@@ -406,6 +407,7 @@ def run_keys(p):
     """The same, with the paths named by run.json."""
     core.save_json(runs.run_dir(p["card"]) / "run.json",
                    {**run(p), "plan": "docs/plans/p.md", "design": "docs/decisions/x.md"})
+    pipeline.save(p["card"], {**state(p), "plan_committed": True})  # these tests start after the plan commit
     return ["docs/plans/p.md"], ["docs/decisions/x.md"]
 
 
@@ -429,11 +431,13 @@ def test_the_plan_leaves_and_the_design_gets_its_bullets_before_ready(br, monkey
     assert "deviations" not in [m for m, _ in br["comments"]]
 
 
-def test_a_run_with_no_design_file_posts_the_bullets_as_a_comment(br):
+def test_a_run_with_no_design_file_posts_the_bullets_as_a_comment(br, monkeypatch):
+    monkeypatch.setattr(publish, "added", lambda run, path: True)
     finished(br)
     [text] = [text for m, text in br["comments"] if m == "deviations"]
     assert text.startswith("Deviations\n\n- T1 commit ")
-    assert br["ready"] == 1 and br["staged"] == [] and len(br["commits"]) == 2
+    plan = ["docs/plans/plan.md"]  # added by the plan commit, removed before ready
+    assert br["ready"] == 1 and br["staged"] == [([], plan), (plan, [])] and len(br["commits"]) == 3
 
 
 def test_a_replayed_conclude_writes_no_second_bullet(br, monkeypatch):
@@ -465,10 +469,9 @@ def test_a_closed_pull_request_is_never_replaced_by_record(br, monkeypatch):
 
 
 def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch):
-    run_keys(br)  # a plan to remove, and no design file in the worktree
     monkeypatch.setattr(publish, "added", lambda run, path: True)
     to_conclude(br)
-    commit = publish.publish
+    commit = publish.publish  # the pipe run: a plan to remove, and no design
 
     def refused(run, **kw):
         raise core.CommandError("git push: exit 1")
@@ -490,9 +493,9 @@ def test_a_removal_that_was_not_pushed_is_pushed_by_the_next_try(br, monkeypatch
 
 
 def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatch):
-    run_keys(br)
     monkeypatch.setattr(publish, "added", lambda run, path: True)
     to_conclude(br)
+    run_keys(br)
 
     def refused(run, **kw):
         raise core.CommandError("git push: exit 1")

@@ -73,6 +73,7 @@ def env(board, clone, srt, tmp_path, monkeypatch):
     def commit(run, message=None, draft=False, pr_body=None):
         if not message.startswith("plan: "):  # a task's commit, as for --plan
             return task_commit(run, message, draft, pr_body)
+        p["plan_commits"].append(message)
         p["calls"].append("publish")
         if p["indexed"]:
             p["commits"].append({"message": message, "draft": draft, "body": pr_body, "files": sorted(p["indexed"])})
@@ -229,6 +230,7 @@ def test_a_plan_of_that_name_already_on_the_base_is_refused(env):
 def test_a_design_launches_a_planner(dz):
     s, r, directory = state(dz), run(dz), runs.run_dir(dz["card"])
     assert s["tasks"] == [] and s["step"] == "plan" and s["design"] == NAME
+    assert r["design"] == "docs/decisions/" + NAME and "plan" not in r
     assert s["plan_rounds"] == 0 and s["plan_skipped"] is False
     assert r["pipeline"] is True and r["role"] == "coder" and r["verify"] == "true"
     assert (directory / "design.md").read_text() == DESIGN and not (directory / "plan.md").exists()
@@ -258,6 +260,62 @@ def test_the_design_is_never_written_where_docs_leaves_the_worktree(env, tmp_pat
     with pytest.raises(core.LaunchError, match="docs/decisions or docs/plans leaves the worktree"):
         launch(env)
     assert list((tmp_path / "elsewhere").iterdir()) == []
+
+
+def plan_with_design(p, tmp_path, header="d.md", name="plan.md"):
+    """The clone holds docs/decisions/d.md; returns a plan file whose header names docs/decisions/<header>."""
+    decided = Path(p["clone"]["path"]) / "docs" / "decisions"
+    decided.mkdir(parents=True, exist_ok=True)
+    (decided / "d.md").write_text(DESIGN)
+    plan_md = tmp_path / name
+    plan_md.write_text(f"**Design:** `docs/decisions/{header}`\n\n" + PLAN)
+    return plan_md
+
+
+def launch_plan(p, branch, plan_md):
+    return adhoc.launch_run(p["clone"]["path"], branch, "Build it", None, plan=str(plan_md))
+
+
+def test_a_plan_run_commits_its_plan_and_design_first(env, tmp_path):
+    p = env
+    plan_md = plan_with_design(p, tmp_path)
+    launched = launch_plan(p, "fix/y", plan_md)
+    p["card"] = launched["card"]
+    assert launched["plan"] == "docs/plans/plan.md" and launched["design"] == "docs/decisions/d.md"
+    worktree = Path(launched["worktree"])
+    assert (worktree / launched["plan"]).is_file() and (worktree / launched["design"]).read_text() == DESIGN
+    (worktree / launched["plan"]).write_text("x")  # a session's edit never reaches the plan commit
+    settle(p)
+    assert p["plan_commits"] == ["plan: plan"]
+    assert p["staged"] == [([], ["docs/plans/plan.md", "docs/decisions/d.md"])]
+    assert p["calls"].index("stage_paths") < p["calls"].index("publish")
+    assert (worktree / launched["plan"]).read_text() == plan_md.read_text()
+    s = state(p)
+    assert s["plan_committed"] is True and s["plan_link"].endswith("/docs/plans/plan.md")
+    assert p["bodies"][-1] == pipeline.checklist(s["tasks"], s["plan_link"])
+    assert [c["message"] for c in p["commits"]] == ["Task 1: Do part one"]
+    settle(p)
+    assert p["plan_commits"] == ["plan: plan"]
+
+
+def test_a_plan_launch_without_its_design_or_with_a_bad_name(env, tmp_path):
+    launched = launch_plan(env, "fix/z", plan_with_design(env, tmp_path, header="missing.md"))
+    assert launched["plan"] == "docs/plans/plan.md" and "design" not in launched
+    made = len(calls(env["board"], "create"))
+    with pytest.raises(core.LaunchError, match="the plan's file name must be plain and end in .md"):
+        launch_plan(env, "fix/v", plan_with_design(env, tmp_path, name="my plan.md"))
+    assert len(calls(env["board"], "create")) == made
+
+
+def test_a_plan_launch_refuses_a_design_that_differs_from_the_base(env, tmp_path):
+    plan_md = plan_with_design(env, tmp_path)
+    env["origin"] = DESIGN + "newer\n"
+    with pytest.raises(core.LaunchError, match="docs/decisions/d.md on origin/main differs from the file given: "
+                                               "push the approved version first"):
+        launch_plan(env, "fix/w", plan_md)
+    assert not calls(env["board"], "create")
+    env["origin"] = DESIGN
+    assert launch_plan(env, "fix/w", plan_md)["design"] == "docs/decisions/d.md"
 
 
 # The plan step
