@@ -623,6 +623,23 @@ test("homeGroups and homeRow with runs: a run no track shows is a row of its own
   const fl = homeRow("flight", flight[0], 1e12);
   assert.deepEqual([fl.tone, fl.meta], ["working", "r · handed off · task 2 of 2 · coder · Working · last activity 2 min ago"]);
 });
+test("homeGroups: a stray run whose PR is merged is not a row, and the PR shows once under Done", () => {
+  const now = Date.parse("2026-11-29T00:00:00Z"), pr = "https://github.com/me/far/pull/117";
+  const stray = { ...RUN, card: "t_9", repo: "me/far", clone: "/far", branch: "fix/far", state: "blocked", pr };
+  const mergedRows = [{ repository: { name: "far", nameWithOwner: "me/far" }, number: 117, title: "Far", url: pr, closedAt: "2026-11-28T00:00:00Z" }];
+  const lanes = (merged) => homeGroups({ repos: [], merged, now, muster: { "": { runs: [stray, { ...stray, card: "t_8", branch: "fix/two", state: "ended", pr: "x/other" }], requests: [] } } });
+  const g = lanes(mergedRows), all = g.flatMap((x) => x.items);
+  assert.deepEqual(all.filter((i) => i.run).map((i) => i.run.card), ["t_8"]); // the other run's PR is not known as merged: today's behaviour
+  assert.deepEqual(g.find((x) => x.key === "done").items.map((i) => i.pr.url), [pr]);
+  assert.deepEqual(lanes([]).flatMap((x) => x.items).filter((i) => i.run).map((i) => i.run.card).sort(), ["t_8", "t_9"]); // no merged data: kept
+});
+test("tracks: a finished run, or a run of another PR, does not claim a new track on a reused branch name", () => {
+  const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", ...over })).find((t) => t.branch === "feat/ring");
+  assert.equal(tr({ runs: [{ ...RUN, state: "finished", pr: "u/1" }] }).run, null);
+  assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }] }).run, null); // the track's own PR is another url
+  assert.equal(tr({ runs: [{ ...RUN, pr: input().prs[0].url }] }).run.card, "t_1");
+  assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }], prs: [] }).run.card, "t_1"); // no PR on the track: nothing to compare
+});
 test("words a person reads: the mod never says ad hoc, supervised, walled, sandboxed or grade", () => {
   for (const f of ["model.js", "main.js", "ui.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|sandboxed|grades?)\b/i, f);
 });

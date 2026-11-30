@@ -254,7 +254,7 @@ export function tracks(input) {
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
-      run: w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null,
+      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && r.state !== "finished" && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
       agents: (input.agents ?? []).filter((a) => a.cwd && under(a.cwd, w.path)),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|parked|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,
@@ -366,10 +366,11 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
       items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
     }
   }
+  const mergedUrls = new Set([...merged.map((p) => p.url), ...repos.flatMap((r) => r.tracks.filter((t) => t.merged && t.pr?.url).map((t) => t.pr.url))]); // PRs known as merged: their run is history, Done shows the PR
   const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
   const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
-    if (shown.has(spot(m, run)) || run.state === "finished") continue; // a track or a newer run already shows this branch. Finished with no worktree: Done comes from gh
+    if (shown.has(spot(m, run)) || run.state === "finished" || (run.pr && mergedUrls.has(run.pr))) continue; // a track or a newer run already shows this branch. Finished with no worktree: Done comes from gh
     shown.add(spot(m, run));
     const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
     const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,
