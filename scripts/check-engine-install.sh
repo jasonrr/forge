@@ -25,7 +25,9 @@ export HERMES_HOME="$t/hermes"; mkdir -p "$HERMES_HOME"
 hermes plugins install "jasonrr/forge#engine" ${1:+--ref "$1"} --no-enable </dev/null
 p="$HERMES_HOME/plugins/muster"
 [ -d "$p" ] || die "the plugin folder is not named muster: $(ls "$HERMES_HOME/plugins")"
-[ ! -e "$p/skills" ] && [ ! -e "$p/engine" ] || die "more than engine/ was installed"
+# engine/ has a skills/ folder of its own (coordinate), so the root's folders are told apart by ones only the root has.
+[ ! -e "$p/hooks" ] && [ ! -e "$p/herdr" ] && [ ! -e "$p/engine" ] || die "more than engine/ was installed"
+[ -f "$p/skills/coordinate/SKILL.md" ] || die "$p/skills/coordinate/SKILL.md missing"
 if [ -n "${1:-}" ]; then  # the installed tree is that commit's engine/, file for file
   git ls-tree -r --name-only "$1" -- engine | sed 's#^engine/##' | while read -r f; do
     git show "$1:engine/$f" | cmp -s - "$p/$f" || die "$p/$f differs from $1:engine/$f"
