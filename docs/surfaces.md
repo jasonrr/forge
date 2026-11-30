@@ -34,7 +34,9 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 
 - `state` is the part before the first colon of the key `progress.state` already computes (`working`, `quiet`,
   `waiting`, `reviewing`, `review`, `reviewed`, `revision`, `turn`, `ended`, `launched`, `received`, `finished`,
-  `archived`). `text` is its text unchanged, emoji included.
+  `archived`, `held` (merged, held for a later release), `deploying` (released, the deploy and the live check are
+  followed), `live` (the live check passed), `not-live` (the deploy or the live check failed) and `rolled-back` (the
+  revert of its release is live)). `text` is its text unchanged, emoji included.
 - `locked_in` is true for a pipeline run and for a single role run (`role` then names the role). It is false
   only for a run of the old builder, which a surface labels "not locked in".
 - `requests`, `reviews` and `blocked` are what `muster decisions list --json` prints today. A request belongs to
@@ -55,6 +57,8 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standal
 
 **Joins.** A request belongs to the run whose `card` equals the request's `ledger`, and a run joins a forge track by `(repo, branch)`.
 
+**Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. These keys were added in phase 9 and `"api"` is still `1`: a surface that does not know them shows the run by its `text` and the request by its `questions` and `choices`.
+
 **Kinds.** `--role`, `--plan` and `--design` run on `claude` and `codex`. They are refused for `pi` and `omp` (`launch_run` in `engine/muster/adhoc.py`, "claude and codex only") until the pi and omp roles land (agent-kinds A3). A surface passes `--agent` only for a kind it knows is accepted.
 
 **What a hand-off starts from.** Something written, which is one of the rows above. With none, the surface says to write the design together first.
@@ -73,7 +77,7 @@ It works by itself and carries on when you leave. It messages you when it has a 
 ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send
 anything out. Each step is tested and checked by a second agent before the next one starts.
 
-A surface that cannot hand off does not draw that answer, and a surface that can only hand off does not ask. Labels, options, cards and chat text say "handed off", "shut in", "locked in" and "by itself", and never name the engine. Command lines, code and this page may name it.
+A surface that cannot hand off does not draw that answer, and a surface that can only hand off does not ask. Labels, options, cards and chat text say "handed off", "shut in", "locked in", "by itself", "Release now", "Hold for later" and "live", and never name the engine. Command lines, code and this page may name it.
 
 ## The three shapes
 
@@ -105,6 +109,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | Answer | `muster decisions answer` | It sends the label exactly as listed, it obeys its row in "Who may answer", and for a Hermes-backend request it says "answer in your chat channel" |
 | Review | `muster recommend`, `muster recommend-design` | Only a coordinator surface calls these, never for its own answer |
 | Merge | `muster decisions answer ID --choice LABEL` on a `build` request, with the request's own Merge label. There is no merge command. | It never calls `gh pr merge` itself |
+| Release | `muster decisions answer ID --choice LABEL` on a request whose `release` is set, with the request's own label. There is no release, deploy or roll back command. | It never moves a branch, starts a deploy or reverts, and it asks before Release now and Roll back |
 | Clean up | `muster cleanup` runs from cron | It removes no worktree itself |
 
 ## Who may answer
