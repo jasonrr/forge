@@ -142,6 +142,39 @@ def test_root_loads_as_package_and_dispatches(monkeypatch):
             sys.modules.pop(key, None)
 
 
+def test_every_registered_skill_is_inside_the_plugin_folder_and_covers_the_coordinator_commands(monkeypatch):
+    name = "hermes_plugins.muster_y"
+    spec = importlib.util.spec_from_file_location(
+        name, ROOT / "__init__.py", submodule_search_locations=[str(ROOT)]
+    )
+    module = importlib.util.module_from_spec(spec)
+    monkeypatch.setitem(sys.modules, "hermes_plugins", types.ModuleType("hermes_plugins"))
+    monkeypatch.setitem(sys.modules, name, module)
+    spec.loader.exec_module(module)
+    calls = {}
+
+    class Ctx(StubCtx):
+        def register_cli_command(self, **kw):
+            calls.update(kw)
+
+        def register_skill(self, name, path, description=""):
+            calls.setdefault("skills", {})[name] = path
+            calls.setdefault("descriptions", {})[name] = description
+
+    module.register(Ctx())
+    # Hermes installs engine/ alone, so a skill outside it cannot be read.
+    assert set(calls["skills"]) == {"coordinate", "review", "design"}
+    for path in calls["skills"].values():
+        assert path.resolve().is_relative_to(ROOT.resolve()) and path.is_file(), path
+    text = calls["skills"]["coordinate"].read_text()
+    for words in ("muster launch", "--design", "--plan", "--role", "muster status", "muster recommend",
+                  "muster recommend-design", "never"):
+        assert words in text, f"coordinate lacks {words!r}"
+    for line in text.splitlines():
+        assert not ("muster launch" in line and "--brief" in line and "--role" not in line), line
+    assert not re.search(r"\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b", text, re.I)
+
+
 def test_recommend_needs_a_valid_choice():
     with pytest.raises(SystemExit):
         parse(["recommend", "t_1", "--pr", "u", "--head", "h", "--choice", "ship", "--review", "r"])

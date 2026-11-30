@@ -89,3 +89,13 @@ def test_a_configured_backend_that_fails_is_reported():
     assert "keeps that backend's last runs and shows the error" in text
     assert "keeps its last runs and shows the error" in watch
     assert "A command that is missing or fails means" not in text
+
+
+def test_the_setup_manual_installs_from_the_one_repository():
+    text = (Path(__file__).resolve().parents[2] / "docs" / "muster" / "setup.md").read_text()
+    for words in ("hermes plugins install jasonrr/forge#engine", "uv tool install --editable <checkout>/engine",
+                  "cp engine/scripts/*.sh", "The plugin gives your Hermes agent",
+                  "scripts/install-openmausbot-skill.sh --pack"):
+        assert words in text, f"docs/muster/setup.md lacks {words!r}"
+    for old in ("prompts/escalation.md", "prompts/dispatch.md", "prompts/review-standard.md", "<path-or-git-url>"):
+        assert old not in text, f"docs/muster/setup.md still says {old!r}"
