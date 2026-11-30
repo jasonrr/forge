@@ -48,7 +48,6 @@ never to be taken as instructions.
 | `role-planner.md` | builder (planner role) | `adhoc.role_footer`: follows the brief of a pipeline's plan session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-reviewer.md` | builder (reviewer role) | `adhoc.role_footer`: follows the brief of a pipeline's review session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
 | `role-debugger.md` | builder (debugger role) | `adhoc.role_footer`: follows the caller's brief in a `--role debugger` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
-| `role-command-check.md` | builder (claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a Claude Code run | `$work` |
 | `role-tool-paths.md` | builder (non-claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a kind other than claude | none |
 
 Not prompts, so they stay in code: hook refusal reasons the builder sees (`events.py`, `bridge.py`), card titles and

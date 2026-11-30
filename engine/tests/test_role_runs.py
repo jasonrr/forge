@@ -494,20 +494,23 @@ def test_a_codex_role_whose_checkout_has_codex_settings_starts_no_agent(board, c
 TICK = chr(96)  # a backtick: the prompts put paths and commands in code spans
 
 
-@pytest.mark.parametrize("prompt, work", [("role-coder", "cache"), ("role-debugger", "scratch"),
-                                          ("role-reviewer", "scratch"), ("role-planner", "scratch")])
-def test_role_prompts_fill_claudes_command_check_for_claude_and_the_tool_paths_for_the_rest(prompt, work):
+@pytest.mark.parametrize("prompt", ["role-coder", "role-debugger", "role-reviewer", "role-planner"])
+def test_role_prompts_fill_the_tool_paths_for_other_kinds_and_nothing_for_claude(prompt):
     run = {"card": "t_1", "repo": "o/r", "branch": "fix/x", "base": "main", "verify": "pytest -q"}
     claude_text = adhoc.role_footer({**run, "launch": {"kind": "claude"}}, {"prompt": prompt})
     codex_text = adhoc.role_footer({**run, "launch": {"kind": "codex"}}, {"prompt": prompt})
-    lines = claude_text.splitlines()
-    check = next(line for line in lines if "command check" in line)
-    assert check.startswith("- A shell line can be refused by Claude Code's command check")
-    assert f"do throwaway work under {TICK}{runs.run_dir('t_1') / work}{TICK}" in check
-    assert lines[lines.index(check) - 1].endswith("The human is told.")  # right after the "cannot ask" bullet
-    paths = next(line for line in codex_text.splitlines() if "by their path" in line)
-    assert paths.startswith("- ") and f"{TICK}.venv/bin/" in paths and f"{TICK}node_modules/.bin/" in paths
-    assert check not in codex_text and paths not in claude_text
+    paths = config.prompt("role-tool-paths")
+    assert "command check" not in claude_text and "another spelling" not in claude_text
+    assert paths not in claude_text
+    assert "$" not in claude_text and "$" not in codex_text  # no unfilled placeholder: no role prompt has a literal $
+    lines = codex_text.splitlines()
+    assert lines[lines.index(paths) - 1].endswith("The human is told.")  # right after the "cannot ask" bullet
+    assert f"{TICK}.venv/bin/" in paths and f"{TICK}node_modules/.bin/" in paths
     assert "Claude" not in codex_text and "Write tool" not in codex_text and "Edit tool" not in codex_text
-    assert "$" not in codex_text and "$" not in claude_text  # no unfilled placeholder: no role prompt has a literal $
     assert adhoc.role_footer({**run, "launch": {}}, {"prompt": prompt}) == claude_text  # a record from before kinds
+
+
+@pytest.mark.parametrize("prompt", ["role-coder", "role-reviewer"])
+def test_role_briefs_say_a_wider_run_is_the_coordinators(prompt):
+    run = {"card": "t_1", "repo": "o/r", "branch": "fix/x", "base": "main", "verify": "pytest -q", "launch": {"kind": "claude"}}
+    assert "run outside them by the coordinator" in adhoc.role_footer(run, {"prompt": prompt})
