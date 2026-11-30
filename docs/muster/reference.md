@@ -70,11 +70,13 @@ is handed off instead, shut in:
   coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
 - The approval rule, the card key, the tick lock and the duplicate hold are unchanged: who may label is still the
   control.
-- A tick skips an issue whose card already has a launch record, a "design needed" record or a run. It skips an issue
-  that a live run (card ready or blocked) already names before making any card. A run whose card is done does not
-  mute a deliberate relabel.
+- A tick skips an issue whose card already has a launch record, a run, or a "design needed" record whose cue card
+  was sent; a record a killed tick left half done is finished by the next tick. It skips an issue that a live run
+  (card ready or blocked) already names before making any card. A run whose card is done does not mute a deliberate
+  relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
 - A "design needed" record whose issue left the open labelled list, and that no run took, is closed: both cards
-  archived, the record removed.
+  archived, the record removed. So is an older record of the same issue when a relabel opens a newer one.
+- The issue's card is subscribed before anything else is tried, so a block on it reaches you.
 - A failed hand-off blocks the issue's card, and the block says how to retry: `muster recover <card>` when the run
   was registered, otherwise remove the label, wait one tick (which closes a "design needed" record), and apply it
   again, which is a new label event and so a new card.

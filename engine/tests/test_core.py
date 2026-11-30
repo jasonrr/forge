@@ -206,16 +206,17 @@ def test_both_briefs_carry_the_note_and_the_activation_rule(tmp_path, monkeypatc
 
 
 def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, branches=(),
-               subs=None, card=None, world=None, boards=("muster",), project=None, labels=()):
+               subs=None, card=None, world=None, boards=("muster",), project=None, labels=(), done=()):
     """Stubs gh and hermes; herdr, git and `gh pr list` are fake_herdr's World.
-    `fail_on(argv)` true → that call raises. `branches` are checkouts made earlier by nobody we know."""
+    `fail_on(argv)` true → that call raises. `branches` are checkouts made earlier by nobody we know.
+    `done`: card ids that `show` answers done."""
     world = world or World(tmp_path)
     clone = config.repos()[REPO][0]
     for b in branches:
         world.worktree(clone, b, path=tmp_path / "elsewhere" / b.replace("/", "-"))
     worktree = core.worktrees_dir() / clone.name / "muster-397"
     git_dir = tmp_path / "gitdirs" / "muster-397"
-    completed = set()
+    completed = set(done)
 
     def fake_run(argv):
         if fail_on and fail_on(argv):
@@ -1194,7 +1195,7 @@ def test_a_labelled_feature_opens_a_design_needed_card_and_starts_nothing(tmp_pa
 
 def test_a_second_tick_leaves_a_waiting_design_needed_card_alone(tmp_path, monkeypatch, capsys):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60)
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60, done=("t_cue",))
     core.save_json(core.intake_dir() / "t_abc123" / "needed.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
                     "cue": "t_cue"})
@@ -1243,3 +1244,51 @@ def test_dry_run_names_the_route(tmp_path, monkeypatch, capsys):
     handed_off(tmp_path / "feature", monkeypatch, calls)
     assert tick(dry_run=True) == 0
     assert "would ask for a design" in capsys.readouterr().out
+
+
+def test_a_relabelled_bug_whose_earlier_run_is_done_gets_a_branch_of_its_own(tmp_path, monkeypatch):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_old",))
+    core.save_json(config.data_dir() / "runs" / "t_old" / "run.json",
+                   {"card": "t_old", "repo": REPO, "issue": 397, "branch": "muster/397"})
+    assert tick() == 0
+    [(_, args, kwargs)] = [c for c in calls if c[0] == "launch_run"]
+    assert args[1] == "fix/issue-397-abc123" and kwargs["issue"] == 397 and kwargs["card"] == "t_abc123"
+
+
+def test_a_design_needed_card_whose_cue_was_never_sent_is_sent_on_the_next_tick(tmp_path, monkeypatch, capsys):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60)
+    core.save_json(core.intake_dir() / "t_abc123" / "needed.json",
+                   {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
+                    "cue": None})
+    assert tick() == 0
+    assert [c for c in kanban_calls(calls, "create") if "design-needed:t_abc123" in c]
+    assert [c for c in kanban_calls(calls, "complete") if c[5] == "t_cue"]
+    assert "card exists" not in capsys.readouterr().out
+    assert json.loads((core.intake_dir() / "t_abc123" / "needed.json").read_text())["cue"] == "t_cue"
+
+
+def test_a_failed_design_needed_card_blocks_a_watched_card(tmp_path, monkeypatch):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS,
+               fail_on=lambda argv: argv[:2] == ["hermes", "kanban"] and argv[4] == "create"
+               and "design-needed:t_abc123" in argv)
+    assert tick() == 1
+    lists = [c for c in calls if isinstance(c, list)]
+    [block] = blocks(lists)
+    assert block[7] == "t_abc123"
+    sub = next(c for c in kanban_calls(lists, "notify-subscribe") if c[5] == "t_abc123")
+    assert lists.index(sub) < lists.index(block)
+
+
+def test_a_newer_design_needed_record_for_the_same_issue_closes_the_older_one(tmp_path, monkeypatch, capsys):
+    calls = []
+    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    old = core.intake_dir() / "t_old" / "needed.json"
+    core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 1,
+                         "cue": "t_cueold"})
+    assert tick() == 0
+    assert {c[5] for c in kanban_calls(calls, "archive")} == {"t_old", "t_cueold"}
+    assert not old.exists() and (core.intake_dir() / "t_abc123" / "needed.json").is_file()
+    assert f"{REPO}#397: design-needed card t_old closed, replaced by t_abc123" in capsys.readouterr().out
