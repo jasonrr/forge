@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync, lstatSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -54,4 +54,64 @@ test("the skill's command, run through the link, writes the page folder", () => 
   assert.equal(r.status, 0, r.stderr)
   assert.match(JSON.parse(r.stdout.trim()).result, /call show_html with path "\.forge-show\/sales"/)
   assert.ok(existsSync(join(work, '.forge-show/sales/index.html')))
+})
+
+const pack = (HOME, ...args) => spawnSync('bash', [INSTALL, '--pack', ...args], { encoding: 'utf8', env: { ...process.env, HOME } })
+const LINKS = { 'forge-coordinate': 'engine/skills/coordinate', 'forge-muster': 'openmausbot/forge-muster', 'forge-show': 'openmausbot/forge-show' }
+const assertPack = (skills) => {
+  assert.deepEqual(readdirSync(skills).sort(), Object.keys(LINKS))
+  for (const [name, src] of Object.entries(LINKS)) {
+    assert.equal(readlinkSync(join(skills, name)), join(ROOT, src))
+    assert.ok(lstatSync(join(skills, name, 'SKILL.md')).isFile(), `${name}/SKILL.md must be a regular file`)
+  }
+}
+
+test('--pack links the bot skill and coordinate under forge- names and stays idempotent', () => {
+  const HOME = home()
+  const first = pack(HOME)
+  assert.equal(first.status, 0, first.stderr)
+  assertPack(join(HOME, '.claude/skills'))
+  const second = pack(HOME)
+  assert.equal(second.status, 0, second.stderr)
+})
+
+test('--pack never replaces a skill it did not link', () => {
+  const HOME = home()
+  const skills = join(HOME, '.claude/skills')
+  for (const name of ['coordinate', 'forge-coordinate']) {
+    mkdirSync(join(skills, name), { recursive: true })
+    writeFileSync(join(skills, name, 'keep.txt'), 'mine')
+  }
+  const r = pack(HOME)
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(readFileSync(join(skills, 'coordinate/keep.txt'), 'utf8'), 'mine')
+  assert.equal(readlinkSync(join(skills, 'forge-coordinate')), join(ROOT, 'engine/skills/coordinate'))
+  const backups = readdirSync(join(HOME, '.claude')).filter((n) => n.startsWith('forge-coordinate-skill.bak-'))
+  assert.equal(backups.length, 1)
+  assert.equal(readFileSync(join(HOME, '.claude', backups[0], 'keep.txt'), 'utf8'), 'mine')
+})
+
+test('--into links into the folder named', () => {
+  const HOME = home()
+  const into = join(HOME, 'bot one/.claude/skills')
+  const r = pack(HOME, '--into', into)
+  assert.equal(r.status, 0, r.stderr)
+  assertPack(into)
+  assert.ok(!existsSync(join(HOME, '.claude/skills')))
+  assert.notEqual(pack(HOME, '--into').status, 0)
+})
+
+test('the bot skill states the answer rule, the wake and the hand-off', () => {
+  const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
+  assert.match(skill, /^---\nname: forge-muster\ndescription: .+\n---\n/)
+  for (const words of ['their own request', 'muster status --json', 'hermes muster status --json', 'muster decisions answer', 'forge-coordinate', '--role', 'every 5 minutes']) {
+    assert.ok(skill.includes(words), `the bot skill lacks ${words}`)
+  }
+  for (const words of ['gh pr merge', 'forge-start', 'forge-plan', 'forge-debug', 'prompts/standards', 'muster wait']) {
+    assert.ok(!skill.includes(words), `the bot skill must not say ${words}`)
+  }
+  assert.doesNotMatch(skill, /^WAKE$/m)
+  assert.doesNotMatch(skill, /\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b/i)
+  // The skill sends the bot to these two, links that stay inside engine/.
+  for (const name of ['design.md', 'standard.md']) assert.ok(readFileSync(join(ROOT, 'engine/skills/coordinate', name), 'utf8'))
 })

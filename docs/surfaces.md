@@ -131,3 +131,14 @@ A host, not a shape: it supplies the kanban ledger, cron, the channel host and a
 ### OpenMausBot
 
 muster wait: not built (wake: schedule) The design cuts it (point 5: nothing breaks at a one-minute poll, and OpenMausBot has its own schedules), and a new blocking command needs the human's yes. A bot polls status on a schedule, the design's answer to open question 2; the driver confirms it on mbp-dev.
+
+A bot gets the skill pack: `forge-muster` (its rules for handing off, watching and answering), `forge-coordinate` (`engine/skills/coordinate`) and `forge-show`. Bots are callers, not role hosts: a bot hands work off and never builds, so it gets none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
+
+Run one of these from the main checkout:
+
+- `scripts/install-openmausbot-skill.sh --pack` links into `~/.claude/skills`.
+- `scripts/install-openmausbot-skill.sh --pack --into <folder>/.claude/skills` links into one bot's working folder.
+
+A Claude bot reads `~/.claude/skills` only with "Also use my Claude Code skills" (`claudeUserSkills`) on. A Codex bot needs `--into <folder>/.agents/skills`.
+
+Without `--into`, the pack reaches every bot on this machine that reads `~/.claude/skills`, and, where Claude Code has the forge plugin, every Claude Code session there gets `forge-coordinate` beside `forge:coordinate`. `--into` is the way to install it for one bot. The pack is not installed for a bot that anyone but the operator can write to: on a machine with such a bot, use `--into <that bot's folder>/.claude/skills` for the operator-only bots only (`.agents/skills` for a Codex bot).
