@@ -26,8 +26,9 @@ def br(pipe, monkeypatch):
     """The pipe run, with the lens file, gh pr ready and the pull request check recorded instead of run."""
     pipe.update(lens="## Lenses\n- correctness: attack\n- invariants: rules\n", ready=0,
                 verify=[(None, f"{PR} is still a draft")], verify_seq=[], verify_calls=0, committed={}, completed=[],
-                since=[])
+                since=[], at={})
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: pipe["lens"])
+    monkeypatch.setattr(pipeline, "text_at", lambda run, commit, path: pipe["at"].get((commit, path)))
 
     def changed_since(run, base, head):
         pipe["calls"].append(("changed_since", base, head))
@@ -694,16 +695,70 @@ def test_a_commit_after_a_clean_branch_review_is_never_clean(br, since):
     assert state(br)["step"] == "finished" and state(br)["verdict"] == {"head": "a" * 40, "clean": False}
 
 
-def test_records_own_commit_keeps_the_verdict_clean(br, monkeypatch):
+def records_commit(br, monkeypatch, design_at_head, plan_at_head=None):
+    """A --design run whose head after the branch review changes the plan and the design: the plan is gone at the
+    head, the design is the reviewed text then `design_at_head(reviewed text, bullets)`."""
     with_design(br)
     remove, add = design_run(br)
     monkeypatch.setattr(publish, "added", lambda run, path: True)
     br["since"] = remove + add
     built(br)
     reviewed(br, (), ())
+    bullets = pipeline.deviations(state(br))
+    br["at"] = {(br["head"], add[0]): "# D\n", ("a" * 40, add[0]): design_at_head("# D\n", bullets),
+                ("a" * 40, remove[0]): plan_at_head}
     headed(br)
     settle(br)
+
+
+def test_records_own_commit_keeps_the_verdict_clean(br, monkeypatch):
+    records_commit(br, monkeypatch, pipeline.with_deviations)
     assert br["staged"] and state(br)["verdict"] == {"head": "a" * 40, "clean": True}
+
+
+@pytest.mark.parametrize("design_at_head", [
+    lambda old, bullets: pipeline.with_deviations(old + "An edit no reviewer read.\n", bullets),
+    lambda old, bullets: old + "An edit no reviewer read.\n",
+])
+def test_an_edit_to_the_design_after_the_branch_review_is_never_clean(br, monkeypatch, design_at_head):
+    """The human commits an unseen edit to the design and answers Retry: the paths are record's own, the text is not."""
+    records_commit(br, monkeypatch, design_at_head)
+    assert state(br)["verdict"] == {"head": "a" * 40, "clean": False}
+
+
+def test_a_plan_still_at_the_head_is_never_clean(br, monkeypatch):
+    records_commit(br, monkeypatch, pipeline.with_deviations, plan_at_head="# edited plan\n")
+    assert state(br)["verdict"] == {"head": "a" * 40, "clean": False}
+
+
+def test_reviewed_only_reads_real_git(tmp_path, monkeypatch):
+    """With real git: record's own commit is reviewed, a later edit to the design under the same path is not."""
+    monkeypatch.setattr(publish, "repo_only_env", lambda: {"GIT_CONFIG_GLOBAL": "/dev/null",
+                                                           "GIT_CONFIG_NOSYSTEM": "1", "PATH": "/usr/bin:/bin"})
+    tree = tmp_path / "w"
+    (tree / "docs" / "plans").mkdir(parents=True)
+    (tree / "docs" / "decisions").mkdir(parents=True)
+    run = {"worktree": str(tree), "tree_git_dir": str(tree / ".git"), "plan": "docs/plans/p.md",
+           "design": "docs/decisions/x.md"}
+
+    def git(*args):
+        return core.run([*publish.git_of(run), "-c", "user.name=t", "-c", "user.email=t@t", *args],
+                        env=publish.repo_only_env()).strip()
+
+    core.run(["git", "init", "-q", str(tree)], env=publish.repo_only_env())
+    (tree / "docs/plans/p.md").write_text("# P\n")
+    (tree / "docs/decisions/x.md").write_text("# D\n")
+    git("add", "-A")
+    git("commit", "-qm", "reviewed")
+    reviewed = git("rev-parse", "HEAD")
+    s = {**pipeline.new_state([]), "reviewed_head": reviewed}
+    git("rm", "-q", "docs/plans/p.md")
+    (tree / "docs/decisions/x.md").write_text(pipeline.with_deviations("# D\n", pipeline.deviations(s)))
+    git("commit", "-qam", "record")
+    assert pipeline.reviewed_only(run, s, git("rev-parse", "HEAD"))
+    (tree / "docs/decisions/x.md").write_text("# D\nUnseen.\n")
+    git("commit", "-qam", "the human's")
+    assert not pipeline.reviewed_only(run, s, git("rev-parse", "HEAD"))
 
 
 def test_a_state_from_before_the_reviewed_head_is_never_clean(br):

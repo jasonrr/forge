@@ -999,10 +999,15 @@ READBACK_TRIES = 3
 def committed(run, path):
     """The text of `path` at HEAD, or None when git has no such file there. Any other git failure propagates, so
     a failed read is never taken for "nothing was reviewed"."""
+    return text_at(run, "HEAD", path)
+
+
+def text_at(run, commit, path):
+    """The text of `path` at `commit`, or None when git has no such file there. Any other git failure propagates."""
     git, env = publish.git_of(run), publish.repo_only_env()
-    if not core.run([*git, "ls-tree", "--name-only", "HEAD", "--", path], env=env).strip():
+    if not core.run([*git, "ls-tree", "--name-only", commit, "--", path], env=env).strip():
         return None
-    return core.run([*git, "show", f"HEAD:{path}"], env=env)
+    return core.run([*git, "show", f"{commit}:{path}"], env=env)
 
 
 class Unpushed(core.LaunchError):
@@ -1032,12 +1037,21 @@ def changed_since(run, base, head):
 
 def reviewed_only(run, state, head):
     """Whether `head` holds nothing the branch review did not read: it is the reviewed commit, or adds to it only
-    record's own plan removal and Deviations bullets. A commit added after the review (the human's, answering an
-    Unseen with Retry) or a failed read is never taken for reviewed."""
-    if not state.get("reviewed_head") or not head:  # get: a state saved before this key
+    record's own change, read by content and not by path: the plan gone, and the reviewed design with this run's
+    Deviations bullets and nothing else. A commit added after the review (the human's, answering an Unseen with
+    Retry, which edits exactly those two files) or a failed read is never taken for reviewed."""
+    reviewed = state.get("reviewed_head")  # get: a state saved before this key
+    if not reviewed or not head:
         return False
+    plan, design = record_paths(run, state)
     try:
-        return set(changed_since(run, state["reviewed_head"], head)) <= set(record_paths(run, state)) - {None}
+        for path in changed_since(run, reviewed, head):
+            if path == plan and text_at(run, head, plan) is None:
+                continue
+            old = text_at(run, reviewed, design) if path == design else None
+            if old is None or text_at(run, head, design) != with_deviations(old, deviations(state)):
+                return False
+        return True
     except core.CommandError:
         return False
 
