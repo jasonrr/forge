@@ -69,6 +69,8 @@ const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held"]); // not
 export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release" })[state] ?? null;
 // Whether a run owns its worktree now (a builder is or may be at work, or the human must decide): Home then offers no next step, no shelve, no second agent there.
 export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
+// runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
+export const ownsTree = (r, merged) => runLive(r) && (!merged || r.state === "deploying");
 const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 const asks = (requests, run) => (requests ?? []).filter((q) => q.ledger === run.card && q.backend === run.backend);
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
