@@ -58,7 +58,7 @@ const asks = (requests, run) => (requests ?? []).filter((q) => q.ledger === run.
 // Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
 export function runFor(list, { root, nwo }, branch) {
   const same = (list ?? []).filter((r) => r.branch === branch).sort((a, b) => b.at - a.at); // a re-launch leaves the older run listed
-  return same.find((r) => r.clone === root) ?? same.find((r) => sameRepo(r.repo, nwo)) ?? null;
+  return same.find((r) => root && r.clone === root) ?? same.find((r) => sameRepo(r.repo, nwo)) ?? null;
 }
 // What a row says about a run, as the segments of one line, in the merge design's words (point 7): "handed off", or "not locked in" for a run
 // of the old builder; blocked: the engine's reason when the launch or setup failed; task n of m (the PR checklist first, else the pipeline's
