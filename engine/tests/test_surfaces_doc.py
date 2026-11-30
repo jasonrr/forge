@@ -72,3 +72,20 @@ def test_phase_7_flags_are_documented_once_the_cli_has_them():
     for flag in ("--bug", "--issue"):
         if flag in launch:
             assert re.search(rf"`muster launch [^`]*{flag}\b", text), f"the CLI has {flag}; docs/surfaces.md does not"
+
+
+def test_a_draft_git_ignores_is_kept():
+    """An ignored file is never committed (muster/publish.py stage_paths), so deleting it would lose the only copy."""
+    text = DOC.read_text()
+    start = re.search(r"^\| Start \|.*$", text, re.M).group()
+    assert "only when git neither tracks nor ignores it" in text and "`git check-ignore -q PATH`" in text
+    assert "only when git neither tracks nor ignores it" in start
+
+
+def test_a_configured_backend_that_fails_is_reported():
+    """Design point 7, as Home does it (herdr/mods/forge/model.js musterEntry)."""
+    text = DOC.read_text()
+    watch = re.search(r"^\| Watch \| `muster status --json` \| It .*$", text, re.M).group()
+    assert "keeps that backend's last runs and shows the error" in text
+    assert "keeps its last runs and shows the error" in watch
+    assert "A command that is missing or fails means" not in text
