@@ -454,7 +454,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if role and contract["done"] == "verify":  # muster publishes this run itself: refuse now, not after the whole task
         try:
             pushes = publish.can_push(repo)
-        except core.CommandError as error:
+        except (core.CommandError, OSError) as error:  # OSError: no gh on PATH
             raise core.LaunchError(last_line(error)) from error
         if not pushes:
             raise core.LaunchError(f"the login muster publishes with cannot push to {repo}: give it write access, "
