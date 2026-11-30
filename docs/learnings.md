@@ -480,3 +480,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - "A run exists" is not "a run is at work": the engine keeps ended, reviewed and turn runs listed → a guard keyed on any unfinished run hid Shelve and Remove worktree on merged tracks; key it on the states where a builder may be active.
 - Live UI proofs on the person's own Herdr window → a renamed copy of the mod (`mods/forge-p4`, with `mod: "forge"` rewritten) opened as tabs in your own space renders every view on real data, but clicks and keys on the person's display are out of bounds; a plan should say which proofs need a click so they land in the driver's live run, not in the build.
 - A cheap implementer removed a true sentence from AGENTS.md because it believed the test it names did not exist → when a doc task deletes a claim, grep for the claim's evidence before accepting the deletion.
+
+## short-turn-marker (2026-11-30)
+
+- A role's hooks write markers only into an `activity` folder that `progress.launched` makes after `send_prompt` → a turn that ends within seconds of its brief lost its `prompt`/`stop` markers and `pipeline.turn_ended` fell back to the ten-minute IDLE_AFTER; make the folder before the brief is sent.
