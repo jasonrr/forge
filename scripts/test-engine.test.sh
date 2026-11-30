@@ -3,11 +3,12 @@
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
-# No interpreter (an empty HOME hides Hermes's two): exit 1 by default, exit 0 with a printed line under --skip-ok.
-mkdir "$t/home"
-if out=$(HOME="$t/home" HERMES_PYTHON="$t/none" bash "$here/test-engine.sh" 2>&1); then echo "expected exit 1: $out" >&2; exit 1; fi
+# No interpreter (an empty HOME hides Hermes's two; a copy of the layout has no engine/.venv, which a real checkout
+# may): exit 1 by default, exit 0 with a printed line under --skip-ok.
+mkdir -p "$t/home" "$t/bare/scripts" "$t/bare/engine"; cp "$here/test-engine.sh" "$t/bare/scripts/"
+if out=$(HOME="$t/home" HERMES_PYTHON="$t/none" bash "$t/bare/scripts/test-engine.sh" 2>&1); then echo "expected exit 1: $out" >&2; exit 1; fi
 echo "$out" | grep -q "no Python with pytest"
-out=$(HOME="$t/home" HERMES_PYTHON="$t/none" bash "$here/test-engine.sh" --skip-ok 2>&1)
+out=$(HOME="$t/home" HERMES_PYTHON="$t/none" bash "$t/bare/scripts/test-engine.sh" --skip-ok 2>&1)
 echo "$out" | grep -q "skipping the engine suite"
 # A stand-in interpreter records the folder, MUSTER_PANE and its arguments.
 cat > "$t/py" <<'EOF'
