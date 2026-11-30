@@ -55,6 +55,12 @@ def body(run):
             f"Muster ran `{run['verify']}` inside the same wall, then made this commit and pull request itself.")
 
 
+def closing(run, text):
+    """The pull request body of a run tied to an issue ends `Closes #n`, so the merge closes it."""
+    line = f"Closes #{run['issue']}" if run.get("issue") else ""
+    return text if not line or text.rstrip().endswith(line) else f"{text.rstrip()}\n\n{line}"
+
+
 def open_prs(run):
     return [pr for pr in json.loads(core.run(
         ["gh", "pr", "list", "-R", run["repo"], "--head", run["branch"], "--state", "all", "--json", "url,state"],
@@ -179,7 +185,7 @@ def publish(run, message=None, draft=False, pr_body=None):
     core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())
     if not open_prs(run):
         core.run(["gh", "pr", "create", "-R", run["repo"], "--head", run["branch"], "--base", run["base"],
-                  "--title", run["title"], "--body", pr_body if pr_body is not None else body(run),
+                  "--title", run["title"], "--body", closing(run, pr_body if pr_body is not None else body(run)),
                   *(["--draft"] if draft else [])], env=bot_env())
 
 
@@ -197,6 +203,7 @@ def view(run, fields):
 
 
 def set_body(run, text):
+    text = closing(run, text)
     url, now = view(run, "body,isDraft")
     if now["body"] != text:
         core.run(["gh", "pr", "edit", url, "-R", run["repo"], "--body", text], env=bot_env())

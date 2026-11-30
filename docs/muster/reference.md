@@ -23,7 +23,7 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | Command | Run by | What it does |
 |---|---|---|
 | `hermes muster tick [--dry-run]` | cron, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
-| `hermes muster launch --cwd <dir> --branch <type>/<name> --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file>]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan` and `--design` are alternatives: give one of the three. |
+| `hermes muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--branch` may be left out only with `--issue`. |
 | `hermes muster open --cwd <dir> --label "<label>"` | Hermes agent | Opens an [analysis workspace](#analysis-workspaces). |
 | `hermes muster recover <card> [--resend] [--adopt]` | you | Retries a failed launch. See [recovery](#recovery). |
 | `hermes muster cleanup [--dry-run]` | cron, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
@@ -134,6 +134,16 @@ What the wall does not cover:
 - Issue runs (the label) have no roles yet.
 
 #### Pipeline runs
+
+`--bug <file>` hands off a bug report. A debugger that is shut in finds the root cause, and one request with the
+header `Root cause` shows it to you: it takes `Fix it`, `Leave it` or a typed note. `Leave it` ends the run with
+nothing built. `Fix it`, or a note, makes the root cause the design, and the run goes on as `--design` does.
+
+`--issue <n>` ties a run to an open issue; it goes with `--design`, `--plan`, `--bug` or `--role coder`. Every
+pull request body of the run ends `Closes #<n>`, so the merge closes the issue. `--branch` may be left out: the
+branch is then `<branch_prefix><n>`. The run takes the issue's "design needed" card when there is one. With
+`--bug`, the issue's text and comments are quoted to the debugger after the report, read once at launch; no other
+start is given issue text. The configured GitHub Project's Status is set as for an issue run.
 
 `--design <file>` takes an approved design (`docs/decisions/<file>.md`) and starts with two steps before the
 task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: two walled reviewers
@@ -470,6 +480,7 @@ carries `"api": 1`.
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title` and
   `updated_at`. A request belongs to the run whose `card` equals the request's `ledger`.
+  A bug run adds the `step` values `debug`, `root-cause` and `left`.
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
   could not be read.
 

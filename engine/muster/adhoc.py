@@ -4,6 +4,7 @@ human and wake the agent.
 
   launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> [--base <branch>] [--model m] [--role coder|debugger] [--verify <command>] [--agent claude|codex|pi|omp]
       [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
+      [--issue <n>]   the run's pull request closes the issue; --branch may then be left out
       (--base defaults to the repos entry's @base, else origin's default branch, else main)
       the ledger card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then the
       notify+wake subscription, then launcher.ensure: a trusted herdr worktree, an agent pane (its own
@@ -77,6 +78,11 @@ def verify(run):
     return pr, None
 
 
+def as_link(run):
+    """The run as events and bridge read it: there an "issue" key marks the old builder's links file."""
+    return {k: v for k, v in run.items() if k != "issue"}
+
+
 def complete(run, pr):
     card = run["card"]
     if events.status(card) != "done":
@@ -123,7 +129,7 @@ def deliver(run, entry):
         return None
     clear_dead_claim(directory)
     if event == "notification":
-        events.open_wait(directory, run, entry["detail"], entry["key"], entry.get("ask"),
+        events.open_wait(directory, as_link(run), entry["detail"], entry["key"], entry.get("ask"),
                           entry.get("proposal"), entry.get("bridged", False))
         card = runs.wait_card(directory)
         # A wait muster pages itself has no subscription, so no notifier event to ack.
@@ -147,7 +153,7 @@ def deliver(run, entry):
     if event == "stop":
         return None  # a turn end is not success, and not a wait: the flush pages if it stays idle
     if event == "idle":
-        events.open_wait(directory, run, f"{entry['detail']} and is not finished: {why}.", entry["key"])
+        events.open_wait(directory, as_link(run), f"{entry['detail']} and is not finished: {why}.", entry["key"])
         return runs.wait_card(directory)
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
@@ -392,18 +398,28 @@ def relaunch(run, prepare_text):
 
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
-               agent=None, bug=None):
+               agent=None, bug=None, issue=None, card=None):
     """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
     design: an approved design a walled planner turns into the plan first; then as plan.
     bug: a bug report's text: a walled debugger finds the root cause, and the human's "Fix it" makes it the design.
+    issue: the GitHub issue number the run's pull request closes; branch may then be None.
+    card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" card).
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
-    from . import pipeline  # lazy: pipeline imports adhoc at module level
+    from . import intake, pipeline  # lazy: pipeline imports adhoc at module level
 
     clone = Path(clone).expanduser().resolve()
-    if not BRANCH.fullmatch(branch):
+    start = "plan" if plan else "design" if design else "bug" if bug is not None else role
+    if issue is not None and start not in ("plan", "design", "bug", "coder"):
+        raise core.LaunchError("--issue goes with --design, --plan, --bug or --role coder: "
+                               "the run whose pull request closes it")
+    own = issue is not None and not branch  # the issue's own branch: config.require checked its prefix
+    branch = branch or (f"{config.settings['branch_prefix']}{issue}" if own else None)
+    if not branch:
+        raise core.LaunchError("give --branch")
+    if not own and not BRANCH.fullmatch(branch):
         raise core.LaunchError(f"branch {branch!r} is not <feat|fix|chore|deps>/<name>")
     if not title.strip():
         raise core.LaunchError("the title is empty")
@@ -455,6 +471,10 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if not match:
         raise core.LaunchError(f"{clone}: origin {origin} is not a GitHub repository")
     repo = match.group(1)
+    if issue is not None:  # read before any card: a closed issue, a pull request or a failed gh refuses the launch
+        found, comments = intake.issue_data(repo, issue)
+        if bug is not None:  # the one start that is given the issue's text, once: caller-brief.md keeps it
+            text = bug + "\n\n" + pipeline.quoted_issue(repo, found, comments)
     configured = next((b for slug, (_, _, b) in config.repos().items() if slug.lower() == repo.lower()), None)
     base, why = launcher.base_of(clone, base or configured)
     if role and (contract["done"] == "verify" or bug is not None):  # muster publishes this run itself: refuse now, not after the whole task
@@ -515,7 +535,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 continue
             raise core.LaunchError(f"docs/{folder}/{bug_name} is already on origin/{base}: use another branch name")
     # Every input is checked before the card: the plan refuses a bad branch or agent name.
-    name = launcher.agent_name("run", f"{repo.split('/', 1)[1]}-{branch.split('/', 1)[1]}")  # one branch, two repos
+    name = launcher.agent_name("run", f"{repo.split('/', 1)[1]}-{branch.split('/', 1)[-1]}")  # one branch, two repos
     rec = launcher.plan(None, repo, clone, branch, base, title[:40], name,
                         chosen, "", "run", launcher.pane_env(), kind=kind)
     if why:
@@ -523,18 +543,27 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
     with open(runs.runs_dir() / "launch.lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
-        before = int(time.time())
-        task = json.loads(core.kanban(
-            "create", "--body", f"ad-hoc run {repo} {branch}\n{core.PROVENANCE}",
-            "--idempotency-key", f"run:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", title))
-        card, directory = task["id"], runs.run_dir(task["id"])
-        # A card made before this call, or in the same second by a launch that already registered it.
-        if task["created_at"] < before or (directory / "run.json").exists():
-            raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
-                                   f"use a new branch, or `{config.muster_name()} recover {card}`")
+        card = card or (intake.issue_card(repo, issue) if issue is not None else None)
+        if card:  # the card that waited for this run
+            directory = runs.run_dir(card)
+            if launcher.card_status(card) != "ready" or (directory / "run.json").exists():
+                raise core.LaunchError(f"{repo}#{issue} already has run {card}")
+            directory.mkdir(parents=True, exist_ok=True)
+        else:
+            before = int(time.time())
+            task = json.loads(core.kanban(
+                "create", "--body", f"ad-hoc run {repo} {branch}\n{core.PROVENANCE}",
+                "--idempotency-key", f"run:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", title))
+            card, directory = task["id"], runs.run_dir(task["id"])
+            # A card made before this call, or in the same second by a launch that already registered it.
+            if task["created_at"] < before or (directory / "run.json").exists():
+                raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
+                                       f"use a new branch, or `{config.muster_name()} recover {card}`")
         rec.update(owner=card, settings=str(directory / "settings.json"))
         run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
                "launch": rec}
+        if issue is not None:
+            run["issue"] = issue
         if role:
             rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home))
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
@@ -553,7 +582,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     step = "subscribe"
     try:
         with launcher.launch_lock(directory):
-            launcher.topic(card, repo, title, branch=branch)  # never raises; the subscription names the topic
+            launcher.topic(card, repo, title, issue=issue, branch=branch)  # never raises; the subscription names the topic
             core.subscribe(card, card)
             step = "launch"
             if plan or design or bug is not None:
@@ -571,6 +600,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if not isinstance(error, runs.ERRORS):
             raise
         raise core.LaunchError(reason) from None
+    if issue is not None:
+        intake.project_moved(repo, issue, card)
     return run
 
 
@@ -628,7 +659,8 @@ def launch(args):
     try:
         run = launch_run(args.cwd, args.branch, args.title, args.brief, args.base,
                          args.model, getattr(args, "role", None), getattr(args, "verify", None), plan, design,
-                         getattr(args, "agent", None), bug=read_bug(bug) if bug else None)
+                         getattr(args, "agent", None), bug=read_bug(bug) if bug else None,
+                         issue=getattr(args, "issue", None))
     except runs.ERRORS as error:
         print(f"muster launch: {' '.join(str(error).split())}", file=sys.stderr)
         return 1
@@ -737,7 +769,7 @@ def hook(args):
         progress.hooked(card, event, payload)  # the status message's evidence; never raises
         if event == "permission":  # before the gate and the outbox: it waits, and prints only a decision
             core.prepare_env()
-            return bridge.wait(runs.run_dir(card), runs.load(card), payload)
+            return bridge.wait(runs.run_dir(card), as_link(runs.load(card)), payload)
         if event == "prompt":
             try:  # before the early return: the pane may have ended a dialog muster still holds open
                 bridge.settle(card, payload)

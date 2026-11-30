@@ -134,6 +134,21 @@ def issue_data(repo, number):
     return issue, json.loads(core.run(["gh", "api", f"repos/{repo}/issues/{number}/comments?per_page=100"]))
 
 
+NEEDED = "needed.json"  # <intake dir>/<card>/needed.json: a labelled issue that waits for a design (need_design)
+
+
+def issue_card(repo, number):
+    """The card of this issue's "design needed" record, or None."""
+    for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
+        try:
+            rec = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if str(rec.get("repo", "")).lower() == repo.lower() and rec.get("issue") == number:
+            return rec.get("card")
+    return None
+
+
 def project_status(repo, number):
     """Set the issue's Status in the configured GitHub Project; one line saying what happened, or None when unset.
     Ids are resolved every launch, never hard-coded."""
@@ -156,6 +171,18 @@ def project_status(repo, number):
     core.run(["gh", "project", "item-edit", "--project-id", project["id"], "--id", item["id"],
          "--field-id", field["id"], "--single-select-option-id", option["id"]])
     return s["project_status_value"]
+
+
+def project_moved(repo, number, card):
+    """project_status for a run that is already started: what happened is one card comment and one log line."""
+    try:
+        moved = project_status(repo, number)
+    except (core.CommandError, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        moved = f"failed: {' '.join(str(error).split())}"
+    if moved:
+        print(f"{repo}#{number} project: {moved}")
+        with contextlib.suppress(core.CommandError, OSError):
+            core.kanban("comment", card, f"project: {moved}")
 
 
 def intake_known(repo, number):

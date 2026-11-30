@@ -34,6 +34,7 @@ def parse(argv):
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--plan", "p"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--design", "d.md"],
+        ["launch", "--cwd", ".", "--title", "t", "--design", "d.md", "--issue", "12"],
         ["launch", "--cwd", ".", "--branch", "fix/x", "--title", "t", "--bug", "b.md"],
         ["open", "--cwd", ".", "--label", "x"],
         ["plan", "check", "x.md"],
@@ -45,6 +46,11 @@ def parse(argv):
 )
 def test_parser_accepts(argv):
     assert parse(argv).muster_command == argv[0]
+
+
+def test_launch_takes_an_issue_without_a_branch():
+    args = parse(["launch", "--cwd", ".", "--title", "t", "--design", "d.md", "--issue", "12"])
+    assert args.issue == 12 and args.branch is None
 
 
 @pytest.fixture

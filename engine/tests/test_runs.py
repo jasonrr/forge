@@ -521,6 +521,14 @@ def test_launch_brief_is_the_callers_text_plus_the_run_footer(board, clone):
     assert "## Dependency setup" in brief  # the builder owns setup (prompts/dependency-setup.md)
 
 
+@pytest.mark.parametrize("role", [None, "debugger"])
+def test_issue_is_refused_for_a_brief_alone_and_for_a_debugger(board, clone, role):
+    with pytest.raises(core.LaunchError, match="--issue goes with --design, --plan, --bug or --role coder: "
+                                               "the run whose pull request closes it"):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role=role, issue=12)
+    assert calls(board, "create") == []
+
+
 def test_launch_opens_a_trusted_worktree_and_starts_claude_in_auto_mode(board, clone):
     launch(clone)
     create = next(c for c in board["calls"] if c[:3] == ["herdr", "worktree", "create"])
