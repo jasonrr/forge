@@ -582,7 +582,8 @@ def redact(text):
 
 
 def fail(rid, why, to="failed"):
-    transition(rid, ("answered", "executing"), to, outcome=redact(" ".join(str(why).split()))[:500])
+    """(request, True) when this call moved it, as transition answers: a second mover gets False."""
+    return transition(rid, ("answered", "executing"), to, outcome=redact(" ".join(str(why).split()))[:500])
 
 
 def execute(rid, boot=""):
@@ -929,12 +930,12 @@ def _merge(req, boot):
             fail(rid, why)
 
     env = human_gh_env()
-    run = run_of(req["ledger"])
     fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
               "autoMergeRequest")
     try:
+        run = run_of(req["ledger"])  # an issue run reads the board: it can fail as GitHub can
         pr = view(req["pr"], fields, env)
-    except (OSError, ValueError, core.CommandError) as caught:
+    except (OSError, ValueError, KeyError, core.CommandError) as caught:
         stop(caught)
         return
     draft_ok = bool(skipped_pipeline(req["ledger"]))
@@ -962,17 +963,24 @@ def _merge(req, boot):
         # a fresh read: still ours, and no longer a draft; when every read failed, that failure, not the stale first read
         why = f"could not read the pull request after marking it ready: {read_error}" if read_error else \
             refusal(run, req["pr"], pr, head)
+    from . import release  # lazy: release imports decisions
+
+    waits = by_rule or (req.get("rule") or {}).get("state") == "wait"  # a card that said it merges once checks pass
     if not why and pr.get("mergeStateStatus") not in MERGEABLE:
+        if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
+            rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
+            return
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if not why and by_rule:  # read again right before the act, in the process that acts
-        from . import release
-
         try:
             word, reason = release.merge_rule(run, req["pr"], head)
         except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
             word, reason = "ask", f"the rule could not be checked ({' '.join(str(caught).split())[:200]})"
+        if word == "wait":
+            rewait(req, reason)
+            return
         if word != "merge":
-            why = {"wait": "its checks no longer pass", None: "this repo no longer merges by itself"}.get(word, reason)
+            why = reason if word == "ask" else "this repo no longer merges by itself"
     if why:
         stop(why)
         return
@@ -1011,32 +1019,48 @@ def _merge(req, boot):
         stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again.")
 
 
-def fresh(req, why=None):
-    """The same build card again, open, for a tap that could not act: the human decides again from it. It never carries
-    the merge rule: its rule paragraph goes, and `why` the rule did not merge it, when given, ends the card instead."""
+def fresh(req, why=None, waits=None):
+    """The same build card again, open, for a tap that could not act: the human decides again from it. It does not
+    carry the merge rule: its rule paragraph goes, and `why` the rule did not merge it, when given, ends the card
+    instead. With `waits`, the rule's wait comes back: the card waits for its checks again ("it merges without a tap
+    once {waits}"), from when the first one began, so release.WAIT_MAX still bounds the whole wait."""
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
         "actions", "choices", "questions", "recommended", "hints") if k in req}
+    rule = {"state": "wait", "why": waits} if waits else {"state": "ask", "why": why} if why else None
     if fields.get("questions"):
-        fields["questions"] = reruled(req, {"state": "ask", "why": why} if why else None)
-    return create("build", req["ledger"], **fields)
+        fields["questions"] = reruled(req, rule)
+    if not waits:
+        return create("build", req["ledger"], **fields)
+    card = create("build", req["ledger"], rule=rule, **fields)
+    return update(card["id"], created_at=req.get("created_at", card["created_at"]))
 
 
 def handed_back(req, why):
     """A merge the rule owned did not happen. That request was never shown to anyone, so its failure is not enough: the
-    same card follows, open and saying why, and the human's tap decides."""
+    same card follows, open and saying why, and the human's tap decides. Only the call that moves the request makes
+    the card: a second mover, working from an older read, makes none."""
     why = redact(" ".join(str(why).split()))[:300].rstrip(".")
-    fresh(req, why)
-    fail(req["id"], f"Not merged by itself: {why}. A fresh card follows for your tap")
+    if fail(req["id"], f"Not merged by itself: {why}. A fresh card follows for your tap")[1]:
+        fresh(req, why)
+
+
+def rewait(req, why):
+    """A merge the rule owns, or a tap on a card that said it merges once its checks pass, found GitHub still working
+    out its checks (release.checks reads that as "wait"). Not merged yet, and not handed to the tap for good: the same
+    card follows, waiting for its checks again, and the pass judges it as it judges any card that waits."""
+    if fail(req["id"], f"Not merged yet: {why}. A fresh card waits for its checks", to="stale")[1]:
+        fresh(req, waits=why)
 
 
 def ruled_notice(req, head):
-    """The one notice of a merge the repo's rule made. release.notice keys it by head, so a replay tells once."""
+    """The one notice of a merge the repo's rule made. release.tell keys it by head, so a replay tells once, and keeps
+    it until the board takes it: the request is done, so no later pass would find it to tell again."""
     from . import release  # lazy: release imports decisions
 
-    release.notice(req["ledger"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
-                   f"✅ Merged by itself · {progress.pr_name(req['pr'])} · the reviewer found nothing to fix, checks "
-                   f"passed, {who()} recommended merging and the change stays inside the listed paths")
+    release.tell(req["ledger"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
+                 f"✅ Merged by itself · {progress.pr_name(req['pr'])} · the reviewer found nothing to fix, checks "
+                 f"passed, {who()} recommended merging and the change stays inside the listed paths")
 
 
 def merged(req, kind, text, head):

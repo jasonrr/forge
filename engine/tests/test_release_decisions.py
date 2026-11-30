@@ -153,7 +153,7 @@ def test_a_fresh_card_for_a_tap_on_a_waiting_card_drops_the_wait_line(world):
 
 
 @pytest.mark.parametrize("change, why", [
-    (lambda w: w.pr.update(mergeStateStatus="BLOCKED"), "the merge state is BLOCKED, not clean"),
+    (lambda w: w.pr.update(mergeStateStatus="DIRTY"), "the merge state is DIRTY, not clean"),
     (lambda w: setattr(w, "merge_error", "gh: exit 1\nHTTP 502"), "HTTP 502"),
     (lambda w: setattr(w, "merges_on_call", False), "Merge not confirmed"),
 ])
@@ -222,3 +222,90 @@ def test_a_tapped_card_is_not_withdrawn_in_a_repo_with_no_rule(world, tmp_path, 
     rule(monkeypatch, None, None)
     first = recommended(tmp_path, capsys)
     assert recommended(tmp_path, capsys, choice="nothing")["id"] == first["id"]
+
+
+# -- the second review: a merge the rule owned is handed back once, waits when GitHub is still working, and is told
+
+
+def test_a_merge_the_rule_owned_recovered_twice_from_one_read_leaves_one_fresh_card(world, monkeypatch, told):
+    rid = ruled(world)
+    decisions.transition(rid, ("answered",), "executing", executing_boot="cli:1")
+    world.pr.update(state="CLOSED")
+    snapshot = decisions.load(rid)
+    decisions.recover(snapshot)
+    decisions.recover(snapshot)  # the gateway's scan and the pass, each from what it listed
+    assert len(fresh_cards(rid)) == 1
+
+
+def waits_again(rid, why):
+    """The request is stale and one fresh card waits for its checks, as long as the first one has."""
+    old = decisions.load(rid)
+    assert old["status"] == "stale" and old["outcome"].startswith("Not merged yet: ")
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and card["rule"] == {"state": "wait", "why": why}
+    assert card["created_at"] == old["created_at"] and "answer" not in card
+    assert text(card).endswith(decisions.RULE_LINES["wait"].format(why=why))
+    return card
+
+
+@pytest.mark.parametrize("merge_state", ["UNKNOWN", "BLOCKED"])
+def test_a_merge_the_rule_owned_that_github_still_works_out_waits_again(world, monkeypatch, told, merge_state):
+    rid = ruled(world)
+    rule(monkeypatch, "merge", None)
+    world.pr["mergeStateStatus"] = merge_state
+    decisions.execute(rid)
+    assert world.merge_calls() == [] and told == []
+    waits_again(rid, f"GitHub's merge state is no longer {merge_state}")
+
+
+def test_a_merge_the_rule_owned_whose_checks_run_again_waits_again(world, monkeypatch, told):
+    rid = ruled(world)
+    rule(monkeypatch, "wait", "its checks pass")
+    decisions.execute(rid)
+    assert world.merge_calls() == []
+    waits_again(rid, "its checks pass")
+
+
+def test_a_tap_on_a_waiting_card_while_its_checks_run_goes_back_to_waiting(world, monkeypatch, told):
+    rule(monkeypatch, error=AssertionError("a tap does not read the rule"))
+    rid = build(world, {"action": "merge"}, rule={"state": "wait", "why": "its checks pass"})
+    world.pr["mergeStateStatus"] = "BLOCKED"
+    decisions.execute(rid)
+    assert world.merge_calls() == []
+    waits_again(rid, "GitHub's merge state is no longer BLOCKED")
+
+
+def test_a_tap_on_a_card_the_rule_refused_fails_as_a_tap_does(world):
+    rid = build(world, {"action": "merge"}, rule={"state": "ask", "why": "x"})
+    world.pr["mergeStateStatus"] = "BLOCKED"
+    decisions.execute(rid)
+    assert state(rid) == ("failed", "the merge state is BLOCKED, not clean") and fresh_cards(rid) == []
+
+
+def test_a_merge_the_rule_owned_whose_run_cannot_be_read_leaves_a_fresh_card(world, monkeypatch, told):
+    def lost(ledger):
+        raise core.CommandError("hermes kanban show: exit 1")
+
+    rid = ruled(world)
+    monkeypatch.setattr(decisions, "run_of", lost)
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and "Not merged by itself: hermes kanban show: exit 1" in outcome
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and world.merge_calls() == []
+
+
+def test_a_notice_of_a_merge_the_board_did_not_take_is_sent_on_the_next_pass(world, monkeypatch):
+    calls, answers = [], [False, True]
+    monkeypatch.setattr(release, "notice", lambda *a: calls.append(a) or answers.pop(0))
+    rid = ruled(world)
+    rule(monkeypatch, "merge", None)
+    decisions.execute(rid)
+    assert state(rid)[0] == "done" and len(calls) == 1
+    release.retell()
+    release.retell()
+    assert calls == [calls[0], calls[0]] and calls[0][1] == "merged:" + HEAD
+
+
+def test_the_release_tick_retells():
+    assert release.retell in release.PASSES

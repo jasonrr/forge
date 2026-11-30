@@ -3,6 +3,7 @@ point 11). A role judges, code acts: every function here reads a verdict a role 
 and acts with the human's own gh login (decisions.human_gh_env). In a repo with no rule set nothing here calls GitHub."""
 
 import fcntl
+import hashlib
 import json
 import os
 import time
@@ -113,6 +114,34 @@ def notice(ledger, key, title, line):
         return False
 
 
+def untold():
+    return config.data_dir() / "release" / "untold"
+
+
+def tell(ledger, key, title, line):
+    """A notice that must reach the human though nothing will ask for it again (a merge the rule made: its request is
+    done). Saved to release/untold/ before it is sent and removed once the board takes it, so the retell pass sends a
+    notice the board did not take; the key makes that a retry of the same card. Never raises."""
+    path = untold() / f"{hashlib.sha256(f'{ledger}:{key}'.encode()).hexdigest()[:16]}.json"
+    try:
+        core.save_json(path, {"ledger": ledger, "key": key, "title": title, "line": line})
+    except OSError as caught:
+        runs.log(f"{ledger} notice {key}: not kept for a retry: {caught!r}")
+    if notice(ledger, key, title, line):
+        path.unlink(missing_ok=True)
+
+
+def retell():
+    """Send again each notice tell kept because the board did not take it."""
+    for path in sorted(untold().glob("*.json")):
+        try:
+            entry = json.loads(path.read_text())
+            if notice(entry["ledger"], entry["key"], entry["title"], entry["line"]):
+                path.unlink(missing_ok=True)
+        except (OSError, ValueError, KeyError, TypeError) as caught:
+            runs.log(f"release retell {path.name}: {caught!r}")
+
+
 def judged(req):
     """A request that waits for its checks, judged again: (request, True) once the rule answers it, else (request,
     False). When the rule no longer holds, or it still waits after WAIT_MAX, the human's tap decides: the card says so
@@ -156,12 +185,14 @@ def merges():
             if req["status"] == "answered" and ruled:
                 decisions.execute(rid, f"cli:{os.getpid()}")
             elif req["status"] == "executing" and ruled and not inbox.running(req.get("executing_boot", "")):
-                decisions.recover(req)
+                req = decisions.load(rid)  # read again: a gateway scan may have settled it since the list was read
+                if req["status"] == "executing":
+                    decisions.recover(req)
         except Exception as caught:  # noqa: BLE001 - one request must not stop the others
             runs.log(f"release merge {rid}: {caught!r}")
 
 
-PASSES = [merges]  # tasks 4 to 8 add theirs
+PASSES = [merges, retell]  # tasks 4 to 8 add theirs
 
 
 def tick():
