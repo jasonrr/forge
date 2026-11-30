@@ -746,3 +746,15 @@ def test_the_skip_option_says_what_happens_to_the_uncommitted_changes(pipe):
     options = requests(pipe)[0]["questions"][0]["options"]
     assert options[1]["description"] == ("Leave this unticked and go on; this step's uncommitted changes are set aside "
                                          "as a patch in the run's folder. The pull request stays a draft.")
+
+
+def test_each_review_round_keeps_its_findings_in_the_run_folder(pipe):
+    to_review(pipe)
+    findings(pipe, "p2")
+    settle(pipe)  # the reviewer's p2 sends the task back to a coder
+    settle(pipe)  # the fix passes its check
+    findings(pipe, "p3")
+    settle(pipe)
+    kept = [json.loads(line) for line in (runs.run_dir(pipe["card"]) / "findings.jsonl").read_text().splitlines()]
+    assert [(k["step"], k["task"], [f["severity"] for f in k["findings"]]) for k in kept] == [
+        ("review", 1, ["p2"]), ("review", 1, ["p3"])]

@@ -2,7 +2,9 @@
 
 Write a plan a fresh agent with no other context can execute. Each task is later given, alone, to an implementer
 that sees nothing else of the plan, so every task must stand on its own. Read the code the design touches before
-you write a task about it, and name the existing in-repo pattern each task follows.
+you write a task about it, and name the existing in-repo pattern each task follows. Read `docs/learnings.md` and the
+files in `docs/decisions/` that touch the same code too, when the repository has them, and name in the plan the ones
+you followed.
 
 The file is the one your instructions name under `docs/plans/`.
 
