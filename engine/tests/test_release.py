@@ -4,6 +4,7 @@ import fcntl
 import json
 import os
 import shlex
+import shutil
 import time
 
 import pytest
@@ -23,6 +24,16 @@ import muster.status as status
 URL = "https://github.com/o/r/pull/7"
 HEAD = "a" * 40
 RUN = {"repo": "o/r", "card": "t_1", "branch": "feat/x", "base": "main"}
+REVERT_URL = "https://github.com/o/r/pull/90"  # the revert pull request FakeGh's `gh pr create` opens
+
+
+def git_command(argv):
+    """(the folder -C names, the git command with every -c setting left out) of a git argv."""
+    folder, rest = None, argv[1:]
+    while rest[:1] in (["-C"], ["-c"]):
+        folder = rest[1] if rest[0] == "-C" else folder
+        rest = rest[2:]
+    return folder, rest
 
 
 @pytest.fixture
@@ -40,6 +51,7 @@ class FakeGh:
         self.runs, self.check = {}, 0  # deploy runs by commit; the live check's exit status, or what it raises
         self.runs_error = None  # what `gh run list` fails with
         self.log = ""  # what `gh run view --log-failed` prints
+        self.revert_fails = False  # `git revert` raises CommandError
 
     def merge(self, number, title):
         """A squash merge of pull request `number` into main: the merge commit is c<number>."""
@@ -68,8 +80,35 @@ class FakeGh:
         return {"status": status, "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}}
                                               for c in new if c not in old]}
 
+    def git(self, argv):
+        """The revert's git commands: the operator's name and email, a worktree made and removed, a revert."""
+        folder, command = git_command(argv)
+        if command[:2] == ["config", "user.name"]:
+            return "Op\n"
+        if command[:2] == ["config", "user.email"]:
+            return "op@x.test\n"
+        if command[:1] == ["revert"] and self.revert_fails:
+            raise core.CommandError(f"git -C {folder} revert: exit 1\nerror: could not revert c7... Change 7")
+        if command[:2] == ["worktree", "add"]:
+            os.makedirs(command[-2])
+        if command[:2] == ["worktree", "remove"]:
+            shutil.rmtree(command[-1])
+        return ""
+
     def __call__(self, argv, env=None, **_):
         self.calls.append((argv, env))
+        if argv[0] == "git":
+            return self.git(argv)
+        if argv[:3] == ["gh", "pr", "create"]:
+            head = argv[argv.index("--head") + 1]
+            self.prs[REVERT_URL] = {"url": REVERT_URL, "number": 90, "state": "OPEN", "headRefName": head,
+                                    "headRefOid": "h90", "mergeStateStatus": "CLEAN", "mergeCommit": None,
+                                    "statusCheckRollup": [run_check()]}
+            return REVERT_URL + "\n"
+        if argv[:3] == ["gh", "pr", "merge"]:
+            self.branches["main"].append("r90")
+            self.prs[argv[3]].update(state="MERGED", mergeCommit={"oid": "r90"})
+            return ""
         if argv[:2] == ["/bin/sh", "-c"]:
             if isinstance(self.check, Exception):
                 raise self.check
@@ -1813,7 +1852,7 @@ def test_once_a_roll_back_started_leave_it_does_not_stop_it(deploying, not_live)
     release.rollbacks()
     done = decisions.load(req["id"])
     assert done["outcome"].startswith("Left as it is") and "roll back goes on" in done["outcome"]
-    assert deploy()["state"] == "failed" and deploy()["revert"]["step"] == "start"
+    assert deploy()["state"] == "failed" and deploy()["revert"]["step"] == "pr"  # the same pass made its pull request
 
 
 def test_a_debugger_that_found_no_cause_brings_the_fallback(deploying, not_live):
@@ -1827,3 +1866,164 @@ def test_a_debugger_that_found_no_cause_brings_the_fallback(deploying, not_live)
     assert req["ledger"] == "t_7" and req["choices"] == [["Roll back", "Leave it"]]
     assert "No root cause was found: the debugger was stopped before it found one." in req["questions"][0]["text"]
     assert len(deploying.launches) == 1 and deploy()["request"] == req["id"]
+
+
+# -- the roll back (task 8) -------------------------------------------------------------------------------------------
+
+
+def git_calls(gh):
+    """(folder, command, env) of each git call, as git_command reads it."""
+    return [(*git_command(argv), env) for argv, env in gh.calls if argv[0] == "git"]
+
+
+def merge_calls(gh):
+    return [(argv, env) for argv, env in gh.calls if argv[:3] == ["gh", "pr", "merge"]]
+
+
+def told(gh, key):
+    return [line for _, k, line in gh.told if k == key]
+
+
+def settled():
+    """release.tick() until the record stops changing."""
+    for _ in range(12):
+        before = release.path("o/r").read_text()
+        release.tick()
+        if release.path("o/r").read_text() == before:
+            return
+    raise AssertionError("the passes never settled")
+
+
+def test_roll_back_reverts_what_the_release_carried_and_releases_the_revert(deploying, not_live, monkeypatch):
+    monkeypatch.setenv("GH_CONFIG_DIR", "/bot")
+    monkeypatch.setitem(config.settings, "gh_config_dir", "/bot")
+    not_live(numbers=(7, 9), live_check=[f"o/r={CHECK}"])
+    assert release.roll_back({**RUN_DEPLOY, "sha": "c9"})
+    deploying.runs["r90"] = [deploy_run()]
+    settled()
+    folder, clone = str(config.data_dir() / "release" / "revert-c9"), str(config.repos()["o/r"][0])
+    calls = git_calls(deploying)
+    [revert] = [c for c in calls if c[1][:1] == ["revert"]]
+    assert revert[:2] == (folder, ["revert", "--no-edit", "c9", "c7"])
+    [push] = [c for c in calls if c[1][:1] == ["push"]]
+    assert push[0] == folder and push[1][-1].endswith(":refs/heads/fix/revert-c9") and "GH_CONFIG_DIR" in push[2]
+    assert calls.index(revert) < calls.index(push)
+    assert (clone, ["worktree", "remove", "--force", folder]) in [c[:2] for c in calls] and not os.path.exists(folder)
+    [create] = [argv for argv in gh_calls(deploying) if argv[:3] == ["gh", "pr", "create"]]
+    assert create[create.index("--title") + 1] == "Revert the release of c9 (2 changes)"
+    assert (create[create.index("--head") + 1], create[create.index("--base") + 1]) == ("fix/revert-c9", "main")
+    assert "- c9\n- c7" in create[create.index("--body") + 1]
+    [(merge, env)] = merge_calls(deploying)
+    assert merge == ["gh", "pr", "merge", REVERT_URL, "--squash", "--match-head-commit", "h90"]
+    assert "GH_CONFIG_DIR" not in env
+    assert [argv for argv, _ in patches(deploying)].count(patch_to("r90")) == 1
+    d = deploy()
+    assert (d["sha"], d["rollback"], d["cards"], d["state"]) == ("r90", True, ["t_7", "t_9"], "live")
+    assert [changes()[n]["state"] for n in (7, 9)] == ["rolled-back"] * 2
+    [line] = told(deploying, "live:r90")
+    assert line.startswith("↩️ Rolled back")
+
+
+def reverting(deploying, not_live):
+    """PR #7's release is not live and its roll back started: one pass opened the revert pull request."""
+    not_live()
+    release.roll_back(RUN_DEPLOY)
+    release.rollbacks()
+    assert deploy()["revert"]["step"] == "pr" and deploy()["revert"]["pr"] == REVERT_URL
+    return deploying.prs[REVERT_URL]
+
+
+def test_the_revert_waits_for_its_checks_and_stops_on_a_red_one(deploying, not_live):
+    pr = reverting(deploying, not_live)
+    pr["statusCheckRollup"] = [run_check(status="IN_PROGRESS", conclusion=None)]
+    release.rollbacks()
+    assert (deploy()["state"], deploy()["revert"]["step"], merge_calls(deploying)) == ("failed", "pr", [])
+    pr["statusCheckRollup"] = [run_check(conclusion="FAILURE")]
+    release.rollbacks()
+    release.rollbacks()
+    d = deploy()
+    assert d["state"] == "stuck" and d["revert"]["why"] == "The roll back was not merged: the check ci did not pass"
+    [line] = told(deploying, "stuck:c7")
+    assert "The roll back was not merged" in line and line.endswith("Nothing more is done by itself.")
+    assert merge_calls(deploying) == []
+
+    rec = release.load("o/r")
+    rec["deploy"]["state"] = "failed"
+    del rec["deploy"]["revert"]["why"]
+    release.save(rec)
+    pr["statusCheckRollup"] = [run_check(status="IN_PROGRESS", conclusion=None)]
+    later(deploying, 61, since=d["revert"]["at"])
+    release.rollbacks()
+    assert deploy()["state"] == "stuck" and merge_calls(deploying) == []
+    assert deploy()["revert"]["why"] == "The roll back was not merged: its checks did not pass within 60 minutes"
+
+
+def test_a_revert_that_does_not_apply_stops_and_removes_its_worktree(deploying, not_live):
+    not_live()
+    deploying.revert_fails = True
+    release.roll_back(RUN_DEPLOY)
+    release.rollbacks()
+    d = deploy()
+    assert d["state"] == "stuck"
+    assert d["revert"]["why"] == "The roll back could not be made by code: error: could not revert c7... Change 7"
+    folder, clone = str(config.data_dir() / "release" / "revert-c7"), str(config.repos()["o/r"][0])
+    commands = [c[:2] for c in git_calls(deploying)]
+    assert (clone, ["worktree", "remove", "--force", folder]) in commands and not os.path.exists(folder)
+    assert not any(command[:1] == ["push"] for _, command in commands)
+    assert not any(argv[:3] == ["gh", "pr", "create"] for argv in gh_calls(deploying))
+    [line] = told(deploying, "stuck:c7")
+    assert line.startswith("⚠️ The roll back could not be made by code: ")
+
+
+def test_a_roll_back_that_is_not_live_is_never_rolled_back(deploying, not_live):
+    not_live()
+    release.roll_back(RUN_DEPLOY)
+    rec = release.load("o/r")
+    release.begin_deploy("o/r", rec, "r90", ["r90"], cards=rec["deploy"]["cards"], rollback=True)
+    release.failed("o/r", release.load("o/r"), "the deploy failed")
+    release.rollbacks()
+    release.rollbacks()
+    assert deploying.launches == [] and git_calls(deploying) == []
+    d = deploy()
+    assert (d["sha"], d["state"]) == ("r90", "stuck")
+    [line] = told(deploying, "stuck:r90")
+    assert "The roll back is not live either" in line and line.endswith("Nothing more is done by itself.")
+
+
+@pytest.mark.parametrize("branch", ["production", "main"])
+def test_a_release_waits_while_a_roll_back_is_in_progress(deploying, not_live, branch):
+    not_live(deploy_branch=[f"o/r={branch}"])
+    rec = release.load("o/r")
+    rec["deploy"]["revert"] = {"step": "pr", "branch": "fix/revert-c7", "pr": REVERT_URL, "at": T0}
+    release.save(rec)
+    before = deploy()
+    if branch == "main":
+        finished(deploying, "t_11", 11, "Change 11")
+        deploying.merge(11, "Change 11")
+        release.releases()
+        assert changes()[11]["state"] == "merged" and deploy() == before
+        return
+    config.settings.update(release_rule=["o/r=ask-me"])
+    answer(merged_and_asked(deploying, "t_11", 11, "Change 11"), release.NOW)
+    release.releases()
+    assert patch_to("c11") not in [argv for argv, _ in patches(deploying)]
+    assert changes()[11]["state"] == "held" and deploy() == before
+    assert "The last release was refused: a roll back is in progress." in standing_text()
+
+
+def test_a_crash_mid_release_of_the_revert_goes_on(deploying, not_live, monkeypatch):
+    not_live()
+    deploying.branches["main"].append("r90")
+    deploying.branches["production"] = ["c0", "c7", "r90"]
+    rec = release.load("o/r")
+    rec["deploy"]["revert"] = {"step": "merged", "branch": "fix/revert-c7", "pr": REVERT_URL, "at": T0, "sha": "r90"}
+    rec["moving"] = {"sha": "r90", "commits": ["r90"]}
+    release.save(rec)
+    moves, real = [], release.move
+    monkeypatch.setattr(release, "move", lambda *a: moves.append(a) or real(*a))
+    patched = len(patches(deploying))
+    release.tick()
+    assert len(patches(deploying)) == patched and moves == []
+    d = deploy()
+    assert (d["sha"], d["commits"], d["cards"], d["rollback"]) == ("r90", ["r90"], ["t_7"], True)
+    assert release.load("o/r")["moving"] is None

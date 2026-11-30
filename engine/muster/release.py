@@ -10,7 +10,7 @@ import os
 import shlex
 import time
 
-from . import adhoc, config, core, decisions, launcher, progress, runs, status
+from . import adhoc, config, core, decisions, launcher, progress, publish, runs, status
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -479,7 +479,10 @@ def advance(repo, rec, sha):
 
 def move(repo, rec, change):
     """The release of one change and of everything merged before it. The rule is read again first: a move a crash cut
-    short is not made once releasing is off, nor one the rule made once the repo asks."""
+    short is not made once releasing is off, nor one the rule made once the repo asks. While a roll back is in
+    progress nothing moves: the change is held and the standing request says why."""
+    if busy(rec):
+        return refuse(repo, rec, change, "a roll back is in progress")
     rule = config.repo_value("release_rule", repo) or "ask-me"
     if rule == "never":
         for c in upto(rec, change):
@@ -628,7 +631,7 @@ def releases():
                 save(rec)
             if rec["moving"]:  # a move a crash cut short: compared again, so it never moves twice
                 moving = next((c for c in rec["changes"] if c["sha"] == rec["moving"]["sha"]), None)
-                if moving:
+                if moving:  # else it is the revert's: revert_release replays its advance
                     move(repo, rec, moving)
             for change in rec["changes"]:
                 if change["decision"] == "hold":
@@ -659,6 +662,8 @@ def releases():
             if not fresh:
                 continue
             if rec["branch"] == rec["base"]:  # the merge is the release
+                if busy(rec):  # a roll back in progress: they wait for a later pass
+                    continue
                 newest = fresh[-1]
                 begin_deploy(repo, rec, newest["sha"],  # every merged commit is on the branch: a tie is carried
                              [c["sha"] for c in upto(rec, newest, [c["sha"] for c in rec["changes"]])])
@@ -1184,15 +1189,151 @@ def settle_failed(repo, rec):
         end(rid, f"Not understood\nTap {' or '.join(req['choices'][0])}.")
 
 
+REVERTING = ("start", "pr", "merged")  # the steps of a revert in flight
+
+
+def busy(rec):
+    """True while a roll back is in progress: its revert is in flight, or its deploy is still followed. No release
+    moves the deploy branch meanwhile, so none overwrites the record of the revert."""
+    d = rec["deploy"] or {}
+    return (d.get("state") == "failed" and (d.get("revert") or {}).get("step") in REVERTING
+            or bool(d.get("rollback")) and d.get("state") in FOLLOWED)
+
+
+def stuck(repo, rec, why):
+    """The roll back stopped and code does no more: one save, one notice keyed by the commit."""
+    d = rec["deploy"]
+    d["revert"] = {**(d.get("revert") or {}), "why": why}
+    d["state"] = "stuck"
+    save(rec)
+    _, newest = cards_of(rec)
+    tell_about(repo, rec, newest, f"stuck:{d['sha']}", "roll back stopped",
+               f"⚠️ {why}. {deployed_to(rec)} is as the failed release left it. Nothing more is done by itself.")
+
+
+def git_in(folder, *args):
+    """git on the clone or the revert's worktree with its hooks off, as publish runs git."""
+    return ["git", "-C", str(folder), *publish.SAFE, *args]
+
+
+def drop(clone, folder):
+    core.run(git_in(clone, "worktree", "remove", "--force", str(folder)), env=publish.repo_only_env())
+
+
+def revert_pr(repo, rec):
+    """The step `start`: one pull request that reverts every commit the failed deploy carried, newest first, made by
+    the bot as publish.publish makes a role's. One already open or merged on the branch is adopted, so a replay makes
+    none twice. The revert branch is only ever written here: a replay after a push whose pull request was not made
+    pushes its own new commits over it."""
+    d = rec["deploy"]
+    sha, base, revert = d["sha"], rec["base"], d["revert"]
+    branch = f"fix/revert-{sha[:7]}"
+    prs = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
+                               "--json", "url,state,headRefOid"], env=publish.bot_env()))
+    url = next((pr["url"] for pr in prs if pr["state"] in ("OPEN", "MERGED")), None)
+    if url is None:
+        reverted = list(reversed(d["commits"]))
+        clone = config.repos()[repo][0]
+        folder = config.data_dir() / "release" / f"revert-{sha[:7]}"
+        core.run(git_in(clone, *publish.HELPER, "fetch", "origin", base), env=publish.bot_env())
+        if folder.exists():  # a worktree a crash left
+            drop(clone, folder)
+        core.run(git_in(clone, "worktree", "add", "--detach", str(folder), f"origin/{base}"),
+                 env=publish.repo_only_env())
+        try:
+            # The author is the operator's, read from their own config; the commit itself reads only the clone's.
+            name = core.run(["git", "-C", str(clone), "config", "user.name"]).strip()
+            email = core.run(["git", "-C", str(clone), "config", "user.email"]).strip()
+            core.run(git_in(folder, "-c", f"user.name={name}", "-c", f"user.email={email}", "revert", "--no-edit",
+                            *reverted), env=publish.repo_only_env())
+            core.run(git_in(folder, *publish.HELPER, "push", "origin", f"+HEAD:refs/heads/{branch}"),
+                     env=publish.bot_env())
+        finally:
+            if folder.exists():
+                drop(clone, folder)
+        why = d.get("why") or "it is not live"
+        text = (f"This reverts the release of {sha} to {deployed_to(rec)}, made "
+                f"{time.strftime('%Y-%m-%d %H:%M', time.localtime(d['moved_at']))}. It is not live: {why}.\n\n"
+                "The reverted commits, newest first:\n" + "\n".join(f"- {c}" for c in reverted))
+        url = core.run(["gh", "pr", "create", "-R", repo, "--head", branch, "--base", base, "--title",
+                        f"Revert the release of {sha[:7]} ({len(reverted)} change{'s' * (len(reverted) != 1)})",
+                        "--body", text], env=publish.bot_env()).strip().splitlines()[-1]
+    revert.update(step="pr", branch=branch, pr=url)
+    save(rec)
+
+
+def revert_merge(repo, rec):
+    """The step `pr`: merged with the human's login once GitHub's checks pass, up to DEPLOY_WAIT from the roll back's
+    start. A merge is read back on the next pass before the step moves on."""
+    revert = rec["deploy"]["revert"]
+    pr = decisions.view(revert["pr"], "state,headRefOid,mergeCommit,mergeStateStatus,statusCheckRollup",
+                        decisions.human_gh_env())
+    if pr["state"] == "MERGED":
+        revert.update(sha=pr["mergeCommit"]["oid"], step="merged")
+        save(rec)
+        return
+    if pr["state"] == "CLOSED":
+        stuck(repo, rec, "The roll back was not merged: its pull request was closed")
+        return
+    word, why = checks(pr)
+    if word == "green":
+        core.run(["gh", "pr", "merge", revert["pr"], "--squash", "--match-head-commit", pr["headRefOid"]],
+                 env=decisions.human_gh_env())
+        revert["head"] = pr["headRefOid"]
+        save(rec)
+    elif word == "no":
+        stuck(repo, rec, f"The roll back was not merged: {why}")
+    elif time.time() - revert["at"] > DEPLOY_WAIT:
+        stuck(repo, rec, f"The roll back was not merged: its checks did not pass within {DEPLOY_WAIT // 60} minutes")
+
+
+def revert_release(repo, rec):
+    """The step `merged`: released like any release, as a roll back carrying the failed deploy's cards. advance
+    compares first, so a replay after a crash moves nothing twice."""
+    d = rec["deploy"]
+    sha = d["revert"]["sha"]
+    if rec["branch"] != rec["base"]:
+        try:
+            advance(repo, rec, sha)
+        except Refused as why:
+            stuck(repo, rec, f"The roll back was merged and not released: {why}")
+            return
+    begin_deploy(repo, rec, sha, [sha], cards=list(d["cards"]), rollback=True)
+
+
+def revert_step(repo, rec):
+    """The one revert step a failed deploy's roll back is at."""
+    step = rec["deploy"]["revert"]["step"]
+    if step == "start":
+        try:
+            revert_pr(repo, rec)
+        except (core.CommandError, core.LaunchError) as error:
+            stuck(repo, rec, f"The roll back could not be made by code: {adhoc.last_line(error)}")
+    elif step == "pr":
+        revert_merge(repo, rec)
+    else:
+        revert_release(repo, rec)
+
+
 def rollbacks():
-    """The pass: every failed deploy that is not a roll back. A by-itself repo starts the roll back; each gets a
-    debugger, or the fallback request, whose answer is acted on here. Resumes after a crash: it acts on every pass."""
+    """The pass: a roll back in flight takes its next step, and one that is not live stops. Then every failed deploy
+    that is not a roll back: a by-itself repo starts the roll back; each gets a debugger, or the fallback request,
+    whose answer is acted on here. Resumes after a crash: it acts on every pass."""
     for repo, rec in every():
-        d = rec["deploy"]
-        # a deploy left with its request still answered: a crash cut the end, which is replayed
-        if not d or d["rollback"] or not (d["state"] == "failed" or d["state"] in SETTLED and d.get("request")):
+        if not rec["deploy"]:
             continue
         try:
+            d = rec["deploy"]
+            if d["state"] == "failed" and (d.get("revert") or {}).get("step") in REVERTING:
+                revert_step(repo, rec)
+            d = rec["deploy"]
+            if d["rollback"]:
+                if d["state"] == "failed":
+                    stuck(repo, rec, "The roll back is not live either")
+                continue
+            # a deploy left with its request still answered: a crash cut the end, which is replayed
+            if not (d["state"] == "failed" or d["state"] in SETTLED and d.get("request")):
+                continue
             if config.repo_value("rollback_rule", repo) == "by-itself" and can_roll_back(aimed(repo, rec)):
                 roll_back(aimed(repo, rec))
                 rec = load(repo)
