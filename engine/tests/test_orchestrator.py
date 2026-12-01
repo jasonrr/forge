@@ -105,3 +105,8 @@ def test_the_cli_flag():
     assert parser.parse_args(base + ["--decide", "yolo"]).decide == "yolo"
     with pytest.raises(SystemExit):
         parser.parse_args(base + ["--decide", "never"])
+
+
+def test_an_orchestrator_runs_only_inside_a_pipeline(board, clone, srt):
+    with pytest.raises(core.LaunchError, match="runs only inside a pipeline"):
+        adhoc.launch_run(clone["path"], "fix/x", "t", clone["brief"], role="orchestrator")

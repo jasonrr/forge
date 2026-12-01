@@ -327,7 +327,7 @@ def role_prepare(run, path, git_dir):
     run.setdefault("git_dir", str(roles.common_git_dir(run["tree_git_dir"])))
     run.setdefault("git_pointer", pointer.read_text() if pointer.is_file() else "")
     contract = roles.resolve(run)
-    for name in ("cache", "scratch", "cache/tmp"):
+    for name in ("cache", "scratch", "orchestrator", "cache/tmp"):
         (directory / name).mkdir(parents=True, exist_ok=True)
     # The role's shell commands find the worktree's tools first, as the verify command does (sandbox.env). Through
     # Claude Code's CLAUDE_ENV_FILE, not the pane's PATH: that would let a repo's node_modules/.bin/claude replace
@@ -357,7 +357,7 @@ def role_footer(run, contract):
     check = "" if claude_kind else "\n" + config.prompt("role-tool-paths")
     return "\n" + config.prompt(contract["prompt"], card=run["card"], repo=run["repo"], branch=run["branch"],
                                 base=run["base"], cache=directory / "cache", scratch=directory / "scratch",
-                                verify=run.get("verify") or "", command_check=check) + "\n"
+                                orchestrator=directory / "orchestrator", verify=run.get("verify") or "", command_check=check) + "\n"
 
 
 def said(text, limit=300):
@@ -512,6 +512,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError("--role reviewer runs only inside a pipeline (--plan)")
     if role == "planner":
         raise core.LaunchError("--role planner runs only inside a pipeline (--design)")
+    if role == "orchestrator":
+        raise core.LaunchError("--role orchestrator runs only inside a pipeline, at --decide auto or yolo")
     kind = agent or config.settings["agent_kind"]
     codex_home = None
     refused = (roles.host_refusal(kind) if kind in roles.ROLE_KINDS else

@@ -1,6 +1,6 @@
 """roles: what each kind of agent may touch. A contract is data; sandbox.py and claude.py turn it into the walls.
 
-Places a contract may name: {worktree} the run's checkout, {git} the clone's git directory (read-only: muster makes
+Places a contract may name: {worktree} the run's checkout, {orchestrator} the run's orchestrator folder, in the run's own directory, {git} the clone's git directory (read-only: muster makes
 the commits), {scratch} and {cache} under the run's own directory. Home and muster's own folders are unreadable to
 every role (hidden); `reads` re-opens exactly what is listed, plus the sandbox_reads setting. `locked` is denied for
 writing even inside `writes`. `network` is a list of domains; empty is none. `loopback` allows this machine's own
@@ -66,6 +66,23 @@ ROLES = {
         "done": "plan",  # checked by pipeline.py (the plan parses), never by adhoc.finish
         "prompt": "role-planner",
     },
+    "orchestrator": {
+        # Answers the run's questions within the level the human chose (docs/decisions/2026-12-01-orchestrator.md).
+        # Shut in like a reviewer, minus loopback; writes its own folder and {cache}, which is every kind's TMPDIR
+        # ({cache}/tmp: role_prepare's env.sh, role_env) and where a pi or omp role reports its turns ({cache}/events).
+        # No other contract names {orchestrator}, and roles.hidden() hides muster's data folder, which holds it, from
+        # every role: no coder or reviewer can write the answer that skips its own failing task.
+        "tools": ["Bash", "Read", "Write", "Glob", "Grep"],
+        "reads": ["{worktree}", "{git}", "{cache}", "{scratch}", "{orchestrator}"],
+        "writes": ["{orchestrator}", "{cache}"],
+        "locked": ["{worktree}"],
+        "network": [],
+        "loopback": False,
+        "outputs": [],
+        "blocked": "{orchestrator}/BLOCKED.md",  # unused: it hands a question up with "ask" instead
+        "done": "answer",  # checked by pipeline.py (the answer file), never by adhoc.finish
+        "prompt": "role-orchestrator",
+    },
 }
 ROLE_KINDS = ("claude", "codex", "pi", "omp")  # the agent kinds that have roles; pi and omp only where host_refusal allows
 
@@ -112,7 +129,8 @@ def resolve(run):
     absolute paths as strings."""
     role, directory = get(run["role"]), runs.run_dir(run["card"])
     places = {"worktree": run["worktree"], "git": run["git_dir"],
-              "scratch": str(directory / "scratch"), "cache": str(directory / "cache")}
+              "scratch": str(directory / "scratch"), "cache": str(directory / "cache"),
+              "orchestrator": str(directory / "orchestrator")}
 
     def fill(items):
         return [item.format(**places) for item in items]

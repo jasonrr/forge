@@ -17,7 +17,7 @@ def test_an_unknown_role_is_refused_by_name():
 def test_every_contract_has_the_same_keys():
     keys = {"tools", "reads", "writes", "locked", "network", "loopback", "outputs", "blocked", "done", "prompt"}
     assert all(set(role) == keys for role in roles.ROLES.values())
-    assert {role["done"] for role in roles.ROLES.values()} <= {"verify", "report", "findings", "plan"}
+    assert {role["done"] for role in roles.ROLES.values()} <= {"verify", "report", "findings", "plan", "answer"}
 
 
 def test_no_role_has_a_network_or_a_web_tool():
@@ -33,6 +33,29 @@ def test_a_coder_writes_the_worktree_and_its_cache_only():
     assert got["reads"] == ["/wt", "/clone/.git", cache]
     assert got["locked"] == ["/wt/.git"]  # the pointer to its git directory: muster's git must not be redirected
     assert got["blocked"] == "/wt/BLOCKED.md"
+
+
+ORCH = {"card": "t_1", "role": "orchestrator", "worktree": "/wt", "git_dir": "/g"}
+
+
+def test_the_orchestrator_reads_the_tree_and_writes_only_its_own_folder_and_cache():
+    got, orch = roles.resolve(ORCH), str(runs.run_dir("t_1") / "orchestrator")
+    cache, scratch = (str(runs.run_dir("t_1") / n) for n in ("cache", "scratch"))
+    extra = [str(Path(p).expanduser()) for p in config.settings["sandbox_reads"]]
+    assert got["reads"] == ["/wt", "/g", cache, scratch, orch, *extra]
+    assert got["writes"] == [orch, cache] and got["locked"] == ["/wt"]
+    assert got["network"] == [] and got["loopback"] is False and "Edit" not in got["tools"]
+
+
+def test_no_other_role_can_reach_the_orchestrator_folder():
+    orch = runs.run_dir("t_1") / "orchestrator"
+    for name in roles.ROLES:
+        if name == "orchestrator":
+            continue
+        got = roles.resolve({**ORCH, "role": name})
+        for entry in got["reads"] + got["writes"] + got["locked"]:
+            assert not orch.is_relative_to(entry), (name, entry)
+        assert any(orch.is_relative_to(h) for h in got["hidden"]), name
 
 
 def test_home_and_musters_own_folders_are_hidden_from_every_role(monkeypatch):

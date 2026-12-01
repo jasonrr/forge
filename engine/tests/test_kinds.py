@@ -574,6 +574,7 @@ def test_a_pi_or_omp_role_with_no_agent_domains_is_refused_before_any_credential
     ("role-planner", "read,bash,edit,write,grep,find,ls", "read,bash,edit,write,grep,glob"),
     ("role-debugger", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
     ("role-reviewer", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
+    ("role-orchestrator", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
 ])
 def test_a_coder_and_a_planner_get_an_edit_tool_on_pi_and_omp(harness, tmp_path, prompt, pi_tools, omp_tools):
     for adapter, want, model in ((pi, pi_tools, "openai/x"), (omp, omp_tools, "openrouter/x")):
