@@ -179,9 +179,21 @@ def test_the_branch_reviewers_are_told_what_was_parked(pipe, issues):
         assert "https://github.com/o/r/issues/1\n> p2 real a.py:0: finding p2 Scenario: it breaks" in session["brief"]
 
 
-def test_a_branch_brief_quotes_parked_findings_and_says_not_to_report_them_again():
+def test_a_branch_brief_quotes_parked_findings_and_says_to_report_them_again_only_as_a_p1():
     text = pipeline.branch_brief(["correctness", "attack"], "main", "/o.json", "Mind the cache.", [(URL, [P2])])
-    assert "Do not report a finding that is already among them." in text and pipeline.DATA_NOTE in text
+    assert "Do not report a finding that is already among them, unless under your lens it is a p1." in text and pipeline.DATA_NOTE in text
     assert f"{URL}\n> p2 confirmed a.py:1: wrong `x` Scenario: it breaks" in text
     assert text.index("Write your findings to") < text.index("## Findings already parked") < text.index("Mind the cache.")
     assert "parked" not in pipeline.branch_brief(["correctness", "attack"], "main", "/o.json")
+
+
+def test_failed_checks_use_up_no_fix_round_of_the_first_reviews_findings(pipe, issues):
+    pipe["fail"] = "FAILED tests/test_1.py"
+    for _ in range(pipeline.MAX_ROUNDS):
+        settle(pipe)
+    pipe["fail"] = None
+    settle(pipe)
+    assert state(pipe)["step"] == "review"
+    findings(pipe, "p2")
+    settle(pipe)
+    assert issues == [] and "still failing after 3 fix rounds" in requests(pipe)[0]["questions"][0]["text"]

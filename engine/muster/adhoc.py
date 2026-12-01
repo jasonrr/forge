@@ -244,7 +244,9 @@ def revised(run):
     agent = hosts.of(run.get("launch")).agent(run["pane"])
     if agent is not None and agent.get("agent_status") not in launcher.READY:
         return  # mid-turn: its own stop publishes and re-reviews
-    decisions.rereview(card, run)
+    _, why = decisions.rereview(card, run)
+    if why:
+        runs.log(f"{card} revised: no re-review yet: {why}")
 
 
 def footer(run):

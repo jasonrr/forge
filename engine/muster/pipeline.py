@@ -370,7 +370,8 @@ def branch_brief(lens, base, out, note=None, parked=()):
     """parked: what parked_findings(state) returns. A reviewer is shut in and cannot read an issue, so the brief quotes the
     findings each issue holds."""
     known = ("\n\n## Findings already parked\n\nThe quoted findings below were left open at a task's round limit and "
-             "are filed in the issue named above them. Do not report a finding that is already among them. "
+             "are filed in the issue named above them. Do not report a finding that is already among them, unless under your "
+             "lens it is a p1. "
              + DATA_NOTE + "".join(f"\n\n{url}\n{quoted(found)}" for url, found in parked)) if parked else ""
     return (f"Review the whole branch, `git diff origin/{base}...HEAD`, through one lens, {lens[0]}: {lens[1]}\n\n"
             f"Write your findings to `{out}`." + known + (_NOTE + note if note else ""))
@@ -922,7 +923,7 @@ def coder_step(run, state):
                         pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
-    if publish.head(run) == task["base"]:
+    if publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"]):
         return stop(run, state, "the coder changed nothing for this task")
     state.update(pr=publish.pr_url(run), feedback=None)
     goto(run, state, "review")
@@ -936,12 +937,14 @@ def review_step(run, state):
     if why:
         return stop(run, state, f"the reviewer left no usable findings: {why}")
     keep(run, state, found)
-    task["p3"] = [f for f in found if f["severity"] == "p3"]
+    rechecked = task.get("fix") is not None  # a recheck reports only p1s outside the fix: earlier p3 notes still stand
+    earlier = task.get("p3", []) if rechecked else []
+    task["p3"] = earlier + [f for f in found if f["severity"] == "p3" and f not in earlier]
     if open_ := blocking(found):
         # What the next review of this task confirms, and the commit it starts from: the reviewer is read-only, so
         # HEAD is the commit these findings are about. Saved by fix, with the round.
         task["fix"] = {"base": publish.head(run), "feedback": quoted(open_)}
-        return fix(run, state, task["fix"]["feedback"], open_)
+        return fix(run, state, task["fix"]["feedback"], open_ if rechecked else None)
     tick(run, state, task)
 
 
@@ -1206,7 +1209,7 @@ def conclude_step(run, state):
         # record's own commit to it. The head saved is the pull request's, as GitHub has it now.
         head = pr.get("headRefOid")
         state["verdict"] = {"head": head,
-                            "clean": state.get("blocking") == 0 and state["rereview_base"] is None
+                            "clean": state.get("blocking") == 0 and state["rereview_base"] is None and not parked_findings(state)
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
         adhoc.complete(run, pr)  # the standby session stays open: it is run["launch"], the pane a send-back reaches
@@ -1329,7 +1332,7 @@ STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step
 
 def fix(run, state, feedback, found=None):
     """One more fix round for the task, or the end of them. found: the blocking findings of a review, None after a
-    failed check (a failing check is never parked)."""
+    failed check or a task's first review (never parked: no fix round has run on those findings yet)."""
     task = state["tasks"][state["at"]]
     task["rounds"] += 1
     state["feedback"] = feedback

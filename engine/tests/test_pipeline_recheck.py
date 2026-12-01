@@ -1,7 +1,7 @@
 """pipeline recheck: the first review of a task sweeps its whole diff; a review after a fix round confirms the
 earlier findings on the fix's diff (docs/decisions/2026-11-30-fewer-stops.md, change 1)."""
 
-from muster import pipeline
+from muster import pipeline, publish
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_pipeline_loop import brief, findings, settle, state, to_review
 from tests.test_role_runs import srt  # noqa: F401 - fixture
@@ -87,3 +87,22 @@ def test_a_clean_recheck_ticks_the_task(pipe):
     findings(pipe)
     settle(pipe)
     assert state(pipe)["tasks"][0]["state"] == "done" and state(pipe)["at"] == 1
+
+
+def test_the_p3_notes_of_a_review_that_sent_the_task_to_a_fix_round_survive_the_recheck(pipe):
+    to_review(pipe)
+    fixed(pipe, "p2", "p3")
+    findings(pipe)
+    settle(pipe)
+    task = state(pipe)["tasks"][0]
+    assert [f["summary"] for f in task["p3"]] == ["finding p3"]
+    assert "finding p3" in pipe["comments"][-1][1] and pipe["comments"][-1][0] == "task-1-p3"
+
+
+def test_a_fix_round_that_commits_nothing_asks_the_human_instead_of_a_recheck(pipe, monkeypatch):
+    to_review(pipe)
+    findings(pipe, "p2")
+    settle(pipe)
+    monkeypatch.setattr(publish, "publish", lambda run, **kw: None)  # the head stays at the fix's base
+    settle(pipe)
+    assert state(pipe)["step"] == "coder" and "the coder changed nothing for this task" in state(pipe)["why"]

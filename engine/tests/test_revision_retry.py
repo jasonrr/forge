@@ -69,3 +69,13 @@ def test_once_a_request_carries_the_head_a_flush_makes_no_outside_call(revised):
     before = len(revised["calls"])
     runs.flush()
     assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {"t_wait1": "done"}
+
+
+def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
+    revised["agent"] = "idle"
+    closed_then_flushed(revised)  # the run is closed
+    said = []
+    monkeypatch.setattr(runs, "log", said.append)
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, "the pull request is not ready"))
+    runs.flush()
+    assert f"{CARD} revised: no re-review yet: the pull request is not ready" in said
