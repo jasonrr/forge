@@ -518,3 +518,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A prompt submitted in any pane of a run ends every open question of that run (`bridge.settle`, called by `adhoc.handle` with no `keep`) → a second agent muster prompts in the same run (the orchestrator) would end the very question it was given. Keep a question the run itself holds out of `decisions.open_requests`, which every channel, status and `bridge.settle` read, rather than patching each reader.
 - A run whose card completes is marked closed by the flush, which never calls `advance` for it again (`runs.flush`) → whatever a run must do at its end (close a pane, post a comment, ask one more question) goes before `adhoc.complete`, not in `advance`'s finished branch.
 - `ensure_sessions` made every session it delivered the run's own pane (`run["launch"]`), the one a send-back reaches → a session that is not a step's must be kept out of it, or a send-back types into the wrong agent.
+
+## orchestrator (PR #173, 2026-12-01)
+
+- A plan that says existing assertions "keep passing as written" after a wording change (T7: `SKIP_SAYS`, `what_stopped`) → grep the old strings in every test before saying so; five assertions in three other test files had to change.
+- A task that adds a keyword argument to a function other tests fake (T8: `release.merge_rule(..., by=)`) → list every fake of that function in the task's files, or its first run breaks suites outside the file list.
+- An implementer brief that only cites the standard's "test first" line → sonnet implementers wrote tests and code in one pass on T2 and T3; an explicit "paste the failing output before production code" line in the brief fixed it from T4 on.
