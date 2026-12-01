@@ -63,3 +63,5 @@ Settled by Jason, 2026-12-01: two orchestrator answers per step of a task, then 
 
 None open.
 
+## Deviations
+- T1 commit b62f76a — deviation: none — parked: none
