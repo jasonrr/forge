@@ -2,10 +2,11 @@
 (issue 149; docs/decisions/2026-11-30-fewer-stops.md, change 4)."""
 
 import muster.adhoc as adhoc
+import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, PR, block_text, board, calls, review_cards, revised, run1  # noqa: F401 - board, revised, run1: fixtures
+from tests.test_runs import CARD, PR, block_text, board, calls, fire, review_cards, revised, run1  # noqa: F401 - board, revised, run1: fixtures
 
 
 def closed_then_flushed(board):
@@ -68,9 +69,49 @@ def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, 
     (coder["tree"] / "BLOCKED.md").write_text("# Blocked: I cannot edit the pull request body\nMore.\n")
     flush_stop(monkeypatch)
     assert review_cards(board) == {"t_wait1": "blocked"} and board["cards"][CARD] == "done"
-    assert block_text(board, "t_wait1") == "The coder is blocked on its revision: # Blocked: I cannot edit the pull request body."
+    assert block_text(board, "t_wait1") == "The coder is blocked: # Blocked: I cannot edit the pull request body."
     flush_stop(monkeypatch)  # a later turn end with the note still there opens no second card
     assert review_cards(board) == {"t_wait1": "blocked"}
+
+
+def blocked_revision(board, coder, monkeypatch, **more):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)  # the ledger is done now
+    core.save_json(coder["dir"] / "run.json", {**coder["run"], **more})  # a pipeline's own stop is the flush's
+    (coder["tree"] / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
+    flush_stop(monkeypatch)
+    assert review_cards(board) == {"t_wait1": "blocked"}
+
+
+def test_a_block_cleared_with_no_prompt_closes_its_wait_card(board, coder, monkeypatch):
+    blocked_revision(board, coder, monkeypatch)
+    (coder["tree"] / "BLOCKED.md").unlink()  # the human fixed it outside the pane
+    flush_stop(monkeypatch)
+    assert review_cards(board)["t_wait1"] == "archived" and runs.wait_card(coder["dir"]) is None
+
+
+def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait_card(board, coder, monkeypatch):
+    blocked_revision(board, coder, monkeypatch, pipeline="bug")
+    fire(monkeypatch, "prompt")
+    runs.drain(CARD)
+    assert review_cards(board)["t_wait1"] == "archived" and runs.wait_card(coder["dir"]) is None
+
+
+def test_a_turn_end_does_not_close_a_questions_wait_card(board, coder, monkeypatch):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)  # the ledger is done now
+    fire(monkeypatch, "notification", message="Which table?")
+    flush_stop(monkeypatch)
+    assert review_cards(board)["t_wait1"] == "blocked"
+
+
+def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)
+    token = "ghp_" + "a" * 36
+    (coder["tree"] / "BLOCKED.md").write_text(f"push refused with {token}\n")
+    flush_stop(monkeypatch)
+    assert token not in block_text(board, "t_wait1")
 
 
 def test_once_a_request_carries_the_head_a_flush_makes_no_outside_call(revised):
