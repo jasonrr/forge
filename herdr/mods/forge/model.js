@@ -127,9 +127,10 @@ export function taskFor(key, skill, args = "") {
 }
 // The command an agent tab starts with: the program's own (knownAgents `run`), and for Codex full access as well. Codex's default sandbox
 // keeps the network off and a worktree's git directory read-only, so every `gh` call and commit asks (#166); the engine's plain run passes
-// the same flag (engine/muster/codex.py). A custom programs.json key is the person's own command and is passed on as it is.
-const CODEX_FULL = "--dangerously-bypass-approvals-and-sandbox";
-export const launchArgv = (agent) => (agent.key === "codex" && !agent.run.includes(CODEX_FULL) ? [...agent.run, CODEX_FULL] : agent.run);
+// the same flag (engine/muster/codex.py). A custom programs.json key, or a codex entry whose run already sets a sandbox, an approval policy or a
+// profile, is the person's own choice and is passed on as it is: Codex also refuses the flag beside --yolo, -a and --approve-for-me.
+const CODEX_FULL = "--dangerously-bypass-approvals-and-sandbox", CODEX_SET = /^(--dangerously-bypass-approvals-and-sandbox|--yolo|--approve-for-me|-a|--ask-for-approval|-s|--sandbox|-p|--profile)(=|$)/;
+export const launchArgv = (agent) => (agent.key === "codex" && !agent.run.some((a) => CODEX_SET.test(a)) ? [...agent.run, CODEX_FULL] : agent.run);
 // The agent a launch defaults to: the one on the track (its lead first, as the row's chip picks it), when this machine has it installed;
 // else Herdr's most-picked installed one (knownAgents is ordered that way); null when nothing is installed or the list is unknown.
 export function pickAgent(list, agents = []) {

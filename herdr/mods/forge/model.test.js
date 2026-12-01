@@ -508,6 +508,9 @@ test("launchArgv: Codex gets full access once; every other agent's command is pa
   const BYPASS = "--dangerously-bypass-approvals-and-sandbox";
   assert.deepEqual(launchArgv({ key: "codex", run: ["codex", "--no-daemon"] }), ["codex", "--no-daemon", BYPASS]);
   assert.deepEqual(launchArgv({ key: "codex", run: ["codex", BYPASS] }), ["codex", BYPASS]);
+  for (const own of [["--yolo"], ["-a", "on-request"], ["--approve-for-me"], ["--sandbox", "read-only"], ["-s", "workspace-write"], ["--sandbox=read-only"], ["-p", "mine"]]) // the person's own programs.json choice; Codex exits on the first three beside the bypass
+    assert.deepEqual(launchArgv({ key: "codex", run: ["codex", ...own] }), ["codex", ...own]);
+  assert.doesNotMatch(readFileSync(new URL("./main.js", import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
   assert.deepEqual(launchArgv({ key: "claude", run: ["claude"] }), ["claude"]);
   assert.deepEqual(launchArgv({ key: "codex-alt", run: ["codex"] }), ["codex"]); // a custom programs.json entry is the person's own command
 });

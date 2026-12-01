@@ -66,6 +66,7 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
   // #166: an interactive Codex session is unconfined on every launch path (start skill, plan skill, Home's buttons), as the engine's plain run is.
   assert.ok(table.kinds.codex.argv.includes("--dangerously-bypass-approvals-and-sandbox"));
   assert.ok(skill("start").includes(shown(table.kinds.codex.argv)), "start skill");
+  for (const name of ["start", "plan"]) assert.ok(skill(name).includes("codex gets `-- --dangerously-bypass-approvals-and-sandbox`") || skill(name).includes("**codex** → `-- --dangerously-bypass-approvals-and-sandbox`"), `${name} skill, old herdr`);
   assert.deepEqual(launchArgv({ key: "codex", run: ["codex", "--no-daemon"] }), table.kinds.codex.argv);
 });
 
