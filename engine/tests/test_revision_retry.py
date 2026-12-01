@@ -1,0 +1,71 @@
+"""revision retry: a revision after a send-back whose own stop made no review card is re-reviewed by a later flush
+(issue 149; docs/decisions/2026-11-30-fewer-stops.md, change 4)."""
+
+import muster.adhoc as adhoc
+import muster.decisions as decisions
+import muster.runs as runs
+from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
+from tests.test_runs import CARD, PR, board, calls, review_cards, revised, run1  # noqa: F401 - board, revised, run1: fixtures
+
+
+def closed_then_flushed(board):
+    runs.flush()  # nothing is queued: this flush marks the finished run closed
+    assert runs.load(CARD)["closed"] is True
+    runs.flush()
+
+
+def test_a_flush_re_reviews_a_revision_no_event_reported(revised):
+    revised["agent"] = "idle"
+    closed_then_flushed(revised)
+    assert review_cards(revised) == {"t_wait1": "done"}
+    create = calls(revised, "create")[0]
+    assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:abc"
+    runs.flush()
+    assert review_cards(revised) == {"t_wait1": "done"} and len(calls(revised, "complete")) == 1  # one card, one notice
+
+
+def test_a_gone_agent_counts_as_a_turn_that_ended(revised):
+    revised["agent"] = None
+    closed_then_flushed(revised)
+    assert review_cards(revised) == {"t_wait1": "done"}
+
+
+def test_an_agent_still_at_work_is_left_to_its_own_stop(revised):
+    closed_then_flushed(revised)  # the board's agent is working
+    assert review_cards(revised) == {}
+
+
+def test_no_new_commit_reads_neither_the_board_nor_github(revised):
+    revised["agent"], revised["head"] = "idle", "old"  # the head that was sent back
+    closed_then_flushed(revised)
+    before = len(revised["calls"])
+    runs.flush()
+    assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {}
+
+
+def test_a_run_never_sent_back_is_not_looked_at(board, run1):
+    board["cards"][CARD], board["prs"], board["agent"] = "done", [PR], "idle"
+    closed_then_flushed(board)
+    before = len(board["calls"])
+    runs.flush()
+    assert board["calls"][before:] == [] and review_cards(board) == {}
+
+
+def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monkeypatch):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)  # the ledger is done now
+    said = []
+    monkeypatch.setattr(runs, "log", said.append)
+    monkeypatch.setattr(adhoc, "finish", lambda run: (None, f"the newest commits are not pushed to {PR['url']}"))
+    flush_stop(monkeypatch)
+    assert (f"{CARD} stop: the revision is not published and verified yet: the newest commits are not pushed to "
+            f"{PR['url']}") in said
+
+
+def test_once_a_request_carries_the_head_a_flush_makes_no_outside_call(revised):
+    revised["agent"] = "idle"
+    closed_then_flushed(revised)  # the review card is made
+    decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
+    before = len(revised["calls"])
+    runs.flush()
+    assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {"t_wait1": "done"}
