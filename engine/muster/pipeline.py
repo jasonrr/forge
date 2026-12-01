@@ -1409,7 +1409,8 @@ def ask_root_cause(run, state):
     """Show the human the root cause and ask: fix it, or leave it. Safe to repeat: a design already set means "fix it"
     was chosen and a crash cut the move to the plan, and a request a crash cut from the state is adopted, open or
     already answered: a run has one root-cause step, so any such request is this one. A run that looks into a failed
-    release (release.investigate) also offers Roll back, first, while that release can still be rolled back."""
+    release (release.investigate) also offers Roll back, first, while that release can still be rolled back. At yolo
+    the run's orchestrator answers first (holds), never for a release."""
     from . import release  # lazy: release imports adhoc
 
     card, directory = run["card"], runs.run_dir(run["card"])
@@ -1422,12 +1423,15 @@ def ask_root_cause(run, state):
             cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
             deploy = run.get("deploy")
             back = bool(deploy) and release.can_roll_back(deploy)
+            held, note = holds(run, state, ROOT_HEADER, None) if not deploy else (False, None)
             found = (f"The release of {deploy['repo']} to {deploy['branch']} at {deploy['sha'][:7]} is not live. The "
                      "root cause is found." if deploy else f"The root cause of {adhoc.said(run['title'], 120)} is found.")
             text = (f"{found}\n\n{cause}\n\n"
                     f"The script that shows the failure is {directory / 'repro.sh'}: read it before you run it. "
                     "Fix it puts it in the design whole.\n\n"
                     f"{'Roll back, fix it' if back else 'Fix it'}, leave it, or type a note to fix it with that note.")
+            if note:  # only the orchestrator's dialog kept it from answering: said first
+                text = orchestrator.lines(note) + "\n\n" + text
             options = [{"label": "Roll back", "description": (
                 "Reverts what that release carried, in one pull request. It is merged when its checks pass, released "
                 f"the same way and checked live. The root cause stays in {directory / 'root-cause.md'}: hand it off "
@@ -1438,7 +1442,7 @@ def ask_root_cause(run, state):
             released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
                                     "sha": deploy["sha"], "changes": []}} if deploy else {}
             req = decisions.create(
-                "question", card, held=True, wait=None,
+                "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
                 run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
                 questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": options}],
                 choices=[(["Roll back"] if back else []) + ROOT_CHOICES], **released)
@@ -1446,6 +1450,8 @@ def ask_root_cause(run, state):
         save(card, state)
         if req["status"] == "answered":
             answer(run, state)
+            return
+        if req.get("holder") and orchestrated(run, state, req, None):
             return
     page(run, state)
 
