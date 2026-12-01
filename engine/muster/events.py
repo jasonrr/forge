@@ -516,6 +516,8 @@ def hook(args):
     if claude.asked_by_shell(event, payload) and not core.adapter(link.get("agent_kind") or "claude").DIALOG:
         return 0  # the agent's own ask command finished: no answer, its wait card stays open
     progress.hooked(link.get("card"), event, payload)  # the status message's evidence; never raises
+    if payload.get("hook_event_name") == "Heartbeat":
+        return 0  # evidence only (progress.hooked)
     if event == "stop":
         return 0  # fires at every turn end; an issue run has nothing else to do with it
     if event == "duplicate":
@@ -602,7 +604,7 @@ def hook(args):
 
 
 # A shut-in pi or omp role's events (pi_events.ts, MUSTER_EVENTS): the hook names each file may carry, per event.
-WALLED = {"prompt": ("UserPromptSubmit", "PostToolUse"), "stop": ("Stop",), "session-end": ("SessionEnd",)}
+WALLED = {"prompt": ("UserPromptSubmit", "PostToolUse", "Heartbeat"), "stop": ("Stop",), "session-end": ("SessionEnd",)}
 EVENT_FILE = re.compile(r"[0-9]{21}-(prompt|stop|session-end)")
 MAX_EVENT_BYTES = 256 * 1024
 MAX_EVENTS = 200  # per pass: a flood waits for the next flush, it never holds this one
