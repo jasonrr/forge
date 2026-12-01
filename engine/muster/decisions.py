@@ -110,10 +110,12 @@ def transition(rid, from_statuses, to, **fields):
         return req, True
 
 
-def answer_part(rid, n, part, total, compose):
+def answer_part(rid, n, part, total, compose, by=None, reason=None):
     """Keep question n's answer [answer, chosen] in `partial`, durably: the first answer to a question wins. When
     all `total` are in, `answer = compose(parts)` and the request moves to answered. Returns (request, result),
-    result one of "accepted", "completed", "duplicate" (n already has a part) or "closed" (not open)."""
+    result one of "accepted", "completed", "duplicate" (n already has a part) or "closed" (not open).
+    by: who answered when it was not a person (the run's orchestrator), with its reason; both go into the audit
+    trail, and by into answered_by."""
     with locked(rid):
         req = load(rid)
         if req["status"] != "open":
@@ -122,10 +124,12 @@ def answer_part(rid, n, part, total, compose):
         if str(n) in partial:
             return req, "duplicate"
         partial[str(n)] = list(part)
-        req["audit"].append({"at": time.time(), "step": "part", "result": str(n)})
+        req["audit"].append({"at": time.time(), "step": "part", "result": str(n),
+                             **({"by": by, "reason": reason or ""} if by else {})})
         done = len(partial) == total
         if done:
-            req.update(answer=compose([partial[str(i)] for i in range(total)]), status="answered")
+            req.update(answer=compose([partial[str(i)] for i in range(total)]), status="answered",
+                       **({"answered_by": by} if by else {}))
             req["audit"].append({"at": time.time(), "step": "answered", "result": ""})
         save(req)
         return req, "completed" if done else "accepted"
@@ -158,9 +162,12 @@ def read_all(archive):
     return out
 
 
-def open_requests():
-    """Requests still in play, oldest first."""
-    return sorted((r for r in read_all(False) if r.get("status") in OPEN), key=lambda r: r.get("created_at", 0))
+def open_requests(orchestrated=False):
+    """Requests still in play, oldest first. Not one the run's orchestrator holds (holder), unless orchestrated: no
+    channel pushes it, no progress pass counts it, and no prompt typed in a pane ends it (bridge.settle), until muster
+    hands it up. `muster decisions list` and status ask for those too (inbox.requests): the human may answer first."""
+    return sorted((r for r in read_all(False) if r.get("status") in OPEN and (orchestrated or not r.get("holder"))),
+                  key=lambda r: r.get("created_at", 0))
 
 
 def for_ledger(ledger, kind=None):
@@ -199,6 +206,16 @@ def skipped_pipeline(ledger):
     except (OSError, ValueError, KeyError):
         return None
     return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
+
+
+def skipper(ledger):
+    """Who skipped the finished pipeline's work: the run's orchestrator when it chose a Skip, else the human."""
+    from . import pipeline  # pipeline imports decisions
+
+    try:
+        return pipeline.load(ledger).get("skipped_by") or "the human"
+    except (OSError, ValueError, KeyError):
+        return "the human"
 
 
 def run_of(ledger):
@@ -278,6 +295,8 @@ RULE_LINES = {"merge": "**By itself:** this repo's merge rule holds. It is merge
 SUMMARY_MAX = 900  # characters: the card shows this summary whole; the full review is attached as a Markdown file
 PR_FIELDS = "url,state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository"  # what refusal checks
 MERGEABLE = ("CLEAN", "HAS_HOOKS", "UNSTABLE")  # GitHub's mergeStateStatus; it stays the authority on checks
+# who answers a build request with no tap: the repo's merge rule, a yolo run's orchestrator
+BY_ITSELF = ("rule", "orchestrator")
 
 
 def view(url, fields, env=None):
@@ -435,7 +454,7 @@ def recommend(args):
     # the feedback a tap sends comes first, whole (FEEDBACK_MAX); then the reason, the one part a long card may cut
     shown = summary or review
     if skipped:
-        shown = (f"Skipped by the human: {skipped}. The pull request is a draft, and its plan file is still on the "
+        shown = (f"Skipped by {skipper(args.ledger)}: {skipped}. The pull request is a draft, and its plan file is still on the "
                  f"branch.\n\n{shown}")
     text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, shown,
                 sending=args.choice == "send-back")
@@ -937,7 +956,8 @@ def _merge(req, boot):
     req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, intent={"action": "merge", "head": head})
     if not ok:
         return
-    by_rule = (req.get("answer") or {}).get("by") == "rule"
+    by = (req.get("answer") or {}).get("by")
+    by_rule = by in BY_ITSELF
 
     def stop(why):  # nobody saw a request the rule answered: its failure comes back as a fresh card for the tap
         if by_rule:
@@ -1001,7 +1021,7 @@ def _merge(req, boot):
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
-            word, reason = release.merge_rule(run, req["pr"], head)
+            word, reason = release.merge_rule(run, req["pr"], head, by=by)
         except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
             word, reason = "ask", f"the rule could not be checked ({' '.join(str(caught).split())[:200]})"
         if word == "wait":
@@ -1058,7 +1078,9 @@ def fresh(req, why=None, waits=None):
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
         "actions", "choices", "questions", "recommended", "hints", "release") if k in req}
-    rule = {"state": "wait", "why": waits} if waits else {"state": "ask", "why": why} if why else None
+    by = (req.get("answer") or {}).get("by")
+    rule = ({"state": "wait", "why": waits, **({"by": by} if by == "orchestrator" else {})} if waits else
+            {"state": "ask", "why": why} if why else None)
     if fields.get("questions"):
         fields["questions"] = reruled(req, rule)
     if not waits:
@@ -1112,9 +1134,12 @@ def ruled_notice(req, head):
     it until the board takes it: the request is done, so no later pass would find it to tell again."""
     from . import release  # lazy: release imports decisions
 
+    why = ("the run's orchestrator chose to merge it, the reviewer found nothing to fix and checks passed"
+           if (req.get("answer") or {}).get("by") == "orchestrator" else
+           f"the reviewer found nothing to fix, checks passed, {who()} recommended merging and the change stays "
+           "inside the listed paths")
     release.tell(req["ledger"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
-                 f"✅ Merged by itself · {progress.pr_name(req['pr'])} · the reviewer found nothing to fix, checks "
-                 f"passed, {who()} recommended merging and the change stays inside the listed paths")
+                 f"✅ Merged by itself · {progress.pr_name(req['pr'])} · {why}")
 
 
 def merged(req, kind, text, head):
@@ -1128,9 +1153,11 @@ def merged(req, kind, text, head):
                         f"when it closes the run. Steps: the pull request's Activation section, {text}"}[kind]
     how = ("as reviewed" if head == req["head"] else "but GitHub did not say which commit merged" if not head else
            "but not the reviewed commit: GitHub reports another head was merged")
-    by = (req.get("answer") or {}).get("by") == "rule"
-    lead = (f"✅ Merged by itself\nThe reviewer found nothing to fix, checks passed, {who()} recommended merging and "
-            "the change stays inside the listed paths. " if by else "✅ Merged\n")
+    by = (req.get("answer") or {}).get("by")
+    lead = {"rule": f"✅ Merged by itself\nThe reviewer found nothing to fix, checks passed, {who()} recommended "
+                    "merging and the change stays inside the listed paths. ",
+            "orchestrator": "✅ Merged by itself\nThe run's orchestrator chose to merge it, the reviewer found "
+                            "nothing to fix and checks passed. "}.get(by, "✅ Merged\n")
     return f"{lead}Merged into {req['base']}, {how}. {after}"
 
 
@@ -1310,7 +1337,7 @@ def _recover(req):
     elif req["kind"] == "build" and ("text" in answer or answer.get("action") == "send-back"):
         _feedback_from_build(req)
     elif req["kind"] == "build":
-        by_rule = answer.get("by") == "rule"
+        by_rule = answer.get("by") in BY_ITSELF
         try:
             pr = view(req["pr"], "state,headRefOid,mergeCommit", human_gh_env())
         except (OSError, core.CommandError, ValueError):

@@ -323,7 +323,7 @@ def test_a_fourth_failure_asks_the_human_once(pipe):
     assert req["held"] and req["status"] == "open" and req["choices"] == [pipeline.CHOICES]
     assert [o["label"] for o in req["questions"][0]["options"]] == pipeline.CHOICES
     assert req["questions"][0]["header"] == pipeline.QUESTION_HEADER
-    assert "stopped at task 1 (Do part one)" in req["questions"][0]["text"]
+    assert "Task 1 of 2, *Do part one*" in req["questions"][0]["text"]
     assert "still failing after 3 fix rounds" in req["questions"][0]["text"]
     assert s["request"] == req["id"] and s["step"] == "coder" and len(s["sessions"]) == 1
     assert pipe["waits"][-1] == {"bridged": True} and pipe["board"]["cards"]["t_wait2"] == "blocked"
@@ -487,7 +487,8 @@ def test_a_blocked_note_stops_with_its_first_line_and_a_retry_deletes_it(pipe):
     note = Path(run(pipe)["worktree"]) / "BLOCKED.md"
     note.write_text("\nThe table   does not exist.\nMore.\n")
     settle(pipe)
-    assert "the coder is blocked: The table does not exist." in requests(pipe)[0]["questions"][0]["text"]
+    q = requests(pipe)[0]["questions"][0]["text"]
+    assert "the agent writing the code stopped." in q and "The table does not exist." in q
     assert checks(pipe) == []
     answer(pipe, "Retry")
     advance(pipe)
@@ -744,8 +745,7 @@ def test_a_plan_link_that_gh_briefly_refuses_waits_for_the_tick(pipe, monkeypatc
 def test_the_skip_option_says_what_happens_to_the_uncommitted_changes(pipe):
     stuck(pipe)
     options = requests(pipe)[0]["questions"][0]["options"]
-    assert options[1]["description"] == ("Leave this unticked and go on; this step's uncommitted changes are set aside "
-                                         "as a patch in the run's folder. The pull request stays a draft.")
+    assert options[1]["description"] == pipeline.SKIP_SAYS[None]
 
 
 def test_each_review_round_keeps_its_findings_in_the_run_folder(pipe):

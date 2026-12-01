@@ -338,8 +338,7 @@ def test_a_fix_that_changed_nothing_never_ships_the_p1_as_ready(br, monkeypatch)
     monkeypatch.setattr(publish, "publish", lambda run, **kw: None)  # head stays where it was
     settle(br)
     [req] = requests(br)
-    assert "the branch fix changed nothing: the branch review's p1 findings are still open" in (
-        req["questions"][0]["text"])
+    assert "the agent fixing the branch review's most serious findings changed nothing." in req["questions"][0]["text"]
     assert state(br)["step"] == "branch-fix" and br["ready"] == 0
 
 
@@ -349,7 +348,8 @@ def test_a_blocked_reviewer_stops_the_branch_review_and_the_rereview(br):
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("\nno network here\n")
     reviewed(br, [], [])
-    assert "the reviewer is blocked: no network here" in requests(br)[0]["questions"][0]["text"]
+    q = requests(br)[0]["questions"][0]["text"]
+    assert "the agent reviewing the code stopped." in q and "no network here" in q
     assert br["comments"] == [] and state(br)["step"] == "branch-review"
 
 
@@ -359,7 +359,8 @@ def test_a_blocked_rereviewer_stops_before_reading_findings(br):
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("no network here\n")
     settle(br)
-    assert "the reviewer is blocked: no network here" in requests(br)[0]["questions"][0]["text"]
+    q = requests(br)[0]["questions"][0]["text"]
+    assert "the agent reviewing the code stopped." in q and "no network here" in q
     assert [m for m, _ in br["comments"]] == ["branch-review"]
 
 
@@ -542,7 +543,7 @@ def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatc
     settle(br)
     [req] = requests(br)
     [skip] = [o["description"] for o in req["questions"][0]["options"] if o["label"] == "Skip"]
-    assert "plan removal and Deviations record" in skip and "draft" in skip and "patch" not in skip
+    assert "it removes the plan and notes what changed from it" in skip and "draft" in skip and "patch" not in skip
     answer(br, "Skip")
     advance(br)
     s = state(br)

@@ -250,7 +250,7 @@ def test_release_cards(cards, monkeypatch):
     asked = release.ask_failed("acme/app", failing, "srt is not on PATH", "step 1\nstep 2\nError: boom")
     cards.card("not-live", asked)
     monkeypatch.setattr(release, "notice", lambda *a: True)
-    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head: ("merge", None))
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
     merged = cards.build("merge", summary=MERGE)
     decisions.execute(merged["id"])
     cards.settled("pr-merged-by-itself", merged)

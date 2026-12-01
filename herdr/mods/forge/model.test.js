@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, decideOf, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -569,11 +569,11 @@ test("MUSTER_SCRIPT: runs against a stand-in engine, reads its status and the fl
   try {
     mkdirSync(`${dir}/bin`); mkdirSync(`${dir}/home`);
     assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // no command, no settings file
-    writeFileSync(`${dir}/bin/muster`, `#!/bin/sh\ncase "$1 $2" in "status --json") echo 'a warning'; echo '{"api": 1, "runs": [], "requests": []}';; "launch --help") echo 'usage: muster launch [--bug BUG] [--agent {claude}]';; *) exit 9;; esac\n`, { mode: 0o755 });
+    writeFileSync(`${dir}/bin/muster`, `#!/bin/sh\ncase "$1 $2" in "status --json") echo 'a warning'; echo '{"api": 1, "runs": [], "requests": []}';; "launch --help") echo 'usage: muster launch [--bug BUG] [--decide {ask,auto,yolo}] [--agent {claude}]';; *) exit 9;; esac\n`, { mode: 0o755 });
     assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // the command without its settings file
     writeFileSync(`${dir}/home/config.toml`, "");
     const v = musterView(musterEntry(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" })));
-    assert.deepEqual([v.backends, v.runs, v.has], [["files"], [], ["bug"]]);
+    assert.deepEqual([v.backends, v.runs, v.has], [["files"], [], ["bug", "decide"]]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test("kindFor and musterCmd: Herdr's agent key as the engine's kind; the program per backend", () => {
@@ -701,6 +701,11 @@ test("a hand-off's input and its launch arguments: one shape per start", () => {
   assert.deepEqual(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", issue: 42 }), [...head, "--plan", "docs/plans/x.md", "--agent", "claude", "--issue", "42"]);
   assert.deepEqual(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: " node --test show/*.test.mjs " }), [...head, "--brief", "/tmp/b.md", "--role", "coder", "--verify=node --test show/*.test.mjs", "--agent", "claude"]);
   assert.deepEqual(handOffArgv({ ...base, from: "bug", file: "/tmp/b.md" }), [...head, "--bug", "/tmp/b.md", "--agent", "claude"]);
+  assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md", decide: "auto" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude", "--decide", "auto"]);
+  assert.equal(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: "t", decide: "yolo" }).includes("--decide"), false);
+  assert.equal(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", decide: "ask" }).includes("--decide"), false);
+  assert.equal(decideOf("routing: on\ndecide: yolo\n"), "yolo"); assert.equal(decideOf("decide: auto"), "auto");
+  for (const t of ["decide: yolo please", "decide: always", null]) assert.equal(decideOf(t), null);
 });
 
 test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {

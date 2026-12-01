@@ -327,6 +327,8 @@ def prompt(name, **values) -> str:
     for key in template.get_identifiers():
         if key.startswith("standard_"):
             values.setdefault(key, standard(key[len("standard_"):].replace("_", "-")))
+        elif key == "plain_words":
+            values.setdefault(key, (PROMPTS / "plain-words.md").read_text().strip("\n"))
     return template.substitute(values)
 
 

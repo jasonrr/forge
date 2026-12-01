@@ -1443,6 +1443,16 @@ def test_a_walled_roles_event_files_are_fed_in_order_through_the_hooks_code_whit
     assert list((d / "cache" / "events").iterdir()) == []
 
 
+def test_a_walled_orchestrators_session_end_is_dropped_and_a_coders_is_fed(board, fed):
+    """Issue 174: the orchestrator shares the coder's events folder, and after a send-back its session end must not finish."""
+    d = walled_run(pipeline="x")
+    event_file(d, 1, "session-end", {"hook_event_name": "SessionEnd", "reason": "quit", "orchestrator": True})
+    event_file(d, 2, "session-end", {"hook_event_name": "SessionEnd", "reason": "quit", "orchestrator": "yes"})
+    events.drain(d)
+    assert fed == [("t_walled", "session-end", {"hook_event_name": "SessionEnd", "reason": "quit"})]
+    assert list((d / "cache" / "events").iterdir()) == []
+
+
 def test_a_walled_roles_heartbeat_is_evidence_and_nothing_else(board, monkeypatch):
     d = walled_run()
     progress.touch("t_walled", "launched", "{}")

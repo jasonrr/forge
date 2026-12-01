@@ -512,3 +512,17 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - An interactive Codex launch passed only `--no-daemon` (the mod forwarded Herdr's program `run` unchanged; the start and plan skills spelled the same argv) → Codex's default `workspace-write` sandbox kept the network off and the worktree's git directory read-only, so every `gh` call and commit asked for approval. `--no-daemon` is about the background server only. All three paths now add `--dangerously-bypass-approvals-and-sandbox`, as the engine's plain run does; `engine/tests/contract/agents.json` holds the argv and `contract.test.js` checks both skills and `launchArgv` against it.
 - Herdr's programs.json can change the `run` of the built-in `codex` key, not only add new keys → appending a flag by key alone breaks or overrides the person's own command (Codex 0.171 exits on the bypass beside `--yolo`, `-a` or `--approve-for-me`, and the bypass silently beats `--sandbox read-only`). `launchArgv` adds nothing when the run already sets a sandbox, an approval policy or a profile.
+
+## muster: orchestrator (2026-12-01)
+
+- A prompt submitted in any pane of a run ends every open question of that run (`bridge.settle`, called by `adhoc.handle` with no `keep`) → a second agent muster prompts in the same run (the orchestrator) would end the very question it was given. Keep a question the run itself holds out of `decisions.open_requests`, which every channel, status and `bridge.settle` read, rather than patching each reader.
+- A run whose card completes is marked closed by the flush, which never calls `advance` for it again (`runs.flush`) → whatever a run must do at its end (close a pane, post a comment, ask one more question) goes before `adhoc.complete`, not in `advance`'s finished branch.
+- `ensure_sessions` made every session it delivered the run's own pane (`run["launch"]`), the one a send-back reaches → a session that is not a step's must be kept out of it, or a send-back types into the wrong agent.
+
+## orchestrator (PR #173, 2026-12-01)
+
+- A plan that says existing assertions "keep passing as written" after a wording change (T7: `SKIP_SAYS`, `what_stopped`) → grep the old strings in every test before saying so; five assertions in three other test files had to change.
+- A task that adds a keyword argument to a function other tests fake (T8: `release.merge_rule(..., by=)`) → list every fake of that function in the task's files, or its first run breaks suites outside the file list.
+- An implementer brief that only cites the standard's "test first" line → sonnet implementers wrote tests and code in one pass on T2 and T3; an explicit "paste the failing output before production code" line in the brief fixed it from T4 on.
+- Per-task reviews that each read one task's diff passed every task clean, and the branch review still found three p1s, all in crash/replay windows between saves and side effects (build_done, rewait, a shared Stop marker) → a plan that adds a new step with a side effect (a merge, a card completion) should name its replay test per save point, not leave it to review.
+- Several sessions sharing one per-run hook marker (the Stop mtime, the session-end event) → a new role's session can end another role's turn; give a new session kind its own marker before it ships (issue #174 is the remaining case).

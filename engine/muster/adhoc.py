@@ -42,8 +42,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, pi, progress, publish,
-               roles, runs, sandbox)
+from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
+               publish, roles, runs, sandbox)
 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
@@ -327,7 +327,7 @@ def role_prepare(run, path, git_dir):
     run.setdefault("git_dir", str(roles.common_git_dir(run["tree_git_dir"])))
     run.setdefault("git_pointer", pointer.read_text() if pointer.is_file() else "")
     contract = roles.resolve(run)
-    for name in ("cache", "scratch", "cache/tmp"):
+    for name in ("cache", "scratch", "orchestrator", "cache/tmp"):
         (directory / name).mkdir(parents=True, exist_ok=True)
     # The role's shell commands find the worktree's tools first, as the verify command does (sandbox.env). Through
     # Claude Code's CLAUDE_ENV_FILE, not the pane's PATH: that would let a repo's node_modules/.bin/claude replace
@@ -357,7 +357,7 @@ def role_footer(run, contract):
     check = "" if claude_kind else "\n" + config.prompt("role-tool-paths")
     return "\n" + config.prompt(contract["prompt"], card=run["card"], repo=run["repo"], branch=run["branch"],
                                 base=run["base"], cache=directory / "cache", scratch=directory / "scratch",
-                                verify=run.get("verify") or "", command_check=check) + "\n"
+                                orchestrator=directory / "orchestrator", verify=run.get("verify") or "", command_check=check) + "\n"
 
 
 def said(text, limit=300):
@@ -377,7 +377,7 @@ def blocked_reason(contract):
         return None
     with open(blocked, errors="replace") as note:
         lines = note.read(4096).strip().splitlines()
-    return said(lines[0]) if lines else "(no reason given)"  # an empty note is still a block
+    return said(decisions.redact(lines[0])) if lines else "(no reason given)"  # an empty note is still a block
 
 
 def finish(run):
@@ -474,7 +474,7 @@ def relaunch(run, prepare_text):
 
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
-               agent=None, bug=None, issue=None, card=None, deploy=None):
+               agent=None, bug=None, issue=None, card=None, deploy=None, decide=None):
     """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
@@ -483,6 +483,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     issue: the GitHub issue number the run's pull request closes; branch may then be None.
     card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" card).
     deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
+    decide: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
     from . import intake, pipeline  # lazy: pipeline imports adhoc at module level
@@ -494,6 +495,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                                "the run whose pull request closes it")
     if deploy is not None and bug is None:
         raise core.LaunchError("deploy goes with bug")
+    if decide is not None and decide not in orchestrator.LEVELS:
+        raise core.LaunchError(f"--decide is one of {', '.join(orchestrator.LEVELS)}")
+    if decide not in (None, "ask") and not (plan or design or bug is not None):
+        raise core.LaunchError("--decide goes with --plan, --design or --bug: only those runs ask questions an "
+                               "orchestrator can answer")
     own = issue is not None and not branch  # the issue's own branch: config.require checked its prefix
     branch = branch or (f"{config.settings['branch_prefix']}{issue}" if own else None)
     if not branch:
@@ -506,6 +512,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError("--role reviewer runs only inside a pipeline (--plan)")
     if role == "planner":
         raise core.LaunchError("--role planner runs only inside a pipeline (--design)")
+    if role == "orchestrator":
+        raise core.LaunchError("--role orchestrator runs only inside a pipeline, at --decide auto or yolo")
     kind = agent or config.settings["agent_kind"]
     codex_home = None
     refused = (roles.host_refusal(kind) if kind in roles.ROLE_KINDS else
@@ -571,7 +579,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         reach = {chosen}
         if plan or design or bug is not None:  # branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any tier
             reach |= {pipeline.FIX_TIER, roles.reviewer_model(repo), *(t["model"] for t in tasks),
-                      *(config.TIERS if design or bug is not None else ())}
+                      *(config.TIERS if design or bug is not None else ()),
+                      *((orchestrator.TIER,) if decide not in (None, "ask") else ())}
         for each in reach:
             roles.tier(kind, each)
         if kind in ("pi", "omp"):  # each start checks again (pi.write, omp.write); here before any card or worktree
@@ -666,6 +675,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             run["issue"] = issue
         if deploy is not None:
             run["deploy"] = deploy
+        if decide is not None:
+            run["decide"] = decide
         if role:
             rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
@@ -775,7 +786,7 @@ def launch(args):
         run = launch_run(args.cwd, args.branch, args.title, args.brief, args.base,
                          args.model, getattr(args, "role", None), getattr(args, "verify", None), plan, design,
                          getattr(args, "agent", None), bug=read_bug(bug) if bug else None,
-                         issue=getattr(args, "issue", None))
+                         issue=getattr(args, "issue", None), decide=getattr(args, "decide", None))
     except runs.ERRORS as error:
         print(f"muster launch: {' '.join(str(error).split())}", file=sys.stderr)
         return 1
@@ -876,6 +887,8 @@ def hook(args):
             return 1
         core.prepare_env()
         return events.propose(card, args.url)
+    if event == "session-end" and getattr(args, "orchestrator", False):
+        return 0  # issue 174: its end is not the coder's, and a finish would publish a standby coder's half-done work
     return handle(card, event, sys.stdin)
 
 

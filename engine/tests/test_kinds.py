@@ -574,6 +574,7 @@ def test_a_pi_or_omp_role_with_no_agent_domains_is_refused_before_any_credential
     ("role-planner", "read,bash,edit,write,grep,find,ls", "read,bash,edit,write,grep,glob"),
     ("role-debugger", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
     ("role-reviewer", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
+    ("role-orchestrator", "read,bash,write,grep,find,ls", "read,bash,write,grep,glob"),
 ])
 def test_a_coder_and_a_planner_get_an_edit_tool_on_pi_and_omp(harness, tmp_path, prompt, pi_tools, omp_tools):
     for adapter, want, model in ((pi, pi_tools, "openai/x"), (omp, omp_tools, "openrouter/x")):
@@ -706,6 +707,19 @@ def test_in_a_walled_role_the_extension_writes_one_event_file_per_event_and_neve
     assert {n.split("-", 1)[1] for n in names} == {"prompt", "stop", "session-end"}
     prompts = [json.loads((events_dir / n).read_text()) for n in names if n.endswith("-prompt")]
     assert any(p.get("hook_event_name") == "UserPromptSubmit" and isinstance(p.get("prompt"), str) for p in prompts)
+
+
+@pytest.mark.skipif(node_strips_types() is None, reason="node is missing or too old to strip types")
+@pytest.mark.parametrize("hook, stamped", [("hook.sh --orchestrator", True), ("hook.sh", None)])
+def test_the_extension_stamps_the_orchestrators_session_end_file_from_its_hook_command(hook, stamped, tmp_path):
+    """Issue 174: a walled orchestrator's hook command names it (--orchestrator); its event file must carry that."""
+    events_dir = tmp_path / "cache" / "events"
+    (tmp_path / "driver.mjs").write_text(DRIVER)
+    subprocess.run([node_strips_types(), "--experimental-strip-types", str(tmp_path / "driver.mjs"), str(pi.EXTENSION),
+                    str(tmp_path)], check=True, timeout=60, capture_output=True,
+                   env={**os.environ, "MUSTER_HOOK": hook, "MUSTER_AGENT": "pi", "MUSTER_EVENTS": str(events_dir)})
+    [end] = [json.loads(p.read_text()) for p in events_dir.iterdir() if p.name.endswith("-session-end")][:1]
+    assert end.get("orchestrator") is stamped
 
 
 @pytest.mark.parametrize("adapter, folder", [(pi, "pi-agent-1"), (omp, "omp-1"), (pi, "cache"), (pi, "cache/tmp")])

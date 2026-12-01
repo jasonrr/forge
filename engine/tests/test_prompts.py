@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import adhoc, cleanup, config, core, decisions, hold, intake, launcher, pipeline
+from muster import adhoc, cleanup, config, core, decisions, hold, intake, launcher, pipeline, runs
 
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
@@ -91,7 +91,7 @@ def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
     tracked = (ls() | ls("--others", "--exclude-standard")) - ls("--deleted")  # a new prompt not yet staged is in no index
     source = "".join(p.read_text() for p in [ROOT / "__init__.py", *(ROOT / "muster").glob("*.py")])
     named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"builder-workflow",
-                                                                                "role-coder", "role-debugger", "role-reviewer", "role-planner"}
+                                                                                "role-coder", "role-debugger", "role-reviewer", "role-planner", "role-orchestrator", "plain-words"}
     named |= {f"standards/{n}" for n in ("design", "review", "plan-format", "implement", "debug")}
     assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == tracked
 
@@ -99,6 +99,12 @@ def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
 def role_prompt(role):
     run = {"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main", "verify": "true"}
     return adhoc.role_footer(run, {"prompt": role})
+
+
+def test_the_orchestrator_prompt_names_its_folder_and_answer_file():
+    text = role_prompt("role-orchestrator")
+    assert str(runs.run_dir("t_1") / "orchestrator") in text and "answer-<n>.json" in text
+    assert "A role's own request to skip or stop its" in text
 
 
 def prompts_copy(tmp_path, monkeypatch):

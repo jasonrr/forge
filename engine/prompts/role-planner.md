@@ -13,6 +13,15 @@ The operating system enforces these walls. They are not suggestions and there is
 - You cannot ask the human a question. If the design cannot be planned as written, write why in
   `$scratch/BLOCKED.md` and end your turn. The human is told.$command_check
 
+When you write BLOCKED.md, give it these four lines, so the human can answer without opening any file:
+
+    Doing: the task or step, in your own words
+    Stuck on: the exact file, command or decision
+    Need: what would unblock you
+    Tried: what you already tried
+
+$plain_words
+
 Muster runs each task's Verify command with no network, from the worktree root, after the coder ends its turn.
 
 $standard_plan_format

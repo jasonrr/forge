@@ -23,7 +23,7 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | Command | Run by | What it does |
 |---|---|---|
 | `hermes muster tick [--dry-run]` | cron, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
-| `hermes muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--branch` may be left out only with `--issue`. |
+| `hermes muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--decide ask|auto|yolo]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--branch` may be left out only with `--issue`. `--decide` goes with `--plan`, `--design` or `--bug`. |
 | `hermes muster open --cwd <dir> --label "<label>"` | Hermes agent | Opens an [analysis workspace](#analysis-workspaces). |
 | `hermes muster recover <card> [--resend] [--adopt]` | you | Retries a failed launch. See [recovery](#recovery). |
 | `hermes muster cleanup [--dry-run]` | cron, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
@@ -220,10 +220,12 @@ A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix)
 Skip leaves the pull request a draft and blocks the card with what was skipped. Answer it where you answer any
 question (chat, or `muster decisions`).
 
+**An orchestrator that decides for you.** `--decide ask` (the default, and every run before this) starts none. At `auto` the first question about stuck work (a role blocked, a task or the branch still failing after its rounds, a coder that changed nothing, a pull request not finished) starts one more agent, shut in like the others, in its own tab, until the run ends. It is given each question in `<run>/orchestrator/question-<n>.md` and answers in `answer-<n>.json`. Muster checks its choice and, when the level allows it, answers the request as a tap would, with `by: orchestrator` and its reason in the request's audit trail. You are not asked while it holds a question. You are asked, with its lines above the question, when it chooses "ask", chooses what the level does not allow, writes a file muster cannot use, does not answer within 10 minutes, shows a dialog in its tab, its session fails twice, or it already answered that step of that task twice. Your own answer wins whenever it comes first. At `yolo` it also answers a plan still failing its review, the root cause (Fix it or Leave it; never Roll back, and never for a release that is not live), and the finished pull request: it merges only when the pull request has checks and every one passed, the branch review was clean at that commit and the change stays inside `merge_paths` when the repo sets them, through the same merge a tap makes; it sends back once per run; a merge is not a release. A session or the network failing twice, a dialog, an unpublished final record, Roll back, Release and Not live stay yours at every level.
+
 A pipeline run keeps these in `<data dir>/runs/<card>/`: `pipeline.json` (the task list, the current step, the
 sessions and the open request), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
 session `n`), `scratch/findings*.json` (what each reviewer wrote last) and `findings.jsonl` (every round's findings, one line a
-round: the time, the step, the task and the findings).
+round: the time, the step, the task and the findings), `orchestrator/` (its questions and answers) and `orchestrator.jsonl` (one line per answer or hand-up). The answers are posted as one pull request comment when the run ends.
 
 A repo that names a deploy branch has one record, `<data dir>/release/<owner>__<name>.json`. Its keys are `repo`,
 `branch` (the deploy branch), `base`, `since` (when the rules were first read), `live` (the last commit checked live),
@@ -524,6 +526,7 @@ The `muster` command (no Hermes) shows and answers requests from the command lin
 commands refuse: answer in your chat channel. A builder pane cannot run `answer` or `ledger`.
 
 - `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked cards.
+  A question the run's orchestrator holds is not sent to any channel or page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.
 - `muster decisions show <id>` prints one request as JSON. An id is 16 lowercase hex characters.
 - `muster decisions answer <id> ...` answers one request:
   - a question: `--choice <label>` once per question (a multi-select takes a JSON array), or `--text <words>` for a
@@ -566,7 +569,7 @@ carries `"api": 1`.
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
   `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,
   `branch`, `sha` and `changes`, or null.
-  A bug run adds the `step` values `debug`, `root-cause` and `left`.
+  A bug run adds the `step` values `debug`, `root-cause` and `left`. A run adds the `step` value `build` (at yolo, the run's orchestrator reviews the finished pull request).
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
   could not be read. It also refuses what stopped earlier runs: a Verify with a `-k` filter, a Verify that runs a
   whole suite with no test file named, and a `mktemp` with no template anywhere in the plan.

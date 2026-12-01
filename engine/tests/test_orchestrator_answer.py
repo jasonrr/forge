@@ -1,0 +1,242 @@
+"""orchestrator answers: an allowed answer is applied through the request a tap answers, anything else is handed to
+the human, and the run's end closes the orchestrator and posts its answers."""
+
+import json
+import os
+
+import muster.decisions as decisions
+import muster.orchestrator as orchestrator
+import muster.pipeline as pipeline
+import muster.progress as progress
+import muster.runs as runs
+from tests.test_orchestrator_hold import (CHOICES, STUCK, answers, ask, auto, logged, orch, stopped,  # noqa: F401
+                                          text)
+from tests.test_pipeline_loop import PR, advance, answer, closed, requests, run, state  # noqa: F401
+from tests.test_role_runs import srt  # noqa: F401 - fixture
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
+
+
+def handed_up(p, req):
+    got = decisions.load(req["id"])
+    assert got["status"] == "open" and got["holder"] is None
+    assert req["id"] in [r["id"] for r in decisions.open_requests()]
+    assert len(p["waits"]) == 1
+    return text(req)
+
+
+def coders(p):
+    return [r["pane"] for r in state(p)["sessions"] if r["role"] == "coder"]
+
+
+def test_an_allowed_skip_is_applied_as_a_tap_is(auto):
+    req = stopped(auto)
+    answers(auto, 1, choice="Skip", reason="the task is done already", remembered="x")
+    advance(auto)
+    got = decisions.load(req["id"])
+    assert got["status"] == "done" and got["outcome"] == pipeline.OUTCOMES["skip"]
+    [part] = [e for e in got["audit"] if e["step"] == "part"]
+    assert part["by"] == "orchestrator" and part["reason"] == "the task is done already"
+    assert got["answered_by"] == "orchestrator" and got["holder"] is None
+    assert state(auto)["tasks"][0]["state"] == "skipped" and state(auto)["at"] == 1
+    [line] = logged(auto)
+    assert line["applied"] is True and line["remembered"] == "x"
+    assert state(auto)["orchestrated"] == [["coder", 0]]
+
+
+def test_a_retry_with_a_note_starts_a_fresh_coder_with_it(auto):
+    req = stopped(auto)
+    [before] = coders(auto)
+    answers(auto, 1, choice="Retry", note="use the fixture in conftest")
+    advance(auto)
+    assert state(auto)["note"] == pipeline.BY_ORCH + "use the fixture in conftest"
+    [after] = coders(auto)
+    assert after != before
+    assert decisions.load(req["id"])["status"] == "done"
+
+
+def test_ask_hands_it_to_the_human_with_its_lines(auto):
+    req = stopped(auto)
+    answers(auto, 1, choice="ask", reason="it needs a login", looked="BLOCKED.md", lean="Skip")
+    advance(auto)
+    said = handed_up(auto, req)
+    assert said.startswith("The run's orchestrator did not answer this: it handed this to you, saying: it needs a login")
+    assert "What it looked at (its own words): BLOCKED.md" in said and "It would pick: Skip" in said
+
+
+def test_a_choice_the_level_does_not_allow_is_handed_up(auto, monkeypatch):
+    monkeypatch.setitem(orchestrator.TABLE, ("Pipeline", "stuck"), {"auto": ("Retry",)})
+    req = stopped(auto)
+    answers(auto, 1, choice="Skip")
+    advance(auto)
+    assert "which this run leaves to you" in handed_up(auto, req)
+    assert state(auto)["tasks"][0]["state"] == "pending"
+
+
+def test_an_unusable_answer_file_is_handed_up(auto, tmp_path):
+    req = stopped(auto)
+    good = tmp_path / "good.json"
+    good.write_text(json.dumps({"choice": "Skip"}))
+    os.symlink(good, runs.run_dir(auto["card"]) / "orchestrator" / "answer-1.json")
+    auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "idle"
+    progress.touch(auto["card"], "stop")
+    advance(auto)
+    assert "its answer file cannot be used" in handed_up(auto, req)
+
+
+def test_a_session_that_fails_twice_hands_it_up(auto):
+    req = stopped(auto)
+    auto["world"].agents.pop(orch(auto)["pane"])
+    advance(auto)
+    assert decisions.load(req["id"])["holder"] == "orchestrator" and auto["waits"] == []
+    auto["world"].agents.pop(orch(auto)["pane"])
+    advance(auto)
+    assert "failed twice" in handed_up(auto, req)
+
+
+def test_no_answer_by_the_deadline_hands_it_up_and_keeps_the_pane(auto):
+    req = stopped(auto)
+    s = state(auto)
+    s["asking"]["at"] -= pipeline.ORCH_MAX + 1
+    pipeline.save(auto["card"], s)
+    advance(auto)
+    assert handed_up(auto, req).startswith(
+        "The run's orchestrator did not answer this: it did not answer in 10 minutes")
+    assert orch(auto)["pane"] not in closed(auto)
+
+
+def test_the_human_who_answers_first_wins(auto):
+    req = stopped(auto)
+    panes = set(auto["world"].agents)
+    answer(auto, "Stop the pipeline")
+    answers(auto, 1, choice="Retry")
+    advance(auto)
+    assert state(auto)["step"] == "stopped"
+    got = decisions.load(req["id"])
+    assert got["outcome"] == pipeline.OUTCOMES["stop"] and got["holder"] is None
+    assert not set(auto["world"].agents) - panes
+    assert logged(auto)[-1]["handed_up"] == "the human answered first"
+
+
+def test_the_run_s_end_closes_the_orchestrator_and_posts_its_answers_once(auto):
+    s = state(auto)
+    s["pr"] = PR
+    pipeline.save(auto["card"], s)
+    stopped(auto)
+    pane = orch(auto)["pane"]
+    answers(auto, 1, choice="Stop the pipeline")
+    advance(auto)
+    assert state(auto)["step"] == "stopped"
+    assert pane in closed(auto) and state(auto)["orchestrator"] is None
+    [(_, body)] = [c for c in auto["comments"] if c[0] == "orchestrator"]
+    assert "Question 1" in body and "Stop the pipeline" in body
+    advance(auto)
+    assert len([c for c in auto["comments"] if c[0] == "orchestrator"]) == 1
+
+
+def test_a_lost_question_is_handed_up(auto):
+    req = stopped(auto)
+    s = state(auto)
+    s["asking"] = None
+    pipeline.save(auto["card"], s)
+    advance(auto)
+    assert handed_up(auto, req).startswith(
+        "The run's orchestrator did not answer this: muster lost track of the question it gave the orchestrator")
+
+
+def test_a_dialog_hands_it_up_and_its_pane_stays_open_at_the_end(auto):
+    req = stopped(auto)
+    auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "blocked"
+    advance(auto)
+    assert "its session shows a dialog" in handed_up(auto, req)
+    pane = orch(auto)["pane"]
+    answer(auto, "Stop the pipeline")
+    advance(auto)
+    assert state(auto)["step"] == "stopped" and pane not in closed(auto)
+
+
+def test_at_ask_the_run_ends_as_before(ask):
+    stopped(ask)
+    answer(ask, "Stop the pipeline")
+    advance(ask)
+    assert state(ask)["step"] == "stopped"
+    assert not [c for c in ask["comments"] if c[0] == "orchestrator"]
+    assert not (runs.run_dir(ask["card"]) / "orchestrator.jsonl").exists()
+
+
+def test_the_orchestrator_s_stop_is_never_a_coder_s_turn_end(auto):
+    stopped(auto)
+    answer(auto, "Retry")  # the human answers first; the orchestrator is still at work
+    advance(auto)
+    pane = state(auto)["sessions"][-1]["pane"]
+    assert state(auto)["orchestrator"] and state(auto)["sessions"][-1]["role"] == "coder"
+    auto["world"].agents[pane]["agent_status"] = "idle"
+    auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "idle"
+    progress.touch(auto["card"], "stop")  # the orchestrator's Stop hook: the same marker
+    assert pipeline.turn_ended(run(auto), state(auto)) is False
+
+
+def test_a_hand_up_cut_before_asking_is_cleared_still_pages_the_human(auto):
+    req = stopped(auto)
+    decisions.update(req["id"], holder=None)  # hand_up's first write; the stop came before state["asking"] = None
+    assert state(auto)["asking"]["request"] == req["id"]
+    advance(auto)
+    assert len(auto["waits"]) == 1
+
+
+def test_a_question_file_that_was_never_written_is_written_before_the_session_is_prompted(auto):
+    stopped(auto)
+    question = runs.run_dir(auto["card"]) / "orchestrator" / "question-1.md"
+    s = state(auto)
+    s["orchestrator"] = None  # muster died between saving asking and the session
+    pipeline.save(auto["card"], s)
+    question.unlink()
+    advance(auto)
+    assert question.is_file() and "Retry" in question.read_text()
+    assert orch(auto)["role"] == "orchestrator"
+
+
+def test_a_write_that_fails_once_is_retried(auto, monkeypatch):
+    real, calls = pipeline.write_question, []
+
+    def write_question(*a):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real(*a)
+    monkeypatch.setattr(pipeline, "write_question", write_question)
+    stopped(auto)
+    assert (runs.run_dir(auto["card"]) / "orchestrator" / "question-1.md").is_file()
+
+
+def test_the_orchestrator_s_skip_stop_and_retry_are_not_the_human_s(auto, monkeypatch):
+    stopped(auto)
+    answers(auto, 1, choice="Retry", note="use the fixture")
+    advance(auto)
+    note = state(auto)["note"]
+    brief = pipeline.coder_brief(state(auto)["tasks"][0], None, note)
+    assert "## A note from the run's orchestrator" in brief and "from the human" not in brief
+    assert "use the fixture" in brief
+
+    stopped(auto)
+    answers(auto, 2, choice="Skip")
+    advance(auto)
+    assert "skipped by the run's orchestrator" in pipeline.checklist(state(auto)["tasks"])
+    assert "skipped by the human" not in pipeline.checklist(state(auto)["tasks"])
+
+
+def test_the_orchestrator_s_stop_is_not_called_the_human_s(auto, monkeypatch):
+    seen = []
+    real = pipeline.core.kanban
+    monkeypatch.setattr(pipeline.core, "kanban", lambda *a, **kw: (seen.append(a), real(*a, **kw))[1])
+    stopped(auto)
+    answers(auto, 1, choice="Stop the pipeline")
+    advance(auto)
+    [text] = [a[-1] for a in seen if a[:1] == ("block",)]
+    assert "stopped by the run's orchestrator" in text and "by the human" not in text
+
+
+def test_the_card_of_a_skip_the_orchestrator_chose_names_it(auto):
+    stopped(auto)
+    answers(auto, 1, choice="Skip")
+    advance(auto)
+    assert decisions.skipper(auto["card"]) == pipeline.WHO

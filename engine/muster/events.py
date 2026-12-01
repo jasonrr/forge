@@ -745,6 +745,8 @@ def take(card, folder, name):
         log(f"{card}: event {name!r} dropped: {error}")
         return None
     event, clean = match.group(1), {"hook_event_name": payload["hook_event_name"]}
+    if event == "session-end" and payload.get("orchestrator") is True:
+        return None  # issue 174: the orchestrator's end is not the coder's; a finish would publish a standby coder's half-done work
     if clean["hook_event_name"] == "UserPromptSubmit" and isinstance(payload.get("prompt"), str):
         clean["prompt"] = payload["prompt"]
     if event == "session-end":
