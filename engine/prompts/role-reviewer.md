@@ -13,6 +13,15 @@ The operating system enforces these walls. They are not suggestions and there is
 - You cannot ask the human a question. If you cannot review, write why in `$scratch/BLOCKED.md` and end
   your turn. The human is told.$command_check
 
+When you write BLOCKED.md, give it these four lines, so the human can answer without opening any file:
+
+    Doing: the task or step, in your own words
+    Stuck on: the exact file, command or decision
+    Need: what would unblock you
+    Tried: what you already tried
+
+$plain_words
+
 Run the task's own check and any probe you need. A wider run, such as a repository's whole test suite, can fail here
 for reasons of the walls and is run outside them by the coordinator: do not run it, and do not try to prove such
 a failure is not the change's own.

@@ -375,9 +375,9 @@ def test_a_failed_release_offers_roll_back_first(deployed, monkeypatch):
     q = req["questions"][0]
     assert req["choices"] == [["Roll back", "Fix it", "Leave it"]]
     assert [o["label"] for o in q["options"]] == ["Roll back", "Fix it", "Leave it"]
-    assert q["text"].startswith("The release of o/r to production at ccccccc is not live. The root cause is found.")
-    assert CAUSE in q["text"] and q["text"].endswith("Roll back, fix it, leave it, or type a note to fix it with that "
-                                                     "note.")
+    assert q["text"].startswith("The release of o/r to production at ccccccc is not live. The agent looking for the "
+                               "reason found it:")
+    assert CAUSE in q["text"] and q["text"].rsplit("\n\n", 1)[1].startswith("Muster would pick Roll back: ")
     assert req["release"] == {"ask": "not-live", "repo": "o/r", "branch": "production", "sha": "c" * 40,
                               "changes": []}
 
@@ -388,7 +388,7 @@ def test_a_failed_release_that_cannot_roll_back_offers_two(deployed, monkeypatch
     asked(p)
     [req] = requests(p)
     assert req["choices"] == [["Fix it", "Leave it"]] and req["release"]["ask"] == "not-live"
-    assert req["questions"][0]["text"].endswith("Fix it, leave it, or type a note to fix it with that note.")
+    assert req["questions"][0]["text"].rsplit("\n\n", 1)[1].startswith("Muster would pick Fix it: ")
 
 
 def test_roll_back_starts_the_revert_and_ends_the_run_as_leave_it_does(deployed):

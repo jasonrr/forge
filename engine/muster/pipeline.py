@@ -40,13 +40,19 @@ QUESTION_HEADER = "Pipeline"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
 SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
-    None: "Leave this unticked and go on; this step's uncommitted changes are set aside as a patch in the run's "
-          "folder. The pull request stays a draft.",
-    "plan": "There is no plan to go on with: this ends the run, as Stop does.",
-    "plan-review": "Accept the plan as written and build it. The pull request stays a draft.",
-    "unpushed": "Block the card: the plan removal and Deviations record {what}. The pull request stays a draft.",
-    "debug": "There is no root cause to go on with: this ends the run, as Stop does.",
+    None: "Leave this task undone and go on to the next one. What this step changed is saved as a patch file in the "
+          "run's folder. The pull request stays a draft.",
+    "plan": "There is no plan to go on with, so this ends the run, like Stop.",
+    "plan-review": "Use the plan as it is and start building it. The pull request stays a draft.",
+    "unpushed": "Stop here. The pull request stays a draft, because the last commit (it removes the plan and notes what "
+                "changed from it) {what}.",
+    "debug": "There is no cause to go on with, so this ends the run, like Stop.",
 }
+RETRY_SAYS = "Run this step again with a fresh agent. To give it a hint, type the hint instead of tapping."
+STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a draft."
+ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
+              "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
+_BLOCKED_HEAD = re.compile(r"the (coder|reviewer|planner|debugger) is blocked")
 ROOT_HEADER = "Root cause"
 ROOT_CHOICES = ["Fix it", "Leave it"]
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
@@ -1424,20 +1430,24 @@ def ask_root_cause(run, state):
             deploy = run.get("deploy")
             back = bool(deploy) and release.can_roll_back(deploy)
             held, note = holds(run, state, ROOT_HEADER, None) if not deploy else (False, None)
-            found = (f"The release of {deploy['repo']} to {deploy['branch']} at {deploy['sha'][:7]} is not live. The "
-                     "root cause is found." if deploy else f"The root cause of {adhoc.said(run['title'], 120)} is found.")
-            text = (f"{found}\n\n{cause}\n\n"
-                    f"The script that shows the failure is {directory / 'repro.sh'}: read it before you run it. "
-                    "Fix it puts it in the design whole.\n\n"
-                    f"{'Roll back, fix it' if back else 'Fix it'}, leave it, or type a note to fix it with that note.")
+            found = (f"The release of {deploy['repo']} to {deploy['branch']} at {deploy['sha'][:7]} is not live. "
+                     "The agent looking for the reason found it:" if deploy else
+                     f"The agent looking for the cause of {adhoc.said(run['title'], 120)} found it:")
+            pick = ("Muster would pick Roll back: it puts back what was live before, and you can still fix the cause "
+                    "later." if back else
+                    "Muster would pick Fix it: the cause above comes with evidence. Read it first.")
+            text = (f"{found}\n\n{cause}\n\nWhat you need to decide: should muster fix this?\n\n"
+                    f"The script that shows the failure is {directory / 'repro.sh'}. An agent wrote it, so read it "
+                    f"before you run it.\n\n{pick}")
             if note:  # only the orchestrator's dialog kept it from answering: said first
                 text = orchestrator.lines(note) + "\n\n" + text
             options = [{"label": "Roll back", "description": (
-                "Reverts what that release carried, in one pull request. It is merged when its checks pass, released "
-                f"the same way and checked live. The root cause stays in {directory / 'root-cause.md'}: hand it off "
-                "as a bug when you want it fixed.")}] if back else []
-            options += [{"label": "Fix it", "description": "Plan and build a fix from this root cause, then open a "
-                                                          "pull request. You approve the root cause, not the plan."},
+                "Undo what that release changed, in one pull request. Muster merges it when its checks pass, releases "
+                f"it the same way and checks that it is live. The cause stays in {directory / 'root-cause.md'}: hand "
+                "it off as a bug when you want it fixed.")}] if back else []
+            options += [{"label": "Fix it", "description": "Muster plans a fix from this cause, builds it and opens a "
+                                                          "pull request. You approve the cause, not the plan. To add "
+                                                          "a note for the fix, type it instead of tapping."},
                         {"label": "Leave it", "description": "End here. Nothing is built."}]
             released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
                                     "sha": deploy["sha"], "changes": []}} if deploy else {}
@@ -1612,6 +1622,51 @@ def finish_tasks(run, state):
     goto(run, state, "branch-review")
 
 
+def subject(state):
+    """The work a question is about, by name: "Task 3 of 7, *Add the export button*", "The plan", ..."""
+    if state["step"] in TASK_STEPS and state["at"] < len(state["tasks"]):
+        task = state["tasks"][state["at"]]
+        return f"Task {task['n']} of {len(state['tasks'])}, *{adhoc.said(task['title'], 120)}*"
+    return {"debug": "Finding the cause", "root-cause": "Finding the cause", "plan": "The plan",
+            "plan-review": "The plan", "conclude": "The pull request"}.get(state["step"], "The branch review")
+
+
+def still_open(state):
+    """The check output or the findings still open, as fix, plan_fix and branch_review_step saved them."""
+    return f"\n\nWhat is still wrong:\n{state['feedback'][:1500]}" if state.get("feedback") else ""
+
+
+def what_stopped(run, state, why):
+    """The question's first part, what happened: the work by name, then what is stuck and why, in place of muster's
+    short reason. A reason with no wording of its own here is shown as it is."""
+    head = why.split(":", 1)[0].strip()
+    if role := _BLOCKED_HEAD.fullmatch(head):
+        note = blocked_note(contract(run, role[1]))
+        body = f"{ROLE_WORDS[role[1]]} stopped." + (f"\n{note}" if note else "")
+    elif re.fullmatch(r"task \d+ is still failing after \d+ fix rounds", head):
+        verify = state["tasks"][state["at"]]["verify"]
+        body = f"it is still failing after {MAX_ROUNDS} fix rounds. Its check is: {verify}" + still_open(state)
+    elif re.fullmatch(r"the plan is still failing after \d+ fix rounds", head):
+        body = f"the plan is still failing its review after {MAX_ROUNDS} rounds of fixes." + still_open(state)
+    elif head == "the coder changed nothing for this task":
+        body = "the agent writing the code ended its turn without changing any file."
+    elif head == "the branch fix changed nothing":
+        body = "the agent fixing the branch review's most serious findings changed nothing." + still_open(state)
+    else:
+        body = adhoc.said(why)
+    return f"{subject(state)}: {body}"
+
+
+def retry_because(why):
+    """The question's pick: muster would pick Retry, and why, in one sentence."""
+    if why.endswith("(muster already retried this step once)"):
+        return ("it already failed again after one fresh try, so look at the agent's tab first. To give it a hint, "
+                "type the hint instead of tapping.")
+    if _BLOCKED_HEAD.fullmatch(why.split(":", 1)[0].strip()):
+        return "the agent says above what it needs. If you can give it, type it as a hint instead of tapping."
+    return "a fresh agent often gets past this. To give it a hint, type the hint instead of tapping."
+
+
 def where(state):
     if state["step"] in ("debug", "root-cause"):
         return "the root cause"
@@ -1649,8 +1704,9 @@ def stop(run, state, why, unpushed=False):
     req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
                 and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
     if req is None:
-        text = (f"The pipeline for {adhoc.said(run['title'], 120)} stopped at {where(state)}.\n\n{adhoc.said(why)}"
-                "\n\nRetry, skip, stop, or type a note to retry with it.")
+        text = (f"The run for {adhoc.said(run['title'], 120)} stopped.\n\n{what_stopped(run, state, why)}\n\n"
+                "What you need to decide: what the run does next.\n\n"
+                f"Muster would pick Retry: {retry_because(why)}")
         if note:  # only the orchestrator's dialog or the cap kept it from answering: said first
             text = orchestrator.lines(note) + "\n\n" + text
         # No core.display: the channel applies it to question text itself (channels/shared.py).
@@ -1658,12 +1714,11 @@ def stop(run, state, why, unpushed=False):
             "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
             run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
             questions=[{"text": text, "header": QUESTION_HEADER, "multi": False, "options": [
-                {"label": "Retry",
-                 "description": "Run this step again in a fresh session. Type a note instead to retry with it."},
+                {"label": "Retry", "description": RETRY_SAYS},
                 {"label": "Skip",
                  "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
                  SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
-                {"label": "Stop the pipeline", "description": "End the run here. The pull request stays a draft."}]}],
+                {"label": "Stop the pipeline", "description": STOP_SAYS}]}],
             choices=[CHOICES])
     state["request"] = req["id"]
     save(card, state)

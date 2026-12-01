@@ -91,7 +91,7 @@ def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
     tracked = (ls() | ls("--others", "--exclude-standard")) - ls("--deleted")  # a new prompt not yet staged is in no index
     source = "".join(p.read_text() for p in [ROOT / "__init__.py", *(ROOT / "muster").glob("*.py")])
     named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"builder-workflow",
-                                                                                "role-coder", "role-debugger", "role-reviewer", "role-planner", "role-orchestrator"}
+                                                                                "role-coder", "role-debugger", "role-reviewer", "role-planner", "role-orchestrator", "plain-words"}
     named |= {f"standards/{n}" for n in ("design", "review", "plan-format", "implement", "debug")}
     assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == tracked
 

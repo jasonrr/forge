@@ -545,7 +545,7 @@ def stuck(p):
 def test_the_fourth_failed_round_asks_the_human_and_retry_starts_a_planner(dz):
     stuck(dz)
     text = requests(dz)[0]["questions"][0]["text"]
-    assert "stopped at the plan" in text and "the plan is still failing after 3 fix rounds" in text
+    assert "The plan: the plan is still failing its review after 3 rounds of fixes." in text
     answer(dz, "Retry")
     advance(dz)
     s = state(dz)
@@ -615,8 +615,8 @@ def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, mon
 def test_the_skip_button_says_what_it_does_in_each_plan_step(dz):
     stuck_in_plan_review(dz)
     [req] = requests(dz)
-    assert "Accept the plan as written" in req["questions"][0]["options"][1]["description"]
-    assert "ends the run" in pipeline.SKIP_SAYS["plan"] and "set aside as a patch" in pipeline.SKIP_SAYS[None]
+    assert "Use the plan as it is" in req["questions"][0]["options"][1]["description"]
+    assert "ends the run" in pipeline.SKIP_SAYS["plan"] and "saved as a patch file" in pipeline.SKIP_SAYS[None]
 
 
 def test_retry_at_the_plan_review_without_feedback_restarts_the_reviewers(dz):
@@ -645,7 +645,8 @@ def test_a_planners_blocked_note_stops_and_after_a_retry_the_next_plan_is_judged
     note = Path(pipeline.contract(run(dz), "planner")["blocked"])
     note.write_text("\nThe design   names no table.\nMore.\n")
     settle(dz)
-    assert "the planner is blocked: The design names no table." in requests(dz)[0]["questions"][0]["text"]
+    q = requests(dz)[0]["questions"][0]["text"]
+    assert "the agent writing the plan stopped." in q and "The design names no table." in q
     answer(dz, "Retry")
     advance(dz)
     assert not note.exists()
