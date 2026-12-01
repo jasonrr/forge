@@ -9,7 +9,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "tick": ("intake", "tick"),
     "recover": ("intake", "recover"),
     "launch": ("adhoc", "launch"),
-    "flush": ("runs", "flush"),
+    "flush": ("runs", "flush_command"),
     "hook": ("events", "hook"),
     "cleanup": ("cleanup", "cleanup"),
     "open": ("cleanup", "open_workspace"),
@@ -51,7 +51,8 @@ def setup(parser):
                    help="wall the agent into this role's contract (muster/roles.py); default: the unwalled builder")
     p.add_argument("--verify", default=None,
                    help="with --role coder: the command that must pass, inside the wall, before muster publishes")
-    sub.add_parser("flush", help="deliver hook events a pane could not")
+    sub.add_parser("flush", help="deliver hook events a pane could not").add_argument(
+        "--once", action="store_true", help="standalone: do not flush again half a minute later")
     p = sub.add_parser("hook", help="agent hook entry point; reads the hook payload on stdin")
     p.add_argument("event", choices=["notification", "prompt", "session-end", "stop", "done", "propose", "permission",
                                        "duplicate"])

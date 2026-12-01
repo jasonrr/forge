@@ -210,6 +210,11 @@ def shape(t):
             "reason": ": ".join(str(status[k]) for k in ("kind", "msg") if status.get(k)) or None}
 
 
+def screen(pane_id):
+    """The last lines a terminal shows, as text (pipeline.lost reads it)."""
+    return core.run(["hc", "read", pane_id, "--lines", "30"])
+
+
 def agent(target):
     """The agent in a pane or under a name (the same thing here), in herdr's shape; None when there is none."""
     return shape(get(target))

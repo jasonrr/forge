@@ -84,6 +84,56 @@ def test_a_retry_whose_session_does_not_start_asks_at_the_next_flush(pipe, monke
     monkeypatch.setattr(pipeline, "begin", real)
 
 
+def test_a_session_that_lost_its_connection_twice_running_is_replaced(pipe, monkeypatch):
+    seq, shows = state(pipe)["seq"], [True]
+    monkeypatch.setattr(pipeline, "lost", lambda rec: shows[0])
+    agents(pipe, "working")
+    advance(pipe)
+    assert state(pipe)["lost"] is True and state(pipe)["seq"] == seq  # one sighting: a blip
+    shows[0] = False
+    advance(pipe)
+    assert state(pipe)["lost"] is False
+    shows[0] = True
+    advance(pipe)
+    advance(pipe)
+    assert requests(pipe) == [] and state(pipe)["seq"] == seq + 1 and state(pipe)["lost"] is False
+
+
+@pytest.mark.parametrize("screen, kind, said", [
+    ("x\n✻ Waiting for API response · will retry in 2m 39s · check your network\n", "claude", True),
+    ('LOST = re.compile(r"^\\W{0,3}Waiting for API response · will retry in \\d", re.M)', "claude", False),
+    ("I saw: Waiting for API response · will retry in 2m", "claude", False),  # quoted mid-line
+    ("✻ Waiting for API response · will retry in 2m 39s", "omp", False),
+])
+def test_lost_reads_only_claude_s_own_line(monkeypatch, screen, kind, said):
+    import types
+
+    monkeypatch.setattr(pipeline.hosts, "of", lambda rec: types.SimpleNamespace(screen=lambda pane: screen))
+    monkeypatch.setattr(core, "kind_of", lambda rec: kind)
+    assert pipeline.lost({"pane": "p"}) is said
+    monkeypatch.setattr(pipeline.hosts, "of", lambda rec: types.SimpleNamespace())  # a host with no screen
+    assert pipeline.lost({"pane": "p"}) is False
+
+
+def test_the_flush_command_flushes_again_only_standalone_and_not_with_once(monkeypatch):
+    import types
+
+    from muster import config, runs
+
+    calls, slept = [], []
+    monkeypatch.setattr(runs, "flush", lambda args=None: calls.append(1))
+    monkeypatch.setattr(runs.time, "sleep", slept.append)
+    monkeypatch.setattr(runs, "AGAIN", 30)
+    monkeypatch.setattr(config, "standalone", True)
+    runs.flush_command(types.SimpleNamespace(once=False))
+    assert len(calls) == 2 and slept == [30]
+    runs.flush_command(types.SimpleNamespace(once=True))
+    assert len(calls) == 3
+    monkeypatch.setattr(config, "standalone", False)
+    runs.flush_command(types.SimpleNamespace(once=False))
+    assert len(calls) == 4 and slept == [30]
+
+
 def test_a_stop_about_the_work_still_asks_at_once(pipe):
     pane = state(pipe)["sessions"][0]["pane"]
     pipe["world"].agents[pane].update(agent_status="blocked", reason=None)

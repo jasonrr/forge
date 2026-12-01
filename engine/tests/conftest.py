@@ -77,6 +77,14 @@ def asks_at_once(monkeypatch):
     monkeypatch.setattr(pipeline, "RETRIED", ())
 
 
+@pytest.fixture(autouse=True)
+def flush_once(monkeypatch):
+    """`muster flush` flushes again after runs.AGAIN seconds: not in a test."""
+    from muster import runs
+
+    monkeypatch.setattr(runs, "AGAIN", 0)
+
+
 @pytest.fixture
 def standalone_home(sandbox, monkeypatch):
     """A MUSTER_HOME whose config.toml holds the sandbox settings; the flag is off until load_file or standalone()
