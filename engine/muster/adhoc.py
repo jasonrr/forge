@@ -109,6 +109,23 @@ def clear_dead_claim(directory):
         path.unlink()
 
 
+def note_text(role):
+    return f"The {role} is blocked: "
+
+
+def close_note_wait(run, directory, event, always=False):
+    """Closes the open wait card when a blocked note opened it (issue 161), or always.
+
+    Cut test: a prompt closes any wait, but a finished pipeline's prompt closes none, and a block cleared by a later
+    turn sends no prompt it would be closed by. That wait would stay open, and its marker swallows the next block.
+    The card's own block text says whose it is, so nothing is kept here and a retry decides the same way. A
+    question's wait is not the note's, so a turn end does not close it."""
+    wait = runs.wait_card(directory)
+    if always or (wait and run.get("role") and any(
+            note_text(run["role"]) in c["body"] for c in json.loads(core.kanban("show", wait, "--json"))["comments"])):
+        events.close_wait(directory, event)
+
+
 def deliver(run, entry):
     """One saved event's kanban moves, each read back. Returns the card whose notifier event must be
     acked, or None when the move raised none. Safe to repeat: every move reads state first."""
@@ -125,8 +142,8 @@ def deliver(run, entry):
         events.review(card, entry["proposal"], run.get("title"))
         return None  # wake only: Hermes retries the wake itself, and there is no ping to ack
     if event == "prompt":
-        if not run.get("pipeline"):  # a pipeline owns its wait card (pipeline.page, answered)
-            events.close_wait(directory, event)
+        # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened.
+        close_note_wait(run, directory, event, always=not run.get("pipeline"))
         return None
     clear_dead_claim(directory)
     if event == "notification":
@@ -143,7 +160,17 @@ def deliver(run, entry):
             if not result or "report" in result:
                 if why:  # issue 149: this return said nothing, and the revision stayed unreviewed
                     runs.log(f"{card} {event}: the revision is not published and verified yet: {why}")
+                reason = blocked_reason(roles.resolve(run))
+                if reason is None:
+                    close_note_wait(run, directory, event)  # the note is gone: so is its wait
+                else:
+                    # Issue 161: the ledger is done, so no idle page follows (reconcile). The role's own note is a
+                    # wait, as on a first build's idle page. One card: a later event finds the marker.
+                    events.open_wait(directory, as_link(run),
+                                     f"{note_text(role)}{core.display(reason).rstrip('.')}.", entry["key"])
+                    return runs.wait_card(directory) or card
                 return card
+            close_note_wait(run, directory, event)  # a verified revision is not blocked
         # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
         # send-back a verified revision is a new review card, and that card is the one to ack.
         review, why = decisions.rereview(card, run)
