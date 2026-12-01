@@ -74,3 +74,4 @@ None open.
 - T8 commit 05e3bf8 — deviation: added a `by="rule"` default to three existing test fakes of `release.merge_rule` (in `test_release_decisions.py`, `test_cards.py` and `test_release.py`), because `_merge` now passes `by=` and their old signatures raised a TypeError — parked: none
 - T9 commit 90d0706 — deviation: none — parked: none
 - T10 commit 2920226 — deviation: Added `this.decide = null` at two existing reset points in `main.js`, and `.forge-brief.md` was already absent. — parked: none
+- T11 commit 29fcbcb — deviation: line 87's trailing "Never recommend an answer unless the human asks what you think." is kept after the new text; the brief did not say to drop it. — parked: none
