@@ -867,12 +867,14 @@ def advance(run):
         if state["decision"]:  # before the card's status: a stop that blocked the card, then crashed, finishes
             return act(run, state)
         status = events.status(card)
-        if state["step"] == "conclude" and (status == "done" or status == "blocked" and skipped(state)):
+        if state["step"] in ("conclude", "build") and (status == "done" or status == "blocked" and skipped(state)):
             state["step"] = "finished"  # a crash after complete or the block, before this save
             save(card, state)
             return
         if status != "ready":
             return
+        if state["step"] == "build":
+            return build_step(run, state)  # no request and no step session
         if state["request"] and not answer(run, state):
             return
         if state["step"] == "root-cause":
@@ -1357,9 +1359,12 @@ def record(run, state):
 
 def conclude_step(run, state):
     """Hand the pull request back: finished as a build is, or left a draft on a blocked card when work was skipped.
-    The outside move comes first and reads the card's status, so a crash before the save is repaired by advance."""
+    The outside move comes first and reads the card's status, so a crash before the save is repaired by advance. At
+    yolo a clean finish goes to the step "build" first, with the card still ready, and build_done completes it. Every
+    other end closes the orchestrator before the card completes: a closed run gets no more flushes."""
     card = run["card"]
     if what := skipped(state):
+        close_orchestrator(run, state)
         if events.status(card) == "ready":
             core.kanban("block", "--kind", "needs_input", card, f"The pipeline finished with {what} skipped, so the "
                         f"pull request stays a draft: {state['pr'] or 'none was opened'}")
@@ -1386,6 +1391,11 @@ def conclude_step(run, state):
                             "clean": state.get("blocking") == 0 and state["rereview_base"] is None and not parked_findings(state)
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
+        if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.level(run), BUILD_HEADER, None):
+            state["step"] = "build"  # build_step asks the orchestrator; build_done completes the card
+            save(card, state)
+            return
+        close_orchestrator(run, state)
         adhoc.complete(run, pr)  # the standby session stays open: it is run["launch"], the pane a send-back reaches
     state["step"] = "finished"
     save(card, state)
@@ -1668,6 +1678,8 @@ def retry_because(why):
 
 
 def where(state):
+    if state["step"] == "build":
+        return "the pull request"
     if state["step"] in ("debug", "root-cause"):
         return "the root cause"
     if state["step"] in PLAN_STEPS:
@@ -2108,3 +2120,137 @@ def close_orchestrator(run, state):
         publish.comment(run, f"Answers the run's orchestrator gave\n\n```text\n{body}\n```", "orchestrator")
     except (OSError, ValueError, KeyError, core.CommandError, core.LaunchError) as error:
         runs.log(f"{run['card']} pipeline: the orchestrator's answers were not posted: {error}")
+
+
+BUILD_HEADER = "Build"
+BUILD_OPTIONS = [
+    {"label": "merge", "description": "Merge the pull request now. Muster merges it only when it has checks and every "
+                                      "one passed, the branch review was clean at this commit, and the change stays "
+                                      "inside the paths the repo lists, when it lists any."},
+    {"label": "send-back", "description": "Send your note to the coder that is still open, once in this run. Muster "
+                                          "publishes its change after every task's check passes."},
+    {"label": "nothing", "description": "Leave the pull request open for the coordinator and the human."}]
+
+
+def build_step(run, state):
+    """At yolo, after a run that finished clean, with the card still ready: the orchestrator answers the Build question
+    once. Its merge and its send-back go through decisions as a tap's do, and only when muster's own checks agree;
+    anything else leaves the pull request to the coordinator and the human (build_done)."""
+    if state.get("merging"):  # it chose merge while GitHub's checks still ran
+        return build_merge(run, state, state["merging"])
+    pr, head = state["pr"], state["verdict"]["head"]
+    if state.get("asking") is None:
+        try:
+            seen = decisions.view(pr, "mergeStateStatus,statusCheckRollup", decisions.human_gh_env())
+        except (OSError, ValueError, core.CommandError) as error:
+            return build_done(run, state, f"GitHub could not be read: {adhoc.last_line(error)}")
+        n = state.get("asked", 0) + 1
+        state.update(asked=n, asking={"n": n, "request": None, "header": BUILD_HEADER, "class": None,
+                                      "mark": ["build", state["at"]], "failed": 0, "at": None, "idle_since": None})
+        save(run["card"], state)
+        listed = "\n".join(f"- {c.get('name') or c.get('context') or 'a check'}: "
+                           f"{c.get('conclusion') or c.get('state') or c.get('status')}"
+                           for c in seen.get("statusCheckRollup") or []) or "- none"
+        text = (f"The run finished. Its pull request is {pr}, at commit {head}. The branch review found nothing to "
+                f"fix at that commit. Read the change with: git diff origin/{run['base']}...{head}\n\n"
+                f"GitHub's merge state: {seen.get('mergeStateStatus')}. Its checks:\n{listed}")
+        got, why = ask_orchestrator(run, state, {"header": BUILD_HEADER, "text": text, "options": BUILD_OPTIONS})
+        if got == "failed":
+            build_done(run, state, why)
+        return
+    got, value = heard(run, state, [o["label"] for o in BUILD_OPTIONS])
+    if got == "wait":
+        return
+    if got != "answer":
+        return build_done(run, state, value)
+    ans = value
+    if ans["choice"] == "ask":
+        return build_done(run, state, f"it handed this to you, saying: {ans['reason']}", ans)
+    if not orchestrator.may(orchestrator.level(run), BUILD_HEADER, None, ans["choice"]):
+        return build_done(run, state, f"it chose {ans['choice']}, which this run leaves to you", ans)
+    if ans["choice"] == "nothing":
+        return build_done(run, state, None, ans)
+    if ans["choice"] == "send-back":
+        if state.get("sent_back"):
+            return build_done(run, state, "it already sent this run back once", ans)
+        if not ans["note"]:
+            return build_done(run, state, "it chose send-back with no feedback to send", ans)
+        state["sent_back"] = True  # first: a crash after it sends nothing twice
+        save(run["card"], state)
+        return build_done(run, state, send_back(run, state, ans), ans)
+    state["merging"] = {**ans, "since": time.time()}
+    save(run["card"], state)
+    return build_merge(run, state, state["merging"])
+
+
+def build_merge(run, state, ans):
+    """The orchestrator chose merge: muster's own conditions (release.merge_rule, by orchestrator) decide. Checks still
+    running wait, up to release.WAIT_MAX from its answer; then decisions._merge merges as a rule merge does, and reads
+    the conditions again first. Its refusal check and --match-head-commit keep a push made since out."""
+    from . import release  # lazy: release imports adhoc
+
+    pr, head = state["pr"], state["verdict"]["head"]
+    try:
+        word, why = release.merge_rule(run, pr, head, by="orchestrator")
+    except (OSError, ValueError, KeyError, core.CommandError) as error:  # unknown is never yes
+        word, why = "ask", f"its conditions could not be checked ({adhoc.said(error, 200)})"
+    if word == "wait" and time.time() - ans["since"] <= release.WAIT_MAX:
+        return  # the next flush reads the checks again
+    if word != "merge":
+        return build_done(run, state, why if word == "ask" else
+                          f"its checks did not settle within {release.WAIT_MAX // 60} minutes", ans)
+    made = [r for r in decisions.for_ledger(run["card"], "build")
+            if r.get("head") == head and (r.get("answer") or {}).get("by") == "orchestrator"]
+    req = made[0] if made else None
+    if req is None:  # a repeat after a crash makes no second request
+        req = decisions.create(
+            "build", run["card"], run=decisions.run_of(run["card"]), head=head, base=run["base"], pr=pr,
+            review=ans["reason"], summary=None, feedback=None, activation=None, cycle=1, proposal=None, wait=None,
+            actions=["merge"], choices=[["Merge"]], recommended="merge", hints=[],
+            questions=[{"text": f"The run's orchestrator chose to merge {pr}: {ans['reason']}", "header": BUILD_HEADER,
+                        "multi": False, "options": [{"label": "Merge", "description": ""}]}],
+            rule={"state": "merge", "why": None}, status="answered", answer={"action": "merge", "by": "orchestrator"})
+        decisions.execute(req["id"], f"cli:{os.getpid()}")  # never raises; a failed merge comes back as a fresh card
+    done = decisions.load(req["id"])
+    merged = done["status"] == "done" and (done.get("outcome") or "").startswith("✅ Merged")
+    # Not merged: decisions already left the human a fresh Build card (handed_back), so no wait card here.
+    build_done(run, state, None, ans, merged=merged, ask=False)
+
+
+def send_back(run, state, ans):
+    """The orchestrator's send-back, carried out as a tap's: a build request answered send-back, which decisions sends
+    to the standby coder (_feedback_from_build: the same pull request at the reviewed head). None when it was sent,
+    else why not."""
+    req = decisions.create(
+        "build", run["card"], run=decisions.run_of(run["card"]), head=state["verdict"]["head"], base=run["base"],
+        pr=state["pr"], review=ans["reason"], summary=None, feedback=ans["note"][:decisions.FEEDBACK_MAX],
+        activation=None, cycle=1, proposal=None, wait=None, actions=["send-back"], choices=[["Send back"]],
+        recommended="send-back", hints=[],
+        questions=[{"text": f"The run's orchestrator sent {state['pr']} back: {ans['reason']}", "header": BUILD_HEADER,
+                    "multi": False, "options": [{"label": "Send back", "description": ""}]}],
+        status="answered", answer={"action": "send-back", "by": "orchestrator"})
+    decisions.execute(req["id"], f"cli:{os.getpid()}")
+    done = decisions.load(req["id"])
+    if done["status"] == "done" and done.get("outcome") in decisions.SENT:
+        return None
+    return f"its send-back did not go through: {adhoc.said(done.get('outcome') or done['status'])}"
+
+
+def build_done(run, state, why, ans=None, merged=False, ask=True):
+    """The Build question is over: the orchestrator closes, the card completes (merged, or open for the coordinator's
+    review as at auto) and the run is finished. A question it did not settle (why) also opens a wait card with its
+    lines, so the human is asked even with no coordinator running."""
+    card = run["card"]
+    log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans, applied=why is None, handed_up=why)
+    state.update(asking=None, merging=None)
+    save(card, state)
+    close_orchestrator(run, state)
+    adhoc.complete(run, {"url": state["pr"], "state": "MERGED" if merged else "OPEN"})
+    if why and ask:
+        try:
+            events.open_wait(runs.run_dir(card), adhoc.as_link(run), detail=orchestrator.lines(why, ans),
+                             key=f"{card}:pipeline:build")
+        except runs.ERRORS as error:  # the comment and the coordinator's review still stand
+            runs.log(f"{card} pipeline: no wait card for the Build question: {error}")
+    state["step"] = "finished"
+    save(card, state)
