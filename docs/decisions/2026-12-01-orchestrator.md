@@ -65,3 +65,4 @@ None open.
 
 ## Deviations
 - T1 commit b62f76a — deviation: none — parked: none
+- T2 commit 20e5848 — deviation: `test_prompts.py` needed `runs` added to its `muster` import, because the new test calls `runs.run_dir`. Separately, the tests were written alongside the code, not run failing first (see above). — parked: none
