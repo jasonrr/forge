@@ -198,6 +198,10 @@ export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error)
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // The program and arguments of an engine subcommand on a run's own backend.
+// A run Home may archive: files backend (`muster ledger` is standalone only), and no builder is at work on it. Archiving its card is how a
+// person retires a run the engine will not: cleanup then removes its worktree, keeping any unmerged work as a bundle.
+export const archivable = (r) => !!r && r.backend === "files" && !RUN_FLIGHT.has(r.state);
+export const archiveArgv = (r) => ["ledger", "archive", r.card];
 export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
 // The arguments of one answer (engine/muster/inbox.py answer): a permission takes --allow or --deny [--message]; any other kind takes --choice once per
 // listed question, in order (a multi-select's value is a JSON array of labels), or --text when it lists one question. `=` keeps a value that starts with "-".

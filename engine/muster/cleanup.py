@@ -835,12 +835,14 @@ def vanished(ledger, link):
 
 
 def settle(dry):
-    """Retire every finished run whose worktree is already gone, whoever removed it (issue #33): targets() finds
-    runs only through worktrees that still exist, and the gateway deletes a topic only once its ledger reads
+    """Retire every finished run whose worktree is already gone, whoever removed it (issue #33), with a chat
+    topic or without one: targets() finds runs only through worktrees that still exist, and the gateway deletes a topic only once its ledger reads
     archived. The check runs again under the run's launch lock, right before the retirement. True on a failure."""
     failed = False
-    for ref in conversation.every():
-        ledger = ref["ledger"]
+    refs = {ref["ledger"]: ref for ref in conversation.every()}
+    recorded = {f.parent.name for f in [*runs.runs_dir().glob("*/run.json"), *core.intake_dir().glob("*/launch.json")]}
+    for ledger in sorted(refs.keys() | recorded):  # a run with no chat channel has no reference, and is retired all the same
+        ref = refs.get(ledger, {"state": "open"})
         try:
             if ref.get("state") not in ("open", "closed") or ledger_status(ledger) != "done":
                 continue  # no topic left to retire, or not finished: nothing to say every five minutes
