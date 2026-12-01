@@ -614,6 +614,7 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
     if role == "orchestrator":  # kept apart: goto and close_sessions close a step's sessions, never this one
+        rec["open"] = True  # until heard() reads its answer; saved with the record, so a crash cannot lose it
         state["orchestrator"] = rec
     else:
         state["sessions"].append(rec)
@@ -1839,6 +1840,8 @@ def act(run, state):
 
 
 def skip(run, state):
+    if state.get("by") == "orchestrator":
+        state["skipped_by"] = WHO
     if state["step"] == "debug":
         return halt(run, state)  # no root cause to go on with
     if state["step"] in PLAN_STEPS:  # never publish.discard here: it would drop the plan file
@@ -1994,9 +1997,6 @@ def ask_orchestrator(run, state, question=None):
             save(card, state)
             why = decisions.type_prompt(asking.get("request") or card, {
                 "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "host": rec.get("host")}, text)
-        if state.get("orchestrator") and not why:
-            state["orchestrator"]["open"] = True  # until heard() reads its answer
-            save(card, state)
     except runs.ERRORS as error:
         why = adhoc.said(error)
     return orchestrator_failed(run, state, f"the question did not reach it: {why}") if why else ("wait", None)
@@ -2025,7 +2025,7 @@ def heard(run, state, choices):
     IDLE_AFTER with no tool in it."""
     card, asking, rec = run["card"], state["asking"], state.get("orchestrator")
     try:
-        if rec is None:  # a crash between "asking saved" and its session: ask again
+        if rec is None or asking["at"] is None:  # a crash between "asking saved" and its put: ask again
             return ask_orchestrator(run, state)
         if asking["at"] and time.time() - asking["at"] > ORCH_MAX:
             return "failed", f"it did not answer in {ORCH_MAX // 60} minutes"

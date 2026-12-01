@@ -233,3 +233,10 @@ def test_the_orchestrator_s_stop_is_not_called_the_human_s(auto, monkeypatch):
     advance(auto)
     [text] = [a[-1] for a in seen if a[:1] == ("block",)]
     assert "stopped by the run's orchestrator" in text and "by the human" not in text
+
+
+def test_the_card_of_a_skip_the_orchestrator_chose_names_it(auto):
+    stopped(auto)
+    answers(auto, 1, choice="Skip")
+    advance(auto)
+    assert decisions.skipper(auto["card"]) == pipeline.WHO

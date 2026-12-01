@@ -208,6 +208,16 @@ def skipped_pipeline(ledger):
     return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
 
 
+def skipper(ledger):
+    """Who skipped the finished pipeline's work: the run's orchestrator when it chose a Skip, else the human."""
+    from . import pipeline  # pipeline imports decisions
+
+    try:
+        return pipeline.load(ledger).get("skipped_by") or "the human"
+    except (OSError, ValueError, KeyError):
+        return "the human"
+
+
 def run_of(ledger):
     """The run a ledger card stands for: an ad-hoc run's run.json, else its newest `muster links:` comment."""
     from . import runs  # runs imports events, which imports core
@@ -444,7 +454,7 @@ def recommend(args):
     # the feedback a tap sends comes first, whole (FEEDBACK_MAX); then the reason, the one part a long card may cut
     shown = summary or review
     if skipped:
-        shown = (f"Skipped by the human: {skipped}. The pull request is a draft, and its plan file is still on the "
+        shown = (f"Skipped by {skipper(args.ledger)}: {skipped}. The pull request is a draft, and its plan file is still on the "
                  f"branch.\n\n{shown}")
     text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, shown,
                 sending=args.choice == "send-back")

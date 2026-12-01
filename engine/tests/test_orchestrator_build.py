@@ -16,6 +16,7 @@ import muster.runs as runs
 from tests.test_orchestrator_hold import answers, logged, orch  # noqa: F401
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_loop import PR, advance, agents, closed, pipe, run, settle, state  # noqa: F401
+from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
@@ -179,6 +180,8 @@ def test_auto_closes_the_orchestrator_before_the_card_completes(br, monkeypatch)
     monkeypatch.setattr(adhoc, "complete", lambda run, pr: (order.append("complete"), wrapped(run, pr))[1])
     s = state(br)
     pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
+    s["orchestrator"]["open"] = False  # its turn is over
+    pipeline.save(br["card"], s)
     pane = state(br)["orchestrator"]["pane"]
     (runs.run_dir(br["card"]) / pipeline.ORCHESTRATOR_LOG).write_text(json.dumps(
         {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")
@@ -267,3 +270,12 @@ def test_a_replay_after_the_merge_looks_for_the_request_before_the_merge_rule(yb
     advance(yb)
     assert len(builds(yb)) == 1 and state(yb)["step"] == "finished" and yb["completed"] == [PR]
     assert yb["waits"] == [] and state(yb).get("merging") is None
+
+
+def test_a_skip_card_names_the_orchestrator_that_skipped(world, tmp_path, capsys, monkeypatch):
+    world.pr["isDraft"] = True
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda ledger: "task 3")
+    monkeypatch.setattr(decisions, "skipper", lambda ledger: pipeline.WHO)
+    assert decisions.recommend(rec_args(tmp_path)) == 0
+    req = decisions.load(capsys.readouterr().out.strip())
+    assert "Skipped by the run's orchestrator: task 3." in req["questions"][0]["text"]

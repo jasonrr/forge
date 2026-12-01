@@ -201,3 +201,30 @@ def test_open_requests_leaves_out_a_held_request_and_answer_part_records_who(tmp
     req, _ = decisions.answer_part(other, 0, ["Skip", "Skip"], 1, lambda parts: {"q": parts[0][0]})
     [part] = [e for e in req["audit"] if e["step"] == "part"]
     assert "by" not in part and "reason" not in part and "answered_by" not in req
+
+
+def test_a_question_whose_first_put_died_is_asked_again_in_the_live_session(auto, monkeypatch):
+    stopped(auto)
+    answers(auto, 1, choice="Retry")
+    advance(auto)
+    real = pipeline.write_question
+
+    def dies(*a, **kw):
+        raise RuntimeError("muster died")
+    monkeypatch.setattr(pipeline, "write_question", dies)
+    with pytest.raises(RuntimeError):
+        stopped(auto)
+    monkeypatch.setattr(pipeline, "write_question", real)
+    assert state(auto)["asking"]["at"] is None and orch(auto)
+    assert heard(auto) == ("wait", None)
+    assert (runs.run_dir(auto["card"]) / "orchestrator" / "question-2.md").is_file()
+    assert state(auto)["asking"]["at"] and auto["typed"][-1][0] == orch(auto)["pane"]
+
+
+def test_the_orchestrator_s_session_is_saved_open(auto, monkeypatch):
+    seen = []
+    real = pipeline.save
+    monkeypatch.setattr(pipeline, "save", lambda card, st: (
+        seen.append(st["orchestrator"].get("open")) if st.get("orchestrator") else None, real(card, st))[1])
+    stopped(auto)
+    assert seen[0] is True
