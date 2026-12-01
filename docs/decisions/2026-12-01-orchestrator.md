@@ -69,3 +69,4 @@ None open.
 - T3 commit 80c8076 — deviation: none. Beyond the task text I only wrote the tests, using `Path` imported at module top and the assertion `"> > E assert 1 == 2"`. — parked: none
 - T4 commit d5a33ee — deviation: two `# noqa: F401` comments in the test header, on `import muster.orchestrator` and the `tests.test_pipeline_loop` import. Without them the unused imports `orchestrator`, `PR` and `advance` show as lint errors, and they stay for Tasks 5, 6 and 9 to import from here. — parked: none
 - T5 commit 7f31e87 — deviation: none — parked: none
+- T6 commit 6f8b54f — deviation: none beyond the above (brief file absent, line numbers shifted, edit applied in place) — parked: none
