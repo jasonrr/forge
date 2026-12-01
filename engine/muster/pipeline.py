@@ -393,8 +393,13 @@ def deviations(state):
     for t in (t for t in state["tasks"] if t["state"] == "done"):
         what = "none" if not t["rounds"] else (f"{t['rounds']} fix round{'' if t['rounds'] == 1 else 's'} after a failed "
                                                "check or a review finding")
-        parked = (f"p3 notes in the pull request comment \"Task {t['n']}: notes from the review, not fixed\""
-                  if t["p3"] else "none")
+        notes = []
+        if t.get("parked"):  # get: a task saved before this key. park's issue: the URL, as forge's build writes it
+            what += "; the review's open findings were parked at the round limit, none of them a p1"
+            notes.append(t["parked"])
+        if t["p3"]:
+            notes.append(f"p3 notes in the pull request comment \"Task {t['n']}: notes from the review, not fixed\"")
+        parked = " and ".join(notes) or "none"
         out.append(f"- T{t['n']} commit {(t.get('head') or 'unknown')[:7]} — deviation: {what} — parked: {parked}")
     if state.get("fix_head"):
         out.append(f"- review commit {state['fix_head'][:7]} — deviation: one fix round for the branch review's p1 "
@@ -1322,6 +1327,16 @@ def fix(run, state, feedback):
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds")
     else:
         goto(run, state, "coder")
+
+
+def parked_issue(run, task, found, pr):
+    """(title, body) of the issue that holds what a task's review still reports at the round limit. The findings are
+    in a code fence, as in every comment muster posts: an agent wrote them."""
+    n = task["n"]
+    title = f"[p2] {adhoc.said(run['title'], 120)}, task {n}: findings left at the round limit"
+    body = comment(f"The review of task {n} still reported these after {MAX_ROUNDS} fix rounds. None is a p1, so the "
+                   "build went on without fixing them.", found)
+    return title, f"{body}\n\nFrom PR #{pr.rstrip('/').rsplit('/', 1)[-1]} {pr}"
 
 
 def goto(run, state, step):
