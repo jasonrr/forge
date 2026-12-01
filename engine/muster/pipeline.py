@@ -19,6 +19,10 @@ from . import adhoc, config, core, decisions, events, hosts, launcher, pi, progr
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
 MAX_ROUNDS = 3
+IDLE_AFTER = 60  # s a ready session with no Stop hook, and no tool since, is taken as ended: the next flush acts
+# Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
+RETRIED = ("a session did not start", "a session ended before its step was done", "left no usable findings",
+           "publishing failed", "the debugger did not finish")
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
@@ -760,8 +764,8 @@ def advance(run):
 
 def turn_ended(run, state):
     """True when every session is ready and its turn has ended. A host's status alone has read idle mid-work
-    (docs/learnings.md), so it also takes a Stop hook since the newest prompt, or IDLE_AFTER of readiness for a hook
-    that never ran."""
+    (docs/learnings.md), so it also takes a Stop hook since the newest prompt, or IDLE_AFTER of readiness with no
+    tool in it for a hook that never ran."""
     card = run["card"]
     for rec in state["sessions"]:
         agent = hosts.of(rec).agent(rec["pane"])
@@ -782,11 +786,11 @@ def turn_ended(run, state):
         return False
     if progress.mtimes(card).get("stop", 0) >= state["sessions"][-1]["prompt"]["at"]:
         return True
-    if state["idle_since"] is None:
-        state["idle_since"] = time.time()
+    if state["idle_since"] is None or progress.mtimes(card).get("tool", 0) > state["idle_since"]:
+        state["idle_since"] = time.time()  # a tool since the clock started: it was working, whatever the host showed
         save(card, state)
         return False
-    return time.time() - state["idle_since"] >= adhoc.IDLE_AFTER
+    return time.time() - state["idle_since"] >= IDLE_AFTER
 
 
 def contract(run, role):
@@ -1455,6 +1459,14 @@ def stop(run, state, why, unpushed=False):
     if state["request"]:
         page(run, state)
         return
+    mark = [state["step"], state["at"]]
+    if any(r in why for r in RETRIED):
+        if state.get("retried") != mark:  # get: a run started before this key existed
+            runs.log(f"{card} pipeline: retried once without asking at {where(state)}: {adhoc.said(why)}")
+            state.update(why=why, unpushed=unpushed, decision="Retry", retried=mark)
+            save(card, state)  # the decision is saved first, as a human's is: a crash here repeats the retry, once
+            return act(run, state)
+        why += " (muster already retried this step once)"
     state.update(why=why, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip)
     save(card, state)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.

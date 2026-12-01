@@ -204,6 +204,14 @@ card completes like any build; a coder session stays open so a send-back still w
 none of this: its pull request stays a draft with its plan. It can still be recommended for merge: `muster recommend` accepts that draft, the card says what was skipped and that the plan file is still on the branch, and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left, so its card has no send-back choice and a typed reply is refused (a fresh card follows). Merge waits for GitHub to settle the merge state after the ready mark, and completes the run's card once the pull request is merged. If git or the push fails while muster records this (someone
 else pushed to the branch, say), muster asks you instead of retrying on its own.
 
+A stop that is a session's or the network's trouble, not the work's, is retried once before muster asks you: a session
+that did not start or ended before its step was done, a reviewer or debugger that left no usable result, and a failed
+publish. The retry is what the Retry button does, it is written to the flush log, and a second failure of the same
+step in the same task asks you and says the step was already retried. A dialog in a session, a blocked role and the
+round limit with a p1 open still ask at once. A session whose turn ended is acted on by the next flush; when its
+harness reported no turn end, muster takes it as ended after it has shown idle for one minute with no tool run in
+that minute.
+
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
 Skip leaves the pull request a draft and blocks the card with what was skipped. Answer it where you answer any

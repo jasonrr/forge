@@ -68,6 +68,15 @@ def sandbox(tmp_path, monkeypatch, clone_template):
     return tmp_path
 
 
+@pytest.fixture(autouse=True)
+def asks_at_once(monkeypatch):
+    """The pipeline tests read the question a stop asks. A stop in pipeline.RETRIED asks only on its second failure,
+    so they run with none: test_pipeline_no_waits.py puts the real ones back."""
+    from muster import pipeline
+
+    monkeypatch.setattr(pipeline, "RETRIED", ())
+
+
 @pytest.fixture
 def standalone_home(sandbox, monkeypatch):
     """A MUSTER_HOME whose config.toml holds the sandbox settings; the flag is off until load_file or standalone()
