@@ -72,3 +72,4 @@ None open.
 - T6 commit 6f8b54f — deviation: none beyond the above (brief file absent, line numbers shifted, edit applied in place) — parked: none
 - T7 commit 03e6edb — deviation: I also updated five more test assertions that checked old text the new wording replaced. They are in `test_pipeline_loop.py` (Skip description), `test_pipeline_branch.py` (branch-fix stop, Skip description after a refused record push) and `test_pipeline_design.py` (plan-review stop text, plan-step Skip descriptions). The task said these assertions would keep passing as written, but the new `SKIP_SAYS` and `what_stopped` texts change them. — parked: none
 - T8 commit 05e3bf8 — deviation: added a `by="rule"` default to three existing test fakes of `release.merge_rule` (in `test_release_decisions.py`, `test_cards.py` and `test_release.py`), because `_merge` now passes `by=` and their old signatures raised a TypeError — parked: none
+- T9 commit 90d0706 — deviation: none — parked: none
