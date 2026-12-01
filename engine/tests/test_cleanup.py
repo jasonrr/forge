@@ -1281,6 +1281,51 @@ def test_a_never_launched_run_with_no_reference_is_kept_silently(world, capsys):
     assert "no record names its worktree" not in capsys.readouterr().out and world.cards[ledger]["status"] == "done"
 
 
+@pytest.mark.parametrize("adhoc", [False, True])
+@pytest.mark.parametrize("archived", [False, True])
+@pytest.mark.parametrize("state", [None, "open", "closed"])
+def test_settle_stops_probing_historical_runs(world, adhoc, archived, state):
+    ledger = vanished(world, adhoc, state)
+    if archived:
+        world.cards[ledger]["status"] = "archived"  # an older run, or archived by the human
+    assert cleanup.settle(False) is False
+    world.calls.clear()
+    world.fail_on = {("herdr", "worktree", "list")}
+    assert cleanup.settle(False) is False
+    assert world.calls == []  # no Hermes kanban subprocess, host listing or PR lookup
+
+
+@pytest.mark.parametrize("adhoc", [False, True])
+def test_settle_dry_run_does_not_mark_an_archived_run(world, adhoc):
+    ledger = vanished(world, adhoc, None)
+    world.cards[ledger]["status"] = "archived"
+    assert cleanup.settle(True) is False
+    assert cleanup.retirement_complete(ledger) is False
+
+
+def test_settle_retries_an_old_intake_retirement_marker(world):
+    ledger = vanished(world, False, None)
+    record = core.intake_dir() / ledger / "launch.json"
+    rec = json.loads(record.read_text())
+    rec["retired"] = {"reason": "worktree gone", "at": BASE - 300}
+    core.save_json(record, rec)
+    assert cleanup.settle(False) is False
+    assert world.cards[ledger]["status"] == "archived"
+    assert json.loads(record.read_text())["retired"] == {**rec["retired"], "archived": True}
+
+
+@pytest.mark.parametrize("adhoc", [False, True])
+def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
+    ledger = vanished(world, adhoc, None)
+    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
+    assert cleanup.settle(False) is True
+    assert world.cards[ledger]["status"] == "done"
+    world.fail_on.clear()
+    assert cleanup.settle(False) is False
+    assert world.cards[ledger]["status"] == "archived"
+    assert len(world.cards[ledger]["comments"]) == 1
+
+
 def test_a_dry_run_retires_no_vanished_run(world, capsys):
     vanished(world)
     assert main(["--dry-run"]) == 0

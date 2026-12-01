@@ -786,18 +786,38 @@ def retire(ledger, reason, comment):
 def retired(ledger, reason, comment):
     """Record the run as retired, say so once on its ledger, archive it. Each part reads state first, so a
     failure is finished by the next run. The caller holds the run's launch lock."""
-    record = core.intake_dir() / ledger / "launch.json"
-    if record.is_file():
-        rec = json.loads(record.read_text())
-        if isinstance(rec.get("launch"), dict) and not rec.get("retired"):
-            rec["retired"] = {"reason": reason, "at": int(clock())}
-            core.save_json(record, rec)
+    mark_retired(ledger, reason)
     shown = json.loads(core.kanban("show", ledger, "--json")).get("comments", [])
     if not any((c.get("body") or "").startswith(f"retired {ledger}:") for c in shown):
         core.kanban("comment", ledger, comment)
     pi.forget(runs.run_dir(ledger))  # every pi or omp session's credential goes; the run directory stays
     if events.status(ledger) != "archived":
         core.kanban("archive", ledger)
+    mark_retired(ledger, reason, archived=True)
+
+
+def mark_retired(ledger, reason, *, archived=False):
+    """Keep retirement in the existing owner records; only a completed archive permits skipping the ledger.
+    Old intake markers predate that flag and may represent an interrupted retirement. Caller holds the launch lock."""
+    for record in (runs.run_dir(ledger) / "run.json", core.intake_dir() / ledger / "launch.json"):
+        if record.is_file():
+            rec = json.loads(record.read_text())
+            if record.name == "launch.json" and not isinstance(rec.get("launch"), dict):
+                continue
+            if not rec.get("retired"):
+                rec["retired"] = {"reason": reason, "at": int(clock())}
+            if archived:
+                rec["retired"]["archived"] = True
+            core.save_json(record, rec)
+
+
+def retirement_complete(ledger):
+    for record in (runs.run_dir(ledger) / "run.json", core.intake_dir() / ledger / "launch.json"):
+        if record.is_file():
+            marker = json.loads(record.read_text()).get("retired")
+            if isinstance(marker, dict) and marker.get("archived") is True:
+                return True
+    return False
 
 
 def provenance(ledger):
@@ -845,7 +865,14 @@ def settle(dry):
     for ledger in sorted(refs.keys() | recorded):  # a run with no chat channel has no reference, and is retired all the same
         ref = refs.get(ledger, {"state": "open"})
         try:
-            if ref.get("state") not in ("open", "closed") or ledger_status(ledger) != "done":
+            if ref.get("state") not in ("open", "closed") or retirement_complete(ledger):
+                continue
+            standing = ledger_status(ledger)
+            if standing == "archived" and not dry:
+                with ledger_lock(ledger):
+                    if ledger_status(ledger) == "archived":
+                        mark_retired(ledger, "ledger archived", archived=True)
+            if standing != "done":
                 continue  # no topic left to retire, or not finished: nothing to say every five minutes
             link = provenance(ledger)
             if link is None:
