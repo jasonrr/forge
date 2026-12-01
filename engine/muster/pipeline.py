@@ -361,9 +361,19 @@ def recheck_brief(task, fix, out, lens_text, note=None):
     return reviewer_brief({"text": text}, fix["base"], out, lens_text, note)
 
 
-def branch_brief(lens, base, out, note=None):
+def parked_findings(state):
+    """[(issue URL, findings)] for every filing park made in this run, in task order."""
+    return [(t["parked"], each) for t in state["tasks"] if t.get("parked") for each in t.get("parked_filed", [])]
+
+
+def branch_brief(lens, base, out, note=None, parked=()):
+    """parked: what parked_findings(state) returns. A reviewer is shut in and cannot read an issue, so the brief quotes the
+    findings each issue holds."""
+    known = ("\n\n## Findings already parked\n\nThe quoted findings below were left open at a task's round limit and "
+             "are filed in the issue named above them. Do not report a finding that is already among them. "
+             + DATA_NOTE + "".join(f"\n\n{url}\n{quoted(found)}" for url, found in parked)) if parked else ""
     return (f"Review the whole branch, `git diff origin/{base}...HEAD`, through one lens, {lens[0]}: {lens[1]}\n\n"
-            f"Write your findings to `{out}`." + (_NOTE + note if note else ""))
+            f"Write your findings to `{out}`." + known + (_NOTE + note if note else ""))
 
 
 def checklist(tasks, link=None):
@@ -639,7 +649,8 @@ def begin(run, state):
             out = directory / "scratch" / f"findings-{lens[0]}.json"
             out.unlink(missing_ok=True)
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
-                          branch_brief(lens, run["base"], str(out), state["note"]), out=str(out),
+                          branch_brief(lens, run["base"], str(out), state["note"], parked_findings(state)),
+                          out=str(out),
                           label=f"branch-{lens[0]}")
         return
     if step == "plan-review":  # side by side, as the branch reviewers; sessions[i] reviews through PLAN_LENSES[i]
@@ -930,7 +941,7 @@ def review_step(run, state):
         # What the next review of this task confirms, and the commit it starts from: the reviewer is read-only, so
         # HEAD is the commit these findings are about. Saved by fix, with the round.
         task["fix"] = {"base": publish.head(run), "feedback": quoted(open_)}
-        return fix(run, state, task["fix"]["feedback"])
+        return fix(run, state, task["fix"]["feedback"], open_)
     tick(run, state, task)
 
 
@@ -1316,7 +1327,9 @@ STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step
          "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step}
 
 
-def fix(run, state, feedback):
+def fix(run, state, feedback, found=None):
+    """One more fix round for the task, or the end of them. found: the blocking findings of a review, None after a
+    failed check (a failing check is never parked)."""
     task = state["tasks"][state["at"]]
     task["rounds"] += 1
     state["feedback"] = feedback
@@ -1324,6 +1337,8 @@ def fix(run, state, feedback):
     # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
     # round. Accepted: it errs toward asking the human sooner.
     if task["rounds"] > MAX_ROUNDS:
+        if found and not any(f["severity"] == "p1" for f in found):
+            return park(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds")
     else:
         goto(run, state, "coder")
@@ -1337,6 +1352,45 @@ def parked_issue(run, task, found, pr):
     body = comment(f"The review of task {n} still reported these after {MAX_ROUNDS} fix rounds. None is a p1, so the "
                    "build went on without fixing them.", found)
     return title, f"{body}\n\nFrom PR #{pr.rstrip('/').rsplit('/', 1)[-1]} {pr}"
+
+
+def park(run, state, task, found):
+    """At the round limit with no p1 open, rule as forge's build skill does (skills/build/SKILL.md step 4): the open
+    findings go into one GitHub issue, its link into a pull request comment and the task's Deviations bullet, and
+    the task is ticked. task["parked"] is the issue's URL and task["parked_filed"] every list of findings filed in
+    it, each saved before anything else is done, so a repeat files nothing twice. A task can come here again with
+    other findings (a stop after the issue was opened, then Retry): those are added to the same issue as a comment,
+    and each filing has its own pull request comment.
+    ponytail: a crash between gh's call and that save files the same findings again on the next flush; read the
+    issue back first if that ever happens."""
+    n = task["n"]
+    filed = task.setdefault("parked_filed", [])
+    try:
+        if found not in filed:
+            if task.get("parked"):
+                publish.issue_comment(run, task["parked"], comment(
+                    f"After one more fix round the review of task {n} reported these. None is a p1, so the build went "
+                    "on without fixing them.", found))
+            else:
+                pr = publish.pr_url(run)
+                if pr is None:
+                    raise core.LaunchError("the run has no open pull request")
+                task["parked"] = publish.open_issue(run, *parked_issue(run, task, found, pr))
+            filed.append(found)
+            save(run["card"], state)
+        for k, each in enumerate(filed):  # every filing, also one whose comment an earlier try could not post
+            publish.comment(run, comment(f"Task {n}: findings left at the round limit, parked in {task['parked']}", each),
+                            f"task-{n}-parked" + (f"-{k + 1}" if k else ""))
+    except core.LaunchError as error:  # a pull request closed by hand: the human decides
+        return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds: {adhoc.said(error)}")
+    except core.CommandError as error:
+        if found in filed:  # they are in the issue: the next flush repeats the comments and the tick
+            runs.log(f"{run['card']} pipeline: task {n} parked in {task['parked']}, not commented yet: {error}")
+            return
+        return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds, and its open findings "
+                                f"could not be parked in an issue: {adhoc.last_line(error)}")
+    task["rounds"] = MAX_ROUNDS  # the rounds that ran, for the Deviations bullet (tick saves it)
+    tick(run, state, task)
 
 
 def goto(run, state, step):
