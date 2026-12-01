@@ -10,6 +10,8 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 const HOOK = process.env.MUSTER_HOOK;
 const EVENTS = process.env.MUSTER_EVENTS;
 const OMP = process.env.MUSTER_AGENT === "omp";
+// The orchestrator's hook command carries --orchestrator (pipeline.hook_of); its session end is stamped so events.drain drops it.
+const ORCHESTRATOR = /(^|\s)--orchestrator(\s|$)/.test(HOOK ?? "");
 const TIMEOUT_MS = 30_000;
 let seq = 0;
 // A heartbeat: at most one in BEAT_MS while the model streams, and one each BEAT_MS while a tool runs. muster reads a
@@ -122,6 +124,6 @@ export default function (pi: any) {
     // muster ignores as it ignores Claude's /clear: the agent goes on in the same pane. omp's shutdown event has no
     // reason (it reports a switch as session_switch), so for omp every shutdown is a quit (measured 2026-11-29, omp 19.3).
     on("session_shutdown", (e, ctx) =>
-      quiet() ?? hook("session-end", { hook_event_name: "SessionEnd", reason: OMP || e.reason === "quit" ? "quit" : "clear" }, ctx));
+      quiet() ?? hook("session-end", { hook_event_name: "SessionEnd", ...(ORCHESTRATOR ? { orchestrator: true } : {}), reason: OMP || e.reason === "quit" ? "quit" : "clear" }, ctx));
   } catch {}
 }

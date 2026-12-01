@@ -709,6 +709,19 @@ def test_in_a_walled_role_the_extension_writes_one_event_file_per_event_and_neve
     assert any(p.get("hook_event_name") == "UserPromptSubmit" and isinstance(p.get("prompt"), str) for p in prompts)
 
 
+@pytest.mark.skipif(node_strips_types() is None, reason="node is missing or too old to strip types")
+@pytest.mark.parametrize("hook, stamped", [("hook.sh --orchestrator", True), ("hook.sh", None)])
+def test_the_extension_stamps_the_orchestrators_session_end_file_from_its_hook_command(hook, stamped, tmp_path):
+    """Issue 174: a walled orchestrator's hook command names it (--orchestrator); its event file must carry that."""
+    events_dir = tmp_path / "cache" / "events"
+    (tmp_path / "driver.mjs").write_text(DRIVER)
+    subprocess.run([node_strips_types(), "--experimental-strip-types", str(tmp_path / "driver.mjs"), str(pi.EXTENSION),
+                    str(tmp_path)], check=True, timeout=60, capture_output=True,
+                   env={**os.environ, "MUSTER_HOOK": hook, "MUSTER_AGENT": "pi", "MUSTER_EVENTS": str(events_dir)})
+    [end] = [json.loads(p.read_text()) for p in events_dir.iterdir() if p.name.endswith("-session-end")][:1]
+    assert end.get("orchestrator") is stamped
+
+
 @pytest.mark.parametrize("adapter, folder", [(pi, "pi-agent-1"), (omp, "omp-1"), (pi, "cache"), (pi, "cache/tmp")])
 def test_a_pi_or_omp_role_whose_agent_dir_or_writable_path_is_a_link_is_refused_and_nothing_is_written_there(
         harness, tmp_path, adapter, folder):
