@@ -197,6 +197,12 @@ export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error)
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
+// A run Home may archive: one the engine marked blocked (a failed launch, a session that ended before its pull request, a pipeline that stopped),
+// on the files backend (`muster ledger` is standalone only), with no open request (it has Answer) and no release still pending. Nothing else:
+// a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
+export const archivable = (r, requests = []) => !!r && r.backend === "files" && !!r.blocked && requests.length === 0
+  && (!r.release || ["live", "released", "rolled-back", "held"].includes(r.release.state));
+export const archiveArgv = (r) => ["ledger", "archive", r.card];
 // The program and arguments of an engine subcommand on a run's own backend.
 export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
 // The arguments of one answer (engine/muster/inbox.py answer): a permission takes --allow or --deny [--message]; any other kind takes --choice once per

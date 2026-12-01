@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -835,4 +835,16 @@ test("ownsTree: a merged run keeps its worktree only while it deploys, so Home o
   for (const state of ["working", "waiting", "deploying"]) assert.equal(ownsTree(run(state), false), true, state);
   assert.equal(ownsTree(run("finished"), false), false);
   assert.equal(ownsTree(null, true), false);
+});
+
+test("archivable: only a blocked files-backend run with nothing asked and no release pending; the archive argv names its card", () => {
+  const r = (state, extra = {}) => ({ backend: "files", state, card: "t_1", blocked: "the session ended", ...extra });
+  for (const s of ["ended", "launched", "turn", "quiet"]) assert.equal(archivable(r(s)), true, s);
+  for (const s of ["ended", "turn", "reviewed", "quiet", "finished"]) assert.equal(archivable(r(s, { blocked: null })), false, s); // not blocked: cleanup retires it, or it is still going
+  assert.equal(archivable(r("ended"), [{ id: "r1" }]), false); // an open request keeps its run
+  assert.equal(archivable(r("ended", { release: { state: "merged" } })), false);
+  assert.equal(archivable(r("ended", { release: { state: "live" } })), true);
+  assert.equal(archivable(r("ended", { backend: "hermes" })), false); // `muster ledger` is the files backend's only
+  assert.equal(archivable(null), false);
+  assert.deepEqual(musterCmd("files", archiveArgv(r("ended"))), ["muster", ["ledger", "archive", "t_1"]]);
 });

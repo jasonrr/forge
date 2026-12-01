@@ -1255,11 +1255,12 @@ def vanished(world, adhoc=False, state="open"):
                 "workspace": "wR", "pane": "wR:p2", "step": "done"}})
     world.removed, world.pulls = True, []
     world.cards[ledger] = {"status": "done", "comments": []}
-    conversation.update(ledger, state=state, chat_id="c", thread_id="624", cards=[])
+    if state is not None:  # None: no chat channel, so the run has no conversation reference at all
+        conversation.update(ledger, state=state, chat_id="c", thread_id="624", cards=[])
     return ledger
 
 
-@pytest.mark.parametrize("adhoc,state", [(False, "open"), (False, "closed"), (True, "open")])
+@pytest.mark.parametrize("adhoc,state", [(False, "open"), (False, "closed"), (True, "open"), (False, None), (True, None)])
 def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc, state):
     ledger = vanished(world, adhoc, state)
     assert main([]) == 0
@@ -1270,6 +1271,14 @@ def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc, state):
     if not adhoc:
         from muster import hold
         assert hold.resolved(REPO, 15, 7)  # a reopen with the same approval never relaunches
+
+
+def test_a_never_launched_run_with_no_reference_is_kept_silently(world, capsys):
+    ledger = vanished(world, False, None)
+    core.save_json(core.intake_dir() / ledger / "launch.json", {"card": ledger, "repo": REPO, "issue": 15, "launch": {
+        "clone": str(world.clone), "branch": world.branch, "path": world.path, "workspace": None}})
+    assert main([]) == 0
+    assert "no record names its worktree" not in capsys.readouterr().out and world.cards[ledger]["status"] == "done"
 
 
 def test_a_dry_run_retires_no_vanished_run(world, capsys):

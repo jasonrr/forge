@@ -497,3 +497,8 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - Sonnet implementers skipped the failing-first run twice when the brief only listed it as a step → say in the dispatch brief to run it before writing code and to put its output in the report. After that it ran every time.
 - A new path that lets work go on without a person (parking findings) was planned without tracing who reads "nothing blocking" downstream → the by-itself merge rule's clean verdict would have merged a parked p2 untapped; all three branch lenses found it. When a change removes a stop, list every reader of the state that stop used to guard.
 - Two loops that share one counter (failed checks and fix rounds) → a rule keyed on the counter (park at the limit) fired for findings that never had a fix round. Key a new rule on the fact it means (a recheck happened), not on the shared count.
+
+## muster: home-stale-runs (2026-12-01)
+
+- muster: cleanup's `settle()` walked only `conversation.every()` (runs with a chat topic) → on a machine with no chat channel no finished run was ever retired, `status --json` kept every old run, and Forge Home showed weeks of merged work as In progress and stale blocked runs as Needs you. It now walks every run record too.
+- muster: `status --json` lists only open decision requests (answered and executing ones vanish) → a surface cannot tell from status alone whether archiving a run is safe (an answered by-itself merge still runs on an archived card); Home offers Archive only on runs the engine itself marked blocked.
