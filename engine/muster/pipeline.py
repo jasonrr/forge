@@ -209,6 +209,29 @@ def _read_file(path, cap, what):
         os.close(fd)
 
 
+BLOCKED_LABELS = ("Doing", "Stuck on", "Need", "Tried")
+_LABELLED = re.compile(r"\s*(?:[-*]\s*)?\**(Doing|Stuck on|Need|Tried)\**\s*:\s*\**\s*(.*)", re.I)
+NOTE_MAX = 64 * 1024  # bytes of a role's BLOCKED.md muster will open; the first 4 KB are read, as blocked_reason reads
+
+
+def blocked_note(contract):
+    """The role's whole blocked note for a person: its labelled lines (Doing, Stuck on, Need, Tried), in that order,
+    when it has any, else every line of the note. None without a note, as adhoc.blocked_reason."""
+    raw, why = _read_file(contract["blocked"], NOTE_MAX, "blocked note")
+    if why:
+        return None if why.startswith("no ") else why  # no file, a link or a FIFO: no note; too big: says so
+    text = raw[:4096].decode(errors="replace")
+    found = {}
+    for line in text.splitlines():
+        if (m := _LABELLED.match(line)) and m.group(2).strip():
+            found.setdefault(next(l for l in BLOCKED_LABELS if l.lower() == m.group(1).lower()),
+                             adhoc.said(m.group(2), 500))
+    if found:
+        return "\n".join(f"{label}: {found[label]}" for label in BLOCKED_LABELS if label in found)
+    lines = [adhoc.said(line, 500) for line in text.splitlines() if line.strip()]
+    return "\n".join(lines)[:1500] or "(no reason given)"
+
+
 def read_plan(path):
     """(text, None), or (None, why). Never reads through a symlink."""
     raw, why = _read_file(path, PLAN_MAX, "plan")
@@ -264,6 +287,88 @@ def read_findings(path):
         kept.append(finding)
     kept.sort(key=lambda f: f["severity"])
     return kept[:FINDINGS_KEPT], None
+
+
+ANSWER_MAX = 16 * 1024  # bytes of an orchestrator's answer file muster will read
+ANSWER_KEYS = {"choice": 100, "note": 2000, "reason": 1000, "remembered": 1000, "looked": 1000, "lean": 100}
+
+
+def read_answer(path, choices):
+    """(answer, None), or (None, why): the orchestrator's answer file, read as read_findings reads findings. Every key
+    of ANSWER_KEYS is text, cleaned and capped; choice is one of choices or "ask"."""
+    raw, why = _read_file(path, ANSWER_MAX, "answer")
+    if why:
+        return None, why
+    try:
+        data = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None, "the answer file is not JSON"
+    if not isinstance(data, dict):
+        return None, "the answer file is not in the asked shape"
+    got = {}
+    for key, cap in ANSWER_KEYS.items():
+        value = "" if data.get(key) is None else data[key]
+        if not isinstance(value, str):
+            return None, f"the answer's {key} is not text"
+        value = _data(value, cap)
+        got[key] = value.strip() if key == "note" else " ".join(value.split())
+    if got["choice"] not in [*choices, "ask"]:
+        return None, f"the answer's choice {got['choice']!r} is not one of the choices"
+    return got, None
+
+
+def orchestrator_dir(run):
+    return runs.run_dir(run["card"]) / "orchestrator"
+
+
+def write_private(path, text):
+    """Write a file in the orchestrator's folder, which that agent can write too: whatever it left at that name (a link
+    to a file muster could reach) is removed first, and the new file is made with O_EXCL, never through a link. An
+    OSError (a folder planted there) propagates: the caller counts it against the orchestrator's session."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if os.path.lexists(path):
+        path.unlink()
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w") as out:
+        out.write(text)
+
+
+def _quote(text, limit=8000):
+    return "\n".join(f"> {line}" for line in _data(text, limit).splitlines())
+
+
+def write_question(run, state, n, question):
+    """orchestrator/question-<n>.md: what the orchestrator needs to answer one question, every agent-written part
+    quoted as data, and the answer file's path (an answer left there by an earlier try is removed)."""
+    folder = orchestrator_dir(run)
+    answer = folder / f"answer-{n}.json"
+    if os.path.lexists(answer):
+        answer.unlink()
+    parts = [f"# Question {n}: {question['header']}",
+             f"Write your answer to `{answer}`. Its choice is one of these, word for word, or \"ask\":",
+             "\n".join(f"- {o['label']}: {o['description']}" for o in question["options"]),
+             "## The question, as the human would read it", _quote(question["text"]),
+             f"## Where the run is\n\n{where(state)} (step `{state['step']}`)."]
+    if state["step"] in TASK_STEPS and state["at"] < len(state["tasks"]):
+        parts += ["## The plan task", _quote(state["tasks"][state["at"]]["text"])]
+    for role in ("coder", "reviewer"):  # the reviewer's note path is the planner's and the debugger's too
+        walls = contract(run, role)
+        if note := blocked_note(walls):
+            parts += [f"## The note in `{walls['blocked']}`", DATA_NOTE, _quote(note)]
+    if state.get("feedback"):
+        parts += ["## The last check output or the findings still open", DATA_NOTE, _quote(state["feedback"])]
+    plan, design = record_paths(run, state)
+    worktree, scratch = Path(run["worktree"]), runs.run_dir(run["card"]) / "scratch"
+    files = [f"- the worktree: {worktree}"]
+    files += [f"- the {what}: {worktree / p}" for what, p in (("plan", plan), ("design", design)) if p]
+    files += [f"- findings: {f}" for f in sorted(scratch.glob("findings*.json"))]
+    if (scratch / "root-cause.md").is_file():
+        files.append(f"- the debugger's report: {scratch / 'root-cause.md'}")
+    parts += ["## Files you can read", "\n".join(files)]
+    path = folder / f"question-{n}.md"
+    write_private(path, "\n\n".join(parts) + "\n")
+    return path, answer
 
 
 def keep(run, state, found):
