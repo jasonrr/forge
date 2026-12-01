@@ -42,6 +42,9 @@ def setup(parser):
                    help="hand off a bug report: a debugger that is shut in finds the root cause, you choose fix it or "
                         "leave it, and a fix is planned and built from it")
     p.add_argument("--issue", type=int, default=None, help="tie the run to this issue: its pull request body ends Closes #<n>")
+    p.add_argument("--decide", default=None, choices=["ask", "auto", "yolo"],
+                   help="with --plan, --design or --bug: what the run's orchestrator may answer for you; ask (the "
+                        "default) starts none, and every question is yours")
     p.add_argument("--base", default=None, help="default: the repos entry's @base, else origin's default branch")
     p.add_argument("--model", default=None)
     p.add_argument("--agent", default=None, choices=config.KINDS, help="the agent kind for this run (default: the agent_kind setting)")
