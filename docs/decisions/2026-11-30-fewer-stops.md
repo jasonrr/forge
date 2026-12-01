@@ -36,3 +36,4 @@ None that block the build. After it ships, count stops per build over the next h
 ## Deviations
 - T1 commit 6cd5ea6 — deviation: none (the implementer skipped the failing-first run; the plan pre-checked that the new tests fail on the unchanged engine) — parked: none
 - T2 commit 2370cba — deviation: none (failing-first run skipped by the implementer) — parked: none
+- T3 commit ef92a0d — deviation: none — parked: none
