@@ -17,7 +17,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the old builder's permission prompts only: they go with it in phase 8, and a surface offers them only on a run labelled "not locked in". |
 | Review | `muster recommend LEDGER --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). `muster recommend-design LEDGER --proposal v1:SHA --choice approve --review FILE --feedback FILE` (choices `approve`, `revise`, `judgment`; the feedback file is needed for revise only): old builder only (its design proposal); it goes with it in phase 8, and a surface offers it only on a run labelled "not locked in". |
 | Check a plan | `muster plan check FILE` (exit 0 valid, 1 refused, 2 could not check) |
-| Housekeeping | `muster tick --dry-run`, `muster flush`, `muster cleanup --dry-run`, `muster recover CARD --resend`, `muster recover CARD --adopt` |
+| Housekeeping | `muster tick --dry-run`, `muster flush --once`, `muster cleanup --dry-run`, `muster recover CARD --resend`, `muster recover CARD --adopt` |
 
 `status --json` is read-only:
 

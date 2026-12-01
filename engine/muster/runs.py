@@ -259,6 +259,18 @@ def issue_runs():
             log(f"{card} host check: {error}")
 
 
+AGAIN = 30  # s after its flush the standalone command flushes once more: a once-a-minute timer checks twice a minute
+
+
+def flush_command(args=None):
+    """`muster flush`. --once, and Hermes's own job, flush once."""
+    flush(args)
+    if config.standalone and AGAIN and not getattr(args, "once", False):
+        time.sleep(AGAIN)
+        flush(args)
+    return 0
+
+
 def flush(args=None):
     from . import adhoc, pipeline  # lazy: both import runs at module level
 

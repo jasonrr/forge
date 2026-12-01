@@ -147,6 +147,8 @@ class World:
             return self.start_agent(argv)
         if verb == ["agent", "prompt"]:
             return self.submit(argv)
+        if verb == ["pane", "read"]:  # pipeline.lost: what the pane shows
+            return getattr(self, "screens", {}).get(argv[3], "")
         raise AssertionError(argv)
 
     def git(self, where, args):

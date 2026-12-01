@@ -26,6 +26,7 @@ shapes and fills only the fields it really has. A record made before this seam n
   role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs.
 - `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
   core.CommandError when delivery is unproven.
+- `screen(pane) -> text`: optional; what the pane shows now. A host without it is never asked.
 - `quiet(workspace) -> list`: each pane's evidence, JSON-serialisable; raises NotReady when one is busy or unknown.
 - `remove_argv(workspace, path, force) -> argv`: the command that removes the checkout and its workspace.
 - `open_workspace(cwd, label) -> {"workspace", "terminal", "pane"}`: an analysis workspace.
