@@ -106,6 +106,7 @@ def board(tmp_path, monkeypatch):
         if verb == "block":
             state["blocks"][card] = state["blocks"].get(card, 0) + 1
             state["kinds"][card] = argv[6]
+            state["comments"].setdefault(card, []).append(f"BLOCKED: {argv[-1]}")  # as the real CLI (the contract test)
         if verb in ("block", "complete"):
             state["seq"] += 1
             state["events"][card] = state["seq"]
