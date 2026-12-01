@@ -818,14 +818,14 @@ def turn_ended(run, state):
 
 def silent(card, rec):
     """True when a pi or omp session has sent no heartbeat, finished no tool and taken no prompt for SILENT_AFTER.
-    Only a run that has sent a heartbeat at all is judged (an older extension sends none), and a session is given
-    SILENT_AFTER from its own prompt. ponytail: the evidence is the run's, not the session's, so of several sessions
-    working at once a hung one is seen only when the others are done; a file per session if that wait matters."""
+    Only a session that has sent a heartbeat since its own prompt is judged: an older extension sends none, and the
+    wait for a first token (a large context) is not a silence. ponytail: the evidence is the run's, not the
+    session's, so of several sessions working at once a hung one is seen only when the others are done, and a
+    session that hangs before its first heartbeat is not seen; a file per session if either matters."""
     seen = progress.mtimes(card)
-    if core.kind_of(rec) not in ("pi", "omp") or "beat" not in seen:
+    if core.kind_of(rec) not in ("pi", "omp") or seen.get("beat", 0) < ((rec.get("prompt") or {}).get("at") or 0):
         return False
-    last = max(seen["beat"], seen.get("tool", 0), seen.get("prompt", 0), (rec.get("prompt") or {}).get("at") or 0)
-    return time.time() - last > SILENT_AFTER
+    return time.time() - max(seen["beat"], seen.get("tool", 0), seen.get("prompt", 0)) > SILENT_AFTER
 
 
 def lost(rec):

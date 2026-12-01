@@ -182,15 +182,24 @@ def test_a_tool_since_the_idle_clock_started_restarts_it(pipe, monkeypatch):
 def test_a_pi_or_omp_session_with_no_heartbeat_for_a_minute_is_silent(monkeypatch, kind, seen, said):
     now = time.time()
     monkeypatch.setattr(progress, "mtimes", lambda card: {k: now + v for k, v in seen.items()})
-    assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 300}}) is said
-    assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 5}}) is False  # its own prompt is new
+    assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 400}}) is said
+    # no heartbeat since its own prompt: the run's is an earlier session's, and this one may still wait for a token
+    assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 58}}) is False
 
 
 def test_a_working_session_gone_silent_is_replaced_once_then_asked_about(pipe, monkeypatch):
     seq = state(pipe)["seq"]
     agents(pipe, "working")
-    monkeypatch.setattr(pipeline, "silent", lambda card, rec: True)
+    progress.hooked(pipe["card"], "prompt", {"hook_event_name": "Heartbeat"})  # the real file, read by the real silent
+    real = pipeline.silent
+    monkeypatch.setattr(pipeline, "silent", lambda card, rec: real(card, {**rec, "kind": "omp"}))
     advance(pipe)
+    assert state(pipe)["seq"] == seq  # a heartbeat just now
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + pipeline.SILENT_AFTER + 1)
+    advance(pipe)
+    assert requests(pipe) == [] and state(pipe)["seq"] == seq + 1
+    monkeypatch.setattr(pipeline, "silent", lambda card, rec: True)
     assert requests(pipe) == [] and state(pipe)["seq"] == seq + 1
     agents(pipe, "working")
     advance(pipe)
