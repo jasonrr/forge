@@ -42,9 +42,10 @@ def slots(req, cover):
 
 def requests():
     """The open requests; a covered Approval question is left out and its note names who decides it. A request with
-    nothing else left to answer is not listed."""
+    nothing else left to answer is not listed. A request the run's orchestrator holds is listed with `with`: it
+    answers first unless you do."""
     out = []
-    for r in decisions.open_requests():
+    for r in decisions.open_requests(orchestrated=True):
         cover = covered(r) if r["status"] == "open" else None
         keep = slots(r, cover)
         if r["status"] != "open" or r.get("questions") and not keep:
@@ -54,7 +55,8 @@ def requests():
                     "questions": [r["questions"][n] for n in keep],
                     "choices": [choices[n] for n in keep] if r.get("questions") else choices,
                     "actions": r.get("actions"), "recommended": r.get("recommended"), "card": r.get("card"),
-                    "tool": r.get("tool"), "release": r.get("release")})
+                    "tool": r.get("tool"), "release": r.get("release"),
+                    **({"with": "the run's orchestrator"} if r.get("holder") else {})})
         if cover:
             out[-1]["note"] = (f"Its {r['questions'][cover[0]].get('header')} question is decided by design request "
                                f"{cover[1]}: answer that one; the questions here take one --choice each, in order.")
@@ -135,7 +137,8 @@ def list_(args):
         return
     for r in out["requests"]:
         asked = " | ".join(q["text"] for q in r["questions"]) or (r["tool"] or {}).get("name", "")
-        print(f"{r['id']} {r['kind']} {r['ledger']} {json.dumps(asked)}")
+        first = " (the run's orchestrator answers it first unless you do)" if r.get("with") else ""
+        print(f"{r['id']} {r['kind']} {r['ledger']} {json.dumps(asked)}{first}")
     for r in out.get("reviews", []):
         print(f"review {r['kind']} {r['ledger']} {r.get('proposal') or r.get('head') or '-'} card {r['card']}")
     for b in out.get("blocked", []):

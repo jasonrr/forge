@@ -14,7 +14,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import adhoc, config, core, decisions, events, hosts, launcher, pi, progress, publish, roles, runs, sandbox
+from . import adhoc, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress, publish, roles, runs, sandbox
 
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
@@ -596,25 +596,35 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
-    state["sessions"].append(rec)
+    if role == "orchestrator":  # kept apart: goto and close_sessions close a step's sessions, never this one
+        state["orchestrator"] = rec
+    else:
+        state["sessions"].append(rec)
     save(card, state)
     ensure_sessions(run, state)
     return rec
 
 
 def ensure_sessions(run, state):
-    """Bring every session whose prompt is not delivered to a delivered one. Safe to repeat; errors propagate."""
+    """Bring every session whose prompt is not delivered to a delivered one, the orchestrator's too. Safe to repeat;
+    errors propagate. The run's own pane (run["launch"], run["pane"]) is a step's, the one a send-back reaches: never
+    the orchestrator's, which also leaves the run's shared settings.json (events.muster_pages reads it) alone."""
     card, directory = run["card"], runs.run_dir(run["card"])
     hook = [*core.hook_cmd(), "--card", card]
 
-    def save_rec(rec):  # rec is the same dict that sits in state["sessions"]
-        run["launch"] = rec
-        run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
+    def own(rec):
+        return rec.get("role") != "orchestrator"
+
+    def save_rec(rec):  # rec is the same dict that sits in state["sessions"] or state["orchestrator"]
+        if own(rec):
+            run["launch"] = rec
+            run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
         core.save_json(directory / "run.json", run)
         save(card, state)
 
     def prepare(rec, git_dir):
-        run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
+        if own(rec):
+            run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
         adhoc.role_prepare(run, rec["path"], git_dir)  # records where git lives, runs the repo's prepare, once
         if state.get("design"):  # after role_prepare's untracked list, so the first commit carries the design
             place_design(run, rec["path"], state["design"])
@@ -628,14 +638,16 @@ def ensure_sessions(run, state):
         # events.muster_pages reads settings.json for its PermissionRequest hook. A pi or omp role never asks, and each
         # write makes an agent directory with a credential: one only, which close_tabs removes.
         walled = core.kind_of(rec) in ("pi", "omp")
-        for file in (rec["settings"], *(() if walled else (directory / "settings.json",))):
+        for file in (rec["settings"], *(() if walled or not own(rec) else (directory / "settings.json",))):
             adapter.write(hook, file, {**contract, "model": rec["model"]}, cwd=rec["path"])
         return prompt
 
-    for rec in state["sessions"]:
+    for rec in [*state["sessions"], *([state["orchestrator"]] if state.get("orchestrator") else [])]:
         if (rec.get("prompt") or {}).get("state") in hosts.DELIVERED:
             continue
-        run["state"] = launcher.ensure(rec, save_rec, directory, prepare, hook=hook)
+        got = launcher.ensure(rec, save_rec, directory, prepare, hook=hook)
+        if own(rec):
+            run["state"] = got
         run["launched"] = True
         save_rec(rec)
         if state["seq"] == 1:
@@ -1624,15 +1636,19 @@ def stop(run, state, why, unpushed=False):
         why += " (muster already retried this step once)"
     state.update(why=why, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip)
     save(card, state)
+    klass = orchestrator.classify(why, unpushed)
+    held, note = holds(run, state, QUESTION_HEADER, klass)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
     req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
                 and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
     if req is None:
         text = (f"The pipeline for {adhoc.said(run['title'], 120)} stopped at {where(state)}.\n\n{adhoc.said(why)}"
                 "\n\nRetry, skip, stop, or type a note to retry with it.")
+        if note:  # only the orchestrator's dialog or the cap kept it from answering: said first
+            text = orchestrator.lines(note) + "\n\n" + text
         # No core.display: the channel applies it to question text itself (channels/shared.py).
         req = decisions.create(
-            "question", card, held=True, wait=None,
+            "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
             run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
             questions=[{"text": text, "header": QUESTION_HEADER, "multi": False, "options": [
                 {"label": "Retry",
@@ -1644,6 +1660,8 @@ def stop(run, state, why, unpushed=False):
             choices=[CHOICES])
     state["request"] = req["id"]
     save(card, state)
+    if req.get("holder") and orchestrated(run, state, req, klass):
+        return
     page(run, state)
 
 
@@ -1806,3 +1824,148 @@ def answered(run, state):
     events.close_wait(runs.run_dir(run["card"]), "pipeline")
     state.update(request=None, why=None, decision=None)
     save(run["card"], state)
+
+
+ORCHESTRATOR_LOG = "orchestrator.jsonl"
+ORCH_MAX = 600  # seconds the orchestrator has for one question; then it is the human's. Cut test: a held question
+# whose session hangs in a way silent() and lost() cannot see would wait for ever, hidden from every channel
+
+
+def holds(run, state, header, klass):
+    """(True, None) when the run's orchestrator answers this question first; (False, why) when only its dialog or the
+    cap kept it from it (the question says so first); (False, None) when the run's level leaves it to the human."""
+    if not orchestrator.may_ask(orchestrator.level(run), header, klass):
+        return False, None
+    if (state.get("orchestrator") or {}).get("dialog"):
+        return False, "its session shows a dialog: look at its tab"
+    if (state.get("orchestrated") or []).count([state["step"], state["at"]]) >= orchestrator.CAP:
+        return False, f"it already answered this step {orchestrator.CAP} times"
+    return True, None
+
+
+def orchestrated(run, state, req, klass):
+    """Put the request the orchestrator holds (req["holder"]) to it: True while it has it. False when it could not be
+    put, its session failing twice: the question is handed up, and the caller pages."""
+    if (state.get("asking") or {}).get("request") == req["id"]:
+        return True  # asked already: a repeat after a crash
+    first = req["questions"][0]
+    n = state.get("asked", 0) + 1
+    state.update(asked=n, asking={"n": n, "request": req["id"], "header": first["header"], "class": klass,
+                                  "mark": [state["step"], state["at"]], "failed": 0, "at": None, "idle_since": None})
+    save(run["card"], state)
+    got, why = ask_orchestrator(run, state, first)
+    if got == "failed":
+        hand_up(run, state, req, why, None)
+        return False
+    return True
+
+
+def ask_orchestrator(run, state, question=None):
+    """Put question asking["n"] to the orchestrator: write its file when question is given, then start a session the
+    first time, else type it as the live one's next prompt (decisions.type_prompt, as a send-back is typed). Returns
+    ("wait", None), or what orchestrator_failed returns when it could not be put."""
+    card, asking = run["card"], state["asking"]
+    folder = orchestrator_dir(run)
+    path, answer = folder / f"question-{asking['n']}.md", folder / f"answer-{asking['n']}.json"
+    text = (f"Question {asking['n']} is in {path}. Read it, write your answer to {answer} as your instructions say, "
+            "then end your turn.")
+    why = None
+    try:
+        if question is not None:
+            write_question(run, state, asking["n"], question)
+        elif os.path.lexists(answer):  # a failed session's answer is not the fresh one's
+            answer.unlink()
+        asking.update(at=time.time(), idle_since=None)
+        save(card, state)
+        rec = state.get("orchestrator")
+        if rec is None:
+            start_session(run, state, "orchestrator", orchestrator.TIER, text, label="orchestrator")
+        else:
+            why = decisions.type_prompt(asking.get("request") or card, {
+                "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "host": rec.get("host")}, text)
+    except runs.ERRORS as error:
+        why = adhoc.said(error)
+    return orchestrator_failed(run, state, f"the question did not reach it: {why}") if why else ("wait", None)
+
+
+def orchestrator_failed(run, state, why):
+    """Its session failed. The first time, a fresh one gets the same question (the files, not the memory); the second
+    time the question is the human's. Returns ("wait", None) or ("failed", why)."""
+    asking = state["asking"]
+    asking["failed"] += 1
+    rec, state["orchestrator"] = state.get("orchestrator"), None
+    save(run["card"], state)
+    if rec:
+        close_tabs(run, [rec])
+    if asking["failed"] >= 2:
+        return "failed", f"its session failed twice ({why})"
+    runs.log(f"{run['card']} pipeline: the orchestrator's session failed, a fresh one is asked again: {why}")
+    return ask_orchestrator(run, state)
+
+
+def heard(run, state, choices):
+    """At one flush: ("wait", None) while the orchestrator works, ("answer", answer), ("unusable", why) when its file
+    cannot be used, or ("failed", why): its session failed twice, it took over ORCH_MAX, or its pane shows a dialog
+    (that pane is left open for the human to read). turn_ended's checks apply to it: a session gone, or lost (silent,
+    or LOST at two flushes in a row); a ready one with no Stop hook and no answer file is taken as done after
+    IDLE_AFTER with no tool in it."""
+    card, asking, rec = run["card"], state["asking"], state.get("orchestrator")
+    try:
+        if rec is None:  # a crash between "asking saved" and its session: ask again
+            return ask_orchestrator(run, state)
+        if asking["at"] and time.time() - asking["at"] > ORCH_MAX:
+            return "failed", f"it did not answer in {ORCH_MAX // 60} minutes"
+        ensure_sessions(run, state)  # delivers a first prompt a crash cut
+        agent = hosts.of(rec).agent(rec["pane"])
+    except runs.ERRORS as error:
+        return orchestrator_failed(run, state, f"its session did not start: {adhoc.said(error)}")
+    if agent is None or agent.get("agent") != core.kind_of(rec):
+        return orchestrator_failed(run, state, "its session ended")
+    if agent.get("agent_status") == "blocked":
+        rec["dialog"] = True  # holds() hands every later question up while this is set
+        save(card, state)
+        return "failed", "its session shows a dialog: look at its tab"
+    if agent.get("agent_status") not in hosts.READY:
+        now = lost(rec)
+        if silent(card, rec) or (rec.get("lost") and now):
+            return orchestrator_failed(run, state, "its session lost its connection to the model")
+        if bool(rec.get("lost")) != now:
+            rec["lost"] = now
+            save(card, state)
+        return "wait", None
+    answer = orchestrator_dir(run) / f"answer-{asking['n']}.json"
+    seen = progress.mtimes(card)
+    if seen.get("stop", 0) < asking["at"] and not os.path.lexists(answer):
+        if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > asking["idle_since"]:
+            asking["idle_since"] = time.time()
+            save(card, state)
+            return "wait", None
+        if time.time() - asking["idle_since"] < IDLE_AFTER:
+            return "wait", None
+    got, why = read_answer(answer, choices)
+    return ("answer", got) if got else ("unusable", f"its answer file cannot be used: {why}")
+
+
+def hand_up(run, state, req, why, ans):
+    """The question is the human's: the orchestrator's lines (orchestrator.lines) go above it and the hold is lifted.
+    The caller pages."""
+    first, *rest = req["questions"]
+    decisions.update(req["id"], holder=None,
+                     questions=[{**first, "text": orchestrator.lines(why, ans) + "\n\n" + first["text"]}, *rest])
+    log_answer(run, state.get("asking") or {"header": first.get("header")}, ans, applied=False, handed_up=why)
+    state["asking"] = None
+    save(run["card"], state)
+
+
+def log_answer(run, asking, ans, applied, handed_up=None):
+    """One line in <run>/orchestrator.jsonl per answer or hand-up; remembered is the evidence for one orchestrator per
+    run against one per question. A side record, as keep's: the run goes on without it."""
+    ans = ans or {}
+    line = {"at": int(time.time()), "n": asking.get("n"), "question": asking.get("header"),
+            "class": asking.get("class"), **{k: ans.get(k) for k in ("choice", "note", "reason", "remembered")},
+            "applied": applied, "handed_up": handed_up}
+    try:
+        with open(runs.run_dir(run["card"]) / ORCHESTRATOR_LOG, "a") as out:
+            out.write(json.dumps(line) + "\n")
+    except OSError as error:
+        runs.log(f"{run['card']} pipeline: orchestrator answer not kept: {error}")

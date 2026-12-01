@@ -110,10 +110,12 @@ def transition(rid, from_statuses, to, **fields):
         return req, True
 
 
-def answer_part(rid, n, part, total, compose):
+def answer_part(rid, n, part, total, compose, by=None, reason=None):
     """Keep question n's answer [answer, chosen] in `partial`, durably: the first answer to a question wins. When
     all `total` are in, `answer = compose(parts)` and the request moves to answered. Returns (request, result),
-    result one of "accepted", "completed", "duplicate" (n already has a part) or "closed" (not open)."""
+    result one of "accepted", "completed", "duplicate" (n already has a part) or "closed" (not open).
+    by: who answered when it was not a person (the run's orchestrator), with its reason; both go into the audit
+    trail, and by into answered_by."""
     with locked(rid):
         req = load(rid)
         if req["status"] != "open":
@@ -122,10 +124,12 @@ def answer_part(rid, n, part, total, compose):
         if str(n) in partial:
             return req, "duplicate"
         partial[str(n)] = list(part)
-        req["audit"].append({"at": time.time(), "step": "part", "result": str(n)})
+        req["audit"].append({"at": time.time(), "step": "part", "result": str(n),
+                             **({"by": by, "reason": reason or ""} if by else {})})
         done = len(partial) == total
         if done:
-            req.update(answer=compose([partial[str(i)] for i in range(total)]), status="answered")
+            req.update(answer=compose([partial[str(i)] for i in range(total)]), status="answered",
+                       **({"answered_by": by} if by else {}))
             req["audit"].append({"at": time.time(), "step": "answered", "result": ""})
         save(req)
         return req, "completed" if done else "accepted"
@@ -158,9 +162,12 @@ def read_all(archive):
     return out
 
 
-def open_requests():
-    """Requests still in play, oldest first."""
-    return sorted((r for r in read_all(False) if r.get("status") in OPEN), key=lambda r: r.get("created_at", 0))
+def open_requests(orchestrated=False):
+    """Requests still in play, oldest first. Not one the run's orchestrator holds (holder), unless orchestrated: no
+    channel pushes it, no progress pass counts it, and no prompt typed in a pane ends it (bridge.settle), until muster
+    hands it up. `muster decisions list` and status ask for those too (inbox.requests): the human may answer first."""
+    return sorted((r for r in read_all(False) if r.get("status") in OPEN and (orchestrated or not r.get("holder"))),
+                  key=lambda r: r.get("created_at", 0))
 
 
 def for_ledger(ledger, kind=None):

@@ -52,3 +52,16 @@ def may(level_, header, klass, choice):
     """Whether the orchestrator's choice stands at this level: the authority check, made by muster, never by the
     orchestrator."""
     return choice in TABLE.get((header, klass), {}).get(level_, ())
+
+
+def lines(why, answer=None):
+    """What the human reads above a question the orchestrator did not settle. Its own words were cleaned and capped
+    when muster read them (pipeline.read_answer), and are marked as its own."""
+    answer = answer or {}
+    out = [f"The run's orchestrator did not answer this: {why}"]
+    if answer.get("looked"):
+        out.append(f"What it looked at (its own words): {answer['looked']}")
+    pick = answer.get("lean") or ("" if answer.get("choice") in (None, "", "ask") else answer["choice"])
+    if pick:
+        out.append(f"It would pick: {pick}")
+    return "\n".join(out)
