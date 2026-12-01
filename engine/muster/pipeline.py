@@ -665,8 +665,10 @@ def begin(run, state):
         task = state["tasks"][state["at"]]
         out = directory / "scratch" / "findings.json"
         out.unlink(missing_ok=True)
-        start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
-                      reviewer_brief(task, task["base"], str(out), lens_text(run), state["note"]), out=str(out),
+        again = task.get("fix")  # get: a task saved before this key. Set by review_step: a fix round came before
+        text = (recheck_brief(task, again, str(out), lens_text(run), state["note"]) if again
+                else reviewer_brief(task, task["base"], str(out), lens_text(run), state["note"]))
+        start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]), text, out=str(out),
                       label=f"t{task['n']}-reviewer")
     elif step == "branch-fix":
         set_verify(run, state)
@@ -919,8 +921,11 @@ def review_step(run, state):
         return stop(run, state, f"the reviewer left no usable findings: {why}")
     keep(run, state, found)
     task["p3"] = [f for f in found if f["severity"] == "p3"]
-    if blocking(found):
-        return fix(run, state, quoted(blocking(found)))
+    if open_ := blocking(found):
+        # What the next review of this task confirms, and the commit it starts from: the reviewer is read-only, so
+        # HEAD is the commit these findings are about. Saved by fix, with the round.
+        task["fix"] = {"base": publish.head(run), "feedback": quoted(open_)}
+        return fix(run, state, task["fix"]["feedback"])
     tick(run, state, task)
 
 

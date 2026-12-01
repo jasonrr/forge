@@ -2,6 +2,10 @@
 earlier findings on the fix's diff (docs/decisions/2026-11-30-fewer-stops.md, change 1)."""
 
 from muster import pipeline
+from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
+from tests.test_pipeline_loop import brief, findings, settle, state, to_review
+from tests.test_role_runs import srt  # noqa: F401 - fixture
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
 TASK = {"n": 1, "title": "T", "text": "## Task 1\n**T**\n\nDo it."}
 FIX = {"base": "abc1234", "feedback": "> p2 confirmed a.py:1: wrong Scenario: it breaks"}
@@ -19,3 +23,67 @@ def test_a_recheck_brief_names_the_fix_diff_the_findings_and_the_p1_rule():
 def test_a_recheck_brief_carries_the_humans_ruling_above_the_findings():
     text = pipeline.recheck_brief(TASK, FIX, "/s/f.json", "- l: c", "No cache here.")
     assert text.index("## A ruling from the human") < text.index("No cache here.") < text.index(pipeline.CONFIRM)
+
+
+def fixed(p, *severities):
+    """The reviewer reports these, a coder fixes them and its check passes: the next review has started."""
+    findings(p, *severities)
+    settle(p)
+    assert state(p)["step"] == "coder"
+    settle(p)
+    assert state(p)["step"] == "review"
+
+
+def test_the_first_review_sweeps_the_whole_task(pipe):
+    to_review(pipe)
+    text = brief(pipe)
+    assert "git diff base0..HEAD" in text and pipeline.CONFIRM not in text and "Write part one." in text
+
+
+def test_a_review_after_a_fix_round_confirms_the_findings_on_the_fix_diff(pipe):
+    to_review(pipe)  # the task's commit is sha1
+    fixed(pipe, "p2", "p3")
+    task = state(pipe)["tasks"][0]
+    assert task["fix"] == {"base": "sha1", "feedback": "> p2 real a.py:0: finding p2 Scenario: it breaks"}
+    text = brief(pipe)
+    assert "git diff sha1..HEAD" in text and "git diff base0..HEAD" not in text
+    assert pipeline.CONFIRM in text and "> p2 real a.py:0: finding p2" in text and "finding p3" not in text
+    assert "Write part one." in text  # the task the findings are about
+
+
+def test_each_later_round_starts_from_the_commit_the_last_review_read(pipe):
+    to_review(pipe)
+    fixed(pipe, "p2")  # reviewed at sha1, fixed in sha2
+    fixed(pipe, "p1")  # reviewed at sha2, fixed in sha3
+    assert state(pipe)["tasks"][0]["fix"]["base"] == "sha2"
+    assert "git diff sha2..HEAD" in brief(pipe) and "> p1 real a.py:0: finding p1" in brief(pipe)
+
+
+def test_a_failed_check_between_two_reviews_keeps_the_findings_to_confirm(pipe):
+    to_review(pipe)
+    findings(pipe, "p2")
+    settle(pipe)  # back to a coder
+    pipe["fail"] = "FAILED tests/test_1.py"
+    settle(pipe)  # its check fails: another coder, told of the check
+    assert state(pipe)["step"] == "coder" and "The check" in brief(pipe)
+    pipe["fail"] = None
+    settle(pipe)
+    assert state(pipe)["step"] == "review"
+    assert "git diff sha1..HEAD" in brief(pipe) and "> p2 real a.py:0: finding p2" in brief(pipe)
+
+
+def test_a_check_that_failed_before_any_review_still_gets_a_full_sweep(pipe):
+    pipe["fail"] = "FAILED tests/test_1.py"
+    settle(pipe)
+    pipe["fail"] = None
+    settle(pipe)
+    assert state(pipe)["step"] == "review" and state(pipe)["tasks"][0]["rounds"] == 1
+    assert "git diff base0..HEAD" in brief(pipe) and pipeline.CONFIRM not in brief(pipe)
+
+
+def test_a_clean_recheck_ticks_the_task(pipe):
+    to_review(pipe)
+    fixed(pipe, "p2")
+    findings(pipe)
+    settle(pipe)
+    assert state(pipe)["tasks"][0]["state"] == "done" and state(pipe)["at"] == 1
