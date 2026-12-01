@@ -23,6 +23,9 @@ MAX_ROUNDS = 3
 # (runs.AGAIN), so the first or second flush after the one that started the clock acts: about a minute after the
 # session went idle.
 IDLE_AFTER = 25
+# s a working pi or omp session may go with no heartbeat (pi_events.ts sends one each 10 s while its model streams or
+# a tool runs) before it is taken as having lost its connection.
+SILENT_AFTER = 60
 # Claude Code's own line for a stalled connection, as a pattern its source text does not match (a session that prints
 # this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
 # still shows the session working.
@@ -785,6 +788,9 @@ def turn_ended(run, state):
                  else "a session shows a dialog (an expired login?): look at its tab")
             return False
         # Each session's own sighting, kept on its record: every session is looked at, a busy one does not hide the next.
+        if agent.get("agent_status") not in hosts.READY and silent(card, rec):
+            stop(run, state, "a session lost its connection to the model")
+            return False
         was, now = bool(rec.get("lost")), agent.get("agent_status") not in hosts.READY and lost(rec)
         if was and now:  # two flushes in a row: not a blip
             rec["lost"] = False
@@ -802,11 +808,24 @@ def turn_ended(run, state):
         return False
     if progress.mtimes(card).get("stop", 0) >= state["sessions"][-1]["prompt"]["at"]:
         return True
-    if state["idle_since"] is None or progress.mtimes(card).get("tool", 0) > state["idle_since"]:
+    seen = progress.mtimes(card)
+    if state["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > state["idle_since"]:
         state["idle_since"] = time.time()  # a tool since the clock started: it was working, whatever the host showed
         save(card, state)
         return False
     return time.time() - state["idle_since"] >= IDLE_AFTER
+
+
+def silent(card, rec):
+    """True when a pi or omp session has sent no heartbeat, finished no tool and taken no prompt for SILENT_AFTER.
+    Only a session that has sent a heartbeat since its own prompt is judged: an older extension sends none, and the
+    wait for a first token (a large context) is not a silence. ponytail: the evidence is the run's, not the
+    session's, so of several sessions working at once a hung one is seen only when the others are done, and a
+    session that hangs before its first heartbeat is not seen; a file per session if either matters."""
+    seen = progress.mtimes(card)
+    if core.kind_of(rec) not in ("pi", "omp") or seen.get("beat", 0) < ((rec.get("prompt") or {}).get("at") or 0):
+        return False
+    return time.time() - max(seen["beat"], seen.get("tool", 0), seen.get("prompt", 0)) > SILENT_AFTER
 
 
 def lost(rec):

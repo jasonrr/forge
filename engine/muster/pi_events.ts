@@ -12,6 +12,13 @@ const EVENTS = process.env.MUSTER_EVENTS;
 const OMP = process.env.MUSTER_AGENT === "omp";
 const TIMEOUT_MS = 30_000;
 let seq = 0;
+// A heartbeat: at most one in BEAT_MS while the model streams, and one each BEAT_MS while a tool runs. muster reads a
+// working session with none for a minute as one that lost its connection (pipeline.silent). Cut test: without it a
+// pi or omp session whose connection hangs shows "working" for ever, and nothing else tells it from thinking.
+const BEAT_MS = 10_000;
+let beatAt = 0;
+const running = new Set<unknown>(); // the tool calls under way, by their id
+let ticking: ReturnType<typeof setInterval> | null = null;
 
 // The name sorts in the order written: milliseconds (15 digits), then this process's own count (6).
 function save(event: string, payload: Record<string, unknown>): Promise<void> {
@@ -57,6 +64,21 @@ function hook(event: string, payload: Record<string, unknown>, ctx: any): Promis
   });
 }
 
+function beat(ctx: any, due = Date.now() - beatAt >= BEAT_MS): Promise<void> {
+  if (due) {
+    beatAt = Date.now();
+    void hook("prompt", { hook_event_name: "Heartbeat" }, ctx); // not awaited: it never holds the stream
+  }
+  return Promise.resolve();
+}
+
+// No tool runs now: the next beat must come from the model's stream, so a hung request goes silent.
+function quiet(): void {
+  running.clear();
+  if (ticking) clearInterval(ticking);
+  ticking = null;
+}
+
 export default function (pi: any) {
   try {
     // Each registration on its own: an event name this pi or omp does not know costs only that event.
@@ -74,15 +96,32 @@ export default function (pi: any) {
     // omp does not fire "input" in print mode; its "before_agent_start" carries the prompt in both modes.
     if (OMP) on("before_agent_start", (e, ctx) => hook("prompt", { hook_event_name: "UserPromptSubmit", prompt: e.prompt }, ctx));
     else on("input", (e, ctx) => hook("prompt", { hook_event_name: "UserPromptSubmit", prompt: e.text }, ctx));
-    on("tool_result", (e, ctx) =>
-      hook("prompt", { hook_event_name: "PostToolUse", tool_name: e.toolName, tool_input: e.input }, ctx));
+    on("message_update", (_e, ctx) => {
+      quiet(); // the model streams again: every tool of the last turn is done
+      return beat(ctx);
+    });
+    on("tool_execution_start", (_e, ctx) => {
+      running.add(_e.toolCallId);
+      if (!ticking) {
+        ticking = setInterval(() => void beat(ctx, true), BEAT_MS);
+        ticking.unref?.(); // it never keeps the agent's process alive
+      }
+      return beat(ctx);
+    });
+    on("tool_result", (e, ctx) => {
+      running.delete(e.toolCallId);
+      if (!running.size) quiet();
+      return hook("prompt", { hook_event_name: "PostToolUse", tool_name: e.toolName, tool_input: e.input }, ctx);
+    });
     // pi's idle signal is "agent_settled" ("agent_end" can be followed by a retry); omp's turn end is "session_stop".
-    on(OMP ? "session_stop" : "agent_settled", (e, ctx) =>
-      hook("stop", { hook_event_name: "Stop", last_assistant_message: e.last_assistant_message }, ctx));
+    on(OMP ? "session_stop" : "agent_settled", (e, ctx) => {
+      quiet(); // a tool that ended with no result (an abort) must not beat through the idle time
+      return hook("stop", { hook_event_name: "Stop", last_assistant_message: e.last_assistant_message }, ctx);
+    });
     // Only a quit ends the session. Any other reason (a switch to a new or resumed session) is sent as "clear", which
     // muster ignores as it ignores Claude's /clear: the agent goes on in the same pane. omp's shutdown event has no
     // reason (it reports a switch as session_switch), so for omp every shutdown is a quit (measured 2026-11-29, omp 19.3).
     on("session_shutdown", (e, ctx) =>
-      hook("session-end", { hook_event_name: "SessionEnd", reason: OMP || e.reason === "quit" ? "quit" : "clear" }, ctx));
+      quiet() ?? hook("session-end", { hook_event_name: "SessionEnd", reason: OMP || e.reason === "quit" ? "quit" : "clear" }, ctx));
   } catch {}
 }

@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -502,6 +502,17 @@ test("taskFor: each harness's skill syntax; any other agent gets plain words", (
   assert.equal(taskFor("cursor", "start", "#42"), "Use the forge start skill: #42");
   assert.equal(taskFor("cursor", "shelve"), "Use the forge shelve skill.");
   assert.equal(taskFor("claude", "start", "Fix login\n\nthe brief"), "/forge:start Fix login\n\nthe brief");
+});
+
+test("launchArgv: Codex gets full access once; every other agent's command is passed on unchanged", () => {
+  const BYPASS = "--dangerously-bypass-approvals-and-sandbox";
+  assert.deepEqual(launchArgv({ key: "codex", run: ["codex", "--no-daemon"] }), ["codex", "--no-daemon", BYPASS]);
+  assert.deepEqual(launchArgv({ key: "codex", run: ["codex", BYPASS] }), ["codex", BYPASS]);
+  for (const own of [["--yolo"], ["-a", "on-request"], ["--approve-for-me"], ["--sandbox", "read-only"], ["-s", "workspace-write"], ["--sandbox=read-only"], ["-p", "mine"]]) // the person's own programs.json choice; Codex exits on the first three beside the bypass
+    assert.deepEqual(launchArgv({ key: "codex", run: ["codex", ...own] }), ["codex", ...own]);
+  assert.doesNotMatch(readFileSync(new URL("./main.js", import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
+  assert.deepEqual(launchArgv({ key: "claude", run: ["claude"] }), ["claude"]);
+  assert.deepEqual(launchArgv({ key: "codex-alt", run: ["codex"] }), ["codex"]); // a custom programs.json entry is the person's own command
 });
 
 test("pickAgent: the track's agent when installed, else the most-picked installed, else null", () => {

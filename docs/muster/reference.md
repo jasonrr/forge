@@ -213,7 +213,7 @@ harness reported no turn end, muster takes it as ended at the second flush that 
 minute after its stop. Standalone `muster flush` flushes, waits 30 seconds and flushes again, so a once-a-minute timer checks every half
 minute; `muster flush --once` does not. A Claude Code session whose screen shows its own "Waiting for API response · will retry in" line
 at two flushes in a row has lost its connection while its host still shows it working: muster replaces it under the same one-retry rule
-(on herdr and herdr-core: the hosts muster reads a screen from; measured on herdr-core). A failed publish of the final record is not retried: it asks.
+(on herdr and herdr-core: the hosts muster reads a screen from; measured on herdr-core). A pi or omp session sends a heartbeat every 10 seconds while its model streams or a tool runs; one its host shows working, with none for a minute, has lost its connection too (measured on omp). A failed publish of the final record is not retried: it asks.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
