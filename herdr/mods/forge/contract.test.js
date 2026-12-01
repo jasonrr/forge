@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { pickAgent, planTasks, progress, taskFor, tracks } from "./model.js";
+import { pickAgent, planTasks, progress, taskFor, tracks, launchArgv } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
 const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
@@ -63,6 +63,10 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
   }
   const shown = (argv) => JSON.stringify(argv).replace("{model}", (argv[0] === "pi" ? "<PI_MODEL>" : "<chosen-builder-model>")).replace("{provider}", "<PI_PROVIDER>");
   for (const kind of ["claude", "pi", "codex"]) assert.ok(plan.includes(shown(table.kinds[kind].argv)), kind);
+  // #166: an interactive Codex session is unconfined on every launch path (start skill, plan skill, Home's buttons), as the engine's plain run is.
+  assert.ok(table.kinds.codex.argv.includes("--dangerously-bypass-approvals-and-sandbox"));
+  assert.ok(skill("start").includes(shown(table.kinds.codex.argv)), "start skill");
+  assert.deepEqual(launchArgv({ key: "codex", run: ["codex", "--no-daemon"] }), table.kinds.codex.argv);
 });
 
 test("status: the fixtures carry the version and the keys Home reads", () => {

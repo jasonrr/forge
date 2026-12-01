@@ -502,3 +502,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - muster: cleanup's `settle()` walked only `conversation.every()` (runs with a chat topic) → on a machine with no chat channel no finished run was ever retired, `status --json` kept every old run, and Forge Home showed weeks of merged work as In progress and stale blocked runs as Needs you. It now walks every run record too.
 - muster: `status --json` lists only open decision requests (answered and executing ones vanish) → a surface cannot tell from status alone whether archiving a run is safe (an answered by-itself merge still runs on an archived card); Home offers Archive only on runs the engine itself marked blocked.
+
+## codex-interactive-sandbox (2026-12-01)
+
+- An interactive Codex launch passed only `--no-daemon` (the mod forwarded Herdr's program `run` unchanged; the start and plan skills spelled the same argv) → Codex's default `workspace-write` sandbox kept the network off and the worktree's git directory read-only, so every `gh` call and commit asked for approval. `--no-daemon` is about the background server only. All three paths now add `--dangerously-bypass-approvals-and-sandbox`, as the engine's plain run does; `engine/tests/contract/agents.json` holds the argv and `contract.test.js` checks both skills and `launchArgv` against it.
