@@ -982,6 +982,18 @@ def _merge(req, boot):
     from . import release  # lazy: release imports decisions
 
     waits = by_rule or (req.get("rule") or {}).get("state") == "wait"  # a card that said it merges once checks pass
+    for _ in range(READBACK_TRIES - 1):  # a tap while GitHub still works the merge state out (issue 150): ask again
+        if why or waits or pr.get("mergeStateStatus") != "UNKNOWN":
+            break
+        time.sleep(READBACK_WAIT)
+        try:
+            pr = view(req["pr"], fields, env)
+        except (OSError, ValueError, core.CommandError):
+            continue  # still unknown: the card comes back below
+        why = refusal(run, req["pr"], pr, head)  # a fresh read: still the run's own?
+    if not why and not waits and pr.get("mergeStateStatus") == "UNKNOWN":
+        retap(req)
+        return
     if not why and pr.get("mergeStateStatus") not in MERGEABLE:
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
@@ -1084,6 +1096,15 @@ def rewait(req, why):
     card follows, waiting for its checks again, and the pass judges it as it judges any card that waits."""
     if fail(req["id"], f"Not merged yet: {why}. A fresh card waits for its checks", to="stale")[1]:
         fresh(req, waits=why)
+
+
+def retap(req):
+    """A tap GitHub could not judge: its merge state was still UNKNOWN after the re-reads (issue 150). Nothing was
+    merged and nothing failed, so the request ends stale, not failed, and the same card follows, open with its
+    buttons and its "needs your tap" paragraph, as rewait's follows for a card that waits."""
+    if fail(req["id"], "Not merged yet: GitHub is still working out whether this pull request can merge. The same "
+                       "card follows: tap it again in a moment", to="stale")[1]:
+        fresh(req, (req.get("rule") or {}).get("why"))
 
 
 def ruled_notice(req, head):

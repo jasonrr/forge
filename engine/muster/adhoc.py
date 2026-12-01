@@ -141,6 +141,8 @@ def deliver(run, entry):
             # A coder's revision after a send-back is published the same way, then re-reviewed as any run's.
             result, why = finish(run)
             if not result or "report" in result:
+                if why:  # issue 149: this return said nothing, and the revision stayed unreviewed
+                    runs.log(f"{card} {event}: the revision is not published and verified yet: {why}")
                 return card
         # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
         # send-back a verified revision is a new review card, and that card is the one to ack.
@@ -214,6 +216,37 @@ def reconcile(run):
     elif time.time() - idle["since"] >= IDLE_AFTER and not idle.get("paged"):
         runs.enqueue(card, "idle", f"The agent has been idle for {IDLE_AFTER // 60} minutes")
         core.save_json(idle_file, {**idle, "paged": True})  # after: a crash between the two pages twice, not never
+
+
+def revised(run):
+    """The flush's retry of a re-review (issue 149). A revision's own stop can miss it: right after the push GitHub
+    still shows the pull request's old head, so finish fails once, and an idle pane sends no later event. Called
+    for a closed run each flush. Local facts come first and end it before any outside call: no worktree, no
+    delivered send-back, or a request of this card (open or archived) that already carries the worktree's head: the
+    send-back itself while no revision is committed, the recommendation once the revision is reviewed.
+    What is left: from a revision's commit until a recommendation carries its head, each flush reads the board, the
+    host and GitHub once, and decisions.rereview repeats its create, which its key makes one card.
+    ponytail: a revision nobody recommends on keeps those reads until cleanup removes the worktree."""
+    card = run["card"]
+    if not Path(run.get("worktree") or "/nonexistent").is_dir():
+        return
+    requests = decisions.for_ledger(card)
+    if not any(r["kind"] == "feedback" and r["status"] == "done" and r.get("outcome") in decisions.SENT
+               for r in requests):
+        return
+    git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
+    head = core.run([*git, "rev-parse", "HEAD"]).strip()
+    if any(r.get("head") == head for r in requests):
+        return
+    if events.status(card) != "done":
+        return
+    # A delivered send-back moves no card (the ledger stays done), so only the host says whether a turn is running.
+    agent = hosts.of(run.get("launch")).agent(run["pane"])
+    if agent is not None and agent.get("agent_status") not in launcher.READY:
+        return  # mid-turn: its own stop publishes and re-reviews
+    _, why = decisions.rereview(card, run)
+    if why:
+        runs.log(f"{card} revised: no re-review yet: {why}")
 
 
 def footer(run):

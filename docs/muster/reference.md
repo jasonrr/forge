@@ -191,7 +191,7 @@ comment. A launch is refused when the plan or the design is on the base with dif
 makes to either file is not in that first commit; it is in task 1's own commit, where its reviewer sees it.
 Muster, not an agent, runs the loop (`muster/pipeline.py`). Per task:
 a walled coder, muster's check and commit (the first push opens a draft pull request whose body is a checklist), a
-walled reviewer and up to three fix rounds. Then reviewers read the whole branch, one lens each, three at most.
+walled reviewer and up to three fix rounds. The first review of a task reads the task's whole diff. A review after a fix round is handed the blocking findings of the review before it and reads only the fix (`git diff <the commit that review read>..HEAD`): it confirms each finding is fixed and reports anything outside the fix only when it is a p1. What a later full sweep of the task would have found is left to the branch review. When a review still reports findings after the third fix round and none is a p1, muster opens one GitHub issue, `[p2] <run title>, task N: findings left at the round limit`, posts its link as a pull request comment, names it in the task's Deviations bullet, quotes its findings to the branch reviewers so they are not reported again, ticks the task and goes on. With a p1 open, or when the issue cannot be opened, it asks you. Then reviewers read the whole branch, one lens each, three at most.
 Every lens in `docs/review-lenses.md` is read; with more than three, the first three in file order run and the
 findings comment names the rest on a line `Lenses not run: <names>`. A repo with no lens file gets correctness,
 invariants and simplicity, and simplicity findings rank no higher than p2. The per-task reviewer's default leaves simplicity out, since a p2 there
@@ -336,6 +336,13 @@ triggers: …") and what is left after it ("After merge: …").
 **Re-review.** After a send-back, the builder pushes a revision (an issue builder runs `hook done` again).
 Once the pull request is clean and non-draft at a new head, the status message says your agent is
 reviewing it again, and you get a new recommendation. Buttons on older recommendations answer "stale".
+A revision whose own turn end missed this (GitHub can show the old head for a moment after a push) is picked up by a
+later flush, once the builder's turn has ended.
+
+**A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
+state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If
+the state is still unknown, nothing is merged, that request ends as stale, and the same card comes back open: tap it
+again.
 
 ### Activation after merge
 

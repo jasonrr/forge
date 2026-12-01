@@ -221,6 +221,22 @@ def comment(run, text, marker):
         core.run(["gh", "pr", "comment", url, "-R", run["repo"], "--body", f"{text}\n\n{line}"], env=bot_env())
 
 
+def open_issue(run, title, text):
+    """A new issue in the run's repository, opened by the login that publishes; returns its URL, which gh prints
+    last. Not safe to repeat: the caller saves the URL before anything else can fail."""
+    out = core.run(["gh", "issue", "create", "-R", run["repo"], "--title", title, "--body", text], env=bot_env())
+    lines = out.strip().splitlines()
+    if not lines or not lines[-1].startswith("https://"):
+        raise core.CommandError("gh issue create: printed no issue URL")
+    return lines[-1].strip()
+
+
+def issue_comment(run, url, text):
+    """One more comment on an issue of the run's repository, by the login that publishes. Not safe to repeat: the
+    caller saves that it was made before anything else can fail."""
+    core.run(["gh", "issue", "comment", url, "-R", run["repo"], "--body", text], env=bot_env())
+
+
 def ready(run):
     url, now = view(run, "body,isDraft")
     if now["isDraft"]:

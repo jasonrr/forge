@@ -286,8 +286,8 @@ def test_a_p2_finding_goes_back_to_a_coder(pipe):
     s = state(pipe)
     assert s["step"] == "coder" and s["tasks"][0]["rounds"] == 1 and s["sessions"][0]["role"] == "coder"
     assert "> p2 real a.py:0: finding p2 Scenario: it breaks" in brief(pipe)
-    settle(pipe)  # the fix passes its check: the next reviewer still reads the whole task from its first base
-    assert state(pipe)["step"] == "review" and "git diff base0..HEAD" in brief(pipe)
+    settle(pipe)  # the fix passes its check: the next reviewer reads the fix, from the commit the findings were about
+    assert state(pipe)["step"] == "review" and "git diff sha1..HEAD" in brief(pipe)
 
 
 def test_a_p3_only_review_ticks_the_task_and_starts_the_next(pipe):

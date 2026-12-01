@@ -282,6 +282,7 @@ def flush(args=None):
                 # can still be sent back, so its files are what queues work again.
                 events.drain(directory)
                 if load(card).get("closed") and not pending(card):
+                    adhoc.revised(load(card))  # issue 149: a revision whose stop made no review card
                     continue
                 drain(card)
                 current = load(card)
