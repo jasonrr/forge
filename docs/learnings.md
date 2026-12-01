@@ -490,3 +490,8 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - pytest deletes old `pytest-N` folders under the shared `pytest-of-<user>` root when it starts, and a nested pytest started by a test counts too → a test that spawned pytest took 61 s deleting an old full run's 1.2M files, and the outer run paid the same at start-up where `--durations` never shows it. Give a nested pytest its own `--basetemp`, and keep the files each test writes few.
 - Each real-Hermes kanban contract test made a Hermes home of about 41k files (69% of a full run's files) → those tests are opt-in with `KANBAN_LIVE=1`, and `publish.sh` sets it.
 - conftest's autouse `sandbox` fixture deletes every `HERMES_*` variable → an opt-in switch named `HERMES_…` silently never turns on; name opt-in switches like `KANBAN_LIVE`.
+
+## fewer-stops (PR #153, 2026-11-30)
+
+- A plan step that says how many tests fail first (task 5: 7 of 9) or how many files change (task 8: "two files", one named) was not checked when the plan was → the implementer reported 6 of 9 and one file. Leave counts out of a plan unless the plan check ran that step alone.
+- Sonnet implementers skipped the failing-first run twice when the brief only listed it as a step → say in the dispatch brief to run it before writing code and to put its output in the report. After that it ran every time.
