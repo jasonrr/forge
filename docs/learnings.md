@@ -502,3 +502,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - muster: cleanup's `settle()` walked only `conversation.every()` (runs with a chat topic) → on a machine with no chat channel no finished run was ever retired, `status --json` kept every old run, and Forge Home showed weeks of merged work as In progress and stale blocked runs as Needs you. It now walks every run record too.
 - muster: `status --json` lists only open decision requests (answered and executing ones vanish) → a surface cannot tell from status alone whether archiving a run is safe (an answered by-itself merge still runs on an archived card); Home offers Archive only on runs the engine itself marked blocked.
+
+## muster: blocked revision (2026-12-01)
+
+- A send-back leaves the ledger card done, and `adhoc.reconcile` (the idle page) runs only while it is ready → anything a revision needs a human for must open its own wait in `deliver()`'s done branch, or it is only a log line (issue 161).

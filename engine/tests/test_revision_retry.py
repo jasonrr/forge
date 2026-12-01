@@ -5,7 +5,7 @@ import muster.adhoc as adhoc
 import muster.decisions as decisions
 import muster.runs as runs
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, PR, board, calls, review_cards, revised, run1  # noqa: F401 - board, revised, run1: fixtures
+from tests.test_runs import CARD, PR, block_text, board, calls, review_cards, revised, run1  # noqa: F401 - board, revised, run1: fixtures
 
 
 def closed_then_flushed(board):
@@ -60,6 +60,17 @@ def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monke
     flush_stop(monkeypatch)
     assert (f"{CARD} stop: the revision is not published and verified yet: the newest commits are not pushed to "
             f"{PR['url']}") in said
+
+
+def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, coder, monkeypatch):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)  # the ledger is done now
+    (coder["tree"] / "BLOCKED.md").write_text("# Blocked: I cannot edit the pull request body\nMore.\n")
+    flush_stop(monkeypatch)
+    assert review_cards(board) == {"t_wait1": "blocked"} and board["cards"][CARD] == "done"
+    assert block_text(board, "t_wait1") == "The coder is blocked on its revision: # Blocked: I cannot edit the pull request body."
+    flush_stop(monkeypatch)  # a later turn end with the note still there opens no second card
+    assert review_cards(board) == {"t_wait1": "blocked"}
 
 
 def test_once_a_request_carries_the_head_a_flush_makes_no_outside_call(revised):

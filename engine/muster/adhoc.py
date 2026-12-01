@@ -143,6 +143,13 @@ def deliver(run, entry):
             if not result or "report" in result:
                 if why:  # issue 149: this return said nothing, and the revision stayed unreviewed
                     runs.log(f"{card} {event}: the revision is not published and verified yet: {why}")
+                reason = blocked_reason(roles.resolve(run))
+                if reason is not None:
+                    # Issue 161: the ledger is done, so no idle page follows (reconcile). The role's own note is a
+                    # wait, as on a first build's idle page. One card: a later event finds the marker.
+                    events.open_wait(directory, as_link(run),
+                                     f"The {role} is blocked on its revision: {reason.rstrip('.')}.", entry["key"])
+                    return runs.wait_card(directory) or card
                 return card
         # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
         # send-back a verified revision is a new review card, and that card is the one to ack.
