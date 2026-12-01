@@ -48,7 +48,7 @@ def test_a_retry_with_a_note_starts_a_fresh_coder_with_it(auto):
     [before] = coders(auto)
     answers(auto, 1, choice="Retry", note="use the fixture in conftest")
     advance(auto)
-    assert state(auto)["note"] == "use the fixture in conftest"
+    assert state(auto)["note"] == pipeline.BY_ORCH + "use the fixture in conftest"
     [after] = coders(auto)
     assert after != before
     assert decisions.load(req["id"])["status"] == "done"
@@ -161,3 +161,75 @@ def test_at_ask_the_run_ends_as_before(ask):
     assert state(ask)["step"] == "stopped"
     assert not [c for c in ask["comments"] if c[0] == "orchestrator"]
     assert not (runs.run_dir(ask["card"]) / "orchestrator.jsonl").exists()
+
+
+def test_the_orchestrator_s_stop_is_never_a_coder_s_turn_end(auto):
+    stopped(auto)
+    answer(auto, "Retry")  # the human answers first; the orchestrator is still at work
+    advance(auto)
+    pane = state(auto)["sessions"][-1]["pane"]
+    assert state(auto)["orchestrator"] and state(auto)["sessions"][-1]["role"] == "coder"
+    auto["world"].agents[pane]["agent_status"] = "idle"
+    auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "idle"
+    progress.touch(auto["card"], "stop")  # the orchestrator's Stop hook: the same marker
+    assert pipeline.turn_ended(run(auto), state(auto)) is False
+
+
+def test_a_hand_up_cut_before_asking_is_cleared_still_pages_the_human(auto):
+    req = stopped(auto)
+    decisions.update(req["id"], holder=None)  # hand_up's first write; the stop came before state["asking"] = None
+    assert state(auto)["asking"]["request"] == req["id"]
+    advance(auto)
+    assert len(auto["waits"]) == 1
+
+
+def test_a_question_file_that_was_never_written_is_written_before_the_session_is_prompted(auto):
+    stopped(auto)
+    question = runs.run_dir(auto["card"]) / "orchestrator" / "question-1.md"
+    s = state(auto)
+    s["orchestrator"] = None  # muster died between saving asking and the session
+    pipeline.save(auto["card"], s)
+    question.unlink()
+    advance(auto)
+    assert question.is_file() and "Retry" in question.read_text()
+    assert orch(auto)["role"] == "orchestrator"
+
+
+def test_a_write_that_fails_once_is_retried(auto, monkeypatch):
+    real, calls = pipeline.write_question, []
+
+    def write_question(*a):
+        calls.append(1)
+        if len(calls) == 1:
+            raise OSError("disk full")
+        return real(*a)
+    monkeypatch.setattr(pipeline, "write_question", write_question)
+    stopped(auto)
+    assert (runs.run_dir(auto["card"]) / "orchestrator" / "question-1.md").is_file()
+
+
+def test_the_orchestrator_s_skip_stop_and_retry_are_not_the_human_s(auto, monkeypatch):
+    stopped(auto)
+    answers(auto, 1, choice="Retry", note="use the fixture")
+    advance(auto)
+    note = state(auto)["note"]
+    brief = pipeline.coder_brief(state(auto)["tasks"][0], None, note)
+    assert "## A note from the run's orchestrator" in brief and "from the human" not in brief
+    assert "use the fixture" in brief
+
+    stopped(auto)
+    answers(auto, 2, choice="Skip")
+    advance(auto)
+    assert "skipped by the run's orchestrator" in pipeline.checklist(state(auto)["tasks"])
+    assert "skipped by the human" not in pipeline.checklist(state(auto)["tasks"])
+
+
+def test_the_orchestrator_s_stop_is_not_called_the_human_s(auto, monkeypatch):
+    seen = []
+    real = pipeline.core.kanban
+    monkeypatch.setattr(pipeline.core, "kanban", lambda *a, **kw: (seen.append(a), real(*a, **kw))[1])
+    stopped(auto)
+    answers(auto, 1, choice="Stop the pipeline")
+    advance(auto)
+    [text] = [a[-1] for a in seen if a[:1] == ("block",)]
+    assert "stopped by the run's orchestrator" in text and "by the human" not in text

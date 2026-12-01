@@ -1068,7 +1068,9 @@ def fresh(req, why=None, waits=None):
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
         "actions", "choices", "questions", "recommended", "hints", "release") if k in req}
-    rule = {"state": "wait", "why": waits} if waits else {"state": "ask", "why": why} if why else None
+    by = (req.get("answer") or {}).get("by")
+    rule = ({"state": "wait", "why": waits, **({"by": by} if by == "orchestrator" else {})} if waits else
+            {"state": "ask", "why": why} if why else None)
     if fields.get("questions"):
         fields["questions"] = reruled(req, rule)
     if not waits:

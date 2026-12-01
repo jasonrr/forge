@@ -134,3 +134,37 @@ def test_merges_executes_an_orchestrator_merge(monkeypatch):
     monkeypatch.setattr(decisions, "execute", lambda rid, boot=None: ran.append(rid))
     release.merges()
     assert ran == ["r1"]
+
+
+def test_an_orchestrator_merge_needs_a_check_that_passed_not_only_skipped_ones(rule):
+    rule["checks"] = [{**GREEN[0], "conclusion": "SKIPPED"}, {**GREEN[0], "name": "u", "conclusion": "NEUTRAL"}]
+    word, why = by_orch()
+    assert word == "ask" and "passed" in why
+
+
+def test_a_skipped_check_beside_a_passed_one_still_merges(rule):
+    rule["checks"] = [*GREEN, {**GREEN[0], "name": "u", "conclusion": "SKIPPED"}]
+    assert by_orch() == ("merge", None)
+
+
+def test_a_rewaited_orchestrator_merge_is_judged_as_the_orchestrator(world, monkeypatch):
+    rid = build(world, {"action": "merge", "by": "orchestrator"}, rule={"state": "merge", "why": None})
+    req, _ = decisions.transition(rid, ("answered",), "executing")
+    decisions.rewait(req, "GitHub's merge state is no longer BLOCKED")
+    [card] = [r for r in decisions.open_requests() if r["kind"] == "build"]
+    assert card["rule"]["state"] == "wait"
+    seen = []
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": (seen.append(by), ("merge", None))[1])
+    judged, ruled = release.judged(card)
+    assert seen == ["orchestrator"] and judged["answer"] == {"action": "merge", "by": "orchestrator"}
+
+
+def test_a_rewaited_orchestrator_merge_that_is_refused_keeps_the_reason_the_orchestrator_s(world, monkeypatch):
+    rid = build(world, {"action": "merge", "by": "orchestrator"}, rule={"state": "merge", "why": None})
+    req, _ = decisions.transition(rid, ("answered",), "executing")
+    decisions.rewait(req, "GitHub's merge state is no longer BLOCKED")
+    [card] = [r for r in decisions.open_requests() if r["kind"] == "build"]
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": (None, None) if by == "rule" else
+                        ("ask", "a check failed"))
+    judged, _ = release.judged(card)
+    assert judged["rule"]["why"] == "a check failed"

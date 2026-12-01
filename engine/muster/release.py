@@ -103,6 +103,9 @@ def merge_rule(run, pr_url, head, by="rule"):
     if by == "orchestrator" and not pr.get("statusCheckRollup"):
         return "ask", "the pull request has no checks, so nothing shows the change works"
     word, why = checks(pr)
+    if by == "orchestrator" and word == "green" and not any(
+            c.get("conclusion") == "SUCCESS" or c.get("state") == "SUCCESS" for c in pr["statusCheckRollup"]):
+        return "ask", "no check actually passed (every one was skipped or neutral), so nothing shows the change works"
     return {"green": ("merge", None), "wait": ("wait", why)}.get(word, ("ask", why))
 
 
@@ -799,13 +802,13 @@ def judged(req):
     False). When the rule no longer holds, or it still waits after WAIT_MAX, the human's tap decides: the card says so
     and `untold` marks the notice still to send. A rule that cannot be read is unknown, never yes: it waits, as checks
     do, until WAIT_MAX."""
-    error = None
+    error, by = None, (req["rule"] or {}).get("by", "rule")  # a rewaited orchestrator merge stays the orchestrator's
     try:
-        word, why = merge_rule(decisions.run_of(req["ledger"]), req["pr"], req["head"])
+        word, why = merge_rule(decisions.run_of(req["ledger"]), req["pr"], req["head"], by=by)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
         word, why, error = "wait", None, caught
     if word == "merge":
-        return decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge", "by": "rule"})
+        return decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge", "by": by})
     if word == "wait":
         if time.time() - req.get("created_at", 0) <= WAIT_MAX:
             return req, False

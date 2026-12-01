@@ -403,7 +403,7 @@ def test_a_notice_the_board_did_not_take_is_sent_again_on_the_next_pass(acts, mo
 
 @pytest.mark.parametrize("age, state", [(60, "wait"), (3601, "ask")])
 def test_a_rule_that_cannot_be_read_keeps_waiting_until_the_hour_is_up(acts, monkeypatch, age, state):
-    def broken(run, pr, head):
+    def broken(run, pr, head, by="rule"):
         raise core.CommandError("gh: HTTP 401")
 
     monkeypatch.setattr(release, "merge_rule", broken)

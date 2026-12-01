@@ -97,6 +97,8 @@ def _whole_suite(verify):
     return any(not any(("/" in w or "." in w) and not w.startswith("-") and ">" not in w for w in m.group(1).split())
                for m in _RUNNER.finditer(verify))
 _SEVERITY = ("p1", "p2", "p3")
+BY_ORCH = "\u2063"  # leads a note the run's orchestrator wrote (an invisible separator), so the briefs name it
+WHO = "the run's orchestrator"
 _NOTE = "\n\n## A note from the human\n\n"
 _RULING = "\n\n## A ruling from the human\n\n"
 _RULING_HOLDS = "\n\nWhere this ruling and the task below differ, the ruling holds: do not report the difference as a finding."
@@ -110,6 +112,15 @@ RECHECK = (CONFIRM + " Report a finding below that is not fixed, and anything th
 HANDBACK = ("The plan's tasks are built and reviewed, and the pull request is open. Do nothing now: end your turn. If the "
             "human sends feedback later, make exactly that change. Muster then runs every task's check and publishes "
             "your change itself.")
+
+
+def _note(head, note):
+    """head and note, the head naming the run's orchestrator when it wrote the note."""
+    return head.replace("the human", WHO) + note[1:] if note.startswith(BY_ORCH) else head + note
+
+
+def _who(state):
+    return WHO if state.get("by") == "orchestrator" else "the human"
 
 
 def _scan(lines):
@@ -454,13 +465,13 @@ def _must_fix(what, feedback):
 
 
 def coder_brief(task, feedback=None, note=None):
-    return task["text"] + _must_fix("task", feedback) + (_NOTE + note if note else "")
+    return task["text"] + _must_fix("task", feedback) + (_note(_NOTE, note) if note else "")
 
 
 def planner_brief(name, feedback=None, note=None):
     return (f"Write the implementation plan for the approved design `docs/decisions/{name}` to `docs/plans/{name}`. "
             "Build every requirement the design states; cut none." + _must_fix("plan", feedback)
-            + (_NOTE + note if note else ""))
+            + (_note(_NOTE, note) if note else ""))
 
 
 def plan_review_brief(lens, name, out, lens_text, note=None):
@@ -469,12 +480,12 @@ def plan_review_brief(lens, name, out, lens_text, note=None):
             f"`docs/plans/{name}:<line>`.")
     if lens[0] == "adversary":
         text += f"\n\n## The repo's rules\n\n{lens_text}"
-    return text + (_NOTE + note if note else "")
+    return text + (_note(_NOTE, note) if note else "")
 
 
 def reviewer_brief(task, base, out, lens_text, note=None):
     return (f"Review only the change `git diff {base}..HEAD` against the task below. Write your findings to `{out}`.\n\n"
-            f"## Lenses\n\n{lens_text}" + (_RULING + note + _RULING_HOLDS if note else "")
+            f"## Lenses\n\n{lens_text}" + (_note(_RULING, note) + _RULING_HOLDS if note else "")
             + f"\n\n## The task\n\n{task['text']}")
 
 
@@ -499,7 +510,7 @@ def branch_brief(lens, base, out, note=None, parked=()):
              "lens it is a p1. "
              + DATA_NOTE + "".join(f"\n\n{url}\n{quoted(found)}" for url, found in parked)) if parked else ""
     return (f"Review the whole branch, `git diff origin/{base}...HEAD`, through one lens, {lens[0]}: {lens[1]}\n\n"
-            f"Write your findings to `{out}`." + known + (_NOTE + note if note else ""))
+            f"Write your findings to `{out}`." + known + (_note(_NOTE, note) if note else ""))
 
 
 def checklist(tasks, link=None):
@@ -512,7 +523,7 @@ def checklist(tasks, link=None):
         if t["state"] == "done":
             lines.append(f"- [x] T{t['n']} — {title}{at}")
         elif t["state"] == "skipped":
-            lines.append(f"- [ ] T{t['n']} — {title}{at} (skipped by the human; commits made before the skip remain)")
+            lines.append(f"- [ ] T{t['n']} — {title}{at} (skipped by {t.get('skipped_by', 'the human')}; commits made before the skip remain)")
         else:
             lines.append(f"- [ ] T{t['n']} — {title}{at}")
     return head + "\n\n" + "\n".join(lines)
@@ -805,7 +816,7 @@ def begin(run, state):
         for name in ("root-cause.md", "repro.sh"):  # a retry is judged by its own files
             (directory / "scratch" / name).unlink(missing_ok=True)
         text = (directory / "caller-brief.md").read_text()  # the bug report, fixed at launch
-        start_session(run, state, "debugger", "opus", text + (_NOTE + state["note"] if state["note"] else ""),
+        start_session(run, state, "debugger", "opus", text + (_note(_NOTE, state["note"]) if state["note"] else ""),
                       label="debugger")
         return
     if step == "plan":
@@ -867,6 +878,8 @@ def advance(run):
         if state["decision"]:  # before the card's status: a stop that blocked the card, then crashed, finishes
             return act(run, state)
         status = events.status(card)
+        if state["step"] == "build" and state.get("build_outcome"):
+            return build_finish(run, state)  # a crash or a failure in build_done, before the run was finished
         if state["step"] in ("conclude", "build") and (status == "done" or status == "blocked" and skipped(state)):
             state["step"] = "finished"  # a crash after complete or the block, before this save
             save(card, state)
@@ -931,7 +944,10 @@ def turn_ended(run, state):
         return False
     if runs.owned(card):  # an event is queued: the drain runs first
         return False
-    if progress.mtimes(card).get("stop", 0) >= state["sessions"][-1]["prompt"]["at"]:
+    # The orchestrator's Stop hook writes the same marker, so while its turn may be open (a human answered first, or
+    # it passed ORCH_MAX) the marker proves nothing about a step's: the readiness check below decides. ponytail: that
+    # costs IDLE_AFTER at each turn end until it is asked again.
+    if not (state.get("orchestrator") or {}).get("open") and progress.mtimes(card).get("stop", 0) >= state["sessions"][-1]["prompt"]["at"]:
         return True
     seen = progress.mtimes(card)
     if state["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > state["idle_since"]:
@@ -1493,15 +1509,15 @@ def leave(run, state):
     answered(run, state)
 
 
-def root_design(heading, cause, repro, note=None):
+def root_design(heading, cause, repro, note=None, who="the human"):
     """The design a fix is planned from. A fence longer than any run of tildes in the script holds it."""
     fence = "~" * max(4, 1 + max((len(m) for m in re.findall(r"~+", repro)), default=0))
     return (f"# Root cause: {heading}\n\n"
-            "Status: the human read this root cause and chose to fix it. A debugger that was shut in wrote it and the "
+            f"Status: {who} read this root cause and chose to fix it. A debugger that was shut in wrote it and the "
             "script below. The fix removes the cause, makes the script stop showing the failure, and adds a test that "
             "fails without the fix.\n\n"
             f"## Root cause\n\n{cause.strip()}\n\n## How to see the failure\n\nRun from the repository root:\n\n"
-            f"{fence}sh\n{repro.strip()}\n{fence}\n" + (f"\n## A note from the human\n\n{note}\n" if note else ""))
+            f"{fence}sh\n{repro.strip()}\n{fence}\n" + (f"\n## A note from {who}\n\n{note}\n" if note else ""))
 
 
 def fix_it(run, state):
@@ -1511,7 +1527,7 @@ def fix_it(run, state):
     note = adhoc.said(state["decision"], 2000) if root_kind(state["decision"]) == "note" else None
     heading = f"{run['repo']}#{run['issue']}" if run.get("issue") else adhoc.said(run["title"], 120)
     (directory / "design.md").write_text(root_design(heading, (directory / "root-cause.md").read_text(),
-                                                     (directory / "repro.sh").read_text(), note))
+                                                     (directory / "repro.sh").read_text(), note, _who(state)))
     run.update(role="coder", verify="true", design=f"docs/decisions/{name}")  # verify: unused until the plan names one
     core.save_json(directory / "run.json", run)
     state.update(design=name, note=None, feedback=None)
@@ -1741,9 +1757,10 @@ def stop(run, state, why, unpushed=False):
 
 def page(run, state):
     """The wait card for the open request. Idempotent by key, so a page a failure or a crash cut is retried."""
-    if (state.get("asking") or {}).get("request") == state["request"]:
-        return  # the orchestrator holds it
     card = run["card"]
+    with contextlib.suppress(FileNotFoundError):
+        if decisions.load(state["request"]).get("holder"):
+            return  # the orchestrator holds it
     try:  # bridged: when muster's gateway shows the question itself, the wait card pings no one a second time
         events.open_wait(runs.run_dir(card), adhoc.as_link(run),
                          "The root cause is ready to read: fix it or leave it." if state["step"] == "root-cause"
@@ -1782,7 +1799,7 @@ def answer(run, state):
     if len(values) != 1 or not isinstance(values[0], str):
         runs.log(f"{card} pipeline: request {req['id']} has an answer of the wrong shape")
         return False
-    state["decision"] = values[0]
+    state.update(decision=values[0], by=req.get("answered_by"))
     save(card, state)  # from here a crash replays the action, never the question
     act(run, state)
     return False
@@ -1853,6 +1870,8 @@ def skip(run, state):
         return goto(run, state, "conclude")
     task = state["tasks"][state["at"]]
     task["state"] = "skipped"
+    if state.get("by") == "orchestrator":
+        task["skipped_by"] = WHO
     state["feedback"] = state["note"] = None
     save(run["card"], state)
     if state["pr"]:
@@ -1874,7 +1893,7 @@ def halt(run, state):
     close_orchestrator(run, state)
     if events.status(card) == "ready":
         pr = f"The pull request stays a draft: {state['pr']}" if state["pr"] else "No pull request was opened."
-        core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by the human at {where(state)}. {pr}")
+        core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}")
     state["step"] = "stopped"
     answered(run, state)
 
@@ -1882,7 +1901,7 @@ def halt(run, state):
 def retry(run, state):
     decision = state["decision"]
     if kind(decision) != "retry":
-        state["note"] = adhoc.said(decision, 2000)
+        state["note"] = (BY_ORCH if state.get("by") == "orchestrator" else "") + adhoc.said(decision, 2000)
     step = state["step"]
     if step == "plan-review" and state.get("plan_skipped"):  # only the accept is repeated, never the review
         answered(run, state)
@@ -1908,7 +1927,7 @@ def answered(run, state):
     """The common ending of an answer, after the action's own saved changes and before goto or next_task, whose
     crash windows advance repairs."""
     events.close_wait(runs.run_dir(run["card"]), "pipeline")
-    state.update(request=None, why=None, decision=None)
+    state.update(request=None, why=None, decision=None, by=None)
     save(run["card"], state)
 
 
@@ -1957,8 +1976,12 @@ def ask_orchestrator(run, state, question=None):
             "then end your turn.")
     why = None
     try:
-        if question is not None:
+        if question is not None:  # kept in the state: a retry after a failed or cut write has no other copy of it
+            asking["question"] = question
+            save(card, state)
             write_question(run, state, asking["n"], question)
+        elif asking.get("question") and not path.exists():
+            write_question(run, state, asking["n"], asking["question"])
         elif os.path.lexists(answer):  # a failed session's answer is not the fresh one's
             answer.unlink()
         asking.update(at=time.time(), idle_since=None)
@@ -1967,8 +1990,13 @@ def ask_orchestrator(run, state, question=None):
         if rec is None:
             start_session(run, state, "orchestrator", orchestrator.TIER, text, label="orchestrator")
         else:
+            rec["open"] = True
+            save(card, state)
             why = decisions.type_prompt(asking.get("request") or card, {
                 "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "host": rec.get("host")}, text)
+        if state.get("orchestrator") and not why:
+            state["orchestrator"]["open"] = True  # until heard() reads its answer
+            save(card, state)
     except runs.ERRORS as error:
         why = adhoc.said(error)
     return orchestrator_failed(run, state, f"the question did not reach it: {why}") if why else ("wait", None)
@@ -2028,6 +2056,8 @@ def heard(run, state, choices):
             return "wait", None
         if time.time() - asking["idle_since"] < IDLE_AFTER:
             return "wait", None
+    rec["open"] = False  # its turn is over: its Stop marker is no longer ambiguous (turn_ended)
+    save(card, state)
     got, why = read_answer(answer, choices)
     return ("answer", got) if got else ("unusable", f"its answer file cannot be used: {why}")
 
@@ -2190,19 +2220,19 @@ def build_merge(run, state, ans):
     from . import release  # lazy: release imports adhoc
 
     pr, head = state["pr"], state["verdict"]["head"]
-    try:
-        word, why = release.merge_rule(run, pr, head, by="orchestrator")
-    except (OSError, ValueError, KeyError, core.CommandError) as error:  # unknown is never yes
-        word, why = "ask", f"its conditions could not be checked ({adhoc.said(error, 200)})"
-    if word == "wait" and time.time() - ans["since"] <= release.WAIT_MAX:
-        return  # the next flush reads the checks again
-    if word != "merge":
-        return build_done(run, state, why if word == "ask" else
-                          f"its checks did not settle within {release.WAIT_MAX // 60} minutes", ans)
     made = [r for r in decisions.for_ledger(run["card"], "build")
             if r.get("head") == head and (r.get("answer") or {}).get("by") == "orchestrator"]
     req = made[0] if made else None
-    if req is None:  # a repeat after a crash makes no second request
+    if req is None:  # a repeat after a crash finds its request first: GitHub reads UNKNOWN on a PR it merged
+        try:
+            word, why = release.merge_rule(run, pr, head, by="orchestrator")
+        except (OSError, ValueError, KeyError, core.CommandError) as error:  # unknown is never yes
+            word, why = "ask", f"its conditions could not be checked ({adhoc.said(error, 200)})"
+        if word == "wait" and time.time() - ans["since"] <= release.WAIT_MAX:
+            return  # the next flush reads the checks again
+        if word != "merge":
+            return build_done(run, state, why if word == "ask" else
+                              f"its checks did not settle within {release.WAIT_MAX // 60} minutes", ans)
         req = decisions.create(
             "build", run["card"], run=decisions.run_of(run["card"]), head=head, base=run["base"], pr=pr,
             review=ans["reason"], summary=None, feedback=None, activation=None, cycle=1, proposal=None, wait=None,
@@ -2240,13 +2270,21 @@ def build_done(run, state, why, ans=None, merged=False, ask=True):
     """The Build question is over: the orchestrator closes, the card completes (merged, or open for the coordinator's
     review as at auto) and the run is finished. A question it did not settle (why) also opens a wait card with its
     lines, so the human is asked even with no coordinator running."""
-    card = run["card"]
-    log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans, applied=why is None, handed_up=why)
-    state.update(asking=None, merging=None)
-    save(card, state)
+    if not state.get("build_outcome"):  # saved first: a retry after a failed or cut step only finishes, never asks again
+        log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans, applied=why is None, handed_up=why)
+        state.update(asking=None, merging=None, build_outcome={"why": why, "ans": ans, "merged": merged, "ask": ask})
+        save(run["card"], state)
+    build_finish(run, state)
+
+
+def build_finish(run, state):
+    """build_done's steps from the saved outcome. Each is safe to repeat: advance runs this again while the step is
+    still build, even with the card done."""
+    card, out = run["card"], state["build_outcome"]
+    why, ans = out["why"], out["ans"]
     close_orchestrator(run, state)
-    adhoc.complete(run, {"url": state["pr"], "state": "MERGED" if merged else "OPEN"})
-    if why and ask:
+    adhoc.complete(run, {"url": state["pr"], "state": "MERGED" if out["merged"] else "OPEN"})
+    if why and out["ask"]:
         try:
             events.open_wait(runs.run_dir(card), adhoc.as_link(run), detail=orchestrator.lines(why, ans),
                              key=f"{card}:pipeline:build")

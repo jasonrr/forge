@@ -202,3 +202,68 @@ def test_through_runs_flush_at_yolo(yb):
     runs.flush()
     assert state(yb)["step"] == "finished" and yb["board"]["cards"][yb["card"]] == "done"
     assert pane in closed(yb) and len(orchestrator_comments(yb)) == 1
+
+
+def completes_once_failing(p, monkeypatch):
+    """adhoc.complete fails the first time it is called ("kanban busy"), as a muster death there would."""
+    real, calls = adhoc.complete, []
+
+    def complete(run, pr):
+        calls.append(pr)
+        if len(calls) == 1:
+            raise core.CommandError("kanban busy")
+        return real(run, pr)
+    monkeypatch.setattr(adhoc, "complete", complete)
+
+
+@pytest.mark.parametrize("choice, fields", [("ask", {"reason": "needs a person"}),
+                                            ("nothing", {"reason": "fine"})])
+def test_a_failed_complete_never_asks_the_build_question_again(yb, monkeypatch, choice, fields):
+    asked(yb)
+    answers(yb, 1, choice=choice, **fields)
+    completes_once_failing(yb, monkeypatch)
+    with pytest.raises(core.CommandError):
+        advance(yb)
+    advance(yb)
+    assert state(yb).get("asked") == 1 and not (runs.run_dir(yb["card"]) / "orchestrator" / "question-2.md").exists()
+    assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert len(yb["waits"]) == (choice == "ask")
+
+
+def test_a_stop_after_complete_still_opens_the_wait_card(yb, monkeypatch):
+    asked(yb)
+    answers(yb, 1, choice="ask", reason="needs a person")
+    real, calls = pipeline.events.open_wait, []
+
+    def open_wait(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("muster died")
+        return real(*a, **kw)
+    monkeypatch.setattr(pipeline.events, "open_wait", open_wait)
+    with pytest.raises(RuntimeError):
+        advance(yb)
+    advance(yb)
+    assert state(yb)["step"] == "finished" and len(yb["waits"]) == 1
+    assert yb["waits"][0]["detail"].startswith("The run's orchestrator did not answer this")
+
+
+def test_a_replay_after_the_merge_looks_for_the_request_before_the_merge_rule(yb, monkeypatch):
+    asked(yb)
+    answers(yb, 1, choice="merge", reason="small and tested")
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
+    executes(yb, monkeypatch, "✅ Merged by itself\nx")
+    real, calls = pipeline.build_done, []
+
+    def build_done(*a, **kw):
+        calls.append(1)
+        if len(calls) == 1:
+            raise RuntimeError("muster died")
+        return real(*a, **kw)
+    monkeypatch.setattr(pipeline, "build_done", build_done)
+    with pytest.raises(RuntimeError):
+        advance(yb)
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("wait", "GitHub reads UNKNOWN"))
+    advance(yb)
+    assert len(builds(yb)) == 1 and state(yb)["step"] == "finished" and yb["completed"] == [PR]
+    assert yb["waits"] == [] and state(yb).get("merging") is None

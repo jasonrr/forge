@@ -86,3 +86,14 @@ def test_at_auto_the_root_cause_is_the_humans(auto_bug):
     [req] = headed(auto_bug, "Root cause")
     assert not req.get("holder")
     assert len(auto_bug["waits"]) == 1
+
+
+def test_fix_it_by_the_orchestrator_is_not_written_as_the_human_s(yolo):
+    from muster import runs
+    asked(yolo)
+    answers(yolo, 1, choice="Fix it", note="keep the old parser")
+    advance(yolo)
+    design = (runs.run_dir(yolo["card"]) / "design.md").read_text()
+    assert "the run's orchestrator read this root cause and chose to fix it" in design
+    assert "## A note from the run's orchestrator\n\nkeep the old parser" in design
+    assert "the human" not in design
