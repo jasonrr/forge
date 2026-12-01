@@ -19,7 +19,9 @@ from . import adhoc, config, core, decisions, events, hosts, launcher, pi, progr
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
 MAX_ROUNDS = 3
-IDLE_AFTER = 60  # s a ready session with no Stop hook, and no tool since, is taken as ended: the next flush acts
+# s a ready session with no Stop hook, and no tool since, is taken as ended. Under the flush's minute, so the flush
+# after the one that started the clock acts: a minute or two after the session went idle.
+IDLE_AFTER = 45
 # Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
 RETRIED = ("a session did not start", "a session ended before its step was done", "left no usable findings",
            "publishing failed", "the debugger did not finish")
@@ -1459,11 +1461,14 @@ def stop(run, state, why, unpushed=False):
     if state["request"]:
         page(run, state)
         return
-    mark = [state["step"], state["at"]]
-    if any(r in why for r in RETRIED):
-        if state.get("retried") != mark:  # get: a run started before this key existed
+    # Only muster's own words, before the first colon: what follows can quote a role's note or a command's output.
+    # Not with unpushed: the branch is finished there, and Retry would start a session only to record it.
+    mark, head = [state["step"], state["at"]], why.split(":", 1)[0]
+    if not unpushed and any(r in head for r in RETRIED):
+        spent = state.get("retried") or []  # get: a run started before this key existed
+        if mark not in spent:
             runs.log(f"{card} pipeline: retried once without asking at {where(state)}: {adhoc.said(why)}")
-            state.update(why=why, unpushed=unpushed, decision="Retry", retried=mark)
+            state.update(why=why, unpushed=unpushed, decision="Retry", retried=[*spent, mark])
             save(card, state)  # the decision is saved first, as a human's is: a crash here repeats the retry, once
             return act(run, state)
         why += " (muster already retried this step once)"

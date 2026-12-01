@@ -3,9 +3,9 @@ import time
 
 import pytest
 
-from muster import pipeline, progress
+from muster import core, pipeline, progress
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import advance, agents, checks, requests, settle, state, to_review
+from tests.test_pipeline_loop import advance, agents, checks, requests, run, settle, state, to_review
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
@@ -42,13 +42,46 @@ def test_missing_findings_start_one_fresh_reviewer(pipe):
 def test_a_retry_in_one_task_does_not_spend_the_next_tasks(pipe):
     pipe["world"].agents.pop(state(pipe)["sessions"][0]["pane"])
     advance(pipe)
-    assert state(pipe)["retried"] == ["coder", 0]
+    assert state(pipe)["retried"] == [["coder", 0]]
     state_ = state(pipe)
     state_["at"] = 1
     pipeline.save(pipe["card"], state_)
     pipe["world"].agents.pop(state(pipe)["sessions"][0]["pane"])
     advance(pipe)
-    assert requests(pipe) == [] and state(pipe)["retried"] == ["coder", 1]
+    assert requests(pipe) == [] and state(pipe)["retried"] == [["coder", 0], ["coder", 1]]
+
+
+@pytest.mark.parametrize("why, retried", [
+    ("a session did not start: launch failed at agent", True),
+    ("publishing failed: remote hung up", True),
+    ("the debugger did not finish: report.md is empty", True),
+    ("the security reviewer left no usable findings: no findings file was written", True),
+    ("the re-reviewer left no usable findings: not JSON", True),
+    ("the coder is blocked: gh says publishing failed", False),  # a role's own words after the colon
+    ("a session is blocked: auth: a session did not start", False),
+    ("task 1 is still failing after 3 fix rounds", False),
+    ("the coder changed nothing for this task", False),
+])
+def test_only_muster_s_own_words_for_a_session_or_network_failure_are_retried(pipe, why, retried):
+    pipeline.stop(run(pipe), state(pipe), why)
+    assert (requests(pipe) == []) is retried and (state(pipe).get("retried") == [["coder", 0]]) is retried
+
+
+def test_a_stop_with_the_branch_finished_is_never_retried(pipe):
+    pipeline.stop(run(pipe), state(pipe), "publishing failed: remote hung up", unpushed="the record")
+    assert len(requests(pipe)) == 1 and not state(pipe).get("retried")
+
+
+def test_a_retry_whose_session_does_not_start_asks_at_the_next_flush(pipe, monkeypatch):
+    real = pipeline.begin
+    monkeypatch.setattr(pipeline, "begin", lambda run, state: (_ for _ in ()).throw(core.LaunchError("no pane")))
+    pipe["world"].agents.pop(state(pipe)["sessions"][0]["pane"])
+    with pytest.raises(core.LaunchError):
+        advance(pipe)  # runs.flush logs it
+    assert state(pipe)["decision"] is None and state(pipe)["sessions"] == [] and requests(pipe) == []
+    advance(pipe)
+    assert "a session did not start: no pane (muster already retried this step once)" in requests(pipe)[0]["questions"][0]["text"]
+    monkeypatch.setattr(pipeline, "begin", real)
 
 
 def test_a_stop_about_the_work_still_asks_at_once(pipe):
