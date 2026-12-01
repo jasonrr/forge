@@ -237,7 +237,7 @@ def blocked_note(contract):
     raw, why = _read_file(contract["blocked"], NOTE_MAX, "blocked note")
     if why:
         return None if why.startswith("no ") else why  # no file, a link or a FIFO: no note; too big: says so
-    text = raw[:4096].decode(errors="replace")
+    text = decisions.redact(raw[:4096].decode(errors="replace"))  # issue 181: this text reaches a chat
     found = {}
     for line in text.splitlines():
         if (m := _LABELLED.match(line)) and m.group(2).strip():

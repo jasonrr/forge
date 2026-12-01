@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import pipeline
+from muster import adhoc, pipeline
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_pipeline_loop import run, state
 from tests.test_role_runs import srt  # noqa: F401 - fixture
@@ -124,3 +124,12 @@ def test_blocked_note_none_for_no_file_link_or_fifo(walls, tmp_path):
     os.unlink(walls["blocked"])
     os.mkfifo(walls["blocked"])
     assert pipeline.blocked_note(walls) is None
+
+
+def test_a_secret_in_a_blocked_note_is_redacted(walls):
+    """Issue 181: the note reaches the question a human reads, and its chat card."""
+    token = "ghp_" + "a1B2c3" * 6
+    assert token not in note(walls, f"Doing: x\nNeed: {token}\n")
+    assert "[redacted]" in note(walls, f"Need: {token}\n")
+    assert "[redacted]" in note(walls, f"plain {token}\n")
+    assert token not in adhoc.blocked_reason(walls)

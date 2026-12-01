@@ -377,7 +377,7 @@ def blocked_reason(contract):
         return None
     with open(blocked, errors="replace") as note:
         lines = note.read(4096).strip().splitlines()
-    return said(lines[0]) if lines else "(no reason given)"  # an empty note is still a block
+    return said(decisions.redact(lines[0])) if lines else "(no reason given)"  # an empty note is still a block
 
 
 def finish(run):
