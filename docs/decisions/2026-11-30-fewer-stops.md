@@ -32,3 +32,6 @@ Tests: one per change in `engine/tests/`, each failing before its change. `bash 
 ## Open questions
 
 None that block the build. After it ships, count stops per build over the next handed-off builds and compare with 22 in six.
+
+## Deviations
+- T1 commit 6cd5ea6 — deviation: none (the implementer skipped the failing-first run; the plan pre-checked that the new tests fail on the unchanged engine) — parked: none
