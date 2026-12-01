@@ -96,7 +96,7 @@ def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
         cli.main(parse(["tick"]), StubCtx())
 
 
-WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush",
+WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush_command",
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
          "recommend": "decisions.recommend", "recommend-design": "decisions.recommend_design",
          "decisions": "inbox.main", "ledger": "inbox.ledger_cmd", "plan": "pipeline.check",

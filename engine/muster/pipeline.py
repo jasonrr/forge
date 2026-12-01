@@ -20,12 +20,13 @@ from . import adhoc, config, core, decisions, events, hosts, launcher, pi, progr
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
 MAX_ROUNDS = 3
 # s a ready session with no Stop hook, and no tool since, is taken as ended. Under the half minute between flushes
-# (runs.AGAIN), so the flush after the one that started the clock acts: within a minute of the session going idle.
+# (runs.AGAIN), so the first or second flush after the one that started the clock acts: about a minute after the
+# session went idle.
 IDLE_AFTER = 25
 # Claude Code's own line for a stalled connection, as a pattern its source text does not match (a session that prints
 # this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
 # still shows the session working.
-LOST = re.compile(r"^\W{0,3}Waiting for API response · will retry in \d", re.M)
+LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
 # Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
 RETRIED = ("a session did not start", "a session ended before its step was done", "left no usable findings",
            "publishing failed", "the debugger did not finish", "a session lost its connection")
@@ -772,7 +773,7 @@ def turn_ended(run, state):
     """True when every session is ready and its turn has ended. A host's status alone has read idle mid-work
     (docs/learnings.md), so it also takes a Stop hook since the newest prompt, or IDLE_AFTER of readiness with no
     tool in it for a hook that never ran."""
-    card = run["card"]
+    card, busy, moved = run["card"], False, False
     for rec in state["sessions"]:
         agent = hosts.of(rec).agent(rec["pane"])
         if agent is None or agent.get("agent") != core.kind_of(rec):
@@ -783,16 +784,20 @@ def turn_ended(run, state):
             stop(run, state, f"a session is blocked: {adhoc.said(agent['reason'])}" if agent.get("reason")
                  else "a session shows a dialog (an expired login?): look at its tab")
             return False
-        if agent.get("agent_status") not in hosts.READY:
-            was, now = bool(state.get("lost")), lost(rec)  # get: a run started before this key existed
-            if was and now:  # two flushes in a row: not a blip
-                state["lost"] = False
-                stop(run, state, "a session lost its connection to the model")
-                return False
-            if state["idle_since"] is not None or was != now:
-                state.update(idle_since=None, lost=now)
-                save(card, state)
+        # Each session's own sighting, kept on its record: every session is looked at, a busy one does not hide the next.
+        was, now = bool(rec.get("lost")), agent.get("agent_status") not in hosts.READY and lost(rec)
+        if was and now:  # two flushes in a row: not a blip
+            rec["lost"] = False
+            stop(run, state, "a session lost its connection to the model")
             return False
+        if was != now:
+            rec["lost"], moved = now, True
+        busy = busy or agent.get("agent_status") not in hosts.READY
+    if busy:
+        if state["idle_since"] is not None or moved:
+            state["idle_since"] = None
+            save(card, state)
+        return False
     if runs.owned(card):  # an event is queued: the drain runs first
         return False
     if progress.mtimes(card).get("stop", 0) >= state["sessions"][-1]["prompt"]["at"]:
@@ -1428,7 +1433,7 @@ def goto(run, state, step):
     step, and any "at" the caller changed, land in one save with the sessions cleared: a crash after it leaves only
     the old tabs open, never a new step judged by the old sessions."""
     old = state["sessions"]
-    state.update(step=step, idle_since=None, lost=False, sessions=[])
+    state.update(step=step, idle_since=None, sessions=[])
     save(run["card"], state)
     close_tabs(run, old)
     clear_blocked(run)

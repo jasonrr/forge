@@ -89,20 +89,27 @@ def test_a_session_that_lost_its_connection_twice_running_is_replaced(pipe, monk
     monkeypatch.setattr(pipeline, "lost", lambda rec: shows[0])
     agents(pipe, "working")
     advance(pipe)
-    assert state(pipe)["lost"] is True and state(pipe)["seq"] == seq  # one sighting: a blip
+    assert state(pipe)["sessions"][0]["lost"] is True and state(pipe)["seq"] == seq  # one sighting: a blip
     shows[0] = False
     advance(pipe)
-    assert state(pipe)["lost"] is False
+    assert state(pipe)["sessions"][0]["lost"] is False
     shows[0] = True
     advance(pipe)
+    agents(pipe, "idle")  # it recovered and went idle: the sighting does not outlive that
     advance(pipe)
-    assert requests(pipe) == [] and state(pipe)["seq"] == seq + 1 and state(pipe)["lost"] is False
+    assert state(pipe)["sessions"][0]["lost"] is False and state(pipe)["seq"] == seq
+    agents(pipe, "working")
+    advance(pipe)
+    advance(pipe)
+    assert requests(pipe) == [] and state(pipe)["seq"] == seq + 1 and not state(pipe)["sessions"][0].get("lost")
 
 
 @pytest.mark.parametrize("screen, kind, said", [
     ("x\n✻ Waiting for API response · will retry in 2m 39s · check your network\n", "claude", True),
-    ('LOST = re.compile(r"^\\W{0,3}Waiting for API response · will retry in \\d", re.M)', "claude", False),
+    ('LOST = re.compile(r"^[^\\w\\s●⎿] Waiting for API response · will retry in \\d", re.M)', "claude", False),
     ("I saw: Waiting for API response · will retry in 2m", "claude", False),  # quoted mid-line
+    ("⎿  Waiting for API response · will retry in 2m", "claude", False),  # a tool's output
+    ("● Waiting for API response · will retry in 2m", "claude", False),  # the session's own words
     ("✻ Waiting for API response · will retry in 2m 39s", "omp", False),
 ])
 def test_lost_reads_only_claude_s_own_line(monkeypatch, screen, kind, said):

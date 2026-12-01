@@ -211,8 +211,8 @@ def shape(t):
 
 
 def screen(pane_id):
-    """The last lines a terminal shows, as text (pipeline.lost reads it)."""
-    return core.run(["hc", "read", pane_id, "--lines", "30"])
+    """What a terminal shows now, with no history above it, as text (pipeline.lost reads it)."""
+    return core.run(["hc", "read", pane_id], timeout=10)
 
 
 def agent(target):
