@@ -248,6 +248,7 @@ export default class Forge extends View {
     cx.spawn(async (cx) => {
       this.homeIssues(cx); // from the snapshot's repos: the shown repo's backlog does not wait for discovery
       if (this.refreshing) return; this.refreshing = true;
+      this.archiveErr = null; // a stale failure line goes away on the next refresh
       const forced = this.force; // a click during a running refresh is honoured by a forced run right after it (finally)
       try {
         const { repos, unreachable } = await this.discoverRepos(), slots = [], out = [];
@@ -417,9 +418,9 @@ export default class Forge extends View {
     } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
     finally { this.ask.typing = false; this.keys?.focus(); try { await this.loadMuster(on, cx, true); } finally { this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
   }
-  // Archive button: the first tap arms that row, the second runs `muster ledger archive <card>` and rereads status. A failure shows in Home's warnings.
-  async archive(key, run, on, cx) {
-    if (this.armed !== key) { this.armed = key; cx.notify(); return; }
+  // Archive button: the first tap arms that run (10 s), the second runs `muster ledger archive <card>` and rereads status. A failure shows in Home's warnings.
+  async archive(run, on, cx) {
+    if (!(this.armed?.card === run.card && Date.now() - this.armed.at < 10000)) { this.armed = { card: run.card, at: Date.now() }; cx.notify(); return; } // an arm older than 10 s needs a fresh tap
     this.armed = null; this.archiveErr = null; cx.notify();
     try {
       const [cmd, args] = musterCmd("files", archiveArgv(run)), r = await exec(cmd, args, { on, timeout: 30000 });
@@ -612,7 +613,7 @@ export default class Forge extends View {
       .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => {
         const row = homeRow(g.key, it, now); // a run row never runs next(): that would start a second agent in the engine's worktree
         const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
-        const drop = archivable(it.run) ? { label: this.armed === row.key ? "Archive?" : "Archive", go: (cx) => this.archive(row.key, it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
+        const drop = archivable(it.run, it.requests ?? []) ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
         return { ...row, on: it.on ?? null, run: it.run ?? null, act: ask ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
       }) }));
     if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
@@ -645,7 +646,7 @@ export default class Forge extends View {
       const actions = h_flex().id(`x-${r.key}`).flex_none().gap(4).items_center().on_mouse_down("left", (_e, cx) => cx.stop_propagation()) // a press on a button is not a press on the row (the same guard as button(), main.js)
         .when(r.act, (e) => e.child(Button(`a-${r.key}`, { label: r.act.label, iconRight: r.requests?.length ? "chevron-down" : undefined, size: "sm", variant: on ? "default" : "ghost", kbd: on && r.lane !== "done" ? "⏎" : undefined, onClick: (_e, cx) => { cx.stop_propagation(); r.act.go(cx); } })))
         .when(r.tab, (e) => e.child(Button(`t-${r.key}`, { label: r.tab.label, size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); r.tab.go(cx); } })))
-        .when(r.drop, (e) => e.child(Button(`d-${r.key}`, { label: r.drop.label, size: "sm", variant: "ghost", tooltip: "Archive this run: it leaves Home, and cleanup removes its worktree (unmerged work is kept as a bundle)", onClick: (_e, cx) => { cx.stop_propagation(); r.drop.go(cx); } })))
+        .when(r.drop, (e) => e.child(Button(`d-${r.key}`, { label: r.drop.label, size: "sm", variant: "ghost", tooltip: "Archive this run: it leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first)", onClick: (_e, cx) => { cx.stop_propagation(); r.drop.go(cx); } })))
         .children(this.agentMenu(`m-${r.key}`, r.act?.pick, r.act?.go))
         .when(r.url, (e) => e.child(Button(`o-${r.key}`, { icon: "external", size: "icon-sm", variant: "ghost", tooltip: r.urlLabel ?? "Open on GitHub", onClick: (_e, cx) => { cx.stop_propagation(); this.openGitHub(r.url); } })));
       const el = h_flex().id(`r-${r.key}`).px(8).gap(10).min_w(0).flex_none().items_center().rounded(RADIUS.md).cursor_pointer()

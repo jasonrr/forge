@@ -53,7 +53,7 @@ gate only the removal. A resolved run whose worktree is still kept a day later b
 per blocker, in the main chat; archiving the card keeps the worktree, and that blocker never pings again.
 
 A finished run whose worktree is already gone, whoever removed it (issue #33), is retired too: its ledger reads
-`done`, its topic is still open or closed, a record outside the worktree (run.json, launch.json) names the path,
+`done`, its topic is still open or closed (or it has no conversation reference), a record outside the worktree (run.json, launch.json) names the path,
 herdr no longer lists that path and it is not on disk, no pull request from its branch is open, and nothing still
 owns the run. The gateway then deletes its topic, as for any archived ledger. This includes a run cleanup just
 removed: its topic closes, then is deleted on the next pass.
@@ -836,7 +836,8 @@ def vanished(ledger, link):
 
 def settle(dry):
     """Retire every finished run whose worktree is already gone, whoever removed it (issue #33), with a chat
-    topic or without one: targets() finds runs only through worktrees that still exist, and the gateway deletes a topic only once its ledger reads
+    topic (open or closed) or with no conversation reference at all; a topic in fallback or deleted is left alone:
+    targets() finds runs only through worktrees that still exist, and the gateway deletes a topic only once its ledger reads
     archived. The check runs again under the run's launch lock, right before the retirement. True on a failure."""
     failed = False
     refs = {ref["ledger"]: ref for ref in conversation.every()}
@@ -848,7 +849,8 @@ def settle(dry):
                 continue  # no topic left to retire, or not finished: nothing to say every five minutes
             link = provenance(ledger)
             if link is None:
-                say(f"{ledger}: kept, no record names its worktree")
+                if ledger in refs:  # a run with no conversation reference continues silently, not a line every five minutes
+                    say(f"{ledger}: kept, no record names its worktree")
                 continue
             if os.path.lexists(link["worktree"]):
                 continue  # still checked out: targets() owns it

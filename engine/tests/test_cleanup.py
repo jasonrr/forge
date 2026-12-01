@@ -1273,6 +1273,14 @@ def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc, state):
         assert hold.resolved(REPO, 15, 7)  # a reopen with the same approval never relaunches
 
 
+def test_a_never_launched_run_with_no_reference_is_kept_silently(world, capsys):
+    ledger = vanished(world, False, None)
+    core.save_json(core.intake_dir() / ledger / "launch.json", {"card": ledger, "repo": REPO, "issue": 15, "launch": {
+        "clone": str(world.clone), "branch": world.branch, "path": world.path, "workspace": None}})
+    assert main([]) == 0
+    assert "no record names its worktree" not in capsys.readouterr().out and world.cards[ledger]["status"] == "done"
+
+
 def test_a_dry_run_retires_no_vanished_run(world, capsys):
     vanished(world)
     assert main(["--dry-run"]) == 0

@@ -837,11 +837,14 @@ test("ownsTree: a merged run keeps its worktree only while it deploys, so Home o
   assert.equal(ownsTree(null, true), false);
 });
 
-test("archivable: a files-backend run with no builder at work; the archive argv names its card", () => {
-  const r = (state, backend = "files") => ({ backend, state, card: "t_1" });
-  for (const s of ["ended", "turn", "reviewed", "waiting", "finished"]) assert.equal(archivable(r(s)), true, s);
-  for (const s of ["working", "quiet", "review", "deploying"]) assert.equal(archivable(r(s)), false, s);
-  assert.equal(archivable(r("ended", "hermes")), false); // `muster ledger` is the files backend's only
+test("archivable: only a blocked files-backend run with nothing asked and no release pending; the archive argv names its card", () => {
+  const r = (state, extra = {}) => ({ backend: "files", state, card: "t_1", blocked: "the session ended", ...extra });
+  for (const s of ["ended", "launched", "turn", "quiet"]) assert.equal(archivable(r(s)), true, s);
+  for (const s of ["ended", "turn", "reviewed", "quiet", "finished"]) assert.equal(archivable(r(s, { blocked: null })), false, s); // not blocked: cleanup retires it, or it is still going
+  assert.equal(archivable(r("ended"), [{ id: "r1" }]), false); // an open request keeps its run
+  assert.equal(archivable(r("ended", { release: { state: "merged" } })), false);
+  assert.equal(archivable(r("ended", { release: { state: "live" } })), true);
+  assert.equal(archivable(r("ended", { backend: "hermes" })), false); // `muster ledger` is the files backend's only
   assert.equal(archivable(null), false);
   assert.deepEqual(musterCmd("files", archiveArgv(r("ended"))), ["muster", ["ledger", "archive", "t_1"]]);
 });
