@@ -4,6 +4,7 @@ Writers touch one file per kind in <data dir>/runs/<ledger>/activity/; its mtime
   launched  launcher.ensure, once the brief is sent (JSON: the launch dir and the brief's sha256)
   prompt    UserPromptSubmit: the brief, a send-back, a typed reply. Never shown as tool activity
   tool      PostToolUse / PostToolUseFailure, the main agent's or a subagent's
+  beat      a pi or omp session's heartbeat (pi_events.ts): its model is streaming, or a tool of its is running
   stop      Stop: the agent ended its turn
   end       SessionEnd (not /clear)
   review    a verified pull request (text: its url): events.move done, adhoc.complete, decisions.rereview
@@ -76,7 +77,7 @@ def launched(ledger, directory, sha, again=False):
 
 
 HOOKED = {("prompt", "UserPromptSubmit"): "prompt", ("prompt", "PostToolUse"): "tool",
-          ("prompt", "PostToolUseFailure"): "tool"}
+          ("prompt", "PostToolUseFailure"): "tool", ("prompt", "Heartbeat"): "beat"}
 
 
 def hooked(ledger, event, payload):

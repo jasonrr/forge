@@ -168,3 +168,58 @@ def test_a_tool_since_the_idle_clock_started_restarts_it(pipe, monkeypatch):
     monkeypatch.setattr(time, "time", lambda: since + pipeline.IDLE_AFTER)
     advance(pipe)
     assert checks(pipe) == [] and state(pipe)["idle_since"] == since + pipeline.IDLE_AFTER
+
+
+@pytest.mark.parametrize("kind, seen, said", [
+    ("omp", {"beat": -61}, True),
+    ("pi", {"beat": -61}, True),
+    ("omp", {"beat": -59}, False),
+    ("omp", {"beat": -300, "tool": -5}, False),  # a tool just finished
+    ("omp", {"beat": -300, "prompt": -5}, False),  # a prompt just arrived
+    ("omp", {"tool": -300}, False),  # no heartbeat ever: an extension that sends none is not judged
+    ("claude", {"beat": -300}, False),
+])
+def test_a_pi_or_omp_session_with_no_heartbeat_for_a_minute_is_silent(monkeypatch, kind, seen, said):
+    now = time.time()
+    monkeypatch.setattr(progress, "mtimes", lambda card: {k: now + v for k, v in seen.items()})
+    assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 400}}) is said
+    # no heartbeat since its own prompt: the run's is an earlier session's, and this one may still wait for a token
+    assert pipeline.silent("t_x", {"kind": kind, "prompt": {"at": now - 58}}) is False
+
+
+def test_a_working_session_gone_silent_is_replaced_once_then_asked_about(pipe, monkeypatch):
+    seq = state(pipe)["seq"]
+    agents(pipe, "working")
+    progress.hooked(pipe["card"], "prompt", {"hook_event_name": "Heartbeat"})  # the real file, read by the real silent
+    real = pipeline.silent
+    monkeypatch.setattr(pipeline, "silent", lambda card, rec: real(card, {**rec, "kind": "omp"}))
+    advance(pipe)
+    assert state(pipe)["seq"] == seq  # a heartbeat just now
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + pipeline.SILENT_AFTER + 1)
+    advance(pipe)
+    assert requests(pipe) == [] and state(pipe)["seq"] == seq + 1
+    monkeypatch.setattr(pipeline, "silent", lambda card, rec: True)
+    assert requests(pipe) == [] and state(pipe)["seq"] == seq + 1
+    agents(pipe, "working")
+    advance(pipe)
+    [req] = requests(pipe)
+    assert "a session lost its connection to the model (muster already retried" in req["questions"][0]["text"]
+
+
+def test_a_silent_session_that_is_ready_is_left_to_the_idle_clock(pipe, monkeypatch):
+    seq = state(pipe)["seq"]
+    agents(pipe, "idle")
+    monkeypatch.setattr(pipeline, "silent", lambda card, rec: True)
+    advance(pipe)
+    assert requests(pipe) == [] and state(pipe)["seq"] == seq
+
+
+def test_a_heartbeat_since_the_idle_clock_started_restarts_it(pipe, monkeypatch):
+    agents(pipe, "idle")
+    advance(pipe)
+    since = state(pipe)["idle_since"]
+    monkeypatch.setattr(progress, "mtimes", lambda card: {"beat": since + 30})
+    monkeypatch.setattr(time, "time", lambda: since + pipeline.IDLE_AFTER)
+    advance(pipe)
+    assert checks(pipe) == [] and state(pipe)["idle_since"] == since + pipeline.IDLE_AFTER

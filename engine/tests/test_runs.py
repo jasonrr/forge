@@ -1442,6 +1442,17 @@ def test_a_walled_roles_event_files_are_fed_in_order_through_the_hooks_code_whit
     assert list((d / "cache" / "events").iterdir()) == []
 
 
+def test_a_walled_roles_heartbeat_is_evidence_and_nothing_else(board, monkeypatch):
+    d = walled_run()
+    progress.touch("t_walled", "launched", "{}")
+    done = []
+    monkeypatch.setattr(runs, "pending", lambda card: done.append(card) or [])
+    event_file(d, 1, "prompt", {"hook_event_name": "Heartbeat", "prompt": "ignored"})
+    events.drain(d)
+    assert "beat" in progress.mtimes("t_walled") and "prompt" not in progress.mtimes("t_walled")
+    assert done == [] and list((d / "cache" / "events").iterdir()) == []  # it stops before the outbox is read
+
+
 def test_hostile_event_files_are_dropped_and_none_is_followed_or_waited_on(board, fed, tmp_path):
     d, folder = walled_run(), runs.run_dir("t_walled") / "cache" / "events"
     secret = tmp_path / "secret.json"
