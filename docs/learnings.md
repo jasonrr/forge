@@ -495,3 +495,5 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A plan step that says how many tests fail first (task 5: 7 of 9) or how many files change (task 8: "two files", one named) was not checked when the plan was → the implementer reported 6 of 9 and one file. Leave counts out of a plan unless the plan check ran that step alone.
 - Sonnet implementers skipped the failing-first run twice when the brief only listed it as a step → say in the dispatch brief to run it before writing code and to put its output in the report. After that it ran every time.
+- A new path that lets work go on without a person (parking findings) was planned without tracing who reads "nothing blocking" downstream → the by-itself merge rule's clean verdict would have merged a parked p2 untapped; all three branch lenses found it. When a change removes a stop, list every reader of the state that stop used to guard.
+- Two loops that share one counter (failed checks and fix rounds) → a rule keyed on the counter (park at the limit) fired for findings that never had a fix round. Key a new rule on the fact it means (a recheck happened), not on the shared count.

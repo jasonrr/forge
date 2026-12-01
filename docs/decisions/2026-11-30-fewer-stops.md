@@ -42,3 +42,4 @@ None that block the build. After it ships, count stops per build over the next h
 - T6 commit 448d605 — deviation: none — parked: none
 - T7 commit 64a27fe — deviation: none — parked: none
 - T8 commit 73ce8d3 — deviation: none (the plan said two files but named one; only docs/muster/reference.md was edited) — parked: none
+- review commit f871f8a — deviation: parked findings make the verdict not clean; only a recheck's findings park; an unchanged fix round is caught against fix.base; p3 notes survive a recheck; a branch lens may report a parked finding again as a p1; revised logs rereview's reason; setup.md names the issue permission — parked: https://github.com/jasonrr/forge/issues/154 https://github.com/jasonrr/forge/issues/155 https://github.com/jasonrr/forge/issues/156 https://github.com/jasonrr/forge/issues/157
