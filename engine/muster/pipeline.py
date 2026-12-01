@@ -1461,6 +1461,7 @@ def root_kind(decision):
 def leave(run, state):
     """Nothing is built: the card completes as a debugger run's does (adhoc.complete_report reads the status first)."""
     close_sessions(run, state)
+    close_orchestrator(run, state)
     adhoc.complete_report(run, {"report": str(runs.run_dir(run["card"]) / "root-cause.md")})
     state["step"] = "left"
     answered(run, state)
@@ -1667,6 +1668,8 @@ def stop(run, state, why, unpushed=False):
 
 def page(run, state):
     """The wait card for the open request. Idempotent by key, so a page a failure or a crash cut is retried."""
+    if (state.get("asking") or {}).get("request") == state["request"]:
+        return  # the orchestrator holds it
     card = run["card"]
     try:  # bridged: when muster's gateway shows the question itself, the wait card pings no one a second time
         events.open_wait(runs.run_dir(card), adhoc.as_link(run),
@@ -1691,8 +1694,17 @@ def answer(run, state):
         save(card, state)
         return True
     if req["status"] == "open":
+        if req.get("holder"):
+            if (state.get("asking") or {}).get("request") == req["id"]:
+                return await_orchestrator(run, state, req)
+            hand_up(run, state, req, "muster lost track of the question it gave the orchestrator", None)
         page(run, state)
         return False
+    if (state.get("asking") or {}).get("request") == req["id"]:  # the human answered first: theirs stands
+        log_answer(run, state["asking"], None, applied=False, handed_up="the human answered first")
+        state["asking"] = None
+        save(card, state)
+        decisions.update(req["id"], holder=None)  # back in open_requests while it is answered, as any request is
     values = list(req["answer"].values()) if isinstance(req.get("answer"), dict) else []
     if len(values) != 1 or not isinstance(values[0], str):
         runs.log(f"{card} pipeline: request {req['id']} has an answer of the wrong shape")
@@ -1786,6 +1798,7 @@ def halt(run, state):
 
         release.unfound(run["deploy"], "the debugger was stopped before it found one")
     close_sessions(run, state)
+    close_orchestrator(run, state)
     if events.status(card) == "ready":
         pr = f"The pull request stays a draft: {state['pr']}" if state["pr"] else "No pull request was opened."
         core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by the human at {where(state)}. {pr}")
@@ -1969,3 +1982,68 @@ def log_answer(run, asking, ans, applied, handed_up=None):
             out.write(json.dumps(line) + "\n")
     except OSError as error:
         runs.log(f"{run['card']} pipeline: orchestrator answer not kept: {error}")
+
+
+def await_orchestrator(run, state, req):
+    """The question the orchestrator holds, at one flush: its answer applied when the run's level allows it, else the
+    question handed to the human. Returns what answer() returns."""
+    got, value = heard(run, state, req["choices"][0])
+    if got == "wait":
+        return False
+    asking, ans = state["asking"], value if got == "answer" else None
+    if ans is None:
+        why = value
+    elif ans["choice"] == "ask":
+        why = f"it handed this to you, saying: {ans['reason']}" if ans["reason"] else "it handed this to you"
+    elif not orchestrator.may(orchestrator.level(run), asking["header"], asking["class"], ans["choice"]):
+        why = f"it chose {ans['choice']}, which this run leaves to you (handed off at {orchestrator.level(run)})"
+    else:
+        return apply_answer(run, state, req, ans)
+    hand_up(run, state, req, why, ans)
+    page(run, state)
+    return False
+
+
+def apply_answer(run, state, req, ans):
+    """Save the orchestrator's allowed choice as the request's answer, as a tap's is saved, then act on whatever the
+    request now holds: a human who answered first wins (answer_part keeps the first answer)."""
+    from . import gateway  # lazy, as inbox uses it: the channels' own shape and compose
+
+    asking, value, note = state["asking"], ans["choice"], ans["note"]
+    if note and ((asking["header"] == QUESTION_HEADER and value == "Retry" and kind(note) == "note")
+                 or (asking["header"] == ROOT_HEADER and value == "Fix it" and root_kind(note) == "note")):
+        value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
+    _, result = decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1,
+                                      lambda parts: gateway.compose(req, parts), by="orchestrator",
+                                      reason=ans["reason"])
+    log_answer(run, asking, ans, applied=result == "completed")
+    if result == "completed":
+        state["orchestrated"] = [*(state.get("orchestrated") or []), asking["mark"]]
+    state["asking"] = None
+    save(run["card"], state)
+    decisions.update(req["id"], holder=None)
+    return answer(run, state)
+
+
+def close_orchestrator(run, state):
+    """At the run's end, before its card completes (a closed run gets no more flushes): the orchestrator's pane closes,
+    unless it shows a dialog (left for the human to read), and its answers go into one pull request comment. Tried
+    once: a comment that fails is logged, never retried."""
+    if rec := state.get("orchestrator"):
+        state["orchestrator"] = None
+        save(run["card"], state)
+        if not rec.get("dialog"):
+            close_tabs(run, [rec])
+    log = runs.run_dir(run["card"]) / ORCHESTRATOR_LOG
+    if state.get("answers_posted") or not (state.get("pr") and log.is_file()):
+        return
+    state["answers_posted"] = True
+    save(run["card"], state)
+    try:
+        entries = [json.loads(line) for line in log.read_text().splitlines() if line.strip()]
+        body = "\n".join(f"Question {e['n']} ({e['question']}): "
+                         + (f"handed to the human: {e['handed_up']}" if e["handed_up"] else
+                            f"{e['choice']}. {e['reason'] or ''}") for e in entries).replace("`", "'")
+        publish.comment(run, f"Answers the run's orchestrator gave\n\n```text\n{body}\n```", "orchestrator")
+    except (OSError, ValueError, KeyError, core.CommandError, core.LaunchError) as error:
+        runs.log(f"{run['card']} pipeline: the orchestrator's answers were not posted: {error}")
