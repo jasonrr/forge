@@ -285,6 +285,8 @@ RULE_LINES = {"merge": "**By itself:** this repo's merge rule holds. It is merge
 SUMMARY_MAX = 900  # characters: the card shows this summary whole; the full review is attached as a Markdown file
 PR_FIELDS = "url,state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository"  # what refusal checks
 MERGEABLE = ("CLEAN", "HAS_HOOKS", "UNSTABLE")  # GitHub's mergeStateStatus; it stays the authority on checks
+# who answers a build request with no tap: the repo's merge rule, a yolo run's orchestrator
+BY_ITSELF = ("rule", "orchestrator")
 
 
 def view(url, fields, env=None):
@@ -944,7 +946,8 @@ def _merge(req, boot):
     req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, intent={"action": "merge", "head": head})
     if not ok:
         return
-    by_rule = (req.get("answer") or {}).get("by") == "rule"
+    by = (req.get("answer") or {}).get("by")
+    by_rule = by in BY_ITSELF
 
     def stop(why):  # nobody saw a request the rule answered: its failure comes back as a fresh card for the tap
         if by_rule:
@@ -1008,7 +1011,7 @@ def _merge(req, boot):
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
-            word, reason = release.merge_rule(run, req["pr"], head)
+            word, reason = release.merge_rule(run, req["pr"], head, by=by)
         except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
             word, reason = "ask", f"the rule could not be checked ({' '.join(str(caught).split())[:200]})"
         if word == "wait":
@@ -1119,9 +1122,12 @@ def ruled_notice(req, head):
     it until the board takes it: the request is done, so no later pass would find it to tell again."""
     from . import release  # lazy: release imports decisions
 
+    why = ("the run's orchestrator chose to merge it, the reviewer found nothing to fix and checks passed"
+           if (req.get("answer") or {}).get("by") == "orchestrator" else
+           f"the reviewer found nothing to fix, checks passed, {who()} recommended merging and the change stays "
+           "inside the listed paths")
     release.tell(req["ledger"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
-                 f"✅ Merged by itself · {progress.pr_name(req['pr'])} · the reviewer found nothing to fix, checks "
-                 f"passed, {who()} recommended merging and the change stays inside the listed paths")
+                 f"✅ Merged by itself · {progress.pr_name(req['pr'])} · {why}")
 
 
 def merged(req, kind, text, head):
@@ -1135,9 +1141,11 @@ def merged(req, kind, text, head):
                         f"when it closes the run. Steps: the pull request's Activation section, {text}"}[kind]
     how = ("as reviewed" if head == req["head"] else "but GitHub did not say which commit merged" if not head else
            "but not the reviewed commit: GitHub reports another head was merged")
-    by = (req.get("answer") or {}).get("by") == "rule"
-    lead = (f"✅ Merged by itself\nThe reviewer found nothing to fix, checks passed, {who()} recommended merging and "
-            "the change stays inside the listed paths. " if by else "✅ Merged\n")
+    by = (req.get("answer") or {}).get("by")
+    lead = {"rule": f"✅ Merged by itself\nThe reviewer found nothing to fix, checks passed, {who()} recommended "
+                    "merging and the change stays inside the listed paths. ",
+            "orchestrator": "✅ Merged by itself\nThe run's orchestrator chose to merge it, the reviewer found "
+                            "nothing to fix and checks passed. "}.get(by, "✅ Merged\n")
     return f"{lead}Merged into {req['base']}, {how}. {after}"
 
 
@@ -1317,7 +1325,7 @@ def _recover(req):
     elif req["kind"] == "build" and ("text" in answer or answer.get("action") == "send-back"):
         _feedback_from_build(req)
     elif req["kind"] == "build":
-        by_rule = answer.get("by") == "rule"
+        by_rule = answer.get("by") in BY_ITSELF
         try:
             pr = view(req["pr"], "state,headRefOid,mergeCommit", human_gh_env())
         except (OSError, core.CommandError, ValueError):

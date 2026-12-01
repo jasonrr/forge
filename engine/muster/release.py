@@ -10,7 +10,7 @@ import os
 import shlex
 import time
 
-from . import adhoc, config, core, decisions, launcher, progress, publish, runs, status
+from . import adhoc, config, core, decisions, launcher, orchestrator, progress, publish, runs, status
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -69,12 +69,19 @@ def reviewer_verdict(run):
         return None
 
 
-def merge_rule(run, pr_url, head):
+def merge_rule(run, pr_url, head, by="rule"):
     """(word, why) for a merge recommendation on `head`. (None, None): the repo asks, nothing is read. ("merge", None):
     all conditions hold now. ("wait", why): only GitHub's checks are missing. ("ask", why): the human's tap decides.
-    Called when the recommendation is recorded, on every pass while it waits, and again right before the merge."""
+    Called when the recommendation is recorded, on every pass while it waits, and again right before the merge.
+
+    by: "rule", the repo's merge_rule, or "orchestrator", the run's orchestrator in a run handed off with --decide
+    yolo. The orchestrator needs no merge_rule; it respects merge_paths only when the repo lists some, and needs at
+    least one check, every one green. Its level is read from the run's own run.json: decisions.run_of's run has none."""
     repo = run["repo"]
-    if config.repo_value("merge_rule", repo) != "by-itself":
+    if by == "orchestrator":
+        if orchestrator.level(runs.load(run["card"])) != "yolo":
+            return "ask", "this run does not let its orchestrator merge"
+    elif config.repo_value("merge_rule", repo) != "by-itself":
         return None, None
     verdict = reviewer_verdict(run)
     if verdict is None:
@@ -83,14 +90,19 @@ def merge_rule(run, pr_url, head):
         return "ask", "the branch review found something to fix, or part of the work was skipped"
     if verdict["head"] != head:
         return "ask", "the pull request changed after the branch review"
-    files = changed(repo, decisions.pr_number(pr_url))
-    if files is None:
-        return "ask", "GitHub did not list every changed file"
-    outside = [f for f in files if not inside(f, config.merge_paths(repo))]
-    if outside:
-        more = f" (and {len(outside) - 1} more)" if len(outside) > 1 else ""
-        return "ask", f"{outside[0]} is outside the paths this repo lists{more}"
-    word, why = checks(decisions.view(pr_url, "mergeStateStatus,statusCheckRollup", decisions.human_gh_env()))
+    paths = config.merge_paths(repo)
+    if by == "rule" or paths:  # the rule always has paths (config refuses it without); the orchestrator only when set
+        files = changed(repo, decisions.pr_number(pr_url))
+        if files is None:
+            return "ask", "GitHub did not list every changed file"
+        outside = [f for f in files if not inside(f, paths)]
+        if outside:
+            more = f" (and {len(outside) - 1} more)" if len(outside) > 1 else ""
+            return "ask", f"{outside[0]} is outside the paths this repo lists{more}"
+    pr = decisions.view(pr_url, "mergeStateStatus,statusCheckRollup", decisions.human_gh_env())
+    if by == "orchestrator" and not pr.get("statusCheckRollup"):
+        return "ask", "the pull request has no checks, so nothing shows the change works"
+    word, why = checks(pr)
     return {"green": ("merge", None), "wait": ("wait", why)}.get(word, ("ask", why))
 
 
@@ -814,7 +826,7 @@ def merges():
     for req in decisions.open_requests():
         if req["kind"] != "build" or not req.get("rule"):
             continue
-        rid, ruled = req["id"], (req.get("answer") or {}).get("by") == "rule"
+        rid, ruled = req["id"], (req.get("answer") or {}).get("by") in decisions.BY_ITSELF
         try:
             if req["status"] == "open" and req["rule"]["state"] == "wait":
                 req, ruled = judged(req)

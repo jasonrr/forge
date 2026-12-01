@@ -15,7 +15,7 @@ def told(monkeypatch):
 
 
 def rule(monkeypatch, *answer, error=None):
-    def merge_rule(run, pr, head):
+    def merge_rule(run, pr, head, by="rule"):
         if error:
             raise error
         return answer

@@ -315,7 +315,7 @@ def waiting(**fields):
 
 def rules(monkeypatch, *answers):
     left = list(answers)
-    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head: left.pop(0) if len(left) > 1 else left[0])
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": left.pop(0) if len(left) > 1 else left[0])
 
 
 def test_a_waiting_request_is_answered_and_merged_when_its_checks_pass(acts, monkeypatch):
