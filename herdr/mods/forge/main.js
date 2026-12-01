@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, HAND_OVER, WAYS, buildWith, startsFrom, docFor, handOffGap, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, HAND_OVER, WAYS, buildWith, decideOf, startsFrom, docFor, handOffGap, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -914,15 +914,15 @@ export default class Forge extends View {
     this.title = InputState.new({ placeholder: "e.g. Shelve a track with a reason" });
     this.title.on("change", (_e, cx) => cx.notify());
     this.brief = TextareaState.new({ placeholder: "Links, constraints, what you already ruled out…", rows: 6 });
-    this.wayPick = null; this.from = null; this.buildWith = null; this.draft = props().draft ?? null; this.docsSet = false; this.bwFor = null;
+    this.wayPick = null; this.from = null; this.buildWith = null; this.decide = null; this.draft = props().draft ?? null; this.docsSet = false; this.bwFor = null;
     this.designDoc = InputState.new({ placeholder: "docs/decisions/….md" }); this.planDoc = InputState.new({ placeholder: "docs/plans/….md" }); this.verify = InputState.new({ placeholder: "the test command that must pass" });
     for (const s of [this.designDoc, this.planDoc, this.verify]) s.on("change", (_e, cx) => { if (!this.launching) this.busy = null; cx.notify(); });
     this.fillDocs();
   }
   // The answer a repo preselects, read once per repo: .claude/dev-loop.md, else .claude/tally-dev-loop.md (the first that exists decides, as the routing hook).
   async loadBuildWith(root, on, cx) {
-    if (this.bwFor === root) return; this.bwFor = root; this.buildWith = null;
-    for (const f of ["dev-loop.md", "tally-dev-loop.md"]) { const t = await readTextFile(`${root}/.claude/${f}`, { on }).catch(() => null); if (t != null) { this.buildWith = buildWith(t); break; } }
+    if (this.bwFor === root) return; this.bwFor = root; this.buildWith = null; this.decide = null;
+    for (const f of ["dev-loop.md", "tally-dev-loop.md"]) { const t = await readTextFile(`${root}/.claude/${f}`, { on }).catch(() => null); if (t != null) { this.buildWith = buildWith(t); this.decide = decideOf(t); break; } }
     cx.notify();
   }
   // Each file field takes the repo's first draft of its kind, once; a draft plan makes "A plan" the start that is picked first.
@@ -964,7 +964,7 @@ export default class Forge extends View {
     try {
       if (brief != null) file = tmp = await this.writeBrief(brief);
       say("Handing it off…");
-      const [cmd, args] = musterCmd("files", handOffArgv({ root: this.root, branch, title, from, file, verify, kind: kindFor(agent.key), issue: issue && m.has.includes("issue") ? issue.number : null }));
+      const [cmd, args] = musterCmd("files", handOffArgv({ root: this.root, branch, title, from, file, verify, kind: kindFor(agent.key), issue: issue && m.has.includes("issue") ? issue.number : null, decide: m.has.includes("decide") ? this.decide : null }));
       const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
       if (r.code !== 0) return say((r.stderr || r.stdout || "The hand-off failed.").trim().split("\n").pop().replace(/^muster launch: /, "")); // nothing is removed
       let run; try { run = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate

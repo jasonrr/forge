@@ -143,10 +143,10 @@ export function pickAgent(list, agents = []) {
 export const MUSTER_API = 1;
 const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
 // One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
-// line for each of --bug and --issue that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
+// line for each of --bug, --issue and --decide that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
 // Configured: the command plus its settings file (files), the command plus the installed plugin's folder (hermes). Always exits 0.
 export const MUSTER_SCRIPT = `one() { n=$1; shift; out=$("$@" status --json 2>&1); printf '@@%s %s\\n%s\\n' "$n" "$?" "$out"
-  h=$("$@" launch --help 2>/dev/null); for f in bug issue; do case $h in *"--$f "*|*"--$f]"*|*"--$f="*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
+  h=$("$@" launch --help 2>/dev/null); for f in bug issue decide; do case $h in *"--$f "*|*"--$f]"*|*"--$f="*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
 command -v muster >/dev/null 2>&1 && [ -f "\${MUSTER_HOME:-$HOME/.muster}/config.toml" ] && one files muster
 command -v hermes >/dev/null 2>&1 && [ -d "\${HERMES_HOME:-$HOME/.hermes}/plugins/muster" ] && one hermes hermes muster
 exit 0`;
@@ -251,6 +251,8 @@ export const WAYS = [["together", "Work on it together", "It works in a tab here
   ["handed-off", "Hand it off", "It works by itself, shut in with a copy of the code, and messages you when it has a question or the work is ready."]];
 // The answer a repo preselects: the exact line `build-with: together|handed-off` of its dev-loop file (the setup skill writes it); null when absent.
 export const buildWith = (text) => /^build-with: (together|handed-off)$/m.exec(text ?? "")?.[1] ?? null;
+// The level a repo hands off at: the exact line `decide: ask|auto|yolo` of its dev-loop file; null when absent.
+export const decideOf = (text) => /^decide: (ask|auto|yolo)$/m.exec(text ?? "")?.[1] ?? null;
 // What a hand-off starts from. The two that send the brief need the Brief field (From scratch). The bug report needs an engine whose launch takes --bug.
 export function startsFrom({ scratch = false, bug = false } = {}) {
   return [["design", "An approved design"], ["plan", "A plan"], ...(scratch ? [["job", "This brief, and a test command"]] : []),
@@ -268,9 +270,9 @@ export function handOffGap({ from, file, verify }) {
 }
 // `launch` arguments of a hand-off (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
 // file's absolute path. `=` keeps a title or a test command that starts with "-". issue: its number, only when that engine's launch takes --issue.
-export function handOffArgv({ root, branch, title, from, file, verify = "", kind, issue = null }) {
+export function handOffArgv({ root, branch, title, from, file, verify = "", kind, issue = null, decide = null }) {
   const start = { design: ["--design", file], plan: ["--plan", file], job: ["--brief", file, "--role", "coder", `--verify=${verify.trim()}`], bug: ["--bug", file] }[from];
-  return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : [])];
+  return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : []), ...(decide && decide !== "ask" && from !== "job" ? ["--decide", decide] : [])];
 }
 
 // The branch a draft's run takes: the one its plan's header names (the engine's branch rule, engine/muster/adhoc.py BRANCH), else feat/<slug>.

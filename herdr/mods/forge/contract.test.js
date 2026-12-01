@@ -133,7 +133,7 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "How do you want to hand this over?",
     "**Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.",
     "**Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "ls-files --error-unmatch",
+    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "grep '^decide:'", "--decide <level>", "ls-files --error-unmatch",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
   ]) assert.ok(first.includes(words), words);
   // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
