@@ -1,3 +1,4 @@
+import argparse
 import json
 import os
 
@@ -228,3 +229,17 @@ def test_the_orchestrator_s_session_is_saved_open(auto, monkeypatch):
         seen.append(st["orchestrator"].get("open")) if st.get("orchestrator") else None, real(card, st))[1])
     stopped(auto)
     assert seen[0] is True
+
+
+def test_the_orchestrators_hooks_carry_its_marker_and_its_session_end_runs_nothing(auto, monkeypatch):
+    """Issue 174: every session of a card writes the same hook, so a session end after a send-back (the card done, the
+    standby coder editing) could not be told from the coder's and ran finish. The orchestrator's names itself."""
+    stopped(auto)
+    commands = [h["hooks"][0]["command"] for hs in json.loads(open(orch(auto)["settings"]).read())["hooks"].values()
+                for h in hs if "permission" not in h["hooks"][0]["command"]]
+    assert commands and all("--orchestrator" in c for c in commands)
+    assert not any("--orchestrator" in c for c in open(runs.run_dir(auto["card"]) / "settings.json").read().split('"'))
+    calls = []
+    monkeypatch.setattr(adhoc, "finish", lambda r: calls.append(r) or (None, "x"))
+    ns = argparse.Namespace(card=auto["card"], event="session-end", orchestrator=True, url=None)
+    assert adhoc.hook(ns) == 0 and not calls and not runs.pending(auto["card"])

@@ -640,6 +640,9 @@ def ensure_sessions(run, state):
         core.save_json(directory / "run.json", run)
         save(card, state)
 
+    def hook_of(rec):  # issue 174: the orchestrator's hooks name it, so its session end is never a step's
+        return hook if own(rec) else [*hook, "--orchestrator"]
+
     def prepare(rec, git_dir):
         if own(rec):
             run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
@@ -657,13 +660,13 @@ def ensure_sessions(run, state):
         # write makes an agent directory with a credential: one only, which close_tabs removes.
         walled = core.kind_of(rec) in ("pi", "omp")
         for file in (rec["settings"], *(() if walled or not own(rec) else (directory / "settings.json",))):
-            adapter.write(hook, file, {**contract, "model": rec["model"]}, cwd=rec["path"])
+            adapter.write(hook_of(rec), file, {**contract, "model": rec["model"]}, cwd=rec["path"])
         return prompt
 
     for rec in [*state["sessions"], *([state["orchestrator"]] if state.get("orchestrator") else [])]:
         if (rec.get("prompt") or {}).get("state") in hosts.DELIVERED:
             continue
-        got = launcher.ensure(rec, save_rec, directory, prepare, hook=hook)
+        got = launcher.ensure(rec, save_rec, directory, prepare, hook=hook_of(rec))
         if own(rec):
             run["state"] = got
         run["launched"] = True

@@ -887,6 +887,8 @@ def hook(args):
             return 1
         core.prepare_env()
         return events.propose(card, args.url)
+    if event == "session-end" and getattr(args, "orchestrator", False):
+        return 0  # issue 174: its end is not the coder's, and a finish would publish a standby coder's half-done work
     return handle(card, event, sys.stdin)
 
 

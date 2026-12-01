@@ -63,6 +63,7 @@ def setup(parser):
                                           "duplicate: the held report's issue number")
     p.add_argument("verdict", nargs="?", choices=["same", "different"], help="duplicate: your evaluation")
     p.add_argument("--card", default=None)
+    p.add_argument("--orchestrator", action="store_true", help="set by the run's orchestrator session's own hooks")
     sub.add_parser("cleanup", help="close finished workspaces").add_argument("--dry-run", action="store_true")
     p = sub.add_parser("recommend", help="record the coordinator's recommendation on a finished build")
     p.add_argument("ledger")
