@@ -44,3 +44,4 @@ Jason (2026-12-02): choose models for the other agents the way we do for Claude,
 - T1 commit 92afd05 — deviation: also edited engine/muster/pi.py (step 5 names its message; the Files list left it out) — parked: none
 - T2 commit 4e487f8 — deviation: none (the plan's "<builder model> is …" sentence placed right after the desktop omp argv, its first use) — parked: none
 - T3 commit fc22125 — deviation: none — parked: none
+- review commit ed16db3 — deviation: the Cut list now says a models line copies to model_tiers only for haiku, sonnet and opus — parked: https://github.com/jasonrr/forge/issues/204 https://github.com/jasonrr/forge/issues/205 https://github.com/jasonrr/forge/issues/206
