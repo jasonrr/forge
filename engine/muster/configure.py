@@ -70,7 +70,7 @@ def gh_user():
     """(login, id) of the gh login, or None when gh is missing, logged out or slow."""
     try:
         done = subprocess.run(["gh", "api", "user", "--jq", '.login + " " + (.id | tostring)'],
-                              capture_output=True, text=True, timeout=20)
+                              check=False, capture_output=True, text=True, timeout=20)
     except (OSError, subprocess.TimeoutExpired):
         return None
     login, _, number = done.stdout.strip().partition(" ")
