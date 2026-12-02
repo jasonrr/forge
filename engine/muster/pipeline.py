@@ -1043,7 +1043,10 @@ def plan_review_step(run, state):
         return stop(run, state, f"the reviewer is blocked: {reason}")
     if state.get("plan_skipped"):  # the human accepted it: a crash or a stop after their Skip must not un-accept it
         return accept_plan(run, state, [])
-    found, why = lens_findings([["recheck", ""]] if state.get("plan_recheck") else PLAN_LENSES, state["sessions"])
+    # By the sessions, not by plan_recheck: a crash after plan_fix saved it, before goto cleared the two reviewers,
+    # must read both again.
+    rechecked = [rec.get("tab") for rec in state["sessions"]] == ["plan-recheck"]
+    found, why = lens_findings([["recheck", ""]] if rechecked else PLAN_LENSES, state["sessions"])
     if why:
         return stop(run, state, why)
     keep(run, state, found)
@@ -1052,6 +1055,7 @@ def plan_review_step(run, state):
         state["plan_recheck"] = quoted(blocking(found))
         shutil.copyfile(plan_path(run, state), runs.run_dir(run["card"]) / "scratch" / REVIEWED)
         return plan_fix(run, state, state["plan_recheck"])
+    state["plan_recheck"] = None  # the findings are fixed: a failed accept's fix round gets a full review
     accept_plan(run, state, found)
 
 

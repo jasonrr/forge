@@ -703,3 +703,35 @@ def test_a_recheck_that_still_finds_a_p1_goes_back_and_is_checked_again(dz):
     planned(dz)
     [rec] = state(dz)["sessions"]
     assert rec["tab"] == "plan-recheck" and "[recheck] finding p1" in brief(dz)
+
+
+def test_a_crash_before_the_fix_round_starts_never_reads_a_full_review_as_a_recheck(dz, monkeypatch):
+    """plan_fix saves plan_recheck before goto clears the two reviewers: a restart in that gap must read both."""
+    planned(dz)
+    findings_of(dz, 0)  # ambiguity: clean
+    findings_of(dz, 1, "p1")  # adversary: blocks
+    real = pipeline.goto
+
+    def crash(run, state, step):
+        raise RuntimeError("killed")
+    monkeypatch.setattr(pipeline, "goto", crash)
+    try:
+        settle(dz)
+    except RuntimeError:
+        pass
+    monkeypatch.setattr(pipeline, "goto", real)
+    s = state(dz)
+    assert s["step"] == "plan-review" and s["plan_recheck"] and len(s["sessions"]) == 2
+    settle(dz)
+    s = state(dz)
+    assert s["step"] == "plan" and dz["commits"] == []  # the adversary's p1 still sends the plan back
+
+
+def test_a_failed_accept_after_a_clean_recheck_gets_a_full_review(dz):
+    planned(dz)
+    reviewed(dz, ("p1",), ())
+    planned(dz)
+    pipeline.plan_path(run(dz), state(dz)).with_name("stray.md").write_text("x")  # accept_plan refuses it
+    reviewed(dz, ())
+    s = state(dz)
+    assert s["step"] == "plan" and not s.get("plan_recheck")
