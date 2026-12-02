@@ -30,7 +30,6 @@ def test_problem_names_what_require_refuses_and_restores_settings():
     assert config.settings == before
 
 
-
 class Script:
     """Answers in order, whatever the method; records each question."""
 

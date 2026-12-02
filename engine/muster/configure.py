@@ -59,7 +59,6 @@ def problem(values, current):
         config.settings.update(saved)
 
 
-
 def gh_user():
     """(login, id) of the gh login, or None when gh is missing, logged out or slow."""
     try:
