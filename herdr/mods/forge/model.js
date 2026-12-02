@@ -243,30 +243,37 @@ export function confirmOf(req, j, run) {
 
 // Kinds that have locked-in roles (engine/muster/roles.py ROLE_KINDS). On the herdr TUI and Orca the engine refuses a pi or omp hand-off before any card, and Home shows that line.
 const ROLE_KINDS = new Set(["claude", "codex", "pi", "omp"]);
-// Whether "Hand it off" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start is exactly as before.
+// Whether "Sandboxed" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start offers only Full access.
 export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
-// The one question every surface asks and its two answers, in the merge design's words (point 7): [key, label, what happens].
-export const HAND_OVER = "How do you want to hand this over?";
-export const WAYS = [["together", "Work on it together", "It works in a tab here and asks you as it goes."],
-  ["handed-off", "Hand it off", "It works by itself, shut in with a copy of the code, and messages you when it has a question or the work is ready."]];
+// Start's two questions (docs/decisions/2026-12-01-decide-together.md), in the order drawn, each answer as [key, label, what happens].
+// Full access and Sandboxed are this window's own labels: the skills keep "Work on it together" and "Hand it off", and build-with: keeps its values.
+export const WHERE = "Where does it work?";
+export const WAYS = [["together", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
+  ["handed-off", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]];
+export const LEVEL_Q = "How much may it decide without you?";
+export const LEVELS = [["ask", "Ask", "It asks you each question."],
+  ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
+  ["yolo", "Yolo", "It also merges when the tests and the review pass."]];
 // The answer a repo preselects: the exact line `build-with: together|handed-off` of its dev-loop file (the setup skill writes it); null when absent.
 export const buildWith = (text) => /^build-with: (together|handed-off)$/m.exec(text ?? "")?.[1] ?? null;
 // The level a repo hands off at: the exact line `decide: ask|auto|yolo` of its dev-loop file; null when absent.
 export const decideOf = (text) => /^decide: (ask|auto|yolo)$/m.exec(text ?? "")?.[1] ?? null;
-// What a hand-off starts from. The two that send the brief need the Brief field (From scratch). The bug report needs an engine whose launch takes --bug.
-export function startsFrom({ scratch = false, bug = false } = {}) {
-  return [["design", "An approved design"], ["plan", "A plan"], ...(scratch ? [["job", "This brief, and a test command"]] : []),
-    ...(scratch && bug ? [["bug", "This brief, as a bug report"]] : [])].map(([key, label]) => ({ key, label }));
+// The answers Start runs with: the person's pick, else the repo's line (build-with: handed-off picks Sandboxed, anything else Full access; decide:), else Full access and Ask.
+export const wayOf = (pick, line) => pick ?? (line === "handed-off" ? "handed-off" : "together");
+export const levelOf = (pick, decide) => pick ?? decide ?? "ask";
+// The line under "Sandboxed": what the agent will do, from what the window can see. The agent reads the text and may route another way.
+export function sandboxedLine({ issue = null, draft = null } = {}) {
+  if (draft) return draft.plan ? `It starts from the plan ${draft.plan}.` : `It starts from the approved design ${draft.design}.`;
+  if (issue && kind(issue) === "bug") return `#${issue.number} is a bug. It finds the cause, then asks you: fix it, or leave it.`;
+  return "It writes the design with you in a tab first. After your yes, it builds sandboxed.";
 }
-// A design or plan as the engine takes it: the path relative to the clone, under docs/decisions or docs/plans. null: not one.
-export function docFor(from, path) {
-  const p = (path ?? "").trim().replace(/^\.\//, ""), dir = { design: "decisions", plan: "plans" }[from];
-  return dir && new RegExp(`^docs/${dir}/[^/]+\\.md$`).test(p) ? p : null;
-}
-// Why a hand-off cannot start yet, in the dialog's words; null: it can. A hand-off starts from something written.
-export function handOffGap({ from, file, verify }) {
-  if (from === "design" || from === "plan") return docFor(from, file) ? null : `Name ${from === "design" ? "the approved design (docs/decisions/….md)" : "the plan (docs/plans/….md)"}. With nothing written yet, write the design together first.`;
-  return from === "job" && !(verify ?? "").trim() ? "Type the test command that must pass." : null;
+// What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes
+// (kindFor), given only for Sandboxed, which adds --hand-off; null for Full access. alsoIssue: the brief asks for an issue too.
+export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, level = "ask", agent = null }) {
+  const flags = `--decide ${level}${agent ? ` --hand-off --agent ${agent}` : ""}`;
+  if (issue) return `#${issue.number} ${flags}`;
+  const extra = brief.trim();
+  return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
 }
 // `launch` arguments of a hand-off (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
 // file's absolute path. `=` keeps a title or a test command that starts with "-". issue: its number, only when that engine's launch takes --issue.

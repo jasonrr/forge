@@ -11,21 +11,33 @@ const DEV_LOOP_BLOCK = readFileSync(new URL("../../hooks/routing.md", import.met
 // Mirrors hooks/session-start.sh: look in cwd first, then its git toplevel; in each,
 // .claude/dev-loop.md then the older .claude/tally-dev-loop.md. The first that is a
 // regular file (`[ -f ]`) decides alone — an unreadable one means off, never a
-// fall-through. A `routing: on` line, exact (no CRLF).
-export function routingEnabled(cwd: string): boolean {
+// fall-through. null: no such file; "": it could not be read.
+function devLoopText(cwd: string): string | null {
   for (const dir of [cwd, gitToplevel(cwd)]) {
     if (!dir) continue;
     for (const name of ["dev-loop.md", "tally-dev-loop.md"]) {
       const p = join(dir, ".claude", name);
       if (!isFile(p)) continue;
       try {
-        return readFileSync(p, "utf8").split("\n").some((line) => line === "routing: on");
+        return readFileSync(p, "utf8");
       } catch {
-        return false;
+        return "";
       }
     }
   }
-  return false;
+  return null;
+}
+
+// A `routing: on` line, exact (no CRLF).
+export function routingEnabled(cwd: string): boolean {
+  return (devLoopText(cwd) ?? "").split("\n").some((line) => line === "routing: on");
+}
+
+// The line the hook adds after the block (docs/decisions/2026-12-01-decide-together.md): the first exact
+// `decide: ask|auto|yolo` line, named only when it is auto or yolo; "" otherwise.
+export function levelLine(cwd: string): string {
+  const level = (devLoopText(cwd) ?? "").split("\n").find((line) => /^decide: (ask|auto|yolo)$/.test(line))?.slice("decide: ".length);
+  return level === "auto" || level === "yolo" ? `This repository's level is ${level}.` : "";
 }
 
 // Like `[ -f ]`: any stat error (ENOENT, EACCES on an unsearchable .claude) is just false.
@@ -53,12 +65,13 @@ export default function (pi: ExtensionAPI) {
     // on turn 1. Content-guarded instead, so re-injection is a no-op if pi
     // ever starts accumulating systemPrompt across turns.
     if (!routingEnabled(ctx.cwd)) return;
+    const line = levelLine(ctx.cwd), block = line ? `${DEV_LOOP_BLOCK}\n${line}` : DEV_LOOP_BLOCK;
     // omp passes systemPrompt as string[] blocks, plain pi as a string: append a block, don't join them.
     const blocks: string[] | undefined = Array.isArray(event.systemPrompt) ? (event.systemPrompt as string[]) : undefined;
     if (blocks ? blocks.some((b) => b.includes(DEV_LOOP_BLOCK)) : event.systemPrompt.includes(DEV_LOOP_BLOCK)) return;
     // Framework-free test marker: greppable on stderr in -p mode. Only there —
     // in the interactive TUI, stderr paints over the "Working" line every turn.
     if (!ctx.hasUI) console.error("[loop-routing] dev-loop routing injected");
-    return { systemPrompt: blocks ? [...blocks, DEV_LOOP_BLOCK] : `${event.systemPrompt}\n\n${DEV_LOOP_BLOCK}` };
+    return { systemPrompt: blocks ? [...blocks, block] : `${event.systemPrompt}\n\n${block}` };
   });
 }

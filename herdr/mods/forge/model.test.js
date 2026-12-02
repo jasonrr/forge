@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, HAND_OVER, WAYS, buildWith, decideOf, startsFrom, docFor, handOffGap, handOffArgv, draftBranch } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -656,8 +656,8 @@ test("tracks: a finished run, or a run of another PR, does not claim a new track
   assert.equal(tr({ runs: [{ ...RUN, pr: input().prs[0].url }] }).run.card, "t_1");
   assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }], prs: [] }).run.card, "t_1"); // no PR on the track: nothing to compare
 });
-test("words a person reads: the mod never says ad hoc, supervised, walled, sandboxed or grade", () => {
-  for (const f of ["model.js", "main.js", "ui.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|sandboxed|grades?)\b/i, f);
+test("words a person reads: the mod never says ad hoc, supervised, walled or grade", () => {
+  for (const f of ["model.js", "main.js", "ui.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
 });
 
 test("answerArgv: the exact `decisions answer` arguments per kind", () => {
@@ -677,25 +677,46 @@ test("answerArgv: the exact `decisions answer` arguments per kind", () => {
   assert.equal(isMerge({ kind: "question", actions: null }, 0), false);
 });
 
-test("Start: when Hand it off is drawn, the question's words, the repo's preselected answer, what a hand-off starts from", () => {
+test("Start: who can take a hand-off, and the repo's preselected answer", () => {
   for (const kind of ["claude", "codex", "pi", "omp"]) assert.equal(canHandOff({ muster: true, kind }), true);
   for (const no of [{ muster: false, kind: "claude" }, { muster: false, kind: "omp" }, { muster: true, kind: "gemini" }, { muster: true, kind: null }]) assert.equal(canHandOff(no), false);
-  assert.equal(HAND_OVER, "How do you want to hand this over?");
-  assert.deepEqual(WAYS.map(([key, label]) => [key, label]), [["together", "Work on it together"], ["handed-off", "Hand it off"]]);
   assert.equal(buildWith("# dev loop\nrouting: on\nbuild-with: handed-off\n"), "handed-off"); assert.equal(buildWith("build-with: together"), "together");
   assert.equal(buildWith("build-with: handed-off please\n"), null); assert.equal(buildWith("build-with: walled\n"), null); assert.equal(buildWith(null), null);
-  assert.deepEqual(startsFrom().map((c) => c.label), ["An approved design", "A plan"]); // From an issue: there is no brief to send
-  assert.deepEqual(startsFrom({ scratch: true }).map((c) => c.key), ["design", "plan", "job"]);
-  assert.deepEqual(startsFrom({ scratch: true, bug: true }).map((c) => c.label), ["An approved design", "A plan", "This brief, and a test command", "This brief, as a bug report"]);
-  assert.deepEqual(startsFrom({ bug: true }).map((c) => c.key), ["design", "plan"]);
 });
 
-test("a hand-off's input and its launch arguments: one shape per start", () => {
-  assert.equal(docFor("plan", " ./docs/plans/2026-11-29-x.md "), "docs/plans/2026-11-29-x.md"); assert.equal(docFor("design", "docs/decisions/x.md"), "docs/decisions/x.md");
-  for (const [from, p] of [["design", "docs/plans/x.md"], ["plan", "README.md"], ["plan", "docs/plans/a/b.md"], ["design", null], ["job", "docs/plans/x.md"]]) assert.equal(docFor(from, p), null);
-  assert.equal(handOffGap({ from: "design", file: "docs/decisions/x.md" }), null); assert.match(handOffGap({ from: "design", file: "" }), /write the design together first/);
-  assert.match(handOffGap({ from: "plan", file: "docs/decisions/x.md" }), /^Name the plan/); assert.match(handOffGap({ from: "job", verify: " " }), /test command/);
-  assert.equal(handOffGap({ from: "job", verify: "node --test" }), null); assert.equal(handOffGap({ from: "bug" }), null);
+test("Start dialog: no file fields, and a start from an issue or a brief always goes through /forge:start", () => {
+  const main = readFileSync(new URL("./main.js", import.meta.url), "utf8"), model = readFileSync(new URL("./model.js", import.meta.url), "utf8");
+  assert.doesNotMatch(main, /\b(startsFrom|handOffGap|docFor|HAND_OVER|designDoc|planDoc|writeBrief|handOffInput|fromNow|fillDocs)\b/);
+  assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
+  assert.equal((main.match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
+  assert.match(main, /LEVELS\.map\(/); assert.match(main, /WAYS\.map\(/);
+});
+
+test("Start: the two questions, the answer picked first, the line under Sandboxed, what Start sends to /forge:start", () => {
+  assert.equal(LEVEL_Q, "How much may it decide without you?");
+  assert.deepEqual(LEVELS, [["ask", "Ask", "It asks you each question."],
+    ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
+    ["yolo", "Yolo", "It also merges when the tests and the review pass."]]);
+  assert.equal(WHERE, "Where does it work?");
+  assert.deepEqual(WAYS, [["together", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
+    ["handed-off", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]]);
+  assert.equal(wayOf(null, buildWith("build-with: handed-off\n")), "handed-off"); assert.equal(wayOf(null, buildWith("build-with: together\n")), "together");
+  assert.equal(wayOf(null, null), "together"); assert.equal(wayOf("together", "handed-off"), "together");
+  assert.equal(levelOf(null, null), "ask"); assert.equal(levelOf(null, "auto"), "auto"); assert.equal(levelOf("ask", "yolo"), "ask");
+  assert.equal(levelOf(null, decideOf("routing: on\ndecide: yolo\n")), "yolo"); assert.equal(levelOf(null, decideOf("decide: always\n")), "ask");
+  const bug = { number: 184, title: "Orchestrator answers twice", labels: [{ name: "bug" }] }, feat = { number: 179, title: "Show the level in Home", labels: [] };
+  assert.equal(sandboxedLine({ issue: bug }), "#184 is a bug. It finds the cause, then asks you: fix it, or leave it.");
+  for (const issue of [feat, null]) assert.equal(sandboxedLine({ issue }), "It writes the design with you in a tab first. After your yes, it builds sandboxed.");
+  assert.equal(sandboxedLine({ draft: { slug: "x", plan: "docs/plans/2026-12-01-x.md", design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the plan docs/plans/2026-12-01-x.md.");
+  assert.equal(sandboxedLine({ draft: { slug: "x", plan: null, design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the approved design docs/decisions/2026-12-01-x.md.");
+  assert.equal(startArgs({ issue: bug, level: "auto" }), "#184 --decide auto");
+  assert.equal(startArgs({ issue: bug, level: "yolo", agent: "codex" }), "#184 --decide yolo --hand-off --agent codex");
+  assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, level: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--decide ask");
+  assert.equal(startArgs({ title: "Fix login", level: "auto", agent: "claude" }), "Fix login\n\n--decide auto --hand-off --agent claude");
+  assert.equal(taskFor("claude", "start", startArgs({ issue: bug, level: "auto", agent: "claude" })), "/forge:start #184 --decide auto --hand-off --agent claude");
+});
+
+test("a hand-off's launch arguments: one shape per start", () => {
   const base = { root: "/r", branch: "feat/x", title: "X", kind: "claude" }, head = ["launch", "--cwd", "/r", "--branch", "feat/x", "--title=X"];
   assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude"]);
   assert.deepEqual(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", issue: 42 }), [...head, "--plan", "docs/plans/x.md", "--agent", "claude", "--issue", "42"]);

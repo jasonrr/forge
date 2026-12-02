@@ -133,8 +133,11 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "How do you want to hand this over?",
     "**Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.",
     "**Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "grep '^decide:'", "--decide <level>", "ls-files --error-unmatch",
+    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "grep -m1 -xE 'decide: (ask|auto|yolo)'", "--decide <level>", "ls-files --error-unmatch",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
+    // decide-together: the level and the flags /forge:start passes on
+    "**The level.**", "after the arguments of the forge skill you were started with", "a line `decide: <level>` in your brief", "Ask nothing when you were started with `--hand-off`",
+    "At `auto` or `yolo`, ask nothing either", "Add `--agent <kind>` when you were started with `--agent <kind>`", "nothing on this machine can take a hand-off now",
   ]) assert.ok(first.includes(words), words);
   // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
   assert.doesNotMatch(first, /from a worktree/);
@@ -159,7 +162,36 @@ test("hand-off: each skill starts from its own written thing, and none sends a b
   for (const name of ["debug", "start"]) assert.doesNotMatch(skill(name), /(REPORT|BRIEF)=\$\(mktemp\)/, name);
 });
 
+test("decide-together: the ask points of plan, build, review-branch and debug read the level, in one order written once", () => {
+  assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default builder model"));
+  assert.equal(skill("plan").split("the line `decide: <level>` (always, `decide: ask` too: the builder's copy of the dev-loop file must not win over the level you were given)").length, 3); // both Dispatch briefs, ask too
+  assert.ok(skill("build").includes("when exactly one plan was found, take it"));
+  const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
+  for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
+    "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
+  assert.ok(skill("debug").includes("or you were started with `--hand-off`"));
+  const order = "The level is the first of these: a level the human said in this conversation; `--decide <level>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `decide: <level>` in your brief, which counts as the human's words; the first line of the dev-loop file here that is exactly `decide: ask`, `decide: auto` or `decide: yolo` (`grep -m1 -xE 'decide: (ask|auto|yolo)'`); that same line in the main checkout's dev-loop file when there is no dev-loop file here. Anything else, or nothing, is `ask`.";
+  for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) assert.ok(skill(name).includes(order), name);
+  assert.ok(routing.includes(order), "hooks/routing.md");
+  assert.ok(routing.includes("the merge follows /forge:review-branch's gate") && !routing.includes("no p1 open"), "routing.md points to the gate");
+});
+
+test("decide-together: /forge:start takes the level and the hand-off flags, and hands off from the main checkout", () => {
+  const text = skill("start");
+  for (const w of ["## Flags", "`--decide ask|auto|yolo`, `--hand-off` and `--agent <kind>`", "the brief always carries the line `decide: <level>`, `ask` too", "never a dropped `--hand-off`", "drop `--hand-off` (see **Flags**)", "A small job takes no level",
+    "verbatim, less any flag you dropped",
+    "**Started with `--hand-off`** (check this before you make any worktree)", "with no worktree and no new space", "The flags you were given hold for that skill too."]) assert.ok(text.includes(w), w);
+  assert.ok(text.indexOf("**Started with `--hand-off`**") < text.indexOf("**A small job can be handed off instead**"));
+});
+
+test("decide-together: setup asks the level and writes the exact line", () => {
+  const text = skill("setup");
+  for (const w of ["How much may an agent decide without you?", "**Ask** (default). It asks you each question.",
+    "**Auto.** It takes the usual answer for small questions. The design and the merge stay yours.", "**Yolo.** It also merges when the tests and the review pass.",
+    "`decide: ask`, `decide: auto` or `decide: yolo`", "    decide: ask\n"]) assert.ok(text.includes(w), w);
+});
+
 test("words: no skill uses a word the design bans", () => {
   for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
-    assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b/i, name);
+    assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
 });
