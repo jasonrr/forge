@@ -208,3 +208,18 @@ test("words: no skill uses a word the design bans", () => {
   for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
     assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
 });
+
+const MODELS = "In Codex, pi or omp, a model word (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that word, with `<kind>` = `codex`, `pi` or `omp`: `grep -m1 '^<kind>-models:'` prints that line, and after the colon it holds words `<word>=<model>` separated by spaces. When the line or the word is missing, pass no model, as before.";
+test("agent-models: plan, build and review-branch map a model word through the agent's line, in one sentence", () => {
+  for (const name of ["plan", "build", "review-branch"]) assert.equal(skill(name).split(MODELS).length, 2, name);
+  const rb = skill("review-branch");
+  for (const w of ["`-m <sonnet's model>`", "`pi --model <sonnet's model>`", "`omp --model <sonnet's model>`"]) assert.ok(rb.includes(w), w);
+  const plan = skill("plan");
+  for (const w of ["`\"-m\",\"<builder model>\"`", "`[\"pi\",\"--model\",\"<builder model>\"]`", "`[\"omp\",\"--model\",\"<builder model>\"]`"]) assert.ok(plan.includes(w), w);
+});
+
+test("agent-models: setup asks the other agents' models and writes one line each", () => {
+  const s = skill("setup");
+  for (const w of ["## 3a. Models for Codex, pi and omp", "`codex-models:`", "`pi-models:`", "`omp-models:`", "`<word>=<model>`", "provider/model"]) assert.ok(s.includes(w), w);
+  assert.ok(!s.includes("other agent kinds launch bare"));
+});

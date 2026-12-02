@@ -296,6 +296,9 @@ def test_topics_are_off_by_default():
     ("model_tiers", ["sonnet=two words"], "model_tiers"),
     ("model_tiers", [7], "model_tiers"),
     ("model_tiers", ["sonnet=a", "sonnet=b"], "model_tiers"),
+    ("model_tiers", ["claude:sonnet=x"], "model_tiers"),
+    ("model_tiers", ["gemini:sonnet=x"], "model_tiers"),
+    ("model_tiers", ["codex:sonnet=a", "codex:sonnet=b"], "model_tiers"),
 ])
 def test_require_rejects_bad_role_settings(key, value, match):
     config.settings.update(approver_login="me", repos=["o/a"], approver_id=7)
@@ -314,6 +317,12 @@ def test_agent_domains_and_a_provider_model_for_a_reviewer_are_accepted():
 def test_model_tiers_take_one_model_per_tier_name():
     config.settings.update(approver_login="me", repos=["o/a"], approver_id=7,
                            model_tiers=["sonnet=gpt-6.2-sol", "opus=gpt-6.2", "haiku=provider/small-1"])
+    config.require()
+
+
+def test_model_tiers_may_name_the_agent_once_per_tier():
+    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7,
+                           model_tiers=["sonnet=gpt-6.2-sol", "codex:sonnet=gpt-6.2", "omp:sonnet=openai/gpt-5.4"])
     config.require()
 
 

@@ -143,3 +143,14 @@ def test_a_tier_is_claudes_own_name_and_another_kinds_model_tiers_entry(monkeypa
     assert roles.tier("codex", "") == ""  # the harness's own default
     with pytest.raises(core.LaunchError, match=r"model_tiers.*haiku"):
         roles.tier("codex", "haiku")
+
+
+def test_a_model_tiers_entry_for_the_kind_wins_over_one_for_every_kind(monkeypatch):
+    monkeypatch.setitem(config.settings, "model_tiers",
+                        ["sonnet=gpt-6.2-sol", "omp:sonnet=openai/gpt-5.4", " codex : opus = gpt-6.2 "])
+    assert roles.tier("omp", "sonnet") == "openai/gpt-5.4"
+    assert roles.tier("codex", "sonnet") == "gpt-6.2-sol"  # no codex entry: the one for every kind
+    assert roles.tier("codex", "opus") == "gpt-6.2"
+    assert roles.tier("claude", "sonnet") == "sonnet"
+    with pytest.raises(core.LaunchError, match=r"model_tiers.*opus.*pi"):
+        roles.tier("pi", "opus")  # codex's entry is not pi's

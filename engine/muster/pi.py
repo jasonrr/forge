@@ -108,7 +108,7 @@ def provider(kind, model):
     if not slash or not head:
         raise core.LaunchError(f"this {kind} role needs its model as provider/model (openai/gpt-5.4-mini), not "
                                f"{model or 'its default'!r}: its own settings do not load in a role. Set it with "
-                               f"--model, agent_model, reviewer_model or model_tiers")
+                               f"--model, agent_model, reviewer_model or model_tiers (an entry for this agent, {kind}:sonnet=…, wins over one for every agent)")
     return head
 
 
