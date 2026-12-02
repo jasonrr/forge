@@ -542,3 +542,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - Plan review started two fresh full-lens reviewers every round, with no word of the last findings → each round could raise new blocking findings and a sound plan used up its three rounds (RC-Data-Tools#244). Rounds after a fix are now one recheck reviewer, as a task's review is.
 - A pipeline flag saved one write before the goto that clears the step's sessions → a restart in that gap reads the old sessions under the new flag. Decide what a step reads from the sessions it has, not from a flag saved beside them.
+
+## agent-models (PR #200, 2026-12-02)
+
+- `gh pr view --json body` read through a tool that merges stderr into stdout picks up gh's "hint: … gh event listen" notice, and writing that back with `gh pr edit --body-file -` stacks the notice into the PR body each tick → read the body with `2>/dev/null` before editing it.
