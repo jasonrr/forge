@@ -1,0 +1,56 @@
+# Herdr desktop app
+
+## Detect
+
+`[ -n "$HC_TERMINAL_ID" ]` → the Herdr desktop app, `multiplexers/herdr-app.md`. This wins even when `HERDR_ENV` is also set. When `herdr-app status >/dev/null 2>&1` fails (a connected machine with no Herdr window) the multiplexer is still the Herdr desktop app, but it has **no window**: a skill then opens and closes nothing and works in this session.
+
+## Open work
+
+### Checkout
+
+The caller gives the path; `ROOT` is the main checkout, set by the skill.
+
+Main checkout: `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`. The app has no worktree command: git makes the checkout. Run `git -C "$ROOT" fetch origin main` and `git -C "$ROOT" worktree add <path> --no-track -b <type>/<slug> origin/main`. If the path or branch already exists, stop and ask the human — never reuse or delete it.
+
+From /forge:start: its own **Create** step already made the checkout at its own path; skip this heading.
+
+### Agent
+
+`claude-code` is the kind the skills call claude.
+
+Your kind: `hc ls --json | jq -r --arg t "$HC_TERMINAL_ID" '.terminals[] | select(.address==$t) | .agent'`. Model comes from the builder-model answer. **claude-code** → argv `["claude","--model","<chosen-builder-model>"]`; **pi** → `["pi","--provider","<PI_PROVIDER>","--model","<PI_MODEL>"]`, both non-empty; **codex** → `["codex","--no-daemon","--dangerously-bypass-approvals-and-sandbox"]` — `--no-daemon` keeps its commands inside the hc terminal (hc requires it), the bypass turns off Codex's own sandbox (it blocks `gh` and commits in a worktree), and Codex takes its model from its own config, so the builder-model answer is ignored; **omp** → `["omp"]` — omp takes its model from its own config, so the builder-model answer is ignored; **any other kind** → do not dispatch; say why and offer Inline.
+
+Write the brief to `<path>/.forge-brief.md`, with the report block from **Return address** below and your `$HC_TERMINAL_ID` filled in. Then `herdr-app do space.new --name "<title>" --folder "<path>" --argv '<argv-json>' --task "Read .forge-brief.md in this folder, delete it, then follow it."`. It prints `{"space":…,"tab":…,"terminal":…}`; keep `space` and `terminal`.
+
+A short first prompt (no brief file), no model: put the task in a variable with a quoted heredoc — `TASK=$(cat <<'EOF'` / `<start> <what you were given, verbatim, less any flag you dropped>` / `EOF` / `)` — then `herdr-app do space.new --folder "$P" --argv '<argv>' --task "$TASK"`. `<argv>` is your own CLI, no model flag: your kind from `hc ls --json | jq -r --arg t "$HC_TERMINAL_ID" '.terminals[] | select(.address==$t) | .agent'` → **claude-code** `["claude"]`, **pi** `["pi","--provider","<PI_PROVIDER>","--model","<PI_MODEL>"]` (substituting the env values, both non-empty), **codex** `["codex","--no-daemon","--dangerously-bypass-approvals-and-sandbox"]` (Codex's own sandbox off, as the Start work button gives it: Codex's default sandbox blocks `gh` and commits in a worktree), **omp** `["omp"]`, anything else: do not dispatch.
+
+For the dispatch log: the space id and the terminal.
+
+## Return address
+
+The return address is your `$HC_TERMINAL_ID`. Append this block to the brief (the child has no `herdr` CLI):
+
+    Report back when you finish, on every exit path — done, blocked awaiting the operator,
+    stopped by a stop condition, or abandoned. Your last action is:
+    hc send <dispatcher-terminal> "<slug>: <done|blocked|failed> — PR #<n> <url> | suite <N> OK | parked: <ids or none> | needs human: <one line or none>"
+    If hc send exits non-zero (the dispatcher is busy at a dialog), run `hc wait <dispatcher-terminal> --timeout 100` and send again; repeat up to 3 times, then tell the human the report could not be delivered. Exit 3 (no such terminal) or 11 (it has finished) means the dispatcher is gone: stop retrying and tell the human.
+
+Same rules: pushed once, last; you never `hc wait` on the child or `hc read` its screen.
+
+## Close
+
+### A space you opened
+
+Recompute `ROOT` first (`ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`). The check is `git -C <checkout> status --porcelain` empty, and `git -C <checkout> log origin/<type>/<slug>..HEAD` exits 0 with empty output — an error such as a missing remote branch is a fail, not a pass. Only then `herdr-app do space.close --id <space-id> --confirmed true`, using the space id from your `.claude/dispatch-log.md` line — it ends every terminal in that space, so if the human opened others there, ask first. Then `git -C "$ROOT" worktree remove "$ROOT/.claude/worktrees/<slug>"` (never `--force`), and `git -C "$ROOT" branch -d <type>/<slug>` once merged — if `-d` refuses (e.g. a squash merge), leave the branch and say so; never `-D`. Close before remove so no agent is still running in the checkout; the path is the handle, so nothing orphans.
+
+### The space you are in
+
+The space you are in is this worktree's; `cd "$ROOT"` first, then `git -C "$ROOT" worktree remove "$WT"` (never `--force`; if it refuses, say why and stop — steps 1 and 2 should have made it clean). On a connected machine without a Herdr window (`$HC_TERMINAL_ID` set but `herdr-app status >/dev/null 2>&1` fails), skip the close: give step 7's line, then tell the person to close this space from their Herdr window. Otherwise run `herdr-app do space.close --id "$(herdr-app ls | jq -r --arg t "$HC_TERMINAL_ID" --arg wt "$WT" '.spaces[] | select(.folder == $wt and any(.tabs[].terminals[]; .terminal == $t)) | .id')" --confirmed true` as your **last** command (it ends this terminal); if it prints nothing (you are in a space that is not this worktree's), skip the close and say so. Verified 2026-11-02: `hc ls --json` terminals carry no space field; `herdr-app ls` is JSON whose `spaces[].tabs[].terminals[].terminal` is the address, and that jq prints exactly one id.
+
+## One check
+
+`hc get <terminal>` plus `hc read --lines 40 <terminal>`, once — then tell the human what you saw. A plain shell at that terminal means the build *agent* is gone (most likely a reboot: the app brings terminals back as shells, not as the agent). The work is not: the worktree, its commits, and any uncommitted changes are still on disk. Tell the human, and offer to resume it in that shell — with the builder's own agent: `hc send <terminal> "claude --continue"` for Claude, `"codex --no-daemon --dangerously-bypass-approvals-and-sandbox resume --last"` for Codex, `"pi --continue"` for pi, `"omp --continue"` for omp (the shell's folder is the worktree, so it picks up that session; the original report-back instruction is in it).
+
+## Reviewers
+
+In the Herdr desktop app (`$HC_TERMINAL_ID` set — this wins over `HERDR_ENV`), run reviewers as hc terminals the human can watch. `TREE=$(git rev-parse --show-toplevel)` (the PR branch's checkout — never the main checkout). `SPACE=$(hc get "$HC_TERMINAL_ID" --json | jq -r '.labels["herdr.space"] // empty')`. Number the reviewers 1..N and name each `rv-<you>-r<round>-<n>` (`<you>` = your `$HC_TERMINAL_ID`, e.g. `rv-t5-r1-2`) — names are unique across all live terminals, so this keeps parallel builds and later rounds apart. For each, write its brief to `$TREE/.review-<n>.md`, ending with: "Finish your last message with the line END OF REVIEW on its own line." Reviewers run in the same agent you are: your kind is `hc ls --json | jq -r --arg t "$HC_TERMINAL_ID" '.terminals[] | select(.address==$t) | .agent'`, and `<agent>` is **claude-code** `claude --model sonnet`, **codex** `codex --no-daemon --dangerously-bypass-approvals-and-sandbox` (its model comes from its own config), **pi** `pi --provider "$PI_PROVIDER" --model "$PI_MODEL"` (both non-empty), **omp** `omp` (its model comes from its own config). Any other kind, or pi without both values: start no terminals; use your harness's own subagent tool (the Agent tool in Claude Code, `spawn_agent` in Codex) with the same briefs. Start it: `hc run --bg --no-notify --name <name> --cwd "$TREE" --label herdr.space="$SPACE" -- <agent> "Read .review-<n>.md in this folder, delete it, then follow it."` (`--no-notify` keeps the parent link `hc wait --children` needs, but stops hc typing notes into you) — drop the `--label` when `SPACE` is empty (the reviewer runs hidden; still fine). If `hc run` fails, stop and tell the human; never kill or reuse a terminal you did not start. Then `hc wait --children all --timeout 100` (under the Bash tool's 120 s default); on reason `timeout` or `message`, wait again; after 6 timeouts with a reviewer still working, `hc read` it and tell the human. If a reviewer is `blocked` (a dialog), `hc read <name>` and tell the human — don't answer it for them; wait again once it is unblocked. Read each report with `hc read --lines 400 <name>`; it counts only if a line, after trimming leading spaces and any bullet mark, is exactly END OF REVIEW and the start of the report is there (raise `--lines` if not). A reviewer that stopped without it is re-dispatched: `hc kill <name>` and `hc rm <name>` first (the name stays taken until then), then run it again. Then `hc kill <name>` and `hc rm <name>` for each.

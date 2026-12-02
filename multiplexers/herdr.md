@@ -1,0 +1,53 @@
+# herdr
+
+## Detect
+
+`[ "$HERDR_ENV" = 1 ]` → herdr, `multiplexers/herdr.md`.
+
+## Open work
+
+### Checkout
+
+herdr picks the path.
+
+Run `herdr worktree create --cwd <repo-root> --branch <type>/<slug> --label "<title>" --no-focus`; read `.result.root_pane.pane_id` (workspace at `.result.workspace.workspace_id`, checkout at `.result.workspace.worktree.checkout_path`).
+
+From /forge:start: `herdr worktree create --cwd "$ROOT" --branch <branch> --no-focus`; the pane id is `.result.root_pane.pane_id` of its output. If `herdr worktree create` refuses because the branch already exists: do not dispatch; the skill makes the checkout with its own **Create** step and continues in this session.
+
+### Agent
+
+Read the current kind from `herdr agent get "$HERDR_PANE_ID"` at `.result.agent.agent`; for Pi also retain `PI_PROVIDER` + `PI_MODEL`.
+
+Check whether an agent is actually running first (`herdr agent get <pane-id>`); only if so, exit it with `herdr agent send-keys <pane-id> ctrl+d` — on a bare shell ctrl+d closes the pane instead. Confirm the pane is back at a shell, then `herdr agent start build-<slug> --kind <caller-kind> --pane <pane-id>`, appending an agent-arg tail chosen by kind: **claude** → `-- --model <chosen-builder-model>`; **pi** → `-- --provider "$PI_PROVIDER" --model "$PI_MODEL"`, requiring both non-empty; **codex** → `-- --dangerously-bypass-approvals-and-sandbox` (Codex's own sandbox off, as in the desktop app); **any other kind** → no tail, it launches bare as today. `herdr agent start` accepts the tail after `--` (`[-- [AGENT_ARG]...]`, verified live against herdr 0.9.1). Then `herdr agent prompt <pane-id> "<brief>"` with the skill's self-contained brief.
+
+From /forge:start (no model): `herdr agent start build-<slug> --kind <kind> --pane <pane-id>` — claude gets no model tail; pi gets `-- --provider "$PI_PROVIDER" --model "$PI_MODEL"` (both non-empty); codex gets `-- --dangerously-bypass-approvals-and-sandbox` (Codex's own sandbox off, as in the desktop app) — then `herdr agent prompt <pane-id>` with the same `<start>` line, and stop.
+
+For the dispatch log: the workspace id and the pane id.
+
+## Return address
+
+Substitute your own `$HERDR_PANE_ID` for `<dispatcher-pane-id>`:
+
+    Report back when you finish, on every exit path — done, blocked awaiting the operator,
+    stopped by a stop condition, or abandoned. Your last action is:
+    herdr agent prompt <dispatcher-pane-id> "<slug>: <done|blocked|failed> — PR #<n> <url> | suite <N> OK | parked: <ids or none> | needs human: <one line or none>"
+
+Name `herdr agent prompt` specifically. It is harness-agnostic and works from a background pane, where `agent wait` and `tab close` can be refused by the auto-mode classifier. A Claude-kind child may also use its native SendMessage, but the brief names `agent prompt`.
+
+## Close
+
+### A space you opened
+
+`herdr worktree remove --workspace <workspace-id>` → `herdr workspace close <workspace-id>` if it is still open. Remove the checkout **before** closing the workspace: `worktree remove` takes no path, only `--workspace <ID>`, so once the workspace is closed there is no handle left to name the checkout and it orphans on disk. `herdr workspace close` takes a workspace id and nothing else — both verified live against herdr 0.9.1. Its release notes mention a `--group` flag for closing a primary workspace together with its worktree children; that flag is NOT in the 0.9.1 CLI. Passing it is read as the workspace id and fails with `workspace_not_found`. Close the child workspace by id; never reach for a group flag.
+
+### The space you are in
+
+`cd "$ROOT" && git worktree remove "$WT"`, then tell the person to close this workspace (`herdr workspace close <id>`; the id is not reliably readable from inside the pane — not verified here).
+
+## One check
+
+A Monitor on the pane's agent status.
+
+## Reviewers
+
+In herdr (`HERDR_ENV=1`), run reviewers as panes so the human can watch the probing live: `herdr tab create --workspace <ws-id> --label review`, one `herdr pane split <pane-id> --direction right --no-focus` per extra reviewer, `herdr pane run <pane-id> "<agent>"` in each — `<agent>` follows your kind from `herdr agent get "$HERDR_PANE_ID"` at `.result.agent.agent`: **claude** `claude --model sonnet`, **codex** `codex --dangerously-bypass-approvals-and-sandbox`, **pi** `pi --provider "$PI_PROVIDER" --model "$PI_MODEL"` (both non-empty), **omp** `omp`; any other kind, or pi without both values, uses your harness's own subagent tool (the Agent tool in Claude Code, `spawn_agent` in Codex) with the same briefs — then hand each its brief as a file, never as a shell argument (it carries `standard.md`, whose backticks a shell would run): `TREE=$(git rev-parse --show-toplevel)`, write the brief to `$TREE/.review-<n>.md` with your file-writing tool, and `herdr agent prompt <pane-id> "Read <TREE>/.review-<n>.md, delete it, then follow it."` with `<TREE>` spelled out as that path; `herdr agent wait <pane-id> --until done --timeout 600000` and read the final report with `herdr pane read <pane-id> --source recent --lines 100`. Outside herdr: Agent-tool fan-out (or the harness's own subagent tool, e.g. Codex `spawn_agent`) with the same briefs.
