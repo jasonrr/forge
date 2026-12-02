@@ -551,3 +551,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - Trusting `orca worktree rm` as the one removal command → on CLI 1.4.272 with app 1.4.259 it never finishes (files deleted, git's entry left, `worktree_removal_in_progress` after 180 s), so every Orca cleanup failed; remove with `orca terminal close --worktree path:<p> --all` and `git worktree remove`, as herdr-core does.
 - An Orca error reply with `"_meta": {"runtimeId": null}` → the CLI gave up waiting on the app; the app may still be doing the work.
+- Sending a CLI's stdout to /dev/null inside an `sh -c` step → Orca prints its JSON error on stdout, so a failed step showed only `exit 1`; wrap the step so a failure's stdout goes to stderr (`orca.kept`).
+- Running a hanging remove command against the live test's fixed names → Orca kept those workspaces as "still deleting" and refused the names afterwards; prove a fix under fresh names, and expect the old names back only after Orca restarts.
+- A design that promises to fix an issue before anyone has read the tool's help → #87 needed a flag Orca does not have; check the native command exists before the design names the fix.
