@@ -92,3 +92,4 @@ This follows `docs/decisions/2026-12-01-orchestrator.md` for the level names and
 ## Deviations
 - T1 commit 9f39dbc — deviation: none — parked: none
 - T2 commit 8decf33 — deviation: none — parked: none
+- T3 commit caacb51 — deviation: none — parked: none
