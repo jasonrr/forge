@@ -3,7 +3,7 @@
 A code factory for coding agents. One request in, a reviewed PR out:
 
 1. `/forge:brainstorm` — explore, cut scope, land an approved design in `docs/decisions/`.
-2. `/forge:plan` — turn it into a plan a zero-context agent can run (`docs/plans/`; review removes it before merge, so only the design in `docs/decisions/` reaches `main`), then dispatch the build into its own worktree (Herdr app, herdr, or `EnterWorktree`).
+2. `/forge:plan` — turn it into a plan a zero-context agent can run (`docs/plans/`; review removes it before merge, so only the design in `docs/decisions/` reaches `main`), then dispatch the build into its own worktree (Herdr app, herdr, Orca, or `EnterWorktree`).
 3. `/forge:build` — task by task with fresh subagents, TDD, per-task review. The ledger is a draft PR checklist.
 4. `/forge:review-branch` — adversarial whole-branch review; p1s fixed on the PR, p2/p3 become issues.
 

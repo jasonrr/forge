@@ -1,0 +1,62 @@
+# Orca
+
+Checked against Orca CLI 1.4.272 on 2026-12-02: an agent in an Orca terminal followed this file to open a checkout, start a child, get its report and look at it once. Close was checked by hand on 1.4.287 the same day (all but "The space you are in"). Orca starts the agent itself: this file passes a kind and holds no command line for any agent.
+
+## Detect
+
+`[ -n "$ORCA_TERMINAL_HANDLE" ]`: Orca sets it in every terminal it opens, and it is this session's own handle. An agent Orca runs as a chat has no handle: that session has no multiplexer. It has no window when `orca status --json >/dev/null 2>&1` fails; run that test too.
+
+## Open work
+
+### Checkout
+
+Orca picks the path. `ROOT` is the main checkout (`ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`). The repository must be one Orca knows: `orca repo show --repo "path:$ROOT" --json` exits 0. If it does not, do not add it: say so and work in this session.
+
+The branch must be free, because Orca gives a taken name a number suffix and does not stop: `git -C "$ROOT" show-ref --verify --quiet refs/heads/<branch>` must exit 1 and `git -C "$ROOT" ls-remote --exit-code --heads origin refs/heads/<branch>` must exit 2. If either exits 0, make nothing: stop and ask the human (from /forge:start, see below). Then `git -C "$ROOT" fetch origin main`, and:
+
+    orca worktree create --repo "path:$ROOT" --name <slug> --branch <branch> --base-branch origin/main --setup inherit --json
+
+The checkout is `.result.worktree.path`. Start no agent here: the skill may have files to move in first. `.result.worktree.branch` must be `refs/heads/<branch>`; if it is another name, or the command fails, stop and tell the human what Orca made; never reuse or remove it.
+
+From /forge:start: when the skill's `<branch>` is not free (a shelved track, or a taken name), do not dispatch: the skill makes the checkout with its own **Create** step and continues in this session. Otherwise the command above with the skill's `<branch>`.
+
+### Agent
+
+Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an `id` in `orca agent installed --json` (`.result.agents[].id`); any other kind: do not dispatch, say why and offer to work in this session. Write the first prompt (the brief) to `<checkout>/.forge-brief.md`, then:
+
+    orca agent launch --agent <kind> --worktree "path:<checkout>" --surface terminal --prompt "Read .forge-brief.md in this folder, delete it, then follow it." --json
+
+`--surface terminal` is needed: an agent Orca opens as a chat has no handle and cannot send its report. For `claude` with a model word from the skill, add `--model <word>` (`haiku` was accepted on 2026-12-02); for another kind, or with no model, add nothing. If the launch is refused for the model, say what Orca said and offer to work in this session. A short first prompt with no backtick, quote or dollar sign may go in `--prompt` directly. The child's handle is `.result.outcome.handle`. If the reply is an error with `operationId`, run the same command again with `--retry-launch <operationId>`, once; never start a second launch. For the skill's dispatch log: the checkout path, the branch and the child's handle. Orca starts the agent in the permission mode the human set in Orca for new agents.
+
+If the launch fails after the checkout exists, the checkout stays: tell the human its path and offer to go on there in this session.
+
+From /forge:start: the same command, with the skill's first prompt and no model.
+
+## Return address
+
+Your address is your `$ORCA_TERMINAL_HANDLE`. Put this block in the brief with it filled in:
+
+    Report back when you finish, on every exit path — done, blocked awaiting the operator,
+    stopped by a stop condition, or abandoned. Your last action is:
+    orca orchestration send --to <dispatcher-handle> --subject "<slug>" --body "<report line>" --json
+    If it fails, do only what its message says, once, then tell the human the report could not be delivered. Never type into the dispatcher's terminal instead.
+
+When the report comes, Orca types a notice into your terminal: "You have 1 orchestration message. Run `orca orchestration check`." Run that command; its output is the report. The child's send prints a warning that your address "is a live terminal-only mailbox": that is expected.
+
+## Close
+
+### A space you opened
+
+`ROOT` is the main checkout (`ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`); the checkout and `<branch>` are in your dispatch-log line.
+
+    orca worktree rm --worktree "path:<checkout>" --json
+
+Orca's own removal: it ends every terminal in that checkout, removes the checkout and keeps the branch (checked on 2026-12-02, CLI and app 1.4.287). So if the human opened other terminals there, ask first. Never `--force`: if it refuses (`Failed to delete worktree … ?? <file>`: a changed or untracked file), say why and stop. Then `git -C "$ROOT" branch -d <branch>` once the pull request is merged; if `-d` refuses, leave the branch and say so. If the command does not finish, the CLI is newer than the running app (`orca --version` against `.result.runtime.appVersion` of `orca status --json`; seen with 1.4.272 against 1.4.259): stop it, tell the human to restart Orca, and remove nothing another way.
+
+### The space you are in
+
+Not proven live. Run `cd "$ROOT"` and give the human your last line. Then run `orca worktree rm --worktree "path:$WT" --json` as your last command (never `--force`): it ends this terminal with the checkout. If it refuses, say why and stop. With no window, tell the person to remove this workspace in Orca.
+
+## One check
+
+`orca terminal read --terminal <child-handle> --screen --json` once (`.result.terminal.tail` is the screen's lines), then tell the human what you saw. Never send it input.
