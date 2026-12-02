@@ -4,6 +4,7 @@ import argparse
 import fcntl
 import json
 import os
+import shlex
 import shutil
 import sys
 import time
@@ -1361,3 +1362,23 @@ def test_a_timeout_stops_everything_the_command_started(tmp_path):
         time.sleep(0.1)
     os.kill(child, 9)
     pytest.fail("the command's child outlived its timeout")
+
+
+def test_a_timeout_returns_even_when_a_grandchild_left_the_group(tmp_path):
+    """A grandchild in its own session escapes the group kill and keeps the pipes open: run still returns on time."""
+    pidfile = tmp_path / "pid"
+    escape = f"import os, time; os.setsid(); open({str(pidfile)!r}, 'w').write(str(os.getpid())); time.sleep(30)"
+    started = time.time()
+    try:
+        with pytest.raises(core.CommandError, match="no answer in 1 s"):
+            core.run(["bash", "-c", f"{sys.executable} -c {shlex.quote(escape)} & sleep 60"], timeout=1)
+        assert time.time() - started < 5
+    finally:
+        for _ in range(30):
+            if pidfile.exists() and pidfile.read_text():
+                try:
+                    os.kill(int(pidfile.read_text()), 9)
+                except ProcessLookupError:
+                    pass
+                break
+            time.sleep(0.1)

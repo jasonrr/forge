@@ -193,7 +193,7 @@ def run(argv, env=None, timeout=300):
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            proc.communicate()
+            proc.wait()  # not communicate(): a grandchild that left the group (setsid) may hold the pipes for ever
             if isinstance(error, subprocess.TimeoutExpired):
                 raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s")) from None
             raise
