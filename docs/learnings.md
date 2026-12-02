@@ -560,3 +560,10 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: srt and uv (issue #199, 2026-12-02)
 
 - A role_prepare `uv sync` inside srt hung until the launch gave up ("no answer in 300 s"), while `curl` to the same host through the same wall answered in 0.3 s → uv's HTTP client asks macOS for its proxy settings (`SCDynamicStoreCreateWithOptions`, mach service `com.apple.SystemConfiguration.configd`) and srt's Seatbelt profile blocks that lookup by waiting, not by failing. `sandbox.profile` allows that one service. When a tool hangs inside the wall and works outside it, `sample <pid>` names the blocked call.
+
+## muster: orca-host-live (2026-12-02)
+
+- An Orca command that never finishes, or an error reply with `"_meta": {"runtimeId": null}` → the CLI was newer than the running app (CLI 1.4.272, app 1.4.259: the background service `com.stablyai.orca.serve` had not restarted since the upgrade); compare `orca --version` with `orca status --json` (`.result.runtime.appVersion`) before calling it a bug in the command.
+- Replacing a platform's own command because it failed → a two-step removal of our own was built, reviewed and had four findings parked, then the cause was the version mismatch and the human chose the native command back (it may do more in Orca's UI than we can see); check versions and restart before writing a replacement.
+- Running a hanging remove command against the live test's fixed names → Orca kept those workspaces as "still deleting" and refused the names until its service restarted.
+- A design that promises to fix an issue before anyone has read the tool's help → #87 needed a flag Orca does not have; check the native command exists before the design names the fix.
