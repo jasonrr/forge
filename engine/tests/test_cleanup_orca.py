@@ -1,12 +1,10 @@
 import json
-import shlex
 
 import pytest
 
 import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
-import muster.hosts.orca as orca
 from tests.fake_orca import OrcaWorld
 from tests.test_cleanup import BASE, World, cleanup_state, main, tick, window  # noqa: F401 (the autouse fixture)
 
@@ -31,17 +29,16 @@ class OrcaCleanupWorld(World):
 
     def run(self, argv, env=None):
         listing = argv[3:6] == ["worktree", "list", "--porcelain"]
-        common = argv[3:] == ["rev-parse", "--path-format=absolute", "--git-common-dir"]
-        if listing or common or argv[:2] == ["sh", "-c"] or argv[0] == "orca" or (not self.herdr and argv[0] in ("lsof", "ps")):
+        if listing or argv[0] == "orca" or (not self.herdr and argv[0] in ("lsof", "ps")):
             self.calls.append(argv)
-            if argv[:2] == ["sh", "-c"] and "worktree remove" in argv[2]:
+            if argv[:3] == ["orca", "worktree", "rm"]:
                 self.removed = True
             return self.orca.handle(argv)
         return super().run(argv, env)
 
 
 def orca_removes(world):
-    return [c for c in world.calls if c[:2] == ["sh", "-c"] or c[:3] == ["orca", "terminal", "close"]]
+    return [c for c in world.calls if c[:3] in (["orca", "worktree", "rm"], ["orca", "terminal", "close"])]
 
 
 @pytest.fixture
@@ -60,9 +57,7 @@ def world(tmp_path, monkeypatch):
 
 def test_a_merged_quiet_orca_worktree_is_removed_after_the_window(world):
     window(world)
-    close = orca.kept(shlex.join(["orca", "terminal", "close", "--worktree", f"path:{world.path}", "--all", "--json"]))
-    line = close + " && " + shlex.join(["git", "-C", f"{world.clone}/.git", "worktree", "remove", world.path])
-    assert orca_removes(world) == [["sh", "-c", line]]
+    assert orca_removes(world) == [["orca", "worktree", "rm", "--worktree", f"path:{world.path}", "--json"]]
 
 
 def test_a_busy_orca_worktree_is_kept(world, capsys):

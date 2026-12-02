@@ -1,6 +1,5 @@
 import json
 import shlex
-import subprocess
 
 import pytest
 
@@ -275,45 +274,9 @@ def test_agent_by_key_keeps_the_keys_title_when_claude_retitles_the_terminal(wor
     assert orca.agent(p)["name"] == "run-x"
 
 
-def test_remove_ends_the_terminals_and_git_removes_the_checkout(world):
-    ws, _ = tab(world)
-    path = ws.split("::", 1)[1]
-    argv = orca.remove_argv(ws, path, False)
-    assert argv[:2] == ["sh", "-c"]
-    close = orca.kept(shlex.join(["orca", "terminal", "close", "--worktree", f"path:{path}", "--all", "--json"]))
-    assert argv[2] == close + " && " + shlex.join(["git", "-C", f"{world.clone}/.git", "worktree", "remove", path])
-    world.handle(argv)
-    assert path not in world.worktrees
-    assert not [t for t in world.terminals.values() if t["worktreePath"] == path]
-
-
-def test_a_kept_step_shows_its_output_only_when_it_fails():
-    """Run by a real sh: a failing command's stdout reaches stderr (core.run's detail), a passing one prints nothing."""
-    failed = subprocess.run(["sh", "-c", orca.kept("sh -c 'echo selector_not_found; exit 3'") + " && echo ran"],
-                            capture_output=True, text=True)
-    assert failed.returncode != 0 and failed.stdout == "" and failed.stderr == "selector_not_found\n"
-    passed = subprocess.run(["sh", "-c", orca.kept("echo closed") + " && echo ran"], capture_output=True, text=True)
-    assert (passed.returncode, passed.stdout, passed.stderr) == (0, "ran\n", "")
-
-
-def test_remove_with_force_passes_force_to_git(world):
-    ws, _ = tab(world)
-    path = ws.split("::", 1)[1]
-    assert orca.remove_argv(ws, path, True)[2].endswith(shlex.join(["worktree", "remove", "--force", path]))
-
-
-def test_a_removal_that_failed_at_git_is_quiet_and_is_retried(world):
-    ws, _ = tab(world)
-    path = ws.split("::", 1)[1]
-    world.git_refuses.add(path)  # a file appeared after the recheck: git refuses without --force
-    with pytest.raises(core.CommandError):
-        world.handle(orca.remove_argv(ws, path, False))
-    assert path in world.worktrees
-    assert not [t for t in world.terminals.values() if t["worktreePath"] == path]
-    assert orca.quiet(ws) == []  # no terminal and no process left: the next tick may remove again
-    world.git_refuses.clear()
-    world.handle(orca.remove_argv(ws, path, False))
-    assert path not in world.worktrees
+def test_remove_argv_names_the_checkout_by_path():
+    assert orca.remove_argv("rid::/p", "/p", True) == [
+        "orca", "worktree", "rm", "--worktree", "path:/p", "--force", "--json"]
 
 
 def quiet_world(w):

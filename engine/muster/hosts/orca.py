@@ -1,7 +1,9 @@
 """orca: muster's runs in Orca: a checkout, a terminal titled with the agent's name, Claude typed into it.
 
-Every shape here was checked live on 2026-11-12 (docs/plans/2026-11-12-orca-host.md, "Live check"). The live test passed again on 2026-12-02 against CLI 1.4.272, once removal
-stopped using `orca worktree rm` (remove_argv). Orca's terminal handles go stale when Orca restarts, and its rows come back orphaned (no title, no agent, recordedPaneKey = the old
+Every shape here was checked live on 2026-11-12 (docs/plans/2026-11-12-orca-host.md, "Live check"), and the live
+test passed again on 2026-12-02 (CLI and app 1.4.287). A CLI newer than the running app made `orca worktree rm` hang
+(1.4.272 against 1.4.259): compare `orca --version` with `orca status --json` first. Orca's terminal handles go stale
+when Orca restarts, and its rows come back orphaned (no title, no agent, recordedPaneKey = the old
 tab:leaf), so muster's pane is its own durable key, "orca:<worktree id>#<title>#<tab id>:<leaf id>", resolved on
 every call. An orphaned match is unknown, never gone. Orca's agent detection rides on its wrapper around `claude`
 in its shells (a shim first on the shell's PATH), so Claude is typed into a shell; a role run's `env -i` line keeps
@@ -279,26 +281,9 @@ def prompt(pane_id, text):
     return "blocked" if now and now["agent_status"] == "blocked" else "working"
 
 
-def kept(command):
-    """A shell step that runs command and drops its stdout unless it fails: Orca prints its JSON error on stdout,
-    and core.run reads a failure's detail from stderr."""
-    return f"{{ out=$({command}) || {{ printf '%s\\n' \"$out\" >&2; false; }}; }}"
-
-
-# ponytail: every terminal of the checkout's workspace is ended, a person's idle shell there too, as
-# `orca worktree rm` did (quiet has just passed, so nothing runs in them); scope to muster's own terminals
-# if that bites.
 def remove_argv(workspace, path, force):
-    """One command: end every terminal of the checkout's workspace, then `git worktree remove` from the clone's git
-    dir (herdr_core's shape); the branch stays, for Orca-made and git-made checkouts alike, and Orca drops the
-    workspace from its list by itself (within 30 s, seen live 2026-12-02). Not `orca worktree rm`: on CLI 1.4.272
-    with app 1.4.259 it deleted the files, left git's entry and answered worktree_removal_in_progress after 180 s,
-    with and without --force, with and without terminals. If git refuses after the terminals ended, the next tick
-    finds the checkout quiet (no terminal, no process) and runs this again (closing none succeeds, seen live)."""
-    common = core.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
-    close = shlex.join(["orca", "terminal", "close", "--worktree", f"path:{path}", "--all", "--json"])
-    remove = shlex.join(["git", "-C", common, "worktree", "remove", *(["--force"] if force else []), path])
-    return ["sh", "-c", f"{kept(close)} && {remove}"]
+    """Orca's rm takes Orca-made and git-made checkouts alike, closes their terminals and keeps the branch."""
+    return ["orca", "worktree", "rm", "--worktree", f"path:{path}", *(["--force"] if force else []), "--json"]
 
 
 def cwd_pids(path):
@@ -319,10 +304,11 @@ def quiet(workspace):
     it), an agent not idle or done, a Claude process Orca shows no agent for, anything under a terminal's shell but
     the agent, a nested shell or an MCP/language server, a process in the checkout outside any terminal's shell, or
     fewer shells in the checkout than Orca has terminals (one left it, so its jobs cannot be seen). Orca shows no
-    shell pid per terminal, so shells are found by working directory (lsof). No terminal at all and no process in the
-    checkout is quiet (empty evidence): a person closed them, or a remove ended them and then failed at git (retried)."""
+    shell pid per terminal, so shells are found by working directory (lsof)."""
     path = workspace.split("::", 1)[1]
     rows = terminals(workspace)
+    if not rows:
+        raise NotReady(f"workspace {workspace} lists no terminals")
     showing, seen = agents(workspace), []
     for t in sorted(rows, key=lambda t: t["ptyId"]):
         if t.get("orphaned"):

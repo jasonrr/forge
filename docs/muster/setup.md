@@ -256,8 +256,9 @@ The herdr TUI stays the default. Set `host: orca` to run new work in Orca instea
   terminal or one with no agent.
 - Orca's CLI cannot remove a folder project, so a `hermes muster open` folder stays listed in Orca. Closing the
   workspace closes only its muster terminal.
-- Muster removes a finished run's checkout with `orca terminal close --all` and git's own `worktree remove`; Orca
-  drops the workspace from its sidebar by itself. `orca worktree rm` did not finish on Orca CLI 1.4.272 with app 1.4.259.
+- After an Orca upgrade, restart Orca's background service (`launchctl kickstart -k gui/$(id -u)/com.stablyai.orca.serve`;
+  it ends Orca's terminals) and check that `orca --version` equals `.result.runtime.appVersion` of `orca status --json`.
+  With a newer CLI than the running app, `orca worktree rm` did not finish (1.4.272 against 1.4.259), so no run's checkout was removed.
 
 ### Using herdr-core
 

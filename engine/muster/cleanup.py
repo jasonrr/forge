@@ -32,7 +32,7 @@ Those facts, with each pane's agent state counter, foreground processes and visi
 a fingerprint. herdr keeps no idle timestamp, so the state file records when this job first saw the
 current fingerprint. Once runs no more than MAX_GAP apart, on a clock that never went backwards,
 have seen the same fingerprint for IDLE seconds, everything is read again, and only if it still
-matches does the host's remove (herdr: `herdr worktree remove --workspace`; orca: `orca terminal close --all`, then `git worktree remove`) or
+matches does the host's remove (herdr: `herdr worktree remove --workspace`; orca: `orca worktree rm`) or
 close (herdr: `herdr workspace close`; orca: close muster's own terminal) run, never with --force unless preserve() kept the checkout first (below). The branch stays, locally and on GitHub. Any failed check or command
 drops the record, so the 30-minute window starts over. Before that remove, the scaffolding copies
 are read again, backed up under backups/cleanup with a manifest, and deleted, since git refuses to
