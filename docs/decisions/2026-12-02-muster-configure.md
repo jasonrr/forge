@@ -26,3 +26,7 @@ Standalone muster reads `~/.muster/config.toml` (`config.load_file`, about 40 ke
 - **A `hermes muster configure`:** Hermes's Plugins hub is the native screen for that backend (`engine/AGENTS.md`: use Hermes's surfaces).
 - **Questions for every key:** the five above are what a first run and a new agent need. Add more when someone asks for one.
 - **`/forge:setup` writing muster's settings:** the command covers it, from any terminal.
+
+## Deviations
+
+- T1 commit a92c72c — deviation: none — parked: none
