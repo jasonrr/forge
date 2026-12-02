@@ -20,7 +20,8 @@ def installed(monkeypatch):
 def test_profile_hides_what_the_contract_hides_and_opens_only_its_reads():
     got = sandbox.profile(CONTRACT)
     assert got == {
-        "network": {"allowedDomains": [], "deniedDomains": [], "allowLocalBinding": False},
+        "network": {"allowedDomains": [], "deniedDomains": [], "allowLocalBinding": False,
+                    "allowMachLookup": ["com.apple.SystemConfiguration.configd"]},
         "filesystem": {"denyRead": ["/Users/me", "/data"], "allowRead": ["/wt", "/clone/.git"],
                        "allowWrite": ["/wt"], "denyWrite": ["/wt/.git"]},
     }
