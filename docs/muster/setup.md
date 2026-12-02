@@ -300,7 +300,7 @@ and Anthropic's sandbox runtime, pinned:
 - Pipelines (`muster launch --plan`) need the same `srt` setup, `sandbox_reads` and `role_prepare` as roles.
 - `reviewer_model`: `owner/name=model` entries. The model the reviewer role (pipeline runs only) uses for that repo;
   default `sonnet`.
-- `model_tiers`: `tier=model` entries (`sonnet=gpt-6.2-sol`). Plans, the pipeline and `reviewer_model`'s default say `haiku`, `sonnet`, `opus`. For a role or pipeline on another kind each is replaced by its entry here, and a launch that would need a missing one is refused before any card. A design run needs all three. A name that is not a tier passes as written. Ignored for `claude`; plain runs never use it.
+- `model_tiers`: `[agent:]tier=model` entries (`sonnet=gpt-6.2-sol`). An entry may start with an agent, `codex:`, `pi:` or `omp:` (`omp:sonnet=openai/gpt-5.4`). For a run of that agent it wins over an entry with no agent, so one list can serve several agents. The same tier twice for one agent is refused. Plans, the pipeline and `reviewer_model`'s default say `haiku`, `sonnet`, `opus`. For a role or pipeline on another kind each is replaced by its entry here, and a launch that would need a missing one is refused before any card. A design run needs all three. A name that is not a tier passes as written. Ignored for `claude`; plain runs never use it.
 
 A role pane's Claude starts with a clean environment too, on every host: `PATH`, `HOME`, `TERM` and `LANG` come
 from the pane's shell and nothing else is inherited (the full list is in the reference, under Roles). Its shell

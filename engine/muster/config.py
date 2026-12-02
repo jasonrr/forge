@@ -185,13 +185,19 @@ def require():
         # "/": a pi or omp role's provider/model; adhoc.launch_run refuses it for claude and codex
         if not eq or not SLUG.match(slug) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", model.strip()):
             raise ConfigError(f"muster: reviewer_model entry {item!r} is not owner/name=model")
+    tier_owners = tuple(k for k in KINDS if k != "claude")
+    seen = []
     for item in settings["model_tiers"]:
         name, eq, model = item.partition("=")
-        if not eq or name.strip() not in TIERS or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", model.strip()):
-            raise ConfigError(f"muster: model_tiers entry {item!r} is not tier=model (tier: {', '.join(TIERS)})")
-    names = [item.partition("=")[0].strip() for item in settings["model_tiers"]]
-    if len(set(names)) < len(names):
-        raise ConfigError("muster: model_tiers names a tier twice")
+        owner, colon, word = name.rpartition(":")
+        owner, word = owner.strip(), word.strip()
+        if (not eq or word not in TIERS or (colon and owner not in tier_owners)
+                or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", model.strip())):
+            raise ConfigError(f"muster: model_tiers entry {item!r} is not [agent:]tier=model "
+                              f"(agent: {', '.join(tier_owners)}; tier: {', '.join(TIERS)})")
+        seen.append((owner, word))
+    if len(set(seen)) < len(seen):
+        raise ConfigError("muster: model_tiers names a tier twice for one agent")
     for key in ("role_prepare_domains", "role_agent_domains"):
         for domain in settings[key]:
             if not re.fullmatch(r"[A-Za-z0-9*][A-Za-z0-9.*-]*", domain):
