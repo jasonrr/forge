@@ -541,3 +541,4 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: plan-review-recheck (2026-12-01)
 
 - Plan review started two fresh full-lens reviewers every round, with no word of the last findings → each round could raise new blocking findings and a sound plan used up its three rounds (RC-Data-Tools#244). Rounds after a fix are now one recheck reviewer, as a task's review is.
+- A pipeline flag saved one write before the goto that clears the step's sessions → a restart in that gap reads the old sessions under the new flag. Decide what a step reads from the sessions it has, not from a flag saved beside them.
