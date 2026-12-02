@@ -47,3 +47,4 @@ The skills keep the rules once (the dispatch contract, the gates, the questions,
 ## Deviations
 - T1 commit 37d30af — deviation: the implementer wrote the adapter files before the test, so the first failing run was not seen; the test was run against a scratch tree at planning — parked: none
 - T2 commit a23f982 — deviation: the `WT=` prefix left the file-move command (Checkout gives `WT`); after review the controller dropped a doubled "If anything is ambiguous" sentence and changed the description line — parked: none
+- T3 commit 78ce1a1 — deviation: after review the controller labelled the adapter paragraphs by the skill they serve, and fixed two sentences in start that named the removed Hand off bullets — parked: none
