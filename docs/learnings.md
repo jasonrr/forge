@@ -543,7 +543,10 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - Plan review started two fresh full-lens reviewers every round, with no word of the last findings → each round could raise new blocking findings and a sound plan used up its three rounds (RC-Data-Tools#244). Rounds after a fix are now one recheck reviewer, as a task's review is.
 - A pipeline flag saved one write before the goto that clears the step's sessions → a restart in that gap reads the old sessions under the new flag. Decide what a step reads from the sessions it has, not from a flag saved beside them.
 
-## multiplexer-adapters (2026-12-02)
+## multiplexer-adapters (PR #198, 2026-12-02)
 
 - `orca worktree create --agent … --prompt` on a folder Orca does not know as a repo → the error is `agent_session_operation_unknown` ('could not confirm the launch outcome'), not `repo_not_found`; check `orca repo show --repo path:<dir>` first.
 - `orca orchestration send` from a shell outside an Orca terminal → `no_active_sender_terminal`; only a session with `ORCA_TERMINAL_HANDLE` can send, so a report-back cannot be tested from another multiplexer.
+- `orca worktree rm --worktree path:<checkout>` with two agent terminals open in the checkout (CLI 1.4.272, app 1.4.259) → it deleted the files, left `.git` and the git worktree entry, and returned `worktree_removal_in_progress` after 180 s, twice; Orca kept listing the workspace after `git worktree remove --force` cleared the disk. Prove Close in a real Orca session before trusting it.
+- A plan's shared rules section does not reach an implementer who is given one task → each task must say to read that section, or the brief must paste it.
+- `contract.test.js` asserts on skill text (argv tables, a sentence count) → a plan that moves skill text must list those assertions and retarget them in the same task.
