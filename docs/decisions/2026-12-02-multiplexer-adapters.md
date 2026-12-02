@@ -42,7 +42,7 @@ The skills keep the rules once (the dispatch contract, the gates, the questions,
 
 ## Open questions
 
-- `orca worktree rm` did not return within 180 s in the 2026-12-02 probe (CLI 1.4.272, app 1.4.259, two agents still open in the checkout). The Orca file's Close is proven in a real Orca session before merge, or the file says to close by hand.
+- None. (`orca worktree rm` hung in every live run on 2026-12-02, so the Orca file closes with `orca terminal close --all` and git's own `worktree remove`, proven live the same day.)
 
 ## Deviations
 - T1 commit 37d30af — deviation: the implementer wrote the adapter files before the test, so the first failing run was not seen; the test was run against a scratch tree at planning — parked: none
