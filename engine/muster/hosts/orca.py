@@ -279,6 +279,12 @@ def prompt(pane_id, text):
     return "blocked" if now and now["agent_status"] == "blocked" else "working"
 
 
+def kept(command):
+    """A shell step that runs command and drops its stdout unless it fails: Orca prints its JSON error on stdout,
+    and core.run reads a failure's detail from stderr."""
+    return f"{{ out=$({command}) || {{ printf '%s\\n' \"$out\" >&2; false; }}; }}"
+
+
 # ponytail: every terminal of the checkout's workspace is ended, a person's idle shell there too, as
 # `orca worktree rm` did (quiet has just passed, so nothing runs in them); scope to muster's own terminals
 # if that bites.
@@ -288,11 +294,11 @@ def remove_argv(workspace, path, force):
     workspace from its list by itself (within 30 s, seen live 2026-12-02). Not `orca worktree rm`: on CLI 1.4.272
     with app 1.4.259 it deleted the files, left git's entry and answered worktree_removal_in_progress after 180 s,
     with and without --force, with and without terminals. If git refuses after the terminals ended, the next tick
-    finds the checkout quiet (no terminal, no process) and runs this again."""
+    finds the checkout quiet (no terminal, no process) and runs this again (closing none succeeds, seen live)."""
     common = core.run(["git", "-C", path, "rev-parse", "--path-format=absolute", "--git-common-dir"]).strip()
     close = shlex.join(["orca", "terminal", "close", "--worktree", f"path:{path}", "--all", "--json"])
     remove = shlex.join(["git", "-C", common, "worktree", "remove", *(["--force"] if force else []), path])
-    return ["sh", "-c", f"{close} >/dev/null && {remove}"]
+    return ["sh", "-c", f"{kept(close)} && {remove}"]
 
 
 def cwd_pids(path):

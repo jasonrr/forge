@@ -6,6 +6,7 @@ import pytest
 import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
+import muster.hosts.orca as orca
 from tests.fake_orca import OrcaWorld
 from tests.test_cleanup import BASE, World, cleanup_state, main, tick, window  # noqa: F401 (the autouse fixture)
 
@@ -59,7 +60,8 @@ def world(tmp_path, monkeypatch):
 
 def test_a_merged_quiet_orca_worktree_is_removed_after_the_window(world):
     window(world)
-    line = shlex.join(["orca", "terminal", "close", "--worktree", f"path:{world.path}", "--all", "--json"]) + " >/dev/null && " + shlex.join(["git", "-C", f"{world.clone}/.git", "worktree", "remove", world.path])
+    close = orca.kept(shlex.join(["orca", "terminal", "close", "--worktree", f"path:{world.path}", "--all", "--json"]))
+    line = close + " && " + shlex.join(["git", "-C", f"{world.clone}/.git", "worktree", "remove", world.path])
     assert orca_removes(world) == [["sh", "-c", line]]
 
 

@@ -2,6 +2,7 @@
 (docs/plans/2026-11-12-orca-host.md, "Live check"). Built on fake_herdr.World for git and `gh pr list`."""
 
 import json
+import re
 import shlex
 from pathlib import Path
 
@@ -116,7 +117,8 @@ class OrcaWorld(World):
     def shell(self, script):
         """remove_argv's `sh -c` line, run step by step through this world; a step that fails stops the line."""
         for step in script.split(" && "):
-            self.handle(shlex.split(step.replace(">/dev/null", " ")))
+            inner = re.fullmatch(r"\{ out=\$\((.*)\) \|\| \{ .* \}; \}", step)  # orca.kept's wrapper
+            self.handle(shlex.split(inner.group(1) if inner else step))
         return ""
 
     def git(self, where, args):
