@@ -97,3 +97,4 @@ This follows `docs/decisions/2026-12-01-orchestrator.md` for the level names and
 - T5 commit 1f3ad4e — deviation: none — parked: none
 - T6 commit 3ee6689 — deviation: none — parked: none
 - T7 commit 936cc6c — deviation: none (the reviewer p3 about the also-open-an-issue box under Sandboxed does not apply: main.js hides that box when Sandboxed) — parked: none
+- T8 commit 4ba1af2 — deviation: none — parked: none
