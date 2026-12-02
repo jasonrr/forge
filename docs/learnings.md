@@ -567,3 +567,8 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - Replacing a platform's own command because it failed → a two-step removal of our own was built, reviewed and had four findings parked, then the cause was the version mismatch and the human chose the native command back (it may do more in Orca's UI than we can see); check versions and restart before writing a replacement.
 - Running a hanging remove command against the live test's fixed names → Orca kept those workspaces as "still deleting" and refused the names until its service restarted.
 - A design that promises to fix an issue before anyone has read the tool's help → #87 needed a flag Orca does not have; check the native command exists before the design names the fix.
+
+## muster-configure (PR #212, 2026-12-02)
+- A helper that runs `config.require()` before `config.load_file()` inherits `standalone = False` and demands the hermes executable → set and restore `config.standalone` too; tests on a machine with Hermes cannot see it, so hide Hermes in the test.
+- A "use your gh login?" confirm that defaults to yes when a value is already set lets Enter replace the approver → default a replacing confirm to no when the file already has a value.
+- tomlkit `doc[key] = list` drops the comments inside the old array → a configure step that promises to keep comments must edit arrays in place (issue #213).

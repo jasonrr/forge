@@ -110,6 +110,18 @@ def test_every_subcommand_is_wired_to_its_own_function():
         assert callable(getattr(importlib.import_module(f"muster.{module}"), fn))
 
 
+def test_configure_is_standalone_only_and_runs_before_any_settings_load(monkeypatch):
+    hermes = argparse.ArgumentParser()
+    cli.setup(hermes)
+    with pytest.raises(SystemExit):
+        hermes.parse_args(["configure"])
+    from muster import configure
+
+    monkeypatch.setattr(configure, "main", lambda args: 5)
+    monkeypatch.setattr(config, "load_file", lambda: (_ for _ in ()).throw(AssertionError("loaded settings")))
+    assert cli.standalone(["configure"]) == 5
+
+
 def test_root_loads_as_package_and_dispatches(monkeypatch):
     name = "hermes_plugins.muster_x"
     spec = importlib.util.spec_from_file_location(

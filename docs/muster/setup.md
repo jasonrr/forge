@@ -499,7 +499,7 @@ files, and any harness that can run a shell command can use it.
 
    Prompts are found only through an editable install.
 
-2. Write `~/.muster/config.toml`. It takes the same keys as the plugin settings above:
+2. Run `muster configure` (an older install lacks what it needs: reinstall with `uv tool install --editable <checkout>/engine --reinstall`), or write `~/.muster/config.toml` by hand. The command asks for the approver, the repositories, the host, the agent, its model and the models of Codex, pi and omp (`model_tiers`). Each question shows the current value; Enter keeps it (the repositories question takes several lines: Esc then Enter finishes it). It checks the answers as muster would, writes only what changed, keeps the file's comments and saves the old file as `config.toml.bak-<date>-<time>`. Every other key is edited by hand. Under Hermes, edit the same settings in Hermes's Plugins hub. The file takes the same keys as the plugin settings above:
 
    ```toml
    repos = ["you/app", "you/lib=/Users/you/Code/lib"]

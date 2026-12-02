@@ -1,0 +1,137 @@
+import tomllib
+
+import pytest
+
+pytest.importorskip("tomlkit", reason="muster configure needs engine/.venv (uv sync); Hermes's Python lacks tomlkit")
+
+from muster import config, configure
+
+
+def test_with_tiers_replaces_one_agents_entries_and_keeps_the_rest():
+    entries = ["sonnet=x", "codex:sonnet=a", "omp:opus=b"]
+    assert configure.tiers_of(entries, "omp") == {"opus": "b"}
+    assert configure.with_tiers(entries, "codex", {"haiku": "h", "sonnet": "", "opus": "o"}) == [
+        "sonnet=x", "omp:opus=b", "codex:haiku=h", "codex:opus=o"]
+
+
+def test_apply_sets_keys_and_keeps_comments():
+    text = '# mine\nrepos = ["a/b"]  # keep\nhost = "herdr"\n'
+    out = configure.apply(text, {"host": "orca", "model_tiers": ["codex:sonnet=gpt-6.1-terra"]})
+    assert "# mine" in out and "# keep" in out
+    data = tomllib.loads(out)
+    assert data["host"] == "orca" and data["repos"] == ["a/b"] and data["model_tiers"] == ["codex:sonnet=gpt-6.1-terra"]
+    assert tomllib.loads(configure.apply("", {"repos": ["o/a"]})) == {"repos": ["o/a"]}
+
+
+def test_problem_names_what_require_refuses_and_restores_settings():
+    before = dict(config.settings)
+    assert configure.problem({"approver_login": "me", "approver_id": 7, "repos": ["o/a"]}, {}) is None
+    assert "approver_id" in configure.problem({"approver_login": "me", "approver_id": 0, "repos": ["o/a"]}, {})
+    assert config.settings == before
+
+
+def test_problem_does_not_need_hermes_and_restores_standalone(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(config.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(config, "standalone", False)
+    assert configure.problem({"approver_login": "me", "approver_id": 7, "repos": ["o/a"]}, {}) is None
+    assert config.standalone is False
+
+
+def test_problem_refuses_unknown_keys():
+    assert configure.problem({}, {"bogus": 1}) == "muster: unknown settings ['bogus']"
+
+
+class Script:
+    """Answers in order, whatever the method; records each question."""
+
+    def __init__(self, *answers):
+        self.answers, self.asked, self.defaults = list(answers), [], []
+
+    def _next(self, message):
+        self.asked.append(message)
+        return self.answers.pop(0)
+
+    def text(self, message, default="", validate=None, multiline=False):
+        return self._next(message)
+
+    def select(self, message, choices, default):
+        return self._next(message)
+
+    def confirm(self, message, default):
+        self.defaults.append(default)
+        return self._next(message)
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("MUSTER_HOME", str(tmp_path))
+    monkeypatch.setattr(configure, "gh_user", lambda: None)
+    return tmp_path
+
+
+def test_main_writes_the_answers_keeps_comments_and_a_backup(home):
+    (home / "config.toml").write_text('# mine\nrepos = ["o/a"]\napprover_login = "me"\napprover_id = 7\n')
+    ask = Script("me", "7", "o/a\no/b", "herdr", "claude", "",
+                 True, "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", False, False, True)
+    assert configure.main(None, ask) == 0
+    out = (home / "config.toml").read_text()
+    assert "# mine" in out
+    data = tomllib.loads(out)
+    assert data["repos"] == ["o/a", "o/b"]
+    assert data["model_tiers"] == ["codex:haiku=gpt-6-luna", "codex:sonnet=gpt-6.1-terra", "codex:opus=gpt-6.2-sol"]
+    assert "host" not in data  # unchanged from the default: not written
+    [backup] = home.glob("config.toml.bak-*")
+    assert backup.read_text().startswith("# mine")
+
+
+def test_main_refused_by_the_check_and_not_saved_leaves_the_file(home):
+    (home / "config.toml").write_text('repos = ["o/a"]\n')
+    ask = Script("me", "0", "o/a", "herdr", "claude", "", False, False, False, False)
+    assert configure.main(None, ask) == 1
+    assert (home / "config.toml").read_text() == 'repos = ["o/a"]\n'
+    assert "Save anyway?" in ask.asked[-1]
+
+
+def test_main_without_a_terminal_asks_nothing(home, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert configure.main(None) == 2
+    assert not (home / "config.toml").exists()
+
+
+GOOD = 'repos = ["o/a"]\napprover_login = "me"\napprover_id = 7\n'
+
+
+def test_a_different_gh_login_does_not_default_to_replacing_the_approver(home, monkeypatch):
+    monkeypatch.setattr(configure, "gh_user", lambda: ("bot", 999))
+    ask = Script(False, "me", "7", "o/a", "herdr", "claude", "", False, False, False)
+    configure.ask_all(ask, {"approver_login": "me", "approver_id": 7, "repos": ["o/a"]})
+    assert ask.defaults[0] is False
+
+
+def test_approver_login_is_stripped(home):
+    ask = Script(" me ", "7", "o/a", "herdr", "claude", "", False, False, False)
+    assert configure.ask_all(ask, {})["approver_login"] == "me"
+
+
+def test_keeping_every_model_changes_nothing(home):
+    (home / "config.toml").write_text(GOOD + 'model_tiers = ["codex:opus=o", "codex:sonnet=s"]\n')
+    ask = Script("me", "7", "o/a", "herdr", "claude", "", True, "", "s", "o", False, False)
+    assert configure.main(None, ask) == 0
+    assert (home / "config.toml").read_text().endswith('"codex:sonnet=s"]\n')
+    assert not list(home.glob("config.toml.bak-*"))
+
+
+def test_missing_questionary_or_tomlkit_is_one_line(home, monkeypatch, capsys):
+    def missing():
+        raise ImportError("questionary")
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr(configure, "Questions", missing)
+    assert configure.main(None) == 2
+    assert "needs questionary and tomlkit" in capsys.readouterr().err
+
+
+def test_an_unreadable_config_is_refused_not_a_traceback(home):
+    (home / "config.toml").write_bytes(b"\xff\xfe")
+    assert configure.main(None, Script()) == 2
