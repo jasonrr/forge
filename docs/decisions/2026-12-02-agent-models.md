@@ -43,3 +43,4 @@ Jason (2026-12-02): choose models for the other agents the way we do for Claude,
 ## Deviations
 - T1 commit 92afd05 — deviation: also edited engine/muster/pi.py (step 5 names its message; the Files list left it out) — parked: none
 - T2 commit 4e487f8 — deviation: none (the plan's "<builder model> is …" sentence placed right after the desktop omp argv, its first use) — parked: none
+- T3 commit fc22125 — deviation: none — parked: none
