@@ -11,7 +11,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Hand off a small job | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role coder --verify CMD` (the test command must pass before anything is published) |
 | Find a root cause only | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role debugger` |
 | Hand off a bug | `muster launch --cwd DIR --branch NAME --title TEXT --bug FILE` (a debugger finds the root cause, the human gets a request to fix it or leave it, with a note, and "fix it" continues the run as a design run) |
-| Options | `muster launch --agent KIND --base BRANCH` on any of these. `muster launch --issue N` ties the run to that issue's card, so the pull request closes it. `muster launch --decide ask|auto|yolo` with `--plan`, `--design` or `--bug`: a surface passes the dev-loop file's `decide:` line. `muster launch --model NAME` only with `--brief`: `--plan` and `--design` take no `--model`, `--role` or `--verify` (the plan names them). Each hand-off prints the run as JSON. The worktree is `worktree` in it when present, otherwise `launch.path`, as Home and `status` read it. For a plan handed off from a draft, the JSON's `plan` and `design` are the paths it carried to the branch. The caller deletes each of those from the main checkout only when git neither tracks nor ignores it (`git ls-files --error-unmatch PATH` and `git check-ignore -q PATH` both fail), and deletes nothing else. An ignored file is not on the branch, so it stays. |
+| Options | `muster launch --agent KIND --base BRANCH` on any of these. `muster launch --issue N` ties the run to that issue's card, so the pull request closes it. `muster launch --decide ask|auto|yolo` with `--plan`, `--design` or `--bug`: a surface passes the level the human picked, else the dev-loop file's `decide:` line. `muster launch --model NAME` only with `--brief`: `--plan` and `--design` take no `--model`, `--role` or `--verify` (the plan names them). Each hand-off prints the run as JSON. The worktree is `worktree` in it when present, otherwise `launch.path`, as Home and `status` read it. For a plan handed off from a draft, the JSON's `plan` and `design` are the paths it carried to the branch. The caller deletes each of those from the main checkout only when git neither tracks nor ignores it (`git ls-files --error-unmatch PATH` and `git check-ignore -q PATH` both fail), and deletes nothing else. An ignored file is not on the branch, so it stays. |
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the old builder's permission prompts only: they go with it in phase 8, and a surface offers them only on a run labelled "not locked in". |
@@ -61,13 +61,13 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standal
 
 **Kinds.** `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`). A pi or omp one runs only on host herdr-core; on the herdr TUI and Orca the launch is refused before any card with a one-line reason, which a surface shows as it is. A surface passes `--agent` only for a kind it knows.
 
-**What a hand-off starts from.** Something written, which is one of the rows above. With none, the surface says to write the design together first.
+**What a hand-off starts from.** Something written, which is one of the rows above. A skill with nothing written yet writes the design with the human first. Home's Start work window needs nothing written: it sends the issue or the brief to `/forge:start` with `--hand-off`, and the skill reads it and picks the start.
 
 **Not locked in.** A brief given with no role still starts an older kind of run that is not shut in, until phase 8 removes it. No surface starts one. A surface that meets one in status (`"locked_in": false`) labels it "not locked in".
 
 ## Words a person reads
 
-The question is "How do you want to hand this over?", and it has two answers.
+The skills ask "How do you want to hand this over?", and it has two answers. Home's Start work window asks "Where does it work?" in its place, with its own two labels for the same answers, and then "How much may it decide without you?".
 
 **Work on it together.**
 It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.
