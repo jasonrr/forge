@@ -526,3 +526,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - An implementer brief that only cites the standard's "test first" line → sonnet implementers wrote tests and code in one pass on T2 and T3; an explicit "paste the failing output before production code" line in the brief fixed it from T4 on.
 - Per-task reviews that each read one task's diff passed every task clean, and the branch review still found three p1s, all in crash/replay windows between saves and side effects (build_done, rewait, a shared Stop marker) → a plan that adds a new step with a side effect (a merge, a card completion) should name its replay test per save point, not leave it to review.
 - Several sessions sharing one per-run hook marker (the Stop mtime, the session-end event) → a new role's session can end another role's turn; give a new session kind its own marker before it ships (issue #174 is the remaining case).
+
+## decide-together (PR #188, 2026-12-01)
+
+- A build controller that awaits the Agent tool in a script loop → the tool returns at launch, not at the end, so every review and fix round started at once on one tree; dispatch one agent per turn and wait for its notification.
