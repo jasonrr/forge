@@ -531,3 +531,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - A build controller that awaits the Agent tool in a script loop → the tool returns at launch, not at the end, so every review and fix round started at once on one tree; dispatch one agent per turn and wait for its notification.
 - `.claude/dev-loop.md` is tracked in this repo, though AGENTS.md and the skills call it gitignored → a rule that reads the level from "the dev-loop file here" lets a branch set its own level; check `git ls-files .claude` before trusting a config file as the operator's (#191).
+## muster: timeout-kills-group (2026-12-01)
+
+- core.run's timeout killed only the program it started → under srt, the sandboxed bash and uv lived on holding the worktree's .venv lock, so every `muster recover` hung on that lock and timed out again. A command now runs in its own process group, and a timeout kills the group.
+- uv inside srt can hang for good in its first network setup (a SystemConfiguration lookup that never answers; intermittent, seen 2026-12-01 with uv 0.13.9, srt 0.0.83) → a role_prepare that downloads can stall at random. A retry with a warm cache passes.
+- After a group kill, waiting on the pipes (communicate) still hangs when a grandchild left the group with setsid and keeps them open → wait on the process (proc.wait()), never on its output.
+- role_prepare runs again on recover, over what the failed run left → a prepare command must be safe to run twice (`uv venv --clear`, not `uv venv`).
