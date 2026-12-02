@@ -526,3 +526,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - An implementer brief that only cites the standard's "test first" line → sonnet implementers wrote tests and code in one pass on T2 and T3; an explicit "paste the failing output before production code" line in the brief fixed it from T4 on.
 - Per-task reviews that each read one task's diff passed every task clean, and the branch review still found three p1s, all in crash/replay windows between saves and side effects (build_done, rewait, a shared Stop marker) → a plan that adds a new step with a side effect (a merge, a card completion) should name its replay test per save point, not leave it to review.
 - Several sessions sharing one per-run hook marker (the Stop mtime, the session-end event) → a new role's session can end another role's turn; give a new session kind its own marker before it ships (issue #174 is the remaining case).
+
+## muster: timeout-kills-group (2026-12-01)
+
+- core.run's timeout killed only the program it started → under srt, the sandboxed bash and uv lived on holding the worktree's .venv lock, so every `muster recover` hung on that lock and timed out again. A command now runs in its own process group, and a timeout kills the group.
+- uv inside srt can hang for good in its first network setup (a SystemConfiguration lookup that never answers; intermittent, seen 2026-12-01 with uv 0.13.9, srt 0.0.83) → a role_prepare that downloads can stall at random. A retry with a warm cache passes.
+- role_prepare runs again on recover, over what the failed run left → a prepare command must be safe to run twice (`uv venv --clear`, not `uv venv`).

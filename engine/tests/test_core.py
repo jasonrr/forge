@@ -1081,8 +1081,22 @@ def test_switch_mode_changes_each_matching_row_in_place(monkeypatch):
 
 
 def fake_exit(monkeypatch):
-    monkeypatch.setattr(core.subprocess, "run", lambda argv, **kw: core.subprocess.CompletedProcess(
-        argv, 1, stdout='{"ok": false, "error": {"code": "x_y"}}', stderr=""))
+    class Exits:
+        pid, returncode = 0, 1
+
+        def __init__(self, argv, **kw):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def communicate(self, timeout=None):
+            return '{"ok": false, "error": {"code": "x_y"}}', ""
+
+    monkeypatch.setattr(core.subprocess, "Popen", Exits)
 
 
 def test_run_keeps_orcas_stdout_error(monkeypatch):
@@ -1330,3 +1344,20 @@ def test_a_relabel_that_takes_the_bug_route_closes_the_older_design_needed_recor
     assert {c[5] for c in kanban_calls(calls, "archive")} == {"t_old", "t_cueold"}
     assert not old.exists()
     assert f"{REPO}#397: design-needed card t_old closed, replaced by t_abc123" in capsys.readouterr().out
+
+
+def test_a_timeout_stops_everything_the_command_started(tmp_path):
+    """A command that outlives its timeout is stopped with all it started: a sandbox wrapper's child (uv under srt)
+    left running holds its locks, and the retry hangs on them."""
+    pidfile = tmp_path / "pid"
+    with pytest.raises(core.CommandError, match="no answer in 1 s"):
+        core.run(["bash", "-c", f"sleep 60 & echo $! > {pidfile}; wait"], timeout=1)
+    child = int(pidfile.read_text())
+    for _ in range(50):
+        try:
+            os.kill(child, 0)
+        except ProcessLookupError:
+            return
+        time.sleep(0.1)
+    os.kill(child, 9)
+    pytest.fail("the command's child outlived its timeout")
