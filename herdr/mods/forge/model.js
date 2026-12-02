@@ -245,8 +245,6 @@ export function confirmOf(req, j, run) {
 const ROLE_KINDS = new Set(["claude", "codex", "pi", "omp"]);
 // Whether "Sandboxed" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start offers only Full access.
 export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
-// The one question every surface asks and its two answers, in the merge design's words (point 7): [key, label, what happens].
-export const HAND_OVER = "How do you want to hand this over?";
 // Start's two questions (docs/decisions/2026-12-01-decide-together.md), in the order drawn, each answer as [key, label, what happens].
 // Full access and Sandboxed are this window's own labels: the skills keep "Work on it together" and "Hand it off", and build-with: keeps its values.
 export const WHERE = "Where does it work?";
@@ -276,21 +274,6 @@ export function startArgs({ issue = null, title = "", brief = "", alsoIssue = fa
   if (issue) return `#${issue.number} ${flags}`;
   const extra = brief.trim();
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
-}
-// What a hand-off starts from. The two that send the brief need the Brief field (From scratch). The bug report needs an engine whose launch takes --bug.
-export function startsFrom({ scratch = false, bug = false } = {}) {
-  return [["design", "An approved design"], ["plan", "A plan"], ...(scratch ? [["job", "This brief, and a test command"]] : []),
-    ...(scratch && bug ? [["bug", "This brief, as a bug report"]] : [])].map(([key, label]) => ({ key, label }));
-}
-// A design or plan as the engine takes it: the path relative to the clone, under docs/decisions or docs/plans. null: not one.
-export function docFor(from, path) {
-  const p = (path ?? "").trim().replace(/^\.\//, ""), dir = { design: "decisions", plan: "plans" }[from];
-  return dir && new RegExp(`^docs/${dir}/[^/]+\\.md$`).test(p) ? p : null;
-}
-// Why a hand-off cannot start yet, in the dialog's words; null: it can. A hand-off starts from something written.
-export function handOffGap({ from, file, verify }) {
-  if (from === "design" || from === "plan") return docFor(from, file) ? null : `Name ${from === "design" ? "the approved design (docs/decisions/….md)" : "the plan (docs/plans/….md)"}. With nothing written yet, write the design together first.`;
-  return from === "job" && !(verify ?? "").trim() ? "Type the test command that must pass." : null;
 }
 // `launch` arguments of a hand-off (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
 // file's absolute path. `=` keeps a title or a test command that starts with "-". issue: its number, only when that engine's launch takes --issue.
