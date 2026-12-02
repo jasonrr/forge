@@ -93,8 +93,20 @@ def test_merge(yb, monkeypatch):
     assert pane in closed(yb)
     [comment] = orchestrator_comments(yb)
     assert "merge" in comment
+    assert logged(yb)[-1]["applied"] is True
     advance(yb)
     assert len(builds(yb)) == 1
+
+
+def test_merge_handed_back_is_not_logged_as_applied(yb, monkeypatch):
+    asked(yb)
+    answers(yb, 1, choice="merge", reason="small and tested")
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
+    monkeypatch.setattr(decisions, "execute", lambda rid, boot="":
+                        decisions.handed_back(decisions.load(rid), "head changed"))
+    advance(yb)
+    assert {req["status"] for req in builds(yb)} == {"failed", "open"}
+    assert logged(yb)[-1]["applied"] is False
 
 
 def test_checks_still_running_wait_then_merge(yb, monkeypatch):
