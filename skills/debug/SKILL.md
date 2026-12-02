@@ -30,6 +30,8 @@ Read `standard.md` beside this file and follow it: reproduce, trace to the sourc
 
 Follow-ups the investigation turns up become GitHub issues, not part of this fix — `gh issue create --title '[p2] <one line>' --body-file -` with a quoted `<<'EOF'` heredoc (finding text carries backticks and `$`; the title stays in single quotes with no quote characters inside) body saying what you saw and the symptom you were debugging. When the root cause would surprise the next session, append one `pattern → consequence` bullet to `docs/learnings.md`, under a dated heading — `## <slug or short label> (YYYY-MM-DD)`, blank line before the heading, one bullet per line. If a heading with that `## <slug or short label> ` prefix already exists, append under it rather than opening a second one. If the file is missing, create it with a `# Learnings` H1. Commit it with the fix, or on its own when there is no fix commit.
 
+After a small fix on a branch that is not the default branch: push it, open a pull request when it has none (`gh pr create --fill`), then run /forge:review-branch on it. Review-branch checks the fix, and the level decides what happens next, up to the merge at `yolo`. Do not stop at the open pull request.
+
 ## Handing off
 
 Skip this section unless a step above sent you here.
