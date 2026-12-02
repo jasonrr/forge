@@ -49,3 +49,5 @@ The skills keep the rules once (the dispatch contract, the gates, the questions,
 - T2 commit a23f982 — deviation: the `WT=` prefix left the file-move command (Checkout gives `WT`); after review the controller dropped a doubled "If anything is ambiguous" sentence and changed the description line — parked: none
 - T3 commit 78ce1a1 — deviation: after review the controller labelled the adapter paragraphs by the skill they serve, and fixed two sentences in start that named the removed Hand off bullets — parked: none
 - T4 commit 25b2b3a — deviation: the learnings heading carries the PR number, and the controller added three learnings (the `orca worktree rm` hang, shared plan rules, contract-test assertions) — parked: none
+- review commit 80a4740 — deviation: the Orca file's Close does not use `orca worktree rm` (it hung in every live run); it closes the terminals and git removes the checkout — parked: none
+- review commit da32bf8 — deviation: the Orca file checks the branch is free and what Orca returned; plan and start check the agent kind before any checkout; the test's forbidden pattern also matches commands outside backticks — parked: none
