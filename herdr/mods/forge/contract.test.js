@@ -176,6 +176,14 @@ test("decide-together: the ask points of plan, build, review-branch and debug re
   assert.ok(routing.includes("the merge follows /forge:review-branch's gate") && !routing.includes("no p1 open"), "routing.md points to the gate");
 });
 
+test("decide-together: /forge:start takes the level and the hand-off flags, and hands off from the main checkout", () => {
+  const text = skill("start");
+  for (const w of ["## Flags", "`--decide ask|auto|yolo`, `--hand-off` and `--agent <kind>`", "the brief always carries the line `decide: <level>`, `ask` too", "never a dropped `--hand-off`", "drop `--hand-off` (see **Flags**)", "A small job takes no level",
+    "verbatim, less any flag you dropped",
+    "**Started with `--hand-off`** (check this before you make any worktree)", "with no worktree and no new space", "The flags you were given hold for that skill too."]) assert.ok(text.includes(w), w);
+  assert.ok(text.indexOf("**Started with `--hand-off`**") < text.indexOf("**A small job can be handed off instead**"));
+});
+
 test("words: no skill uses a word the design bans", () => {
   for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
     assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
