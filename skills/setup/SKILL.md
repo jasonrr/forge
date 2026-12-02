@@ -39,7 +39,7 @@ Pi-kind panes consume it; other agent kinds launch bare, as today.
 
 ## 3b. Handing work over (only when it can be)
 
-Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "How do you want to hand this over?": **Work on it together** (the default) or **Hand it off**. Give each the sentence the **Handing off** section of /forge:plan gives it. Write the answer as the exact line `build-with: together` or `build-with: handed-off`.
+Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**. Give each the sentence the **Handing off** section of /forge:plan gives it. Write the answer as the exact line `build-with: together` or `build-with: handed-off`: **Full access** is `together`, **Sandboxed** is `handed-off`.
 
 Say what the key is, in one line: it is the answer offered first, not a lock. /forge:brainstorm, /forge:plan, /forge:debug, /forge:start and the Herdr panel read it with `grep '^build-with:'`.
 
@@ -52,7 +52,7 @@ If `command -v muster` succeeds, `muster status --json` fails and `${MUSTER_HOME
 
 ## 3c. How much an agent decides
 
-Ask this whether or not section 3b asked anything: the level also holds for work done together in a session. Ask (use AskUserQuestion when available), in exactly these words:
+Ask this whether or not section 3b asked anything: the level also holds for work done in a session (Full access). Ask (use AskUserQuestion when available), in exactly these words:
 
 > How much may an agent decide without you?
 >
