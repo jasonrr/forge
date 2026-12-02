@@ -88,3 +88,6 @@ This follows `docs/decisions/2026-12-01-orchestrator.md` for the level names and
 ## Open questions
 
 - Does a skill obey the level line when it also says "ask in exactly these words"? The live session answers this.
+
+## Deviations
+- T1 commit 9f39dbc — deviation: none — parked: none
