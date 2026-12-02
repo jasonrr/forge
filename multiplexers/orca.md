@@ -1,6 +1,6 @@
 # Orca
 
-Checked against Orca CLI 1.4.272 on 2026-12-02: an agent in an Orca terminal followed this file to open a checkout, start a child, get its report, look at it once and close (all but "The space you are in"). Orca starts the agent itself: this file passes a kind and holds no command line for any agent.
+Checked against Orca CLI 1.4.272 on 2026-12-02: an agent in an Orca terminal followed this file to open a checkout, start a child, get its report and look at it once. Close was checked by hand on 1.4.287 the same day (all but "The space you are in"). Orca starts the agent itself: this file passes a kind and holds no command line for any agent.
 
 ## Detect
 
@@ -49,14 +49,13 @@ When the report comes, Orca types a notice into your terminal: "You have 1 orche
 
 `ROOT` is the main checkout (`ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`); the checkout and `<branch>` are in your dispatch-log line.
 
-    orca terminal close --worktree "path:<checkout>" --all --json
-    git -C "$ROOT" worktree remove <checkout>
+    orca worktree rm --worktree "path:<checkout>" --json
 
-The first ends every terminal in that checkout, so if the human opened others there, ask first. The second is git's own: never `--force`; if it refuses (a changed or untracked file), say why and stop. Orca drops the workspace from its list by itself within about 30 seconds. Then `git -C "$ROOT" branch -d <branch>` once the pull request is merged; if `-d` refuses, leave the branch and say so. Do not use `orca worktree rm`: on 2026-12-02 (CLI 1.4.272, app 1.4.259) it deleted the files, left the git worktree entry and gave `worktree_removal_in_progress` after 180 seconds, three times out of three.
+Orca's own removal: it ends every terminal in that checkout, removes the checkout and keeps the branch (checked on 2026-12-02, CLI and app 1.4.287). So if the human opened other terminals there, ask first. Never `--force`: if it refuses (`Failed to delete worktree … ?? <file>`: a changed or untracked file), say why and stop. Then `git -C "$ROOT" branch -d <branch>` once the pull request is merged; if `-d` refuses, leave the branch and say so. If the command does not finish, the CLI is newer than the running app (`orca --version` against `.result.runtime.appVersion` of `orca status --json`; seen with 1.4.272 against 1.4.259): stop it, tell the human to restart Orca, and remove nothing another way.
 
 ### The space you are in
 
-Not proven live. Run `cd "$ROOT"`, then `git -C "$ROOT" worktree remove "$WT"` (never `--force`; if it refuses, say why and stop). Give the human your last line, then run `orca terminal close --terminal "$ORCA_TERMINAL_HANDLE" --json` as your last command: it ends this terminal. With no window, or if that command fails, tell the person to close this workspace in Orca.
+Not proven live. Run `cd "$ROOT"` and give the human your last line. Then run `orca worktree rm --worktree "path:$WT" --json` as your last command (never `--force`): it ends this terminal with the checkout. If it refuses, say why and stop. With no window, tell the person to remove this workspace in Orca.
 
 ## One check
 
