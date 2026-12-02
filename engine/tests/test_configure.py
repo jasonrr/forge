@@ -28,3 +28,60 @@ def test_problem_names_what_require_refuses_and_restores_settings():
     assert configure.problem({"approver_login": "me", "approver_id": 7, "repos": ["o/a"]}, {}) is None
     assert "approver_id" in configure.problem({"approver_login": "me", "approver_id": 0, "repos": ["o/a"]}, {})
     assert config.settings == before
+
+
+
+class Script:
+    """Answers in order, whatever the method; records each question."""
+
+    def __init__(self, *answers):
+        self.answers, self.asked = list(answers), []
+
+    def _next(self, message):
+        self.asked.append(message)
+        return self.answers.pop(0)
+
+    def text(self, message, default="", validate=None, multiline=False):
+        return self._next(message)
+
+    def select(self, message, choices, default):
+        return self._next(message)
+
+    def confirm(self, message, default):
+        return self._next(message)
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("MUSTER_HOME", str(tmp_path))
+    monkeypatch.setattr(configure, "gh_user", lambda: None)
+    return tmp_path
+
+
+def test_main_writes_the_answers_keeps_comments_and_a_backup(home):
+    (home / "config.toml").write_text('# mine\nrepos = ["o/a"]\napprover_login = "me"\napprover_id = 7\n')
+    ask = Script("me", "7", "o/a\no/b", "herdr", "claude", "",
+                 True, "gpt-6-luna", "gpt-6.1-terra", "gpt-6.2-sol", False, False, True)
+    assert configure.main(None, ask) == 0
+    out = (home / "config.toml").read_text()
+    assert "# mine" in out
+    data = tomllib.loads(out)
+    assert data["repos"] == ["o/a", "o/b"]
+    assert data["model_tiers"] == ["codex:haiku=gpt-6-luna", "codex:sonnet=gpt-6.1-terra", "codex:opus=gpt-6.2-sol"]
+    assert "host" not in data  # unchanged from the default: not written
+    [backup] = home.glob("config.toml.bak-*")
+    assert backup.read_text().startswith("# mine")
+
+
+def test_main_refused_by_the_check_and_not_saved_leaves_the_file(home):
+    (home / "config.toml").write_text('repos = ["o/a"]\n')
+    ask = Script("me", "0", "o/a", "herdr", "claude", "", False, False, False, False)
+    assert configure.main(None, ask) == 1
+    assert (home / "config.toml").read_text() == 'repos = ["o/a"]\n'
+    assert "Save anyway?" in ask.asked[-1]
+
+
+def test_main_without_a_terminal_asks_nothing(home, monkeypatch):
+    monkeypatch.setattr("sys.stdin.isatty", lambda: False)
+    assert configure.main(None) == 2
+    assert not (home / "config.toml").exists()

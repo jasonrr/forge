@@ -57,3 +57,119 @@ def problem(values, current):
     finally:
         config.settings.clear()
         config.settings.update(saved)
+
+
+
+def gh_user():
+    """(login, id) of the gh login, or None when gh is missing, logged out or slow."""
+    try:
+        done = subprocess.run(["gh", "api", "user", "--jq", '.login + " " + (.id | tostring)'],
+                              capture_output=True, text=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    login, _, number = done.stdout.strip().partition(" ")
+    return (login, int(number)) if done.returncode == 0 and login and number.isdigit() else None
+
+
+class Questions:
+    """The questions, through questionary. Tests pass an object with the same three methods instead."""
+
+    def __init__(self):
+        import questionary
+
+        self.q = questionary
+
+    @staticmethod
+    def _answer(question):
+        answer = question.ask()
+        if answer is None:  # questionary's answer to Ctrl-C
+            raise KeyboardInterrupt
+        return answer
+
+    def text(self, message, default="", validate=None, multiline=False):
+        return self._answer(self.q.text(message, default=default, validate=validate or (lambda _: True),
+                                        multiline=multiline))
+
+    def select(self, message, choices, default):
+        return self._answer(self.q.select(message, choices=list(choices),
+                                          default=default if default in choices else None))
+
+    def confirm(self, message, default):
+        return self._answer(self.q.confirm(message, default=default))
+
+
+def provider_model(answer):
+    return not answer or "/" in answer or "pi and omp need provider/model (openai-codex/gpt-6.1-terra)"
+
+
+def main(args, ask=None):
+    """Ask, check, write. 0 written or nothing changed, 1 refused by the check and not saved, 2 no terminal or an
+    unreadable file, 130 stopped."""
+    import tomllib
+
+    if ask is None and not sys.stdin.isatty():
+        print("muster configure: needs a terminal to ask its questions; edit config.toml by hand instead",
+              file=sys.stderr)
+        return 2
+    path = config.home() / "config.toml"
+    text = path.read_text() if path.exists() else ""
+    try:
+        current = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as error:
+        print(f"muster configure: {path}: {error}", file=sys.stderr)
+        return 2
+    try:
+        ask = ask or Questions()
+        values = ask_all(ask, current)
+        values = {key: value for key, value in values.items() if value != current.get(key, config.DEFAULTS[key])}
+        if not values:
+            print("muster configure: nothing changed")
+            return 0
+        why = problem(values, current)
+        if why and not ask.confirm(f"{why}. Save anyway?", False):
+            print("muster configure: nothing written")
+            return 1
+        if not ask.confirm(f"Write {path}?", True):
+            print("muster configure: nothing written")
+            return 0
+    except KeyboardInterrupt:
+        print("muster configure: stopped, nothing written", file=sys.stderr)
+        return 130
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if path.exists():
+        shutil.copy2(path, path.with_name(f"config.toml.bak-{time.strftime('%Y%m%d-%H%M%S')}"))  # one per run: none overwritten
+    path.write_text(apply(text, values))
+    print(f"muster configure: wrote {path}")
+    return 0
+
+
+def ask_all(ask, current):
+    """The answers, in the design's order. Each question shows the file's value (else the default)."""
+    def get(key):
+        return current.get(key, config.DEFAULTS[key])
+
+    values = {}
+    found = gh_user()
+    if found and found != (get("approver_login"), get("approver_id")) and ask.confirm(
+            f"Approver: use your gh login {found[0]} (id {found[1]})?", True):
+        values["approver_login"], values["approver_id"] = found
+    else:
+        values["approver_login"] = ask.text("approver_login: the GitHub login whose label approves work",
+                                            get("approver_login"))
+        values["approver_id"] = int(ask.text("approver_id: that account's numeric id", str(get("approver_id") or ""),
+                                             validate=lambda s: (s.isascii() and s.isdigit()) or "a number"))
+    repos = ask.text("repos: one owner/name (or owner/name=/path) per line; Esc then Enter to finish", "\n".join(get("repos")), multiline=True)
+    values["repos"] = [line.strip() for line in repos.splitlines() if line.strip()]
+    values["host"] = ask.select("host: where runs open", HOSTS, get("host"))
+    values["agent_kind"] = ask.select("agent_kind: the agent a run uses", config.KINDS, get("agent_kind"))
+    values["agent_model"] = ask.text("agent_model: blank for the agent's own default", get("agent_model"))
+    tiers = list(get("model_tiers"))
+    for agent in AGENTS:
+        have = tiers_of(tiers, agent)
+        if ask.confirm(f"Set models for {agent}?", bool(have)):
+            check = provider_model if agent in ("pi", "omp") else None
+            models = {tier: ask.text(f"{agent} {tier}: blank for none", have.get(tier, ""), validate=check)
+                      for tier in config.TIERS}
+            tiers = with_tiers(tiers, agent, models)
+    values["model_tiers"] = tiers
+    return values

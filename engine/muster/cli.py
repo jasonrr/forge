@@ -108,13 +108,20 @@ def setup(parser):
         "--json", action="store_true")
     sub.add_parser("ledger", help="the card ledger: the `hermes kanban` verbs (standalone only)").add_argument(
         "args", nargs=argparse.REMAINDER)
+    return sub
 
 
 def standalone(argv=None):
     """The `muster` console command: the same subcommands as `hermes muster`, on the files backend."""
     parser = argparse.ArgumentParser(prog="muster", description="Human-directed coding agents in terminal panes")
-    setup(parser)
-    return main(parser.parse_args(argv), None)
+    sub = setup(parser)
+    sub.add_parser("configure", help="ask for the main settings and write config.toml (standalone only)")
+    args = parser.parse_args(argv)
+    if args.muster_command == "configure":  # before load_file: it works with no config.toml yet
+        from . import configure
+
+        return configure.main(args)
+    return main(args, None)
 
 
 def main(args, ctx):
