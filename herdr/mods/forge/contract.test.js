@@ -153,7 +153,8 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
 const OLD_ANSWERS = /How do you want to hand this over|work(ing)? on it together|\*\*Hand it off[.*:]|(picks|offer) "Hand it off"|hand-over question/i;
 const LOWER = /full access/; // case-sensitive: "Full access" is the name of an answer, never a verb phrase
 test("full-access-sandboxed: no skill names the old question or its old answers", () => {
-  for (const name of [...HAND, "setup"]) for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(skill(name), rx, name);
+  for (const name of [...HAND, "setup", "coordinate"]) for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(skill(name), rx, name);
+  assert.ok(skill("coordinate").includes('Offer "Full access" only when you are a session that can build in that checkout with forge\'s skills.'), "coordinate keeps the guard");
   const routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
   for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(routing, rx, "hooks/routing.md");
   assert.ok(routing.includes('the answer to "Where does it work?" that the `build-with:` line names'), "hooks/routing.md");
