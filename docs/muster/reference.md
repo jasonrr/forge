@@ -176,7 +176,9 @@ start is given issue text. The configured GitHub Project's Status is set as for 
 
 `--design <file>` takes an approved design (`docs/decisions/<file>.md`) and starts with two steps before the
 task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: two walled reviewers
-read it side by side. Findings that block send the plan back to a new planner, for up to three fix rounds. When the
+read it side by side. Findings that block send the plan back to a new planner, for up to three fix rounds. After a fix
+round, one reviewer rechecks the revised plan: it confirms those findings are fixed and reports anything else only when
+the revision broke it or it is a p1, as a task's review does after its fix round. When the
 plan holds, muster commits the design and the plan, opens the draft pull request, and the tasks run as with
 `--plan`. You approve the design, not the plan. A stuck plan asks once with Retry, Skip and Stop; at the plan review, Skip
 accepts the plan as written (the pull request then stays a draft); with no plan yet, Skip ends the run as Stop does.

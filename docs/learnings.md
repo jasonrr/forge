@@ -537,3 +537,8 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - uv inside srt can hang for good in its first network setup (a SystemConfiguration lookup that never answers; intermittent, seen 2026-12-01 with uv 0.13.9, srt 0.0.83) → a role_prepare that downloads can stall at random. A retry with a warm cache passes.
 - After a group kill, waiting on the pipes (communicate) still hangs when a grandchild left the group with setsid and keeps them open → wait on the process (proc.wait()), never on its output.
 - role_prepare runs again on recover, over what the failed run left → a prepare command must be safe to run twice (`uv venv --clear`, not `uv venv`).
+
+## muster: plan-review-recheck (2026-12-01)
+
+- Plan review started two fresh full-lens reviewers every round, with no word of the last findings → each round could raise new blocking findings and a sound plan used up its three rounds (RC-Data-Tools#244). Rounds after a fix are now one recheck reviewer, as a task's review is.
+- A pipeline flag saved one write before the goto that clears the step's sessions → a restart in that gap reads the old sessions under the new flag. Decide what a step reads from the sessions it has, not from a flag saved beside them.
