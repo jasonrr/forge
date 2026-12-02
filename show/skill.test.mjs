@@ -104,14 +104,14 @@ test('--into links into the folder named', () => {
 test('the bot skill states the answer rule, the wake and the hand-off', () => {
   const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
   assert.match(skill, /^---\nname: forge-muster\ndescription: .+\n---\n/)
-  for (const words of ['their own request', 'muster status --json', 'hermes muster status --json', 'muster decisions answer', 'forge-coordinate', '--role', 'every 5 minutes']) {
+  for (const words of ['their own request', 'muster status --json', 'hermes muster status --json', 'muster decisions answer', 'forge-coordinate', '--role', 'every 5 minutes', '"Sandboxed", "handed off"']) {
     assert.ok(skill.includes(words), `the bot skill lacks ${words}`)
   }
-  for (const words of ['gh pr merge', 'forge-start', 'forge-plan', 'forge-debug', 'prompts/standards', 'muster wait']) {
+  for (const words of ['gh pr merge', 'forge-start', 'forge-plan', 'forge-debug', 'prompts/standards', 'muster wait', '"hand it off"']) {
     assert.ok(!skill.includes(words), `the bot skill must not say ${words}`)
   }
   assert.doesNotMatch(skill, /^WAKE$/m)
-  assert.doesNotMatch(skill, /\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b/i)
+  assert.doesNotMatch(skill, /\b(supervised|walled|grade|ad[ -]hoc)\b/i)
   // The skill sends the bot to these two, links that stay inside engine/.
   for (const name of ['design.md', 'standard.md']) assert.ok(readFileSync(join(ROOT, 'engine/skills/coordinate', name), 'utf8'))
 })

@@ -9,9 +9,9 @@ No fix before root cause. Symptom patches come back; time pressure makes guessin
 
 ## Or hand it off
 
-Go to **Handing off** below before you investigate, only when the human asked for the cause to be found, or found and fixed, without them, or the dev-loop file says `build-with: handed-off`, or you were started with `--hand-off` (then they want it found and fixed). Otherwise work on it here. When nothing can be handed off, or the answer is **Work on it together**, work on it here.
+Go to **Handing off** below before you investigate, only when the human asked for the cause to be found, or found and fixed, without them, or the dev-loop file says `build-with: handed-off`, or you were started with `--hand-off` (then they want it found and fixed). Otherwise work on it here. When nothing can be handed off, or the answer is **Full access**, work on it here.
 
-For **Hand it off**: run `mktemp` and write the report to the file whose path it prints, in your own words: what is wrong, what was expected, the exact error text, how to reproduce it, and what you already ruled out. The agent that takes it is shut in and cannot read an issue or ask you, so the file must stand alone. A shell variable is gone by your next tool call, so begin the call that runs the launch with `REPORT=<that path>`. `<branch>` is `fix/<slug>`. Then pick one:
+For **Sandboxed**: run `mktemp` and write the report to the file whose path it prints, in your own words: what is wrong, what was expected, the exact error text, how to reproduce it, and what you already ruled out. The agent that takes it is shut in and cannot read an issue or ask you, so the file must stand alone. A shell variable is gone by your next tool call, so begin the call that runs the launch with `REPORT=<that path>`. `<branch>` is `fix/<slug>`. Then pick one:
 
 - The human wants it found and fixed, and `<M> launch --help | grep -q -- --bug` exits 0: `<what it starts from>` is `--bug "$REPORT"`. Tell them first: "It finds the cause, then asks you: fix it, or leave it."
 - The human wants the cause only, or that `grep` fails: `<what it starts from>` is `--brief "$REPORT" --role debugger`. Tell them first: "This hand-off finds the cause and writes it down. It changes no file and opens no pull request. You are told where the root-cause file is. A script that reproduces the bug sits beside it: read it before you run it." When they wanted a fix and only this can be handed off, say so and let them choose again.
@@ -34,24 +34,24 @@ Follow-ups the investigation turns up become GitHub issues, not part of this fix
 
 Skip this section unless a step above sent you here.
 
-**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--hand-off`, say in one line that nothing on this machine can take a hand-off now, then go on together. `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--hand-off`, say in one line that nothing on this machine can take a hand-off now, then go on in this conversation (**Full access**). `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
 
 **The level.** It says how much you decide without the human: `ask`, `auto` or `yolo`. The level is the first of these: a level the human said in this conversation; `--decide <level>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `decide: <level>` in your brief, which counts as the human's words; the first line of the dev-loop file here that is exactly `decide: ask`, `decide: auto` or `decide: yolo` (`grep -m1 -xE 'decide: (ask|auto|yolo)'`); that same line in the main checkout's dev-loop file when there is no dev-loop file here. Anything else, or nothing, is `ask`. `ask` changes nothing below.
 
 **Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
 
-> How do you want to hand this over?
+> Where does it work?
 >
-> - **Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.
-> - **Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.
+> - **Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
+> - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.
 
-List first, with `(default)` after its name, the answer the dev-loop file names: `grep '^build-with:'` in `.claude/dev-loop.md` (or the older `.claude/tally-dev-loop.md` when only that exists) prints `build-with: together` or `build-with: handed-off`. No such line means `together`.
+List first, with `(default)` after its name, the answer the dev-loop file names: `grep '^build-with:'` in `.claude/dev-loop.md` (or the older `.claude/tally-dev-loop.md` when only that exists) prints `build-with: together` or `build-with: handed-off`. `build-with: handed-off` names **Sandboxed**. Anything else, or no such line, names **Full access**.
 
-Ask nothing when you were started with `--hand-off`: the human already chose **Hand it off**. At `auto` or `yolo`, ask nothing either: take the answer listed first and say so in one line, such as "Working on it together (the level is auto)."
+Ask nothing when you were started with `--hand-off`: the human already chose **Sandboxed**. At `auto` or `yolo`, ask nothing either: take the answer listed first and say so in one line, such as: Took the answer "Full access" (the level is auto). Or: Took the answer "Sandboxed" (the level is auto).
 
-**Work on it together:** go on as the step that sent you here says.
+**Full access:** go on as the step that sent you here says.
 
-**Hand it off:** if both commands in the check exited 0, ask one more question first (with `--hand-off`, or at `auto` or `yolo`, do not ask it: `<M>` is `muster`): "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
+**Sandboxed:** if both commands in the check exited 0, ask one more question first (with `--hand-off`, or at `auto` or `yolo`, do not ask it: `<M>` is `muster`): "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
 
     ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
     OUT=$(<M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>) &&
@@ -64,5 +64,5 @@ Ask nothing when you were started with `--hand-off`: the human already chose **H
 - Add `--decide <level>` when the launch starts from `--design`, `--plan` or `--bug`, the level (**The level** above) is `auto` or `yolo`, and `<M> launch --help | grep -q -- --decide` exits 0. At `auto` the run's own agent answers the questions about stuck work for the human; at `yolo` it also answers the root cause question and may merge the finished pull request. At `ask` add nothing.
 - The last line removes the drafts the hand-off took. The launch prints, as `plan` and `design`, the paths of the files it took, and its first commit carries each one git does not ignore. A draft left in the main checkout would block the pull that later brings the merged file back. It removes a file only when git neither tracks nor ignores it: an ignored file is not on the branch, so it stays.
 - After a launch that worked, tell the human: "Handed off on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to handed-off work.
-- A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to work on it together. Do not launch again on another branch.
+- A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to go on in this conversation (**Full access**) instead. Do not launch again on another branch.
 - Never pass `--brief` without `--role`.

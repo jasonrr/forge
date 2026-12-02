@@ -17,7 +17,7 @@ Hand off only from something written: an approved design, a plan, a brief with a
 
 ## Words
 
-What your operator reads from you says "hand it off", "handed off", "shut in", "locked in" and "by itself". Chat text and cards do not name the command: say "the work I handed off".
+What your operator reads from you says "Sandboxed", "handed off", "shut in", "locked in" and "by itself". Chat text and cards do not name the command: say "the work I handed off".
 
 ## Watching
 

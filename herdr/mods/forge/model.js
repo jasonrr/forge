@@ -246,7 +246,7 @@ const ROLE_KINDS = new Set(["claude", "codex", "pi", "omp"]);
 // Whether "Sandboxed" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start offers only Full access.
 export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
 // Start's two questions (docs/decisions/2026-12-01-decide-together.md), in the order drawn, each answer as [key, label, what happens].
-// Full access and Sandboxed are this window's own labels: the skills keep "Work on it together" and "Hand it off", and build-with: keeps its values.
+// Full access and Sandboxed are the skills' answers too (docs/decisions/2026-12-01-full-access-sandboxed.md); build-with: keeps its values.
 export const WHERE = "Where does it work?";
 export const WAYS = [["together", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
   ["handed-off", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]];

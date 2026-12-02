@@ -59,9 +59,11 @@ def test_a_brief_is_never_handed_off_without_a_role():
 
 def test_the_page_uses_the_words_a_person_reads():
     text = DOC.read_text()
-    for words in ("How do you want to hand this over?", "Work on it together", "Hand it off", '"locked_in"', "not locked in"):
+    for words in ("Where does it work?", "**Full access.**", "**Sandboxed.**", '"locked_in"', "not locked in"):
         assert words in text, f"docs/surfaces.md lacks {words!r}"
-    old = re.findall(r"\b(supervised|walled|grade|sandboxed|ad[ -]hoc|muster tier)\b", text, re.I)
+    for words in ("How do you want to hand this over?", "Work on it together", "**Hand it off.**"):
+        assert words not in text, f"docs/surfaces.md still says {words!r}"
+    old = re.findall(r"\b(supervised|walled|grade|ad[ -]hoc|muster tier)\b", text, re.I)
     assert not old, f"docs/surfaces.md still says {sorted(set(old))}"
 
 

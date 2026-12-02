@@ -179,7 +179,10 @@ def test_every_registered_skill_is_inside_the_plugin_folder_and_covers_the_coord
         assert words in text, f"coordinate lacks {words!r}"
     for line in text.splitlines():
         assert not ("muster launch" in line and "--brief" in line and "--role" not in line), line
-    assert not re.search(r"\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b", text, re.I)
+    for words in ("Where does it work?", "**Full access.**", "**Sandboxed.**"):
+        assert words in text, f"coordinate lacks {words!r}"
+    assert "How do you want to hand this over?" not in text
+    assert not re.search(r"\b(supervised|walled|grade|ad[ -]hoc)\b", text, re.I)
 
 
 def test_recommend_needs_a_valid_choice():

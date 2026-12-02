@@ -523,7 +523,7 @@ export default class Forge extends View {
     return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
   }
   designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: designArgs(it.needed.issue) }, { agent, on: it.on }) }; } // together, in the main checkout: the skill hands the approved design off with --issue
-  // A draft's button asks the hand-over question (in the Start dialog) only where a hand-off can be offered; elsewhere it starts as before.
+  // A draft's button asks "Where does it work?" (in the Start dialog) only where a hand-off can be offered; elsewhere it starts as before.
   draftAct(d, root, on) {
     const ds = this.draftStart(d, root, on), agent = pickAgent(this.agentList(on)) ?? CLAUDE;
     if (!canHandOff({ muster: !!this.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
@@ -922,9 +922,9 @@ export default class Forge extends View {
     cx.notify();
   }
   startAgent() { return pickAgent(this.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
-  // The answer Start runs with `agent`. offer: "Hand it off" is drawn (the files backend answers on this machine and the agent's kind has roles).
+  // The answer Start runs with `agent`. offer: "Sandboxed" is drawn (the files backend answers on this machine and the agent's kind has roles).
   // key: the person's pick, else the repo's build-with line, else together; handed-off only while it is offered.
-  // refused: the question was drawn for the Start button's agent with Hand it off picked (by the person or the repo's line), and another agent
+  // refused: the question was drawn for the Start button's agent with Sandboxed picked (by the person or the repo's line), and another agent
   // whose kind has no roles was picked from the ▾.
   wayNow(agent = this.startAgent()) {
     const starts = this.musterOf(this.on)?.starts, shown = canHandOff({ muster: starts, kind: kindFor(this.startAgent().key) });

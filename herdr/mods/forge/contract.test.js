@@ -130,9 +130,9 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
   const first = handing(HAND[0]);
   for (const name of HAND.slice(1)) assert.equal(handing(name), first, name);
   for (const words of [
-    "How do you want to hand this over?",
-    "**Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.",
-    "**Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.",
+    "Where does it work?",
+    "**Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.",
+    "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.",
     "muster status --json", "hermes muster status --json", "grep '^build-with:'", "grep -m1 -xE 'decide: (ask|auto|yolo)'", "--decide <level>", "ls-files --error-unmatch",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
     // decide-together: the level and the flags /forge:start passes on
@@ -147,6 +147,19 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
   // The coordinator removes drafts too, and a track's own worktree may hold the name a hand-off would take.
   assert.ok(skill("coordinate").includes('check-ignore -q -- "$p" || rm -f -- "<clone>/$p"'));
   assert.ok(first.includes("use the first free `<branch>-2` to `-9`"));
+});
+
+// full-access-sandboxed: the skills name the question and its answers as Home's Start window does.
+const OLD_ANSWERS = /How do you want to hand this over|work(ing)? on it together|\*\*Hand it off[.*:]|(picks|offer) "Hand it off"|hand-over question/i;
+const LOWER = /full access/; // case-sensitive: "Full access" is the name of an answer, never a verb phrase
+test("full-access-sandboxed: no skill names the old question or its old answers", () => {
+  for (const name of [...HAND, "setup", "coordinate"]) for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(skill(name), rx, name);
+  assert.ok(skill("coordinate").includes('Offer "Full access" only when you are a session that can build in that checkout with forge\'s skills.'), "coordinate keeps the guard");
+  assert.doesNotMatch(readFileSync(new URL("../../../README.md", import.meta.url), "utf8"), /hand this over|hand the work over/i, "README.md");
+  const routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
+  for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(routing, rx, "hooks/routing.md");
+  assert.ok(routing.includes('the answer to "Where does it work?" that the `build-with:` line names'), "hooks/routing.md");
+  assert.ok(skill("setup").includes('when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**'));
 });
 
 test("hand-off: each skill starts from its own written thing, and none sends a brief without a role", () => {
