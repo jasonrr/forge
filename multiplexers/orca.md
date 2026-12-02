@@ -12,9 +12,13 @@ Checked against Orca CLI 1.4.272 on 2026-12-02: an agent in an Orca terminal fol
 
 Orca picks the path. `ROOT` is the main checkout (`ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`). The repository must be one Orca knows: `orca repo show --repo "path:$ROOT" --json` exits 0. If it does not, do not add it: say so and work in this session.
 
+The branch must be free, because Orca gives a taken name a number suffix and does not stop: `git -C "$ROOT" show-ref --verify --quiet refs/heads/<branch>` must exit 1 and `git -C "$ROOT" ls-remote --exit-code --heads origin refs/heads/<branch>` must exit 2. If either exits 0, make nothing: stop and ask the human (from /forge:start, see below). Then `git -C "$ROOT" fetch origin main`, and:
+
     orca worktree create --repo "path:$ROOT" --name <slug> --branch <branch> --base-branch origin/main --setup inherit --json
 
-The checkout is `.result.worktree.path`. Start no agent here: the skill may have files to move in first. If the command fails because the branch or the name exists, stop and ask the human; never reuse or remove it.
+The checkout is `.result.worktree.path`. Start no agent here: the skill may have files to move in first. `.result.worktree.branch` must be `refs/heads/<branch>`; if it is another name, or the command fails, stop and tell the human what Orca made; never reuse or remove it.
+
+From /forge:start: when the skill's `<branch>` is not free (a shelved track, or a taken name), do not dispatch: the skill makes the checkout with its own **Create** step and continues in this session. Otherwise the command above with the skill's `<branch>`.
 
 ### Agent
 
@@ -24,7 +28,9 @@ Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an 
 
 `--surface terminal` is needed: an agent Orca opens as a chat has no handle and cannot send its report. For `claude` with a model word from the skill, add `--model <word>` (`haiku` was accepted on 2026-12-02); for another kind, or with no model, add nothing. If the launch is refused for the model, say what Orca said and offer to work in this session. A short first prompt with no backtick, quote or dollar sign may go in `--prompt` directly. The child's handle is `.result.outcome.handle`. If the reply is an error with `operationId`, run the same command again with `--retry-launch <operationId>`, once; never start a second launch. For the skill's dispatch log: the checkout path, the branch and the child's handle. Orca starts the agent in the permission mode the human set in Orca for new agents.
 
-From /forge:start: the same two steps with the skill's `<branch>`. When that branch already exists (a shelved track), do not dispatch.
+If the launch fails after the checkout exists, the checkout stays: tell the human its path and offer to go on there in this session.
+
+From /forge:start: the same command, with the skill's first prompt and no model.
 
 ## Return address
 
@@ -50,7 +56,7 @@ The first ends every terminal in that checkout, so if the human opened others th
 
 ### The space you are in
 
-Not proven live. Run `cd "$ROOT"`, then `git -C "$ROOT" worktree remove "$WT"` (never `--force`; if it refuses, say why and stop). Give the human your last line, then run `orca terminal close --terminal "$ORCA_TERMINAL_HANDLE" --json` as your last command: it ends this terminal.
+Not proven live. Run `cd "$ROOT"`, then `git -C "$ROOT" worktree remove "$WT"` (never `--force`; if it refuses, say why and stop). Give the human your last line, then run `orca terminal close --terminal "$ORCA_TERMINAL_HANDLE" --json` as your last command: it ends this terminal. With no window, or if that command fails, tell the person to close this workspace in Orca.
 
 ## One check
 

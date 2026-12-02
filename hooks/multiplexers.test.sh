@@ -9,7 +9,7 @@ CLEAN=(build)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")
 SUBS=("### Checkout" "### Agent" "### A space you opened" "### The space you are in")
 POINTER='**Multiplexer.** Read `multiplexers/README.md` in this plugin (`../../multiplexers/README.md` relative to the directory this SKILL.md is in) and do its Detect: it names the multiplexer this session is in, or none, and that multiplexer'"'"'s file.'
-FORBIDDEN='`(hc|herdr|herdr-app|orca) |^ +(hc|herdr|herdr-app|orca) |HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE'
+FORBIDDEN='(^|[^A-Za-z0-9_/.-])(hc|herdr|herdr-app|orca) (ls|get|run|send|wait|read|kill|rm|do|status|agent|pane|tab|worktree|workspace|terminal|orchestration|repo) |`(hc|herdr|herdr-app|orca) |HC_TERMINAL_ID|HERDR_ENV|HERDR_PANE_ID|ORCA_TERMINAL_HANDLE'
 fail() { echo "multiplexers.test.sh: $*" >&2; exit 1; }
 [ -f multiplexers/README.md ] || fail "missing multiplexers/README.md"
 last=0

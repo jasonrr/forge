@@ -36,7 +36,7 @@ One implementer at a time; parallel implementers on one tree conflict.
 
 When every box is ticked, run /forge:review-branch against the draft PR. Review fixes land on the PR as follow-up commits.
 
-**Last action: report to your dispatcher.** If your brief named a dispatcher pane, your final act
+**Last action: report to your dispatcher.** If your brief named a dispatcher (a pane, a terminal or a handle), your final act
 on **every** exit path — all tasks done, blocked awaiting the operator, stopped by a stop
 condition, or abandoned — is the one-line report the brief specified:
 
@@ -48,4 +48,4 @@ report after it merged at level `yolo`, that was the exit report, and you send n
 yours: when the user's choice at its gate finishes the work (merged, or explicitly abandoned),
 it sends a final `done` (or `failed` for abandoned) so the dispatcher can clean up. Exiting without any report is the failure this contract
 exists to prevent: a silent exit looks exactly like a build still running. If your brief named
-no dispatcher pane you were invoked directly — no report, everything else unchanged.
+no dispatcher you were invoked directly — no report, everything else unchanged.
