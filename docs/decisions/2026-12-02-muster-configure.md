@@ -32,3 +32,5 @@ Standalone muster reads `~/.muster/config.toml` (`config.load_file`, about 40 ke
 - T1 commit a92c72c — deviation: none — parked: none
 - T2 commit fa7d1e7 — deviation: none (a follow-up commit trims an extra blank line, review p3) — parked: none
 - T3 commit a32d20a — deviation: none — parked: none
+- review commit e83dbc3 — deviation: problem() also sets config.standalone and refuses unknown keys; the gh approver confirm defaults to no when an approver is set; approver_login is stripped; kept models are not rewritten; a missing package or an unreadable file exits 2 with one line (setup.md names the reinstall command) — parked: https://github.com/jasonrr/forge/issues/213, https://github.com/jasonrr/forge/issues/214, https://github.com/jasonrr/forge/issues/215, https://github.com/jasonrr/forge/issues/216
+- review commit 27e0d6e — deviation: check=False on the gh call, for ruff — parked: none
