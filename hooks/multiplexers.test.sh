@@ -3,7 +3,7 @@
 # listed in SKILLS carry the pointer sentence; they and the skills in CLEAN carry none of those commands. Run from anywhere.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-ADAPTERS=(herdr-app herdr)
+ADAPTERS=(herdr-app herdr orca)
 SKILLS=(plan start shelve review-branch)
 CLEAN=(build)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")

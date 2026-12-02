@@ -542,3 +542,8 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 
 - Plan review started two fresh full-lens reviewers every round, with no word of the last findings → each round could raise new blocking findings and a sound plan used up its three rounds (RC-Data-Tools#244). Rounds after a fix are now one recheck reviewer, as a task's review is.
 - A pipeline flag saved one write before the goto that clears the step's sessions → a restart in that gap reads the old sessions under the new flag. Decide what a step reads from the sessions it has, not from a flag saved beside them.
+
+## multiplexer-adapters (2026-12-02)
+
+- `orca worktree create --agent … --prompt` on a folder Orca does not know as a repo → the error is `agent_session_operation_unknown` ('could not confirm the launch outcome'), not `repo_not_found`; check `orca repo show --repo path:<dir>` first.
+- `orca orchestration send` from a shell outside an Orca terminal → `no_active_sender_terminal`; only a session with `ORCA_TERMINAL_HANDLE` can send, so a report-back cannot be tested from another multiplexer.
