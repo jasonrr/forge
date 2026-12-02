@@ -2,6 +2,7 @@
 (docs/plans/2026-11-12-orca-host.md, "Live check"). Built on fake_herdr.World for git and `gh pr list`."""
 
 import json
+import shlex
 from pathlib import Path
 
 import muster.core as core
@@ -23,6 +24,7 @@ class OrcaWorld(World):
         super().__init__(tmp_path)
         self.repos = {}         # clone or folder path -> repo id
         self.visible = set()    # repo ids that show external worktrees
+        self.git_refuses = set()  # checkout paths git worktree remove refuses (a dirty tree, no --force)
         self.git_made = set()   # checkouts git made outside Orca: Orca opens terminals in them only while visible
         self.found_late = 0     # `worktree list` calls before Orca finds a visible git-made checkout (~16 s live)
         self.unfound = {}       # git-made path -> list calls left before Orca finds it
@@ -100,6 +102,8 @@ class OrcaWorld(World):
         self.hidden_agents = {}
 
     def dispatch(self, argv):
+        if argv[:2] == ["sh", "-c"]:
+            return self.shell(argv[2])
         if argv[0] == "orca":
             assert argv[-1] == "--json", argv
             return self.orca(argv)
@@ -108,6 +112,12 @@ class OrcaWorld(World):
         if argv == ["ps", "-A", "-o", "pid=,ppid=,command="]:
             return "".join(f"{pid} {ppid} {cmd}\n" for pid, (ppid, cmd) in self.procs.items())
         return super().dispatch(argv)
+
+    def shell(self, script):
+        """remove_argv's `sh -c` line, run step by step through this world; a step that fails stops the line."""
+        for step in script.split(" && "):
+            self.handle(shlex.split(step.replace(">/dev/null", " ")))
+        return ""
 
     def git(self, where, args):
         if args == ["worktree", "list", "--porcelain"]:
@@ -123,6 +133,15 @@ class OrcaWorld(World):
             self.worktree(where, branch, path)
             self.git_made.add(path)
             self.unfound[path] = self.found_late
+            return ""
+        if args == ["rev-parse", "--path-format=absolute", "--git-common-dir"]:
+            return f"{self.worktrees[where]['clone']}/.git\n"
+        if args[:2] == ["worktree", "remove"]:
+            path = args[-1]
+            if path in self.git_refuses and "--force" not in args:
+                raise core.CommandError(f"git -C {where}: exit 128\nfatal: '{path}' contains modified or untracked files, use --force to delete it")
+            del self.worktrees[path]
+            self.git_made.discard(path)
             return ""
         return super().git(where, args)
 
@@ -161,12 +180,6 @@ class OrcaWorld(World):
             self.worktree(clone, branch, path)
             self.terminal(self.wid(path), path, None)  # Orca opens one plain shell with the worktree
             return ok({"worktree": {"id": self.wid(path), "path": path, "branch": f"refs/heads/{branch}"}})
-        if verb == ["worktree", "rm"]:
-            path = opt("--worktree").removeprefix("path:")
-            del self.worktrees[path]
-            for h in [h for h, t in self.terminals.items() if t["worktreePath"] == path]:
-                self.close(h)
-            return ok({})
         if verb == ["worktree", "list"]:
             listed = []
             for path in self.worktrees:
@@ -251,6 +264,12 @@ class OrcaWorld(World):
             assert "--screen" in args
             return ok({"terminal": {"tail": [f"screen of {self.terminals[opt('--terminal')]['ptyId']}"]}})
         if verb == ["terminal", "close"]:
+            if "--all" in args:
+                path = opt("--worktree").removeprefix("path:")
+                closing = [h for h, t in self.terminals.items() if t["worktreePath"] == path]
+                for h in closing:
+                    self.close(h)
+                return ok({"closed": len(closing), "stopped": len(closing), "retiredSurfaces": True})
             self.close(opt("--terminal"))
             return ok({})
         raise AssertionError(argv)
