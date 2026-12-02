@@ -9,6 +9,7 @@ import importlib
 import json
 import os
 import re
+import signal
 import subprocess
 import time
 from pathlib import Path
@@ -180,11 +181,23 @@ class LaunchError(Exception):
 def run(argv, env=None, timeout=300):
     """Run one command and return its stdout. The only subprocess seam; tests replace it.
     `env` replaces the environment when given (the human's own gh login for a merge). `timeout`: seconds."""
-    # cron starts a tick every minute; a hung command must not let ticks pile up.
-    try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout, check=False, env=env)
-    except subprocess.TimeoutExpired:
-        raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s")) from None
+    # cron starts a tick every minute; a hung command must not let ticks pile up. Its own process group, stopped
+    # whole on a timeout (or on muster's own exit): a sandbox wrapper killed alone leaves its child running, holding
+    # its locks (srt's bash and uv, seen 2026-12-01), and the retry hangs on them.
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+                          start_new_session=True) as proc:
+        try:
+            stdout, stderr = proc.communicate(timeout=timeout)
+        except BaseException as error:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            proc.wait()  # not communicate(): a grandchild that left the group (setsid) may hold the pipes for ever
+            if isinstance(error, subprocess.TimeoutExpired):
+                raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s")) from None
+            raise
+    result = subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
     if result.returncode != 0:
         # Redacted here, where every CommandError is made: its text reaches card bodies and logs.
         detail = result.stderr.strip()
