@@ -39,3 +39,6 @@ Jason (2026-12-02): choose models for the other agents the way we do for Claude,
 ## Open question
 
 - Does Codex's `spawn_agent` take a model? If not, Codex subagents keep Codex's default. The build checks this live and says what it found.
+
+## Deviations
+- T1 commit 92afd05 — deviation: also edited engine/muster/pi.py (step 5 names its message; the Files list left it out) — parked: none
