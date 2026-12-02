@@ -2274,7 +2274,8 @@ def build_done(run, state, why, ans=None, merged=False, ask=True):
     review as at auto) and the run is finished. A question it did not settle (why) also opens a wait card with its
     lines, so the human is asked even with no coordinator running."""
     if not state.get("build_outcome"):  # saved first: a retry after a failed or cut step only finishes, never asks again
-        log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans, applied=why is None, handed_up=why)
+        log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans,
+                   applied=why is None and ((ans or {}).get("choice") != "merge" or merged), handed_up=why)
         state.update(asking=None, merging=None, build_outcome={"why": why, "ans": ans, "merged": merged, "ask": ask})
         save(run["card"], state)
     build_finish(run, state)
