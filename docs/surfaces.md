@@ -67,17 +67,17 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standal
 
 ## Words a person reads
 
-The skills ask "How do you want to hand this over?", and it has two answers. Home's Start work window asks "Where does it work?" in its place, with its own two labels for the same answers, and then "How much may it decide without you?".
+The skills and Home's Start work window ask one question, "Where does it work?", with two answers. Home's window gives each answer a shorter sentence of its own, and then asks "How much may it decide without you?".
 
-**Work on it together.**
-It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.
+**Full access.**
+It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
 
-**Hand it off.**
-It works by itself and carries on when you leave. It messages you when it has a question and when the work is
-ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send
-anything out. Each step is tested and checked by a second agent before the next one starts.
+**Sandboxed.**
+It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on
+when you leave, and messages you when it has a question and when the work is ready to look at. Each step is
+tested and checked by a second agent before the next one starts.
 
-A surface that cannot hand off does not draw that answer, and a surface that can only hand off does not ask. Labels, options, cards and chat text say "handed off", "shut in", "locked in", "by itself", "Release now", "Hold for later" and "live", and never name the engine. Command lines, code and this page may name it.
+A surface that cannot hand off does not draw that answer, and a surface that can only hand off does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "handed off", "shut in", "locked in", "by itself", "Release now", "Hold for later" and "live", and never name the engine. Command lines, code and this page may name it.
 
 ## The three shapes
 
@@ -133,7 +133,7 @@ The panel in `herdr/mods/forge/`. It reads each backend's `status --json`, refus
 
 ### Skill pack in a session
 
-A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. It can work on a task together with the person, or hand it off with `coordinate` when the engine is installed.
+A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. It can work on a task in the person's session (Full access), or hand it off (Sandboxed) with `coordinate` when the engine is installed.
 
 ### Hermes
 

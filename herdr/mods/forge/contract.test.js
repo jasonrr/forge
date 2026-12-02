@@ -155,6 +155,7 @@ const LOWER = /full access/; // case-sensitive: "Full access" is the name of an 
 test("full-access-sandboxed: no skill names the old question or its old answers", () => {
   for (const name of [...HAND, "setup", "coordinate"]) for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(skill(name), rx, name);
   assert.ok(skill("coordinate").includes('Offer "Full access" only when you are a session that can build in that checkout with forge\'s skills.'), "coordinate keeps the guard");
+  assert.doesNotMatch(readFileSync(new URL("../../../README.md", import.meta.url), "utf8"), /hand this over|hand the work over/i, "README.md");
   const routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
   for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(routing, rx, "hooks/routing.md");
   assert.ok(routing.includes('the answer to "Where does it work?" that the `build-with:` line names'), "hooks/routing.md");
