@@ -133,8 +133,11 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "How do you want to hand this over?",
     "**Work on it together.** It works in the conversation you are in. You see what it does and it asks you as it goes. If you stop, it stops.",
     "**Hand it off.** It works by itself and carries on when you leave. It messages you when it has a question and when the work is ready to look at. It is shut in with a copy of the code and nothing else: it cannot go online and cannot send anything out. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "grep '^decide:'", "--decide <level>", "ls-files --error-unmatch",
+    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "grep -m1 -xE 'decide: (ask|auto|yolo)'", "--decide <level>", "ls-files --error-unmatch",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
+    // decide-together: the level and the flags /forge:start passes on
+    "**The level.**", "after the arguments of the forge skill you were started with", "a line `decide: <level>` in your brief", "Ask nothing when you were started with `--hand-off`",
+    "At `auto` or `yolo`, ask nothing either", "Add `--agent <kind>` when you were started with `--agent <kind>`", "nothing on this machine can take a hand-off now",
   ]) assert.ok(first.includes(words), words);
   // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
   assert.doesNotMatch(first, /from a worktree/);
@@ -161,5 +164,5 @@ test("hand-off: each skill starts from its own written thing, and none sends a b
 
 test("words: no skill uses a word the design bans", () => {
   for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
-    assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b/i, name);
+    assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
 });
