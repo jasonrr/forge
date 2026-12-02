@@ -9,7 +9,7 @@ No fix before root cause. Symptom patches come back; time pressure makes guessin
 
 ## Or hand it off
 
-Go to **Handing off** below before you investigate, only when the human asked for the cause to be found, or found and fixed, without them, or the dev-loop file says `build-with: handed-off`. Otherwise work on it here. When nothing can be handed off, or the answer is **Work on it together**, work on it here.
+Go to **Handing off** below before you investigate, only when the human asked for the cause to be found, or found and fixed, without them, or the dev-loop file says `build-with: handed-off`, or you were started with `--hand-off` (then they want it found and fixed). Otherwise work on it here. When nothing can be handed off, or the answer is **Work on it together**, work on it here.
 
 For **Hand it off**: run `mktemp` and write the report to the file whose path it prints, in your own words: what is wrong, what was expected, the exact error text, how to reproduce it, and what you already ruled out. The agent that takes it is shut in and cannot read an issue or ask you, so the file must stand alone. A shell variable is gone by your next tool call, so begin the call that runs the launch with `REPORT=<that path>`. `<branch>` is `fix/<slug>`. Then pick one:
 

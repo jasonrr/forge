@@ -162,6 +162,20 @@ test("hand-off: each skill starts from its own written thing, and none sends a b
   for (const name of ["debug", "start"]) assert.doesNotMatch(skill(name), /(REPORT|BRIEF)=\$\(mktemp\)/, name);
 });
 
+test("decide-together: the ask points of plan, build, review-branch and debug read the level, in one order written once", () => {
+  assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default builder model"));
+  assert.equal(skill("plan").split("the line `decide: <level>` (always, `decide: ask` too: the builder's copy of the dev-loop file must not win over the level you were given)").length, 3); // both Dispatch briefs, ask too
+  assert.ok(skill("build").includes("when exactly one plan was found, take it"));
+  const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
+  for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
+    "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
+  assert.ok(skill("debug").includes("or you were started with `--hand-off`"));
+  const order = "The level is the first of these: a level the human said in this conversation; `--decide <level>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `decide: <level>` in your brief, which counts as the human's words; the first line of the dev-loop file here that is exactly `decide: ask`, `decide: auto` or `decide: yolo` (`grep -m1 -xE 'decide: (ask|auto|yolo)'`); that same line in the main checkout's dev-loop file when there is no dev-loop file here. Anything else, or nothing, is `ask`.";
+  for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) assert.ok(skill(name).includes(order), name);
+  assert.ok(routing.includes(order), "hooks/routing.md");
+  assert.ok(routing.includes("the merge follows /forge:review-branch's gate") && !routing.includes("no p1 open"), "routing.md points to the gate");
+});
+
 test("words: no skill uses a word the design bans", () => {
   for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
     assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
