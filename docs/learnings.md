@@ -553,3 +553,10 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - `contract.test.js` asserts on skill text (argv tables, a sentence count) → a plan that moves skill text must list those assertions and retarget them in the same task.
 - `orca worktree create --branch <taken name>` → Orca adds a number suffix and succeeds, so "stop if the branch exists" never fires; check the branch is free with git first and compare `.result.worktree.branch` (it is `refs/heads/<name>`).
 - A dispatch that checks the agent kind after it makes the checkout → the fallback ("build inline", "cd to the path") finds the branch taken and the plan moved; check the kind before anything is made.
+## agent-models (PR #200, 2026-12-02)
+
+- `gh pr view --json body` read through a tool that merges stderr into stdout picks up gh's "hint: … gh event listen" notice, and writing that back with `gh pr edit --body-file -` stacks the notice into the PR body each tick → read the body with `2>/dev/null` before editing it.
+- A skill that reads a new line from the gitignored dev-loop file inherits whatever seeding that skill does: build and review-branch copy the file into a fresh worktree, plan does not → a new dev-loop line read by plan is silently absent in a /forge:start worktree (issue #204).
+## muster: srt and uv (issue #199, 2026-12-02)
+
+- A role_prepare `uv sync` inside srt hung until the launch gave up ("no answer in 300 s"), while `curl` to the same host through the same wall answered in 0.3 s → uv's HTTP client asks macOS for its proxy settings (`SCDynamicStoreCreateWithOptions`, mach service `com.apple.SystemConfiguration.configd`) and srt's Seatbelt profile blocks that lookup by waiting, not by failing. `sandbox.profile` allows that one service. When a tool hangs inside the wall and works outside it, `sample <pid>` names the blocked call.

@@ -9,7 +9,7 @@ You are configuring, never assuming. This skill writes one file in the repo — 
 
 ## 1. Current state
 
-If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, lens edits, which answer is offered first when work is handed over (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `decide` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
+If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work is handed over (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `decide` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
 
@@ -34,8 +34,17 @@ default), `sonnet` (right when plans pin every task to sonnet or haiku), or `fab
 answer as `builder-model: <value>`.
 
 Say what the key is, in one line: it is the **default offered at dispatch, not a lock** —
-`/forge:plan` shows it prefilled and the human can override it per build. Only Claude- and
-Pi-kind panes consume it; other agent kinds launch bare, as today.
+`/forge:plan` shows it prefilled and the human can override it per build. Claude uses the word as its model. Codex, pi and omp use the model their line from section 3a gives the word, and start with their own default model when there is none.
+
+## 3a. Models for Codex, pi and omp
+
+Ask (use AskUserQuestion when available, multiSelect) which other agents you run forge in: Codex, pi, omp, or none. For each one picked, ask one free-text question (the answer typed as Other): its models as words `<word>=<model>` separated by spaces, for any of `haiku`, `sonnet`, `opus` and `fable`, with an example such as `sonnet=gpt-5.4 opus=gpt-6.2-sol`. A word left out keeps that agent's default for it. For pi and omp, say that provider/model (`openai/gpt-5.4`) is the safe form. Drop any word that is not one of the four, and say so. Write one line per agent that got at least one model, in this order: `haiku`, `sonnet`, `opus`, `fable`:
+
+    codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
+
+The lines are `codex-models:`, `pi-models:` and `omp-models:`. No agent picked writes no line.
+
+Say what the lines are, in one line: in that agent, reviewers use the `sonnet` model and builders the model of the `builder-model` word; a missing line or word keeps the agent's own default.
 
 ## 3b. Handing work over (only when it can be)
 
@@ -75,6 +84,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
     # dev loop
     routing: on
     builder-model: opus
+    codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
     build-with: together
     decide: ask
 
@@ -83,7 +93,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
     - invariants: ...
     - simplicity: ...
 
-The `build-with` line is there only when section 3b asked.
+The `build-with` line is there only when section 3b asked. A `<kind>-models:` line is there only for an agent section 3a got models for.
 
 Recap in two lines: what was written and where; that `rm .claude/dev-loop.md` (or `routing: off`) undoes everything.
 

@@ -153,15 +153,22 @@ def reviewer_model(repo):
 
 def tier(kind, model):
     """The model a role or pipeline session of kind gets for model: haiku, sonnet and opus are Claude Code's own
-    names, so for another kind its model_tiers entry; any other name (or "", the harness's default) as given."""
+    names, so for another kind its own `<kind>:<tier>` entry in model_tiers, else the entry with no kind; any other
+    name (or "", the harness's default) as given."""
     if kind == "claude" or model not in config.TIERS:
         return model
+    found = {}
     for item in config.settings["model_tiers"]:
         name, _, value = item.partition("=")
-        if name.strip() == model:
-            return value.strip()
-    raise core.LaunchError(f"model_tiers has no {model} entry: a {kind} role or pipeline needs one "
-                           f"(model_tiers: [\"{model}=<a {kind} model>\"])")
+        owner, _, word = name.rpartition(":")
+        if word.strip() == model and owner.strip() in ("", kind):
+            found[owner.strip()] = value.strip()
+    if kind in found:
+        return found[kind]
+    if "" in found:
+        return found[""]
+    raise core.LaunchError(f"model_tiers has no {model} entry for {kind}: a {kind} role or pipeline needs one "
+                           f"(model_tiers: [\"{kind}:{model}=<a {kind} model>\"])")
 
 
 def prepare_command(repo):

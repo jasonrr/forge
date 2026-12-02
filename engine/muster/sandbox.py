@@ -27,10 +27,14 @@ def srt():
 
 def profile(contract):
     """srt's settings: hidden paths unreadable, the contract's reads re-opened, writes only where it says (never
-    where it locks), its domains only."""
+    where it locks), its domains only. Cut test for configd: without it role_prepare's `uv sync` hangs until the
+    launch gives up; the service only reports network configuration, it writes nothing."""
     return {
         "network": {"allowedDomains": list(contract["network"]), "deniedDomains": [],
-                    "allowLocalBinding": bool(contract.get("loopback"))},
+                    "allowLocalBinding": bool(contract.get("loopback")),
+                    # macOS proxy settings, read-only. Without it uv (reqwest) waits for ever on its first request
+                    # inside the wall (https://github.com/jasonrr/forge/issues/199).
+                    "allowMachLookup": ["com.apple.SystemConfiguration.configd"]},
         "filesystem": {"denyRead": list(contract["hidden"]), "allowRead": list(contract["reads"]),
                        "allowWrite": list(contract["writes"]), "denyWrite": list(contract["locked"])},
     }

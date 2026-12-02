@@ -412,7 +412,8 @@ def test_a_pi_role_runs_inside_srt_by_its_path_name_with_the_contracts_wall_plus
                     "-e", str(agent / "pi_events.ts"), "--tools", "read,bash,edit,write,grep,find,ls",
                     "--model", "openai/gpt-5.4-mini"]
     assert json.loads(wall.read_text()) == {
-        "network": {"allowedDomains": ["api.openai.com"], "deniedDomains": [], "allowLocalBinding": False},
+        "network": {"allowedDomains": ["api.openai.com"], "deniedDomains": [], "allowLocalBinding": False,
+                    "allowMachLookup": ["com.apple.SystemConfiguration.configd"]},
         "filesystem": {"denyRead": ["/Users/me", "/data"],
                        "allowRead": [*CONTRACT["reads"], str(agent), exe],
                        "allowWrite": [*CONTRACT["writes"], str(agent)], "denyWrite": ["/Users/me/wt/.git"]},
