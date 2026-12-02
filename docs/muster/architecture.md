@@ -33,7 +33,7 @@ worktree's `.git` file points to.
 `launch --plan` or `launch --design` makes an ad-hoc role run (`"pipeline": true`) whose controller is `muster/pipeline.py`. The
 `flush` advances it once a minute; no agent holds the loop. State is `pipeline.json` in the run's folder, saved
 before every side effect, so a crash repeats an action rather than skipping one. A `--design` run begins with two planning steps: `plan` (one walled planner writes `docs/plans/<design>`) and
-`plan-review` (two reviewers side by side); when the plan holds, muster commits it with the design and the task
+`plan-review` (two reviewers side by side; after a fix round, one reviewer rechecks only the last blocking findings); when the plan holds, muster commits it with the design and the task
 loop starts. The task steps are `coder`, `review`,
 `branch-review`, `branch-fix`, `branch-rereview` and `conclude`, then `finished` (or `stopped`). Each step
 starts fresh role sessions in new tabs of the run's workspace. The check and the commit are the role run's own

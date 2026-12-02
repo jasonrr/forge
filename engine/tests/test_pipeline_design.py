@@ -629,16 +629,16 @@ def test_retry_at_the_plan_review_without_feedback_restarts_the_reviewers(dz):
 
 def test_retry_after_the_round_limit_in_the_plan_review_starts_a_planner(dz):
     write_plan(dz)
-    for _ in range(4):
+    for i in range(4):
         settle(dz)
-        reviewed(dz, ("p1",), ())
+        reviewed(dz, ("p1",), ()) if i == 0 else reviewed(dz, ("p1",))  # rounds 2 to 4: one recheck reviewer
     s = state(dz)
     assert len(requests(dz)) == 1 and s["step"] == "plan-review" and s["feedback"]
     answer(dz, "Retry")
     advance(dz)
     s = state(dz)
     assert s["step"] == "plan" and s["sessions"][0]["role"] == "planner" and s["plan_rounds"] == 3
-    assert "[ambiguity] finding p1" in brief(dz)
+    assert "[recheck] finding p1" in brief(dz)
 
 
 def test_a_planners_blocked_note_stops_and_after_a_retry_the_next_plan_is_judged(dz):
@@ -668,3 +668,38 @@ def test_a_codex_design_run_needs_every_tier_the_planner_may_write(env, board, m
     with pytest.raises(core.LaunchError, match=r"model_tiers.*haiku"):
         adhoc.launch_run(env["clone"]["path"], "fix/x", "Build it", None, design=str(env["design"]), agent="codex")
     assert calls(board, "create") == []
+
+
+def test_after_a_fix_round_one_reviewer_checks_only_the_last_findings(dz):
+    planned(dz)
+    reviewed(dz, ("p1",), ())
+    planned(dz)  # the planner's revision
+    s = state(dz)
+    [rec] = s["sessions"]
+    assert rec["role"] == "reviewer" and rec["tab"] == "plan-recheck"
+    assert Path(rec["out"]).name == "findings-plan-recheck.json"
+    text = brief(dz)
+    assert "> p1 real a.py:0: [ambiguity] finding p1 Scenario: it breaks" in text
+    assert "plan-reviewed.md" in text and "Report anything else only when it is a p1" in text
+    assert (runs.run_dir(dz["card"]) / "scratch" / "plan-reviewed.md").read_text() == PLAN
+
+
+def test_a_clean_recheck_commits_the_plan(dz):
+    planned(dz)
+    reviewed(dz, ("p1",), ())
+    planned(dz)
+    reviewed(dz, ("p3",))
+    s = state(dz)
+    assert s["step"] == "coder" and not s.get("plan_recheck") and dz["commits"][0]["message"] == "plan: 2026-11-28-x"
+
+
+def test_a_recheck_that_still_finds_a_p1_goes_back_and_is_checked_again(dz):
+    planned(dz)
+    reviewed(dz, ("p1",), ())
+    planned(dz)
+    reviewed(dz, ("p1",))
+    s = state(dz)
+    assert s["step"] == "plan" and s["plan_rounds"] == 2
+    planned(dz)
+    [rec] = state(dz)["sessions"]
+    assert rec["tab"] == "plan-recheck" and "[recheck] finding p1" in brief(dz)

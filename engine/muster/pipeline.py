@@ -9,6 +9,7 @@ import contextlib
 import json
 import os
 import re
+import shutil
 import stat
 import sys
 import time
@@ -483,6 +484,19 @@ def plan_review_brief(lens, name, out, lens_text, note=None):
     return text + (_note(_NOTE, note) if note else "")
 
 
+REVIEWED = "plan-reviewed.md"  # in the run's scratch: the plan the last review read, for the recheck to compare
+
+
+def plan_recheck_brief(name, feedback, reviewed, out, note=None):
+    """A plan review after a fix round: the blocking findings of the review before it, to confirm on the revised plan.
+    reviewed: the plan that review read."""
+    return (f"Recheck the revised plan `docs/plans/{name}` against its design `docs/decisions/{name}`. The plan "
+            f"the last review read is `{reviewed}`: compare the two. Report a finding below that is not fixed, and "
+            f"anything the revision itself breaks, at its own severity. Report anything else only when it is a p1.\n\n"
+            f"Write your findings to `{out}`. A finding's `where` is `docs/plans/{name}:<line>`.\n\n"
+            + DATA_NOTE + "\n\n" + feedback + (_note(_NOTE, note) if note else ""))
+
+
 def reviewer_brief(task, base, out, lens_text, note=None):
     return (f"Review only the change `git diff {base}..HEAD` against the task below. Write your findings to `{out}`.\n\n"
             f"## Lenses\n\n{lens_text}" + (_note(_RULING, note) + _RULING_HOLDS if note else "")
@@ -806,6 +820,15 @@ def begin(run, state):
                           out=str(out),
                           label=f"branch-{lens[0]}")
         return
+    if step == "plan-review" and state.get("plan_recheck"):  # after a fix round: one reviewer, the last findings
+        if not state["sessions"]:
+            out = directory / "scratch" / "findings-plan-recheck.json"
+            out.unlink(missing_ok=True)
+            start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
+                          plan_recheck_brief(state["design"], state["plan_recheck"], str(directory / "scratch" / REVIEWED),
+                                             str(out), state["note"]),
+                          out=str(out), label="plan-recheck")
+        return
     if step == "plan-review":  # side by side, as the branch reviewers; sessions[i] reviews through PLAN_LENSES[i]
         for lens in PLAN_LENSES[len(state["sessions"]):]:
             out = directory / "scratch" / f"findings-plan-{lens[0]}.json"
@@ -904,7 +927,8 @@ def advance(run):
         if state["step"] == "conclude" and skipped(state):
             return conclude_step(run, state)  # no session to wait for
         try:
-            wanted = {"branch-review": len(state["lenses"]), "plan-review": len(PLAN_LENSES)}.get(state["step"], 1)
+            wanted = {"branch-review": len(state["lenses"]),
+                      "plan-review": 1 if state.get("plan_recheck") else len(PLAN_LENSES)}.get(state["step"], 1)
             if not state["sessions"] or len(state["sessions"]) < wanted:
                 return begin(run, state)
             ensure_sessions(run, state)
@@ -1019,12 +1043,15 @@ def plan_review_step(run, state):
         return stop(run, state, f"the reviewer is blocked: {reason}")
     if state.get("plan_skipped"):  # the human accepted it: a crash or a stop after their Skip must not un-accept it
         return accept_plan(run, state, [])
-    found, why = lens_findings(PLAN_LENSES, state["sessions"])
+    found, why = lens_findings([["recheck", ""]] if state.get("plan_recheck") else PLAN_LENSES, state["sessions"])
     if why:
         return stop(run, state, why)
     keep(run, state, found)
     if blocking(found):
-        return plan_fix(run, state, quoted(blocking(found)))
+        # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
+        state["plan_recheck"] = quoted(blocking(found))
+        shutil.copyfile(plan_path(run, state), runs.run_dir(run["card"]) / "scratch" / REVIEWED)
+        return plan_fix(run, state, state["plan_recheck"])
     accept_plan(run, state, found)
 
 
@@ -1081,7 +1108,7 @@ def accept_plan(run, state, found):
     run["verify"] = tasks[0]["verify"]  # first: a crash after it leaves a planning run whose unused verify is right
     core.save_json(runs.run_dir(card) / "run.json", run)
     (runs.run_dir(card) / "plan.md").write_text(text)
-    state.update(tasks=tasks, at=0, feedback=None, note=None)
+    state.update(tasks=tasks, at=0, feedback=None, note=None, plan_recheck=None)
     goto(run, state, "coder")
 
 
