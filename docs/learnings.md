@@ -530,3 +530,4 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## decide-together (PR #188, 2026-12-01)
 
 - A build controller that awaits the Agent tool in a script loop → the tool returns at launch, not at the end, so every review and fix round started at once on one tree; dispatch one agent per turn and wait for its notification.
+- `.claude/dev-loop.md` is tracked in this repo, though AGENTS.md and the skills call it gitignored → a rule that reads the level from "the dev-loop file here" lets a branch set its own level; check `git ls-files .claude` before trusting a config file as the operator's (#191).
