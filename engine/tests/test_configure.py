@@ -30,11 +30,23 @@ def test_problem_names_what_require_refuses_and_restores_settings():
     assert config.settings == before
 
 
+def test_problem_does_not_need_hermes_and_restores_standalone(monkeypatch, tmp_path):
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.setattr(config.shutil, "which", lambda _name: None)
+    monkeypatch.setattr(config, "standalone", False)
+    assert configure.problem({"approver_login": "me", "approver_id": 7, "repos": ["o/a"]}, {}) is None
+    assert config.standalone is False
+
+
+def test_problem_refuses_unknown_keys():
+    assert configure.problem({}, {"bogus": 1}) == "muster: unknown settings ['bogus']"
+
+
 class Script:
     """Answers in order, whatever the method; records each question."""
 
     def __init__(self, *answers):
-        self.answers, self.asked = list(answers), []
+        self.answers, self.asked, self.defaults = list(answers), [], []
 
     def _next(self, message):
         self.asked.append(message)
@@ -47,6 +59,7 @@ class Script:
         return self._next(message)
 
     def confirm(self, message, default):
+        self.defaults.append(default)
         return self._next(message)
 
 
@@ -84,3 +97,41 @@ def test_main_without_a_terminal_asks_nothing(home, monkeypatch):
     monkeypatch.setattr("sys.stdin.isatty", lambda: False)
     assert configure.main(None) == 2
     assert not (home / "config.toml").exists()
+
+
+GOOD = 'repos = ["o/a"]\napprover_login = "me"\napprover_id = 7\n'
+
+
+def test_a_different_gh_login_does_not_default_to_replacing_the_approver(home, monkeypatch):
+    monkeypatch.setattr(configure, "gh_user", lambda: ("bot", 999))
+    ask = Script(False, "me", "7", "o/a", "herdr", "claude", "", False, False, False)
+    configure.ask_all(ask, {"approver_login": "me", "approver_id": 7, "repos": ["o/a"]})
+    assert ask.defaults[0] is False
+
+
+def test_approver_login_is_stripped(home):
+    ask = Script(" me ", "7", "o/a", "herdr", "claude", "", False, False, False)
+    assert configure.ask_all(ask, {})["approver_login"] == "me"
+
+
+def test_keeping_every_model_changes_nothing(home):
+    (home / "config.toml").write_text(GOOD + 'model_tiers = ["codex:opus=o", "codex:sonnet=s"]\n')
+    ask = Script("me", "7", "o/a", "herdr", "claude", "", True, "", "s", "o", False, False)
+    assert configure.main(None, ask) == 0
+    assert (home / "config.toml").read_text().endswith('"codex:sonnet=s"]\n')
+    assert not list(home.glob("config.toml.bak-*"))
+
+
+def test_missing_questionary_or_tomlkit_is_one_line(home, monkeypatch, capsys):
+    def missing():
+        raise ImportError("questionary")
+
+    monkeypatch.setattr("sys.stdin.isatty", lambda: True)
+    monkeypatch.setattr(configure, "Questions", missing)
+    assert configure.main(None) == 2
+    assert "needs questionary and tomlkit" in capsys.readouterr().err
+
+
+def test_an_unreadable_config_is_refused_not_a_traceback(home):
+    (home / "config.toml").write_bytes(b"\xff\xfe")
+    assert configure.main(None, Script()) == 2

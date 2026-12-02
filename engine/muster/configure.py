@@ -12,6 +12,8 @@ import time
 from . import config
 
 AGENTS = ("codex", "pi", "omp")  # the kinds model_tiers maps (claude uses the tier names as they are)
+NEEDS = ("muster configure needs questionary and tomlkit: reinstall muster "
+         "(uv tool install --editable <checkout>/engine --reinstall)")
 HOSTS = ("herdr", "orca", "herdr-core")
 
 
@@ -46,8 +48,12 @@ def apply(text, values):
 def problem(values, current):
     """config.require()'s refusal of the settings current (the file's) plus values would make, or None.
     config.settings is restored afterwards."""
-    saved = dict(config.settings)
+    saved, was = dict(config.settings), config.standalone
+    unknown = sorted(set(current) - set(config.DEFAULTS))
+    if unknown:
+        return f"muster: unknown settings {unknown}"
     try:
+        config.standalone = True  # as load_file: require() must not look for Hermes
         config.settings.clear()
         config.settings.update({**config.DEFAULTS, **current, **values, "notify_topics": False})  # as load_file: no chat standalone
         config.require()
@@ -55,6 +61,7 @@ def problem(values, current):
     except config.ConfigError as error:
         return str(error)
     finally:
+        config.standalone = was
         config.settings.clear()
         config.settings.update(saved)
 
@@ -111,14 +118,18 @@ def main(args, ask=None):
               file=sys.stderr)
         return 2
     path = config.home() / "config.toml"
-    text = path.read_text() if path.exists() else ""
     try:
+        text = path.read_text() if path.exists() else ""
         current = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as error:
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as error:
         print(f"muster configure: {path}: {error}", file=sys.stderr)
         return 2
     try:
         ask = ask or Questions()
+    except ImportError:
+        print(NEEDS, file=sys.stderr)
+        return 2
+    try:
         values = ask_all(ask, current)
         values = {key: value for key, value in values.items() if value != current.get(key, config.DEFAULTS[key])}
         if not values:
@@ -134,10 +145,15 @@ def main(args, ask=None):
     except KeyboardInterrupt:
         print("muster configure: stopped, nothing written", file=sys.stderr)
         return 130
+    try:
+        new = apply(text, values)
+    except ImportError:
+        print(NEEDS, file=sys.stderr)
+        return 2
     path.parent.mkdir(parents=True, exist_ok=True)
     if path.exists():
         shutil.copy2(path, path.with_name(f"config.toml.bak-{time.strftime('%Y%m%d-%H%M%S')}"))  # one per run: none overwritten
-    path.write_text(apply(text, values))
+    path.write_text(new)
     print(f"muster configure: wrote {path}")
     return 0
 
@@ -150,11 +166,11 @@ def ask_all(ask, current):
     values = {}
     found = gh_user()
     if found and found != (get("approver_login"), get("approver_id")) and ask.confirm(
-            f"Approver: use your gh login {found[0]} (id {found[1]})?", True):
+            f"Approver: use your gh login {found[0]} (id {found[1]})?", not get("approver_login")):
         values["approver_login"], values["approver_id"] = found
     else:
         values["approver_login"] = ask.text("approver_login: the GitHub login whose label approves work",
-                                            get("approver_login"))
+                                            get("approver_login")).strip()
         values["approver_id"] = int(ask.text("approver_id: that account's numeric id", str(get("approver_id") or ""),
                                              validate=lambda s: (s.isascii() and s.isdigit()) or "a number"))
     repos = ask.text("repos: one owner/name (or owner/name=/path) per line; Esc then Enter to finish", "\n".join(get("repos")), multiline=True)
@@ -169,6 +185,7 @@ def ask_all(ask, current):
             check = provider_model if agent in ("pi", "omp") else None
             models = {tier: ask.text(f"{agent} {tier}: blank for none", have.get(tier, ""), validate=check)
                       for tier in config.TIERS}
-            tiers = with_tiers(tiers, agent, models)
+            if {t: m for t, m in models.items() if m} != have:
+                tiers = with_tiers(tiers, agent, models)
     values["model_tiers"] = tiers
     return values
