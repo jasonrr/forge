@@ -40,8 +40,21 @@ printf 'routing: on\n' > "$t/nested/sub/.claude/dev-loop.md"
 mkdir -p "$t/sp /.claude" "$t/sp /a"; git -C "$t/sp " init -q
 printf 'routing: on\n' > "$t/sp /.claude/dev-loop.md"
 (cd "$t/sp /a" && env -u CLAUDE_PROJECT_DIR bash "$here/session-start.sh") | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
+# The level line (docs/decisions/2026-12-01-decide-together.md): after the block, only for decide: auto or yolo, only while routing is on.
+mkdir -p "$t/auto/.claude" "$t/yolo/.claude" "$t/bad/.claude" "$t/offauto/.claude"
+printf 'routing: on\ndecide: auto\n' > "$t/auto/.claude/dev-loop.md"
+printf 'routing: on\ndecide: yolo\n' > "$t/yolo/.claude/dev-loop.md"
+printf 'routing: on\ndecide: always\n' > "$t/bad/.claude/dev-loop.md"
+printf 'routing: off\ndecide: auto\n' > "$t/offauto/.claude/dev-loop.md"
+run "$t/auto" | jq -e '.hookSpecificOutput.additionalContext | test("</dev-loop>\nThis repository.s level is auto[.]\n$")' >/dev/null
+run "$t/yolo" | jq -e '.hookSpecificOutput.additionalContext | test("</dev-loop>\nThis repository.s level is yolo[.]\n$")' >/dev/null
+run "$t/bad" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>") and (test("This repository.s level") | not)' >/dev/null
+run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("This repository.s level") | not' >/dev/null
+[ -z "$(run "$t/offauto")" ]
 node --experimental-strip-types --no-warnings --input-type=module -e '
-const { routingEnabled } = await import(process.argv[1]);
+const { routingEnabled, levelLine } = await import(process.argv[1]);
+const lv = ["auto", "yolo", "bad", "new"].map((d) => levelLine(`${process.argv[2]}/${d}`));
+if (lv.join("|") !== "This repository\x27s level is auto.|This repository\x27s level is yolo.||") throw new Error(`routing.ts level line disagrees with hook: ${lv}`);
 const got = ["new", "old", "off", "none", "locked", "gitrepo/a/b", "nested/sub", "nested", "blocked", "blk2/s", "sp /a"].map((d) => routingEnabled(`${process.argv[2]}/${d}`));
 if (got.join() !== "true,true,false,false,false,true,true,false,false,true,true") throw new Error(`routing.ts disagrees with hook: ${got}`);
 ' "file://$here/../pi/extensions/routing.ts" "$t"
