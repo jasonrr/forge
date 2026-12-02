@@ -31,3 +31,4 @@ Standalone muster reads `~/.muster/config.toml` (`config.load_file`, about 40 ke
 
 - T1 commit a92c72c — deviation: none — parked: none
 - T2 commit fa7d1e7 — deviation: none (a follow-up commit trims an extra blank line, review p3) — parked: none
+- T3 commit a32d20a — deviation: none — parked: none
