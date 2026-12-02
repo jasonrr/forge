@@ -9,7 +9,7 @@ You are configuring, never assuming. This skill writes one file in the repo — 
 
 ## 1. Current state
 
-If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, lens edits, which answer is offered first when work is handed over (section 3b) — then apply just that and stop. A file written before the `builder-model` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
+If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, lens edits, which answer is offered first when work is handed over (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `decide` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
 
@@ -50,6 +50,20 @@ If `command -v muster` succeeds, `muster status --json` fails and `${MUSTER_HOME
     approver_id = <gh api user -q .id>
     host = "<herdr-core when $HC_TERMINAL_ID is set, herdr when HERDR_ENV=1, else ask: herdr, orca or herdr-core>"
 
+## 3c. How much an agent decides
+
+Ask this whether or not section 3b asked anything: the level also holds for work done together in a session. Ask (use AskUserQuestion when available), in exactly these words:
+
+> How much may an agent decide without you?
+>
+> - **Ask** (default). It asks you each question.
+> - **Auto.** It takes the usual answer for small questions. The design and the merge stay yours.
+> - **Yolo.** It also merges when the tests and the review pass.
+
+Write the answer as the exact line `decide: ask`, `decide: auto` or `decide: yolo`.
+
+Say what the key is, in one line: it is the level every skill and the Herdr panel start from, not a lock. A level the human says in a session, or `--decide` on /forge:start, wins over it.
+
 ## 4. Reviewer lenses — scan, propose, confirm
 
 Read the repo before proposing: CLAUDE.md (especially invariants / gotchas / "do not fix" sections), migration dirs or persisted formats, auth and input-parsing surfaces, protocol surfaces (MCP, APIs), UI/TUI code. Propose 2–3 lenses (a branch review runs only the first three in file order), one line each — `name: charter`, where the charter says what to attack and what counts as p1 for that lens. Always include `correctness` and `simplicity` (simplicity findings cap at p2). Add an `invariants` lens whenever the repo documents frozen contracts — its charter IS that list, compressed. Confirm with the user (AskUserQuestion multiSelect when available, user can edit via Other).
@@ -62,6 +76,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
     routing: on
     builder-model: opus
     build-with: together
+    decide: ask
 
     ## Lenses
     - correctness: ...

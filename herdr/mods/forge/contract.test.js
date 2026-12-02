@@ -184,6 +184,13 @@ test("decide-together: /forge:start takes the level and the hand-off flags, and 
   assert.ok(text.indexOf("**Started with `--hand-off`**") < text.indexOf("**A small job can be handed off instead**"));
 });
 
+test("decide-together: setup asks the level and writes the exact line", () => {
+  const text = skill("setup");
+  for (const w of ["How much may an agent decide without you?", "**Ask** (default). It asks you each question.",
+    "**Auto.** It takes the usual answer for small questions. The design and the merge stay yours.", "**Yolo.** It also merges when the tests and the review pass.",
+    "`decide: ask`, `decide: auto` or `decide: yolo`", "    decide: ask\n"]) assert.ok(text.includes(w), w);
+});
+
 test("words: no skill uses a word the design bans", () => {
   for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
     assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
