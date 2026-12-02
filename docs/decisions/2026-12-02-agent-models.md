@@ -33,7 +33,7 @@ Jason (2026-12-02): choose models for the other agents the way we do for Claude,
 ## Cut and why
 
 - **`fable` as a muster tier.** Muster's plans and pipeline use only `haiku`, `sonnet`, `opus` today. Add it when a plan needs it.
-- **Muster reading the dev-loop file.** Muster keeps its own settings, as it does for every other key. The two use the same form, so one can be copied to the other.
+- **Muster reading the dev-loop file.** Muster keeps its own settings, as it does for every other key. The two use the same `<word>=<model>` form, so one can be copied to the other for `haiku`, `sonnet` and `opus` (muster has no `fable` and refuses a model with `:` in it).
 - **Home choosing a model.** Home passes no model for any agent today.
 
 ## Open question
