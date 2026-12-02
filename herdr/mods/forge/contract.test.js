@@ -116,7 +116,7 @@ test("herdr review: the brief reaches the pane as a file, never as a shell argum
   // The brief carries standard.md, whose backticks a shell would run inside double quotes.
   const text = skill("review-branch");
   assert.ok(!text.includes('"<brief>"'));
-  assert.ok(text.includes('herdr agent prompt <pane-id> "Read <TREE>/.review-<n>.md, delete it, then follow it."'));
+  assert.ok(adapter("herdr").includes('herdr agent prompt <pane-id> "Read <TREE>/.review-<n>.md, delete it, then follow it."'));
 });
 
 const HAND = ["brainstorm", "plan", "debug", "start"];

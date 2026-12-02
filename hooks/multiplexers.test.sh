@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ADAPTERS=(herdr-app herdr)
-SKILLS=(plan)
+SKILLS=(plan start shelve review-branch)
 CLEAN=(build)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")
 SUBS=("### Checkout" "### Agent" "### A space you opened" "### The space you are in")
