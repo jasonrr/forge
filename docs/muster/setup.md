@@ -176,7 +176,7 @@ blocked and says so.
 - **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`) with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by your Hermes agent when you ask it to send it. A design approval or revision from the channel is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
 - **Session end.** Codex reports no session end muster can tell from `/new` or `/clear`, so muster registers none: a Codex run whose pane no longer runs Codex is ended by the next flush.
 - **No permission bridge** for these kinds.
-- **Hosts.** herdr TUI, herdr-core and Orca can host plain runs (Orca untested live); pi and omp roles need herdr-core.
+- **Hosts.** herdr TUI, herdr-core and Orca can host plain runs (Orca: a Claude run's checkout, start, state and removal were proven live on 2026-12-02; Codex, pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
 - **macOS permission dialog.** The first time Codex runs in a new place, macOS may show a permission dialog that blocks every Codex process until a person answers it (seen 2026-11-29: all Codex commands hung for 15 minutes). If Codex runs hang, look for the dialog and answer it.
 
 ### Operating profile
@@ -256,6 +256,8 @@ The herdr TUI stays the default. Set `host: orca` to run new work in Orca instea
   terminal or one with no agent.
 - Orca's CLI cannot remove a folder project, so a `hermes muster open` folder stays listed in Orca. Closing the
   workspace closes only its muster terminal.
+- Muster removes a finished run's checkout with `orca terminal close --all` and git's own `worktree remove`; Orca
+  drops the workspace from its sidebar by itself. `orca worktree rm` did not finish on Orca CLI 1.4.272 with app 1.4.259.
 
 ### Using herdr-core
 

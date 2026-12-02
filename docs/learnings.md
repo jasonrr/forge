@@ -546,3 +546,8 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: srt and uv (issue #199, 2026-12-02)
 
 - A role_prepare `uv sync` inside srt hung until the launch gave up ("no answer in 300 s"), while `curl` to the same host through the same wall answered in 0.3 s → uv's HTTP client asks macOS for its proxy settings (`SCDynamicStoreCreateWithOptions`, mach service `com.apple.SystemConfiguration.configd`) and srt's Seatbelt profile blocks that lookup by waiting, not by failing. `sandbox.profile` allows that one service. When a tool hangs inside the wall and works outside it, `sample <pid>` names the blocked call.
+
+## muster: orca-host-live (2026-12-02)
+
+- Trusting `orca worktree rm` as the one removal command → on CLI 1.4.272 with app 1.4.259 it never finishes (files deleted, git's entry left, `worktree_removal_in_progress` after 180 s), so every Orca cleanup failed; remove with `orca terminal close --worktree path:<p> --all` and `git worktree remove`, as herdr-core does.
+- An Orca error reply with `"_meta": {"runtimeId": null}` → the CLI gave up waiting on the app; the app may still be doing the work.

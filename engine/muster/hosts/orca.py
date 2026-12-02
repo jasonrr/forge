@@ -1,7 +1,7 @@
 """orca: muster's runs in Orca: a checkout, a terminal titled with the agent's name, Claude typed into it.
 
-Every shape here was checked live on 2026-11-12 (docs/plans/2026-11-12-orca-host.md, "Live check"). Orca's terminal
-handles go stale when Orca restarts, and its rows come back orphaned (no title, no agent, recordedPaneKey = the old
+Every shape here was checked live on 2026-11-12 (docs/plans/2026-11-12-orca-host.md, "Live check"). The live test passed again on 2026-12-02 against CLI 1.4.272, once removal
+stopped using `orca worktree rm` (remove_argv). Orca's terminal handles go stale when Orca restarts, and its rows come back orphaned (no title, no agent, recordedPaneKey = the old
 tab:leaf), so muster's pane is its own durable key, "orca:<worktree id>#<title>#<tab id>:<leaf id>", resolved on
 every call. An orphaned match is unknown, never gone. Orca's agent detection rides on its wrapper around `claude`
 in its shells (a shim first on the shell's PATH), so Claude is typed into a shell; a role run's `env -i` line keeps
