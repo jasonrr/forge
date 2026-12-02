@@ -217,3 +217,9 @@ test("agent-models: plan, build and review-branch map a model word through the a
   const plan = skill("plan");
   for (const w of ["`\"-m\",\"<builder model>\"`", "`[\"pi\",\"--model\",\"<builder model>\"]`", "`[\"omp\",\"--model\",\"<builder model>\"]`"]) assert.ok(plan.includes(w), w);
 });
+
+test("agent-models: setup asks the other agents' models and writes one line each", () => {
+  const s = skill("setup");
+  for (const w of ["## 3a. Models for Codex, pi and omp", "`codex-models:`", "`pi-models:`", "`omp-models:`", "`<word>=<model>`", "provider/model"]) assert.ok(s.includes(w), w);
+  assert.ok(!s.includes("other agent kinds launch bare"));
+});
