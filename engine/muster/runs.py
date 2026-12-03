@@ -272,7 +272,7 @@ def flush_command(args=None):
 
 
 def flush(args=None):
-    from . import adhoc, pipeline  # lazy: both import runs at module level
+    from . import adhoc, conflicts, pipeline  # lazy: they import runs at module level
 
     core.prepare_env()
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -295,7 +295,12 @@ def flush(args=None):
                 events.drain(directory)
                 adhoc.end_wait(load(card))
                 if load(card).get("closed") and not pending(card):
-                    adhoc.revised(load(card))  # a revision whose stop made no review card, or that stopped unfinished
+                    # A revision whose stop made no review card, or that stopped unfinished. A pull request that conflicts.
+                    for look in (adhoc.revised, conflicts.notice):
+                        try:
+                            look(load(card))
+                        except ERRORS as error:  # one that keeps failing must not hide the other
+                            log(f"{card} flush: {error}")
                     continue
                 drain(card)
                 current = load(card)

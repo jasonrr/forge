@@ -49,6 +49,7 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
                 "changed from it) {what}.",
     "debug": "There is no cause to go on with, so this ends the run, like Stop.",
 }
+LANDS_STOP_SAYS = "End the run here. The pull request stays as it is, with its conflicts."
 RETRY_SAYS = "Run this step again with a fresh agent. To give it a hint, type the hint instead of tapping."
 STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a draft."
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
@@ -637,6 +638,8 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
     rec.update(tools=list(roles.get(role)["tools"]), role=role, out=out, brief=brief)
     if run.get("worktree"):  # a later session reuses the run's checkout
         rec.update(path=run["worktree"], planned=run["worktree"], workspace=run.get("workspace"))
+    elif run.get("lands"):
+        rec["adopt"] = True  # its branch already holds the merge to resolve (conflicts.notice)
     if role == "orchestrator":  # kept apart: goto and close_sessions close a step's sessions, never this one
         rec["open"] = True  # until heard() reads its answer; saved with the record, so a crash cannot lose it
         state["orchestrator"] = rec
@@ -670,6 +673,8 @@ def ensure_sessions(run, state):
     def prepare(rec, git_dir):
         if own(rec):
             run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
+        if run.get("lands"):
+            rec.pop("reused", None)  # those commits are its task, which the brief describes
         adhoc.role_prepare(run, rec["path"], git_dir)  # records where git lives, runs the repo's prepare, once
         if state.get("design"):  # after role_prepare's untracked list, so the first commit carries the design
             place_design(run, rec["path"], state["design"])
@@ -923,12 +928,19 @@ def advance(run):
             return
         if status != "ready":
             return
+        if run.get("lands"):
+            from . import conflicts  # lazy: conflicts imports pipeline
+
+            if conflicts.over(run, state):
+                return
         if state["step"] == "build":
             return build_step(run, state)  # no request and no step session
         if state["request"] and not answer(run, state):
             return
         if state["step"] == "root-cause":
             return ask_root_cause(run, state)  # no session to wait for
+        if state["step"] == "land":
+            return conflicts.land(run, state)  # no session to wait for
         tasks = state["tasks"]
         if state["step"] in TASK_STEPS and (state["at"] >= len(tasks) or tasks[state["at"]]["state"] != "pending"):
             return next_task(run, state)  # a crash after a skip or a tick was saved
@@ -1160,7 +1172,8 @@ def coder_step(run, state):
                         pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
-    if publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"]):
+    if publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"]) and (
+            task.get("fix") or not run.get("lands")):  # a merge can be right as git left it: its reviewer says
         return stop(run, state, "the coder changed nothing for this task")
     state.update(pr=publish.pr_url(run), feedback=None)
     goto(run, state, "review")
@@ -1597,7 +1610,7 @@ def fix(run, state, feedback, found=None):
     # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
     # round. Accepted: it errs toward asking the human sooner.
     if task["rounds"] > MAX_ROUNDS:
-        if found and not any(f["severity"] == "p1" for f in found):
+        if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
             return park(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds")
     else:
@@ -1687,6 +1700,8 @@ def next_task(run, state):
 def finish_tasks(run, state):
     """Every task is done or skipped: the branch review, or straight to the end when nothing was built."""
     state["at"] = len(state["tasks"])
+    if run.get("lands"):  # the task's review read the whole resolution
+        return goto(run, state, "land")
     if not any(t["state"] == "done" for t in state["tasks"]):
         return goto(run, state, "conclude")
     every = lenses(review_lenses(run))
@@ -1700,7 +1715,7 @@ def subject(state):
         task = state["tasks"][state["at"]]
         return f"Task {task['n']} of {len(state['tasks'])}, *{adhoc.said(task['title'], 120)}*"
     return {"debug": "Finding the cause", "root-cause": "Finding the cause", "plan": "The plan",
-            "plan-review": "The plan", "conclude": "The pull request"}.get(state["step"], "The branch review")
+            "plan-review": "The plan", "conclude": "The pull request", "land": "The pull request"}.get(state["step"], "The branch review")
 
 
 def still_open(state):
@@ -1739,7 +1754,7 @@ def retry_because(why):
 
 
 def where(state):
-    if state["step"] == "build":
+    if state["step"] in ("build", "land"):
         return "the pull request"
     if state["step"] in ("debug", "root-cause"):
         return "the root cause"
@@ -1783,17 +1798,19 @@ def stop(run, state, why, unpushed=False):
             decide += "\n\n" + orchestrator.lines(note)
         text = (f"{decide}\n\nThe run for {adhoc.said(run['title'], 120)} stopped.\n\n"
                 f"{what_stopped(run, state, why)}\n\n{pick}")
+        options = [{"label": "Retry", "description": RETRY_SAYS},
+                   {"label": "Skip",
+                    "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
+                    SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
+                   {"label": "Stop the pipeline", "description": LANDS_STOP_SAYS if run.get("lands") else STOP_SAYS}]
+        if run.get("lands"):
+            del options[1]  # half a merge is no merge
         # No core.display: the channel applies it to question text itself (channels/shared.py).
         req = decisions.create(
             "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
             run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            questions=[{"text": text, "own_pick": pick, "header": QUESTION_HEADER, "multi": False, "options": [
-                {"label": "Retry", "description": RETRY_SAYS},
-                {"label": "Skip",
-                 "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
-                 SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
-                {"label": "Stop the pipeline", "description": STOP_SAYS}]}],
-            choices=[CHOICES])
+            questions=[{"text": text, "own_pick": pick, "header": QUESTION_HEADER, "multi": False, "options": options}],
+            choices=[[o["label"] for o in options]])
     state["request"] = req["id"]
     save(card, state)
     if req.get("holder") and orchestrated(run, state, req, klass):
@@ -1887,8 +1904,8 @@ def act(run, state):
 def skip(run, state):
     if state.get("by") == "orchestrator":
         state["skipped_by"] = WHO
-    if state["step"] == "debug":
-        return halt(run, state)  # no root cause to go on with
+    if state["step"] == "debug" or run.get("lands"):
+        return halt(run, state)  # no root cause, or no merge, to go on with
     if state["step"] in PLAN_STEPS:  # never publish.discard here: it would drop the plan file
         if state["step"] == "plan":
             return halt(run, state)  # no plan to go on with
@@ -1940,8 +1957,14 @@ def halt(run, state):
     close_sessions(run, state)
     close_orchestrator(run, state)
     if events.status(card) == "ready":
-        pr = f"The pull request stays a draft: {state['pr']}" if state["pr"] else "No pull request was opened."
+        pr = (f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this card."
+              if run.get("lands") else f"The pull request stays a draft: {state['pr']}" if state["pr"] else
+              "No pull request was opened.")
         core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}")
+    if run.get("lands"):
+        from . import conflicts  # lazy: conflicts imports pipeline
+
+        conflicts.remove(run)
     state["step"] = "stopped"
     answered(run, state)
 

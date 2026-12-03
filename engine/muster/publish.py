@@ -62,8 +62,10 @@ def closing(run, text):
 
 
 def open_prs(run):
+    """The pull requests of the run's branch; a conflict run's (muster.conflicts) is the one it lands on."""
     return [pr for pr in json.loads(core.run(
-        ["gh", "pr", "list", "-R", run["repo"], "--head", run["branch"], "--state", "all", "--json", "url,state"],
+        ["gh", "pr", "list", "-R", run["repo"], "--head", (run.get("lands") or run)["branch"], "--state", "all",
+         "--json", "url,state"],
         env=bot_env())) if pr["state"] in ("OPEN", "MERGED")]
 
 
@@ -172,14 +174,19 @@ def discard(run):
     core.run([*git_of(run), "reset", "-q", "--hard", "HEAD"], env=repo_only_env())
 
 
+def author(run):
+    """The author is the operator's, read from their own config; the commit itself reads only the clone's."""
+    return [arg for key in ("user.name", "user.email")
+            for arg in ("-c", f"{key}={core.run(['git', '-C', run['clone'], 'config', key]).strip()}")]
+
+
 def publish(run, message=None, draft=False, pr_body=None):
+    """Commit what is staged, push it and open the pull request. A conflict run only commits: conflicts.land pushes."""
     git = git_of(run)
     if core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
-        # The author is the operator's, read from their own config; the commit itself reads only the clone's.
-        name = core.run(["git", "-C", run["clone"], "config", "user.name"]).strip()
-        email = core.run(["git", "-C", run["clone"], "config", "user.email"]).strip()
-        core.run([*git, "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-q", "--no-verify",
-                  "-m", message or run["title"]], env=repo_only_env())
+        core.run([*git, *author(run), "commit", "-q", "--no-verify", "-m", message or run["title"]], env=repo_only_env())
+    if run.get("lands"):
+        return
     if not ahead(run):
         raise core.LaunchError(f"the {run['role']} changed nothing: there is nothing to publish")
     core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())
@@ -203,6 +210,8 @@ def view(run, fields):
 
 
 def set_body(run, text):
+    if run.get("lands"):
+        return  # the pull request is another run's
     text = closing(run, text)
     url, now = view(run, "body,isDraft")
     if now["body"] != text:
@@ -211,6 +220,8 @@ def set_body(run, text):
 
 def comment(run, text, marker):
     """Post once per marker: a replay reads the comments back first."""
+    if run.get("lands"):
+        return  # as set_body
     if not re.fullmatch(r"[a-z0-9-]+", marker):
         raise core.LaunchError(f"bad comment marker: {marker[:50]}")
     line = f"<!-- muster:{marker} -->"

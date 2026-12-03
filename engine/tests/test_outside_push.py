@@ -7,6 +7,7 @@ import subprocess
 import pytest
 
 import muster.adhoc as adhoc
+import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
@@ -51,6 +52,7 @@ def outside(request, board, tmp_path, monkeypatch):
             raise core.CommandError(f"{argv}: {done.stderr}")
         return done.stdout
     monkeypatch.setattr(core, "run", run)
+    monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
     role = {"role": request.param, "verify": "true", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
             "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()} if request.param else {}
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, **role, "worktree": str(tree), "closed": True})
