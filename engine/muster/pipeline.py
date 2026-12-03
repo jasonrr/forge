@@ -316,8 +316,8 @@ def _words(text, cap):
     if len(text) <= cap:
         return text
     cut = text[:cap - 1]
-    if not text[cap - 1].isspace() and " " in cut:
-        cut = cut.rsplit(" ", 1)[0]
+    if not (text[cap - 1].isspace() or cut[-1].isspace()):
+        cut = cut.rsplit(None, 1)[0]  # a single word longer than cap stays cut mid-word
     return cut.rstrip() + "…"
 
 
@@ -338,7 +338,7 @@ def read_answer(path, choices):
         value = "" if data.get(key) is None else data[key]
         if not isinstance(value, str):
             return None, f"the answer's {key} is not text"
-        value = _data(value, len(value))
+        value = _data(value, None)  # no cap here: redaction can lengthen it, and _words says where it cuts
         got[key] = _words(value.strip() if key == "note" else " ".join(value.split()), cap)
     if got["choice"] not in [*choices, "ask"]:
         return None, f"the answer's choice {got['choice']!r} is not one of the choices"
@@ -1525,7 +1525,7 @@ def ask_root_cause(run, state):
             req = decisions.create(
                 "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
                 run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-                questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": options}],
+                questions=[{"text": text, "own_pick": pick, "header": ROOT_HEADER, "multi": False, "options": options}],
                 choices=[(["Roll back"] if back else []) + ROOT_CHOICES], **released)
         state.update(request=req["id"], why="the root cause is ready to read")
         save(card, state)
@@ -1731,8 +1731,7 @@ def what_stopped(run, state, why):
 def retry_because(why):
     """The question's pick: muster would pick Retry, and why, in one sentence."""
     if why.endswith("(muster already retried this step once)"):
-        return ("it already failed again after one fresh try, so look at the agent's tab first. To give it a hint, "
-                "type the hint instead of tapping.")
+        return f"{orchestrator.AGAIN} To give it a hint, type the hint instead of tapping."
     if _BLOCKED_HEAD.fullmatch(why.split(":", 1)[0].strip()):
         return "the agent says above what it needs. If you can give it, type it as a hint instead of tapping."
     return "a fresh agent often gets past this. To give it a hint, type the hint instead of tapping."
@@ -1777,16 +1776,16 @@ def stop(run, state, why, unpushed=False):
     req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
                 and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
     if req is None:
+        pick = f"Muster would pick Retry: {retry_because(why)}"
         text = (f"The run for {adhoc.said(run['title'], 120)} stopped.\n\n{what_stopped(run, state, why)}\n\n"
-                "What you need to decide: what the run does next.\n\n"
-                f"Muster would pick Retry: {retry_because(why)}")
+                f"What you need to decide: what the run does next.\n\n{pick}")
         if note:  # only the orchestrator's dialog or the cap kept it from answering: said first
             text = orchestrator.lines(note) + "\n\n" + text
         # No core.display: the channel applies it to question text itself (channels/shared.py).
         req = decisions.create(
             "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
             run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            questions=[{"text": text, "header": QUESTION_HEADER, "multi": False, "options": [
+            questions=[{"text": text, "own_pick": pick, "header": QUESTION_HEADER, "multi": False, "options": [
                 {"label": "Retry", "description": RETRY_SAYS},
                 {"label": "Skip",
                  "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
@@ -2111,7 +2110,7 @@ def hand_up(run, state, req, why, ans):
     The caller pages."""
     first, *rest = req["questions"]
     decisions.update(req["id"], holder=None,
-                     questions=[{**first, "text": orchestrator.lines(why, ans, first["text"])}, *rest])
+                     questions=[{**first, "text": orchestrator.lines(why, ans, first["text"], first.get("own_pick"))}, *rest])
     log_answer(run, state.get("asking") or {"header": first.get("header")}, ans, applied=False, handed_up=why)
     state["asking"] = None
     save(run["card"], state)

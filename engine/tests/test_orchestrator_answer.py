@@ -250,3 +250,28 @@ def test_the_card_of_a_skip_the_orchestrator_chose_names_it(auto):
     answers(auto, 1, choice="Skip")
     advance(auto)
     assert decisions.skipper(auto["card"]) == pipeline.WHO
+
+
+def test_only_musters_own_pick_paragraph_is_dropped():
+    agent = "Muster would pick nothing: this is the agent's own paragraph."
+    own = f"Muster would pick Retry: {pipeline.retry_because('x (muster already retried this step once)')}"
+    said = orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{agent}\n\n{own}", own)
+    assert agent in said and own not in said
+    assert "look at the agent's tab first" in said
+    assert own in orchestrator.lines("why", {}, f"Stopped.\n\n{own}", own)  # no other pick: muster's stays
+
+
+def test_the_pick_comes_before_what_it_looked_at_with_no_body():
+    said = orchestrator.lines("why", {"lean": "merge", "looked": "the diff"})
+    assert said.index("My pick: merge") < said.index("Details") < said.index("What it looked at")
+
+
+def test_the_cap_cuts_at_any_whitespace_and_redaction_never_cuts_silently(tmp_path):
+    assert pipeline._words("one\ntwo\nthree", 10) == "one\ntwo…"
+    assert pipeline._words("one\ttwo three", 9) == "one\ttwo…"
+    f = tmp_path / "a.json"
+    note = "see gho_" + "x" * 36 + " then do not merge"
+    for text in ("see gho_x then do not merge", note):
+        f.write_text(json.dumps({"choice": "ask", "note": text}))
+        got = pipeline.read_answer(f, ["Retry"])[0]["note"]
+        assert got.endswith("then do not merge")
