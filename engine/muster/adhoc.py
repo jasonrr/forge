@@ -187,7 +187,7 @@ def deliver(run, entry):
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
     if event == "ended":  # before the archived check: an archived ledger's wait card closes too
         events.close_wait(directory, event)
-        if events.status(card) == "done":  # a reopened pull request's stopped revision is prompted and asked about anew
+        if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
             (directory / "idle.json").unlink(missing_ok=True)
         return None
     ledger = events.status(card)

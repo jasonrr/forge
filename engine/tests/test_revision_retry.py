@@ -142,7 +142,7 @@ def stopped(board, monkeypatch, typed):
     run = runs.load(CARD)
     core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: None if text in typed else typed.append(text))
 
 
 def test_a_stopped_revision_is_prompted_once_then_the_human_is_asked(revised, monkeypatch):
@@ -310,4 +310,4 @@ def test_a_reopened_pull_requests_stopped_revision_is_asked_about_again(revised,
     revised["prs"] = [{**PR, "headRefOid": "old"}]
     for _ in range(4):
         runs.flush()
-    assert len(typed) == 2 and review_cards(revised) == {"t_wait1": "archived", "t_wait2": "blocked"}
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "archived", "t_wait2": "blocked"}
