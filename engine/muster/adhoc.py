@@ -228,6 +228,7 @@ def deliver(run, entry):
                 elif ended(run) is None:  # else nobody waits: issue 170
                     # Issue 161: the ledger is done, so no idle page follows (reconcile). The role's own note is a
                     # wait, as on a first build's idle page. One card: a later event finds the marker.
+                    progress.touch(card, "blocked")  # progress.state reads it
                     events.open_wait(directory, as_link(run),
                                      f"{note_text(role)}{core.display(reason).rstrip('.')}.", entry["key"])
                     return runs.wait_card(directory) or card
