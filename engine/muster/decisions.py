@@ -264,23 +264,26 @@ def rereview(ledger, run=None):
     head = pr["headRefOid"]
     if head == sent.get("head"):
         return None, f"no new commits since the reviewed head {head[:7]}"
-    cycle = sent.get("cycle", 0) + 1
+    return review_card(ledger, run, pr["url"], head, sent.get("cycle", 0) + 1, "Revised after a send-back."), None
+
+
+def review_card(ledger, run, url, head, cycle, why):
+    """The card that wakes the coordinator to review a finished run's new head; the build requests for older ones end.
+    Its idempotency key holds the head, so a repeat makes nothing new."""
     card = json.loads(core.kanban(
-        "create", "--body",
-        f"Revised after a send-back. ledger {ledger} | {pr['url']} | head {head} | review cycle {cycle}\n"
-        + core.PROVENANCE, "--idempotency-key", f"review:{ledger}:{head}", "--created-by", core.CREATED_BY, "--json",
-        "--", f"{short(run)}: {progress.pr_name(pr['url'])} revised"))
+        "create", "--body", f"{why} ledger {ledger} | {url} | head {head} | review cycle {cycle}\n" + core.PROVENANCE,
+        "--idempotency-key", f"review:{ledger}:{head}", "--created-by", core.CREATED_BY, "--json", "--", f"{short(run)}: {progress.pr_name(url)} revised"))
     if card["status"] == "ready":
         core.subscribe(card["id"], ledger, mode="wake")  # no ping: the status message says the re-review started
-        core.kanban("complete", card["id"], "--summary", f"🔍 {progress.pr_name(pr['url'])} updated · {who()} is "
-                    f"re-reviewing it. Nothing to decide yet; nothing is merged or deployed. {pr['url']}")
+        core.kanban("complete", card["id"], "--summary", f"🔍 {progress.pr_name(url)} updated · {who()} is "
+                    f"re-reviewing it. Nothing to decide yet; nothing is merged or deployed. {url}")
         events.expect(card["id"], "done", "rereview")
-        progress.touch(ledger, "review", pr["url"])  # only when the card is made: a replay keeps "since"
+        progress.touch(ledger, "review", url)  # only when the card is made: a replay keeps "since"
     for old in for_ledger(ledger, "build"):  # a recommendation for this head is the current one: keep it
         if old["status"] == "open" and old.get("head") != head:
             transition(old["id"], ("open",), "stale", outcome="Superseded: the pull request has new commits; "
                                                                f"{who()} reviews them next.")
-    return card["id"], None
+    return card["id"]
 
 
 # -- recommend: the coordinator's review of a finished build becomes a `build` request ------------------

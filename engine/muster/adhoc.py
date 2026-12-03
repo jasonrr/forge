@@ -510,10 +510,14 @@ def role_prepare(run, path, git_dir):
                                       f'export TMPDIR={shlex.quote(str(directory / "cache" / "tmp"))}\n')
     if not (directory / "prepared").exists():
         command = roles.prepare_command(run["repo"]) or ""
+        if run.get("lands"):  # its HEAD holds conflict markers and unmerged code: the command runs on the base's files
+            core.run([*publish.git_of(run), "read-tree", "--reset", "-u", run["lands"]["base"]])
         if command:
             sandbox.run(command, path, {**contract, "writes": [str(path), str(directory / "cache")],
                                         "locked": [f"{path}/.git"],
                                         "network": list(config.settings["role_prepare_domains"])}, directory, "prepare")
+        if run.get("lands"):
+            core.run([*publish.git_of(run), "reset", "-q", "--hard", "HEAD"])
         # What is untracked before the agent starts (a .venv, node_modules) is never published (publish.stage).
         listed = sandbox.run("git status --porcelain -z --untracked-files=normal", path, contract, directory, "untracked")
         core.save_json(directory / "untracked.json", publish.untracked(listed))
@@ -646,7 +650,7 @@ def relaunch(run, prepare_text):
 
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
-               agent=None, bug=None, issue=None, card=None, deploy=None, decide=None):
+               agent=None, bug=None, issue=None, card=None, deploy=None, decide=None, tasks=None, lands=None):
     """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
@@ -656,6 +660,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" card).
     deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
     decide: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
+    tasks, lands: a plan's tasks with no plan file, on the pull request in lands; only conflicts.notice passes them.
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
     from . import intake, pipeline  # lazy: pipeline imports adhoc at module level
@@ -691,7 +696,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     refused = (roles.host_refusal(kind) if kind in roles.ROLE_KINDS else
                f"--role, --plan, --design and --bug run on {', '.join(roles.ROLE_KINDS)} only; this run's agent is "
                f"{kind} (the agent_kind setting, or --agent claude for this run)")
-    if (role or plan or design or bug is not None) and refused:
+    if (role or plan or design or tasks or bug is not None) and refused:
         raise core.LaunchError(refused)
     design_name = design_text = None
     if plan:
@@ -712,6 +717,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             raise core.LaunchError("the bug report is empty")
         tasks, role, verify, model = [], "debugger", None, "opus"
         bug_name = f"{time.strftime('%Y-%m-%d')}-{design_slug(branch)}.md"
+    elif tasks:
+        role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
     if role:
         contract = roles.get(role)  # raises before any card, like a bad branch
         if contract["done"] == "verify" and not (verify or "").strip():
@@ -723,7 +730,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                                    f"(https://github.com/jasonrr/forge/blob/main/docs/muster/setup.md#roles)")
     elif verify:
         raise core.LaunchError("--verify needs --role")
-    text = (pipeline.coder_brief(tasks[0]) if plan else pipeline.planner_brief(design_name) if design
+    text = (pipeline.coder_brief(tasks[0]) if tasks else pipeline.planner_brief(design_name) if design
             else bug if bug is not None else Path(brief).read_text())
     if not text.strip():
         raise core.LaunchError(f"the brief {brief} is empty")
@@ -749,7 +756,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     chosen = config.model_for(kind, model)
     if role:  # every tier this run can reach, mapped now: a missing one refuses before any card or worktree
         reach = {chosen}
-        if plan or design or bug is not None:  # branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any tier
+        if tasks is not None:  # a pipeline: branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any tier
             reach |= {pipeline.FIX_TIER, roles.reviewer_model(repo), *(t["model"] for t in tasks),
                       *(config.TIERS if design or bug is not None else ()),
                       *((orchestrator.TIER,) if decide not in (None, "ask") else ())}
@@ -763,7 +770,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 pi.need_credential(kind, roles.tier(kind, each), found)
         else:  # only names from reviewer_model or model_tiers: one typed with --model passes (a Bedrock ARN has a "/")
             configured = {roles.tier(kind, t) for t in reach if t in config.TIERS}
-            if plan or design or bug is not None:
+            if tasks is not None:
                 configured.add(roles.reviewer_model(repo))
             if any("/" in m for m in configured):
                 raise core.LaunchError(f"a provider/model name from reviewer_model or model_tiers is for a pi or omp "
@@ -849,10 +856,12 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             run["deploy"] = deploy
         if decide is not None:
             run["decide"] = decide
+        if lands is not None:
+            run["lands"] = lands
         if role:
             rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
-        if plan or design or bug is not None:  # before run.json, the commit point: never a pipeline run without its state
+        if tasks is not None:  # before run.json, the commit point: never a pipeline run without its state
             run["pipeline"] = True
             pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None,
                                                    bug=bug_name if bug is not None else None))
@@ -870,7 +879,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             launcher.topic(card, repo, title, issue=issue, branch=branch)  # never raises; the subscription names the topic
             core.subscribe(card, card)
             step = "launch"
-            if plan or design or bug is not None:
+            if tasks is not None:
                 pipeline.begin(run, pipeline.load(card))
                 run = runs.load(card)
             else:
