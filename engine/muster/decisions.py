@@ -1289,6 +1289,9 @@ def delivered(moved):
     return ok
 
 
+BUSY = ("working", "blocked")  # an agent in one of these is not typed to
+
+
 def type_prompt(rid, run, text):
     """Type text into the run's pane as its next prompt, once, and wait for the prompt hook's evidence: None once it
     is seen, else why not. Typed only to an agent that is there and neither working nor at a dialog; text the hook
@@ -1303,7 +1306,7 @@ def type_prompt(rid, run, text):
             return "Not sent: the host cannot show the builder's session right now, so Muster did not send it"
         if agent is None:
             return "Not sent: the builder's session is gone, so Muster did not send it"
-        if agent.get("agent_status") in ("working", "blocked"):
+        if agent.get("agent_status") in BUSY:
             return "Not sent: the builder was busy, so Muster did not send it"
         try:
             host.prompt(run["pane"], text)
@@ -1337,6 +1340,10 @@ def _send(req, boot):
     if not run.get("evidence_dir"):
         fail(rid, "this run predates delivery evidence; send it in the pane")
         return
+    if run["kind"] == "adhoc":
+        from . import adhoc  # adhoc imports events, which imports decisions
+
+        adhoc.catch_up(req["ledger"])
     why = type_prompt(rid, run, wire)
     if why:
         _retry(req, why)

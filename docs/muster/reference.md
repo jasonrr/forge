@@ -352,8 +352,12 @@ triggers: …") and what is left after it ("After merge: …").
 Once the pull request is clean and non-draft at a new head, the status message says your agent is
 reviewing it again, and you get a new recommendation. Buttons on older recommendations answer "stale".
 A revision whose own turn end missed this (GitHub can show the old head for a moment after a push) is picked up by a
-later flush, once the builder's turn has ended. A builder of an ad-hoc run that stays stopped for 10 minutes before its
-revision is finished is prompted once, with the reason. If it stops for another 10 minutes, a wait card tells you.
+later flush, once the builder's turn has ended.
+So is a push to an ad-hoc run's branch from another checkout: once the agent is not at work, muster moves the run's
+worktree forward to the pushed commit. It does not follow a branch whose history was rewritten (a force push), and it
+does not overwrite an uncommitted change or an ignored file: it logs the reason and leaves the worktree as it is.
+A builder of an ad-hoc run that stays stopped for 10 minutes before its revision is finished is prompted once, with the
+reason. If it stops for another 10 minutes, a wait card tells you.
 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
 
