@@ -586,3 +586,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Filtering a shown question by a text prefix ("Muster would pick") → strips agent-written paragraphs the human must see whole; remove muster's own paragraph by identity, never by matching text.
 - Capping redacted text to its pre-redaction length → a silent mid-sentence cut that can flip meaning; redact first, then cap at a word boundary.
 - A send-back that asks a shut-in coder to merge main or push → the coder blocks with no question (#222).
+
+## muster: merge-conflicts (PR #230, 2026-12-03)
+
+- A half-done merge kept in a worktree someone else uses → three reviews, three new ways to strand the run; make the conflicted merge an ordinary commit (`git merge-tree --write-tree`, `git commit-tree`) in a copy, and no state is left to repair.
+- A fix that depends on the coordinator → a machine or channel with no agent gets nothing; muster's own roles are the only agents every run has.
+- `role_prepare` runs with a network → run it on the base's files when the branch holds code nobody has merged.
+- A wait card closed by one check and opened by another → the same ping every few minutes; the check that closes it must know who still waits.

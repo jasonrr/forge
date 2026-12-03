@@ -365,6 +365,26 @@ def test_a_conflict_that_waits_for_an_hour_is_told_once_with_its_cause(w, monkey
     assert len(made()) == 1 and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
 
 
+def test_the_card_closes_when_the_human_leaves_the_pull_request_open(w, monkeypatch):
+    (w["tree"] / "gone").write_text("edit")
+    monkeypatch.setattr(conflicts, "PATIENCE", 0)
+    look()
+    assert len(cannot(w)) == 1
+    rid = decisions.create("build", CARD, head=w["head"])["id"]
+    decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
+    look()
+    assert not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+
+
+def test_a_started_run_ends_the_hour(w):
+    (w["tree"] / "gone").write_text("edit")
+    look()
+    assert "since" in json.loads((runs.run_dir(CARD) / "conflicts-seen").read_text())
+    git(w["tree"], "checkout", "-q", "--", "gone")
+    look()
+    assert made() and "since" not in json.loads((runs.run_dir(CARD) / "conflicts-seen").read_text())
+
+
 def test_a_failing_git_is_told_after_an_hour_too(w, monkeypatch):
     git(w["here"], "remote", "set-url", "origin", "/nonexistent")
     look()
@@ -384,6 +404,10 @@ def test_a_landing_that_waits_for_an_hour_is_told_and_lands_when_it_can(w, monke
     flushed(w, run)
     flushed(w, run)
     assert len(cannot(w)) == 1 and tip(w) == w["head"]
+    w["pr"]["mergeable"] = "MERGEABLE"
+    look()  # GitHub's new answer does not close the card: the landing still waits, and would open it again
+    flushed(w, run)
+    assert len(cannot(w)) == 1 and (runs.run_dir(CARD) / core.WAIT_KIND).exists()
     git(w["tree"], "checkout", "-q", "--", "gone")
     flushed(w, run)
     assert tip(w) != w["head"] and len(pings(w)) == 1

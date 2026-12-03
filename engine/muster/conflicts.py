@@ -29,12 +29,15 @@ def notice(run):
         ["gh", "pr", "list", "-R", run["repo"], "--head", run["branch"], "--state", "all", "--json",
          "url,state,isDraft,mergeable,headRefOid,baseRefName,isCrossRepository"], env=publish.bot_env()))
         if pr["state"] == "OPEN" and pr["baseRefName"] == run["base"] and not pr.get("isCrossRepository")), None)
-    if not pr or pr["isDraft"] or pr["mergeable"] == "MERGEABLE":
+    if not pr:
         return tell(run)
     head = pr["headRefOid"]
     name = f"chore/merge-pr-{decisions.pr_number(pr['url'])}-{head[:12]}"  # one per head: what makes the run unique
-    if (pr["mergeable"] != "CONFLICTING" or adhoc.branch_holder(run["repo"], name) or left_open(card, head)
-            or events.status(card) != "done"):  # archived: the human ended this run
+    if adhoc.branch_holder(run["repo"], name):
+        return  # its landing may wait, with a card that says so (land)
+    if pr["isDraft"] or pr["mergeable"] == "MERGEABLE" or left_open(card, head):
+        return tell(run)
+    if pr["mergeable"] != "CONFLICTING" or events.status(card) != "done":  # archived: the human ended this run
         return
     since = seen["since"] if seen.get("head") == head else now
     try:
@@ -43,9 +46,10 @@ def notice(run):
         why, since = error, 0
     except runs.ERRORS as error:
         why = error
-    core.save_json(path, {"at": now, "head": head, "since": now if why == "" else since})
     if why is None:
+        core.save_json(path, {"at": now})
         return tell(run)
+    core.save_json(path, {"at": now, "head": head, "since": now if why == "" else since})
     if why:
         runs.log(f"{card} conflicts: {why}")
         if now - since >= PATIENCE:
