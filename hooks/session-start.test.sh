@@ -66,6 +66,11 @@ printf 'decide: ask\n' > "$o/.claude/dev-loop.md"
 rm "$o/.claude/dev-loop.md"; [ -z "$(lv "$t/raise")" ]
 git -C "$t/raise" checkout -q --detach; git -C "$o" checkout -q raise
 [ -z "$(lv "$o")" ]   # the branch is checked out in the main checkout: its tracked file still does not count
+# No remote: the local main decides, and a branch open in the main checkout still does not.
+n="$t/noremote"; mkdir -p "$n/.claude" "$n/sub/.claude"; git -C "$n" init -q -b main; printf 'decide: ask\n' > "$n/.claude/dev-loop.md"
+printf 'decide: auto\n' > "$n/sub/.claude/dev-loop.md"; $g -C "$n" add -f .; $g -C "$n" commit -qm a
+git -C "$n" checkout -q -b up; printf 'decide: yolo\n' > "$n/.claude/dev-loop.md"; $g -C "$n" commit -qam b
+[ "$(lv "$n")" = ask ]; [ "$(lv "$n/sub")" = auto ]
 node --experimental-strip-types --no-warnings --input-type=module -e '
 const { routingEnabled, levelLine } = await import(process.argv[1]);
 if (levelLine(process.argv[2] + "/own") !== "") throw new Error("routing.ts takes the branch level");

@@ -8,7 +8,7 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, PR, block_text, board, calls, fire, review_cards, revised, run1  # noqa: F401 - board, revised, run1: fixtures
+from tests.test_runs import CARD, PR, block_text, board, calls, fire, review_cards, revised, run1, sent_back  # noqa: F401 - board, revised, run1: fixtures
 
 
 def closed_then_flushed(board):
@@ -240,3 +240,49 @@ def test_github_down_does_not_hold_up_a_run_with_an_open_wait(board, coder, monk
     board["gh_fail"] = 5
     runs.flush()
     assert board["cards"]["t_wait1"] == "archived"
+
+
+def test_a_finished_revision_closes_its_stalled_wait_card_with_no_prompt(revised, monkeypatch):
+    for n, by in enumerate(("stop", "flush")):
+        typed = []
+        stopped(revised, monkeypatch, typed)
+        sent_back(CARD, revised["head"])
+        closed_then_flushed(revised)
+        for _ in range(3):
+            runs.flush()
+        wait = runs.wait_card(runs.run_dir(CARD))
+        assert revised["cards"][wait] == "blocked"
+        revised["head"] = f"new{n}"
+        revised["prs"] = [{**PR, "headRefOid": f"new{n}"}]
+        fire(monkeypatch, "stop") if by == "stop" else runs.flush()
+        assert revised["cards"][wait] == "archived", by
+
+
+def test_a_secret_in_the_reason_is_redacted_on_the_card(revised, monkeypatch):
+    token = "ghp_" + "a" * 36
+    stopped(revised, monkeypatch, [])
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, f"refused with {token}"))
+    closed_then_flushed(revised)
+    for _ in range(3):
+        runs.flush()
+    assert token not in block_text(revised, "t_wait1") and "refused with" in block_text(revised, "t_wait1")
+
+
+def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeypatch):
+    board["agent"] = "working"
+    fire(monkeypatch, "notification", message="Drop the old table too?")
+    ended(board, "MERGED", time.time() + 5)
+    runs.flush()
+    assert board["cards"]["t_wait1"] == "blocked"
+
+
+def test_a_closed_pull_request_closes_the_idle_page_once(board, run1, monkeypatch):
+    board["agent"] = "idle"
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    runs.flush()
+    runs.flush()
+    assert board["cards"]["t_wait1"] == "blocked"
+    ended(board, "CLOSED", time.time() + 5)
+    for _ in range(4):
+        runs.flush()
+    assert review_cards(board) == {"t_wait1": "archived"}

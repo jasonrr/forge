@@ -50,6 +50,7 @@ IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
 ORIGIN = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 STALLED = "The revision is not finished and its agent has stopped: "  # opens its wait card's text (close_note_wait)
+IDLE = "The agent has been idle for "  # opens the idle page's text (end_wait)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 
 
@@ -93,8 +94,9 @@ def ended(run):
 
 def end_wait(run):
     """Queue the close of a wait card whose pull request was merged or closed after it opened (issue 170): no event of
-    the pane says so. A question asked after that still stands. A role's or pipeline's unfinished run keeps its wait:
-    muster still acts on the answer. A failure never holds up the run's other events.
+    the pane says so. A question asked after that still stands. An unfinished run keeps its wait, as its agent may
+    still need the answer, except an ad-hoc run's idle page: that closes, and a stop then checks whether the merge
+    finished the run. A failure never holds up the run's other events.
     ponytail: one GitHub read a minute per open wait card."""
     card, marker = run["card"], runs.run_dir(run["card"]) / core.WAIT_KIND
     try:
@@ -103,9 +105,12 @@ def end_wait(run):
         at = ended(run)
         if at is None or at < marker.stat().st_mtime:
             return
-        if (run.get("role") or run.get("pipeline")) and events.status(card) not in ("done", "archived"):
+        over = events.status(card) in ("done", "archived")
+        if not over and (run.get("role") or run.get("pipeline") or not wait_says(marker.parent, IDLE)):
             return
         runs.enqueue(card, "ended", "the pull request was merged or closed")
+        if not over:
+            runs.enqueue(card, "stop", "the pull request was merged or closed")
     except runs.ERRORS as error:
         runs.log(f"{card} wait card: {error}")
 
@@ -144,6 +149,13 @@ def note_text(role):
     return f"The {role} is blocked: "
 
 
+def wait_says(directory, *phrases):
+    """Whether the open wait card's own block text holds one of these phrases: it says what opened the card."""
+    wait = runs.wait_card(directory)
+    return bool(wait) and any(phrase in c["body"] for phrase in phrases
+                              for c in json.loads(core.kanban("show", wait, "--json"))["comments"])
+
+
 def close_note_wait(run, directory, event, always=False):
     """Closes the open wait card when a blocked note (issue 161) or a stalled revision (issue 167) opened it, or always.
 
@@ -151,14 +163,14 @@ def close_note_wait(run, directory, event, always=False):
     turn sends no prompt it would be closed by. That wait would stay open, and its marker swallows the next block.
     The card's own block text says whose it is, so nothing is kept here and a retry decides the same way. A
     question's wait is not the note's, so a turn end does not close it."""
-    wait = runs.wait_card(directory)
-    if always or (wait and run.get("role") and any(
-            note_text(run["role"]) in c["body"] or STALLED in c["body"] for c in json.loads(core.kanban("show", wait, "--json"))["comments"])):
+    notes = (STALLED, note_text(run["role"])) if run.get("role") else (STALLED,)
+    if always or wait_says(directory, *notes):
         events.close_wait(directory, event)
 
 
 def stalled(run, directory, entry, why):
     """A revision whose agent stays stopped (issue 167): its agent is told why once, then the human is."""
+    why = core.display(decisions.redact(why))  # it can hold a command's last line
     if entry.get("nudge"):
         text = config.prompt("revision-nudge", request=entry["nudge"], why=json.dumps(why, ensure_ascii=True))
         failed = decisions.type_prompt(entry["nudge"], decisions.run_of(run["card"]), text)
@@ -175,7 +187,6 @@ def deliver(run, entry):
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
     if event == "ended":  # before the archived check: an archived ledger's wait card closes too
         events.close_wait(directory, event)
-        (directory / "idle.json").unlink(missing_ok=True)  # an unfinished run's clock restarts, and its stop is checked
         return None
     ledger = events.status(card)
     if ledger == "archived":
@@ -227,6 +238,8 @@ def deliver(run, entry):
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
             if event == "stalled":
                 return stalled(run, directory, entry, why)
+        if review:
+            close_note_wait(run, directory, event)  # a revision under review is not stalled
         return review or card
     pr, why = finish(run) if role else verify(run)
     if pr:
@@ -295,7 +308,7 @@ def reconcile(run):
         core.save_json(idle_file, {"seq": agent.get("state_change_seq"), "since": int(time.time())})
         runs.enqueue(card, "stop", "the agent is idle")
     elif time.time() - idle["since"] >= IDLE_AFTER and not idle.get("paged"):
-        runs.enqueue(card, "idle", f"The agent has been idle for {IDLE_AFTER // 60} minutes")
+        runs.enqueue(card, "idle", f"{IDLE}{IDLE_AFTER // 60} minutes")
         core.save_json(idle_file, {**idle, "paged": True})  # after: a crash between the two pages twice, not never
 
 
@@ -333,6 +346,7 @@ def revised(run):
     if new:
         _, why = decisions.rereview(card, run)
         if not why:
+            close_note_wait(run, runs.run_dir(card), "revised")  # a revision under review is not stalled
             return
         runs.log(f"{card} revised: no re-review yet: {why}")
     stall(run, sent, agent)
@@ -352,8 +366,10 @@ def stall(run, sent, agent):
         return
     if idle.get("paged") or time.time() - idle["since"] < IDLE_AFTER:
         return
-    if events.status(card) == "done" and ended(run) is None:
-        runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"])
+    if events.status(card) != "done" or ended(run) is not None:
+        core.save_json(path, {**idle, "since": int(time.time())})  # it can be reopened: look again after IDLE_AFTER
+        return
+    runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"])
     # After: a crash between the two queues it twice, and type_prompt types no text twice.
     core.save_json(path, {**idle, "since": int(time.time()), "nudged": True, "paged": idle["nudged"]})
     runs.drain(card)

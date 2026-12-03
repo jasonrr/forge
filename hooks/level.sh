@@ -1,16 +1,27 @@
 #!/usr/bin/env bash
 # Prints how much an agent decides without the human (ask, auto or yolo) as this repository's main branch has it, or
 # nothing. Never the branch's own copy: a branch under review must not raise its own level (issue 191). The dev-loop file
-# is the one tracked on main, else the main checkout's untracked one. The hook, routing.ts and the skills all run this.
+# is the one tracked on main, else the main checkout's untracked one; this folder's, then the repository's, as the hook
+# looks for routing. The hook, routing.ts and the skills all run this.
 set -uo pipefail
-base="$(git rev-parse -q --verify origin/main 2>/dev/null || git rev-parse -q --verify origin/HEAD 2>/dev/null)"
-root="$PWD"
-common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" && root="$(dirname "$common")"
-for f in .claude/dev-loop.md .claude/tally-dev-loop.md; do
-  if [ -n "$base" ]; then
-    if text="$(git show "$base:$f" 2>/dev/null)"; then break; fi
-    git -C "$root" ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && continue # tracked, but not on main
-  fi
-  if [ -f "$root/$f" ]; then text="$(cat "$root/$f" 2>/dev/null)"; break; fi
+level() { sed -nE 's/^decide: (ask|auto|yolo)$/\1/p' | head -n 1; }
+names=".claude/dev-loop.md .claude/tally-dev-loop.md"
+if ! common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then # no repository, so no branch
+  for f in $names; do [ -f "$f" ] && { level < "$f"; exit 0; }; done
+  exit 0
+fi
+root="$(dirname "$common")"
+for ref in remotes/origin/main remotes/origin/HEAD remotes/origin/master heads/main heads/master; do
+  base="$(git rev-parse -q --verify "refs/$ref" 2>/dev/null)" && break
 done
-printf '%s\n' "${text:-}" | sed -nE 's/^decide: (ask|auto|yolo)$/\1/p' | head -n 1
+tracked() { git -C "$root" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; }
+for dir in "$(git rev-parse --show-prefix)" ""; do
+  for n in $names; do
+    f="$dir$n"
+    if [ -n "$base" ] && text="$(git show "$base:$f" 2>/dev/null)"; then level <<< "$text"; exit 0; fi
+    tracked "$f" && continue                                              # tracked, but not on main
+    [ -L "$root/$dir.claude" ] && tracked "$dir.claude" && continue       # the same, through a tracked link
+    [ -f "$root/$f" ] && { level < "$root/$f"; exit 0; }
+  done
+done
+exit 0
