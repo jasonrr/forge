@@ -428,7 +428,8 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
     else:
         board["cards"][CARD] = "blocked"
     runs.flush()
-    assert files(run1, "outbox") == [] and [c for c in board["calls"] if c[:1] == ["gh"]] == []
+    reads = [c for c in board["calls"] if c[:1] == ["gh"]]  # an open wait's pull request is read (adhoc.end_wait)
+    assert files(run1, "outbox") == [] and len(reads) == (setup == "open-wait")
     assert board["cards"][CARD] in ("ready", "blocked") and len(board["cards"]) == 1
 
 

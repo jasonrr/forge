@@ -40,6 +40,7 @@ import shlex
 import shutil
 import sys
 import time
+from datetime import datetime
 from pathlib import Path
 
 from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
@@ -48,6 +49,7 @@ from . import (bridge, claude, codex, config, core, decisions, events, hosts, la
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
 ORIGIN = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
+STALLED = "The revision is not finished and its agent has stopped: "  # opens its wait card's text (close_note_wait)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 
 
@@ -77,6 +79,35 @@ def verify(run):
     if dirty:
         return None, "some changes are not committed"
     return pr, None
+
+
+def ended(run):
+    """When the run's last pull request was merged or closed (epoch seconds), or None: one is open, or it has none."""
+    prs = [pr for pr in json.loads(core.run(
+        ["gh", "pr", "list", "-R", run["repo"], "--head", run["branch"], "--state", "all",
+         "--json", "state,closedAt,isCrossRepository"])) if not pr.get("isCrossRepository")]
+    if not prs or any(pr["state"] == "OPEN" for pr in prs):
+        return None
+    return max(datetime.fromisoformat(pr["closedAt"].replace("Z", "+00:00")).timestamp() for pr in prs)
+
+
+def end_wait(run):
+    """Queue the close of a wait card whose pull request was merged or closed after it opened (issue 170): no event of
+    the pane says so. A question asked after that still stands. A role's or pipeline's unfinished run keeps its wait:
+    muster still acts on the answer. A failure never holds up the run's other events.
+    ponytail: one GitHub read a minute per open wait card."""
+    card, marker = run["card"], runs.run_dir(run["card"]) / core.WAIT_KIND
+    try:
+        if not marker.exists() or runs.pending(card):
+            return
+        at = ended(run)
+        if at is None or at < marker.stat().st_mtime:
+            return
+        if (run.get("role") or run.get("pipeline")) and events.status(card) not in ("done", "archived"):
+            return
+        runs.enqueue(card, "ended", "the pull request was merged or closed")
+    except runs.ERRORS as error:
+        runs.log(f"{card} wait card: {error}")
 
 
 def as_link(run):
@@ -114,7 +145,7 @@ def note_text(role):
 
 
 def close_note_wait(run, directory, event, always=False):
-    """Closes the open wait card when a blocked note opened it (issue 161), or always.
+    """Closes the open wait card when a blocked note (issue 161) or a stalled revision (issue 167) opened it, or always.
 
     Cut test: a prompt closes any wait, but a finished pipeline's prompt closes none, and a block cleared by a later
     turn sends no prompt it would be closed by. That wait would stay open, and its marker swallows the next block.
@@ -122,14 +153,30 @@ def close_note_wait(run, directory, event, always=False):
     question's wait is not the note's, so a turn end does not close it."""
     wait = runs.wait_card(directory)
     if always or (wait and run.get("role") and any(
-            note_text(run["role"]) in c["body"] for c in json.loads(core.kanban("show", wait, "--json"))["comments"])):
+            note_text(run["role"]) in c["body"] or STALLED in c["body"] for c in json.loads(core.kanban("show", wait, "--json"))["comments"])):
         events.close_wait(directory, event)
+
+
+def stalled(run, directory, entry, why):
+    """A revision whose agent stays stopped (issue 167): its agent is told why once, then the human is."""
+    if entry.get("nudge"):
+        text = config.prompt("revision-nudge", request=entry["nudge"], why=json.dumps(why, ensure_ascii=True))
+        failed = decisions.type_prompt(entry["nudge"], decisions.run_of(run["card"]), text)
+        if failed:  # the idle clock runs on: the human is told next
+            runs.log(f"{run['card']} stalled: {failed}")
+        return None
+    events.open_wait(directory, as_link(run), f"{STALLED}{why.rstrip('.')}.", entry["key"])
+    return runs.wait_card(directory)
 
 
 def deliver(run, entry):
     """One saved event's kanban moves, each read back. Returns the card whose notifier event must be
     acked, or None when the move raised none. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
+    if event == "ended":  # before the archived check: an archived ledger's wait card closes too
+        events.close_wait(directory, event)
+        (directory / "idle.json").unlink(missing_ok=True)  # an unfinished run's clock restarts, and its stop is checked
+        return None
     ledger = events.status(card)
     if ledger == "archived":
         return None
@@ -162,8 +209,10 @@ def deliver(run, entry):
                     runs.log(f"{card} {event}: the revision is not published and verified yet: {why}")
                 reason = blocked_reason(roles.resolve(run))
                 if reason is None:
+                    if event == "stalled":
+                        return stalled(run, directory, entry, why or "there is no result")
                     close_note_wait(run, directory, event)  # the note is gone: so is its wait
-                else:
+                elif ended(run) is None:  # else nobody waits: issue 170
                     # Issue 161: the ledger is done, so no idle page follows (reconcile). The role's own note is a
                     # wait, as on a first build's idle page. One card: a later event finds the marker.
                     events.open_wait(directory, as_link(run),
@@ -176,6 +225,8 @@ def deliver(run, entry):
         review, why = decisions.rereview(card, run)
         if why:
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
+            if event == "stalled":
+                return stalled(run, directory, entry, why)
         return review or card
     pr, why = finish(run) if role else verify(run)
     if pr:
@@ -193,6 +244,14 @@ def deliver(run, entry):
                     f"The agent's session ended without a finished pull request: {why}.")
         events.expect(card, "blocked", event)
     return card
+
+
+def read_idle(path):
+    try:
+        idle = json.loads(path.read_text()) if path.is_file() else {}
+    except ValueError:  # cut short by a crash: restart the clock
+        idle = {}
+    return idle if isinstance(idle, dict) else {}
 
 
 def reconcile(run):
@@ -231,12 +290,7 @@ def reconcile(run):
         idle_file.unlink(missing_ok=True)
         return
     # herdr keeps no idle-since time: the first flush that sees this state change starts the clock.
-    try:
-        idle = json.loads(idle_file.read_text()) if idle_file.is_file() else {}
-    except ValueError:  # cut short by a crash: restart the clock
-        idle = {}
-    if not isinstance(idle, dict):
-        idle = {}
+    idle = read_idle(idle_file)
     if idle.get("seq") != agent.get("state_change_seq"):
         core.save_json(idle_file, {"seq": agent.get("state_change_seq"), "since": int(time.time())})
         runs.enqueue(card, "stop", "the agent is idle")
@@ -246,34 +300,63 @@ def reconcile(run):
 
 
 def revised(run):
-    """The flush's retry of a re-review (issue 149). A revision's own stop can miss it: right after the push GitHub
-    still shows the pull request's old head, so finish fails once, and an idle pane sends no later event. Called
-    for a closed run each flush. Local facts come first and end it before any outside call: no worktree, no
-    delivered send-back, or a request of this card (open or archived) that already carries the worktree's head: the
-    send-back itself while no revision is committed, the recommendation once the revision is reviewed.
-    What is left: from a revision's commit until a recommendation carries its head, each flush reads the board, the
-    host and GitHub once, and decisions.rereview repeats its create, which its key makes one card.
-    ponytail: a revision nobody recommends on keeps those reads until cleanup removes the worktree."""
+    """The flush's look at a closed run that was sent back, for what its own stop missed. Two things:
+
+    - A revision with no re-review (issue 149): right after the push GitHub still shows the pull request's old head, so
+      finish fails once, and an idle pane sends no later event. decisions.rereview repeats its create, which its key
+      makes one card.
+    - A revision that stopped unfinished (issue 167): reconcile pages only while the ledger is ready. The agent is
+      prompted once, then the human is asked (stall).
+
+    Local facts come first and end it before any outside call: no worktree, no delivered send-back, or a request since
+    it (open or archived) that already carries the worktree's head, as the recommendation on a reviewed revision does.
+    ponytail: a revision nobody recommends on keeps its reads until cleanup removes the worktree."""
     card = run["card"]
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         return
     requests = decisions.for_ledger(card)
-    if not any(r["kind"] == "feedback" and r["status"] == "done" and r.get("outcome") in decisions.SENT
-               for r in requests):
+    sent = next((r for r in requests if r["kind"] == "feedback" and r["status"] == "done"
+                 and r.get("outcome") in decisions.SENT), None)
+    if not sent:
         return
     git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
     head = core.run([*git, "rev-parse", "HEAD"]).strip()
-    if any(r.get("head") == head for r in requests):
+    new = head != sent.get("head")
+    if any(r.get("head") == head and (new or r["created_at"] > sent["created_at"]) for r in requests):
         return
-    if events.status(card) != "done":
+    if new and events.status(card) != "done":
         return
     # A delivered send-back moves no card (the ledger stays done), so only the host says whether a turn is running.
     agent = hosts.of(run.get("launch")).agent(run["pane"])
     if agent is not None and agent.get("agent_status") not in launcher.READY:
         return  # mid-turn: its own stop publishes and re-reviews
-    _, why = decisions.rereview(card, run)
-    if why:
+    if new:
+        _, why = decisions.rereview(card, run)
+        if not why:
+            return
         runs.log(f"{card} revised: no re-review yet: {why}")
+    stall(run, sent, agent)
+
+
+def stall(run, sent, agent):
+    """The idle clock of a sent-back run, as reconcile's of a first build: a stop in the middle of work is normal.
+    IDLE_AFTER without a change prompts the agent, once per send-back; another IDLE_AFTER asks the human."""
+    card, directory = run["card"], runs.run_dir(run["card"])
+    if (directory / core.WAIT_KIND).exists() or runs.owned(card):
+        return
+    path, seq = directory / "idle.json", (agent or {}).get("state_change_seq")
+    idle = read_idle(path)
+    if idle.get("request") != sent["id"] or idle.get("seq") != seq:
+        core.save_json(path, {"request": sent["id"], "seq": seq, "since": int(time.time()),
+                              "nudged": idle.get("request") == sent["id"] and idle.get("nudged", False)})
+        return
+    if idle.get("paged") or time.time() - idle["since"] < IDLE_AFTER:
+        return
+    if events.status(card) == "done" and ended(run) is None:
+        runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"])
+    # After: a crash between the two queues it twice, and type_prompt types no text twice.
+    core.save_json(path, {**idle, "since": int(time.time()), "nudged": True, "paged": idle["nudged"]})
+    runs.drain(card)
 
 
 def footer(run):

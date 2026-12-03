@@ -572,3 +572,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A helper that runs `config.require()` before `config.load_file()` inherits `standalone = False` and demands the hermes executable → set and restore `config.standalone` too; tests on a machine with Hermes cannot see it, so hide Hermes in the test.
 - A "use your gh login?" confirm that defaults to yes when a value is already set lets Enter replace the approver → default a replacing confirm to no when the file already has a value.
 - tomlkit `doc[key] = list` drops the comments inside the old array → a configure step that promises to keep comments must edit arrays in place (issue #213).
+
+## stopped-revisions-and-levels (2026-12-02)
+
+- After a send-back the ledger card stays `done`, so every check that runs only while it is `ready` is silent for a revision → a new page or clock for a first build needs its twin in `adhoc.revised`.
+- A wait card closes on an event from the pane, and a merge sends none → whatever ends a run from outside the pane needs its own close in the flush.
+- `.claude/dev-loop.md` can be tracked, so a rule read from the worktree's copy is a rule the branch under review wrote → read a permission from main (`hooks/level.sh`).
