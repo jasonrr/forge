@@ -11,6 +11,7 @@ import { pickAgent, planTasks, progress, taskFor, tracks, launchArgv } from "./m
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
 const skill = (name) => readFileSync(new URL(`../../../skills/${name}/SKILL.md`, import.meta.url), "utf8");
 const standard = (name, file = "standard.md") => readFileSync(new URL(`../../../skills/${name}/${file}`, import.meta.url), "utf8");
+const adapter = (name) => readFileSync(new URL(`../../../multiplexers/${name}.md`, import.meta.url), "utf8");
 
 test("plan: planTasks reads the valid fixture as the engine does", () => {
   const want = JSON.parse(fixture("plan", "valid.tasks.json")).map((t) => ({ n: t.n, title: t.title, done: false }));
@@ -55,7 +56,7 @@ test("findings: the review skill names every field of a finding and the engine's
 });
 
 test("agents: pickAgent, the kind keys in model.js and the plan skill agree with agents.json", () => {
-  const table = JSON.parse(fixture("agents.json")), plan = skill("plan");
+  const table = JSON.parse(fixture("agents.json"));
   assert.deepEqual(Object.keys(table.kinds), ["claude", "codex", "pi", "omp"]);
   const plain = taskFor("not-a-kind", "start");
   for (const [kind, row] of Object.entries(table.kinds)) {
@@ -65,11 +66,11 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
     assert.equal(pickAgent([{ key: "zz", installed: true }, { key: row.herdr_key, installed: true }], [{ key: row.herdr_key, status: "idle" }]).key, row.herdr_key);
   }
   const shown = (argv) => JSON.stringify(argv).replace("{model}", (argv[0] === "pi" ? "<PI_MODEL>" : "<chosen-builder-model>")).replace("{provider}", "<PI_PROVIDER>");
-  for (const kind of ["claude", "pi", "codex"]) assert.ok(plan.includes(shown(table.kinds[kind].argv)), kind);
+  for (const kind of ["claude", "pi", "codex"]) assert.ok(adapter("herdr-app").includes(shown(table.kinds[kind].argv)), kind);
   // #166: an interactive Codex session is unconfined on every launch path (start skill, plan skill, Home's buttons), as the engine's plain run is.
   assert.ok(table.kinds.codex.argv.includes("--dangerously-bypass-approvals-and-sandbox"));
-  assert.ok(skill("start").includes(shown(table.kinds.codex.argv)), "start skill");
-  for (const name of ["start", "plan"]) assert.ok(skill(name).includes("codex gets `-- --dangerously-bypass-approvals-and-sandbox`") || skill(name).includes("**codex** → `-- --dangerously-bypass-approvals-and-sandbox`"), `${name} skill, old herdr`);
+  assert.ok(adapter("herdr-app").includes(shown(table.kinds.codex.argv)), "start, in herdr-app.md");
+  for (const words of ["codex gets `-- --dangerously-bypass-approvals-and-sandbox`", "**codex** → `-- --dangerously-bypass-approvals-and-sandbox`"]) assert.ok(adapter("herdr").includes(words), words);
   assert.deepEqual(launchArgv({ key: "codex", run: ["codex", "--no-daemon"] }), table.kinds.codex.argv);
 });
 
@@ -118,7 +119,7 @@ test("herdr review: the brief reaches the pane as a file, never as a shell argum
   // The brief carries standard.md, whose backticks a shell would run inside double quotes.
   const text = skill("review-branch");
   assert.ok(!text.includes('"<brief>"'));
-  assert.ok(text.includes('herdr agent prompt <pane-id> "Read <TREE>/.review-<n>.md, delete it, then follow it."'));
+  assert.ok(adapter("herdr").includes('herdr agent prompt <pane-id> "Read <TREE>/.review-<n>.md, delete it, then follow it."'));
 });
 
 const HAND = ["brainstorm", "plan", "debug", "start"];
@@ -180,7 +181,7 @@ test("hand-off: each skill starts from its own written thing, and none sends a b
 
 test("decide-together: the ask points of plan, build, review-branch and debug read the level, in one order written once", () => {
   assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default builder model"));
-  assert.equal(skill("plan").split("the line `decide: <level>` (always, `decide: ask` too: the builder's copy of the dev-loop file must not win over the level you were given)").length, 3); // both Dispatch briefs, ask too
+  assert.equal(skill("plan").split("the line `decide: <level>` (always, `decide: ask` too: the builder's copy of the dev-loop file must not win over the level you were given)").length, 2); // the one Dispatch brief, ask too
   assert.ok(skill("build").includes("when exactly one plan was found, take it"));
   const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
   for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
@@ -215,9 +216,9 @@ test("words: no skill uses a word the design bans", () => {
 const MODELS = "In Codex, pi or omp, a model word (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that word, with `<kind>` = `codex`, `pi` or `omp`: `grep -m1 '^<kind>-models:'` prints that line, and after the colon it holds words `<word>=<model>` separated by spaces. When the line or the word is missing, pass no model, as before.";
 test("agent-models: plan, build and review-branch map a model word through the agent's line, in one sentence", () => {
   for (const name of ["plan", "build", "review-branch"]) assert.equal(skill(name).split(MODELS).length, 2, name);
-  const rb = skill("review-branch");
+  const rb = adapter("herdr-app");
   for (const w of ["`-m <sonnet's model>`", "`pi --model <sonnet's model>`", "`omp --model <sonnet's model>`"]) assert.ok(rb.includes(w), w);
-  const plan = skill("plan");
+  const plan = adapter("herdr-app");
   for (const w of ["`\"-m\",\"<builder model>\"`", "`[\"pi\",\"--model\",\"<builder model>\"]`", "`[\"omp\",\"--model\",\"<builder model>\"]`"]) assert.ok(plan.includes(w), w);
 });
 
@@ -227,16 +228,11 @@ test("agent-models: plan reads builder settings from one worktree-first file", (
   assert.ok(block, "builder settings Bash block exists");
   const at = plan.indexOf(block[0]);
   assert.ok(at < plan.indexOf(MODELS));
-  const prompt = plan.slice(plan.indexOf("- **In herdr"), plan.indexOf("  - **Dispatch, in the Herdr desktop app**"));
+  const prompt = plan.slice(plan.indexOf("- **In a multiplexer with a window:**"), plan.indexOf("  - **Dispatch:**"));
   assert.ok(prompt.includes("Use the printed `builder-model:` value as the default."));
-  const desktop = plan.slice(plan.indexOf("  - **Dispatch, in the Herdr desktop app**"), plan.indexOf("  - **Dispatch:**"));
-  const herdr = plan.slice(plan.indexOf("  - **Dispatch:**"), plan.indexOf("  - **Inline:**"));
-  for (const dispatch of [desktop, herdr]) {
-    assert.ok(at < plan.indexOf(dispatch));
-    for (const phrase of ["builder answer at `ask`", "printed builder default at `auto` or `yolo`", "printed map lines", "chosen builder word", "before creating the worktree", "pi line maps the chosen builder word", "codex line maps the chosen builder word", "omp line maps the chosen builder word"]) assert.ok(dispatch.includes(phrase), phrase);
-    assert.match(dispatch, /PI_PROVIDER.*PI_MODEL/);
-    assert.match(dispatch, /else.*(?:own config|no tail)/);
-  }
+  const dispatch = plan.slice(plan.indexOf("  - **Dispatch:**"), plan.indexOf("  - **Inline:**"));
+  for (const phrase of ["the printed `builder-model:` value at `auto` or `yolo`", "where the file reads a `<kind>-models:` line, use the printed one"]) assert.ok(dispatch.includes(phrase), phrase);
+  for (const name of ["herdr-app", "herdr"]) for (const phrase of ["pi line maps the builder-model answer", "codex line maps the builder-model answer", "`<kind>-models:` line, as the skill says"]) assert.ok(adapter(name).includes(phrase), `${name}: ${phrase}`);
   const dir = mkdtempSync(join(tmpdir(), "forge-plan-"));
   try {
     const main = join(dir, "main checkout"), linked = join(dir, "linked worktree");

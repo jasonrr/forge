@@ -176,7 +176,7 @@ blocked and says so.
 - **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`) with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by your Hermes agent when you ask it to send it. A design approval or revision from the channel is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
 - **Session end.** Codex reports no session end muster can tell from `/new` or `/clear`, so muster registers none: a Codex run whose pane no longer runs Codex is ended by the next flush.
 - **No permission bridge** for these kinds.
-- **Hosts.** herdr TUI, herdr-core and Orca can host plain runs (Orca untested live); pi and omp roles need herdr-core.
+- **Hosts.** herdr TUI, herdr-core and Orca can host plain runs (Orca: a Claude run's checkout, start, state and removal, and a Codex start, were proven live on 2026-12-02; pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
 - **macOS permission dialog.** The first time Codex runs in a new place, macOS may show a permission dialog that blocks every Codex process until a person answers it (seen 2026-11-29: all Codex commands hung for 15 minutes). If Codex runs hang, look for the dialog and answer it.
 
 ### Operating profile
@@ -256,6 +256,9 @@ The herdr TUI stays the default. Set `host: orca` to run new work in Orca instea
   terminal or one with no agent.
 - Orca's CLI cannot remove a folder project, so a `hermes muster open` folder stays listed in Orca. Closing the
   workspace closes only its muster terminal.
+- After an Orca upgrade, restart Orca's background service (`launchctl kickstart -k gui/$(id -u)/com.stablyai.orca.serve`;
+  it ends Orca's terminals) and check that `orca --version` equals `.result.runtime.appVersion` of `orca status --json`.
+  With a newer CLI than the running app, `orca worktree rm` did not finish (1.4.272 against 1.4.259), so no run's checkout was removed.
 
 ### Using herdr-core
 
@@ -496,7 +499,7 @@ files, and any harness that can run a shell command can use it.
 
    Prompts are found only through an editable install.
 
-2. Write `~/.muster/config.toml`. It takes the same keys as the plugin settings above:
+2. Run `muster configure` (an older install lacks what it needs: reinstall with `uv tool install --editable <checkout>/engine --reinstall`), or write `~/.muster/config.toml` by hand. The command asks for the approver, the repositories, the host, the agent, its model and the models of Codex, pi and omp (`model_tiers`). Each question shows the current value; Enter keeps it (the repositories question takes several lines: Esc then Enter finishes it). It checks the answers as muster would, writes only what changed, keeps the file's comments and saves the old file as `config.toml.bak-<date>-<time>`. Every other key is edited by hand. Under Hermes, edit the same settings in Hermes's Plugins hub. The file takes the same keys as the plugin settings above:
 
    ```toml
    repos = ["you/app", "you/lib=/Users/you/Code/lib"]

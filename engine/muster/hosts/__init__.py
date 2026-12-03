@@ -33,6 +33,13 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `analysis_gone(rec) -> bool`: an analysis record's workspace was closed by hand.
 - `analysis_check(rec)`: raises NotReady unless the record still names what is there.
 - `close_argv(rec) -> argv`: closes an analysis workspace; raises NotReady when it cannot be named now.
+
+What needs a terminal. A host whose agents are not processes in a terminal it can type into (a chat-thread tool such
+as T3 Code: `t3 thread start|send|show`) could meet `worktree_path`, `worktrees`, `create_worktree`, `open_worktree`,
+`agent`, `prompt` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
+command line (a role's sandbox wrapper, `clean`), the process half of `quiet`, or the analysis workspace members. So
+such a host can carry plain runs only when its own agent starter is enough, and no role run. No such host exists yet;
+this note is where its design starts.
 """
 
 import importlib

@@ -543,6 +543,16 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - Plan review started two fresh full-lens reviewers every round, with no word of the last findings → each round could raise new blocking findings and a sound plan used up its three rounds (RC-Data-Tools#244). Rounds after a fix are now one recheck reviewer, as a task's review is.
 - A pipeline flag saved one write before the goto that clears the step's sessions → a restart in that gap reads the old sessions under the new flag. Decide what a step reads from the sessions it has, not from a flag saved beside them.
 
+## multiplexer-adapters (PR #198, 2026-12-02)
+
+- `orca worktree create --agent … --prompt` on a folder Orca does not know as a repo → the error is `agent_session_operation_unknown` ('could not confirm the launch outcome'), not `repo_not_found`; check `orca repo show --repo path:<dir>` first.
+- `orca orchestration send` from a shell outside an Orca terminal → `no_active_sender_terminal`; only a session with `ORCA_TERMINAL_HANDLE` can send, so a report-back cannot be tested from another multiplexer.
+- `orca worktree rm --worktree path:<checkout>` with two agent terminals open in the checkout (CLI 1.4.272, app 1.4.259) → it deleted the files, left `.git` and the git worktree entry, and returned `worktree_removal_in_progress` after 180 s, twice; Orca kept listing the workspace after `git worktree remove --force` cleared the disk. Close with `orca terminal close --worktree path:<checkout> --all`, then `git worktree remove`; Orca drops the entry within about 30 s.
+- That hang was not the command: the CLI was newer than the running app (the background service had not restarted since the upgrade) → compare `orca --version` with `orca status --json` (`.result.runtime.appVersion`) and restart before replacing a platform's own command; after the restart `orca worktree rm` finished in under 1 s and the adapter uses it again.
+- A plan's shared rules section does not reach an implementer who is given one task → each task must say to read that section, or the brief must paste it.
+- `contract.test.js` asserts on skill text (argv tables, a sentence count) → a plan that moves skill text must list those assertions and retarget them in the same task.
+- `orca worktree create --branch <taken name>` → Orca adds a number suffix and succeeds, so "stop if the branch exists" never fires; check the branch is free with git first and compare `.result.worktree.branch` (it is `refs/heads/<name>`).
+- A dispatch that checks the agent kind after it makes the checkout → the fallback ("build inline", "cd to the path") finds the branch taken and the plan moved; check the kind before anything is made.
 ## agent-models (PR #200, 2026-12-02)
 
 - `gh pr view --json body` read through a tool that merges stderr into stdout picks up gh's "hint: … gh event listen" notice, and writing that back with `gh pr edit --body-file -` stacks the notice into the PR body each tick → read the body with `2>/dev/null` before editing it.
@@ -550,3 +560,15 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: srt and uv (issue #199, 2026-12-02)
 
 - A role_prepare `uv sync` inside srt hung until the launch gave up ("no answer in 300 s"), while `curl` to the same host through the same wall answered in 0.3 s → uv's HTTP client asks macOS for its proxy settings (`SCDynamicStoreCreateWithOptions`, mach service `com.apple.SystemConfiguration.configd`) and srt's Seatbelt profile blocks that lookup by waiting, not by failing. `sandbox.profile` allows that one service. When a tool hangs inside the wall and works outside it, `sample <pid>` names the blocked call.
+
+## muster: orca-host-live (2026-12-02)
+
+- An Orca command that never finishes, or an error reply with `"_meta": {"runtimeId": null}` → the CLI was newer than the running app (CLI 1.4.272, app 1.4.259: the background service `com.stablyai.orca.serve` had not restarted since the upgrade); compare `orca --version` with `orca status --json` (`.result.runtime.appVersion`) before calling it a bug in the command.
+- Replacing a platform's own command because it failed → a two-step removal of our own was built, reviewed and had four findings parked, then the cause was the version mismatch and the human chose the native command back (it may do more in Orca's UI than we can see); check versions and restart before writing a replacement.
+- Running a hanging remove command against the live test's fixed names → Orca kept those workspaces as "still deleting" and refused the names until its service restarted.
+- A design that promises to fix an issue before anyone has read the tool's help → #87 needed a flag Orca does not have; check the native command exists before the design names the fix.
+
+## muster-configure (PR #212, 2026-12-02)
+- A helper that runs `config.require()` before `config.load_file()` inherits `standalone = False` and demands the hermes executable → set and restore `config.standalone` too; tests on a machine with Hermes cannot see it, so hide Hermes in the test.
+- A "use your gh login?" confirm that defaults to yes when a value is already set lets Enter replace the approver → default a replacing confirm to no when the file already has a value.
+- tomlkit `doc[key] = list` drops the comments inside the old array → a configure step that promises to keep comments must edit arrays in place (issue #213).

@@ -25,6 +25,7 @@ esac
 
 bash hooks/session-start.test.sh
 bash hooks/standards.test.sh
+bash hooks/multiplexers.test.sh
 node --test show/*.test.mjs
 node --test herdr/mods/forge/model.test.js herdr/mods/forge/contract.test.js
 node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
@@ -33,6 +34,7 @@ if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge; herdr
 bash scripts/test-engine.test.sh
 bash scripts/publish.test.sh
 KANBAN_LIVE=1 bash scripts/test-engine.sh --skip-ok
+if command -v uv >/dev/null; then (cd engine && uv run --quiet pytest -q tests/test_configure.py); else echo "publish: no uv here; skipping the muster configure tests"; fi
 
 # perl, not sed -i: same syntax on macOS and Linux; keeps the files' formatting.
 perl -pi -e "s/\"version\": \"\Q$cur\E\"/\"version\": \"$new\"/" .claude-plugin/plugin.json .codex-plugin/plugin.json package.json
