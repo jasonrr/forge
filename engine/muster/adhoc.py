@@ -312,6 +312,24 @@ def revised(run):
         runs.log(f"{card} revised: no re-review yet: {why}")
 
 
+def catch_up(card):
+    """Before a send-back is typed: the builder starts from its branch's newest commit on GitHub, or its push is
+    refused. An agent at work is left alone (the send refuses it too). Never raises: the send goes on, and the log says
+    why the worktree stayed."""
+    try:
+        run = runs.load(card)
+        if not Path(run.get("worktree") or "/nonexistent").is_dir():
+            return
+        agent = hosts.of(run.get("launch")).agent(run["pane"])
+        if agent is None or agent.get("agent_status") not in launcher.READY:
+            return
+        git, head, tip = branch_heads(run)
+        if head != tip:
+            follow(run, git, tip)
+    except runs.ERRORS as error:
+        runs.log(f"{card} send-back: the worktree does not follow its branch: {error}")
+
+
 def footer(run):
     return "\n" + config.prompt("ad-hoc-run", card=run["card"], repo=run["repo"], branch=run["branch"],
                                 base=run["base"], workflow=config.workflow_text(),

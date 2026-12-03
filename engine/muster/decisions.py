@@ -1320,6 +1320,10 @@ def _send(req, boot):
     if not run.get("evidence_dir"):
         fail(rid, "this run predates delivery evidence; send it in the pane")
         return
+    if run["kind"] == "adhoc":
+        from . import adhoc  # adhoc imports events, which imports decisions
+
+        adhoc.catch_up(req["ledger"])
     why = type_prompt(rid, run, wire)
     if why:
         _retry(req, why)
