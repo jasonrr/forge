@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 
 import muster.adhoc as adhoc
+import muster.config as config
 import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
@@ -35,7 +36,7 @@ def commit(where, **files):
     return git(where, "rev-parse", "HEAD")
 
 
-@pytest.fixture(params=["coder"])
+@pytest.fixture(params=["coder", None], ids=["role", "plain"])
 def w(request, board, clone, srt, tmp_path, monkeypatch):
     """A finished run whose pull request conflicts with main: in one file's text, and in one that main deleted."""
     origin, here, tree = tmp_path / "origin.git", clone["path"], tmp_path / "tree"
@@ -65,13 +66,13 @@ def w(request, board, clone, srt, tmp_path, monkeypatch):
             pr = {**s["pr"], "headRefOid": git(origin, "rev-parse", "fix/x")}
             if argv[2] == "list":
                 return json.dumps([pr] if argv[argv.index("--head") + 1] == "fix/x" else [])
-            assert argv[2:4] == ["view", URL], argv
-            return json.dumps(pr)
+            assert argv[2] in ("view", "comment") and argv[3] == URL, argv
+            return json.dumps({**pr, "comments": []})
         if argv[0] in ("git", "sh"):
             env = {**(env or os.environ), "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
             done = subprocess.run(argv, env=env, capture_output=True, text=True)
             if done.returncode:
-                raise core.CommandError(f"{argv}: {done.stderr}")
+                raise core.CommandError(f"{' '.join(argv[:3])}: exit {done.returncode}\n{done.stderr.strip()}")
             if s["crash"] and s["crash"] in argv:
                 s["crash"] = None
                 raise KeyboardInterrupt
@@ -90,8 +91,6 @@ def w(request, board, clone, srt, tmp_path, monkeypatch):
     monkeypatch.setattr(core, "run", run)
 
     def walled(command, cwd, contract, directory, name):
-        if name != "verify":
-            return ""
         done = subprocess.run(["bash", "-c", f"cd '{cwd}' && {command}"], capture_output=True, text=True)
         if done.returncode:
             raise core.CommandError(done.stderr)
@@ -134,11 +133,12 @@ def resolve(run, **files):
         path.unlink(missing_ok=True) if text is None else path.write_text(text)
 
 
-def reviewed(w, run):
-    """The coder's turn ends, the reviewer reports nothing to fix, its turn ends."""
+def reviewed(w, run, *severities):
+    """The coder's turn ends, the reviewer reports, its turn ends."""
     state = flushed(w, run)
     assert state["step"] == "review", state["why"]
-    Path(state["sessions"][0]["out"]).write_text(json.dumps({"findings": []}))
+    Path(state["sessions"][0]["out"]).write_text(json.dumps({"findings": [
+        {"severity": s, "verdict": "confirmed", "where": "a:1", "summary": "a note", "scenario": "x"} for s in severities]}))
     return flushed(w, run)
 
 
@@ -190,6 +190,7 @@ def test_a_conflict_is_resolved_in_a_copy_reviewed_and_landed_as_one_merge(w):
     assert len(pings(w)) == 1 and pings(w)[0].startswith("✅ PR #7 can merge again")
     assert w["board"]["cards"][run["card"]] == "archived" and not Path(run["worktree"]).exists()
     assert git(w["here"], "branch", "--list", "chore/*") == "" and git(w["tree"], "rev-parse", "HEAD") == w["head"]
+    assert list(runs.run_dir(run["card"]).glob("*.patch")) == []
     assert {argv[2] for argv in w["gh"]} == {"list", "view"}  # it edits and comments on nothing
     runs.flush()
     assert len(pings(w)) == 1
@@ -296,7 +297,6 @@ def test_a_refused_push_asks(w):
     assert tip(w) != w["head"] and len(pings(w)) == 1
 
 
-@pytest.mark.parametrize("w", ["coder", None], indirect=True)
 @pytest.mark.parametrize("busy", ["turn", "edit", "commit", "send-back"])
 def test_a_builder_at_work_is_not_disturbed(w, busy):
     agent = w["world"].agents[RUN["pane"]]
@@ -327,11 +327,158 @@ def test_no_run_without_a_conflict_on_the_runs_own_open_pull_request(w, change):
     assert made() == []
 
 
-def test_github_behind_git_starts_nothing(w):
-    git(w["tree"], "reset", "-q", "--hard", w["theirs"])
+def test_a_conflict_only_github_sees_is_merged_all_the_same(w):
+    git(w["tree"], "reset", "-q", "--hard", "HEAD~1")
+    commit(w["tree"], mine="m\n")
     git(w["tree"], "push", "-q", "--force", "origin", "fix/x")
     look()
-    assert made() == [] and git(w["here"], "branch", "--list", "chore/*") == ""
+    [run] = made()
+    assert reviewed(w, run)["step"] == "land"
+    flushed(w, run)
+    assert git(w["origin"], "ls-tree", "--name-only", "fix/x").split("\n") == [NASTY, "mine", "more", "rst"]
+    look()  # GitHub still says CONFLICTING: the branch holds all of main, so nothing starts again
+    assert len(made()) == 1
+
+
+def cannot(w):
+    """The texts of the cards that say why a conflict waits."""
+    return [c[-1] for c in calls(w["board"], "block") if conflicts.CANNOT in c[-1]]
+
+
+def test_a_conflict_that_waits_for_an_hour_is_told_once_with_its_cause(w, monkeypatch):
+    agent = w["world"].agents[RUN["pane"]]
+    (w["tree"] / "gone").write_text("edit")
+    look()
+    look()
+    assert cannot(w) == []
+    monkeypatch.setattr(conflicts, "PATIENCE", 0)
+    agent["agent_status"] = "working"
+    look()
+    assert cannot(w) == []  # a turn is no cause
+    agent["agent_status"] = "idle"
+    look()
+    look()
+    [text] = cannot(w)
+    assert text.startswith(conflicts.CANNOT + "PR #7") and "has changes that are not committed" in text
+    git(w["tree"], "checkout", "-q", "--", "gone")
+    look()
+    assert len(made()) == 1 and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+
+
+def test_a_failing_git_is_told_after_an_hour_too(w, monkeypatch):
+    git(w["here"], "remote", "set-url", "origin", "/nonexistent")
+    look()
+    assert cannot(w) == []
+    monkeypatch.setattr(conflicts, "PATIENCE", 0)
+    look()
+    assert len(cannot(w)) == 1 and "/nonexistent" in cannot(w)[0]
+
+
+def test_a_landing_that_waits_for_an_hour_is_told_and_lands_when_it_can(w, monkeypatch):
+    run = ready_to_land(w)
+    (w["tree"] / "gone").write_text("edit")
+    flushed(w, run)
+    flushed(w, run)
+    assert cannot(w) == []
+    monkeypatch.setattr(conflicts, "PATIENCE", 0)
+    flushed(w, run)
+    flushed(w, run)
+    assert len(cannot(w)) == 1 and tip(w) == w["head"]
+    git(w["tree"], "checkout", "-q", "--", "gone")
+    flushed(w, run)
+    assert tip(w) != w["head"] and len(pings(w)) == 1
+
+
+def test_the_prepare_command_runs_on_the_bases_files_and_no_session_starts_on_them(w, monkeypatch):
+    # fails on git's conflict markers, as npm ci does on a conflicted package.json
+    monkeypatch.setitem(config.settings, "role_prepare", ["o/r=! grep -q '^<<<<<<< [0-9a-f]' *.txt && test ! -e gone && touch installed"])
+    real, killed = sandbox.run, []
+
+    def once(command, cwd, contract, directory, name):
+        out = real(command, cwd, contract, directory, name)
+        if name == "prepare" and not killed:
+            killed.append(Path(cwd))
+            raise core.CommandError("killed after the command")
+        return out
+    monkeypatch.setattr(sandbox, "run", once)
+    look()
+    [run] = made()
+    assert w["board"]["cards"][run["card"]] == "blocked" and w["world"].submitted == []
+    assert adhoc.recover(run["card"]) == 0
+    run = runs.load(run["card"])
+    assert git(run["worktree"], "status", "--porcelain") == "?? installed"
+    assert json.loads((runs.run_dir(run["card"]) / "untracked.json").read_text()) == ["?? installed"]
+    resolve(run)
+    reviewed(w, run)
+    flushed(w, run)
+    assert "installed" not in git(w["origin"], "ls-tree", "--name-only", "fix/x").split("\n")
+
+
+def test_a_launch_that_was_killed_is_resumed_by_the_next_flush(w):
+    look()
+    [run] = made()
+    state = pipeline.load(run["card"])
+    pipeline.save(run["card"], {**state, "sessions": []})
+    core.save_json(runs.run_dir(run["card"]) / "run.json",
+                   {k: v for k, v in run.items() if k not in ("launched", "pane", "workspace", "worktree")})
+    w["board"]["calls"].clear()
+    pipeline.advance(runs.load(run["card"]))
+    assert runs.load(run["card"])["launched"] and len(pipeline.load(run["card"])["sessions"]) == 1
+    assert [c for c in calls(w["board"], "notify-subscribe") if c[5] == run["card"]]
+
+
+@pytest.mark.parametrize("choice", ["left open", "archived"])
+def test_a_landing_the_human_has_since_declined_is_not_pushed(w, choice):
+    run = ready_to_land(w)
+    if choice == "archived":
+        w["board"]["cards"][CARD] = "archived"
+    else:
+        rid = decisions.create("build", CARD, head=w["head"])["id"]
+        decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
+    flushed(w, run)
+    assert tip(w) == w["head"] and w["board"]["cards"][run["card"]] == "archived" and pings(w) == []
+    assert len(list(runs.run_dir(run["card"]).glob("discarded-*.patch"))) == 1
+
+
+def test_the_reviewers_notes_go_on_the_pull_request(w):
+    look()
+    [run] = made()
+    resolve(run)
+    assert reviewed(w, run, "p3")["step"] == "land"
+    [said] = [argv[-1] for argv in w["gh"] if argv[2] == "comment"]
+    assert "a note" in said and said.endswith(f"<!-- muster:merge-{w['head'][:12]}-task-1-p3 -->")
+
+
+def test_a_copy_that_could_not_be_saved_stays_until_the_next_try(w, monkeypatch):
+    look()
+    [run] = made()
+    resolve(run)
+    (Path(run["worktree"]) / "BLOCKED.md").write_text("Need: help\n")
+    flushed(w, run)
+    [req] = decisions.for_ledger(run["card"])
+    save = publish.set_aside
+    monkeypatch.setattr(publish, "set_aside", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
+    decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: "Stop the pipeline"})
+    assert flushed(w, run)["step"] == "stopped" and (Path(run["worktree"]) / NASTY).read_text() == "two and three\n"
+    monkeypatch.setattr(publish, "set_aside", save)
+    keys, card = w["board"]["keys"], run["card"]
+    w["board"]["cards"][card] = "archived"
+    keys["old"] = keys.pop(next(k for k, v in keys.items() if v == card))  # an archived card's key makes a new card
+    look()
+    [patch] = runs.run_dir(card).glob("discarded-*.patch")
+    assert "+two and three" in patch.read_text()
+    assert len([r for r in made() if w["board"]["cards"][r["card"]] == "ready"]) == 1
+
+
+def test_a_launch_that_fails_after_its_card_closes_the_older_card(w, monkeypatch):
+    can = publish.can_push
+    monkeypatch.setattr(publish, "can_push", lambda repo: False)
+    look()
+    assert len(cannot(w)) == 1
+    monkeypatch.setattr(publish, "can_push", can)
+    monkeypatch.setattr(pipeline, "begin", lambda *a: (_ for _ in ()).throw(core.CommandError("no host")))
+    look()
+    assert w["board"]["cards"][made()[0]["card"]] == "blocked" and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
 
 
 @pytest.mark.parametrize("action, runs_made", [("nothing", 0), ("send-back", 1)])

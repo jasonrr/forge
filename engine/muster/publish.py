@@ -158,9 +158,9 @@ def head(run):
     return core.run([*git_of(run), "rev-parse", "HEAD"], env=repo_only_env()).strip()
 
 
-def discard(run):
-    """Drop what a commit would have taken (a skipped task's files). Untracked-at-launch paths are never staged, so
-    they survive. guard first, as every muster git command on a role worktree."""
+def set_aside(run, since="HEAD"):
+    """Stage what the role changed and save everything since a commit as one patch in the run's folder. guard first, as
+    every muster git command on a role worktree."""
     guard(run)
     stage(run)
     # Set aside, never lost: the human may have wanted a line of it. git writes the file itself (--output): a
@@ -168,9 +168,15 @@ def discard(run):
     directory = runs.run_dir(run["card"])
     directory.mkdir(parents=True, exist_ok=True)
     patch = directory / f"discarded-{time.time_ns()}.patch"
-    core.run([*git_of(run), "diff", "--cached", "--binary", f"--output={patch}", "HEAD"], env=repo_only_env())
+    core.run([*git_of(run), "diff", "--cached", "--binary", f"--output={patch}", since], env=repo_only_env())
     if patch.is_file() and not patch.stat().st_size:
         patch.unlink()
+
+
+def discard(run):
+    """Drop what a commit would have taken (a skipped task's files). Untracked-at-launch paths are never staged, so
+    they survive."""
+    set_aside(run)
     core.run([*git_of(run), "reset", "-q", "--hard", "HEAD"], env=repo_only_env())
 
 
@@ -220,8 +226,8 @@ def set_body(run, text):
 
 def comment(run, text, marker):
     """Post once per marker: a replay reads the comments back first."""
-    if run.get("lands"):
-        return  # as set_body
+    if run.get("lands"):  # on the finished run's pull request, whose own comments have these markers too
+        marker = f"merge-{run['lands']['head'][:12]}-{marker}"
     if not re.fullmatch(r"[a-z0-9-]+", marker):
         raise core.LaunchError(f"bad comment marker: {marker[:50]}")
     line = f"<!-- muster:{marker} -->"

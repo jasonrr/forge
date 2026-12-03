@@ -49,7 +49,8 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
                 "changed from it) {what}.",
     "debug": "There is no cause to go on with, so this ends the run, like Stop.",
 }
-LANDS_STOP_SAYS = "End the run here. The pull request stays as it is, with its conflicts."
+LANDS_STOP_SAYS = ("End the run here. The pull request stays as it is, with its conflicts. What this run changed is saved "
+                   "as a patch file in the run's folder.")
 RETRY_SAYS = "Run this step again with a fresh agent. To give it a hint, type the hint instead of tapping."
 STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a draft."
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
@@ -907,6 +908,9 @@ def advance(run):
     host or git failure does (runs.flush logs it), and the next flush tries again."""
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched"):  # the launch command is still at work, or failed and blocked the card
+        if run.get("lands") and events.status(card) == "ready":  # a flush launches these, and that one was killed
+            core.subscribe(card, card)
+            adhoc.recover(card)
         return
     with contextlib.ExitStack() as stack:
         try:
@@ -1205,7 +1209,8 @@ def tick(run, state, task):
         publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]],
                                         state.get("plan_link")))
         if task["p3"]:
-            publish.comment(run, comment(f"Task {n}: notes from the review, not fixed", task["p3"]), f"task-{n}-p3")
+            publish.comment(run, comment(f"{task['title'] if run.get('lands') else f'Task {n}'}: notes from the review, not fixed",
+                                         task["p3"]), f"task-{n}-p3")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, adhoc.said(error))
     except core.CommandError as error:  # the next flush repeats the tick
@@ -1964,7 +1969,7 @@ def halt(run, state):
     if run.get("lands"):
         from . import conflicts  # lazy: conflicts imports pipeline
 
-        conflicts.remove(run)
+        conflicts.remove(run, state)
     state["step"] = "stopped"
     answered(run, state)
 

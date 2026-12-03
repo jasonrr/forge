@@ -363,16 +363,22 @@ reason. If it stops for another 10 minutes, a wait card tells you.
 
 **Merge conflicts.** When a finished run's open pull request conflicts with its base, muster resolves it without being
 asked. The flush looks at each such pull request every 5 minutes. It starts a new run with its own card and worktree, where
-a shut-in coder resolves the merge and a shut-in reviewer reads the resolution. The check is the finished run's own, plus
-no conflict marker left; a run with no check command gets only the marker check. After the review, muster pushes one merge
-commit to the pull request, tells you that it can merge again, and has it reviewed as after any revision. It never merges
-the pull request into its base. The finished run's own worktree is not touched, and muster waits while its builder works,
-while a send-back is under way, and while that worktree has changes or commits that are not on the pull request. A draft
-is left alone, and so is a pull request that you chose to leave open at that commit. A stuck run asks **Retry** or **Stop the pipeline**. Stop leaves the pull request as it
-was; archive the stopped run's card to have muster try again. When someone pushes, merges or closes the pull request
-meanwhile, the run ends and asks nothing. When the run cannot start, a wait card on the finished run says why. In
-`run.json`, `lands` names the pull request, its branch, and the two commits merged. Runs started from an issue by the
-poller get none of this: their builder can merge and push itself.
+a shut-in coder resolves the merge and a shut-in reviewer reads the resolution. The repository's `role_prepare` command
+runs on the base's files there, not on the conflicted ones. The check is the finished run's own, plus no conflict marker
+left; a run with no check command gets only the marker check. After the review, muster pushes one merge commit to the pull
+request, tells you that it can merge again, and has it reviewed as after any revision. It never merges the pull request
+into its base.
+
+The finished run's own worktree is not touched. Muster waits while its builder works, while a send-back is under way, and
+while that worktree has changes or commits that are not on the pull request. When anything but a working agent has held a
+conflict up for an hour, a wait card on the finished run says what. A run that is refused (no `srt`, no push permission)
+says so at once. A draft is left alone, and so is a pull request that you chose to leave open at that commit.
+
+A stuck run asks **Retry** or **Stop the pipeline**. Stop leaves the pull request as it was, saves what the run changed as
+`discarded-<time>.patch` in the run's folder and removes its worktree; archive the stopped run's card to have muster try
+again. When someone pushes, merges or closes the pull request meanwhile, or you leave it open, the run ends the same way
+and asks nothing. In `run.json`, `lands` names the pull request, its branch, and the two commits merged. Runs started from
+an issue by the poller get none of this: their builder can merge and push itself.
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If

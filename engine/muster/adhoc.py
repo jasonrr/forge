@@ -510,10 +510,14 @@ def role_prepare(run, path, git_dir):
                                       f'export TMPDIR={shlex.quote(str(directory / "cache" / "tmp"))}\n')
     if not (directory / "prepared").exists():
         command = roles.prepare_command(run["repo"]) or ""
+        if run.get("lands"):  # its HEAD holds conflict markers and unmerged code: the command runs on the base's files
+            core.run([*publish.git_of(run), "read-tree", "--reset", "-u", run["lands"]["base"]])
         if command:
             sandbox.run(command, path, {**contract, "writes": [str(path), str(directory / "cache")],
                                         "locked": [f"{path}/.git"],
                                         "network": list(config.settings["role_prepare_domains"])}, directory, "prepare")
+        if run.get("lands"):
+            core.run([*publish.git_of(run), "reset", "-q", "--hard", "HEAD"])
         # What is untracked before the agent starts (a .venv, node_modules) is never published (publish.stage).
         listed = sandbox.run("git status --porcelain -z --untracked-files=normal", path, contract, directory, "untracked")
         core.save_json(directory / "untracked.json", publish.untracked(listed))
