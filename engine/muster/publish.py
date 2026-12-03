@@ -111,7 +111,8 @@ def stage(run):
                    env=repo_only_env())
     nested = [line.split("\t", 1)[-1] for line in raw.splitlines() if line.split()[1:2] == ["160000"]]
     if nested:
-        core.run([*git, "reset", "-q"], env=repo_only_env())
+        # With a path, so a merge in progress stays one: a plain reset forgets it, and its files look like our own work.
+        core.run([*git, "reset", "-q", "--", ":/"], env=repo_only_env())
         raise core.LaunchError(f"a nested git repository cannot be published: {nested[0][:200]}")
 
 
@@ -156,25 +157,35 @@ def head(run):
     return core.run([*git_of(run), "rev-parse", "HEAD"], env=repo_only_env()).strip()
 
 
-def discard(run):
-    """Drop what a commit would have taken (a skipped task's files). Untracked-at-launch paths are never staged, so
-    they survive. guard first, as every muster git command on a role worktree."""
-    guard(run)
-    stage(run)
-    # Set aside, never lost: the human may have wanted a line of it. git writes the file itself (--output): a
-    # dropped file need not be UTF-8, and muster never decodes it.
+def merging(run):
+    """Whether a merge is in progress in the role's worktree (conflicts.begin)."""
+    return (Path(run["tree_git_dir"]) / "MERGE_HEAD").exists()
+
+
+def set_aside(run):
+    """Save what is staged as a patch in the run's directory: never lost, the human may have wanted a line of it. git
+    writes the file itself (--output): a dropped file need not be UTF-8, and muster never decodes it."""
     directory = runs.run_dir(run["card"])
     directory.mkdir(parents=True, exist_ok=True)
     patch = directory / f"discarded-{time.time_ns()}.patch"
     core.run([*git_of(run), "diff", "--cached", "--binary", f"--output={patch}", "HEAD"], env=repo_only_env())
     if patch.is_file() and not patch.stat().st_size:
         patch.unlink()
+
+
+def discard(run):
+    """Drop what a commit would have taken (a skipped task's files). Untracked-at-launch paths are never staged, so
+    they survive. guard first, as every muster git command on a role worktree."""
+    guard(run)
+    stage(run)
+    set_aside(run)
     core.run([*git_of(run), "reset", "-q", "--hard", "HEAD"], env=repo_only_env())
 
 
 def publish(run, message=None, draft=False, pr_body=None):
     git = git_of(run)
-    if core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
+    # A merge is committed even when it changes nothing here (resolved to our side), or it would never end.
+    if merging(run) or core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
         # The author is the operator's, read from their own config; the commit itself reads only the clone's.
         name = core.run(["git", "-C", run["clone"], "config", "user.name"]).strip()
         email = core.run(["git", "-C", run["clone"], "config", "user.email"]).strip()

@@ -1,0 +1,338 @@
+"""conflicts: a finished pull request that conflicts with its base goes back to its builder by itself. Real git; the
+board, GitHub and the host are test_runs' fakes, and the typed prompt is recorded."""
+
+import json
+import os
+import subprocess
+
+import pytest
+
+import muster.adhoc as adhoc
+import muster.core as core
+import muster.decisions as decisions
+import muster.hosts as hosts
+import muster.pipeline as pipeline
+import muster.runs as runs
+import muster.sandbox as sandbox
+from tests.test_runs import CARD, PR, RUN, board, review_cards  # noqa: F401 - board: fixture
+
+ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"}
+
+
+def git(where, *args):
+    return subprocess.run(["git", "-C", str(where), "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+                          env={**os.environ, **ENV}, check=True, capture_output=True, text=True).stdout.strip()
+
+
+def commit(where, branch, **files):
+    for name, text in files.items():
+        (where / f"{name}.py").write_text(text)
+    git(where, "add", "-A")
+    git(where, "commit", "-q", "-m", branch)
+    git(where, "push", "-q", "origin", f"HEAD:{branch}")
+
+
+class World:
+    """A closed run with an open pull request. `main` changed app.py's line too, and other.py, which the branch did not."""
+
+    def __init__(self, board, tmp_path, monkeypatch, role="coder"):
+        self.board, self.typed, self.refuse, self.mergeable = board, [], None, "CONFLICTING"
+        origin, self.clone, self.tree, self.other = (tmp_path / n for n in ("origin.git", "clone", "tree", "other"))
+        git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+        git(tmp_path, "clone", "-q", str(origin), str(self.clone))
+        git(self.clone, "checkout", "-q", "-b", "main")
+        for key, value in (("user.name", "Op"), ("user.email", "op@example.com")):
+            git(self.clone, "config", key, value)
+        commit(self.clone, "main", app="x = 1\n", other="a = 1\n")
+        git(self.clone, "worktree", "add", "-q", "-b", "fix/x", str(self.tree))
+        commit(self.tree, "fix/x", app="x = 2\n")
+        git(tmp_path, "clone", "-q", str(origin), str(self.other))
+        commit(self.other, "main", app="x = 3\n", other="a = 2\n")
+        self.head = self.at()
+        self.run = {**RUN, "clone": str(self.clone), "worktree": str(self.tree), "closed": True,
+                    "launch": {"path": str(self.tree), "pane": RUN["pane"]}}
+        if role:
+            self.run.update(role=role, verify="true", git_dir=str(self.clone / ".git"),
+                            git_pointer=(self.tree / ".git").read_text(),
+                            tree_git_dir=git(self.tree, "rev-parse", "--absolute-git-dir"))
+        core.save_json(runs.run_dir(CARD) / "run.json", self.run)
+        board["cards"][CARD], board["agent"], board["cursor"] = "done", "idle", 99
+        fake = core.run
+
+        def run(argv, env=None, **more):
+            if argv[0] in ("git", "sh"):
+                board["calls"].append(argv)
+                done = subprocess.run(argv, env={**(env or os.environ), **ENV}, capture_output=True, text=True)
+                if done.returncode:
+                    raise core.CommandError(f"{argv[:3]}: exit {done.returncode}\n{done.stderr}")
+                return done.stdout
+            board["prs"] = [{**PR, "headRefOid": git(origin, "rev-parse", "fix/x"), "headRefName": "fix/x",
+                             "isCrossRepository": False, "mergeable": self.mergeable}]
+            if argv[:3] == ["gh", "pr", "view"]:
+                return json.dumps({**board["prs"][0], "mergeStateStatus": "DIRTY"})
+            return fake(argv)
+        monkeypatch.setattr(core, "run", run)
+        monkeypatch.setattr(core, "display", lambda text, prose=False: text)  # the real one needs Hermes
+        monkeypatch.setattr(sandbox, "run", lambda *args: "")
+        monkeypatch.setattr(decisions, "type_prompt",
+                            lambda rid, run, text: self.refuse or self.typed.append(text))
+
+    def at(self):
+        return git(self.tree, "rev-parse", "HEAD")
+
+    def merging(self):
+        return os.path.exists(os.path.join(git(self.tree, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))
+
+    def status(self):
+        return git(self.tree, "status", "--porcelain")
+
+    def flush(self):
+        """A flush that may read GitHub again."""
+        (runs.run_dir(CARD) / "conflict-read").unlink(missing_ok=True)
+        runs.flush()
+
+    def asked(self):
+        return [r for r in decisions.for_ledger(CARD, "feedback") if r["status"] == "open"]
+
+    def send(self, answer, **more):
+        """A human's send-back, carried out; returns the request."""
+        req = decisions.make_feedback({"ledger": CARD, "run": decisions.run_of(CARD), "head": self.at(), "base": "main",
+                                       "pr": PR["url"], "cycle": 1}, "Rename it.", status="answered", answer=answer,
+                                      **more)
+        decisions.execute(req["id"])
+        return decisions.load(req["id"])
+
+    def stop(self, event="stop", **more):
+        runs.enqueue(CARD, event, "x", **more)
+        runs.drain(CARD)
+
+
+@pytest.fixture
+def world(board, tmp_path, monkeypatch):  # noqa: F811 - board: fixture
+    return World(board, tmp_path, monkeypatch)
+
+
+@pytest.fixture
+def plain(board, tmp_path, monkeypatch):  # noqa: F811 - board: fixture
+    return World(board, tmp_path, monkeypatch, role=None)
+
+
+# -- the notice
+
+
+@pytest.mark.parametrize("mergeable", ["MERGEABLE", "UNKNOWN"])
+def test_only_a_pull_request_github_calls_conflicting_is_sent_back(world, mergeable):
+    world.mergeable = mergeable
+    world.flush()
+    assert decisions.for_ledger(CARD) == [] and world.status() == ""
+    world.mergeable = "CONFLICTING"
+    world.flush()
+    assert len(world.typed) == 1
+
+
+def test_a_conflict_is_sent_back_once_for_each_head(world):
+    world.flush()
+    world.flush()
+    [req] = decisions.for_ledger(CARD)
+    assert (req["status"], req["outcome"], req["head"]) == ("done", decisions.DELIVERED, world.head)
+    assert len(world.typed) == 1 and req["cycle"] == 1
+
+
+def test_github_is_read_once_in_five_minutes(world):
+    world.mergeable = "UNKNOWN"
+    world.flush()
+    reads = [c for c in world.board["calls"] if c[0] == "gh"]
+    world.mergeable = "CONFLICTING"
+    runs.flush()
+    assert [c for c in world.board["calls"] if c[0] == "gh"] == reads and world.typed == []
+
+
+def test_a_head_the_human_left_open_is_left_alone(world):
+    rid = decisions.create("build", CARD, head=world.head, status="answered", answer={"action": "nothing"})["id"]
+    decisions.transition(rid, ("answered",), "done")
+    world.flush()
+    assert world.typed == []
+
+
+@pytest.mark.parametrize("status", ["open", "answered", "executing"])
+def test_a_send_back_under_way_is_not_doubled(world, status, monkeypatch):
+    decisions.create("feedback", CARD, head="another", status=status, pr=PR["url"])
+    world.flush()
+    assert world.typed == []
+
+
+def test_a_working_agent_and_a_skipped_pipeline_are_left_alone(world, monkeypatch):
+    world.board["agent"] = "working"
+    world.flush()
+    assert decisions.for_ledger(CARD) == []
+    world.board["agent"] = "idle"
+    core.save_json(runs.run_dir(CARD) / "run.json", {**world.run, "pipeline": True})
+    monkeypatch.setattr(pipeline, "load", lambda card: {"step": "finished", "tasks": [{"n": 1, "state": "skipped"}],
+                                                        "branch_skipped": False})
+    world.flush()
+    assert world.typed == []
+
+
+# -- the merge, before the prompt
+
+
+def test_the_merge_is_started_and_the_prompt_names_the_files(world):
+    world.flush()
+    assert "<<<<<<< HEAD" in (world.tree / "app.py").read_text() and world.merging()
+    assert "app.py" in world.typed[0] and "other.py" not in world.typed[0] and "Push the revision" not in world.typed[0]
+
+
+def test_a_humans_send_back_starts_the_merge_too_and_a_repeat_types_the_same_files(world):
+    assert world.send({"action": "send"})["outcome"] == decisions.DELIVERED
+    world.send({"action": "send"})
+    assert "Rename it." in world.typed[0]
+    assert all("app.py" in text for text in world.typed) and len(world.typed) == 2
+
+
+def test_a_send_back_with_no_conflict_starts_no_merge(world):
+    git(world.other, "revert", "--no-edit", "HEAD")
+    git(world.other, "push", "-q", "origin", "main")
+    world.send({"action": "send"})
+    assert len(world.typed) == 1 and "app.py" not in world.typed[0] and not world.merging()
+
+
+def test_a_merge_git_refuses_leaves_the_tree_and_asks_with_the_humans_words(world):
+    (world.tree / "other.py").write_text("mine\n")
+    before = world.status()
+    req = world.send({"text": "And add a test."})
+    assert req["status"] == "failed" and world.status() == before and not world.merging() and world.typed == []
+    [again] = world.asked()
+    assert again["choices"] == [[decisions.SEND, decisions.DONT]] and "And add a test." in again["feedback"]
+
+
+def test_an_agent_at_work_gets_no_merge_under_it(world):
+    world.board["agent"] = "working"
+    world.send({"action": "send"})
+    assert world.typed == [] and not world.merging() and len(world.asked()) == 1
+
+
+@pytest.mark.parametrize("stuck", ["tree", "prompt", "crash"])
+def test_an_automatic_send_back_that_fails_asks_the_human_and_says_why(world, stuck, monkeypatch):
+    if stuck == "tree":
+        (world.tree / "other.py").write_text("mine\n")
+    elif stuck == "prompt":
+        world.refuse = "Not sent: the builder was busy"
+    else:
+        monkeypatch.setattr(decisions, "wire_text", lambda *args: 1 / 0)
+    world.flush()
+    world.flush()
+    [req] = world.asked()
+    text = req["questions"][0]["text"]
+    assert text.startswith("**Should the builder fix the merge conflict?")
+    assert {"tree": "other.py", "prompt": "the builder was busy", "crash": "division by zero"}[stuck] in text
+
+
+def test_a_full_access_builder_is_told_and_its_worktree_is_untouched(plain):
+    plain.flush()
+    plain.flush()
+    assert len(plain.typed) == 1 and "origin/main" in plain.typed[0] and "Push the revision" in plain.typed[0]
+    assert plain.status() == "" and not plain.merging()
+
+
+# -- the end of the coder's turn
+
+
+def test_a_file_that_still_holds_markers_is_never_committed(world):
+    world.flush()
+    for _ in range(2):
+        world.stop()
+        git(world.tree, "add", "-A")  # a finish that crashed after it staged
+    assert world.at() == world.head and "still has conflict markers" in runs.log_path().read_text()
+
+
+def test_marker_text_in_a_file_that_did_not_conflict_is_no_marker(world):
+    commit(world.other, "main", other="<<<<<<< HEAD\n")
+    world.flush()
+    (world.tree / "app.py").write_text("x = 5\n")
+    world.stop()
+    assert world.at() != world.head
+
+
+@pytest.mark.parametrize("text", ["x = 5\n", "x = 2\n"], ids=["both", "ours"])
+def test_a_resolved_conflict_is_a_merge_commit_and_is_reviewed_again(world, text):
+    git(world.other, "checkout", "-q", "HEAD~1", "--", "other.py")
+    commit(world.other, "main")  # only app.py differs: resolved to our side, the index is HEAD's
+    world.flush()
+    (world.tree / "app.py").write_text(text)
+    world.stop()
+    parents = git(world.tree, "rev-list", "--parents", "-n1", "HEAD").split()[1:]
+    assert parents == [world.head, git(world.other, "rev-parse", "HEAD")] and not world.merging()
+    assert (world.tree / "app.py").read_text() == text and review_cards(world.board) == {"t_wait1": "done"}
+
+
+# -- a failure asks
+
+
+def test_a_coder_that_stops_blocked_makes_one_request_with_choices(world):
+    world.flush()
+    (world.tree / "BLOCKED.md").write_text("Two rules disagree\n")
+    world.stop()
+    world.stop()
+    [req] = world.asked()
+    assert "Two rules disagree" in req["questions"][0]["text"] and req["choices"] == [[decisions.SEND, decisions.DONT]]
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "send"})
+    decisions.execute(req["id"])
+    assert len(world.typed) == 2 and "app.py" in world.typed[1]
+
+
+@pytest.mark.parametrize("kind", ["world", "plain"])
+def test_a_builder_that_stays_stopped_makes_one_request_with_choices(kind, request):
+    world = request.getfixturevalue(kind)
+    world.flush()
+    world.stop("stalled", nudge=None)
+    world.stop("stalled", nudge=None)
+    assert len(world.asked()) == 1
+
+
+def test_a_blocked_revision_with_no_conflict_makes_no_request(world):
+    world.mergeable = "MERGEABLE"
+    git(world.other, "revert", "--no-edit", "HEAD")
+    git(world.other, "push", "-q", "origin", "main")
+    world.send({"action": "send"})
+    (world.tree / "BLOCKED.md").write_text("No\n")
+    world.stop()
+    assert world.asked() == []
+
+
+def test_dont_send_undoes_the_merge_and_sets_the_coders_work_aside(world, monkeypatch):
+    world.flush()
+    (world.tree / "app.py").write_text("x = 5\n")
+    (world.tree / "mine.env").write_text("secret\n")
+    core.save_json(runs.run_dir(CARD) / "untracked.json", ["?? mine.env"])
+    monkeypatch.setattr(sandbox, "run", lambda *args: (_ for _ in ()).throw(core.CommandError("1 failed")))
+    world.stop()  # staged, and the check failed
+    (world.tree / "other.py").write_text("a = 9\n")
+    (world.tree / "BLOCKED.md").write_text("The check fails\n")
+    world.stop()
+    [req] = world.asked()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "cancel"})
+    decisions.execute(req["id"])
+    assert decisions.load(req["id"])["status"] == "done" and not world.merging() and world.at() == world.head
+    assert (world.tree / "app.py").read_text() == "x = 2\n" and (world.tree / "mine.env").exists()
+    [patch] = runs.run_dir(CARD).glob("discarded-*.patch")
+    assert "+a = 9" in patch.read_text()
+    world.flush()
+    assert len(world.typed) == 1  # the human said no for this head
+
+
+def test_dont_send_does_not_undo_a_merge_under_an_agent_at_work(world):
+    world.flush()
+    world.board["agent"] = "working"
+    assert world.send({"action": "cancel"})["status"] == "done"
+    assert world.merging()
+
+
+def test_a_merge_tap_on_a_conflict_says_muster_is_resolving_it(world):
+    def tap():
+        req = decisions.create("build", CARD, run=decisions.run_of(CARD), head=world.head, base="main", pr=PR["url"],
+                               status="answered", answer={"action": "merge"})
+        decisions.execute(req["id"])
+        return decisions.load(req["id"])["outcome"]
+    assert "conflicts with main" in tap() and "new card" in tap()
+    world.board["agent"] = None  # nobody is left to resolve it
+    assert tap() == "the merge state is DIRTY, not clean"

@@ -43,7 +43,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
+from . import (bridge, claude, codex, config, conflicts, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
                publish, roles, runs, sandbox)
 
 IDLE_AFTER = 10 * 60
@@ -177,6 +177,7 @@ def stalled(run, directory, entry, why):
         if failed:  # the idle clock runs on: the human is told next
             runs.log(f"{run['card']} stalled: {failed}")
         return None
+    conflicts.ask(run, why)
     events.open_wait(directory, as_link(run), f"{STALLED}{why.rstrip('.')}.", entry["key"])
     return runs.wait_card(directory)
 
@@ -229,6 +230,7 @@ def deliver(run, entry):
                     # Issue 161: the ledger is done, so no idle page follows (reconcile). The role's own note is a
                     # wait, as on a first build's idle page. One card: a later event finds the marker.
                     progress.touch(card, "blocked")  # progress.state reads it
+                    conflicts.ask(run, core.display(reason))
                     events.open_wait(directory, as_link(run),
                                      f"{note_text(role)}{core.display(reason).rstrip('.')}.", entry["key"])
                     return runs.wait_card(directory) or card
@@ -508,6 +510,7 @@ def finish(run):
     try:
         publish.guard(run)  # before any git command of muster's own runs on this worktree
         publish.refuse_merged(run)
+        conflicts.refuse_markers(run)
         publish.stage(run)  # before the verify command: what the check writes is not published
     except core.LaunchError as error:
         return None, said(error)  # it can name a path the role made

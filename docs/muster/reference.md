@@ -357,6 +357,15 @@ revision is finished is prompted once, with the reason. If it stops for another 
 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
 
+**Merge conflicts.** When GitHub says that the open pull request of a finished ad-hoc or pipeline run conflicts with its
+base, muster sends it back to its idle builder by itself, once for each head. It does not do this when you left that head
+open, or when the pipeline skipped work. Muster reads each pull request at most once in five minutes. A shut-in coder
+cannot merge, so before any send-back muster starts the merge in its worktree and names the conflicting files. The
+coder edits them, and muster commits the merge, pushes it and opens the re-review. A file that still has conflict markers
+is never committed. A builder with full access merges and pushes itself. If the send-back or the builder stops, you get
+a request with choices: **Don't send** undoes the merge and saves the coder's edits as `discarded-*.patch` in the run's
+directory. Muster never merges into the base this way.
+
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If
 the state is still unknown, nothing is merged, that request ends as stale, and the same card comes back open: tap it
@@ -491,7 +500,8 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
   added when a launch reuses a checkout with work in it.
 - **Ad-hoc builder:** `launch-envelope.md` wraps your brief plus `ad-hoc-run.md`, which includes the same
   `ask-the-human.md`, `dependency-setup.md`, `builder-workflow.md`, production note and `activation-handoff.md`.
-- **Later in a run:** `build-revision.md` (with `build-revision-issue.md` or `build-revision-ad-hoc.md`),
+- **Later in a run:** `build-revision.md` (with `build-revision-issue.md`, `build-revision-ad-hoc.md` or `build-revision-role.md`),
+  `build-conflict.md`, `build-revision-conflict.md`,
   `revision-nudge.md`, `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-handoff.md`.
 - **Your Hermes agent:** `skills/coordinate/SKILL.md`, `prompts/standards/review.md` and
   `prompts/standards/design.md` are the skills `muster:coordinate`, `muster:review` and `muster:design`. `design-review-cue.md` and

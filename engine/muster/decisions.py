@@ -649,9 +649,10 @@ def amend(base, text):
     return f"{base}\n\n{EXTRA}\n{text}" if base else text
 
 
-def make_feedback(req, text, **extra):
-    """The confirmation of a send-back: the whole text it authorizes, shown once, word for word."""
-    shown = (f"**Send this to the builder? · {progress.pr_name(req['pr'])} · {short(req['run'])}**\n\n{text}\n\n"
+def make_feedback(req, text, lead=None, **extra):
+    """The confirmation of a send-back: the whole text it authorizes, shown once, word for word, below `lead`."""
+    lead = lead or f"**Send this to the builder? · {progress.pr_name(req['pr'])} · {short(req['run'])}**"
+    shown = (f"{lead}\n\n{text}\n\n"
              "Typed words are added to it; start with replace: to send only yours.")
     return create("feedback", req["ledger"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
                   review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None,
@@ -683,6 +684,9 @@ def _execute(rid, boot):
         else:
             fail(rid, f"unknown action {action!r}")
     elif text is None and action == "cancel":
+        from . import conflicts  # lazy: conflicts imports decisions
+
+        conflicts.abort(req["ledger"])
         transition(rid, ("answered",), "done", outcome="Not sent\nYou chose not to send it; Muster sent nothing.")
     else:
         _send(req, boot)
@@ -1018,7 +1022,10 @@ def _merge(req, boot):
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
             return
-        why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
+        from . import conflicts  # lazy: conflicts imports decisions
+
+        why = (conflicts.resolving(req, run) if pr.get("mergeStateStatus") == "DIRTY" else None) or (
+            f"the merge state is {pr.get('mergeStateStatus')}, not clean")
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
             word, reason = release.merge_rule(run, req["pr"], head, by=by)
@@ -1247,17 +1254,21 @@ def activate(req, head, repo=None):
         return "pending", req.get("pr") or "the pull request"
 
 
-def wire_text(req, run, text):
-    tail = "\n\n" + (config.prompt("build-revision-issue", muster=config.muster_cli(), pr=req["pr"])
-                      if run.get("kind") == "issue" else config.prompt("build-revision-ad-hoc"))
+def wire_text(req, run, text, tail=None):
+    """The prompt of a send-back. tail: a shut-in coder's own (conflicts.start)."""
+    tail = tail or (config.prompt("build-revision-issue", muster=config.muster_cli(), pr=req["pr"])
+                    if run.get("kind") == "issue" else config.prompt("build-revision-ad-hoc"))
     return config.prompt("build-revision", request=req.get("origin") or req["id"], cycle=req["cycle"],
-                         feedback=json.dumps(text + tail, ensure_ascii=True))
+                         feedback=json.dumps(f"{text}\n\n{tail}", ensure_ascii=True))
 
 
 def _retry(req, why):
     """Fail a send and offer it again as a new feedback request (the `seen` check stops a double send)."""
     if not [r for r in for_ledger(req["ledger"], "feedback") if r.get("retry_of") == req["id"]]:
-        make_feedback(req, req.get("resolved") or req["feedback"], origin=req.get("origin") or req["id"],
+        from . import conflicts  # lazy: conflicts imports decisions
+
+        make_feedback(req, req.get("resolved") or req["feedback"], auto=req.get("auto"),
+                      lead=conflicts.question(req, why) if req.get("auto") else None, origin=req.get("origin") or req["id"],
                       retry_of=req["id"], prompt_sha=(req.get("intent") or {}).get("prompt_sha"))
     fail(req["id"], f"{why}; a retry is available below.")
 
@@ -1311,7 +1322,13 @@ def _send(req, boot):
     run = run_of(req["ledger"])
     answer = req.get("answer") or {}
     final = amend(req["feedback"], answer["text"]) if "text" in answer else req["feedback"]
-    wire = wire_text(req, run, final)
+    from . import conflicts  # lazy: conflicts imports decisions
+
+    tail, why = conflicts.start(req["ledger"])
+    if why:
+        _retry({**req, "resolved": final}, why)
+        return
+    wire = wire_text(req, run, final, tail)
     sha = hashlib.sha256(wire.encode()).hexdigest()
     req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, resolved=final,
                          intent={"action": "send-back", "head": req["head"], "prompt_sha": sha})

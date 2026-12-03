@@ -102,7 +102,7 @@ def test_stage_refuses_a_nested_repository_and_unstages(git):
     git["raw"] = ":000000 160000 0000000 abc1234 A\tsub\n:100644 100644 aaa bbb M\tapp.py\n"
     with pytest.raises(core.LaunchError, match="nested git repository.*sub"):
         publish.stage(RUN)
-    assert argvs(git, "reset")[0]["argv"] == [*GIT, "reset", "-q"]
+    assert argvs(git, "reset")[0]["argv"] == [*GIT, "reset", "-q", "--", ":/"]
 
 
 def test_refuse_merged(git):
