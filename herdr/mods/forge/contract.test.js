@@ -137,7 +137,7 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "Where does it work?",
     "**Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.",
     "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "grep -m1 -xE 'decide: (ask|auto|yolo)'", "--decide <level>", "ls-files --error-unmatch",
+    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "../../hooks/level.sh", "--decide <level>", "ls-files --error-unmatch",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
     // decide-together: the level and the flags /forge:start passes on
     "**The level.**", "after the arguments of the forge skill you were started with", "a line `decide: <level>` in your brief", "Ask nothing when you were started with `--hand-off`",
@@ -187,9 +187,9 @@ test("decide-together: the ask points of plan, build, review-branch and debug re
   for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
     "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
   assert.ok(skill("debug").includes("or you were started with `--hand-off`"));
-  const order = "The level is the first of these: a level the human said in this conversation; `--decide <level>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `decide: <level>` in your brief, which counts as the human's words; the first line of the dev-loop file here that is exactly `decide: ask`, `decide: auto` or `decide: yolo` (`grep -m1 -xE 'decide: (ask|auto|yolo)'`); that same line in the main checkout's dev-loop file when there is no dev-loop file here. Anything else, or nothing, is `ask`.";
+  const order = "The level is the first of these: a level the human said in this conversation; `--decide <level>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `decide: <level>` in your brief, which counts as the human's words; the level `bash ../../hooks/level.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the `decide:` line of the dev-loop file on main, never this branch's own. Anything else, or nothing, is `ask`.";
   for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) assert.ok(skill(name).includes(order), name);
-  assert.ok(routing.includes(order), "hooks/routing.md");
+  assert.ok(routing.includes(order.slice(0, order.indexOf("the level `bash")) + "the line after this block that names this repository's level, which is the `decide:` line of the dev-loop file on main, never this branch's own. Anything else, or nothing, is `ask`."), "hooks/routing.md");
   assert.ok(routing.includes("the merge follows /forge:review-branch's gate") && !routing.includes("no p1 open"), "routing.md points to the gate");
 });
 

@@ -1,12 +1,14 @@
 """revision retry: a revision after a send-back whose own stop made no review card is re-reviewed by a later flush
 (issue 149; docs/decisions/2026-11-30-fewer-stops.md, change 4)."""
 
+import time
+
 import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, PR, block_text, board, calls, fire, review_cards, revised, run1  # noqa: F401 - board, revised, run1: fixtures
+from tests.test_runs import CARD, PR, block_text, board, calls, fire, review_cards, revised, run1, sent_back  # noqa: F401 - board, revised, run1: fixtures
 
 
 def closed_then_flushed(board):
@@ -36,12 +38,12 @@ def test_an_agent_still_at_work_is_left_to_its_own_stop(revised):
     assert review_cards(revised) == {}
 
 
-def test_no_new_commit_reads_neither_the_board_nor_github(revised):
+def test_no_new_commit_reads_neither_the_board_nor_github_before_the_idle_clock_ends(revised):
     revised["agent"], revised["head"] = "idle", "old"  # the head that was sent back
     closed_then_flushed(revised)
     before = len(revised["calls"])
     runs.flush()
-    assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {}
+    assert [c for c in revised["calls"][before:] if c[0] not in ("git", "herdr")] == [] and review_cards(revised) == {}
 
 
 def test_a_run_never_sent_back_is_not_looked_at(board, run1):
@@ -131,3 +133,181 @@ def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
     monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, "the pull request is not ready"))
     runs.flush()
     assert f"{CARD} revised: no re-review yet: the pull request is not ready" in said
+
+
+def stopped(board, monkeypatch, typed):
+    """The agent of a sent-back run is idle with no new commit, and each flush is past the idle clock."""
+    board["agent"], board["head"], board["cursor"] = "idle", "old", 99  # 99: the gateway acked everything
+    board["prs"] = [{**PR, "headRefOid": "old"}]
+    run = runs.load(CARD)
+    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: None if text in typed else typed.append(text))
+
+
+def test_a_stopped_revision_is_prompted_once_then_the_human_is_asked(revised, monkeypatch):
+    """Issue 167: the ledger is done, so the first build's idle page never came."""
+    typed = []
+    stopped(revised, monkeypatch, typed)
+    closed_then_flushed(revised)  # starts the clock
+    assert typed == []
+    runs.flush()
+    assert len(typed) == 1 and "no new commits" in typed[0] and review_cards(revised) == {}
+    revised["agent_seq"] = 2  # it worked, and stopped again
+    runs.flush()
+    runs.flush()
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "blocked"}
+    assert "no new commits" in block_text(revised, "t_wait1")
+    runs.flush()
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "blocked"}
+
+
+def test_a_stop_before_the_idle_clock_ends_prompts_and_pages_no_one(revised, monkeypatch):
+    typed = []
+    stopped(revised, monkeypatch, typed)
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 600)
+    closed_then_flushed(revised)
+    runs.flush()
+    assert typed == [] and review_cards(revised) == {}
+
+
+def test_a_merged_run_is_neither_prompted_nor_paged(revised, monkeypatch):
+    typed = []
+    stopped(revised, monkeypatch, typed)
+    revised["prs"] = [{**PR, "state": "MERGED", "closedAt": "2026-12-01T00:00:00Z"}]
+    closed_then_flushed(revised)
+    for _ in range(4):
+        runs.flush()
+    assert typed == [] and review_cards(revised) == {}
+
+
+def test_a_stopped_coders_prompt_says_why_its_revision_was_not_published(board, coder, monkeypatch):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)  # the ledger is done now
+    typed = []
+    stopped(board, monkeypatch, typed)
+    rid = decisions.create("feedback", CARD, head="old")["id"]
+    decisions.transition(rid, ("open",), "done", outcome=decisions.DELIVERED)
+    monkeypatch.setattr(adhoc, "finish", lambda run: (None, "the verify command failed: 1 failed"))
+    closed_then_flushed(board)
+    runs.flush()
+    assert len(typed) == 1 and "the verify command failed: 1 failed" in typed[0]
+    runs.flush()
+    assert "the verify command failed: 1 failed" in block_text(board, "t_wait1")
+
+
+def ended(board, state, at):
+    board["prs"] = [{**PR, "state": state, "closedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(at))}]
+
+
+def test_the_end_of_the_pull_request_closes_the_open_wait_card(board, coder, monkeypatch):
+    """Issue 170: the human merged or closed it and typed nothing, also after the ledger was archived."""
+    for n, (state, ledger) in enumerate([("MERGED", "done"), ("CLOSED", "done"), ("MERGED", "archived")], 1):
+        board["cards"][CARD] = "ready"
+        board["prs"] = [PR]
+        flush_stop(monkeypatch)
+        (coder["tree"] / "BLOCKED.md").write_text("I am stuck\n")
+        flush_stop(monkeypatch)
+        runs.flush()
+        assert board["cards"][f"t_wait{n}"] == "blocked"  # its pull request is open
+        board["cards"][CARD] = ledger
+        ended(board, state, time.time() + 5)
+        runs.flush()
+        assert board["cards"][f"t_wait{n}"] == "archived" and runs.wait_card(coder["dir"]) is None
+        if ledger == "done":
+            fire(monkeypatch, "session-end", reason="logout")  # the note is still there, and no agent can answer
+            runs.drain(CARD)
+            assert runs.wait_card(coder["dir"]) is None
+        (coder["tree"] / "BLOCKED.md").unlink()
+
+
+def test_a_question_asked_after_the_merge_keeps_its_wait_card(board, coder, monkeypatch):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)
+    fire(monkeypatch, "notification", message="Which table?")
+    runs.drain(CARD)
+    ended(board, "MERGED", time.time() - 60)
+    runs.flush()
+    assert board["cards"]["t_wait1"] == "blocked"
+
+
+def test_github_down_does_not_hold_up_a_run_with_an_open_wait(board, coder, monkeypatch):
+    board["prs"] = [PR]
+    flush_stop(monkeypatch)
+    fire(monkeypatch, "notification", message="Which table?")
+    runs.drain(CARD)
+    fire(monkeypatch, "prompt")
+    board["gh_fail"] = 5
+    runs.flush()
+    assert board["cards"]["t_wait1"] == "archived"
+
+
+def test_a_finished_revision_closes_its_stalled_wait_card_with_no_prompt(revised, monkeypatch):
+    for n, by in enumerate(("stop", "flush")):
+        typed = []
+        stopped(revised, monkeypatch, typed)
+        sent_back(CARD, revised["head"])
+        closed_then_flushed(revised)
+        for _ in range(3):
+            runs.flush()
+        wait = runs.wait_card(runs.run_dir(CARD))
+        assert revised["cards"][wait] == "blocked"
+        revised["head"] = f"new{n}"
+        revised["prs"] = [{**PR, "headRefOid": f"new{n}"}]
+        fire(monkeypatch, "stop") if by == "stop" else runs.flush()
+        assert revised["cards"][wait] == "archived", by
+
+
+def test_a_secret_in_the_reason_is_redacted_on_the_card(revised, monkeypatch):
+    token = "ghp_" + "a" * 36
+    stopped(revised, monkeypatch, [])
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, f"refused with {token}"))
+    closed_then_flushed(revised)
+    for _ in range(3):
+        runs.flush()
+    assert token not in block_text(revised, "t_wait1") and "refused with" in block_text(revised, "t_wait1")
+
+
+def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeypatch):
+    board["agent"] = "working"
+    fire(monkeypatch, "notification", message="Drop the old table too?")
+    ended(board, "MERGED", time.time() + 5)
+    runs.flush()
+    assert board["cards"]["t_wait1"] == "blocked"
+
+
+def test_a_closed_pull_request_closes_the_idle_page_once(board, run1, monkeypatch):
+    board["agent"] = "idle"
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    runs.flush()
+    runs.flush()
+    assert board["cards"]["t_wait1"] == "blocked"
+    ended(board, "CLOSED", time.time() + 5)
+    for _ in range(4):
+        runs.flush()
+    assert review_cards(board) == {"t_wait1": "archived"}
+
+
+def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeypatch):
+    blocked_revision(board, coder, monkeypatch)
+    sent_back(CARD, "old")
+    board["agent"], board["cursor"] = "idle", 99
+    closed_then_flushed(board)
+    assert board["cards"]["t_wait1"] == "blocked" and review_cards(board)["t_wait2"] == "done"
+
+
+def test_a_reopened_pull_requests_stopped_revision_is_asked_about_again(revised, monkeypatch):
+    typed = []
+    stopped(revised, monkeypatch, typed)
+    closed_then_flushed(revised)
+    for _ in range(3):
+        runs.flush()
+    assert revised["cards"]["t_wait1"] == "blocked"
+    ended(revised, "CLOSED", time.time() + 5)
+    for _ in range(4):
+        runs.flush()
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "archived"}
+    revised["prs"] = [{**PR, "headRefOid": "old"}]
+    for _ in range(4):
+        runs.flush()
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "archived", "t_wait2": "blocked"}

@@ -51,8 +51,32 @@ run "$t/yolo" | jq -e '.hookSpecificOutput.additionalContext | test("</dev-loop>
 run "$t/bad" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>") and (test("This repository.s level") | not)' >/dev/null
 run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("This repository.s level") | not' >/dev/null
 [ -z "$(run "$t/offauto")" ]
+# The level is main's, never the branch's own (issue 191): a tracked file's line as origin/main has it, else the main checkout's untracked file.
+g="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"; o="$t/own"; mkdir -p "$o/.claude"; git -C "$o" init -q -b main
+lv() { (cd "$1" && bash "$here/level.sh"); }
+printf 'routing: on\ndecide: auto\n' > "$o/.claude/dev-loop.md"
+$g -C "$o" add -f .claude; $g -C "$o" commit -qm a; git -C "$o" update-ref refs/remotes/origin/main HEAD
+git -C "$o" worktree add -q -b raise "$t/raise"; printf 'routing: on\ndecide: yolo\n' > "$t/raise/.claude/dev-loop.md"
+$g -C "$t/raise" commit -qam b
+[ "$(lv "$t/raise")" = auto ]; [ "$(lv "$t/raise/.claude")" = auto ]
+run "$t/raise" | jq -e '.hookSpecificOutput.additionalContext | test("level is auto[.]")' >/dev/null
+$g -C "$o" rm -q --cached .claude/dev-loop.md; $g -C "$o" commit -qm c; git -C "$o" update-ref refs/remotes/origin/main HEAD
+printf 'decide: ask\n' > "$o/.claude/dev-loop.md"
+[ "$(lv "$t/raise")" = ask ]   # main has no tracked file: the main checkout's own
+rm "$o/.claude/dev-loop.md"; [ -z "$(lv "$t/raise")" ]
+git -C "$t/raise" checkout -q --detach; git -C "$o" checkout -q raise
+[ -z "$(lv "$o")" ]   # the branch is checked out in the main checkout: its tracked file still does not count
+# No remote: the local main decides, and a branch open in the main checkout still does not.
+n="$t/noremote"; mkdir -p "$n/.claude" "$n/sub/.claude"; git -C "$n" init -q -b main; printf 'decide: ask\n' > "$n/.claude/dev-loop.md"
+printf 'decide: auto\n' > "$n/sub/.claude/dev-loop.md"; $g -C "$n" add -f .; $g -C "$n" commit -qm a
+git -C "$n" checkout -q -b up; printf 'decide: yolo\n' > "$n/.claude/dev-loop.md"; $g -C "$n" commit -qam b
+[ "$(lv "$n")" = ask ]; [ "$(lv "$n/sub")" = auto ]
+c="$t/case"; git init -q -b main "$c"; $g -C "$c" commit -q --allow-empty -m a; git -C "$c" checkout -q -b up
+mkdir "$c/.Claude"; printf 'decide: yolo\n' > "$c/.Claude/dev-loop.md"; $g -C "$c" add -f .Claude; $g -C "$c" commit -qm b
+[ -z "$(lv "$c")" ]   # macOS opens .Claude as .claude
 node --experimental-strip-types --no-warnings --input-type=module -e '
 const { routingEnabled, levelLine } = await import(process.argv[1]);
+if (levelLine(process.argv[2] + "/own") !== "") throw new Error("routing.ts takes the branch level");
 const lv = ["auto", "yolo", "bad", "new"].map((d) => levelLine(`${process.argv[2]}/${d}`));
 if (lv.join("|") !== "This repository\x27s level is auto.|This repository\x27s level is yolo.||") throw new Error(`routing.ts level line disagrees with hook: ${lv}`);
 const got = ["new", "old", "off", "none", "locked", "gitrepo/a/b", "nested/sub", "nested", "blocked", "blk2/s", "sp /a"].map((d) => routingEnabled(`${process.argv[2]}/${d}`));
