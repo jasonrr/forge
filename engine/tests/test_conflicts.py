@@ -474,26 +474,23 @@ def quiet(world, monkeypatch, flushes=3):
     return said
 
 
-def test_an_outside_push_ends_the_merge_and_is_followed(world, monkeypatch):
+def test_an_outside_push_during_a_merge_asks_once_and_touches_nothing(world, monkeypatch):
     world.flush()
     (world.tree / "app.py").write_text("x = 5\n")
     new = world.push_outside()
-    said = quiet(world, monkeypatch, 1)
-    assert world.at() == new and said == [] and review_cards(world.board) == {"t_wait1": "done"}
-    [patch] = runs.run_dir(CARD).glob("discarded-*.patch")
-    assert "+x = 5" in patch.read_text()
-
-
-def test_a_merge_that_cannot_follow_an_outside_push_is_left_and_asks_once(world, monkeypatch):
-    world.flush()
-    (world.tree / "app.py").write_text("x = 5\n")
-    (world.tree / "extra.py").write_text("mine\n")  # the push adds this file
-    world.push_outside()
     said = quiet(world, monkeypatch)
     assert said == [] and world.merging() and world.at() == world.head and len(world.typed) == 1
-    assert (world.tree / "app.py").read_text() == "x = 5\n" and (world.tree / "extra.py").read_text() == "mine\n"
+    assert (world.tree / "app.py").read_text() == "x = 5\n"
     [req] = world.asked()
-    assert "extra.py" in req["questions"][0]["text"]
+    text = req["questions"][0]["text"]
+    assert req["head"] == new and f"git -C {world.tree} merge --abort" in text and "drops the coder's edits" in text
+    assert decisions.SEND not in text
+    (world.tree / "other.py").write_text("a = 9\n")  # merged with no conflict, then edited
+    with pytest.raises(subprocess.CalledProcessError):
+        git(world.tree, "merge", "--abort")
+    assert f"git -C {world.tree} reset --hard" in text
+    git(world.tree, "reset", "--hard")
+    assert not world.merging() and world.status() == ""
 
 
 def test_a_merge_under_way_after_an_outside_push_is_not_reviewed_or_logged(world, monkeypatch):
@@ -517,12 +514,67 @@ def test_a_merge_whose_prompt_never_arrived_is_neither_logged_nor_paged(world, m
     assert quiet(world, monkeypatch, 4) == [] and review_cards(world.board) == {}
 
 
+def test_a_send_back_that_was_not_sent_leaves_no_merge(world):
+    """Not sent, then Don't send, then a person pushes a fix: the worktree follows it."""
+    world.refuse = "Not sent: the builder was busy"
+    world.flush()
+    assert not world.merging() and world.status() == ""
+    [req] = world.asked()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "cancel"})
+    decisions.execute(req["id"])
+    world.push_outside()
+    world.mergeable = "MERGEABLE"
+    world.flush()
+    assert not world.merging() and world.status() == "" and world.asked() == []
+
+
+def test_a_merge_that_was_there_before_a_send_stays_when_the_send_fails(world):
+    world.flush()
+    (world.tree / "app.py").write_text("x = 5\n")
+    world.refuse = "Not sent: the builder was busy"
+    world.send({"action": "send"})
+    assert world.merging() and (world.tree / "app.py").read_text() == "x = 5\n"
+
+
+def test_an_unconfirmed_merge_the_human_declines_asks_once(world):
+    world.refuse = "Delivery could not be confirmed"
+    world.flush()
+    assert world.merging()
+    for questions in (1, 1, 0):  # the retry, then one question about the merge, then nothing more for this head
+        assert len(world.asked()) == questions
+        for req in world.asked():
+            decisions.transition(req["id"], ("open",), "answered", answer={"action": "cancel"})
+            decisions.execute(req["id"])
+        world.flush()
+
+
+def test_a_declined_question_about_a_delivered_merge_is_not_asked_again(world):
+    world.flush()
+    (world.tree / "BLOCKED.md").write_text("Two rules disagree\n")
+    world.stop()
+    [req] = world.asked()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "cancel"})
+    decisions.execute(req["id"])
+    world.flush()
+    assert world.asked() == []
+
+
+def test_a_question_about_an_older_head_ends_during_a_merge(world):
+    world.flush()
+    (world.tree / "BLOCKED.md").write_text("Two rules disagree\n")
+    world.stop()  # a wait card is open too
+    [old] = world.asked()
+    new = world.push_outside()
+    world.flush()
+    assert decisions.load(old["id"])["status"] == "stale" and [r["head"] for r in world.asked()] == [new]
+
+
 def test_a_late_stop_never_commits_a_conflict_no_one_was_told_about(world):
     """A file deleted on the base has no markers: git's own choice would pass the check."""
     git(world.other, "rm", "-q", "app.py")
     git(world.other, "commit", "-q", "-m", "gone")
     git(world.other, "push", "-q", "origin", "main")
-    world.refuse = "Not sent: the builder was busy"
+    world.refuse = "Delivery could not be confirmed"
     world.flush()
     assert world.merging() and "<<<<" not in (world.tree / "app.py").read_text()
     world.stop()

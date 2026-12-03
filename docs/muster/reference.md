@@ -368,11 +368,10 @@ cannot merge, so before any send-back muster starts the merge in its worktree an
 worktree has uncommitted work, muster starts no merge: your own words still reach the coder, and the next commit is looked
 at again. The coder edits them, and muster commits the merge, pushes it and opens the re-review. A file that still has conflict markers
 is never committed. A builder with full access merges and pushes itself. If the send-back or the builder stops, you get
-a request with choices. **Don't send** only closes the request: a merge in the worktree stays, and the next send-back goes
-on with it. When the builder's session is gone, no command reopens it: the request says that you or your agent must merge
-the base by hand. If someone pushes to the branch from another checkout, muster ends its merge, saves the coder's edits as
-`discarded-*.patch` in the run's directory and follows the push. When the worktree cannot follow, everything stays as it
-is and you are asked once. Muster never merges into the base this way.
+a request with choices. **Don't send** only closes the request. A merge stays in the worktree only when its prompt may have reached the coder,
+and the next send-back goes on with it. When the builder's session is gone, no command reopens it: the request says that you or your agent must merge
+the base by hand. If someone pushes to the branch during a merge, muster changes nothing in the worktree: it asks you once for that
+commit, with the command that ends the merge. Muster never merges into the base this way.
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If

@@ -162,23 +162,19 @@ def merging(run):
     return (Path(run["tree_git_dir"]) / "MERGE_HEAD").exists()
 
 
-def set_aside(run):
-    """Save what is staged as a patch in the run's directory: never lost, the human may have wanted a line of it. git
-    writes the file itself (--output): a dropped file need not be UTF-8, and muster never decodes it."""
+def discard(run):
+    """Drop what a commit would have taken (a skipped task's files). Untracked-at-launch paths are never staged, so
+    they survive. guard first, as every muster git command on a role worktree."""
+    guard(run)
+    stage(run)
+    # Set aside, never lost: the human may have wanted a line of it. git writes the file itself (--output): a
+    # dropped file need not be UTF-8, and muster never decodes it.
     directory = runs.run_dir(run["card"])
     directory.mkdir(parents=True, exist_ok=True)
     patch = directory / f"discarded-{time.time_ns()}.patch"
     core.run([*git_of(run), "diff", "--cached", "--binary", f"--output={patch}", "HEAD"], env=repo_only_env())
     if patch.is_file() and not patch.stat().st_size:
         patch.unlink()
-
-
-def discard(run):
-    """Drop what a commit would have taken (a skipped task's files). Untracked-at-launch paths are never staged, so
-    they survive. guard first, as every muster git command on a role worktree."""
-    guard(run)
-    stage(run)
-    set_aside(run)
     core.run([*git_of(run), "reset", "-q", "--hard", "HEAD"], env=repo_only_env())
 
 

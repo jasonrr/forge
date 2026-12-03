@@ -1335,7 +1335,7 @@ def _send(req, boot):
 
     if run["kind"] == "adhoc":
         adhoc.catch_up(req["ledger"])  # first: the merge starts from the branch's newest commit
-    tail, why = conflicts.start(req)
+    tail, why, merging = conflicts.start(req)
     if why:
         _retry(req, why)
         return
@@ -1344,6 +1344,8 @@ def _send(req, boot):
     req = update(rid, intent={**req["intent"], "prompt_sha": sha})
     why = type_prompt(rid, run, wire)
     if why:
+        if merging and why.startswith("Not sent"):  # unconfirmed is not unsent: the coder may have it
+            conflicts.undo(req["ledger"])
         _retry(req, why)
         return
     delivered(transition(rid, ("executing",), "done", outcome=DELIVERED))
