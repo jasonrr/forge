@@ -125,3 +125,8 @@ cd "$dir" || exit 2
 PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$root/engine${PYTHONPATH:+:$PYTHONPATH}" "$python" -m pytest -q -p no:cacheprovider -p tests.conftest \
   --rootdir "$dir" --confcutdir "$dir" --basetemp "$dir/tmp" --tb=line -rA test_outside_push.py
 ~~~~
+
+## Deviations
+
+- T1 commit f1a2db4 — deviation: none — parked: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 58bb0ca — deviation: 1 fix round after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
