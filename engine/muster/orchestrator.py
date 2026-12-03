@@ -54,14 +54,24 @@ def may(level_, header, klass, choice):
     return choice in TABLE.get((header, klass), {}).get(level_, ())
 
 
-def lines(why, answer=None):
+def lines(why, answer=None, body=None):
     """What the human reads above a question the orchestrator did not settle. Its own words were cleaned and capped
-    when muster read them (pipeline.read_answer), and are marked as its own."""
+    when muster read them (pipeline.read_answer), and are marked as its own. With body (muster's own question text) the
+    whole text comes back in reading order: the reason, the one pick (the orchestrator's: muster's own "Muster would
+    pick" line is dropped), then a Details section with what it looked at and body."""
     answer = answer or {}
-    out = [f"The run's orchestrator did not answer this: {why}"]
-    if answer.get("looked"):
-        out.append(f"What it looked at (its own words): {answer['looked']}")
+    head = f"The run's orchestrator did not answer this: {why}"
     pick = answer.get("lean") or ("" if answer.get("choice") in (None, "", "ask") else answer["choice"])
-    if pick:
-        out.append(f"It would pick: {pick}")
-    return "\n".join(out)
+    looked = answer.get("looked")
+    if body is None:
+        out = [head]
+        if looked:
+            out.append(f"What it looked at (its own words): {looked}")
+        if pick:
+            out.append(f"My pick: {pick}")
+        return "\n".join(out)
+    if not (pick or looked):
+        return head + "\n\n" + body
+    parts = [p for p in body.split("\n\n") if not (pick and p.startswith("Muster would pick"))]
+    details = ([f"What it looked at (its own words): {looked}"] if looked else []) + parts
+    return head + (f"\nMy pick: {pick}" if pick else "") + "\n\nDetails\n" + "\n\n".join(details)

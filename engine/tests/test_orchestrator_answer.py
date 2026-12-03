@@ -60,7 +60,17 @@ def test_ask_hands_it_to_the_human_with_its_lines(auto):
     advance(auto)
     said = handed_up(auto, req)
     assert said.startswith("The run's orchestrator did not answer this: it handed this to you, saying: it needs a login")
-    assert "What it looked at (its own words): BLOCKED.md" in said and "It would pick: Skip" in said
+    assert said.index("My pick: Skip") < said.index("Details") < said.index("What it looked at (its own words): BLOCKED.md")
+    assert said.count("would pick") == 0 and "Muster would pick" not in said  # one pick: the orchestrator's
+
+
+def test_a_long_lean_is_cut_at_a_word_with_an_ellipsis(tmp_path):
+    f = tmp_path / "a.json"
+    f.write_text(json.dumps({"choice": "ask", "lean": "word " * 200}))
+    got, _ = pipeline.read_answer(f, ["Retry"])
+    assert got["lean"].endswith("word…") and len(got["lean"]) <= 400
+    f.write_text(json.dumps({"choice": "ask", "lean": "short"}))
+    assert pipeline.read_answer(f, ["Retry"])[0]["lean"] == "short"
 
 
 def test_a_choice_the_level_does_not_allow_is_handed_up(auto, monkeypatch):

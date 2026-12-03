@@ -308,7 +308,17 @@ def read_findings(path):
 
 
 ANSWER_MAX = 16 * 1024  # bytes of an orchestrator's answer file muster will read
-ANSWER_KEYS = {"choice": 100, "note": 2000, "reason": 1000, "remembered": 1000, "looked": 1000, "lean": 100}
+ANSWER_KEYS = {"choice": 100, "note": 2000, "reason": 1000, "remembered": 1000, "looked": 1000, "lean": 400}
+
+
+def _words(text, cap):
+    """text cut to cap characters at a word boundary, with "…" where it was cut: a person reads it."""
+    if len(text) <= cap:
+        return text
+    cut = text[:cap - 1]
+    if not text[cap - 1].isspace() and " " in cut:
+        cut = cut.rsplit(" ", 1)[0]
+    return cut.rstrip() + "…"
 
 
 def read_answer(path, choices):
@@ -328,8 +338,8 @@ def read_answer(path, choices):
         value = "" if data.get(key) is None else data[key]
         if not isinstance(value, str):
             return None, f"the answer's {key} is not text"
-        value = _data(value, cap)
-        got[key] = value.strip() if key == "note" else " ".join(value.split())
+        value = _data(value, len(value))
+        got[key] = _words(value.strip() if key == "note" else " ".join(value.split()), cap)
     if got["choice"] not in [*choices, "ask"]:
         return None, f"the answer's choice {got['choice']!r} is not one of the choices"
     return got, None
@@ -2101,7 +2111,7 @@ def hand_up(run, state, req, why, ans):
     The caller pages."""
     first, *rest = req["questions"]
     decisions.update(req["id"], holder=None,
-                     questions=[{**first, "text": orchestrator.lines(why, ans) + "\n\n" + first["text"]}, *rest])
+                     questions=[{**first, "text": orchestrator.lines(why, ans, first["text"])}, *rest])
     log_answer(run, state.get("asking") or {"header": first.get("header")}, ans, applied=False, handed_up=why)
     state["asking"] = None
     save(run["card"], state)

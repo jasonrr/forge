@@ -2,6 +2,8 @@
 
 A person reads what you write for them, often on a phone, with no time to open files. Write so they understand it at once.
 
+- Write in ASD-STE100 Simplified Technical English: approved, common words; one instruction or idea in each sentence; active voice.
+- Put the decision first, in one sentence.
 - Use small, everyday words.
 - Keep sentences short. Put one idea in each sentence.
 - When you must use a big or technical word, explain it right after, in a few words.
