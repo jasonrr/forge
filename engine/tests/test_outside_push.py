@@ -183,19 +183,39 @@ def test_a_branch_reset_to_an_older_commit_is_not_followed_and_is_logged(outside
     assert "or the branch was reset there" in not_followed(outside, monkeypatch)
 
 
-@pytest.mark.parametrize("outside", [None], indirect=True, ids=["plain"])
-def test_a_builder_stopped_with_unpushed_commits_is_still_prompted(outside, monkeypatch):
-    """A worktree that cannot follow its branch does not stop the idle clock (issue 167)."""
+def prompts(outside, monkeypatch):
+    """What the idle clock types to the stopped builder in three flushes, each past the clock."""
     typed, run = [], runs.load(CARD)
     core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(adhoc, "finish", lambda run: (None, "not finished"))
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
     outside["board"]["cursor"] = 99  # the gateway acked everything
+    for _ in range(3):
+        runs.flush()
+    return typed
+
+
+def test_a_builder_stopped_with_unpushed_commits_is_still_prompted(outside, monkeypatch):
     commit(outside["tree"], "unpushed")
-    runs.flush()  # starts the clock
-    assert typed == []
-    runs.flush()
-    assert len(typed) == 1 and "not pushed" in typed[0]
+    assert len(prompts(outside, monkeypatch)) == 1
+
+
+def test_a_stopped_builder_is_still_prompted_when_git_cannot_read_github(outside, monkeypatch):
+    git(outside["tree"], "remote", "set-url", "origin", "/nonexistent")
+    assert len(prompts(outside, monkeypatch)) == 1
+
+
+def test_a_stopped_builder_is_not_prompted_about_a_push_already_recommended_on(outside, monkeypatch):
+    (outside["tree"] / "more").write_text("mine")  # in the way: the worktree cannot follow
+    decisions.create("build", CARD, head=push(outside))
+    assert prompts(outside, monkeypatch) == [] and review_cards(outside["board"]) == {}
+
+
+def test_a_stopped_builder_is_not_prompted_about_a_branch_reset_on_github(outside, monkeypatch):
+    git(outside["other"], "reset", "-q", "--hard", "HEAD~1")
+    git(outside["other"], "push", "-q", "--force", "origin", "fix/x")
+    assert prompts(outside, monkeypatch) == [] and review_cards(outside["board"]) == {}
 
 
 @pytest.mark.parametrize("outside", ["coder"], indirect=True)

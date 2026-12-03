@@ -317,11 +317,15 @@ def reconcile(run):
 
 def branch_heads(run):
     """(git, head, tip): the run's git command, its worktree's commit, and its branch's newest commit on GitHub (the
-    worktree's own when the branch is deleted there)."""
+    worktree's own when the branch is deleted there, or git cannot read it: logged)."""
     git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
     head = core.run([*git, "rev-parse", "HEAD"]).strip()
-    listed = core.run([*git, *publish.HELPER, "ls-remote", "origin", f"refs/heads/{run['branch']}"],
-                      env=publish.bot_env()).split()
+    try:
+        listed = core.run([*git, *publish.HELPER, "ls-remote", "origin", f"refs/heads/{run['branch']}"],
+                          env=publish.bot_env()).split()
+    except core.CommandError as error:
+        runs.log(f"{run['card']} cannot read {run['branch']} on GitHub: {error}")
+        listed = []
     return git, head, listed[0] if listed else head
 
 
@@ -353,7 +357,8 @@ def revised(run):
       makes one card.
     - A push from another checkout (issue 227), which has no stop at all: the worktree follows it here.
     - A revision that stopped unfinished (issue 167): reconcile pages only while the ledger is ready. The agent is
-      prompted once, then the human is asked (stall). A worktree that cannot follow its branch does not stop that.
+      prompted once, then the human is asked (stall). So is one with unpushed commits, but not one whose branch someone
+      else moved on GitHub where the worktree cannot follow: that is only logged.
 
     What ends it early: no worktree, no delivered send-back (both local), or a worktree at its branch's newest commit on
     GitHub (one `git ls-remote`) that a request since the send-back (open or archived) already carries, as the
@@ -385,8 +390,11 @@ def revised(run):
     if head != tip:
         try:
             head = tip if follow(run, git, tip) else head
-        except runs.ERRORS as error:  # unpushed commits, for one: the idle clock below still runs
+        except runs.ERRORS as error:
             runs.log(f"{card} flush: {error}")
+            own = core.run([*git, "rev-list", "--boundary", f"{sent.get('head')}..{head}"]).replace("-", "").split()
+            if tip not in own:  # someone else moved the branch: nothing here is the builder's to finish or push
+                return
     if seen(head):
         return
     if head != sent.get("head"):
