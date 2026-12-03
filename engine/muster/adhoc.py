@@ -314,14 +314,14 @@ def revised(run):
 
 def catch_up(card):
     """Before a send-back is typed: the builder starts from its branch's newest commit on GitHub, or its push is
-    refused. An agent at work is left alone (the send refuses it too). Never raises: the send goes on, and the log says
-    why the worktree stayed."""
+    refused. It skips only the agents the send does not type to: gone, or busy. Never raises: the send goes on, and the
+    log says why the worktree stayed."""
     try:
         run = runs.load(card)
         if not Path(run.get("worktree") or "/nonexistent").is_dir():
             return
         agent = hosts.of(run.get("launch")).agent(run["pane"])
-        if agent is None or agent.get("agent_status") not in launcher.READY:
+        if agent is None or agent.get("agent_status") in decisions.BUSY:
             return
         git, head, tip = branch_heads(run)
         if head != tip:
