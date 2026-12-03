@@ -66,6 +66,7 @@ The three processes share no memory. They communicate only through files under `
 | `roles` | What each role may touch: the contracts (`ROLES`) and one run's filled-in paths (`resolve`) |
 | `sandbox` | One command inside a role's wall, under `srt`: the verify command and `role_prepare` |
 | `publish` | A role run's commit, push and pull request, made by muster: `git_of`, `guard`, `stage`, `publish` |
+| `conflicts` | A finished pull request that conflicts with its base: start the pipeline run that resolves it, and push the result |
 | `runs` | Every run's directory `<data dir>/runs/<card>/` and its durable event delivery: `enqueue`, `drain`, gateway acks and `flush` |
 | `events` | The issue route's hooks, wait cards, design proposals and their approval gate, and `replay` for issue-run outbox entries |
 | `bridge` | The pane side of a permission prompt: record it, wait for the human's answer, then print it as the hook's decision |
