@@ -116,3 +116,7 @@ In `skills/plan/SKILL.md:41` and `skills/plan/SKILL.md:45`, use the same file fo
 ## Scope: the human's decision (2026-12-02)
 
 Out of scope: a main checkout made with `git init --separate-git-dir`. Forge never makes one. The fix uses Plan's existing Git lookup at `skills/plan/SKILL.md:14` as it is, the same lookup the `decide:` rule at line 130 already uses, with the same limit. Do not add a check for that layout, a decoy fixture for it, or a new way to pass the main checkout path. A review finding about that layout is not a defect of this fix: record it as out of scope, not as p1.
+
+## Deviations
+
+- T1 commit d090ba8 — deviation: none — parked: none
