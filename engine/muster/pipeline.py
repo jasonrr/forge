@@ -1507,11 +1507,12 @@ def ask_root_cause(run, state):
             pick = ("Muster would pick Roll back: it puts back what was live before, and you can still fix the cause "
                     "later." if back else
                     "Muster would pick Fix it: the cause above comes with evidence. Read it first.")
-            text = (f"{found}\n\n{cause}\n\nWhat you need to decide: should muster fix this?\n\n"
+            decide = "What you need to decide: should muster fix this?"
+            if note:  # only the orchestrator's dialog kept it from answering: said right after the decision
+                decide += "\n\n" + orchestrator.lines(note)
+            text = (f"{decide}\n\n{found}\n\n{cause}\n\n"
                     f"The script that shows the failure is {directory / 'repro.sh'}. An agent wrote it, so read it "
                     f"before you run it.\n\n{pick}")
-            if note:  # only the orchestrator's dialog kept it from answering: said first
-                text = orchestrator.lines(note) + "\n\n" + text
             options = [{"label": "Roll back", "description": (
                 "Undo what that release changed, in one pull request. Muster merges it when its checks pass, releases "
                 f"it the same way and checks that it is live. The cause stays in {directory / 'root-cause.md'}: hand "
@@ -1708,7 +1709,7 @@ def still_open(state):
 
 
 def what_stopped(run, state, why):
-    """The question's first part, what happened: the work by name, then what is stuck and why, in place of muster's
+    """What happened, after the question's decision line: the work by name, then what is stuck and why, in place of muster's
     short reason. A reason with no wording of its own here is shown as it is."""
     head = why.split(":", 1)[0].strip()
     if role := _BLOCKED_HEAD.fullmatch(head):
@@ -1777,10 +1778,11 @@ def stop(run, state, why, unpushed=False):
                 and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
     if req is None:
         pick = f"Muster would pick Retry: {retry_because(why)}"
-        text = (f"The run for {adhoc.said(run['title'], 120)} stopped.\n\n{what_stopped(run, state, why)}\n\n"
-                f"What you need to decide: what the run does next.\n\n{pick}")
-        if note:  # only the orchestrator's dialog or the cap kept it from answering: said first
-            text = orchestrator.lines(note) + "\n\n" + text
+        decide = "What you need to decide: what the run does next."
+        if note:  # only the orchestrator's dialog or the cap kept it from answering: said right after the decision
+            decide += "\n\n" + orchestrator.lines(note)
+        text = (f"{decide}\n\nThe run for {adhoc.said(run['title'], 120)} stopped.\n\n"
+                f"{what_stopped(run, state, why)}\n\n{pick}")
         # No core.display: the channel applies it to question text itself (channels/shared.py).
         req = decisions.create(
             "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),

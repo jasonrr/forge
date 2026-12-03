@@ -576,3 +576,6 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 ## muster: plain-handed-up-questions (2026-12-02)
 
 A question handed to the human reads in this order: the reason, "My pick" (the orchestrator's only), then Details. Answer text is cut at a word, never mid-word.
+- Filtering a shown question by a text prefix ("Muster would pick") → strips agent-written paragraphs the human must see whole; remove muster's own paragraph by identity, never by matching text.
+- Capping redacted text to its pre-redaction length → a silent mid-sentence cut that can flip meaning; redact first, then cap at a word boundary.
+- A send-back that asks a shut-in coder to merge main or push → the coder blocks with no question (#222).

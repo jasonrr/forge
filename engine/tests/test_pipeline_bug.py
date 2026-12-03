@@ -375,8 +375,8 @@ def test_a_failed_release_offers_roll_back_first(deployed, monkeypatch):
     q = req["questions"][0]
     assert req["choices"] == [["Roll back", "Fix it", "Leave it"]]
     assert [o["label"] for o in q["options"]] == ["Roll back", "Fix it", "Leave it"]
-    assert q["text"].startswith("The release of o/r to production at ccccccc is not live. The agent looking for the "
-                               "reason found it:")
+    assert q["text"].startswith("What you need to decide: should muster fix this?\n\nThe release of o/r to production "
+                               "at ccccccc is not live. The agent looking for the reason found it:")
     assert CAUSE in q["text"] and q["text"].rsplit("\n\n", 1)[1].startswith("Muster would pick Roll back: ")
     assert req["release"] == {"ask": "not-live", "repo": "o/r", "branch": "production", "sha": "c" * 40,
                               "changes": []}

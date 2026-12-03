@@ -74,7 +74,7 @@ def lines(why, answer=None, body=None, own=None):
         if pick and own and body.endswith("\n\n" + own):
             body = body[:-len("\n\n" + own)]
             if AGAIN in own:  # advice, not only a pick: kept
-                details.insert(0, "It already failed again after one fresh try, so look at the agent's tab first.")
+                details.insert(0, AGAIN[0].upper() + AGAIN[1:])
         details.append(body)
     out = head + (f"\nMy pick: {pick}" if pick else "")
     return out + ("\n\nDetails\n" + "\n\n".join(details) if details else "")
