@@ -368,7 +368,9 @@ cannot merge, so before any send-back muster starts the merge in its worktree an
 coder edits them, and muster commits the merge, pushes it and opens the re-review. A file that still has conflict markers
 is never committed. A builder with full access merges and pushes itself. If the send-back or the builder stops, you get
 a request with choices: **Don't send** undoes the merge and saves the coder's edits as `discarded-*.patch` in the run's
-directory. Muster never merges into the base this way.
+directory. When the builder's session is gone, no command reopens it: the request says that you or your agent must merge the base by
+hand. If someone pushes to the branch from another checkout, muster ends its merge, saves the coder's edits the same way
+and follows the push. Muster never merges into the base this way.
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If

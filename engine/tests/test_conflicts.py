@@ -8,9 +8,10 @@ import subprocess
 import pytest
 
 import muster.adhoc as adhoc
+import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
-import muster.hosts as hosts
+import muster.launcher as launcher
 import muster.pipeline as pipeline
 import muster.runs as runs
 import muster.sandbox as sandbox
@@ -33,7 +34,7 @@ def commit(where, branch, **files):
 
 
 class World:
-    """A closed run with an open pull request. `main` changed app.py's line too, and other.py, which the branch did not."""
+    """A closed run with an open pull request. `main` changed app.py's line too, and other.py, which the branch left."""
 
     def __init__(self, board, tmp_path, monkeypatch, role="coder"):
         self.board, self.typed, self.refuse, self.mergeable = board, [], None, "CONFLICTING"
@@ -74,11 +75,26 @@ class World:
         monkeypatch.setattr(core, "run", run)
         monkeypatch.setattr(core, "display", lambda text, prose=False: text)  # the real one needs Hermes
         monkeypatch.setattr(sandbox, "run", lambda *args: "")
-        monkeypatch.setattr(decisions, "type_prompt",
-                            lambda rid, run, text: self.refuse or self.typed.append(text))
+        monkeypatch.setattr(decisions, "type_prompt", self.type)
+
+    def type(self, rid, run, text):
+        """As the real one: the prompt hook's evidence is what makes it delivered."""
+        if not self.refuse:
+            self.typed.append(text)
+            launcher.prompt_seen(run["evidence_dir"], {"prompt": text})
+        return self.refuse
 
     def at(self):
         return git(self.tree, "rev-parse", "HEAD")
+
+    def push_outside(self):
+        """Another checkout of the branch pushes a commit."""
+        git(self.other, "fetch", "-q", "origin")
+        git(self.other, "checkout", "-q", "-B", "fix/x", "origin/fix/x")
+        commit(self.other, "fix/x", extra="e = 1\n")
+        new = git(self.other, "rev-parse", "HEAD")
+        git(self.other, "checkout", "-q", "main")
+        return new
 
     def merging(self):
         return os.path.exists(os.path.join(git(self.tree, "rev-parse", "--absolute-git-dir"), "MERGE_HEAD"))
@@ -335,4 +351,116 @@ def test_a_merge_tap_on_a_conflict_says_muster_is_resolving_it(world):
         return decisions.load(req["id"])["outcome"]
     assert "conflicts with main" in tap() and "new card" in tap()
     world.board["agent"] = None  # nobody is left to resolve it
+    assert "session is gone" in tap() and "by hand" in tap() and "new card" not in tap()
+    world.board["agent"] = "herdr-down"  # unknown is not gone
     assert tap() == "the merge state is DIRTY, not clean"
+
+
+# -- the builder's session is gone
+
+
+@pytest.mark.parametrize("kind", ["world", "plain"])
+def test_a_gone_session_asks_once_for_each_head_and_offers_no_send(kind, request):
+    world = request.getfixturevalue(kind)
+    world.board["agent"] = None
+    world.flush()
+    world.flush()
+    [req] = decisions.for_ledger(CARD)
+    text = req["questions"][0]["text"]
+    assert req["choices"] == [[conflicts.BY_HAND, conflicts.LEAVE]] and "`origin/main` into `fix/x`" in text
+    assert decisions.SEND not in text and world.typed == []
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": req["actions"][0]})
+    decisions.execute(req["id"])
+    world.flush()
+    [req] = decisions.for_ledger(CARD)
+    assert req["status"] == "done" and world.typed == [] and not world.merging()
+
+
+def test_a_new_head_that_still_conflicts_asks_anew_and_ends_the_old_question(world):
+    world.board["agent"] = None
+    world.flush()
+    world.push_outside()
+    world.flush()
+    new, old = decisions.for_ledger(CARD)
+    assert (new["status"], old["status"]) == ("open", "stale") and new["head"] != old["head"]
+
+
+def test_a_host_that_cannot_answer_is_not_a_gone_session(world):
+    world.board["agent"] = "herdr-down"
+    world.flush()
+    assert decisions.for_ledger(CARD) == []
+
+
+def test_no_command_reopens_a_finished_runs_session(world, capsys):
+    """conflicts.by_hand says so: when recover learns to, that text must name it."""
+    world.board["agent"] = None
+    for how in ({}, {"resend": True}, {"adopt": True}):
+        assert adhoc.recover(CARD, **how) == 1
+        assert f"card {CARD} is done; only a ready card" in capsys.readouterr().err
+
+
+# -- a push from another checkout (issue 227)
+
+
+def test_the_merge_starts_from_a_commit_pushed_from_another_checkout(world):
+    new = world.push_outside()
+    world.send({"action": "send"})
+    assert world.at() == new and world.merging() and "app.py" in world.typed[0]
+
+
+def quiet(world, monkeypatch, flushes=3):
+    """What some flushes log, each past the idle clock."""
+    said = []
+    monkeypatch.setattr(runs, "log", said.append)
+    for _ in range(flushes):
+        world.flush()
+    return said
+
+
+def test_an_outside_push_ends_the_merge_and_is_followed(world, monkeypatch):
+    world.flush()
+    (world.tree / "app.py").write_text("x = 5\n")
+    new = world.push_outside()
+    said = quiet(world, monkeypatch, 1)
+    assert world.at() == new and said == [] and review_cards(world.board) == {"t_wait1": "done"}
+    [patch] = runs.run_dir(CARD).glob("discarded-*.patch")
+    assert "+x = 5" in patch.read_text()
+
+
+def test_a_merge_under_way_after_an_outside_push_is_not_reviewed_or_logged(world, monkeypatch):
+    """The send-back names the old head, and the worktree is at the pushed one."""
+    old = world.head
+    new = world.push_outside()
+    req = decisions.make_feedback({"ledger": CARD, "run": decisions.run_of(CARD), "head": old, "base": "main",
+                                   "pr": PR["url"], "cycle": 1}, "Rename it.", status="answered",
+                                  answer={"action": "send"})
+    decisions.execute(req["id"])
+    (world.tree / "app.py").write_text("x = 2\n")
+    git(world.tree, "checkout", "-q", "HEAD", "--", "app.py", "other.py")  # the index is HEAD's: nothing is dirty
+    assert quiet(world, monkeypatch) == [] and review_cards(world.board) == {} and world.at() == new
+
+
+def test_a_merge_whose_prompt_never_arrived_is_neither_logged_nor_paged(world, monkeypatch):
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    sent = world.send({"action": "send"})
+    (runs.run_dir(CARD) / "prompt-seen.jsonl").unlink()
+    assert sent["status"] == "done" and world.merging()
+    assert quiet(world, monkeypatch, 4) == [] and review_cards(world.board) == {}
+
+
+def test_a_late_stop_never_commits_a_conflict_no_one_was_told_about(world):
+    """A file deleted on the base has no markers: git's own choice would pass the check."""
+    git(world.other, "rm", "-q", "app.py")
+    git(world.other, "commit", "-q", "-m", "gone")
+    git(world.other, "push", "-q", "origin", "main")
+    world.refuse = "Not sent: the builder was busy"
+    world.flush()
+    assert world.merging() and "<<<<" not in (world.tree / "app.py").read_text()
+    world.stop()
+    assert world.at() == world.head and world.merging()
+    world.refuse = None
+    [req] = world.asked()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "send"})
+    decisions.execute(req["id"])
+    world.stop()
+    assert world.at() != world.head and not world.merging()

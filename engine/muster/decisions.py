@@ -649,16 +649,18 @@ def amend(base, text):
     return f"{base}\n\n{EXTRA}\n{text}" if base else text
 
 
-def make_feedback(req, text, lead=None, **extra):
-    """The confirmation of a send-back: the whole text it authorizes, shown once, word for word, below `lead`."""
-    lead = lead or f"**Send this to the builder? · {progress.pr_name(req['pr'])} · {short(req['run'])}**"
-    shown = (f"{lead}\n\n{text}\n\n"
-             "Typed words are added to it; start with replace: to send only yours.")
+def make_feedback(req, text, lead=None, options=None, **extra):
+    """The confirmation of a send-back: the whole text it authorizes, shown once, word for word, below `lead`.
+    options: {action: label} in place of Send and Don't send (conflicts.request); with no "send", no text is shown."""
+    options = options or {"send": SEND, "cancel": DONT}
+    shown = lead or f"**Send this to the builder? · {progress.pr_name(req['pr'])} · {short(req['run'])}**"
+    if "send" in options:
+        shown += f"\n\n{text}\n\nTyped words are added to it; start with replace: to send only yours."
     return create("feedback", req["ledger"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
                   review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None,
-                  actions=["send", "cancel"], choices=[[SEND, DONT]],
+                  actions=list(options), choices=[list(options.values())],
                   questions=[{"text": shown, "header": "Feedback", "multi": False,
-                              "options": [{"label": SEND, "description": ""}, {"label": DONT, "description": ""}]}],
+                              "options": [{"label": label, "description": ""} for label in options.values()]}],
                   **extra)
 
 
@@ -683,7 +685,7 @@ def _execute(rid, boot):
             _merge(req, boot)
         else:
             fail(rid, f"unknown action {action!r}")
-    elif text is None and action == "cancel":
+    elif text is None and action in ("cancel", "by-hand"):
         from . import conflicts  # lazy: conflicts imports decisions
 
         conflicts.abort(req["ledger"])
@@ -1267,9 +1269,9 @@ def _retry(req, why):
     if not [r for r in for_ledger(req["ledger"], "feedback") if r.get("retry_of") == req["id"]]:
         from . import conflicts  # lazy: conflicts imports decisions
 
-        make_feedback(req, req.get("resolved") or req["feedback"], auto=req.get("auto"),
-                      lead=conflicts.question(req, why) if req.get("auto") else None, origin=req.get("origin") or req["id"],
-                      retry_of=req["id"], prompt_sha=(req.get("intent") or {}).get("prompt_sha"))
+        more = conflicts.request(req, why) if req.get("auto") else {}
+        make_feedback(req, req.get("resolved") or req["feedback"], origin=req.get("origin") or req["id"],
+                      retry_of=req["id"], prompt_sha=(req.get("intent") or {}).get("prompt_sha"), **more)
     fail(req["id"], f"{why}; a retry is available below.")
 
 
@@ -1325,8 +1327,10 @@ def _send(req, boot):
     run = run_of(req["ledger"])
     answer = req.get("answer") or {}
     final = amend(req["feedback"], answer["text"]) if "text" in answer else req["feedback"]
-    from . import conflicts  # lazy: conflicts imports decisions
+    from . import adhoc, conflicts  # lazy: both import decisions
 
+    if run["kind"] == "adhoc":
+        adhoc.catch_up(req["ledger"])  # first: a merge in progress cannot follow the branch
     tail, why = conflicts.start(req["ledger"])
     if why:
         _retry({**req, "resolved": final}, why)
@@ -1340,10 +1344,6 @@ def _send(req, boot):
     if not run.get("evidence_dir"):
         fail(rid, "this run predates delivery evidence; send it in the pane")
         return
-    if run["kind"] == "adhoc":
-        from . import adhoc  # adhoc imports events, which imports decisions
-
-        adhoc.catch_up(req["ledger"])
     why = type_prompt(rid, run, wire)
     if why:
         _retry(req, why)

@@ -43,8 +43,8 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (bridge, claude, codex, config, conflicts, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
-               publish, roles, runs, sandbox)
+from . import (bridge, claude, codex, config, conflicts, core, decisions, events, hosts, launcher, omp, orchestrator,
+               pi, progress, publish, roles, runs, sandbox)
 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
@@ -343,6 +343,9 @@ def follow(run, git, tip):
     if run.get("role"):
         publish.guard(run)
     core.run([*git, *publish.SAFE, *publish.HELPER, "fetch", "-q", "origin", branch], env=publish.bot_env())
+    if run.get("role") and publish.merging(run):  # it merges an older commit: its push would be refused
+        core.run([*git, "merge-base", "--is-ancestor", "HEAD", tip])  # raises when the worktree cannot follow anyway
+        conflicts.abort(run["card"])
     core.run([*git, *publish.SAFE, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", tip],
              env=publish.repo_only_env() if run.get("role") else None)
     if core.run([*git, "rev-parse", "HEAD"]).strip() != tip:  # git calls an older commit "already up to date"
@@ -397,9 +400,10 @@ def revised(run):
             own = core.run([*git, "rev-list", "--boundary", f"{sent.get('head')}..{head}"]).replace("-", "").split()
             if tip not in own:  # someone else moved the branch: nothing here is the builder's to finish or push
                 return
-    if seen(head):
+    merging = run.get("role") and publish.merging(run)
+    if seen(head) or merging and not conflicts.told(run):  # a merge no prompt followed has its own request
         return
-    if head != sent.get("head"):
+    if head != sent.get("head") and not merging:  # a merge in progress is no revision to review yet
         _, why = decisions.rereview(card, run)
         if not why:
             if wait_says(runs.run_dir(card), STALLED):  # it is under review now; a blocked note's wait still stands
@@ -579,7 +583,7 @@ def finish(run):
     try:
         publish.guard(run)  # before any git command of muster's own runs on this worktree
         publish.refuse_merged(run)
-        conflicts.refuse_markers(run)
+        conflicts.refuse_unfinished(run)
         publish.stage(run)  # before the verify command: what the check writes is not published
     except core.LaunchError as error:
         return None, said(error)  # it can name a path the role made
