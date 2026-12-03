@@ -121,3 +121,7 @@ if [ -s "$tmp/status.json" ] && command -v node >/dev/null; then
 fi
 exit $result
 ~~~~
+
+## Deviations
+
+- T1 commit ffcfcd7 — deviation: none — parked: none
