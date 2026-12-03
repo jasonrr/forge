@@ -2,7 +2,10 @@
 // Tests only: model.js imports nothing. Paths are relative to this file, as model.test.js reads skills/start/SKILL.md.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pickAgent, planTasks, progress, taskFor, tracks, launchArgv } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
@@ -217,6 +220,43 @@ test("agent-models: plan, build and review-branch map a model word through the a
   for (const w of ["`-m <sonnet's model>`", "`pi --model <sonnet's model>`", "`omp --model <sonnet's model>`"]) assert.ok(rb.includes(w), w);
   const plan = adapter("herdr-app");
   for (const w of ["`\"-m\",\"<builder model>\"`", "`[\"pi\",\"--model\",\"<builder model>\"]`", "`[\"omp\",\"--model\",\"<builder model>\"]`"]) assert.ok(plan.includes(w), w);
+});
+
+test("agent-models: plan reads builder settings from one worktree-first file", () => {
+  const plan = skill("plan");
+  const block = plan.match(/\*\*Read builder settings\.\*\*[^\n]*\n\n```bash\n([\s\S]*?)\n```/);
+  assert.ok(block, "builder settings Bash block exists");
+  const at = plan.indexOf(block[0]);
+  assert.ok(at < plan.indexOf(MODELS));
+  const prompt = plan.slice(plan.indexOf("- **In a multiplexer with a window:**"), plan.indexOf("  - **Dispatch:**"));
+  assert.ok(prompt.includes("Use the printed `builder-model:` value as the default."));
+  const dispatch = plan.slice(plan.indexOf("  - **Dispatch:**"), plan.indexOf("  - **Inline:**"));
+  for (const phrase of ["the printed `builder-model:` value at `auto` or `yolo`", "where the file reads a `<kind>-models:` line, use the printed one"]) assert.ok(dispatch.includes(phrase), phrase);
+  for (const name of ["herdr-app", "herdr"]) for (const phrase of ["pi line maps the builder-model answer", "codex line maps the builder-model answer", "`<kind>-models:` line, as the skill says"]) assert.ok(adapter(name).includes(phrase), `${name}: ${phrase}`);
+  const dir = mkdtempSync(join(tmpdir(), "forge-plan-"));
+  try {
+    const main = join(dir, "main checkout"), linked = join(dir, "linked worktree");
+    for (const root of [main, linked]) mkdirSync(join(root, ".claude"), { recursive: true });
+    const cwd = join(linked, "subfolder"); mkdirSync(cwd);
+    const file = (root, name) => join(root, ".claude", name);
+    const current = "dev-loop.md", legacy = "tally-dev-loop.md";
+    const settings = (word) => `builder-model: ${word}\ncodex-models: ${word}=codex-${word}\npi-models: ${word}=pi-${word}\nomp-models: ${word}=omp-${word}\n`;
+    const run = (expected) => {
+      const git = `git() {\n  case "$*" in\n    "rev-parse --show-toplevel") printf '%s\\n' "$FIXTURE_LINKED" ;;\n    "rev-parse --path-format=absolute --git-common-dir") printf '%s/.git\\n' "$FIXTURE_MAIN" ;;\n    *) printf 'unexpected git arguments: %s\\n' "$*" >&2; return 1 ;;\n  esac\n}\n`;
+      const r = spawnSync("bash", ["-eu", "-c", git + block[1]], { cwd, encoding: "utf8", env: { ...process.env, FIXTURE_MAIN: main, FIXTURE_LINKED: linked } });
+      assert.equal(r.status, 0, r.stderr); assert.equal(r.stderr, ""); assert.equal(r.stdout, expected);
+    };
+    writeFileSync(file(main, current), settings("sonnet")); run(settings("sonnet"));
+    rmSync(file(main, current)); writeFileSync(file(main, legacy), settings("fable")); run(settings("fable"));
+    writeFileSync(file(main, current), settings("sonnet")); run(settings("sonnet"));
+    assert.deepEqual(readdirSync(join(linked, ".claude")), []);
+    writeFileSync(file(linked, legacy), settings("haiku")); run(settings("haiku"));
+    writeFileSync(file(linked, current), settings("opus")); run(settings("opus"));
+    writeFileSync(file(linked, current), "pi-models: opus=local\n"); run("builder-model: opus\npi-models: opus=local\n");
+    writeFileSync(file(linked, current), "builder-model: sonnet\npi-models: opus=local\n"); run("builder-model: sonnet\npi-models: opus=local\n");
+    for (const root of [main, linked]) for (const name of [current, legacy]) rmSync(file(root, name));
+    run("builder-model: opus\n");
+  } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
 test("agent-models: setup asks the other agents' models and writes one line each", () => {
