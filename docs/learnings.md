@@ -580,3 +580,9 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - `.claude/dev-loop.md` can be tracked, so a rule read from the worktree's copy is a rule the branch under review wrote → read a permission from main (`hooks/level.sh`).
 - A run has one wait card for every kind of wait, and an open one swallows the next → code that closes it must first read what opened it (`adhoc.wait_says`), or it drops a real question.
 - macOS opens `.Claude/x` as `.claude/x`, but `git ls-files` matches case → ask git with `:(icase)` when the answer guards a file that is then read from disk.
+## muster: plain-handed-up-questions (2026-12-02)
+
+A question handed to the human reads in this order: the reason, "My pick" (the orchestrator's only), then Details. Answer text is cut at a word, never mid-word.
+- Filtering a shown question by a text prefix ("Muster would pick") → strips agent-written paragraphs the human must see whole; remove muster's own paragraph by identity, never by matching text.
+- Capping redacted text to its pre-redaction length → a silent mid-sentence cut that can flip meaning; redact first, then cap at a word boundary.
+- A send-back that asks a shut-in coder to merge main or push → the coder blocks with no question (#222).

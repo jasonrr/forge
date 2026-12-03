@@ -54,14 +54,27 @@ def may(level_, header, klass, choice):
     return choice in TABLE.get((header, klass), {}).get(level_, ())
 
 
-def lines(why, answer=None):
+AGAIN = "it already failed again after one fresh try, so look at the agent's tab first."
+
+
+def lines(why, answer=None, body=None, own=None):
     """What the human reads above a question the orchestrator did not settle. Its own words were cleaned and capped
-    when muster read them (pipeline.read_answer), and are marked as its own."""
+    when muster read them (pipeline.read_answer), and are marked as its own. The order is the reason,
+    the one pick, then a Details section with what it looked at and, with body (muster's own question text), body. own
+    is muster's pick paragraph, body's last: the orchestrator's pick takes its place. Only that exact paragraph is
+    removed, since body also holds agents' text, shown whole."""
     answer = answer or {}
-    out = [f"The run's orchestrator did not answer this: {why}"]
-    if answer.get("looked"):
-        out.append(f"What it looked at (its own words): {answer['looked']}")
+    head = f"The run's orchestrator did not answer this: {why}"
     pick = answer.get("lean") or ("" if answer.get("choice") in (None, "", "ask") else answer["choice"])
-    if pick:
-        out.append(f"It would pick: {pick}")
-    return "\n".join(out)
+    looked = answer.get("looked")
+    details = [f"What it looked at (its own words): {looked}"] if looked else []
+    if body is not None:
+        if not (pick or looked):
+            return head + "\n\n" + body
+        if pick and own and body.endswith("\n\n" + own):
+            body = body[:-len("\n\n" + own)]
+            if AGAIN in own:  # advice, not only a pick: kept
+                details.insert(0, AGAIN[0].upper() + AGAIN[1:])
+        details.append(body)
+    out = head + (f"\nMy pick: {pick}" if pick else "")
+    return out + ("\n\nDetails\n" + "\n\n".join(details) if details else "")

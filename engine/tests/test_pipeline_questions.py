@@ -27,7 +27,7 @@ def test_a_stop_has_three_choices_and_a_pick(pipe):
     assert req["choices"] == [["Retry", "Skip", "Stop the pipeline"]]
     assert [o["label"] for o in q["options"]] == ["Retry", "Skip", "Stop the pipeline"]
     assert all(o["description"] for o in q["options"])
-    at = [q["text"].index(s) for s in ("Task 1 of 2, *Do part one*: ", "What you need to decide: what the run does next.",
+    at = [q["text"].index(s) for s in ("What you need to decide: what the run does next.", "Task 1 of 2, *Do part one*: ",
                                        "Muster would pick Retry: ")]
     assert at == sorted(at)
 

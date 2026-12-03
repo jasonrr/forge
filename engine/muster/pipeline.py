@@ -308,7 +308,17 @@ def read_findings(path):
 
 
 ANSWER_MAX = 16 * 1024  # bytes of an orchestrator's answer file muster will read
-ANSWER_KEYS = {"choice": 100, "note": 2000, "reason": 1000, "remembered": 1000, "looked": 1000, "lean": 100}
+ANSWER_KEYS = {"choice": 100, "note": 2000, "reason": 1000, "remembered": 1000, "looked": 1000, "lean": 400}
+
+
+def _words(text, cap):
+    """text cut to cap characters at a word boundary, with "…" where it was cut: a person reads it."""
+    if len(text) <= cap:
+        return text
+    cut = text[:cap - 1]
+    if not (text[cap - 1].isspace() or cut[-1].isspace()):
+        cut = cut.rsplit(None, 1)[0]  # a single word longer than cap stays cut mid-word
+    return cut.rstrip() + "…"
 
 
 def read_answer(path, choices):
@@ -328,8 +338,8 @@ def read_answer(path, choices):
         value = "" if data.get(key) is None else data[key]
         if not isinstance(value, str):
             return None, f"the answer's {key} is not text"
-        value = _data(value, cap)
-        got[key] = value.strip() if key == "note" else " ".join(value.split())
+        value = _data(value, None)  # no cap here: redaction can lengthen it, and _words says where it cuts
+        got[key] = _words(value.strip() if key == "note" else " ".join(value.split()), cap)
     if got["choice"] not in [*choices, "ask"]:
         return None, f"the answer's choice {got['choice']!r} is not one of the choices"
     return got, None
@@ -1497,11 +1507,12 @@ def ask_root_cause(run, state):
             pick = ("Muster would pick Roll back: it puts back what was live before, and you can still fix the cause "
                     "later." if back else
                     "Muster would pick Fix it: the cause above comes with evidence. Read it first.")
-            text = (f"{found}\n\n{cause}\n\nWhat you need to decide: should muster fix this?\n\n"
+            decide = "What you need to decide: should muster fix this?"
+            if note:  # only the orchestrator's dialog kept it from answering: said right after the decision
+                decide += "\n\n" + orchestrator.lines(note)
+            text = (f"{decide}\n\n{found}\n\n{cause}\n\n"
                     f"The script that shows the failure is {directory / 'repro.sh'}. An agent wrote it, so read it "
                     f"before you run it.\n\n{pick}")
-            if note:  # only the orchestrator's dialog kept it from answering: said first
-                text = orchestrator.lines(note) + "\n\n" + text
             options = [{"label": "Roll back", "description": (
                 "Undo what that release changed, in one pull request. Muster merges it when its checks pass, releases "
                 f"it the same way and checks that it is live. The cause stays in {directory / 'root-cause.md'}: hand "
@@ -1515,7 +1526,7 @@ def ask_root_cause(run, state):
             req = decisions.create(
                 "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
                 run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-                questions=[{"text": text, "header": ROOT_HEADER, "multi": False, "options": options}],
+                questions=[{"text": text, "own_pick": pick, "header": ROOT_HEADER, "multi": False, "options": options}],
                 choices=[(["Roll back"] if back else []) + ROOT_CHOICES], **released)
         state.update(request=req["id"], why="the root cause is ready to read")
         save(card, state)
@@ -1698,7 +1709,7 @@ def still_open(state):
 
 
 def what_stopped(run, state, why):
-    """The question's first part, what happened: the work by name, then what is stuck and why, in place of muster's
+    """What happened, after the question's decision line: the work by name, then what is stuck and why, in place of muster's
     short reason. A reason with no wording of its own here is shown as it is."""
     head = why.split(":", 1)[0].strip()
     if role := _BLOCKED_HEAD.fullmatch(head):
@@ -1721,8 +1732,7 @@ def what_stopped(run, state, why):
 def retry_because(why):
     """The question's pick: muster would pick Retry, and why, in one sentence."""
     if why.endswith("(muster already retried this step once)"):
-        return ("it already failed again after one fresh try, so look at the agent's tab first. To give it a hint, "
-                "type the hint instead of tapping.")
+        return f"{orchestrator.AGAIN} To give it a hint, type the hint instead of tapping."
     if _BLOCKED_HEAD.fullmatch(why.split(":", 1)[0].strip()):
         return "the agent says above what it needs. If you can give it, type it as a hint instead of tapping."
     return "a fresh agent often gets past this. To give it a hint, type the hint instead of tapping."
@@ -1767,16 +1777,17 @@ def stop(run, state, why, unpushed=False):
     req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
                 and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
     if req is None:
-        text = (f"The run for {adhoc.said(run['title'], 120)} stopped.\n\n{what_stopped(run, state, why)}\n\n"
-                "What you need to decide: what the run does next.\n\n"
-                f"Muster would pick Retry: {retry_because(why)}")
-        if note:  # only the orchestrator's dialog or the cap kept it from answering: said first
-            text = orchestrator.lines(note) + "\n\n" + text
+        pick = f"Muster would pick Retry: {retry_because(why)}"
+        decide = "What you need to decide: what the run does next."
+        if note:  # only the orchestrator's dialog or the cap kept it from answering: said right after the decision
+            decide += "\n\n" + orchestrator.lines(note)
+        text = (f"{decide}\n\nThe run for {adhoc.said(run['title'], 120)} stopped.\n\n"
+                f"{what_stopped(run, state, why)}\n\n{pick}")
         # No core.display: the channel applies it to question text itself (channels/shared.py).
         req = decisions.create(
             "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
             run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            questions=[{"text": text, "header": QUESTION_HEADER, "multi": False, "options": [
+            questions=[{"text": text, "own_pick": pick, "header": QUESTION_HEADER, "multi": False, "options": [
                 {"label": "Retry", "description": RETRY_SAYS},
                 {"label": "Skip",
                  "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
@@ -2101,7 +2112,7 @@ def hand_up(run, state, req, why, ans):
     The caller pages."""
     first, *rest = req["questions"]
     decisions.update(req["id"], holder=None,
-                     questions=[{**first, "text": orchestrator.lines(why, ans) + "\n\n" + first["text"]}, *rest])
+                     questions=[{**first, "text": orchestrator.lines(why, ans, first["text"], first.get("own_pick"))}, *rest])
     log_answer(run, state.get("asking") or {"header": first.get("header")}, ans, applied=False, handed_up=why)
     state["asking"] = None
     save(run["card"], state)

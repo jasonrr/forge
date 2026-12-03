@@ -118,7 +118,8 @@ def test_at_the_cap_the_question_is_the_human_s_and_says_why(auto):
     pipeline.save(auto["card"], s)
     req = stopped(auto)
     assert "holder" not in req
-    assert text(req).startswith("The run's orchestrator did not answer this: it already answered this step 2 times\n\n")
+    assert text(req).startswith("What you need to decide: what the run does next.\n\n"
+                                "The run's orchestrator did not answer this: it already answered this step 2 times\n\n")
     assert len(auto["waits"]) == 1 and state(auto).get("orchestrator") is None
 
 
