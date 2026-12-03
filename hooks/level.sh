@@ -11,10 +11,12 @@ if ! common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null
   exit 0
 fi
 root="$(dirname "$common")"
-for ref in remotes/origin/main remotes/origin/HEAD remotes/origin/master heads/main heads/master; do
+refs="remotes/origin/main remotes/origin/HEAD remotes/origin/master"
+[ -n "$(git remote)" ] || refs="$refs heads/main heads/master" # with a remote, a local main can be any branch
+for ref in $refs; do
   base="$(git rev-parse -q --verify "refs/$ref" 2>/dev/null)" && break
 done
-tracked() { git -C "$root" ls-files --error-unmatch -- "$1" >/dev/null 2>&1; }
+tracked() { git -C "$root" ls-files --error-unmatch -- ":(icase)$1" >/dev/null 2>&1; } # macOS opens .Claude as .claude
 for dir in "$(git rev-parse --show-prefix)" ""; do
   for n in $names; do
     f="$dir$n"

@@ -286,3 +286,28 @@ def test_a_closed_pull_request_closes_the_idle_page_once(board, run1, monkeypatc
     for _ in range(4):
         runs.flush()
     assert review_cards(board) == {"t_wait1": "archived"}
+
+
+def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeypatch):
+    blocked_revision(board, coder, monkeypatch)
+    sent_back(CARD, "old")
+    board["agent"], board["cursor"] = "idle", 99
+    closed_then_flushed(board)
+    assert board["cards"]["t_wait1"] == "blocked" and review_cards(board)["t_wait2"] == "done"
+
+
+def test_a_reopened_pull_requests_stopped_revision_is_asked_about_again(revised, monkeypatch):
+    typed = []
+    stopped(revised, monkeypatch, typed)
+    closed_then_flushed(revised)
+    for _ in range(3):
+        runs.flush()
+    assert revised["cards"]["t_wait1"] == "blocked"
+    ended(revised, "CLOSED", time.time() + 5)
+    for _ in range(4):
+        runs.flush()
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "archived"}
+    revised["prs"] = [{**PR, "headRefOid": "old"}]
+    for _ in range(4):
+        runs.flush()
+    assert len(typed) == 2 and review_cards(revised) == {"t_wait1": "archived", "t_wait2": "blocked"}

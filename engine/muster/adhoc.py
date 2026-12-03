@@ -187,6 +187,8 @@ def deliver(run, entry):
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
     if event == "ended":  # before the archived check: an archived ledger's wait card closes too
         events.close_wait(directory, event)
+        if events.status(card) == "done":  # a reopened pull request's stopped revision is prompted and asked about anew
+            (directory / "idle.json").unlink(missing_ok=True)
         return None
     ledger = events.status(card)
     if ledger == "archived":
@@ -346,7 +348,8 @@ def revised(run):
     if new:
         _, why = decisions.rereview(card, run)
         if not why:
-            close_note_wait(run, runs.run_dir(card), "revised")  # a revision under review is not stalled
+            if wait_says(runs.run_dir(card), STALLED):  # it is under review now; a blocked note's wait still stands
+                events.close_wait(runs.run_dir(card), "revised")
             return
         runs.log(f"{card} revised: no re-review yet: {why}")
     stall(run, sent, agent)

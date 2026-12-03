@@ -71,6 +71,9 @@ n="$t/noremote"; mkdir -p "$n/.claude" "$n/sub/.claude"; git -C "$n" init -q -b 
 printf 'decide: auto\n' > "$n/sub/.claude/dev-loop.md"; $g -C "$n" add -f .; $g -C "$n" commit -qm a
 git -C "$n" checkout -q -b up; printf 'decide: yolo\n' > "$n/.claude/dev-loop.md"; $g -C "$n" commit -qam b
 [ "$(lv "$n")" = ask ]; [ "$(lv "$n/sub")" = auto ]
+c="$t/case"; git init -q -b main "$c"; $g -C "$c" commit -q --allow-empty -m a; git -C "$c" checkout -q -b up
+mkdir "$c/.Claude"; printf 'decide: yolo\n' > "$c/.Claude/dev-loop.md"; $g -C "$c" add -f .Claude; $g -C "$c" commit -qm b
+[ -z "$(lv "$c")" ]   # macOS opens .Claude as .claude
 node --experimental-strip-types --no-warnings --input-type=module -e '
 const { routingEnabled, levelLine } = await import(process.argv[1]);
 if (levelLine(process.argv[2] + "/own") !== "") throw new Error("routing.ts takes the branch level");
