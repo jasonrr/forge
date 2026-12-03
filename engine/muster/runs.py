@@ -293,8 +293,9 @@ def flush(args=None):
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
                 # can still be sent back, so its files are what queues work again.
                 events.drain(directory)
+                adhoc.end_wait(load(card))
                 if load(card).get("closed") and not pending(card):
-                    adhoc.revised(load(card))  # issue 149: a revision whose stop made no review card
+                    adhoc.revised(load(card))  # a revision whose stop made no review card, or that stopped unfinished
                     continue
                 drain(card)
                 current = load(card)

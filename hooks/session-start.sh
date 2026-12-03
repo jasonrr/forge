@@ -32,6 +32,6 @@ fi
 # routing.md is the single copy of the block; JSON-escape it for additionalContext.
 ctx="$(awk '{ gsub(/\r/, ""); gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); printf "%s\\n", $0 }' "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/routing.md")"
 # The repo's level (docs/decisions/2026-12-01-decide-together.md): one line after the block, only for auto or yolo.
-level="$(grep -m1 -E '^decide: (ask|auto|yolo)$' "$cfg" 2>/dev/null || true)"; level="${level#decide: }"
+level="$(cd "$start" && bash "$(dirname "$(readlink -f "$0" 2>/dev/null || echo "$0")")/level.sh" || true)"
 case "$level" in auto|yolo) ctx="${ctx}This repository's level is ${level}.\\n" ;; esac
 printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$ctx"

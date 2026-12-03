@@ -53,7 +53,7 @@ Only when the human asks for it, or picks "Sandboxed" above. Every hand-off star
 
      `muster launch --cwd <clone> --branch fix/<name> --title "<short title>" --brief <file> --role debugger`
 
-Options on any of these: `--base <branch>` (default: the repository's base). `--agent <claude|codex|pi|omp>` only when the human names an agent and the help names the flag. `--issue <n>` when the work answers an issue and the help names the flag: the pull request then closes that issue. `--decide <level>` on a design, plan or bug hand-off when `<clone>/.claude/dev-loop.md` has the line `decide: auto` or `decide: yolo` and the help names the flag.
+Options on any of these: `--base <branch>` (default: the repository's base). `--agent <claude|codex|pi|omp>` only when the human names an agent and the help names the flag. `--issue <n>` when the work answers an issue and the help names the flag: the pull request then closes that issue. `--decide <level>` on a design, plan or bug hand-off when the dev-loop file on the main branch has the line `decide: auto` or `decide: yolo` and the help names the flag: read it with `git -C <clone> show origin/main:.claude/dev-loop.md`, or from `<clone>/.claude/dev-loop.md` only when git does not track that file.
 
 A brief alone is never handed off: every `--brief` above carries `--role`. A request that fits none of the four is a design conversation first.
 

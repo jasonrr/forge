@@ -2,11 +2,13 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { execFileSync } from "node:child_process";
 import { readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 // Single copy of the routing block, shared with hooks/session-start.sh.
 // Read at import so a wrong path fails loudly at load, not silently per turn.
 // Assumes pi loads this file in place (it does today); a bundler would break the relative path.
 const DEV_LOOP_BLOCK = readFileSync(new URL("../../hooks/routing.md", import.meta.url), "utf8").trimEnd();
+const LEVEL = fileURLToPath(new URL("../../hooks/level.sh", import.meta.url));
 
 // Mirrors hooks/session-start.sh: look in cwd first, then its git toplevel; in each,
 // .claude/dev-loop.md then the older .claude/tally-dev-loop.md. The first that is a
@@ -33,10 +35,13 @@ export function routingEnabled(cwd: string): boolean {
   return (devLoopText(cwd) ?? "").split("\n").some((line) => line === "routing: on");
 }
 
-// The line the hook adds after the block (docs/decisions/2026-12-01-decide-together.md): the first exact
-// `decide: ask|auto|yolo` line, named only when it is auto or yolo; "" otherwise.
+// The line the hook adds after the block (docs/decisions/2026-12-01-decide-together.md): the level hooks/level.sh
+// prints, named only when it is auto or yolo; "" otherwise.
 export function levelLine(cwd: string): string {
-  const level = (devLoopText(cwd) ?? "").split("\n").find((line) => /^decide: (ask|auto|yolo)$/.test(line))?.slice("decide: ".length);
+  let level = "";
+  try {
+    level = execFileSync("bash", [LEVEL], { cwd, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
+  } catch {} // no level is ask
   return level === "auto" || level === "yolo" ? `This repository's level is ${level}.` : "";
 }
 

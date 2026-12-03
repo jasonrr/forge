@@ -6,6 +6,7 @@ import subprocess
 
 import pytest
 
+import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
@@ -93,7 +94,7 @@ def test_a_second_push_after_the_recommendation_is_re_reviewed_too(outside):
 def test_no_new_push_reads_neither_the_board_nor_the_pull_request(outside):
     board = outside["board"]
     runs.flush()
-    assert [c for c in board["calls"] if c[0] != "git"] == [] and review_cards(board) == {}
+    assert [c for c in board["calls"] if c[0] not in ("git", "herdr")] == [] and review_cards(board) == {}
 
 
 def test_a_push_already_recommended_on_is_followed_and_makes_no_second_card(outside):
@@ -180,6 +181,21 @@ def test_a_branch_reset_to_an_older_commit_is_not_followed_and_is_logged(outside
     git(outside["other"], "push", "-q", "--force", "origin", "fix/x")
     outside["board"]["prs"][0]["headRefOid"] = git(outside["other"], "rev-parse", "HEAD")
     assert "or the branch was reset there" in not_followed(outside, monkeypatch)
+
+
+@pytest.mark.parametrize("outside", [None], indirect=True, ids=["plain"])
+def test_a_builder_stopped_with_unpushed_commits_is_still_prompted(outside, monkeypatch):
+    """A worktree that cannot follow its branch does not stop the idle clock (issue 167)."""
+    typed, run = [], runs.load(CARD)
+    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    outside["board"]["cursor"] = 99  # the gateway acked everything
+    commit(outside["tree"], "unpushed")
+    runs.flush()  # starts the clock
+    assert typed == []
+    runs.flush()
+    assert len(typed) == 1 and "not pushed" in typed[0]
 
 
 @pytest.mark.parametrize("outside", ["coder"], indirect=True)

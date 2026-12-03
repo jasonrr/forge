@@ -356,6 +356,10 @@ later flush, once the builder's turn has ended.
 So is a push to an ad-hoc run's branch from another checkout: once the agent is not at work, muster moves the run's
 worktree forward to the pushed commit. It does not follow a branch whose history was rewritten (a force push), and it
 does not overwrite an uncommitted change or an ignored file: it logs the reason and leaves the worktree as it is.
+A builder of an ad-hoc run that stays stopped for 10 minutes before its revision is finished is prompted once, with the
+reason. If it stops for another 10 minutes, a wait card tells you.
+
+**After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If
@@ -492,7 +496,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
 - **Ad-hoc builder:** `launch-envelope.md` wraps your brief plus `ad-hoc-run.md`, which includes the same
   `ask-the-human.md`, `dependency-setup.md`, `builder-workflow.md`, production note and `activation-handoff.md`.
 - **Later in a run:** `build-revision.md` (with `build-revision-issue.md` or `build-revision-ad-hoc.md`),
-  `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-handoff.md`.
+  `revision-nudge.md`, `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-handoff.md`.
 - **Your Hermes agent:** `skills/coordinate/SKILL.md`, `prompts/standards/review.md` and
   `prompts/standards/design.md` are the skills `muster:coordinate`, `muster:review` and `muster:design`. `design-review-cue.md` and
   `cleanup-warning-cue.md` route a card's wake to the right skill.

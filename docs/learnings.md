@@ -573,6 +573,13 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A "use your gh login?" confirm that defaults to yes when a value is already set lets Enter replace the approver → default a replacing confirm to no when the file already has a value.
 - tomlkit `doc[key] = list` drops the comments inside the old array → a configure step that promises to keep comments must edit arrays in place (issue #213).
 
+## stopped-revisions-and-levels (PR #220, 2026-12-02)
+
+- After a send-back the ledger card stays `done`, so every check that runs only while it is `ready` is silent for a revision → a new page or clock for a first build needs its twin in `adhoc.revised`.
+- A wait card closes on an event from the pane, and a merge sends none → whatever ends a run from outside the pane needs its own close in the flush.
+- `.claude/dev-loop.md` can be tracked, so a rule read from the worktree's copy is a rule the branch under review wrote → read a permission from main (`hooks/level.sh`).
+- A run has one wait card for every kind of wait, and an open one swallows the next → code that closes it must first read what opened it (`adhoc.wait_says`), or it drops a real question.
+- macOS opens `.Claude/x` as `.claude/x`, but `git ls-files` matches case → ask git with `:(icase)` when the answer guards a file that is then read from disk.
 ## muster: plain-handed-up-questions (2026-12-02)
 
 A question handed to the human reads in this order: the reason, "My pick" (the orchestrator's only), then Details. Answer text is cut at a word, never mid-word.
