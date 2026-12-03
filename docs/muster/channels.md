@@ -152,6 +152,7 @@ Claude Code hooks:
 | PR #9 opened · Ella is reviewing · no action needed | A verified pull request is under review. |
 | PR #9 open · Ella reviewed it | The review is done and you decided. |
 | Feedback delivered 15:10 · revision pending | The builder received your send-back or design revisions. |
+| Your decision: the builder is blocked · since 15:18 | The builder stopped on your send-back and needs your help. `BLOCKED.md` in the run's worktree says why. |
 | Turn ended 15:20 · the builder is waiting at its prompt, no question open | The builder stopped without asking anything. |
 | Session ended 15:30 · the builder is not running | Claude Code exited. |
 | ✅ PR #9 merged · activation not verified at merge; current state on its Activate card | Final, and history: the [Activate card](reference.md#activation-after-merge) is the current record. "activation unknown" when no reviewed handoff matched the merge. |

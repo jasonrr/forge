@@ -11,6 +11,7 @@ Writers touch one file per kind in <data dir>/runs/<ledger>/activity/; its mtime
   proposal  a saved design version (text: "v2"): events.propose
   recommended  the coordinator's recommendation was recorded: decisions.recommend, recommend_design
   revision  the human's feedback or plan revisions reached the builder (delivery evidence): decisions
+  blocked   the role ended a revision's turn with a blocked note (BLOCKED.md): adhoc.deliver
 Only `launched` makes the directory, so a run from before this feature, or one cleanup removed, gets nothing.
 Brief receipt is the prompt hook's own evidence (launcher.seen_at), and "needs your decision" is the open requests the
 human must answer (muster.decisions), which only their own paths end. herdr's screen state is never read.
@@ -240,6 +241,8 @@ def state(ledger, now, waits, ref, archived):
         plan = f"design {read('proposal')}" if read("proposal") else "the design"
         return f"reviewing:{m['proposal']}", f"🔍 {who} is reviewing {plan} · nothing to decide yet", False
     if m.get("revision", 0) > max(review, m.get("proposal", 0)):
+        if latest < stop <= m.get("blocked", 0):  # this turn's end left a note; its wait card is no open request
+            return f"waiting:blocked:{stop}", f"🟡 Your decision: the builder is blocked · since {hm(stop)}", False
         return (f"revision:{m['revision']}",
                 f"↩️ Feedback delivered {hm(m['revision'])} · revisions pending" + (
                     f" · last activity {ago(tool, now)}" if tool and tool > m["revision"] else ""), False)
