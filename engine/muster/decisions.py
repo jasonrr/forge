@@ -276,9 +276,8 @@ def rereview(ledger, run=None):
                     f"re-reviewing it. Nothing to decide yet; nothing is merged or deployed. {pr['url']}")
         events.expect(card["id"], "done", "rereview")
         progress.touch(ledger, "review", pr["url"])  # only when the card is made: a replay keeps "since"
-    for old in for_ledger(ledger):  # a recommendation for this head is the current one: keep it
-        # auto: a question about a conflict of the older head
-        if (old["kind"] == "build" or old.get("auto")) and old["status"] == "open" and old.get("head") != head:
+    for old in for_ledger(ledger, "build"):  # a recommendation for this head is the current one: keep it
+        if old["status"] == "open" and old.get("head") != head:
             transition(old["id"], ("open",), "stale", outcome="Superseded: the pull request has new commits; "
                                                                f"{who()} reviews them next.")
     return card["id"], None
@@ -650,18 +649,15 @@ def amend(base, text):
     return f"{base}\n\n{EXTRA}\n{text}" if base else text
 
 
-def make_feedback(req, text, lead=None, options=None, **extra):
-    """The confirmation of a send-back: the whole text it authorizes, shown once, word for word, below `lead`.
-    options: {action: label} in place of Send and Don't send (conflicts.request); with no "send", no text is shown."""
-    options = options or {"send": SEND, "cancel": DONT}
-    shown = lead or f"**Send this to the builder? · {progress.pr_name(req['pr'])} · {short(req['run'])}**"
-    if "send" in options:
-        shown += f"\n\n{text}\n\nTyped words are added to it; start with replace: to send only yours."
+def make_feedback(req, text, **extra):
+    """The confirmation of a send-back: the whole text it authorizes, shown once, word for word."""
+    shown = (f"**Send this to the builder? · {progress.pr_name(req['pr'])} · {short(req['run'])}**\n\n{text}\n\n"
+             "Typed words are added to it; start with replace: to send only yours.")
     return create("feedback", req["ledger"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
                   review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None,
-                  actions=list(options), choices=[list(options.values())],
+                  actions=["send", "cancel"], choices=[[SEND, DONT]],
                   questions=[{"text": shown, "header": "Feedback", "multi": False,
-                              "options": [{"label": label, "description": ""} for label in options.values()]}],
+                              "options": [{"label": SEND, "description": ""}, {"label": DONT, "description": ""}]}],
                   **extra)
 
 
@@ -686,7 +682,7 @@ def _execute(rid, boot):
             _merge(req, boot)
         else:
             fail(rid, f"unknown action {action!r}")
-    elif text is None and action in ("cancel", "by-hand"):
+    elif text is None and action == "cancel":
         transition(rid, ("answered",), "done", outcome="Not sent\nYou chose not to send it; Muster sent nothing.")
     else:
         _send(req, boot)
@@ -1022,9 +1018,7 @@ def _merge(req, boot):
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
             return
-        why = (f"the pull request conflicts with {run['base']}, so GitHub cannot merge it"
-               if pr.get("mergeStateStatus") == "DIRTY" else
-               f"the merge state is {pr.get('mergeStateStatus')}, not clean")
+        why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
             word, reason = release.merge_rule(run, req["pr"], head, by=by)
@@ -1253,22 +1247,18 @@ def activate(req, head, repo=None):
         return "pending", req.get("pr") or "the pull request"
 
 
-def wire_text(req, run, text, tail=None):
-    """The prompt of a send-back. tail: a shut-in coder's own (conflicts.start)."""
-    tail = tail or (config.prompt("build-revision-issue", muster=config.muster_cli(), pr=req["pr"])
-                    if run.get("kind") == "issue" else config.prompt("build-revision-ad-hoc"))
+def wire_text(req, run, text):
+    tail = "\n\n" + (config.prompt("build-revision-issue", muster=config.muster_cli(), pr=req["pr"])
+                      if run.get("kind") == "issue" else config.prompt("build-revision-ad-hoc"))
     return config.prompt("build-revision", request=req.get("origin") or req["id"], cycle=req["cycle"],
-                         feedback=json.dumps(f"{text}\n\n{tail}", ensure_ascii=True))
+                         feedback=json.dumps(text + tail, ensure_ascii=True))
 
 
 def _retry(req, why):
     """Fail a send and offer it again as a new feedback request (the `seen` check stops a double send)."""
     if not [r for r in for_ledger(req["ledger"], "feedback") if r.get("retry_of") == req["id"]]:
-        from . import conflicts  # lazy: conflicts imports decisions
-
-        more = conflicts.request(req, why) if req.get("auto") else {}
         make_feedback(req, req.get("resolved") or req["feedback"], origin=req.get("origin") or req["id"],
-                      retry_of=req["id"], prompt_sha=(req.get("intent") or {}).get("prompt_sha"), **more)
+                      retry_of=req["id"], prompt_sha=(req.get("intent") or {}).get("prompt_sha"))
     fail(req["id"], f"{why}; a retry is available below.")
 
 
@@ -1324,28 +1314,21 @@ def _send(req, boot):
     run = run_of(req["ledger"])
     answer = req.get("answer") or {}
     final = amend(req["feedback"], answer["text"]) if "text" in answer else req["feedback"]
+    wire = wire_text(req, run, final)
+    sha = hashlib.sha256(wire.encode()).hexdigest()
     req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, resolved=final,
-                         intent={"action": "send-back", "head": req["head"]})
+                         intent={"action": "send-back", "head": req["head"], "prompt_sha": sha})
     if not ok:
         return
     if not run.get("evidence_dir"):
         fail(rid, "this run predates delivery evidence; send it in the pane")
         return
-    from . import adhoc, conflicts  # lazy: both import decisions
-
     if run["kind"] == "adhoc":
-        adhoc.catch_up(req["ledger"])  # first: the merge starts from the branch's newest commit
-    tail, why, merging = conflicts.start(req)
-    if why:
-        _retry(req, why)
-        return
-    wire = wire_text(req, run, final, tail)
-    sha = hashlib.sha256(wire.encode()).hexdigest()
-    req = update(rid, intent={**req["intent"], "prompt_sha": sha})
+        from . import adhoc  # adhoc imports events, which imports decisions
+
+        adhoc.catch_up(req["ledger"])
     why = type_prompt(rid, run, wire)
     if why:
-        if merging and why.startswith("Not sent"):  # unconfirmed is not unsent: the coder may have it
-            conflicts.undo(req["ledger"])
         _retry(req, why)
         return
     delivered(transition(rid, ("executing",), "done", outcome=DELIVERED))
@@ -1387,9 +1370,9 @@ def _recover(req):
     else:
         sha = (req.get("intent") or {}).get("prompt_sha")
         evidence = run_of(req["ledger"]).get("evidence_dir")
-        if not evidence:
+        if not sha or not evidence:
             fail(rid, "interrupted; cannot confirm delivery")
-        elif launcher.seen(evidence, sha):  # no sha: muster stopped before it fixed the prompt, so nothing was typed
+        elif launcher.seen(evidence, sha):
             delivered(transition(rid, ("executing",), "done", outcome=DELIVERED))
         else:
             _retry(req, "Interrupted: delivery could not be confirmed")

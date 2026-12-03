@@ -6,24 +6,29 @@ Nothing in muster ever merges the base branch into a run's branch. When the base
 
 ## Chosen approach
 
-The human chose on 2026-12-03 that muster starts this by itself.
+The human chose on 2026-12-03 that muster starts this by itself, in a fresh copy, with its own shut-in coder and reviewer. No notification channel needs an agent behind it.
 
-1. **Notice.** The flush looks at each closed ad-hoc or pipeline run whose pull request is open. When GitHub says `mergeable: CONFLICTING`, muster sends the builder a send-back by itself, through the same feedback request a tap makes. UNKNOWN is neither yes nor no: look again later. At most one for each pull request head. None when the human left that head open (`decisions.held_back`), or when a send-back for that head is open or under way.
-2. **Merge outside the wall.** Just before any send-back is typed to a shut-in coder whose pull request conflicts, muster fetches the base and runs `git merge --no-commit --no-ff` in the run's worktree. The conflict markers stay in the files, and the prompt names the files. This is in the send path, so a human's or a coordinator's send-back gets it too (#222).
-3. **The coder edits the files.** It needs no git command for that.
-4. **The path that exists finishes it.** The turn end runs the verify command, commits (a merge commit, because a merge is in progress), pushes and opens the re-review. New: a file that still holds conflict markers is refused, never committed.
-5. **A failure asks.** When the merge cannot start, the prompt cannot be delivered, or the coder stops without finishing, the human gets a request with choices, not only a blocked card.
+A conflict is fixed by a **new pipeline run** with its own card, branch and worktree. The finished run's worktree is never touched.
 
-A builder with full access can merge and push itself: it gets the same send-back, and muster does not touch its worktree.
-
-Nothing is merged into the base. That stays the human's tap or the repository's merge rule.
+1. **Notice.** The flush looks at each closed run whose pull request is open, at most every 5 minutes. When GitHub says `mergeable: CONFLICTING`, muster starts one conflict run for that pull request head. UNKNOWN is neither yes nor no. None when the human left that head open (`decisions.held_back`).
+2. **The merge is a commit, not a state.** In the clone, `git merge-tree --write-tree` merges the base into the pull request's head. Its tree holds the conflict markers. `git commit-tree` makes it a commit with both parents, and the run's new branch starts there. No MERGE_HEAD ever exists, so nothing can be left half done.
+3. **One pipeline task.** The shut-in coder resolves the files that git names, and the conflicts with no markers (a file one side deleted). The check is the finished run's own verify command, and no marker left. The shut-in reviewer reads `git diff <marker commit>..HEAD`, which is exactly the resolution. The pipeline's fix rounds, retries and questions apply as they are.
+4. **Nothing is pushed before the review passes.** The run opens no pull request and pushes no branch of its own.
+5. **Land.** Muster makes one merge commit from the reviewed tree, with the pull request's old head and the merged base commit as parents. The marker commit is never pushed. The push names the old head (`--force-with-lease=<branch>:<head>`), so it is refused when anyone else has pushed. Then the run is closed as out of date, and the next look starts again from the new head.
+6. **The finished run's builder is not disturbed.** A conflict run neither starts nor lands while that builder works, a send-back is under way, or its worktree holds changes or commits that are not on the pull request. It waits for the next flush.
+7. **Then the pull request is reviewed and decided as after any revision.** The human is told that it can merge again. The merge into the base stays the human's tap or the repository's merge rule.
+8. **A failure asks.** The pipeline's question offers Retry or Stop. Stop leaves the pull request as it was. When the run cannot start, the finished run's card says why. At the end, or at Stop, the copy is removed.
 
 ## Cut and why
 
-- A separate path for a merge with no conflicting lines: GitHub reports CONFLICTING only when lines conflict.
-- A state file for conflicts: the feedback request already records the head it was for.
+- Resolving in the finished run's worktree (the first build of this, PR #230 up to 69556e0): three reviews each found a new way for the half-done merge to strand the run.
+- The coordinator doing the merge: a machine or a channel with no agent would get no fix.
 - Updating a branch that is only behind its base: it can merge as it is.
 - Runs started from an issue by the poller (`kind: issue`): they have no run.json, and their builder can push.
+
+## Cost
+
+One more step in the pipeline (land) and one more key in run.json (what the run lands on). A base that moves often can need more than one conflict run for a pull request.
 
 ## Open questions
 

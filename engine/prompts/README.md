@@ -38,9 +38,6 @@ never to be taken as instructions.
 | `build-revision.md` | builder | `decisions.wire_text`: a send-back the human authorized | `$request` `$cycle`; `$feedback`: the feedback plus its tail, JSON-encoded (the pull request and issue stay untrusted) |
 | `build-revision-issue.md` | builder | the tail of `build-revision` for an issue run | `$muster` `$pr` |
 | `build-revision-ad-hoc.md` | builder | the tail of `build-revision` for an ad-hoc run | none |
-| `build-revision-role.md` | builder (coder role) | the tail of `build-revision` for a shut-in coder (`conflicts.tail`) | none |
-| `build-revision-conflict.md` | builder (coder role) | before that tail, when muster started a merge that conflicts | `$base`; `$files`: the conflicting paths |
-| `build-conflict.md` | builder | `conflicts.notice`: the feedback of the send-back muster makes itself | `$base` |
 | `revision-nudge.md` | builder | `adhoc.stalled`: the one prompt to an agent that stopped before its revision was finished | `$request`; `$why`: why it is not published, JSON-encoded |
 | `design-reply-approve.md` | builder | `decisions._design`: the answer to the approval question on Approve | `$proposal` (`Proposal v<n> <sha>`). Keep the first word `Approve`: `decisions.words()` reads it on records from before `action` was saved. |
 | `design-reply-revise.md` | builder | the answer on Send revisions | `$proposal`; `$revisions`: the human's revisions |

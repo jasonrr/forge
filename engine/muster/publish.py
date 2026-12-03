@@ -111,8 +111,7 @@ def stage(run):
                    env=repo_only_env())
     nested = [line.split("\t", 1)[-1] for line in raw.splitlines() if line.split()[1:2] == ["160000"]]
     if nested:
-        # With a path, so a merge in progress stays one: a plain reset forgets it, and its files look like our own work.
-        core.run([*git, "reset", "-q", "--", ":/"], env=repo_only_env())
+        core.run([*git, "reset", "-q"], env=repo_only_env())
         raise core.LaunchError(f"a nested git repository cannot be published: {nested[0][:200]}")
 
 
@@ -157,11 +156,6 @@ def head(run):
     return core.run([*git_of(run), "rev-parse", "HEAD"], env=repo_only_env()).strip()
 
 
-def merging(run):
-    """Whether a merge is in progress in the role's worktree (conflicts.begin)."""
-    return (Path(run["tree_git_dir"]) / "MERGE_HEAD").exists()
-
-
 def discard(run):
     """Drop what a commit would have taken (a skipped task's files). Untracked-at-launch paths are never staged, so
     they survive. guard first, as every muster git command on a role worktree."""
@@ -178,18 +172,14 @@ def discard(run):
     core.run([*git_of(run), "reset", "-q", "--hard", "HEAD"], env=repo_only_env())
 
 
-def author(run):
-    """git's arguments for the operator's identity, read from their own config: muster's git reads only the clone's."""
-    return [arg for key in ("user.name", "user.email")
-            for arg in ("-c", f"{key}={core.run(['git', '-C', run['clone'], 'config', key]).strip()}")]
-
-
 def publish(run, message=None, draft=False, pr_body=None):
     git = git_of(run)
-    # A merge is committed even when it changes nothing here (resolved to our side), or it would never end.
-    if merging(run) or core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
-        core.run([*git, *author(run), "commit", "-q", "--no-verify", "-m", message or run["title"]],
-                 env=repo_only_env())
+    if core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
+        # The author is the operator's, read from their own config; the commit itself reads only the clone's.
+        name = core.run(["git", "-C", run["clone"], "config", "user.name"]).strip()
+        email = core.run(["git", "-C", run["clone"], "config", "user.email"]).strip()
+        core.run([*git, "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-q", "--no-verify",
+                  "-m", message or run["title"]], env=repo_only_env())
     if not ahead(run):
         raise core.LaunchError(f"the {run['role']} changed nothing: there is nothing to publish")
     core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())

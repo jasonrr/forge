@@ -361,18 +361,6 @@ reason. If it stops for another 10 minutes, a wait card tells you.
 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
 
-**Merge conflicts.** When GitHub says that the open pull request of a finished ad-hoc or pipeline run conflicts with its
-base, muster sends it back to its idle builder by itself, once for each head. It does not do this when you left that head
-open, or when the pipeline skipped work. Muster reads each pull request at most once in five minutes. A shut-in coder
-cannot merge, so before any send-back muster starts the merge in its worktree and names the conflicting files. When the
-worktree has uncommitted work, muster starts no merge: your own words still reach the coder, and the next commit is looked
-at again. The coder edits them, and muster commits the merge, pushes it and opens the re-review. A file that still has conflict markers
-is never committed. A builder with full access merges and pushes itself. If the send-back or the builder stops, you get
-a request with choices. **Don't send** only closes the request. A merge stays in the worktree only when its prompt may have reached the coder,
-and the next send-back goes on with it. When the builder's session is gone, no command reopens it: the request says that you or your agent must merge
-the base by hand. If someone pushes to the branch during a merge, muster changes nothing in the worktree: it asks you once for that
-commit, with the command that ends the merge. Muster never merges into the base this way.
-
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If
 the state is still unknown, nothing is merged, that request ends as stale, and the same card comes back open: tap it
@@ -507,8 +495,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
   added when a launch reuses a checkout with work in it.
 - **Ad-hoc builder:** `launch-envelope.md` wraps your brief plus `ad-hoc-run.md`, which includes the same
   `ask-the-human.md`, `dependency-setup.md`, `builder-workflow.md`, production note and `activation-handoff.md`.
-- **Later in a run:** `build-revision.md` (with `build-revision-issue.md`, `build-revision-ad-hoc.md` or `build-revision-role.md`),
-  `build-conflict.md`, `build-revision-conflict.md`,
+- **Later in a run:** `build-revision.md` (with `build-revision-issue.md` or `build-revision-ad-hoc.md`),
   `revision-nudge.md`, `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-handoff.md`.
 - **Your Hermes agent:** `skills/coordinate/SKILL.md`, `prompts/standards/review.md` and
   `prompts/standards/design.md` are the skills `muster:coordinate`, `muster:review` and `muster:design`. `design-review-cue.md` and

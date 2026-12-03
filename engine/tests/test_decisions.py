@@ -598,7 +598,7 @@ def test_a_failed_ready_fails_the_merge_with_its_last_line(world, monkeypatch):
     ({"headRefOid": "b" * 40}, "stale: PR moved to bbbbbbb"), ({"state": "CLOSED"}, "CLOSED"),
     ({"state": "MERGED"}, "MERGED"), ({"headRefName": "other"}, "other"), ({"baseRefName": "dev"}, "dev"),
     ({"isCrossRepository": True}, "fork"), ({"mergeStateStatus": "BLOCKED"}, "BLOCKED"),
-    ({"mergeStateStatus": "DIRTY"}, "conflicts with")])
+    ({"mergeStateStatus": "DIRTY"}, "DIRTY")])
 def test_merge_refusals_never_call_merge(world, change, reason):
     world.pr.update(change)
     rid = build(world, {"action": "merge"})

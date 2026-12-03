@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import adhoc, cleanup, config, conflicts, core, decisions, hold, intake, launcher, pipeline, runs
+from muster import adhoc, cleanup, config, core, decisions, hold, intake, launcher, pipeline, runs
 
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
@@ -45,8 +45,6 @@ def render(monkeypatch):
     req = {"origin": None, "id": "r{1}$q", "cycle": 2, "pr": "https://github.com/o/r/pull/1?$a={b}"}
     out["revision-issue"] = decisions.wire_text(req, {"kind": "issue"}, NASTY)
     out["revision-ad-hoc"] = decisions.wire_text({**req, "origin": "o`r`"}, {"kind": "adhoc"}, NASTY)
-    out["revision-role"] = decisions.wire_text(req, {"kind": "adhoc"}, config.prompt("build-conflict", base="ma$in"),
-                                               conflicts.tail("ma$in", ["a{b}.py", "c d.md"]))
     replies = []
     monkeypatch.setattr(decisions, "transition", lambda rid, frm, to, **kw: replies.append(kw) or ({}, False))
     proposal = {"version": 3, "sha": "abc{d}$e"}

@@ -36,7 +36,6 @@ def outside(request, board, tmp_path, monkeypatch):
     git(tmp_path, "clone", "-q", str(origin), str(clone))
     git(clone, "checkout", "-q", "-b", "main")
     commit(clone, "base")
-    git(clone, "push", "-q", "origin", "main")
     git(clone, "worktree", "add", "-q", "-b", "fix/x", str(tree))  # as a run's: its .git is a file
     old = commit(tree, "reviewed")
     git(tree, "push", "-q", "origin", "fix/x")
@@ -44,7 +43,7 @@ def outside(request, board, tmp_path, monkeypatch):
     fake = core.run
 
     def run(argv, env=None):
-        if argv[0] not in ("git", "sh"):  # sh: conflicts.files runs git through it
+        if argv[0] != "git":
             return fake(argv, env)
         board["calls"].append(argv)
         done = subprocess.run(argv, env={**(env or os.environ), **ENV}, capture_output=True, text=True)
@@ -94,7 +93,6 @@ def test_a_second_push_after_the_recommendation_is_re_reviewed_too(outside):
 
 def test_no_new_push_reads_neither_the_board_nor_the_pull_request(outside):
     board = outside["board"]
-    (runs.run_dir(CARD) / "conflict-read").touch()  # conflicts.notice read it less than five minutes ago
     runs.flush()
     assert [c for c in board["calls"] if c[0] not in ("git", "herdr")] == [] and review_cards(board) == {}
 
