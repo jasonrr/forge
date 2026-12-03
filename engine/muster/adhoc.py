@@ -315,18 +315,56 @@ def reconcile(run):
         core.save_json(idle_file, {**idle, "paged": True})  # after: a crash between the two pages twice, not never
 
 
+def branch_heads(run):
+    """(git, head, tip): the run's git command, its worktree's commit, and its branch's newest commit on GitHub (the
+    worktree's own when the branch is deleted there, or git cannot read it: logged)."""
+    git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
+    head = core.run([*git, "rev-parse", "HEAD"]).strip()
+    try:
+        listed = core.run([*git, *publish.HELPER, "ls-remote", "origin", f"refs/heads/{run['branch']}"],
+                          env=publish.bot_env()).split()
+    except core.CommandError as error:
+        runs.log(f"{run['card']} cannot read {run['branch']} on GitHub: {error}")
+        listed = []
+    return git, head, listed[0] if listed else head
+
+
+def follow(run, git, tip):
+    """Move the run's worktree forward to `tip`, the commit its branch has on GitHub (issue 227). False when there is
+    nothing to follow: no open pull request (a merged one is not re-reviewed), or the worktree is on another branch.
+    Raises when the worktree cannot move, and changes nothing. --ff-only: the branch was rewritten. --no-autostash and
+    --no-overwrite-ignore: an uncommitted change or an ignored file (a .env) is in the way; git's defaults would stash
+    the one and overwrite the other."""
+    branch = f"refs/heads/{run['branch']}"
+    if core.run([*git, "rev-parse", "--symbolic-full-name", "HEAD"]).strip() != branch or not publish.pr_url(run):
+        return False
+    if run.get("role"):
+        publish.guard(run)
+    core.run([*git, *publish.SAFE, *publish.HELPER, "fetch", "-q", "origin", branch], env=publish.bot_env())
+    core.run([*git, *publish.SAFE, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", tip],
+             env=publish.repo_only_env() if run.get("role") else None)
+    if core.run([*git, "rev-parse", "HEAD"]).strip() != tip:  # git calls an older commit "already up to date"
+        raise core.LaunchError(f"the worktree has commits that {run['branch']} on GitHub does not have: they are not "
+                               f"pushed, or the branch was reset there")
+    return True
+
+
 def revised(run):
-    """The flush's look at a closed run that was sent back, for what its own stop missed. Two things:
+    """The flush's look at a closed run that was sent back, for what its own stop missed. Three things:
 
     - A revision with no re-review (issue 149): right after the push GitHub still shows the pull request's old head, so
       finish fails once, and an idle pane sends no later event. decisions.rereview repeats its create, which its key
       makes one card.
+    - A push from another checkout (issue 227), which has no stop at all: the worktree follows it here.
     - A revision that stopped unfinished (issue 167): reconcile pages only while the ledger is ready. The agent is
-      prompted once, then the human is asked (stall).
+      prompted once, then the human is asked (stall). So is one with unpushed commits, but not one whose branch someone
+      else moved on GitHub where the worktree cannot follow: that is only logged.
 
-    Local facts come first and end it before any outside call: no worktree, no delivered send-back, or a request since
-    it (open or archived) that already carries the worktree's head, as the recommendation on a reviewed revision does.
-    ponytail: a revision nobody recommends on keeps its reads until cleanup removes the worktree."""
+    What ends it early: no worktree, no delivered send-back (both local), or a worktree at its branch's newest commit on
+    GitHub (one `git ls-remote`) that a request since the send-back (open or archived) already carries, as the
+    recommendation on a reviewed revision does.
+    ponytail: a revision nobody recommends on, or a worktree that cannot follow, keeps its reads until cleanup removes
+    the worktree."""
     card = run["card"]
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         return
@@ -335,18 +373,31 @@ def revised(run):
                  and r.get("outcome") in decisions.SENT), None)
     if not sent:
         return
-    git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
-    head = core.run([*git, "rev-parse", "HEAD"]).strip()
-    new = head != sent.get("head")
-    if any(r.get("head") == head and (new or r["created_at"] > sent["created_at"]) for r in requests):
+    git, head, tip = branch_heads(run)
+
+    def seen(commit):
+        return any(r.get("head") == commit and (commit != sent.get("head") or r["created_at"] > sent["created_at"])
+                   for r in requests)
+
+    if head == tip and seen(head):
         return
-    if new and events.status(card) != "done":
+    if (head != tip or head != sent.get("head")) and events.status(card) != "done":
         return
     # A delivered send-back moves no card (the ledger stays done), so only the host says whether a turn is running.
     agent = hosts.of(run.get("launch")).agent(run["pane"])
     if agent is not None and agent.get("agent_status") not in launcher.READY:
         return  # mid-turn: its own stop publishes and re-reviews
-    if new:
+    if head != tip:
+        try:
+            head = tip if follow(run, git, tip) else head
+        except runs.ERRORS as error:
+            runs.log(f"{card} flush: {error}")
+            own = core.run([*git, "rev-list", "--boundary", f"{sent.get('head')}..{head}"]).replace("-", "").split()
+            if tip not in own:  # someone else moved the branch: nothing here is the builder's to finish or push
+                return
+    if seen(head):
+        return
+    if head != sent.get("head"):
         _, why = decisions.rereview(card, run)
         if not why:
             if wait_says(runs.run_dir(card), STALLED):  # it is under review now; a blocked note's wait still stands
@@ -377,6 +428,24 @@ def stall(run, sent, agent):
     # After: a crash between the two queues it twice, and type_prompt types no text twice.
     core.save_json(path, {**idle, "since": int(time.time()), "nudged": True, "paged": idle["nudged"]})
     runs.drain(card)
+
+
+def catch_up(card):
+    """Before a send-back is typed: the builder starts from its branch's newest commit on GitHub, or its push is
+    refused. It skips only the agents the send does not type to: gone, or busy. Never raises: the send goes on, and the
+    log says why the worktree stayed."""
+    try:
+        run = runs.load(card)
+        if not Path(run.get("worktree") or "/nonexistent").is_dir():
+            return
+        agent = hosts.of(run.get("launch")).agent(run["pane"])
+        if agent is None or agent.get("agent_status") in decisions.BUSY:
+            return
+        git, head, tip = branch_heads(run)
+        if head != tip:
+            follow(run, git, tip)
+    except runs.ERRORS as error:
+        runs.log(f"{card} send-back: the worktree does not follow its branch: {error}")
 
 
 def footer(run):

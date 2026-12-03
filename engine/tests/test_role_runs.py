@@ -241,6 +241,8 @@ def coder(board, run1, srt, monkeypatch, tmp_path):
                 return board["head"] + "\n"
             if "status" in argv:
                 return board["dirty"]
+            if argv[-3:-1] == ["ls-remote", "origin"]:  # no push from another checkout
+                return f"{board['head']}\t{argv[-1]}\n"
             raise AssertionError(argv)
         return inner(argv)
     monkeypatch.setattr(core, "run", role_git)

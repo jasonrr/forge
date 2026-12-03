@@ -47,6 +47,8 @@ def board(tmp_path, monkeypatch):
             if argv[3:5] == ["status", "--porcelain"]:
                 assert "--untracked-files=no" in argv, argv
                 return state["dirty"]
+            if argv[-3:-1] == ["ls-remote", "origin"]:  # no push from another checkout
+                return f"{state['head']}\t{argv[-1]}\n"
             raise AssertionError(argv)
         if argv[:2] == ["gh", "api"] and argv[3:] == ["-q", ".permissions.push"]:
             return "true\n"
