@@ -245,15 +245,47 @@ def reconcile(run):
         core.save_json(idle_file, {**idle, "paged": True})  # after: a crash between the two pages twice, not never
 
 
+def branch_heads(run):
+    """(git, head, tip): the run's git command, its worktree's commit, and its branch's newest commit on GitHub (the
+    worktree's own when the branch is deleted there)."""
+    git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
+    head = core.run([*git, "rev-parse", "HEAD"]).strip()
+    listed = core.run([*git, *publish.HELPER, "ls-remote", "origin", f"refs/heads/{run['branch']}"],
+                      env=publish.bot_env()).split()
+    return git, head, listed[0] if listed else head
+
+
+def follow(run, git, tip):
+    """Move the run's worktree forward to `tip`, the commit its branch has on GitHub (issue 227). False when there is
+    nothing to follow: no open pull request (a merged one is not re-reviewed), or the worktree is on another branch.
+    Raises when the worktree cannot move, and changes nothing. --ff-only: the branch was rewritten. --no-autostash and
+    --no-overwrite-ignore: an uncommitted change or an ignored file (a .env) is in the way; git's defaults would stash
+    the one and overwrite the other."""
+    branch = f"refs/heads/{run['branch']}"
+    if core.run([*git, "rev-parse", "--symbolic-full-name", "HEAD"]).strip() != branch or not publish.pr_url(run):
+        return False
+    if run.get("role"):
+        publish.guard(run)
+    core.run([*git, *publish.SAFE, *publish.HELPER, "fetch", "-q", "origin", branch], env=publish.bot_env())
+    core.run([*git, *publish.SAFE, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", tip],
+             env=publish.repo_only_env() if run.get("role") else None)
+    if core.run([*git, "rev-parse", "HEAD"]).strip() != tip:  # git calls an older commit "already up to date"
+        raise core.LaunchError(f"the worktree has commits that {run['branch']} on GitHub does not have: they are not "
+                               f"pushed, or the branch was reset there")
+    return True
+
+
 def revised(run):
     """The flush's retry of a re-review (issue 149). A revision's own stop can miss it: right after the push GitHub
-    still shows the pull request's old head, so finish fails once, and an idle pane sends no later event. Called
-    for a closed run each flush. Local facts come first and end it before any outside call: no worktree, no
-    delivered send-back, or a request of this card (open or archived) that already carries the worktree's head: the
-    send-back itself while no revision is committed, the recommendation once the revision is reviewed.
+    still shows the pull request's old head, so finish fails once, and an idle pane sends no later event. A push from
+    another checkout has no stop at all (issue 227): the worktree follows it here. Called for a closed run each flush.
+    What ends it early: no worktree, no delivered send-back (both local), or a worktree at its branch's newest commit
+    on GitHub (one `git ls-remote`) that a request of this card (open or archived) already carries: the send-back
+    itself while there is no revision, the recommendation once the revision is reviewed.
     What is left: from a revision's commit until a recommendation carries its head, each flush reads the board, the
     host and GitHub once, and decisions.rereview repeats its create, which its key makes one card.
-    ponytail: a revision nobody recommends on keeps those reads until cleanup removes the worktree."""
+    ponytail: a revision nobody recommends on, or a worktree that cannot follow, keeps those reads until cleanup
+    removes the worktree."""
     card = run["card"]
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         return
@@ -261,9 +293,9 @@ def revised(run):
     if not any(r["kind"] == "feedback" and r["status"] == "done" and r.get("outcome") in decisions.SENT
                for r in requests):
         return
-    git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
-    head = core.run([*git, "rev-parse", "HEAD"]).strip()
-    if any(r.get("head") == head for r in requests):
+    git, head, tip = branch_heads(run)
+    seen = {r.get("head") for r in requests}
+    if head == tip and head in seen:
         return
     if events.status(card) != "done":
         return
@@ -271,6 +303,10 @@ def revised(run):
     agent = hosts.of(run.get("launch")).agent(run["pane"])
     if agent is not None and agent.get("agent_status") not in launcher.READY:
         return  # mid-turn: its own stop publishes and re-reviews
+    if head != tip and follow(run, git, tip):
+        head = tip
+    if head in seen:
+        return
     _, why = decisions.rereview(card, run)
     if why:
         runs.log(f"{card} revised: no re-review yet: {why}")

@@ -353,6 +353,9 @@ Once the pull request is clean and non-draft at a new head, the status message s
 reviewing it again, and you get a new recommendation. Buttons on older recommendations answer "stale".
 A revision whose own turn end missed this (GitHub can show the old head for a moment after a push) is picked up by a
 later flush, once the builder's turn has ended.
+So is a push to an ad-hoc run's branch from another checkout: once the agent is not at work, muster moves the run's
+worktree forward to the pushed commit. It does not follow a branch whose history was rewritten (a force push), and it
+does not overwrite an uncommitted change or an ignored file: it logs the reason and leaves the worktree as it is.
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If
