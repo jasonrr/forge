@@ -364,13 +364,15 @@ reason. If it stops for another 10 minutes, a wait card tells you.
 **Merge conflicts.** When GitHub says that the open pull request of a finished ad-hoc or pipeline run conflicts with its
 base, muster sends it back to its idle builder by itself, once for each head. It does not do this when you left that head
 open, or when the pipeline skipped work. Muster reads each pull request at most once in five minutes. A shut-in coder
-cannot merge, so before any send-back muster starts the merge in its worktree and names the conflicting files. The
-coder edits them, and muster commits the merge, pushes it and opens the re-review. A file that still has conflict markers
+cannot merge, so before any send-back muster starts the merge in its worktree and names the conflicting files. When the
+worktree has uncommitted work, muster starts no merge: your own words still reach the coder, and the next commit is looked
+at again. The coder edits them, and muster commits the merge, pushes it and opens the re-review. A file that still has conflict markers
 is never committed. A builder with full access merges and pushes itself. If the send-back or the builder stops, you get
-a request with choices: **Don't send** undoes the merge and saves the coder's edits as `discarded-*.patch` in the run's
-directory. When the builder's session is gone, no command reopens it: the request says that you or your agent must merge the base by
-hand. If someone pushes to the branch from another checkout, muster ends its merge, saves the coder's edits the same way
-and follows the push. Muster never merges into the base this way.
+a request with choices. **Don't send** only closes the request: a merge in the worktree stays, and the next send-back goes
+on with it. When the builder's session is gone, no command reopens it: the request says that you or your agent must merge
+the base by hand. If someone pushes to the branch from another checkout, muster ends its merge, saves the coder's edits as
+`discarded-*.patch` in the run's directory and follows the push. When the worktree cannot follow, everything stays as it
+is and you are asked once. Muster never merges into the base this way.
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If

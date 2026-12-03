@@ -1,1 +1,1 @@
-The pull request cannot merge: it conflicts with `$base`. Resolve the conflict, and keep what both sides changed. If no merge is in progress in your worktree, fetch and merge `origin/$base` first.
+The pull request cannot merge: it conflicts with `$base`. Resolve the conflict, and keep what both sides changed. If no merge is in progress in your worktree, fetch and merge `origin/$base` first. If you cannot run those commands, finish the work in your worktree and end your turn: muster starts the merge after it publishes that work.

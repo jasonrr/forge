@@ -63,7 +63,7 @@ class World:
         def run(argv, env=None, **more):
             if argv[0] in ("git", "sh"):
                 board["calls"].append(argv)
-                done = subprocess.run(argv, env={**(env or os.environ), **ENV}, capture_output=True, text=True)
+                done = subprocess.run(argv, env={**ENV, **(env or os.environ)}, capture_output=True, text=True)
                 if done.returncode:
                     raise core.CommandError(f"{argv[:3]}: exit {done.returncode}\n{done.stderr}")
                 return done.stdout
@@ -212,19 +212,67 @@ def test_a_send_back_with_no_conflict_starts_no_merge(world):
     assert len(world.typed) == 1 and "app.py" not in world.typed[0] and not world.merging()
 
 
-def test_a_merge_git_refuses_leaves_the_tree_and_asks_with_the_humans_words(world):
-    (world.tree / "other.py").write_text("mine\n")
+def test_uncommitted_work_stops_the_merge_but_not_a_humans_send_back(world):
+    """A check that failed leaves the coder's work staged, and git merges over nothing staged."""
+    (world.tree / "app.py").write_text("x = 9\n")
+    git(world.tree, "add", "-A")
     before = world.status()
-    req = world.send({"text": "And add a test."})
-    assert req["status"] == "failed" and world.status() == before and not world.merging() and world.typed == []
-    [again] = world.asked()
-    assert again["choices"] == [[decisions.SEND, decisions.DONT]] and "And add a test." in again["feedback"]
+    assert world.send({"text": "And add a test."})["outcome"] == decisions.DELIVERED
+    assert world.status() == before and not world.merging() and world.asked() == []
+    assert "And add a test." in world.typed[0] and "Do not commit or push" in world.typed[0]
 
 
 def test_an_agent_at_work_gets_no_merge_under_it(world):
     world.board["agent"] = "working"
     world.send({"action": "send"})
-    assert world.typed == [] and not world.merging() and len(world.asked()) == 1
+    assert not world.merging()
+
+
+def test_the_answer_to_musters_own_question_reaches_the_coder(world):
+    (world.tree / "other.py").write_text("mine\n")
+    world.flush()
+    [req] = world.asked()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "send"})
+    decisions.execute(req["id"])
+    assert len(world.typed) == 1 and world.asked() == [] and not world.merging()
+
+
+def test_no_merge_starts_on_a_commit_that_is_not_the_pull_requests(world):
+    (world.tree / "extra.py").write_text("mine\n")  # in the way: the worktree cannot follow
+    world.push_outside()
+    world.flush()
+    assert world.at() == world.head and not world.merging() and world.typed == [] and len(world.asked()) == 1
+
+
+def test_the_merge_has_the_operators_identity(world, tmp_path, monkeypatch):
+    for key in ("user.name", "user.email"):
+        git(world.clone, "config", "--unset", key)
+    git(world.clone, "config", "user.useConfigOnly", "true")
+    (tmp_path / "global").write_text("[user]\nname = Op\nemail = op@example.com\n")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(tmp_path / "global"))
+    world.flush()
+    assert world.merging() and len(world.typed) == 1
+
+
+def test_a_send_back_is_taken_before_anything_else_is_done_for_it(world, monkeypatch):
+    """Two processes can run one answered request: the one that did not take it must not fail the other's live send."""
+    seen = []
+    monkeypatch.setattr(adhoc, "catch_up", lambda card: seen.append(decisions.for_ledger(card)[0]["status"]))
+    world.send({"action": "send"})
+    assert seen == ["executing"]
+
+
+def test_a_send_back_cut_off_before_its_prompt_was_fixed_is_offered_again(world, monkeypatch):
+    def die(card):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(adhoc, "catch_up", die)
+    with pytest.raises(KeyboardInterrupt):
+        world.send({"text": "And add a test."})
+    [req] = decisions.for_ledger(CARD)
+    assert req["status"] == "executing"
+    decisions.recover(req)
+    [again] = world.asked()
+    assert "And add a test." in again["feedback"]
 
 
 @pytest.mark.parametrize("stuck", ["tree", "prompt", "crash"])
@@ -240,7 +288,8 @@ def test_an_automatic_send_back_that_fails_asks_the_human_and_says_why(world, st
     [req] = world.asked()
     text = req["questions"][0]["text"]
     assert text.startswith("**Should the builder fix the merge conflict?")
-    assert {"tree": "other.py", "prompt": "the builder was busy", "crash": "division by zero"}[stuck] in text
+    assert "conflicts with main" in text and "same lines" not in text  # true for a deleted file too
+    assert {"tree": "uncommitted", "prompt": "the builder was busy", "crash": "division by zero"}[stuck] in text
 
 
 def test_a_full_access_builder_is_told_and_its_worktree_is_untouched(plain):
@@ -259,6 +308,25 @@ def test_a_file_that_still_holds_markers_is_never_committed(world):
         world.stop()
         git(world.tree, "add", "-A")  # a finish that crashed after it staged
     assert world.at() == world.head and "still has conflict markers" in runs.log_path().read_text()
+
+
+def test_the_markers_of_a_renamed_file_are_refused(world):
+    """git adds the path to both labels: "<<<<<<< HEAD:app.py"."""
+    same = "".join(f"line {n}\n" for n in range(20))
+    git(world.other, "checkout", "-q", "-B", "fix/x", "origin/main")
+    commit(world.other, "main", app=f"{same}x = 1\n")
+    git(world.tree, "fetch", "-q", "origin")
+    git(world.tree, "reset", "-q", "--hard", "origin/main")
+    (world.tree / "app.py").write_text(f"{same}x = 2\n")
+    git(world.tree, "commit", "-qam", "ours")
+    git(world.tree, "push", "-q", "-f", "origin", "fix/x")
+    git(world.other, "mv", "app.py", "new.py")
+    commit(world.other, "main", new=f"{same}x = 3\n")
+    head = world.at()
+    world.flush()
+    assert "<<<<<<< HEAD:app.py" in (world.tree / "new.py").read_text()
+    world.stop()
+    assert world.at() == head
 
 
 def test_marker_text_in_a_file_that_did_not_conflict_is_no_marker(world):
@@ -315,45 +383,34 @@ def test_a_blocked_revision_with_no_conflict_makes_no_request(world):
     assert world.asked() == []
 
 
-def test_dont_send_undoes_the_merge_and_sets_the_coders_work_aside(world, monkeypatch):
+@pytest.mark.parametrize("agent", ["idle", "working", "herdr-down"])
+def test_dont_send_only_closes_the_request(world, agent):
     world.flush()
     (world.tree / "app.py").write_text("x = 5\n")
-    (world.tree / "mine.env").write_text("secret\n")
-    core.save_json(runs.run_dir(CARD) / "untracked.json", ["?? mine.env"])
-    monkeypatch.setattr(sandbox, "run", lambda *args: (_ for _ in ()).throw(core.CommandError("1 failed")))
-    world.stop()  # staged, and the check failed
-    (world.tree / "other.py").write_text("a = 9\n")
-    (world.tree / "BLOCKED.md").write_text("The check fails\n")
-    world.stop()
-    [req] = world.asked()
-    decisions.transition(req["id"], ("open",), "answered", answer={"action": "cancel"})
-    decisions.execute(req["id"])
-    assert decisions.load(req["id"])["status"] == "done" and not world.merging() and world.at() == world.head
-    assert (world.tree / "app.py").read_text() == "x = 2\n" and (world.tree / "mine.env").exists()
-    [patch] = runs.run_dir(CARD).glob("discarded-*.patch")
-    assert "+a = 9" in patch.read_text()
-    world.flush()
-    assert len(world.typed) == 1  # the human said no for this head
-
-
-def test_dont_send_does_not_undo_a_merge_under_an_agent_at_work(world):
-    world.flush()
-    world.board["agent"] = "working"
+    world.board["agent"] = agent
     assert world.send({"action": "cancel"})["status"] == "done"
-    assert world.merging()
+    assert world.merging() and (world.tree / "app.py").read_text() == "x = 5\n"
+    world.board["agent"] = "idle"
+    world.send({"action": "send"})  # the next send-back goes on with it
+    assert "app.py" in world.typed[-1] and (world.tree / "app.py").read_text() == "x = 5\n"
 
 
-def test_a_merge_tap_on_a_conflict_says_muster_is_resolving_it(world):
-    def tap():
-        req = decisions.create("build", CARD, run=decisions.run_of(CARD), head=world.head, base="main", pr=PR["url"],
-                               status="answered", answer={"action": "merge"})
-        decisions.execute(req["id"])
-        return decisions.load(req["id"])["outcome"]
-    assert "conflicts with main" in tap() and "new card" in tap()
-    world.board["agent"] = None  # nobody is left to resolve it
-    assert "session is gone" in tap() and "by hand" in tap() and "new card" not in tap()
-    world.board["agent"] = "herdr-down"  # unknown is not gone
-    assert tap() == "the merge state is DIRTY, not clean"
+def test_the_re_review_ends_an_open_conflict_question(world):
+    world.flush()
+    (world.tree / "BLOCKED.md").write_text("Two rules disagree\n")
+    world.stop()
+    assert len(world.asked()) == 1
+    (world.tree / "BLOCKED.md").unlink()
+    (world.tree / "app.py").write_text("x = 5\n")
+    world.stop()
+    assert world.at() != world.head and world.asked() == []
+
+
+def test_a_merge_tap_on_a_conflict_says_so_in_plain_words(world):
+    req = decisions.create("build", CARD, run=decisions.run_of(CARD), head=world.head, base="main", pr=PR["url"],
+                           status="answered", answer={"action": "merge"})
+    decisions.execute(req["id"])
+    assert decisions.load(req["id"])["outcome"] == "the pull request conflicts with main, so GitHub cannot merge it"
 
 
 # -- the builder's session is gone
@@ -392,7 +449,7 @@ def test_a_host_that_cannot_answer_is_not_a_gone_session(world):
 
 
 def test_no_command_reopens_a_finished_runs_session(world, capsys):
-    """conflicts.by_hand says so: when recover learns to, that text must name it."""
+    """conflicts.request says so: when recover learns to, that text must name it."""
     world.board["agent"] = None
     for how in ({}, {"resend": True}, {"adopt": True}):
         assert adhoc.recover(CARD, **how) == 1
@@ -425,6 +482,18 @@ def test_an_outside_push_ends_the_merge_and_is_followed(world, monkeypatch):
     assert world.at() == new and said == [] and review_cards(world.board) == {"t_wait1": "done"}
     [patch] = runs.run_dir(CARD).glob("discarded-*.patch")
     assert "+x = 5" in patch.read_text()
+
+
+def test_a_merge_that_cannot_follow_an_outside_push_is_left_and_asks_once(world, monkeypatch):
+    world.flush()
+    (world.tree / "app.py").write_text("x = 5\n")
+    (world.tree / "extra.py").write_text("mine\n")  # the push adds this file
+    world.push_outside()
+    said = quiet(world, monkeypatch)
+    assert said == [] and world.merging() and world.at() == world.head and len(world.typed) == 1
+    assert (world.tree / "app.py").read_text() == "x = 5\n" and (world.tree / "extra.py").read_text() == "mine\n"
+    [req] = world.asked()
+    assert "extra.py" in req["questions"][0]["text"]
 
 
 def test_a_merge_under_way_after_an_outside_push_is_not_reviewed_or_logged(world, monkeypatch):

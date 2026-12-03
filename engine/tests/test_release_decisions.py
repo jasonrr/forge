@@ -171,7 +171,7 @@ def test_a_fresh_card_for_a_tap_on_a_waiting_card_drops_the_wait_line(world):
 
 
 @pytest.mark.parametrize("change, why", [
-    (lambda w: w.pr.update(mergeStateStatus="DIRTY"), "the merge state is DIRTY, not clean"),
+    (lambda w: w.pr.update(mergeStateStatus="DIRTY"), "so GitHub cannot merge it"),
     (lambda w: setattr(w, "merge_error", "gh: exit 1\nHTTP 502"), "HTTP 502"),
     (lambda w: setattr(w, "merges_on_call", False), "Merge not confirmed"),
 ])

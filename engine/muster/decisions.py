@@ -276,8 +276,9 @@ def rereview(ledger, run=None):
                     f"re-reviewing it. Nothing to decide yet; nothing is merged or deployed. {pr['url']}")
         events.expect(card["id"], "done", "rereview")
         progress.touch(ledger, "review", pr["url"])  # only when the card is made: a replay keeps "since"
-    for old in for_ledger(ledger, "build"):  # a recommendation for this head is the current one: keep it
-        if old["status"] == "open" and old.get("head") != head:
+    for old in for_ledger(ledger):  # a recommendation for this head is the current one: keep it
+        # auto: a question about a conflict of the older head
+        if (old["kind"] == "build" or old.get("auto")) and old["status"] == "open" and old.get("head") != head:
             transition(old["id"], ("open",), "stale", outcome="Superseded: the pull request has new commits; "
                                                                f"{who()} reviews them next.")
     return card["id"], None
@@ -686,9 +687,6 @@ def _execute(rid, boot):
         else:
             fail(rid, f"unknown action {action!r}")
     elif text is None and action in ("cancel", "by-hand"):
-        from . import conflicts  # lazy: conflicts imports decisions
-
-        conflicts.abort(req["ledger"])
         transition(rid, ("answered",), "done", outcome="Not sent\nYou chose not to send it; Muster sent nothing.")
     else:
         _send(req, boot)
@@ -1024,10 +1022,9 @@ def _merge(req, boot):
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
             return
-        from . import conflicts  # lazy: conflicts imports decisions
-
-        why = (conflicts.resolving(req, run) if pr.get("mergeStateStatus") == "DIRTY" else None) or (
-            f"the merge state is {pr.get('mergeStateStatus')}, not clean")
+        why = (f"the pull request conflicts with {run['base']}, so GitHub cannot merge it"
+               if pr.get("mergeStateStatus") == "DIRTY" else
+               f"the merge state is {pr.get('mergeStateStatus')}, not clean")
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
             word, reason = release.merge_rule(run, req["pr"], head, by=by)
@@ -1327,23 +1324,24 @@ def _send(req, boot):
     run = run_of(req["ledger"])
     answer = req.get("answer") or {}
     final = amend(req["feedback"], answer["text"]) if "text" in answer else req["feedback"]
-    from . import adhoc, conflicts  # lazy: both import decisions
-
-    if run["kind"] == "adhoc":
-        adhoc.catch_up(req["ledger"])  # first: a merge in progress cannot follow the branch
-    tail, why = conflicts.start(req["ledger"])
-    if why:
-        _retry({**req, "resolved": final}, why)
-        return
-    wire = wire_text(req, run, final, tail)
-    sha = hashlib.sha256(wire.encode()).hexdigest()
     req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, resolved=final,
-                         intent={"action": "send-back", "head": req["head"], "prompt_sha": sha})
+                         intent={"action": "send-back", "head": req["head"]})
     if not ok:
         return
     if not run.get("evidence_dir"):
         fail(rid, "this run predates delivery evidence; send it in the pane")
         return
+    from . import adhoc, conflicts  # lazy: both import decisions
+
+    if run["kind"] == "adhoc":
+        adhoc.catch_up(req["ledger"])  # first: the merge starts from the branch's newest commit
+    tail, why = conflicts.start(req)
+    if why:
+        _retry(req, why)
+        return
+    wire = wire_text(req, run, final, tail)
+    sha = hashlib.sha256(wire.encode()).hexdigest()
+    req = update(rid, intent={**req["intent"], "prompt_sha": sha})
     why = type_prompt(rid, run, wire)
     if why:
         _retry(req, why)
@@ -1387,9 +1385,9 @@ def _recover(req):
     else:
         sha = (req.get("intent") or {}).get("prompt_sha")
         evidence = run_of(req["ledger"]).get("evidence_dir")
-        if not sha or not evidence:
+        if not evidence:
             fail(rid, "interrupted; cannot confirm delivery")
-        elif launcher.seen(evidence, sha):
+        elif launcher.seen(evidence, sha):  # no sha: muster stopped before it fixed the prompt, so nothing was typed
             delivered(transition(rid, ("executing",), "done", outcome=DELIVERED))
         else:
             _retry(req, "Interrupted: delivery could not be confirmed")

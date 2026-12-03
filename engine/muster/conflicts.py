@@ -28,7 +28,8 @@ def notice(run):
     read = directory / "conflict-read"
     if read.exists() and time.time() - read.stat().st_mtime < READ_EVERY:
         return
-    if not Path(run.get("worktree") or "/nonexistent").is_dir() or runs.owned(card):
+    if (not Path(run.get("worktree") or "/nonexistent").is_dir() or runs.owned(card)
+            or run.get("role") and publish.merging(run)):  # it has its own send-back, or its own question
         return
     agent = agent_of(run)  # a host failure raises: unknown is not gone
     if agent is not None and (agent.get("agent_status") not in launcher.READY
@@ -44,7 +45,7 @@ def notice(run):
         if req.get("auto") and req["head"] != pr["headRefOid"]:  # a question about an older commit
             decisions.transition(req["id"], ("open",), "stale", outcome="Superseded: the pull request has new commits.")
     if (pr.get("mergeable") != "CONFLICTING" or events.status(card) != "done"
-            or left_alone(card, pr["headRefOid"])):
+            or decisions.skipped_pipeline(card) or decisions.held_back(card, pr["headRefOid"])):
         return
     requests = decisions.for_ledger(card)
     if any(r["kind"] == "feedback" and (r.get("head") == pr["headRefOid"] or r["status"] in decisions.OPEN)
@@ -65,38 +66,7 @@ def notice(run):
         decisions._retry(req, req["outcome"])
 
 
-def left_alone(card, head):
-    """Whether muster sends no conflict back for this head: the human left it open, or the pipeline skipped work."""
-    return bool(decisions.skipped_pipeline(card)) or decisions.held_back(card, head)
-
-
-def resolving(req, run):
-    """Why a Merge tap on a conflicting pull request did not merge it, and who fixes that; None: muster cannot say."""
-    card, head = req["ledger"], req["head"]
-    if run.get("kind") != "adhoc":
-        return None
-    try:
-        if agent_of(runs.load(card)) is None:
-            return f"the pull request conflicts with {run['base']}, and {GONE}. {by_hand(run)}"
-    except runs.ERRORS:
-        return None
-    if left_alone(card, head) or any(  # the human said no, or it failed
-            r["status"] not in decisions.OPEN and r.get("outcome") not in decisions.SENT
-            for r in decisions.for_ledger(card, "feedback") if r.get("head") == head):
-        return None
-    return (f"the pull request conflicts with {run['base']}. Muster has the builder resolve the conflict, and a new "
-            "card follows after the review")
-
-
 # -- the merge muster starts in a shut-in coder's worktree -----------------------------------------------
-
-
-def coder(card):
-    """The run of `card` when a shut-in coder is its builder, else None."""
-    if not (runs.run_dir(card) / "run.json").is_file():
-        return None
-    run = runs.load(card)
-    return run if run.get("role") == "coder" else None
 
 
 @contextlib.contextmanager
@@ -118,23 +88,28 @@ def files(run, other):
 
 def begin(run):
     """Start the merge of the base and leave its conflict markers in the worktree: the conflicting files, [] when
-    nothing conflicts. A merge already started is left as it is. Raises, with the worktree as it was, when git or the
-    agent's state does not allow it."""
+    nothing conflicts. A merge already started goes on as it is. Raises, with the worktree as it was, when it cannot
+    start."""
     publish.guard(run)
     with locked(run["card"]):
         git, base = publish.git_of(run), f"origin/{run['base']}"
         if not publish.merging(run):
             # --no-recurse-submodules: no git starts inside a directory the role made
-            core.run([*git, *publish.HELPER, "fetch", "-q", "--no-recurse-submodules", "origin", run["base"]],
-                     env=publish.bot_env())
+            core.run([*git, *publish.HELPER, "fetch", "-q", "--no-recurse-submodules", "origin", run["base"],
+                      run["branch"]], env=publish.bot_env())
             if not files(run, base):
                 return []
             agent = agent_of(run)
             if agent is None or agent.get("agent_status") in decisions.BUSY:
                 raise core.LaunchError(GONE if agent is None else "the builder was busy")
+            if core.run([*git, "rev-parse", f"origin/{run['branch']}"], env=publish.repo_only_env()).strip() \
+                    != publish.head(run):
+                raise core.LaunchError("the worktree is not at the pull request's newest commit")
+            if core.run([*git, "status", "--porcelain", "--untracked-files=no"], env=publish.repo_only_env()).strip():
+                raise core.LaunchError("the worktree has uncommitted work")
             try:
-                core.run([*git, "merge", "-q", "--no-commit", "--no-ff", "--no-autostash", "--no-overwrite-ignore",
-                          base], env=publish.repo_only_env())
+                core.run([*git, *publish.author(run), "merge", "-q", "--no-commit", "--no-ff",
+                          "--no-autostash", "--no-overwrite-ignore", base], env=publish.repo_only_env())
             except core.CommandError:  # a conflict too; a merge git refused has no MERGE_HEAD and changed nothing
                 if not publish.merging(run):
                     raise
@@ -147,32 +122,39 @@ def tail(base, names):
     return (merge + "\n\n" if names else "") + config.prompt("build-revision-role")
 
 
-def start(card):
-    """Before a send-back is typed: (the prompt's tail, None), or (None, why) when the merge could not start. (None,
-    None) for a builder that merges and pushes itself."""
-    run = coder(card)
-    if run is None:
+def start(req):
+    """Before a send-back is typed: (the prompt's tail, None); (None, None) for a builder that merges and pushes itself.
+    When the merge cannot start, a person's words still reach the coder, and the next head is noticed again. Only the
+    send-back muster made itself is not sent then: (None, why)."""
+    if not (runs.run_dir(req["ledger"]) / "run.json").is_file():
+        return None, None
+    run, names = runs.load(req["ledger"]), []
+    if run.get("role") != "coder":
         return None, None
     try:
-        return tail(run["base"], begin(run)), None
+        names = begin(run)
     except runs.ERRORS as error:
-        return None, f"Not sent: muster could not merge {run['base']} into the worktree first: {error}"
+        if req.get("auto") and not req.get("retry_of"):  # a retry is the human's answer
+            return None, f"Not sent: muster could not start the merge of {run['base']}: {error}"
+        runs.log(f"{run['card']} send-back: no merge of {run['base']} started: {error}")
+    return tail(run["base"], names), None
 
 
-def abort(card):
-    """The human chose not to send: undo the merge muster started. The coder's edits are set aside as a patch first: git
-    ends no merge over a file edited since it was staged. An agent at work keeps its merge."""
-    run = coder(card)
-    if run is None or not publish.merging(run):
-        return
-    with locked(card):
-        agent = agent_of(run)
-        if agent is not None and agent.get("agent_status") in decisions.BUSY:
-            return
-        publish.guard(run)
-        core.run([*publish.git_of(run), "add", "-u"], env=publish.repo_only_env())
+def end(run, tip):
+    """The branch moved on GitHub to `tip`, so the merge in progress could not be pushed: end it, with the coder's edits
+    set aside as a patch, for the worktree to follow. Raises, and changes nothing, when it could not follow."""
+    git, env = publish.git_of(run), publish.repo_only_env()
+    with locked(run["card"]):
+        if core.run([*git, "rev-list", f"{tip}..HEAD"], env=env).strip():
+            raise core.LaunchError("the worktree has commits that the branch on GitHub does not have")
+        new = core.run([*git, "diff", "--name-only", "--no-renames", "--diff-filter=A", "-z", "HEAD", tip], env=env)
+        taken = new and core.run([*git, "--literal-pathspecs", "ls-files", "--others", "--", *new.split("\0")[:-1]],
+                                 env=env).strip()
+        if taken:
+            raise core.LaunchError(f"a file muster does not track is in the way: {taken.splitlines()[0]}")
+        core.run([*git, "add", "-u"], env=env)  # git ends no merge over a file edited since it was staged
         publish.set_aside(run)
-        core.run([*publish.git_of(run), "merge", "--abort"], env=publish.repo_only_env())
+        core.run([*git, "merge", "--abort"], env=env)
 
 
 def told(run):
@@ -189,7 +171,8 @@ def refuse_unfinished(run):
         return
     if not told(run):
         raise core.LaunchError("the merge is not sent to the coder yet")
-    marker = re.compile(rb"^(<{7,} HEAD|>{7,} origin/%s)\r?$" % re.escape(run["base"].encode()), re.M)
+    # git adds ":<path>" to the labels of a renamed file
+    marker = re.compile(rb"^(<{7,} HEAD|>{7,} origin/%s)(:.*)?\r?$" % re.escape(run["base"].encode()), re.M)
     for name in files(run, "MERGE_HEAD"):
         path = Path(run["worktree"]) / name
         if path.is_file() and not path.is_symlink() and marker.search(path.read_bytes()):
@@ -203,12 +186,6 @@ GONE = "the builder's session is gone"
 BY_HAND, LEAVE = "I will merge it by hand", "Leave it open"
 
 
-def by_hand(run):
-    """What fixes a conflict when no builder is left. No command reopens the session of a finished run: `recover` takes
-    only a launch that failed."""
-    return (f"You or {decisions.who()} must merge `origin/{run['base']}` into `{run['branch']}` by hand and push it")
-
-
 def request(req, why):
     """make_feedback's fields for a conflict the human decides on: the decision first, what happened, the choices. A
     session that is gone is offered no send."""
@@ -218,20 +195,20 @@ def request(req, why):
     except runs.ERRORS:
         gone = False  # unknown is not gone
     subject = f"{progress.pr_name(req['pr'])} · {decisions.short(req['run'])}"
-    what = f"The pull request cannot merge: {req['base']} changed the same lines."
-    if gone:
+    what = f"The pull request cannot merge: it conflicts with {req['base']}."
+    if gone:  # no command reopens the session of a finished run: `recover` takes only a launch that failed
         return {"auto": "conflict", "options": {"by-hand": BY_HAND, "cancel": LEAVE}, "lead": (
             f"**Will you fix the merge conflict by hand? · {subject}**\n\n{what} Muster cannot send it to the "
-            f"builder: its session is gone, and no command reopens it. {by_hand(req['run'])}. Then ask "
-            f"{decisions.who()} to review the pull request again.\n\n"
+            f"builder: its session is gone, and no command reopens it. You or {decisions.who()} must merge "
+            f"`origin/{req['base']}` into `{req['run']['branch']}` by hand and push it. Then ask {decisions.who()} to "
+            f"review the pull request again.\n\n"
             f"• {BY_HAND}: muster does nothing more for this commit. I would pick this.\n"
             f"• {LEAVE}: the pull request stays open and cannot merge.")}
     return {"auto": "conflict", "lead": (
         f"**Should the builder fix the merge conflict? · {subject}**\n\n{what} The builder has not fixed it. "
         f"Reason: {why}.\n\n"
         f"• {decisions.SEND}: the builder gets the text below and tries again. I would pick this.\n"
-        f"• {decisions.DONT}: the pull request stays open, and a person must fix the conflict. Muster undoes a merge "
-        "it started.")}
+        f"• {decisions.DONT}: the pull request stays open, and a person must fix the conflict.")}
 
 
 def ask(run, why):
@@ -240,7 +217,7 @@ def ask(run, why):
     requests = decisions.for_ledger(run["card"], "feedback")
     sent = next((r for r in requests if r["status"] == "done" and r.get("outcome") in decisions.SENT), None)
     if (sent is None or not (sent.get("auto") or run.get("role") and publish.merging(run))
-            or any(r.get("retry_of") == sent["id"] for r in requests)):
+            or any(r["status"] == "open" or r.get("retry_of") == sent["id"] for r in requests)):
         return
     decisions.make_feedback({**sent, "cycle": sent["cycle"] + 1}, sent.get("resolved") or sent["feedback"],
                             retry_of=sent["id"], **request(sent, why))

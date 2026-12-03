@@ -182,15 +182,18 @@ def discard(run):
     core.run([*git_of(run), "reset", "-q", "--hard", "HEAD"], env=repo_only_env())
 
 
+def author(run):
+    """git's arguments for the operator's identity, read from their own config: muster's git reads only the clone's."""
+    return [arg for key in ("user.name", "user.email")
+            for arg in ("-c", f"{key}={core.run(['git', '-C', run['clone'], 'config', key]).strip()}")]
+
+
 def publish(run, message=None, draft=False, pr_body=None):
     git = git_of(run)
     # A merge is committed even when it changes nothing here (resolved to our side), or it would never end.
     if merging(run) or core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
-        # The author is the operator's, read from their own config; the commit itself reads only the clone's.
-        name = core.run(["git", "-C", run["clone"], "config", "user.name"]).strip()
-        email = core.run(["git", "-C", run["clone"], "config", "user.email"]).strip()
-        core.run([*git, "-c", f"user.name={name}", "-c", f"user.email={email}", "commit", "-q", "--no-verify",
-                  "-m", message or run["title"]], env=repo_only_env())
+        core.run([*git, *author(run), "commit", "-q", "--no-verify", "-m", message or run["title"]],
+                 env=repo_only_env())
     if not ahead(run):
         raise core.LaunchError(f"the {run['role']} changed nothing: there is nothing to publish")
     core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())

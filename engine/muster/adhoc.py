@@ -343,9 +343,8 @@ def follow(run, git, tip):
     if run.get("role"):
         publish.guard(run)
     core.run([*git, *publish.SAFE, *publish.HELPER, "fetch", "-q", "origin", branch], env=publish.bot_env())
-    if run.get("role") and publish.merging(run):  # it merges an older commit: its push would be refused
-        core.run([*git, "merge-base", "--is-ancestor", "HEAD", tip])  # raises when the worktree cannot follow anyway
-        conflicts.abort(run["card"])
+    if run.get("role") and publish.merging(run):
+        conflicts.end(run, tip)
     core.run([*git, *publish.SAFE, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", tip],
              env=publish.repo_only_env() if run.get("role") else None)
     if core.run([*git, "rev-parse", "HEAD"]).strip() != tip:  # git calls an older commit "already up to date"
@@ -396,6 +395,8 @@ def revised(run):
         try:
             head = tip if follow(run, git, tip) else head
         except runs.ERRORS as error:
+            if run.get("role") and publish.merging(run):  # the merge stays as it is, and the human is asked once
+                return conflicts.ask(run, f"its branch moved on GitHub and its worktree cannot follow: {error}")
             runs.log(f"{card} flush: {error}")
             own = core.run([*git, "rev-list", "--boundary", f"{sent.get('head')}..{head}"]).replace("-", "").split()
             if tip not in own:  # someone else moved the branch: nothing here is the builder's to finish or push
