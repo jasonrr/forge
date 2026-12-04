@@ -12,10 +12,15 @@ from . import core
 FIELDS = ("number,url,state,title,isDraft,headRefOid,baseRefName,closedAt,mergedAt,mergeCommit,mergeable,"
           "isCrossRepository")
 
+# gh stops at 30 unless told, and the fork filter runs after that cut. So ask for far more than a branch can have.
+LIMIT = 100_000
+
 
 def of_branch(repo, branch, env=None):
     """The pull requests from `branch` of `repo` itself, in every state, newest first. Raises CommandError when gh
-    cannot answer: unknown is never "none"."""
+    cannot answer, or the list reaches LIMIT and so may be cut: unknown is never "none"."""
     found = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
-                                 "--json", FIELDS], env=env))
+                                 "--limit", str(LIMIT), "--json", FIELDS], env=env))
+    if len(found) >= LIMIT:
+        raise core.CommandError(f"gh pr list: {repo} branch {branch} has {LIMIT} or more pull requests")
     return [pr for pr in found if not pr.get("isCrossRepository")]
