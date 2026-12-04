@@ -1619,16 +1619,17 @@ def fix(run, state, feedback, found=None):
     """One more fix round for the task, or the end of them. found: the blocking findings of a review, None after a
     failed check or a task's first review (never parked: no fix round has run on those findings yet)."""
     task = state["tasks"][state["at"]]
-    task["rounds"] += 1
     state["feedback"] = feedback
-    save(run["card"], state)
-    # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
-    # round. Accepted: it errs toward asking the human sooner.
-    if task["rounds"] > MAX_ROUNDS:
+    if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
+        save(run["card"], state)
         if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
             return park(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds", "task-rounds")
     else:
+        task["rounds"] += 1
+        save(run["card"], state)
+        # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
+        # round. Accepted: it errs toward asking the human sooner.
         goto(run, state, "coder")
 
 
@@ -1677,7 +1678,6 @@ def park(run, state, task, found):
             return
         return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds, and its open findings "
                                 f"could not be parked in an issue: {adhoc.last_line(error)}")
-    task["rounds"] = MAX_ROUNDS  # the rounds that ran, for the Deviations bullet (tick saves it)
     tick(run, state, task)
 
 
@@ -2000,7 +2000,9 @@ def retry(run, state):
         step = "coder" if step == "review" else "plan"
     if step == "coder":
         task = state["tasks"][state["at"]]
-        task["rounds"] = min(task["rounds"], MAX_ROUNDS)  # one more round
+        if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):  # one more round
+            task["rounds_allowed"] = task.get("rounds_allowed", MAX_ROUNDS) + 1
+            task["rounds"] += 1
     elif step == "plan":
         state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
