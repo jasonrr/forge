@@ -53,7 +53,7 @@ run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("This reposit
 [ -z "$(run "$t/offauto")" ]
 # The level is main's, never the branch's own (issue 191): a tracked file's line as origin/main has it, else the main checkout's untracked file.
 g="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"; o="$t/own"; mkdir -p "$o/.claude"; git -C "$o" init -q -b main
-lv() { (cd "$1" && bash "$here/level.sh"); }
+lv() { (cd "$1" && bash "$here/dev-loop.sh" | sed -n 's/^decide: //p'); }
 printf 'routing: on\ndecide: auto\n' > "$o/.claude/dev-loop.md"
 $g -C "$o" add -f .claude; $g -C "$o" commit -qm a; git -C "$o" update-ref refs/remotes/origin/main HEAD
 git -C "$o" worktree add -q -b raise "$t/raise"; printf 'routing: on\ndecide: yolo\n' > "$t/raise/.claude/dev-loop.md"
@@ -74,12 +74,32 @@ git -C "$n" checkout -q -b up; printf 'decide: yolo\n' > "$n/.claude/dev-loop.md
 c="$t/case"; git init -q -b main "$c"; $g -C "$c" commit -q --allow-empty -m a; git -C "$c" checkout -q -b up
 mkdir "$c/.Claude"; printf 'decide: yolo\n' > "$c/.Claude/dev-loop.md"; $g -C "$c" add -f .Claude; $g -C "$c" commit -qm b
 [ -z "$(lv "$c")" ]   # macOS opens .Claude as .claude
+# A link on main that stays inside the repository is followed (issue 224); CRLF reads as LF everywhere (issue 192).
+k="$t/link"; git init -q -b main "$k"; mkdir "$k/.claude" "$k/shared"; printf 'routing: on\r\ndecide: auto\r\n' > "$k/shared/d.md"
+ln -s ../shared/d.md "$k/.claude/dev-loop.md"; $g -C "$k" add -f .; $g -C "$k" commit -qm a
+[ "$(lv "$k")" = auto ]
+run "$k" | jq -e '.hookSpecificOutput.additionalContext | test("level is auto[.]")' >/dev/null
+# Every setting is main's: a branch can switch routing neither on nor off, and a linked worktree gets the main checkout's untracked file.
+w="$t/wt"; git init -q -b main "$w"; $g -C "$w" commit -q --allow-empty -m a; mkdir "$w/.claude"; printf 'routing: on\n' > "$w/.claude/dev-loop.md"
+git -C "$w" worktree add -q -b side "$t/side"
+run "$t/side" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
+# A byte that is not UTF-8 cuts nothing off.
+b="$t/bytes"; mkdir -p "$b/.claude"; printf 'note: caf\351\ndecide: auto\n' > "$b/.claude/dev-loop.md"
+[ "$(cd "$b" && LC_ALL=en_US.UTF-8 bash "$here/dev-loop.sh" | LC_ALL=C sed -n 's/^decide: //p')" = auto ]
+# Home sends the script's text to another machine.
+[ "$(cd "$k" && bash -c "$(cat "$here/dev-loop.sh")" | sed -n 's/^decide: //p')" = auto ]
+# A remote nothing was fetched from yet: the local main still decides.
+git -C "$k" remote add origin /nowhere; [ "$(lv "$k")" = auto ]
+# A submodule's git folder is elsewhere: its own untracked file still counts.
+sm="$t/super"; git init -q -b main "$sm"; $g -C "$sm" -c protocol.file.allow=always submodule --quiet add "$w" sub; mkdir -p "$sm/sub/.claude"; printf 'decide: auto\n' > "$sm/sub/.claude/dev-loop.md"
+[ "$(lv "$sm/sub")" = auto ]
 node --experimental-strip-types --no-warnings --input-type=module -e '
-const { routingEnabled, levelLine } = await import(process.argv[1]);
-if (levelLine(process.argv[2] + "/own") !== "") throw new Error("routing.ts takes the branch level");
-const lv = ["auto", "yolo", "bad", "new"].map((d) => levelLine(`${process.argv[2]}/${d}`));
+const { devLoop, routingOn, levelLine } = await import(process.argv[1]);
+const at = (d) => devLoop(`${process.argv[2]}/${d}`);
+if (levelLine(at("own")) !== "") throw new Error("routing.ts takes the branch level");
+const lv = ["auto", "yolo", "bad", "new"].map((d) => levelLine(at(d)));
 if (lv.join("|") !== "This repository\x27s level is auto.|This repository\x27s level is yolo.||") throw new Error(`routing.ts level line disagrees with hook: ${lv}`);
-const got = ["new", "old", "off", "none", "locked", "gitrepo/a/b", "nested/sub", "nested", "blocked", "blk2/s", "sp /a"].map((d) => routingEnabled(`${process.argv[2]}/${d}`));
+const got = ["new", "old", "off", "none", "locked", "gitrepo/a/b", "nested/sub", "nested", "blocked", "blk2/s", "sp /a"].map((d) => routingOn(at(d)));
 if (got.join() !== "true,true,false,false,false,true,true,false,false,true,true") throw new Error(`routing.ts disagrees with hook: ${got}`);
 ' "file://$here/../pi/extensions/routing.ts" "$t"
 # No HOME (and no FORGE_SHOW_DIR): the watcher check must not trip `set -u`; routing still prints.

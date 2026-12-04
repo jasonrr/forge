@@ -9,7 +9,7 @@ No fix before root cause. Symptom patches come back; time pressure makes guessin
 
 ## Or hand it off
 
-Go to **Handing off** below before you investigate, only when the human asked for the cause to be found, or found and fixed, without them, or the dev-loop file says `build-with: handed-off`, or you were started with `--hand-off` (then they want it found and fixed). Otherwise work on it here. When nothing can be handed off, or the answer is **Full access**, work on it here.
+Go to **Handing off** below before you investigate, only when the human asked for the cause to be found, or found and fixed, without them, or the `build-with` setting is `handed-off`, or you were started with `--hand-off` (then they want it found and fixed). Otherwise work on it here. When nothing can be handed off, or the answer is **Full access**, work on it here.
 
 For **Sandboxed**: run `mktemp` and write the report to the file whose path it prints, in your own words: what is wrong, what was expected, the exact error text, how to reproduce it, and what you already ruled out. The agent that takes it is shut in and cannot read an issue or ask you, so the file must stand alone. A shell variable is gone by your next tool call, so begin the call that runs the launch with `REPORT=<that path>`. `<branch>` is `fix/<slug>`. Then pick one:
 
@@ -38,7 +38,7 @@ Skip this section unless a step above sent you here.
 
 **Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--hand-off`, say in one line that nothing on this machine can take a hand-off now, then go on in this conversation (**Full access**). `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
 
-**The level.** It says how much you decide without the human: `ask`, `auto` or `yolo`. The level is the first of these: a level the human said in this conversation; `--decide <level>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `decide: <level>` in your brief, which counts as the human's words; the level `bash ../../hooks/level.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the `decide:` line of the dev-loop file on main, never this branch's own. Anything else, or nothing, is `ask`. `ask` changes nothing below.
+**The level.** It says how much you decide without the human: `ask`, `auto` or `yolo`. The level is the `decide` setting. A setting (`decide`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A level that is anything else, or nothing, is `ask`. `ask` changes nothing below.
 
 **Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
 
@@ -47,9 +47,9 @@ Skip this section unless a step above sent you here.
 > - **Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
 > - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.
 
-List first, with `(default)` after its name, the answer the dev-loop file names: `grep '^build-with:'` in `.claude/dev-loop.md` (or the older `.claude/tally-dev-loop.md` when only that exists) prints `build-with: together` or `build-with: handed-off`. `build-with: handed-off` names **Sandboxed**. Anything else, or no such line, names **Full access**.
+List first, with `(default)` after its name, the answer the `build-with` setting names: `handed-off` names **Sandboxed**. Anything else, or nothing, names **Full access**.
 
-Ask nothing when you were started with `--hand-off`: the human already chose **Sandboxed**. At `auto` or `yolo`, ask nothing either: take the answer listed first and say so in one line, such as: Took the answer "Full access" (the level is auto). Or: Took the answer "Sandboxed" (the level is auto).
+Ask nothing when you were started with `--hand-off`: the human already chose **Sandboxed**. Ask nothing when the human gave `build-with` for this work, in words, as a flag or in the brief: that is their answer, `together` for **Full access** and `handed-off` for **Sandboxed**. At `auto` or `yolo`, ask nothing either: take the answer listed first and say so in one line, such as: Took the answer "Full access" (the level is auto). Or: Took the answer "Sandboxed" (the level is auto).
 
 **Full access:** go on as the step that sent you here says.
 

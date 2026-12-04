@@ -2,10 +2,7 @@
 // Tests only: model.js imports nothing. Paths are relative to this file, as model.test.js reads skills/start/SKILL.md.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { spawnSync } from "node:child_process";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFileSync } from "node:fs";
 import { pickAgent, planTasks, progress, taskFor, tracks, launchArgv } from "./model.js";
 
 const fixture = (...p) => readFileSync(new URL(`../../../engine/tests/contract/${p.join("/")}`, import.meta.url), "utf8");
@@ -137,10 +134,10 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "Where does it work?",
     "**Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.",
     "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "grep '^build-with:'", "../../hooks/level.sh", "--decide <level>", "ls-files --error-unmatch",
+    "muster status --json", "hermes muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--decide <level>", "ls-files --error-unmatch",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
     // decide-together: the level and the flags /forge:start passes on
-    "**The level.**", "after the arguments of the forge skill you were started with", "a line `decide: <level>` in your brief", "Ask nothing when you were started with `--hand-off`",
+    "**The level.**", "after the arguments of the forge skill you were started with", "a line `<name>: <value>` in your brief", "Ask nothing when you were started with `--hand-off`",
     "At `auto` or `yolo`, ask nothing either", "Add `--agent <kind>` when you were started with `--agent <kind>`", "nothing on this machine can take a hand-off now",
   ]) assert.ok(first.includes(words), words);
   // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
@@ -181,15 +178,15 @@ test("hand-off: each skill starts from its own written thing, and none sends a b
 
 test("decide-together: the ask points of plan, build, review-branch and debug read the level, in one order written once", () => {
   assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default builder model"));
-  assert.equal(skill("plan").split("the line `decide: <level>` (always, `decide: ask` too: the builder's copy of the dev-loop file must not win over the level you were given)").length, 2); // the one Dispatch brief, ask too
+  assert.equal(skill("plan").split("the line `decide: <level>` (always, `decide: ask` too: main's dev-loop file must not win over the level you were given)").length, 2); // the one Dispatch brief, ask too
   assert.ok(skill("build").includes("when exactly one plan was found, take it"));
   const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
   for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
     "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
   assert.ok(skill("debug").includes("or you were started with `--hand-off`"));
-  const order = "The level is the first of these: a level the human said in this conversation; `--decide <level>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `decide: <level>` in your brief, which counts as the human's words; the level `bash ../../hooks/level.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the `decide:` line of the dev-loop file on main, never this branch's own. Anything else, or nothing, is `ask`.";
+  const order = "The level is the `decide` setting. A setting (`decide`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A level that is anything else, or nothing, is `ask`.";
   for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) assert.ok(skill(name).includes(order), name);
-  assert.ok(routing.includes(order.slice(0, order.indexOf("the level `bash")) + "the line after this block that names this repository's level, which is the `decide:` line of the dev-loop file on main, never this branch's own. Anything else, or nothing, is `ask`."), "hooks/routing.md");
+  assert.ok(routing.includes(order.slice(order.indexOf("A setting ("), order.indexOf("the first line")) + "the line `<name>: <value>` of the dev-loop file on main (`.claude/dev-loop.md`), never this branch's own, whose level the line after this block names. A level that is anything else, or nothing, is `ask`. When the human says `routing: off`, ignore this block for this session."), "hooks/routing.md");
   assert.ok(routing.includes("the merge follows /forge:review-branch's gate") && !routing.includes("no p1 open"), "routing.md points to the gate");
 });
 
@@ -213,7 +210,7 @@ test("words: no skill uses a word the design bans", () => {
     assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
 });
 
-const MODELS = "In Codex, pi or omp, a model word (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that word, with `<kind>` = `codex`, `pi` or `omp`: `grep -m1 '^<kind>-models:'` prints that line, and after the colon it holds words `<word>=<model>` separated by spaces. When the line or the word is missing, pass no model, as before.";
+const MODELS = "In Codex, pi or omp, a model word (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that word, with `<kind>` = `codex`, `pi` or `omp`: `bash ../../hooks/dev-loop.sh | grep -m1 '^<kind>-models:'` (the path is relative to the directory this SKILL.md is in) prints that line, and after the colon it holds words `<word>=<model>` separated by spaces. When the line or the word is missing, pass no model, as before.";
 test("agent-models: plan, build and review-branch map a model word through the agent's line, in one sentence", () => {
   for (const name of ["plan", "build", "review-branch"]) assert.equal(skill(name).split(MODELS).length, 2, name);
   const rb = adapter("herdr-app");
@@ -222,41 +219,23 @@ test("agent-models: plan, build and review-branch map a model word through the a
   for (const w of ["`\"-m\",\"<builder model>\"`", "`[\"pi\",\"--model\",\"<builder model>\"]`", "`[\"omp\",\"--model\",\"<builder model>\"]`"]) assert.ok(plan.includes(w), w);
 });
 
-test("agent-models: plan reads builder settings from one worktree-first file", () => {
+test("agent-models: plan reads builder settings through the one reader", () => {
   const plan = skill("plan");
-  const block = plan.match(/\*\*Read builder settings\.\*\*[^\n]*\n\n```bash\n([\s\S]*?)\n```/);
-  assert.ok(block, "builder settings Bash block exists");
-  const at = plan.indexOf(block[0]);
-  assert.ok(at < plan.indexOf(MODELS));
+  assert.ok(plan.includes("bash ../../hooks/dev-loop.sh | grep -E '^(builder-model|codex-models|pi-models|omp-models): '"));
+  assert.ok(plan.indexOf("bash ../../hooks/dev-loop.sh | grep -E '^(builder-model|codex-models|pi-models|omp-models): '") < plan.indexOf(MODELS));
+  assert.ok(!plan.includes("find_model_config"));
   const prompt = plan.slice(plan.indexOf("- **In a multiplexer with a window:**"), plan.indexOf("  - **Dispatch:**"));
   assert.ok(prompt.includes("Use the printed `builder-model:` value as the default."));
   const dispatch = plan.slice(plan.indexOf("  - **Dispatch:**"), plan.indexOf("  - **Inline:**"));
   for (const phrase of ["the printed `builder-model:` value at `auto` or `yolo`", "where the file reads a `<kind>-models:` line, use the printed one"]) assert.ok(dispatch.includes(phrase), phrase);
   for (const name of ["herdr-app", "herdr"]) for (const phrase of ["pi line maps the builder-model answer", "codex line maps the builder-model answer", "`<kind>-models:` line, as the skill says"]) assert.ok(adapter(name).includes(phrase), `${name}: ${phrase}`);
-  const dir = mkdtempSync(join(tmpdir(), "forge-plan-"));
-  try {
-    const main = join(dir, "main checkout"), linked = join(dir, "linked worktree");
-    for (const root of [main, linked]) mkdirSync(join(root, ".claude"), { recursive: true });
-    const cwd = join(linked, "subfolder"); mkdirSync(cwd);
-    const file = (root, name) => join(root, ".claude", name);
-    const current = "dev-loop.md", legacy = "tally-dev-loop.md";
-    const settings = (word) => `builder-model: ${word}\ncodex-models: ${word}=codex-${word}\npi-models: ${word}=pi-${word}\nomp-models: ${word}=omp-${word}\n`;
-    const run = (expected) => {
-      const git = `git() {\n  case "$*" in\n    "rev-parse --show-toplevel") printf '%s\\n' "$FIXTURE_LINKED" ;;\n    "rev-parse --path-format=absolute --git-common-dir") printf '%s/.git\\n' "$FIXTURE_MAIN" ;;\n    *) printf 'unexpected git arguments: %s\\n' "$*" >&2; return 1 ;;\n  esac\n}\n`;
-      const r = spawnSync("bash", ["-eu", "-c", git + block[1]], { cwd, encoding: "utf8", env: { ...process.env, FIXTURE_MAIN: main, FIXTURE_LINKED: linked } });
-      assert.equal(r.status, 0, r.stderr); assert.equal(r.stderr, ""); assert.equal(r.stdout, expected);
-    };
-    writeFileSync(file(main, current), settings("sonnet")); run(settings("sonnet"));
-    rmSync(file(main, current)); writeFileSync(file(main, legacy), settings("fable")); run(settings("fable"));
-    writeFileSync(file(main, current), settings("sonnet")); run(settings("sonnet"));
-    assert.deepEqual(readdirSync(join(linked, ".claude")), []);
-    writeFileSync(file(linked, legacy), settings("haiku")); run(settings("haiku"));
-    writeFileSync(file(linked, current), settings("opus")); run(settings("opus"));
-    writeFileSync(file(linked, current), "pi-models: opus=local\n"); run("builder-model: opus\npi-models: opus=local\n");
-    writeFileSync(file(linked, current), "builder-model: sonnet\npi-models: opus=local\n"); run("builder-model: sonnet\npi-models: opus=local\n");
-    for (const root of [main, linked]) for (const name of [current, legacy]) rmSync(file(root, name));
-    run("builder-model: opus\n");
-  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("one reader: no skill searches for the dev-loop file itself, and none copies it", () => {
+  for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) {
+    assert.doesNotMatch(skill(name), /level\.sh|for f in dev-loop\.md|for name in dev-loop\.md|grep '\^build-with:'` in/, name);
+    assert.doesNotMatch(skill(name), /\$[0-9]/, `${name}: Claude Code replaces $1 in skill text with an argument`);
+  }
 });
 
 test("agent-models: setup asks the other agents' models and writes one line each", () => {
