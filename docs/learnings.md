@@ -623,3 +623,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A file's time comes from a coarse clock on Linux, so two writes in one instant tie → set the time from `time.time_ns()` when order matters.
 - A test that awaits `asyncio.all_tasks()` once misses a task that a task starts → loop until none is left.
 - A next version committed after each release gives two merged changes one number → let Claude Code use the commit id.
+
+## notice-cards (PR #299, 2026-12-04)
+
+- A plan with a blank line between `## Task N` and its bold title → the checklist command in /forge:build reads the title from the next line and writes empty titles. Put the title directly under the heading.
