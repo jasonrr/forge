@@ -1061,18 +1061,35 @@ def plan_step(run, state):
     goto(run, state, "plan-review")
 
 
-def plan_review_step(run, state):
+def round_findings(run, state, lenses=None, who="reviewer"):
+    """The opening every review step shares: stop when the reviewer is blocked or left no usable findings, else add the
+    findings to findings.jsonl and return them. None: the step stopped (an empty list is a clean review). lenses: one
+    per session, read by lens_findings; None: the one session's file, its reviewer called who in the stop."""
     if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
-    if state.get("plan_skipped"):  # the human accepted it: a crash or a stop after their Skip must not un-accept it
+        stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
+        return None
+    if lenses is None:
+        found, why = read_findings(state["sessions"][0]["out"])
+        why = why and f"the {who} left no usable findings: {why}"
+    else:
+        found, why = lens_findings(lenses, state["sessions"])
+    if why:
+        stop(run, state, why, "findings")
+        return None
+    keep(run, state, found)
+    return found
+
+
+def plan_review_step(run, state):
+    # The human accepted it: a crash or a stop after their Skip must not un-accept it, and a note a reviewer of the
+    # skipped review left must not stop the accept.
+    if state.get("plan_skipped"):
         return accept_plan(run, state, [])
     # By the sessions, not by plan_recheck: a crash after plan_fix saved it, before goto cleared the two reviewers,
     # must read both again.
     rechecked = [rec.get("tab") for rec in state["sessions"]] == ["plan-recheck"]
-    found, why = lens_findings([["recheck", ""]] if rechecked else PLAN_LENSES, state["sessions"])
-    if why:
-        return stop(run, state, why, "findings")
-    keep(run, state, found)
+    if (found := round_findings(run, state, [["recheck", ""]] if rechecked else PLAN_LENSES)) is None:
+        return
     if blocking(found):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
         state["plan_recheck"] = quoted(blocking(found))
@@ -1184,12 +1201,8 @@ def coder_step(run, state):
 
 def review_step(run, state):
     task = state["tasks"][state["at"]]
-    if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
-    found, why = read_findings(state["sessions"][0]["out"])
-    if why:
-        return stop(run, state, f"the reviewer left no usable findings: {why}", "findings")
-    keep(run, state, found)
+    if (found := round_findings(run, state)) is None:
+        return
     rechecked = task.get("fix") is not None  # a recheck reports only p1s outside the fix: earlier p3 notes still stand
     earlier = task.get("p3", []) if rechecked else []
     task["p3"] = earlier + [f for f in found if f["severity"] == "p3" and f not in earlier]
@@ -1223,12 +1236,8 @@ def tick(run, state, task):
 
 
 def branch_review_step(run, state):
-    if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
-    found, why = lens_findings(state["lenses"], state["sessions"])
-    if why:
-        return stop(run, state, why, "findings")
-    keep(run, state, found)
+    if (found := round_findings(run, state, state["lenses"])) is None:
+        return
     state["blocking"] = len(blocking(found))
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")
@@ -1290,12 +1299,8 @@ def branch_fix_step(run, state):
 
 
 def branch_rereview_step(run, state):
-    if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
-    found, why = read_findings(state["sessions"][0]["out"])
-    if why:
-        return stop(run, state, f"the re-reviewer left no usable findings: {why}", "findings")
-    keep(run, state, found)
+    if (found := round_findings(run, state, who="re-reviewer")) is None:
+        return
     # What it still finds is left to the coordinator and the human: one fix round, one re-review.
     try:
         publish.comment(run, comment("Re-review after the branch fix", found), "branch-rereview")
