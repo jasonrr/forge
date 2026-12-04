@@ -1086,12 +1086,14 @@ def plan_review_step(run, state):
 
 
 def plan_fix(run, state, feedback):
-    state["plan_rounds"] = state.get("plan_rounds", 0) + 1
     state["feedback"] = feedback
-    save(run["card"], state)
-    if state["plan_rounds"] > MAX_ROUNDS:
+    if state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS):
+        state["plan_at_limit"] = True  # as a task's at_limit: see retry
+        save(run["card"], state)
         stop(run, state, f"the plan is still failing after {MAX_ROUNDS} fix rounds", "plan-rounds")
     else:
+        state["plan_rounds"] = state.get("plan_rounds", 0) + 1
+        save(run["card"], state)
         goto(run, state, "plan")  # the last round's plan file is still there for the new planner to edit
 
 
@@ -2006,7 +2008,9 @@ def retry(run, state):
         if task.pop("at_limit", False) or task["rounds"] > allowed:  # one more round
             task["rounds"] = task["rounds_allowed"] = allowed + 1
     elif step == "plan":
-        state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
+        allowed = state.get("plan_rounds_allowed", MAX_ROUNDS)
+        if state.pop("plan_at_limit", False) or state.get("plan_rounds", 0) > allowed:  # as for a task, above
+            state["plan_rounds"] = state["plan_rounds_allowed"] = allowed + 1
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
     if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:

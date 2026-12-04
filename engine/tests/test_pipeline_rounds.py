@@ -1,6 +1,9 @@
-"""pipeline rounds: a task keeps the fix rounds it used and the fix rounds it is allowed as two numbers."""
+"""pipeline rounds: a task or a plan keeps the fix rounds it used and the fix rounds it is allowed as two numbers."""
+
+from pathlib import Path
 
 from muster import pipeline
+from tests.test_pipeline_design import dz, env, run  # noqa: F401 - fixtures
 from tests.test_pipeline_loop import advance, answer, requests, settle, state, stuck
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
@@ -43,3 +46,15 @@ def test_retry_after_another_stop_in_the_last_round_counts_no_new_round(pipe):
     advance(pipe)
     task = state(pipe)["tasks"][0]
     assert task["rounds"] == pipeline.MAX_ROUNDS and "rounds_allowed" not in task
+
+
+def test_retry_after_another_stop_in_the_last_plan_round_counts_no_new_round(dz):
+    for _ in range(pipeline.MAX_ROUNDS):
+        settle(dz)  # no plan file: one fix round each
+    Path(pipeline.contract(run(dz), "planner")["blocked"]).write_text("The design names no table.\n")
+    settle(dz)  # the last round's planner stops for another reason
+    assert len(requests(dz)) == 1 and state(dz)["plan_rounds"] == pipeline.MAX_ROUNDS
+    answer(dz, "Retry")
+    advance(dz)
+    s = state(dz)
+    assert s["step"] == "plan" and s["plan_rounds"] == pipeline.MAX_ROUNDS and "plan_rounds_allowed" not in s

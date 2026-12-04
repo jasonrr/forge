@@ -549,7 +549,7 @@ def test_the_fourth_failed_round_asks_the_human_and_retry_starts_a_planner(dz):
     answer(dz, "Retry")
     advance(dz)
     s = state(dz)
-    assert s["step"] == "plan" and s["plan_rounds"] == 3 and s["sessions"][0]["role"] == "planner"
+    assert s["step"] == "plan" and s["plan_rounds"] == 4 and s["sessions"][0]["role"] == "planner"
     assert "> no plan file was written" in brief(dz) and s["request"] is None
 
 
@@ -639,8 +639,27 @@ def test_retry_after_the_round_limit_in_the_plan_review_starts_a_planner(dz):
     answer(dz, "Retry")
     advance(dz)
     s = state(dz)
-    assert s["step"] == "plan" and s["sessions"][0]["role"] == "planner" and s["plan_rounds"] == 3
+    assert s["step"] == "plan" and s["sessions"][0]["role"] == "planner"
+    assert s["plan_rounds"] == 4 and s["plan_rounds_allowed"] == 4
     assert "[recheck] finding p1" in brief(dz)
+
+
+def test_retry_of_a_plan_stopped_at_the_limit_by_an_older_muster_starts_a_planner(dz):
+    write_plan(dz)
+    for i in range(4):
+        settle(dz)
+        reviewed(dz, ("p1",), ()) if i == 0 else reviewed(dz, ("p1",))
+    s = state(dz)
+    assert len(requests(dz)) == 1 and s["step"] == "plan-review" and s["feedback"]
+    s.pop("plan_rounds_allowed", None)
+    s.pop("plan_at_limit", None)
+    s["plan_rounds"] = 4  # as the old code left it
+    pipeline.save(dz["card"], s)
+    answer(dz, "Retry")
+    advance(dz)
+    s = state(dz)
+    assert s["step"] == "plan" and s["sessions"][0]["role"] == "planner"
+    assert s["plan_rounds"] == 4 and s["plan_rounds_allowed"] == 4
 
 
 def test_a_planners_blocked_note_stops_and_after_a_retry_the_next_plan_is_judged(dz):
