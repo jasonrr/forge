@@ -123,7 +123,7 @@ SCAFFOLD = re.compile(r"AGENTS\.md|\.agents/.+|\.codex/.+")
 UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 # Where preserve() names HEAD and the stash-shaped commit, in the clone for the bundle only and in the bundle.
 REFS = "refs/muster-preserve"
-FAILURES = (core.CommandError, OSError, ValueError, KeyError, TypeError, AttributeError)
+FAILURES = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError, AttributeError)
 ASK_LINE = config.prompt("cleanup-warning-cue")
 KEEP = ("- Keep it: leave it, or archive this warning card to clear it from the board. Nothing is removed while "
         "this stands.")
@@ -947,7 +947,7 @@ def resolve(dry):
                 continue
             try:  # before its requests end: a merge outside the Merge button gets the same handoff, read from them
                 kind = decisions.handoff(ledger, link["repo"], newest["number"], newest["head"]["sha"])
-            except Exception as error:  # noqa: BLE001 - subscribe raises LaunchError too; unresolved, retried next pass
+            except Exception as error:  # noqa: BLE001 - unresolved, retried next pass
                 say(f"{ledger}: not resolved yet, activation handoff failed: {error}")
                 trace(error)
                 failed = True
