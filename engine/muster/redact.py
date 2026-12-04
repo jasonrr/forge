@@ -12,11 +12,18 @@ from pathlib import Path
 
 GITHUB = re.compile(r"\b(?:gh[pousr]_\w+|github_pat_\w+)")  # any length: gitleaks wants the exact one
 # A private key block cut before its end (gitleaks wants the end marker): the marker, then only lines of a key. Those
-# are headers, empty lines, long lines of key data and one short last line. A line may start as in a diff or a listing.
-NEW_LINE = r"""[ \t]*+(?:\\r)?(?:\n|\\n)[ \t]*+(?:(?:[>+#"'-]|//|\d+[:\t→-])[ \t]*+)?"""
-HEADER = r"(?:(?:Proc-Type|DEK-Info|Version|Comment|Charset|MessageID|Hash):[^\n\\]*)?"
+# are headers, empty lines, long lines of key data and one short last line. A line may start as in a diff, a listing,
+# `grep` or `git blame`. Strings joined in code end a line with a quote and `+` or `,`.
+MARK = r"""(?:(?:[>+#"'|*-]|//)[ \t]*+)"""
+PLACE = (r"""(?:\d{1,9}[:\t→-]|[\w./~-]{0,200}(?<=\.\w{3}):|[\w./~-]{0,200}?[:-]\d{1,9}[:-]"""
+         r"""|\^?[0-9a-f]{7,40}(?:[ \t]++[^\s(]{1,200})?[ \t]++\([^()\n]{0,200}\))""")
+NEW_LINE = (r"""[ \t]*+(?:\\r)?(?:(?:\\n)?["'][ \t]*+[+,][ \t]*+(?:\\r)?\n|\n|\\n)"""
+            rf"""[ \t]*+{MARK}{{0,3}}(?:{PLACE}[ \t]*+{MARK}{{0,2}})?""")
+HEADER = r"(?:[A-Za-z][\w-]*+:(?![^ \t\n\\])[^\n\\]*)?"
+DATA = r"[A-Za-z0-9+/=]{40,}(?![\w+/=.-])"
+# Key data may also follow spaces, on one line. A word there that starts as a path does is a command's argument.
 CUT_KEY = (r"(?i:-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----)"
-           rf"(?:{NEW_LINE}{HEADER})*?(?:{NEW_LINE}[A-Za-z0-9+/=]{{40,}}(?![\w+/=.-]))+"
+           rf"(?>{NEW_LINE}{HEADER})*?(?:(?:{NEW_LINE}|[ \t]++(?!(?:/[A-Za-z]+){{2}})){DATA})+"
            rf"""(?:{NEW_LINE}[A-Za-z0-9+/=]{{4,39}}(?=[ \t]*(?:["'\n]|\\[nr]|$)))?""")
 OWN = (
     GITHUB,

@@ -143,6 +143,24 @@ def test_a_cut_key_block_is_hidden_behind_a_line_prefix(prefix):
     assert MIX[:64] not in shown and MIX[5:69] not in shown and shown.count("[redacted]") == 2
 
 
+@pytest.mark.parametrize("prefix", ["key.pem:{}:", "a/key2.pem-{}-", "key.pem:", "d5243a1f (Bob 2026-12-04 {}) ",
+                                    "^d5243a1 keys/id.pem (Bob 2026-12-04 {}) ", "| ", " * "])
+def test_a_cut_key_block_in_a_listing_is_hidden(prefix):
+    lines = [BEGIN, MIX[:64], MIX[5:69]]
+    shown = redact.secrets("\n".join(prefix.format(n) + line for n, line in enumerate(lines, 1)))
+    assert MIX[:64] not in shown and MIX[5:69] not in shown and shown.count("[redacted]") == 2
+
+
+@pytest.mark.parametrize("join", [" ", '\\n" +\n    "', '\\n",\n"', '" +\n"'])
+def test_a_cut_key_block_in_other_layouts_is_hidden(join):
+    shown = redact.secrets(join.join([BEGIN, MIX[:64], MIX[5:69]]))
+    assert MIX[:64] not in shown and MIX[5:69] not in shown
+
+
+def test_a_cut_key_block_with_any_header_is_hidden():
+    assert redact.secrets(f"{BEGIN}\nKeyID: abc\n\n{MIX[:64]}") == f"{BEGIN}\nKeyID: abc\n\n[redacted]"
+
+
 def test_a_cut_key_block_inside_quotes_is_hidden():
     assert redact.secrets(f"printf '{BEGIN}\n{MIX[:64]}' > k") == f"printf '{BEGIN}\n[redacted]' > k"
 
@@ -156,6 +174,8 @@ TARGET = "/Users/bob/Work2/Client3/Archive4/Reports2025"
     f"echo {BEGIN}\nrm -rf {TARGET}",
     f"grep -e '{BEGIN}' . ; git reset --hard d5243a1f0c9e8b7a6d5c4b3a291807f6e5d4c3b2",
     f"echo {BEGIN}\n{MIX[:64]}\nrm -rf {TARGET}",
+    f"grep -rn -e '{BEGIN}' {TARGET}",
+    f"echo {BEGIN} {TARGET}",
 ])
 def test_a_marker_with_no_end_does_not_hide_a_later_command(command):
     assert command.rsplit("\n", 1)[-1] in redact.secrets(command)
@@ -173,6 +193,12 @@ def test_a_hidden_character_does_not_save_a_key(name):
 
 def test_a_hidden_character_ends_a_key_too():
     assert redact.display(f"{KEYS['npm']}{chr(0x200B)}word") == f"[redacted]{chr(92)}u200bword"
+
+
+@pytest.mark.parametrize("line", ['"', "-", "> ", "a.py:1-1-", "A:"])
+def test_many_lines_after_a_marker_do_not_stop_muster(line):
+    text = BEGIN + f"\n{line}" * 3000 + "\n!"
+    assert redact.secrets(text) == text
 
 
 def test_many_carriage_returns_do_not_stop_muster():
