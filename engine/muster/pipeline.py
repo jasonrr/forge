@@ -1083,12 +1083,14 @@ def plan_review_step(run, state):
 
 
 def plan_fix(run, state, feedback):
-    state["plan_rounds"] = state.get("plan_rounds", 0) + 1
     state["feedback"] = feedback
-    save(run["card"], state)
-    if state["plan_rounds"] > MAX_ROUNDS:
+    if state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS):
+        state["plan_at_limit"] = True  # as a task's at_limit: see retry
+        save(run["card"], state)
         stop(run, state, f"the plan is still failing after {MAX_ROUNDS} fix rounds", "plan-rounds")
     else:
+        state["plan_rounds"] = state.get("plan_rounds", 0) + 1
+        save(run["card"], state)
         goto(run, state, "plan")  # the last round's plan file is still there for the new planner to edit
 
 
@@ -1610,16 +1612,18 @@ def fix(run, state, feedback, found=None):
     """One more fix round for the task, or the end of them. found: the blocking findings of a review, None after a
     failed check or a task's first review (never parked: no fix round has run on those findings yet)."""
     task = state["tasks"][state["at"]]
-    task["rounds"] += 1
     state["feedback"] = feedback
-    save(run["card"], state)
-    # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
-    # round. Accepted: it errs toward asking the human sooner.
-    if task["rounds"] > MAX_ROUNDS:
+    if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
+        task["at_limit"] = True  # retry grants a round only after this, not after another stop in the last round
+        save(run["card"], state)
         if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
             return park(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds", "task-rounds")
     else:
+        task["rounds"] += 1
+        save(run["card"], state)
+        # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
+        # round. Accepted: it errs toward asking the human sooner.
         goto(run, state, "coder")
 
 
@@ -1668,7 +1672,6 @@ def park(run, state, task, found):
             return
         return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds, and its open findings "
                                 f"could not be parked in an issue: {adhoc.last_line(error)}")
-    task["rounds"] = MAX_ROUNDS  # the rounds that ran, for the Deviations bullet (tick saves it)
     tick(run, state, task)
 
 
@@ -1991,9 +1994,14 @@ def retry(run, state):
         step = "coder" if step == "review" else "plan"
     if step == "coder":
         task = state["tasks"][state["at"]]
-        task["rounds"] = min(task["rounds"], MAX_ROUNDS)  # one more round
+        allowed = task.get("rounds_allowed", MAX_ROUNDS)
+        # rounds > allowed: an older muster stopped it at the limit, and counted one round that never ran
+        if task.pop("at_limit", False) or task["rounds"] > allowed:  # one more round
+            task["rounds"] = task["rounds_allowed"] = allowed + 1
     elif step == "plan":
-        state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
+        allowed = state.get("plan_rounds_allowed", MAX_ROUNDS)
+        if state.pop("plan_at_limit", False) or state.get("plan_rounds", 0) > allowed:  # as for a task, above
+            state["plan_rounds"] = state["plan_rounds_allowed"] = allowed + 1
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
     if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:
