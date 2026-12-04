@@ -15,8 +15,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adhoc, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress, publish, roles, runs,
-               sandbox, sendback)
+from . import (adhoc, config, core, decisions, events, hosts, lands, launcher, orchestrator, pi, progress, publish, roles,
+               runs, sandbox, sendback)
 
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
@@ -46,8 +46,6 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
                 "changed from it) {what}.",
     "debug": "There is no cause to go on with, so this ends the run, like Stop.",
 }
-LANDS_STOP_SAYS = ("End the run here. The pull request stays as it is, with its conflicts. What this run changed is saved "
-                   "as a patch file in the run's folder.")
 RETRY_SAYS = "Run this step again with a fresh agent. To give it a hint, type the hint instead of tapping."
 STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a draft."
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
@@ -1192,8 +1190,8 @@ def coder_step(run, state):
                         pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}", publish_code(error))
-    if publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"]) and (
-            task.get("fix") or not run.get("lands")):  # a merge can be right as git left it: its reviewer says
+    if (publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"])
+            and not lands.may_be_unchanged(run, task)):
         return stop(run, state, "the coder changed nothing for this task", "unchanged")
     state.update(pr=publish.pr_url(run), feedback=None)
     goto(run, state, "review")
@@ -1221,7 +1219,7 @@ def tick(run, state, task):
         publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]],
                                         state.get("plan_link")))
         if task["p3"]:
-            publish.comment(run, comment(f"{task['title'] if run.get('lands') else f'Task {n}'}: notes from the review, not fixed",
+            publish.comment(run, comment(f"{lands.task_name(run, task)}: notes from the review, not fixed",
                                          task["p3"]), f"task-{n}-p3")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, adhoc.said(error))
@@ -1621,7 +1619,7 @@ def fix(run, state, feedback, found=None):
     if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
         task["at_limit"] = True  # retry grants a round only after this, not after another stop in the last round
         save(run["card"], state)
-        if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
+        if found and not any(f["severity"] == "p1" for f in found) and lands.parks(run):
             return park(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds", "task-rounds")
     else:
@@ -1714,8 +1712,8 @@ def next_task(run, state):
 def finish_tasks(run, state):
     """Every task is done or skipped: the branch review, or straight to the end when nothing was built."""
     state["at"] = len(state["tasks"])
-    if run.get("lands"):  # the task's review read the whole resolution
-        return goto(run, state, "land")
+    if step := lands.after_tasks(run):
+        return goto(run, state, step)
     if not any(t["state"] == "done" for t in state["tasks"]):
         return goto(run, state, "conclude")
     every = lenses(review_lenses(run))
@@ -1814,8 +1812,8 @@ def stop(run, state, why, code=None, unpushed=False):
                    {"label": "Skip",
                     "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
                     SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
-                   {"label": "Stop the pipeline", "description": LANDS_STOP_SAYS if run.get("lands") else STOP_SAYS}]
-        if run.get("lands"):
+                   {"label": "Stop the pipeline", "description": lands.stop_says(run, STOP_SAYS)}]
+        if not lands.can_skip(run):
             del options[1]  # half a merge is no merge
         # No core.display: the channel applies it to question text itself (channels/shared.py).
         req = decisions.create(
@@ -1916,7 +1914,7 @@ def act(run, state):
 def skip(run, state):
     if state.get("by") == "orchestrator":
         state["skipped_by"] = WHO
-    if state["step"] == "debug" or run.get("lands"):
+    if state["step"] == "debug" or not lands.can_skip(run):
         return halt(run, state)  # no root cause, or no merge, to go on with
     if state["step"] in PLAN_STEPS:  # never publish.discard here: it would drop the plan file
         if state["step"] == "plan":
@@ -1975,9 +1973,8 @@ def halt(run, state):
     close_sessions(run, state)
     close_orchestrator(run, state)
     if events.status(card) == "ready":
-        pr = (f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this card."
-              if run.get("lands") else f"The pull request stays a draft: {state['pr']}" if state["pr"] else
-              "No pull request was opened." + saved(card))
+        pr = lands.stopped_says(run) or (f"The pull request stays a draft: {state['pr']}" if state["pr"] else
+                                         "No pull request was opened." + saved(card))
         core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}")
     if run.get("lands"):
         from . import conflicts  # lazy: conflicts imports pipeline
