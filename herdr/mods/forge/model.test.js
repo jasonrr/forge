@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -720,6 +720,25 @@ test("Start: the two questions, the answer picked first, the line under Sandboxe
   assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, level: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--decide ask --build-with together");
   assert.equal(startArgs({ title: "Fix login", level: "auto", agent: "claude" }), "Fix login\n\n--decide auto --hand-off --agent claude");
   assert.equal(taskFor("claude", "start", startArgs({ issue: bug, level: "auto", agent: "claude" })), "/forge:start #184 --decide auto --hand-off --agent claude");
+});
+
+test("Start: the choice, and an agent that cannot run sandboxed", () => {
+  const on = { muster: true, startKind: "claude" };
+  const handed = { offer: true, key: "handed-off", refused: false }, together = { offer: true, key: "together", refused: false };
+  const refused = { offer: false, key: "together", refused: true }, only = { offer: false, key: "together", refused: false };
+  assert.deepEqual(startWay({ ...on, kind: "claude", line: "handed-off" }), handed);
+  assert.deepEqual(startWay({ ...on, kind: "claude" }), together);
+  assert.deepEqual(startWay({ ...on, kind: "claude", pick: "together", line: "handed-off" }), together);
+  assert.deepEqual(startWay({ ...on, kind: "claude", pick: "handed-off" }), handed);
+  assert.deepEqual(startWay({ ...on, kind: "gemini", line: "handed-off" }), refused);
+  assert.deepEqual(startWay({ ...on, kind: "gemini", pick: "handed-off" }), refused);
+  assert.deepEqual(startWay({ ...on, kind: "gemini", pick: "together", line: "handed-off" }), only);
+  // The Start button's own agent cannot run sandboxed: no question is drawn, so nothing is refused.
+  assert.deepEqual(startWay({ muster: true, startKind: "gemini", kind: "claude", line: "handed-off" }), together);
+  assert.deepEqual(startWay({ muster: true, startKind: "gemini", kind: "gemini", line: "handed-off" }), only);
+  for (const no of [{ muster: false, kind: "claude" }, { muster: undefined, kind: "claude" }, { muster: false, kind: null }])
+    assert.deepEqual(startWay({ startKind: "claude", line: "handed-off", ...no }), only);
+  assert.match(REFUSED, /^That agent cannot take a hand-off yet\. Pick another, or choose Full access\.$/);
 });
 
 test("a hand-off's launch arguments: one shape per start", () => {
