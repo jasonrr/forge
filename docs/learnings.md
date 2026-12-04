@@ -599,6 +599,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Claude Code replaces `$1` in skill text with a skill argument, so plan's shell function ran `dir=--decide` → put no positional parameter in a skill's shell block.
 - macOS `tr` in a UTF-8 locale stops at a byte that is not UTF-8 and the rest of the file is lost → run `LC_ALL=C tr` on text a person wrote.
 - A dialog that reads its defaults in the background can change them between the click and the launch → ignore a read that ends while a launch runs.
+
 ## muster: cleanup-tracebacks (PR #246, 2026-12-03)
 
 - muster: an `except` that turns an error into `NotReady` (cleanup's `owner_free`) → the handlers that print a traceback never see the original error; call `trace(error)` before the new raise.
