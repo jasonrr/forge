@@ -8,13 +8,12 @@ event delivery muster.runs.
 import importlib
 import json
 import os
-import re
 import signal
 import subprocess
 import time
 from pathlib import Path
 
-from . import config
+from . import config, redact
 
 # Names every module shares: the card file, the brief copy, the wait kind and the links comment.
 CARD_FILE = "muster-card.json"
@@ -166,19 +165,19 @@ def board_db():
     return root / "kanban.db" if board == "default" else root / "kanban" / "boards" / board / "kanban.db"
 
 
-SECRET = re.compile(r"\b(?:gh[pousr]_\w+|github_pat_\w+)")  # GitHub token shapes
+SECRET = redact.GITHUB  # GitHub token shapes
 
 
 def display(text, prose=False):
-    """Agent-written text as Hermes shows its own approval (prose=False) and clarify (prose=True) prompts: every
-    secret shape redacted and hidden characters made visible (agent/redact.py redact_approval_display). Forced:
-    muster's cards reach a shared channel, so `security.redact_secrets: false` does not put a secret there."""
+    """Agent-written text as a card shows it: each secret hidden and hidden characters made visible (muster.redact), in
+    both backends. With Hermes, then as Hermes shows its own approval (prose=False) and clarify (prose=True) prompts
+    (agent/redact.py redact_approval_display). Forced: muster's cards reach a shared channel, so
+    `security.redact_secrets: false` does not put a secret there."""
+    text = redact.display(text, prose)
     try:
         from agent.redact import redact_approval_display
-    except ImportError:  # no Hermes (standalone): GitHub token shapes only; under Hermes a broken import must fail
-        if not config.standalone:
-            raise
-        return SECRET.sub("[redacted]", text)
+    except Exception:  # noqa: BLE001 - no Hermes, or a broken one: muster's own protection holds
+        return text
     return redact_approval_display(text, force=True, prose=prose)
 
 
