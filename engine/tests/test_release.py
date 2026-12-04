@@ -78,12 +78,12 @@ class FakeGh:
     def compare(self, a, b):
         old, new = self.history(a), self.history(b)
         if old is None or new is None:  # a commit on neither list
-            return {"status": "diverged", "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}}
-                                                      for c in new or []]}
+            return {"status": "diverged", "base_commit": {"sha": old[-1] if old else a},
+                    "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}} for c in new or []]}
         status = ("identical" if old[-1] == new[-1] else "ahead" if old[-1] in new
                   else "behind" if new[-1] in old else "diverged")
-        return {"status": status, "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}}
-                                              for c in new if c not in old]}
+        return {"status": status, "base_commit": {"sha": old[-1]},
+                "commits": [{"sha": c, "commit": {"message": self.messages.get(c, c)}} for c in new if c not in old]}
 
     def git(self, argv):
         """The revert's git commands: the operator's name and email, a worktree made and removed, a revert."""
