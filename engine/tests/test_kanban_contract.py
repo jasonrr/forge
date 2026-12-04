@@ -1,7 +1,7 @@
 """The real hermes kanban CLI, in a throwaway home, does exactly the moves core and events rely on.
 
 The unit tests stub hermes; this file checks the stubs against the real CLI. The hermes cases run only with
-KANBAN_LIVE=1 (about 4 minutes; publish.sh sets it) and skip when hermes is not installed, and say so: a skip
+KANBAN_LIVE=1 (about 4 minutes; publish.sh sets it only when ledger.py, core.py or this test changed since the last release) and skip when hermes is not installed, and say so: a skip
 here is not evidence the contract holds. The files cases always run.
 """
 
