@@ -31,3 +31,7 @@ None.
 ## Deviations
 
 - T1 commit d6ef1e1 — deviation: none — parked: none
+- T2 commit e7143af — deviation: the never-downgrade test uses a larger number, because the version is now a file time — parked: none
+- T3 commit 7f71d4f — deviation: none — parked: none
+- T4 commit 7b39d0e — deviation: none — parked: none
+- T5 commit 8aec864 — deviation: the controller corrected the workflow names in AGENTS.md — parked: none
