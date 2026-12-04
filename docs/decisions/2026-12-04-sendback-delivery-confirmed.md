@@ -110,3 +110,7 @@ results = [case("plain", lambda t: t), case("paste_only", lambda t: PASTE % t), 
            case("hc_inside_paste", lambda t: PASTE % (HC % t))]
 sys.exit(0 if all(results) else 1)
 ~~~~
+
+## Deviations
+
+- T1 commit e3ee7dd — deviation: none — parked: none
