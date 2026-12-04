@@ -16,7 +16,7 @@ muster = "muster.cli:standalone"
 packages = ["muster", "muster.channels", "muster.hosts"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "pytest-xdist>=3"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

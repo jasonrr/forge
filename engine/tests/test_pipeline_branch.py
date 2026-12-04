@@ -802,8 +802,8 @@ def test_changed_since_lists_a_submodule_pointer(tmp_path, monkeypatch):
     run = {"worktree": str(tree), "tree_git_dir": str(tree / ".git")}
 
     def git(*args):
-        return core.run([*publish.git_of(run), "-c", "user.name=t", "-c", "user.email=t@t", *args],
-                        env=publish.repo_only_env()).strip()
+        return core.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t", *args],  # not git_of: git 2.39
+                        env=publish.repo_only_env()).strip()  # commits nothing when submodules are ignored
 
     core.run(["git", "init", "-q", str(tree)], env=publish.repo_only_env())
     git("update-index", "--add", "--cacheinfo", f"160000,{'1' * 40},vendor/lib")

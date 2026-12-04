@@ -577,7 +577,7 @@ def hc_clone(board, clone, monkeypatch, tmp_path):
             return world.handle(argv)
         return base_run(argv)
     monkeypatch.setattr(core, "run", fake_run)
-    monkeypatch.setattr(pi, "open", lambda file, *args, **kwargs: io.BytesIO(b"\xcf\xfa") if str(file) == "/bin/omp"
+    monkeypatch.setattr(pi, "open", lambda file, *args, **kwargs: io.BytesIO(b"\xcf\xfa") if str(file) == os.path.realpath("/bin/omp")
                         else open(file, *args, **kwargs), raising=False)
     monkeypatch.setattr(herdr_core, "sleep", lambda s: None)
     monkeypatch.setitem(config.settings, "host", "herdr-core")

@@ -1,0 +1,53 @@
+name: ci
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: # a new push to a pull request stops its old run; each commit of main keeps its own
+  group: ci-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+jobs:
+  forge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          git config --global init.defaultBranch main
+      - run: bash hooks/session-start.test.sh
+      - run: bash hooks/standards.test.sh
+      - run: bash hooks/multiplexers.test.sh
+      - run: node --test show/*.test.mjs
+      - run: node --test herdr/mods/forge/model.test.js herdr/mods/forge/contract.test.js
+      - run: node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
+      - run: node --experimental-strip-types --no-warnings --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
+      - run: bash scripts/test-engine.test.sh
+      - run: bash scripts/ci-passed.test.sh
+      - run: bash scripts/publish.test.sh
+  engine:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HERMES_COMMIT: 18ea42187cb1edc6676a11688065743111b26e38 # the Hermes muster is tested with; its tests import Hermes's own modules
+    steps:
+      - uses: actions/checkout@v5
+      - run: |
+          git config --global user.name ci
+          git config --global user.email ci@example.invalid
+          git config --global init.defaultBranch main
+          git init -q "$RUNNER_TEMP/hermes"
+          git -C "$RUNNER_TEMP/hermes" fetch -q --depth 1 https://github.com/NousResearch/hermes-agent.git "$HERMES_COMMIT"
+          git -C "$RUNNER_TEMP/hermes" checkout -q FETCH_HEAD
+          pipx install uv
+      - working-directory: engine
+        run: |
+          uv sync -q
+          HERMES_AGENT_DIR="$RUNNER_TEMP/hermes" uv run --no-sync pytest -q -n auto -o tmp_path_retention_policy=failed

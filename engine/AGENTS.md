@@ -16,5 +16,5 @@ muster's goal is to write as little standalone code as possible. Reuse Hermes, s
 
 - muster has two backends, chosen by `config.standalone`. `hermes muster` uses Hermes. `muster` alone uses files.
 - The files backend (`muster/ledger.py`, `muster/inbox.py`) exists by decision `docs/decisions/2026-11-21-standalone-muster.md`. It is the one approved reimplementation of Hermes features.
-- `ledger.py` must pass `tests/test_kanban_contract.py` on both params. The hermes param runs only with `KANBAN_LIVE=1` (`publish.sh` sets it); set it yourself after changing `ledger.py`, `core.kanban` or the Hermes version.
+- `ledger.py` must pass `tests/test_kanban_contract.py` on both params. The hermes param runs only with `KANBAN_LIVE=1` (`publish.sh` sets it only when `ledger.py`, `core.py` or that test changed since the last release); set it yourself after changing `ledger.py`, `core.kanban` or the Hermes version.
 - No other Hermes feature may be reimplemented.

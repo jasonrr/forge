@@ -7,7 +7,7 @@
     {
       "name": "forge",
       "description": "brainstorm → plan → build in worktrees → adversarial review → PR. /forge:* skills plus a consent-gated SessionStart routing hook.",
-      "source": "./",
+      "source": { "source": "github", "repo": "jasonrr/forge", "ref": "production" },
       "category": "productivity"
     }
   ]

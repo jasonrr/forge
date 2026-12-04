@@ -9,7 +9,7 @@ import { syncBuiltinESMExports } from 'node:module'
 import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pickerHeader, plain, pageFolder, runs, localPictures, serveOf } from './show.mjs'
 
 const SHOW = new URL('./show.mjs', import.meta.url).pathname
-const VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version
+const VERSION = String(Math.floor(statSync(SHOW).mtimeMs / 1000))
 const tmp = () => mkdtempSync(join(tmpdir(), 'forge-show-'))
 
 test('stemOf', () => assert.equal(stemOf('mbp-dev/T2', 'chart'), 'mbp-dev-t2-chart'))
@@ -934,7 +934,7 @@ test('watch --ensure starts the watcher only where the marker is, and replaces o
   // Claude, Codex and omp each have their own copy: the same version from another path is left running.
   const other = join(tmp(), 'show.mjs'); writeFileSync(other, '')
   assert.deepEqual(ensureRig(watcherOf(['node', other, 'watch', VERSION])), { out: 'running', calls: 'hc get forge-show-watch --json\n' })
-  assert.equal(ensureRig(watcherOf(['node', SHOW, 'watch', '999.0.0'])).out, 'running') // never downgrade
+  assert.equal(ensureRig(watcherOf(['node', SHOW, 'watch', '99999999999'])).out, 'running') // never downgrade
   const lost = ensureRig(watcherOf(['node', '/no/such/show.mjs', 'watch', VERSION])) // its worktree was removed
   assert.match(lost.calls, /hc kill forge-show-watch\n/)
   assert.ok(lost.calls.includes(`--name forge-show-watch node ${SHOW} watch ${VERSION}\n`))

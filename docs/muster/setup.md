@@ -326,7 +326,7 @@ After changing Claude Code, the runtime or `muster/roles.py`, run the attack tes
 After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled_codex`.
 After changing pi, omp, `muster/pi.py` or `muster/omp.py`, run `KINDS_LIVE=1 KINDS_LIVE_MODEL_PI=<provider/model> KINDS_LIVE_MODEL_OMP=<provider/model> bash scripts/test-engine.sh tests/test_kinds_live.py::test_a_walled_pi_or_omp_role_writes_its_worktree_and_nothing_else`.
 After changing `muster/ledger.py`, `core.kanban` or the Hermes version, run the real-Hermes ledger contract:
-`KANBAN_LIVE=1 bash scripts/test-engine.sh tests/test_kanban_contract.py` (`publish.sh` always sets it).
+`KANBAN_LIVE=1 bash scripts/test-engine.sh tests/test_kanban_contract.py` (`publish.sh` sets it only when `ledger.py`, `core.py` or that test changed since the last release).
 
 ## Merge, release and the live check
 
