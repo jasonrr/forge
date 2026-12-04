@@ -509,10 +509,9 @@ def role_prepare(run, path, git_dir):
 
 def role_footer(run, contract):
     directory = runs.run_dir(run["card"])
-    claude_kind = core.kind_of(run.get("launch")) == "claude"
     # Another kind's shell puts the worktree's tools first on no PATH muster controls (measured 2026-11-29), so it is
     # told to use their paths.
-    check = "" if claude_kind else "\n" + config.prompt("role-tool-paths")
+    check = "" if core.adapter(core.kind_of(run.get("launch"))).ENV_FILE else "\n" + config.prompt("role-tool-paths")
     return "\n" + config.prompt(contract["prompt"], card=run["card"], repo=run["repo"], branch=run["branch"],
                                 base=run["base"], cache=directory / "cache", scratch=directory / "scratch",
                                 orchestrator=directory / "orchestrator", verify=run.get("verify") or "", command_check=check) + "\n"

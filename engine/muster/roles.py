@@ -155,7 +155,7 @@ def tier(kind, model):
     """The model a role or pipeline session of kind gets for model: haiku, sonnet and opus are Claude Code's own
     names, so for another kind its own `<kind>:<tier>` entry in model_tiers, else the entry with no kind; any other
     name (or "", the harness's default) as given."""
-    if kind == "claude" or model not in config.TIERS:
+    if core.adapter(kind).TIER_NAMES or model not in config.TIERS:
         return model
     found = {}
     for item in config.settings["model_tiers"]:

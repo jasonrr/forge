@@ -28,10 +28,6 @@ IDLE_AFTER = 25
 # s a working pi or omp session may go with no heartbeat (pi_events.ts sends one each 10 s while its model streams or
 # a tool runs) before it is taken as having lost its connection.
 SILENT_AFTER = 60
-# Claude Code's own line for a stalled connection, as a pattern its source text does not match (a session that prints
-# this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
-# still shows the session working.
-LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
 # Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
 RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
@@ -1024,13 +1020,14 @@ def silent(card, rec):
 
 
 def lost(rec):
-    """True when a working Claude session's screen shows LOST. Only a host that can read a screen (hosts' optional
-    `screen(pane)`) says so; a read that fails says nothing."""
+    """True when a working session's screen shows its adapter's LOST line. Only a host that can read a screen (hosts'
+    optional `screen(pane)`) says so; a read that fails says nothing."""
     read = getattr(hosts.of(rec), "screen", None)
-    if read is None or core.kind_of(rec) != "claude":
+    lost_line = core.adapter(core.kind_of(rec)).LOST
+    if read is None or lost_line is None:
         return False
     try:
-        return bool(LOST.search(read(rec["pane"])))
+        return bool(lost_line.search(read(rec["pane"])))
     except core.CommandError:
         return False
 

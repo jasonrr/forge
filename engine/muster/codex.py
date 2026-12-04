@@ -21,6 +21,9 @@ from . import core
 NAME = "Codex"
 DIALOG = False
 PROVIDER_MODELS = False  # a role's model is the name as it is
+TIER_NAMES = False
+ENV_FILE = False
+LOST = None  # no screen line of its own for a lost connection
 # Codex hook -> muster hook event, as claude.hook_settings maps Claude Code's. No SessionEnd: its reason is always
 # "other", so /new or /clear in the TUI would read as the end of the session; the host check ends a run whose pane
 # lost its agent (adhoc.reconcile, runs.issue_runs).

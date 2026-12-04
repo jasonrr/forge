@@ -28,6 +28,9 @@ NAME = "omp"
 EDITS = "read,bash,edit,write,grep,glob"
 TOOLS = {"role-coder": EDITS, "role-planner": EDITS}
 OTHER_TOOLS = "read,bash,write,grep,glob"
+TIER_NAMES = False
+ENV_FILE = False
+LOST = None  # no screen line of its own for a lost connection
 # --no-tools would be tighter but omp refuses it with -e (measured). --auto-approve: a repo's own approval mode never
 # makes the role wait. Measured with these and CONFIG: a worktree's .omp/hooks, .omp/extensions, .omp/settings.json
 # extensions, .omp/mcp.json, .claude/mcp.json, .cursor/mcp.json, .vscode/mcp.json and .mcp.json ran nothing.

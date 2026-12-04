@@ -831,3 +831,9 @@ def test_each_adapter_gives_its_role_env(tmp_path):
 def test_each_adapter_states_its_role_checks(tmp_path):
     assert [core.adapter(k).PROVIDER_MODELS for k in config.KINDS] == [False, False, True, True]
     assert claude.check_role({"opus"}, tmp_path, "main") is None
+
+
+def test_only_claude_has_tier_names_an_env_file_and_a_lost_line():
+    assert [core.adapter(k).TIER_NAMES for k in config.KINDS] == [True, False, False, False]
+    assert [core.adapter(k).ENV_FILE for k in config.KINDS] == [True, False, False, False]
+    assert [core.adapter(k).LOST is None for k in config.KINDS] == [False, True, True, True]

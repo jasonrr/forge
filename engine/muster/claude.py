@@ -8,6 +8,12 @@ from . import sandbox
 NAME = "Claude"
 DIALOG = True  # AskUserQuestion and permission dialogs, answered by bridge.py
 PROVIDER_MODELS = False  # a role's model is the name as it is
+TIER_NAMES = True  # haiku, sonnet and opus are its own model names (roles.tier)
+ENV_FILE = True  # its shell commands source CLAUDE_ENV_FILE, so env.sh puts the worktree's tools first on PATH
+# Claude Code's own line for a stalled connection, as a pattern its source text does not match (a session that prints
+# this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
+# still shows the session working.
+LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
 # Claude Code notification_type values that mean a dialog waits on a person. Not idle_prompt: Claude
 # sends it while background work runs and after the job is done (F11).
 ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog|worker_permission_prompt"
