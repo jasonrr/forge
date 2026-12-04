@@ -37,6 +37,7 @@ RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
+NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them once the card is ready
 QUESTION_HEADER = "Pipeline"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
@@ -938,20 +939,18 @@ def advance(run):
             if conflicts.over(run, state):
                 return
         if state["step"] == "build":
-            return build_step(run, state)  # no request and no step session
+            return STEPS["build"](run, state)  # no request and no step session
         if state["request"] and not answer(run, state):
             return
-        if state["step"] == "root-cause":
-            return ask_root_cause(run, state)  # no session to wait for
-        if state["step"] == "land":
-            return conflicts.land(run, state)  # no session to wait for
+        if state["step"] in NO_SESSION:
+            return STEPS[state["step"]](run, state)  # no session to wait for
         tasks = state["tasks"]
         if state["step"] in TASK_STEPS and (state["at"] >= len(tasks) or tasks[state["at"]]["state"] != "pending"):
             return next_task(run, state)  # a crash after a skip or a tick was saved
         if state["branch_skipped"] and state["step"] in BRANCH_STEPS:
             return goto(run, state, "conclude")  # a crash after a branch skip was saved
         if state["step"] == "conclude" and skipped(state):
-            return conclude_step(run, state)  # no session to wait for
+            return STEPS["conclude"](run, state)  # no session to wait for
         try:
             wanted = {"branch-review": len(state["lenses"]),
                       "plan-review": 1 if state.get("plan_recheck") else len(PLAN_LENSES)}.get(state["step"], 1)
@@ -1607,12 +1606,6 @@ def fix_it(run, state):
     state.update(design=name, note=None, feedback=None)
     answered(run, state)
     goto(run, state, "plan")
-
-
-STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step, "coder": coder_step,
-         "review": review_step,
-         "branch-review": branch_review_step,
-         "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step}
 
 
 def fix(run, state, feedback, found=None):
@@ -2380,3 +2373,17 @@ def build_finish(run, state):
             runs.log(f"{card} pipeline: no wait card for the Build question: {error}")
     state["step"] = "finished"
     save(card, state)
+
+
+def land_step(run, state):
+    """Land a finished run's reviewed change on its pull request."""
+    from . import conflicts  # lazy: conflicts imports pipeline
+
+    return conflicts.land(run, state)
+
+
+STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step, "coder": coder_step,
+         "review": review_step,
+         "branch-review": branch_review_step,
+         "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step,
+         "build": build_step, "root-cause": ask_root_cause, "land": land_step}
