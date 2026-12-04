@@ -15,6 +15,9 @@ muster = "muster.cli:standalone"
 [tool.setuptools]
 packages = ["muster", "muster.channels", "muster.hosts"]
 
+[tool.setuptools.package-data]
+muster = ["gitleaks.toml"]
+
 [dependency-groups]
 dev = ["pytest>=8", "pytest-xdist>=3"]
 
