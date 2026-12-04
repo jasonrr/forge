@@ -37,6 +37,7 @@ RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
+NO_SESSION = ("build", "root-cause", "land")  # steps that start no session; advance runs them once the card is ready
 QUESTION_HEADER = "Pipeline"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
@@ -1609,12 +1610,6 @@ def fix_it(run, state):
     goto(run, state, "plan")
 
 
-STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step, "coder": coder_step,
-         "review": review_step,
-         "branch-review": branch_review_step,
-         "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step}
-
-
 def fix(run, state, feedback, found=None):
     """One more fix round for the task, or the end of them. found: the blocking findings of a review, None after a
     failed check or a task's first review (never parked: no fix round has run on those findings yet)."""
@@ -2380,3 +2375,17 @@ def build_finish(run, state):
             runs.log(f"{card} pipeline: no wait card for the Build question: {error}")
     state["step"] = "finished"
     save(card, state)
+
+
+def land_step(run, state):
+    """The land step of a conflicts run: conflicts.land does the work."""
+    from . import conflicts  # lazy: conflicts imports pipeline
+
+    return conflicts.land(run, state)
+
+
+STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step, "coder": coder_step,
+         "review": review_step,
+         "branch-review": branch_review_step,
+         "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step,
+         "build": build_step, "root-cause": ask_root_cause, "land": land_step}
