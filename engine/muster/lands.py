@@ -38,3 +38,30 @@ def parks(run):
     """Whether findings with no p1 left at a task's round limit may be parked in an issue and the task ticked. Never in
     a conflict run: a resolution a review still blocks is not landed, the run asks instead."""
     return not run.get("lands")
+
+
+STOP_SAYS = ("End the run here. The pull request stays as it is, with its conflicts. What this run changed is saved as a "
+             "patch file in the run's folder.")
+
+
+def stop_says(run, default):
+    """What the Stop choice says: the pull request keeps its conflicts, for a conflict run."""
+    return STOP_SAYS if run.get("lands") else default
+
+
+def can_skip(run):
+    """Whether a stop offers Skip. Never in a conflict run: half a merge is no merge, so a Skip typed anyway stops it."""
+    return not run.get("lands")
+
+
+def stopped_says(run):
+    """What a stopped conflict run's blocked card says about the pull request; None for any other run."""
+    if run.get("lands"):
+        return f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this card."
+    return None
+
+
+def after_tasks(run):
+    """The step after the last task when it is not the usual one: a conflict run lands, with no branch review, since
+    its task's review read the whole resolution."""
+    return "land" if run.get("lands") else None

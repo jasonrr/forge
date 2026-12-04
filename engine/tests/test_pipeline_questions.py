@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import muster.adhoc as adhoc
+import muster.lands as lands
 import muster.pipeline as pipeline
 from tests.test_pipeline_bug import CAUSE, asked, bug, deployed  # noqa: F401 - fixtures
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
@@ -30,6 +31,16 @@ def test_a_stop_has_three_choices_and_a_pick(pipe):
     at = [q["text"].index(s) for s in ("What you need to decide: what the run does next.", "Task 1 of 2, *Do part one*: ",
                                        "Muster would pick Retry: ")]
     assert at == sorted(at)
+
+
+def test_a_conflict_runs_stop_has_no_skip(pipe):
+    lands_on = {"card": "t_0", "pr": "https://github.com/o/r/pull/9", "branch": "feat/y", "head": "a" * 40,
+                "base": "b" * 40}
+    pipeline.stop({**run(pipe), "lands": lands_on}, state(pipe), "the coder changed nothing for this task", "unchanged")
+    [req] = requests(pipe)
+    q = req["questions"][0]
+    assert req["choices"] == [["Retry", "Stop the pipeline"]]
+    assert [o["description"] for o in q["options"]][-1] == lands.STOP_SAYS
 
 
 @pytest.mark.parametrize("where, role, words", [

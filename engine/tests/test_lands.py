@@ -51,3 +51,19 @@ def test_a_conflict_run_names_its_task_by_title():
 
 def test_a_conflict_run_never_parks():
     assert lands.parks(RUN) and not lands.parks(LANDS)
+
+
+def test_a_conflict_runs_stop_offers_no_skip_and_says_the_pull_request_keeps_its_conflicts():
+    assert lands.can_skip(RUN) and not lands.can_skip(LANDS)  # half a merge is no merge
+    assert lands.stop_says(RUN, "usual") == "usual"
+    assert lands.stop_says(LANDS, "usual") == lands.STOP_SAYS == (
+        "End the run here. The pull request stays as it is, with its conflicts. What this run changed is saved as a "
+        "patch file in the run's folder.")
+    assert lands.stopped_says(RUN) is None
+    assert lands.stopped_says(LANDS) == ("The pull request keeps its conflicts: https://github.com/o/r/pull/9. To have "
+                                         "muster try again, archive this card.")
+
+
+def test_a_conflict_run_lands_after_its_task():
+    assert lands.after_tasks(LANDS) == "land"  # the task's review read the whole resolution
+    assert lands.after_tasks(RUN) is None

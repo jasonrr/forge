@@ -46,8 +46,6 @@ SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
                 "changed from it) {what}.",
     "debug": "There is no cause to go on with, so this ends the run, like Stop.",
 }
-LANDS_STOP_SAYS = ("End the run here. The pull request stays as it is, with its conflicts. What this run changed is saved "
-                   "as a patch file in the run's folder.")
 RETRY_SAYS = "Run this step again with a fresh agent. To give it a hint, type the hint instead of tapping."
 STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a draft."
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
@@ -1714,8 +1712,8 @@ def next_task(run, state):
 def finish_tasks(run, state):
     """Every task is done or skipped: the branch review, or straight to the end when nothing was built."""
     state["at"] = len(state["tasks"])
-    if run.get("lands"):  # the task's review read the whole resolution
-        return goto(run, state, "land")
+    if step := lands.after_tasks(run):
+        return goto(run, state, step)
     if not any(t["state"] == "done" for t in state["tasks"]):
         return goto(run, state, "conclude")
     every = lenses(review_lenses(run))
@@ -1814,8 +1812,8 @@ def stop(run, state, why, code=None, unpushed=False):
                    {"label": "Skip",
                     "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
                     SKIP_SAYS.get(state["step"], SKIP_SAYS[None])},
-                   {"label": "Stop the pipeline", "description": LANDS_STOP_SAYS if run.get("lands") else STOP_SAYS}]
-        if run.get("lands"):
+                   {"label": "Stop the pipeline", "description": lands.stop_says(run, STOP_SAYS)}]
+        if not lands.can_skip(run):
             del options[1]  # half a merge is no merge
         # No core.display: the channel applies it to question text itself (channels/shared.py).
         req = decisions.create(
@@ -1916,7 +1914,7 @@ def act(run, state):
 def skip(run, state):
     if state.get("by") == "orchestrator":
         state["skipped_by"] = WHO
-    if state["step"] == "debug" or run.get("lands"):
+    if state["step"] == "debug" or not lands.can_skip(run):
         return halt(run, state)  # no root cause, or no merge, to go on with
     if state["step"] in PLAN_STEPS:  # never publish.discard here: it would drop the plan file
         if state["step"] == "plan":
@@ -1975,9 +1973,8 @@ def halt(run, state):
     close_sessions(run, state)
     close_orchestrator(run, state)
     if events.status(card) == "ready":
-        pr = (f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this card."
-              if run.get("lands") else f"The pull request stays a draft: {state['pr']}" if state["pr"] else
-              "No pull request was opened." + saved(card))
+        pr = lands.stopped_says(run) or (f"The pull request stays a draft: {state['pr']}" if state["pr"] else
+                                         "No pull request was opened." + saved(card))
         core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}")
     if run.get("lands"):
         from . import conflicts  # lazy: conflicts imports pipeline
