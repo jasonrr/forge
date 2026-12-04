@@ -31,3 +31,4 @@ None.
 ## Deviations
 
 - T1 commit 9d43878 — deviation: the review cycle in `rereview` is now counted, not read from the newest request; the two differ only for a recommendation tapped after a later send-back — parked: none
+- T2 commit d90d8df — deviation: none — parked: none
