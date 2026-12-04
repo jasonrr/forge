@@ -1,0 +1,48 @@
+"""pulls: the one reader of a branch's pull requests. A fork's pull request with the same branch name is never the run's."""
+
+import json
+
+import pytest
+
+from muster import core, pulls
+
+OWN = {"number": 9, "url": "https://github.com/o/r/pull/9", "state": "OPEN", "isCrossRepository": False}
+FORK_OPEN = {"number": 10, "url": "https://github.com/o/r/pull/10", "state": "OPEN", "isCrossRepository": True}
+FORK_MERGED = {"number": 11, "url": "https://github.com/o/r/pull/11", "state": "MERGED", "isCrossRepository": True}
+
+
+@pytest.fixture
+def gh(monkeypatch):
+    """core.run as gh: `gh pr list` answers gh["prs"]; git answers HEAD "h1" and a clean tree."""
+    seen = {"calls": [], "prs": []}
+
+    def fake(argv, env=None, **_):
+        seen["calls"].append((argv, env))
+        if argv[:3] == ["gh", "pr", "list"]:
+            return json.dumps(seen["prs"])
+        if argv[0] == "git":
+            return "h1\n" if "rev-parse" in argv else ""
+        raise AssertionError(argv)
+    monkeypatch.setattr(core, "run", fake)
+    return seen
+
+
+@pytest.mark.parametrize("fork", [FORK_OPEN, FORK_MERGED])
+def test_a_forks_pull_request_with_the_same_branch_name_is_never_the_runs(gh, fork):
+    gh["prs"] = [fork, OWN]
+    assert pulls.of_branch("o/r", "feat/x") == [OWN]
+
+
+def test_a_pull_request_with_no_fork_field_is_the_repositorys_own(gh):
+    gh["prs"] = [{"url": "u", "state": "OPEN"}]
+    assert pulls.of_branch("o/r", "feat/x") == [{"url": "u", "state": "OPEN"}]
+
+
+def test_it_asks_gh_for_every_state_of_the_branch_in_the_runs_repository(gh):
+    env = {"GH_CONFIG_DIR": "/bot"}
+    pulls.of_branch("o/r", "feat/x", env=env)
+    [(argv, used)] = gh["calls"]
+    assert argv == ["gh", "pr", "list", "-R", "o/r", "--head", "feat/x", "--state", "all", "--json", pulls.FIELDS]
+    assert used is env
+    assert {"isCrossRepository", "number", "url", "state", "title", "isDraft", "headRefOid", "baseRefName",
+            "closedAt", "mergedAt", "mergeCommit", "mergeable"} == set(pulls.FIELDS.split(","))
