@@ -418,6 +418,13 @@ def test_a_rule_that_cannot_be_read_keeps_waiting_until_the_hour_is_up(acts, mon
         assert req["rule"]["why"] == "the rule could not be checked (gh: HTTP 401)"
 
 
+def test_a_notice_whose_card_does_not_read_back_as_done_is_not_taken(home, monkeypatch):
+    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: None)
+    board = {"create": {"id": "t_n", "status": "ready"}, "show": {"task": {"status": "ready"}}}
+    monkeypatch.setattr(core, "kanban", lambda verb, *a: json.dumps(board.get(verb, {})))
+    assert release.notice("t_1", "k", "T", "line") is False
+
+
 def test_a_notice_says_whether_the_board_took_it(home, monkeypatch):
     monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: None)
     monkeypatch.setattr(core, "kanban", lambda *a: json.dumps({"id": "t_n", "status": "done"}))

@@ -21,7 +21,7 @@ import time
 import urllib.parse
 from pathlib import Path
 
-from . import config, core, launcher
+from . import cards, config, core, launcher
 
 
 def approval(events):
@@ -439,7 +439,7 @@ def hand_off_bug(repo, issue, card, event=None):
 def need_design(repo, issue, card, event):
     """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it, and wake the
     coordinator with a card of its own, as events.review does for a design version. Safe to repeat."""
-    from . import events, runs
+    from . import runs
 
     number, short, directory = issue["number"], config.repos()[repo][1], core.intake_dir() / card
     record = {"card": card, "repo": repo, "issue": number, "title": issue["title"], "event": event["id"], "cue": None}
@@ -449,15 +449,10 @@ def need_design(repo, issue, card, event):
             core.save_json(directory / NEEDED, record)
             launcher.topic(card, repo, issue["title"], issue=number)
             core.subscribe(card, card)  # first, so a failure below blocks a card that pings the human
-            cue = json.loads(core.kanban(
-                "create", "--body", f"{cue_text} ledger {card} | https://github.com/{repo}/issues/{number}\n"
-                + core.PROVENANCE, "--idempotency-key", f"design-needed:{card}", "--created-by", core.CREATED_BY,
-                "--json", "--", f"{short}#{number}: design needed"))
-            core.save_json(directory / NEEDED, {**record, "cue": cue["id"]})
-            if cue["status"] == "ready":
-                core.subscribe(cue["id"], card, mode="wake")
-                core.kanban("complete", cue["id"], "--summary", cue_text[:200])
-                events.expect(cue["id"], "done", "design-needed")
+            cards.post(
+                cards.WAKE, card, f"design-needed:{card}", f"{short}#{number}: design needed",
+                f"{cue_text} ledger {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",
+                cue_text[:200], made=lambda cue: core.save_json(directory / NEEDED, {**record, "cue": cue}))
     except runs.ERRORS as error:
         return hand_off_failed(repo, number, card, "design-needed card", error)
     print(f"{repo}#{number} task {card}: design needed")
