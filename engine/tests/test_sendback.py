@@ -31,3 +31,18 @@ def test_another_commit_is_covered_by_any_request_that_carries_it():
     sent = req(at=5)
     assert sendback.covered([sent, req(kind="build", head="new", at=4)], sent, "new")
     assert not sendback.covered([sent], sent, "new")
+
+
+@pytest.mark.parametrize("times, state", [
+    ({}, None),
+    ({"revision": 5, "review": 6}, None),  # the revision is under review
+    ({"revision": 5, "proposal": 6}, None),  # a new design version answered it
+    ({"revision": 5, "review": 4, "prompt": 5}, "pending"),
+    ({"revision": 5, "prompt": 5, "tool": 4}, "pending"),  # that tool ran before the send-back
+    ({"revision": 5, "prompt": 5, "tool": 7}, "working"),
+    ({"revision": 5, "prompt": 5, "tool": 7, "stop": 8}, "working"),  # no note: muster may still publish it
+    ({"revision": 5, "prompt": 5, "tool": 7, "stop": 8, "blocked": 9}, "blocked"),
+    ({"revision": 5, "prompt": 10, "tool": 7, "stop": 8, "blocked": 9}, "working"),  # the human answered in the pane
+])
+def test_what_followed_a_send_back(times, state):
+    assert sendback.state(times) == state

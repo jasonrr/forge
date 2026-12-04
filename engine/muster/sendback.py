@@ -21,3 +21,14 @@ def covered(requests, sent, commit):
     """Whether a request already carries this commit. For the commit that was sent back, only one made since counts."""
     return any(r.get("head") == commit and (commit != sent.get("head") or r["created_at"] > sent["created_at"])
                for r in requests)
+
+
+def state(times):
+    """What the builder's revision is: None (none is due), "blocked" (its turn ended and left a blocked note), "working"
+    (a tool ran since the delivery) or "pending". A design's revisions count too."""
+    sent, tool, stop = times.get("revision", 0), times.get("tool", 0), times.get("stop", 0)
+    if sent <= max(times.get("review", 0), times.get("proposal", 0)):
+        return None
+    if max(tool, times.get("prompt", 0)) < stop <= times.get("blocked", 0):
+        return "blocked"
+    return "working" if tool > sent else "pending"
