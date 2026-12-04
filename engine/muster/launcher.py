@@ -16,7 +16,7 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import config, core, hosts
+from . import config, core, hosts, pulls
 from .hosts import DELIVERED, READY
 
 
@@ -146,8 +146,7 @@ def note(rec, what):
 
 def pull_requests(repo, branch):
     """Open or merged pull requests from the branch: work a relaunch must not run over."""
-    prs = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all", "--json", "url,state"]))
-    return [pr["url"] for pr in prs if pr.get("state") in ("OPEN", "MERGED")]
+    return [pr["url"] for pr in pulls.of_branch(repo, branch) if pr.get("state") in ("OPEN", "MERGED")]
 
 
 @contextlib.contextmanager

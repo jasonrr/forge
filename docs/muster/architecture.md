@@ -13,10 +13,10 @@ This page shows how a piece of work moves through muster's code. The [README](..
 3. **Agent events.** The pane's Claude Code hooks run `hermes muster hook <event>` (`events.hook`); an ad-hoc pane passes `--card`, which goes to `adhoc.hook`. Every event is saved to the run's outbox first (`runs.enqueue`), then delivered in order (`runs.drain`). An issue run's events go through `events.replay`, an ad-hoc run's through `adhoc.deliver`. The `flush` cron (`runs.flush`) retries anything a hook could not deliver. For ad-hoc runs, it also notices hooks that never ran (`adhoc.reconcile`).
 4. **Human decisions.** When the builder asks a question or needs approval, the hook records a request in `muster.decisions` (`bridge` waits on permission prompts). The gateway shows the request in Telegram or Slack (`gateway`, `channels`) and passes the human's answer back. A finished build or design gets the coordinator's recommendation (`hermes muster recommend` / `recommend-design`). The human's tap carries it out (`decisions.execute`).
 5. **Verified completion.** A turn end alone is not success. An issue run's card completes when the builder runs `hook done <PR url>` and gh names the run's branch as that pull request's head (`events`). An ad-hoc run's card completes only when:
-   - exactly one open or merged, non-draft pull request from its branch into its base has the worktree's HEAD as its head, and
+   - exactly one open or merged, non-draft pull request from its branch into its base (never a fork's branch of the same name) has the worktree's HEAD as its head, and
    - no tracked file has uncommitted changes.
 
-   `adhoc.verify` checks both conditions on the `stop` hook and on the flush, and `adhoc.complete` completes the card.
+   `adhoc.verify` checks both conditions, reading the pull requests through `pulls.of_branch`, on the `stop` hook and on the flush, and `adhoc.complete` completes the card.
 6. **Activation handoff.** A merge is not activation. Every merge Muster learns of (the Merge tap in `decisions._merge`, its recovery, and a merge made elsewhere, which `cleanup.resolve` finds) calls `decisions.handoff`: the coordinator's checked handoff for that head, else "activation unknown", on one Activate card per merged head. The card, not the run's final status line, is the current record.
 7. **Resource cleanup.** The `cleanup` cron (`cleanup.cleanup`) closes a finished workspace once its work is merged and its panes have been quiet. It first backs up anything that would be lost.
 

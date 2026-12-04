@@ -16,6 +16,7 @@ import muster.hosts.herdr as herdr
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.progress as progress
+import muster.pulls as pulls
 from tests.fake_herdr import World
 
 HOOK = ["muster", "hook", "--card", "t_card"]
@@ -551,9 +552,12 @@ def test_a_missing_prompt_file_fails_the_launch_before_any_agent_starts(world, m
     assert not herdr_calls(world, "agent", "start") and not herdr_calls(world, "agent", "prompt")
 
 
-def test_pull_requests_name_the_open_and_merged_ones_not_a_closed_one(world):
-    world.prs = [{"url": "u1", "state": "OPEN"}, {"url": "u2", "state": "MERGED"}, {"url": "u3", "state": "CLOSED"}]
+def test_pull_requests_name_the_open_and_merged_ones_not_a_closed_one(monkeypatch):
+    asked = []
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: asked.append((repo, branch, env)) or [
+        {"url": "u1", "state": "OPEN"}, {"url": "u2", "state": "MERGED"}, {"url": "u3", "state": "CLOSED"}])
     assert launcher.pull_requests("o/r", "fix/x") == ["u1", "u2"]
+    assert asked == [("o/r", "fix/x", None)]
 
 
 def test_close_tab_removes_the_pane_and_a_second_close_runs_no_command(world):

@@ -10,7 +10,7 @@ import os
 import shlex
 import time
 
-from . import adhoc, config, core, decisions, launcher, orchestrator, progress, publish, runs, status
+from . import adhoc, config, core, decisions, launcher, orchestrator, progress, publish, pulls, runs, status
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -223,8 +223,7 @@ def by_branch(repo, branch):
     completion was recorded (adhoc.complete writes no review file for it). No branch, as a debugger run's: None."""
     if not branch:
         return None
-    found = json.loads(core.run(["gh", "pr", "list", "--repo", repo, "--head", branch, "--state", "all",
-                                 "--json", FIELDS]))
+    found = pulls.of_branch(repo, branch)
     return max(found, key=lambda pr: pr["number"]) if found else None
 
 
@@ -1378,8 +1377,7 @@ def revert_pr(repo, rec):
     d = rec["deploy"]
     sha, base, revert = d["sha"], rec["base"], d["revert"]
     branch, reverted = f"fix/revert-{sha[:7]}", list(reversed(d["commits"]))
-    prs = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all", "--json",
-                               "url,state,headRefOid,isCrossRepository,baseRefName"], env=publish.bot_env()))
+    prs = pulls.of_branch(repo, branch, env=publish.bot_env())
     url = next((pr["url"] for pr in prs if pr["state"] in ("OPEN", "MERGED") and ours(pr, rec)), None)
     if url is None:
         clone = config.repos()[repo][0]
