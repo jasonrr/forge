@@ -27,6 +27,7 @@ LOST = None  # no screen line of its own for a lost connection
 ROLE_HOSTS = None  # the hosts a role can start on; None: every host
 EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = False  # it registers no SessionEnd hook (HOOKS)
+SESSION_CREDENTIAL = False
 # Codex hook -> muster hook event, as claude.hook_settings maps Claude Code's. No SessionEnd: its reason is always
 # "other", so /new or /clear in the TUI would read as the end of the session; the host check ends a run whose pane
 # lost its agent (adhoc.reconcile, runs.issue_runs).

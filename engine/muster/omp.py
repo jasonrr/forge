@@ -34,6 +34,7 @@ LOST = None  # no screen line of its own for a lost connection
 ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
 EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = True
+SESSION_CREDENTIAL = True  # True: each write makes a session agent directory holding a credential (pi.forget)
 # --no-tools would be tighter but omp refuses it with -e (measured). --auto-approve: a repo's own approval mode never
 # makes the role wait. Measured with these and CONFIG: a worktree's .omp/hooks, .omp/extensions, .omp/settings.json
 # extensions, .omp/mcp.json, .claude/mcp.json, .cursor/mcp.json, .vscode/mcp.json and .mcp.json ran nothing.

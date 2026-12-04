@@ -17,6 +17,7 @@ LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d"
 ROLE_HOSTS = None  # the hosts a role can start on; None: every host
 EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = True
+SESSION_CREDENTIAL = False
 # Claude Code notification_type values that mean a dialog waits on a person. Not idle_prompt: Claude
 # sends it while background work runs and after the job is done (F11).
 ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog|worker_permission_prompt"

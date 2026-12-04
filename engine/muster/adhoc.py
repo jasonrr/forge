@@ -287,7 +287,7 @@ def reconcile(run):
     agent = hosts.of(run.get("launch")).agent(run["pane"])  # a host failure raises: unknown, try at the next flush
     kind = core.kind_of(run.get("launch"))
     if agent is None or agent.get("agent") != kind:
-        if kind in ("pi", "omp"):  # killed before its extension could report the end: its credential goes here
+        if core.adapter(kind).SESSION_CREDENTIAL:  # killed before its extension could report the end: its credential goes here
             with launcher.launch_lock(directory):  # a recover makes the next agent directory under it
                 pi.forget(directory)
         runs.enqueue(card, "session-end", "the pane's agent is gone" if agent is None

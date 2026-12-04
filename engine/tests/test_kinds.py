@@ -852,3 +852,7 @@ def test_each_adapter_states_its_hosts_and_events(monkeypatch):
             assert refusal is None
         else:
             assert {"herdr": "issues/105", "orca": "issues/104"}[host] in refusal
+
+
+def test_only_pi_and_omp_sessions_carry_a_credential():
+    assert [core.adapter(k).SESSION_CREDENTIAL for k in config.KINDS] == [False, False, True, True]

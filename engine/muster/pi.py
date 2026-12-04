@@ -31,6 +31,7 @@ LOST = None  # no screen line of its own for a lost connection
 ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
 EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = True
+SESSION_CREDENTIAL = True  # True: each write makes a session agent directory holding a credential (pi.forget)
 EXTENSION = Path(__file__).resolve().with_name("pi_events.ts")
 # A role's --tools, by its prompt (roles.ROLES), in pi's names (pi 1.7 --help: read, bash, edit, write, grep, find,
 # ls). The coder and the planner edit (roles.ROLES gives both Edit); the debugger and reviewer write their report whole.
