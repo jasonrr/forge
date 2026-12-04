@@ -16,9 +16,7 @@ fi
 root="$(dirname "$common")"
 # Not a linked worktree: git knows the folder itself (a submodule's git folder is elsewhere).
 [ "$(git rev-parse --path-format=absolute --git-dir)" = "$common" ] && root="$(git rev-parse --show-toplevel 2>/dev/null || echo "$root")"
-remote="$(git remote)" # the only one, whatever its name; of several, only origin: another can be a contributor's fork
-case "$remote" in ""|*$'\n'*) remote=origin ;; esac
-refs="remotes/$remote/main remotes/$remote/HEAD remotes/$remote/master"
+refs="remotes/origin/main remotes/origin/HEAD remotes/origin/master remotes/upstream/main remotes/upstream/HEAD remotes/upstream/master" # no other remote: it can be a contributor's fork
 [ -n "$(git for-each-ref --count=1 refs/remotes)" ] || refs="$refs heads/main heads/master heads/$(git config init.defaultBranch)" # once anything is fetched, a local main can be any branch
 for ref in $refs; do
   base="$(git rev-parse -q --verify "refs/$ref" 2>/dev/null)" && break

@@ -603,3 +603,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## muster: cleanup-tracebacks (PR #246, 2026-12-03)
 
 - muster: an `except` that turns an error into `NotReady` (cleanup's `owner_free`) → the handlers that print a traceback never see the original error; call `trace(error)` before the new raise.
+
+## dev-loop-main-ref (PR #273, 2026-12-03)
+
+- A remote that is not `origin` or `upstream` can be a contributor's fork or a push target, even when it is the only one → never read a permission from its `main`.
+- `git rev-parse` fails in the same way for "no repository" and "git refuses this one" → match the text "not a git repository (or any" under `LC_ALL=C` before you read a file as one no branch can write.
