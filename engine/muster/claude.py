@@ -3,6 +3,8 @@ import re
 import shlex
 from pathlib import Path
 
+from . import sandbox
+
 NAME = "Claude"
 DIALOG = True  # AskUserQuestion and permission dialogs, answered by bridge.py
 # Claude Code notification_type values that mean a dialog waits on a person. Not idle_prompt: Claude
@@ -47,11 +49,10 @@ def role_settings(hook_cmd: list[str], contract: dict) -> dict:
     dontAsk (28 of 47 role sessions, 2026-11-29).
     """
     settings = hook_settings(hook_cmd)
+    # The file and network rules are the shared profile's, so a fix there reaches Claude's roles too.
     settings["sandbox"] = {
         "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
-        "filesystem": {"denyRead": list(contract["hidden"]), "allowRead": list(contract["reads"]),
-                       "allowWrite": list(contract["writes"]), "denyWrite": list(contract["locked"])},
-        "network": {"allowedDomains": list(contract["network"]), "allowLocalBinding": bool(contract.get("loopback"))},
+        **sandbox.profile(contract),
     }
     writing = bool({"Edit", "Write"} & set(contract["tools"]))
     edits = contract["writes"] if writing else []

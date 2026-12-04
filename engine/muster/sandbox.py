@@ -2,7 +2,7 @@
 
 Muster uses it for every command that executes what an agent wrote (a run's verify command) and for a repo's
 role_prepare command. The pane's own shell commands are walled by Claude Code's sandbox settings (claude.role_settings),
-which take the same contract.
+which are built from the same profile.
 """
 
 import shlex
@@ -26,9 +26,10 @@ def srt():
 
 
 def profile(contract):
-    """srt's settings: hidden paths unreadable, the contract's reads re-opened, writes only where it says (never
-    where it locks), its domains only. Cut test for configd: without it role_prepare's `uv sync` hangs until the
-    launch gives up; the service only reports network configuration, it writes nothing."""
+    """srt's settings, and the rules in Claude Code's sandbox block (the same keys): hidden paths unreadable, the
+    contract's reads re-opened, writes only where it says (never where it locks), its domains only. Cut test for
+    configd: without it role_prepare's `uv sync` hangs until the launch gives up; the service only reports network
+    configuration, it writes nothing."""
     return {
         "network": {"allowedDomains": list(contract["network"]), "deniedDomains": [],
                     "allowLocalBinding": bool(contract.get("loopback")),

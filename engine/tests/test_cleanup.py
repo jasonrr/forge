@@ -860,6 +860,37 @@ def test_malformed_worktree_entry_is_reported_without_crashing(world, capsys):
     assert world.path in quiet_state()  # the well-formed worktree was still evaluated
 
 
+@pytest.mark.parametrize("error, traced", [(KeyError("card"), True), (core.CommandError("gh: exit 1"), False)])
+def test_an_unexpected_error_prints_its_traceback_and_a_failed_command_does_not(world, monkeypatch, capsys, error, traced):
+    world.spaces["wY"] = {"label": "L", "panes": {"wY:p1": "term_y"}}
+    cleanup.owned_dir().mkdir()
+    (cleanup.owned_dir() / "y.json").write_text(json.dumps(
+        {"kind": "analysis", "workspace": "wY", "label": "L", "cwd": "/x", "terminal": "term_y"}))
+
+    def coding(*args, **kwargs):
+        raise error
+    monkeypatch.setattr(cleanup, "coding", coding)
+    assert main([]) == 1
+    out = capsys.readouterr().out
+    assert f"kept, check failed: {error}" in out
+    assert ("Traceback" in out) == traced
+    assert not traced or ("in coding\n" in out and "KeyError: 'card'" in out)
+    assert list(quiet_state()) == ["wY:term_y"]  # the next workspace was still checked, and its state saved
+
+
+def test_an_unexpected_error_while_reading_a_runs_owner_prints_its_traceback(capsys):
+    decisions.root().mkdir(parents=True)
+    (decisions.root() / "damaged.json").write_text("[]")
+    with pytest.raises(cleanup.NotReady, match="run ownership unknown"):
+        cleanup.owner_free("t_1")
+    assert "AttributeError: 'list' object" in capsys.readouterr().out
+
+
+def test_a_printed_traceback_redacts_anything_shaped_like_a_github_token(capsys):
+    cleanup.trace(KeyError("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
+    assert "KeyError: '[redacted]'" in capsys.readouterr().out
+
+
 # 17. ad-hoc coding runs, and hand-written records ----------------------------
 
 def test_an_ad_hoc_run_worktree_is_removed_from_its_run_registry(world):

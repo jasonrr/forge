@@ -559,7 +559,7 @@ Sections whose heading starts `muster:` came from `jasonrr/hermes-muster` before
 - A skill that reads a new line from the gitignored dev-loop file inherits whatever seeding that skill does: build and review-branch copy the file into a fresh worktree, plan does not → a new dev-loop line read by plan is silently absent in a /forge:start worktree (issue #204).
 ## muster: srt and uv (issue #199, 2026-12-02)
 
-- A role_prepare `uv sync` inside srt hung until the launch gave up ("no answer in 300 s"), while `curl` to the same host through the same wall answered in 0.3 s → uv's HTTP client asks macOS for its proxy settings (`SCDynamicStoreCreateWithOptions`, mach service `com.apple.SystemConfiguration.configd`) and srt's Seatbelt profile blocks that lookup by waiting, not by failing. `sandbox.profile` allows that one service. When a tool hangs inside the wall and works outside it, `sample <pid>` names the blocked call.
+- A role_prepare `uv sync` inside srt hung until the launch gave up ("no answer in 300 s"), while `curl` to the same host through the same wall answered in 0.3 s → uv's HTTP client asks macOS for its proxy settings (`SCDynamicStoreCreateWithOptions`, mach service `com.apple.SystemConfiguration.configd`) and srt's Seatbelt profile blocks that lookup by waiting, not by failing. `sandbox.profile` allows that one service, for srt and (since #244) for Claude Code's own sandbox, which takes the same keys. When a tool hangs inside the wall and works outside it, `sample <pid>` names the blocked call.
 
 ## muster: orca-host-live (2026-12-02)
 
@@ -599,3 +599,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Claude Code replaces `$1` in skill text with a skill argument, so plan's shell function ran `dir=--decide` → put no positional parameter in a skill's shell block.
 - macOS `tr` in a UTF-8 locale stops at a byte that is not UTF-8 and the rest of the file is lost → run `LC_ALL=C tr` on text a person wrote.
 - A dialog that reads its defaults in the background can change them between the click and the launch → ignore a read that ends while a launch runs.
+## muster: cleanup-tracebacks (PR #246, 2026-12-03)
+
+- muster: an `except` that turns an error into `NotReady` (cleanup's `owner_free`) → the handlers that print a traceback never see the original error; call `trace(error)` before the new raise.
