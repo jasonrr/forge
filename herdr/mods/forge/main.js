@@ -965,16 +965,16 @@ export default class Forge extends View {
   // the pull that brings the merged file back. Home does it on each refresh, so no dialog has to stay open. The one repo write Home makes itself.
   async sweepDrafts({ root, on, data }) {
     const files = (data.drafts ?? []).flatMap((d) => [d.plan, d.design]).filter(Boolean);
-    const branches = (this.musterOf(on)?.runs ?? []).filter((r) => r.clone === root).map((r) => r.branch);
-    if (files.length && branches.length) await exec("sh", ["-c", SWEEP_SCRIPT, "sh", branches.join(" "), ...files], { cwd: root, on, timeout: 20000 }).catch(() => null); // not run: the next refresh tries again
+    const ranges = (this.musterOf(on)?.runs ?? []).filter((r) => r.clone === root).map((r) => `refs/remotes/origin/${r.base ?? "main"}..refs/heads/${r.branch}`);
+    if (files.length && ranges.length) await exec("sh", ["-c", SWEEP_SCRIPT, "sh", ranges.join(" "), ...files], { cwd: root, on, timeout: 20000 }).catch(() => null); // not run: the next refresh tries again
   }
   // The track pane of a hand-off whose dialog was closed while it launched, once its worktree is there. A launch takes up to 10 minutes.
   openHanded(repos) {
     const h = shared(HANDED); if (!h) return;
+    if (Date.now() - h.at > 15 * 60000) { setShared(HANDED, null); return; } // Home was closed, or the launch failed: no pane opens by itself this late
     const wt = this.musterOf(h.on)?.runs.find((r) => r.clone === h.root && r.branch === h.branch)?.worktree;
     const there = wt && repos.some((r) => r.root === h.root && (r.on ?? null) === (h.on ?? null) && r.data.worktrees.some((w) => w.path === wt));
-    if (there || Date.now() - h.at > 15 * 60000) setShared(HANDED, null);
-    if (there) this.openTrack(wt, h.branch, h.root, h.on);
+    if (there) { setShared(HANDED, null); this.openTrack(wt, h.branch, h.root, h.on); }
   }
   // The track pane beside the pane the hand-off opened. With no Herdr space on that worktree (another host), a tab of its own.
   openTrack(wt, name, root = this.root, on = this.on) {

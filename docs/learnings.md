@@ -608,3 +608,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - `muster launch` returns when the first role has its brief, but the plan and design are committed only when the first coder ends (`--plan`) or the plan is accepted (`--design`) → a draft removed after the launch is on no branch yet; compare with the branch before removing it.
 - Herdr cancels a closed dialog's tasks, but its `exec` goes on → work that must follow a long `exec` belongs to Home's refresh, not to the dialog.
+- `git log --find-object` on a branch also matches the base's old history → use the range `origin/<base>..<branch>` to ask what the branch itself added.

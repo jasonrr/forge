@@ -419,12 +419,12 @@ test("SWEEP_SCRIPT: removes a draft only when a handed-off branch holds the same
   const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge sweep-`)), root = `${dir}/main`, wt = `${dir}/wt`;
   const git = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...a], { cwd, stdio: "pipe" }).toString();
   const plan = "docs/plans/2026-01-01-x.md", design = "docs/decisions/2026-01-01-x.md", put = (at, f, s) => { mkdirSync(`${at}/${f}`.replace(/\/[^/]+$/, ""), { recursive: true }); writeFileSync(`${at}/${f}`, s); };
-  const sweep = () => { execFileSync("sh", ["-c", SWEEP_SCRIPT, "sh", "feat/gone feat/x", plan, design], { cwd: root, stdio: "pipe" }); return [plan, design].filter((f) => existsSync(`${root}/${f}`)); };
+  const sweep = () => { execFileSync("sh", ["-c", SWEEP_SCRIPT, "sh", "main..refs/heads/feat/gone main..refs/heads/feat/x", plan, design], { cwd: root, stdio: "pipe" }); return [plan, design].filter((f) => existsSync(`${root}/${f}`)); };
   try {
-    mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a"); git(root, "add", "."); git(root, "commit", "-qm", "init");
+    mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a"); put(root, plan, "plan"); git(root, "add", "."); git(root, "commit", "-qm", "init"); git(root, "rm", "-q", plan); git(root, "commit", "-qm", "gone");
     git(root, "worktree", "add", "-q", "-b", "feat/x", wt);
     put(root, plan, "plan"); put(root, design, "design");
-    assert.deepEqual(sweep(), [plan, design]); // launched, nothing committed yet
+    assert.deepEqual(sweep(), [plan, design]); // launched, nothing committed yet; main's old history does not count
     put(wt, plan, "plan"); put(wt, design, "design"); git(wt, "add", "."); git(wt, "commit", "-qm", "plan: x");
     writeFileSync(`${root}/${design}`, "design, edited");
     assert.deepEqual(sweep(), [design]); // the edit is on no branch
@@ -659,6 +659,11 @@ test("homeGroups and homeRow with runs: a run no track shows is a row of its own
   assert.deepEqual([row.key, row.tone, row.icon, row.title, row.meta, row.requests.length], ["run::t_9", "blocked", "circle-help", "Far", "far · handed off · Your decision: question", 1]);
   const fl = homeRow("flight", flight[0], 1e12);
   assert.deepEqual([fl.tone, fl.meta], ["working", "r · handed off · task 2 of 2 · coder · Working · last activity 2 min ago"]);
+});
+test("homeGroups: a handed-off draft is hidden when its plan's header names another branch", () => {
+  const plan = "docs/plans/2026-11-01-other.md", t = { ...tracks(input({ root: "/r", nwo: "me/r", runs: [RUN] })).find((x) => x.run), plan };
+  const rows = (d) => homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [t], drafts: [{ slug: "other", design: null, plan: d }] }] }).flatMap((g) => g.items).filter((i) => i.draft).length;
+  assert.equal(rows(plan), 0); assert.equal(rows("docs/plans/2026-11-02-other.md"), 1);
 });
 test("homeGroups: a stray run whose PR is merged is not a row, and the PR shows once under Done", () => {
   const now = Date.parse("2026-11-29T00:00:00Z"), pr = "https://github.com/me/far/pull/117";
