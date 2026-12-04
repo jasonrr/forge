@@ -363,7 +363,7 @@ def test_retry_starts_a_fresh_coder_with_the_last_feedback(pipe):
     advance(pipe)
     assert decisions.load(rid)["status"] == "done" and pipe["board"]["cards"]["t_wait2"] == "archived"
     s = state(pipe)
-    assert s["request"] is None and s["decision"] is None and s["tasks"][0]["rounds"] == 3 and s["seq"] == 5
+    assert s["request"] is None and s["decision"] is None and s["tasks"][0]["rounds"] == 4 and s["seq"] == 5
     assert "FAILED tests/test_1.py" in brief(pipe)
     assert "A note from the human" not in brief(pipe)
 
@@ -595,7 +595,7 @@ def test_retry_after_the_round_limit_in_review_starts_a_coder_with_the_findings(
     answer(pipe, "Retry")
     advance(pipe)
     s = state(pipe)
-    assert s["step"] == "coder" and s["sessions"][0]["role"] == "coder" and s["tasks"][0]["rounds"] == 3
+    assert s["step"] == "coder" and s["sessions"][0]["role"] == "coder" and s["tasks"][0]["rounds"] == 4
     assert "> p1 real a.py:0: finding p1 Scenario: it breaks" in brief(pipe)
 
 

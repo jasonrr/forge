@@ -1641,7 +1641,8 @@ def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind
     monkeypatch.setattr(adhoc, "role_footer", lambda *args: "")
     monkeypatch.setattr(roles, "resolve", lambda run: {})
     monkeypatch.setattr(core, "adapter", lambda name: type("Adapter", (), {
-        "write": staticmethod(lambda hook, file, contract, cwd: written.append(Path(file).name))}))
+        "write": staticmethod(lambda hook, file, contract, cwd: written.append(Path(file).name)),
+        "SESSION_CREDENTIAL": name in ("pi", "omp")}))
     monkeypatch.setattr(launcher, "ensure", lambda rec, save, directory, prepare, hook: prepare(rec, d) and "working")
     pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
     assert written == files

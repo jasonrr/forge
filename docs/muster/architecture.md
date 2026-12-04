@@ -78,7 +78,7 @@ The three processes share no memory. They communicate only through files under `
 | `cleanup` | Close finished workspaces, after backing up unsaved work (Git preservation lives here) |
 | `ledger` | Standalone only: the card ledger as one JSON file per card, with the verbs of `hermes kanban` |
 | `inbox` | Standalone only: `muster decisions list\|show\|answer`, `muster ledger`, and the sweep `flush` runs |
-| `claude` | The Claude Code adapter: launch arguments, hook settings, and payload parsing |
+| `claude`, `codex`, `pi`, `omp` | One adapter per agent kind (`core.adapter`): launch arguments, hook settings, a role's environment, the checks before a role starts, the hosts a role runs on, and how its events arrive; `claude` also parses every kind's hook payloads |
 | `hermes_private` | The only module that touches private Hermes names (see [AGENTS.md](../../engine/AGENTS.md)) |
 
 **Release.** `release.py` is what happens to a repo after a pull request is ready, when its settings ask for it. A

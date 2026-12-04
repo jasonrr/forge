@@ -28,15 +28,12 @@ IDLE_AFTER = 25
 # s a working pi or omp session may go with no heartbeat (pi_events.ts sends one each 10 s while its model streams or
 # a tool runs) before it is taken as having lost its connection.
 SILENT_AFTER = 60
-# Claude Code's own line for a stalled connection, as a pattern its source text does not match (a session that prints
-# this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
-# still shows the session working.
-LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
 # Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
 RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
+NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them once the card is ready
 QUESTION_HEADER = "Pipeline"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
@@ -688,8 +685,8 @@ def ensure_sessions(run, state):
         adapter = core.adapter(core.kind_of(rec))
         # events.muster_pages reads settings.json for its PermissionRequest hook. A pi or omp role never asks, and each
         # write makes an agent directory with a credential: one only, which close_tabs removes.
-        walled = core.kind_of(rec) in ("pi", "omp")
-        for file in (rec["settings"], *(() if walled or not own(rec) else (directory / "settings.json",))):
+        credential = adapter.SESSION_CREDENTIAL
+        for file in (rec["settings"], *(() if credential or not own(rec) else (directory / "settings.json",))):
             adapter.write(hook_of(rec), file, {**contract, "model": rec["model"]}, cwd=rec["path"])
         return prompt
 
@@ -790,7 +787,7 @@ def close_tabs(run, recs):
                 hosts.of(rec).close_tab(rec["pane"])
             except core.CommandError as error:
                 runs.log(f"{run['card']} pipeline: could not close pane {rec['pane']}: {error}")
-        if core.kind_of(rec) in ("pi", "omp"):
+        if core.adapter(core.kind_of(rec)).SESSION_CREDENTIAL:
             pi.forget(runs.run_dir(run["card"]), rec["settings"])  # the session is over: its credential goes
 
 
@@ -938,20 +935,18 @@ def advance(run):
             if conflicts.over(run, state):
                 return
         if state["step"] == "build":
-            return build_step(run, state)  # no request and no step session
+            return STEPS["build"](run, state)  # no request and no step session
         if state["request"] and not answer(run, state):
             return
-        if state["step"] == "root-cause":
-            return ask_root_cause(run, state)  # no session to wait for
-        if state["step"] == "land":
-            return conflicts.land(run, state)  # no session to wait for
+        if state["step"] in NO_SESSION:
+            return STEPS[state["step"]](run, state)  # no session to wait for
         tasks = state["tasks"]
         if state["step"] in TASK_STEPS and (state["at"] >= len(tasks) or tasks[state["at"]]["state"] != "pending"):
             return next_task(run, state)  # a crash after a skip or a tick was saved
         if state["branch_skipped"] and state["step"] in BRANCH_STEPS:
             return goto(run, state, "conclude")  # a crash after a branch skip was saved
         if state["step"] == "conclude" and skipped(state):
-            return conclude_step(run, state)  # no session to wait for
+            return STEPS["conclude"](run, state)  # no session to wait for
         try:
             wanted = {"branch-review": len(state["lenses"]),
                       "plan-review": 1 if state.get("plan_recheck") else len(PLAN_LENSES)}.get(state["step"], 1)
@@ -1018,19 +1013,21 @@ def silent(card, rec):
     session's, so of several sessions working at once a hung one is seen only when the others are done, and a
     session that hangs before its first heartbeat is not seen; a file per session if either matters."""
     seen = progress.mtimes(card)
-    if core.kind_of(rec) not in ("pi", "omp") or seen.get("beat", 0) < ((rec.get("prompt") or {}).get("at") or 0):
+    since = (rec.get("prompt") or {}).get("at") or 0
+    if not core.adapter(core.kind_of(rec)).EVENT_FILES or seen.get("beat", 0) < since:
         return False
     return time.time() - max(seen["beat"], seen.get("tool", 0), seen.get("prompt", 0)) > SILENT_AFTER
 
 
 def lost(rec):
-    """True when a working Claude session's screen shows LOST. Only a host that can read a screen (hosts' optional
-    `screen(pane)`) says so; a read that fails says nothing."""
+    """True when a working session's screen shows its adapter's LOST line. Only a host that can read a screen (hosts'
+    optional `screen(pane)`) says so; a read that fails says nothing."""
     read = getattr(hosts.of(rec), "screen", None)
-    if read is None or core.kind_of(rec) != "claude":
+    lost_line = core.adapter(core.kind_of(rec)).LOST
+    if read is None or lost_line is None:
         return False
     try:
-        return bool(LOST.search(read(rec["pane"])))
+        return bool(lost_line.search(read(rec["pane"])))
     except core.CommandError:
         return False
 
@@ -1086,12 +1083,14 @@ def plan_review_step(run, state):
 
 
 def plan_fix(run, state, feedback):
-    state["plan_rounds"] = state.get("plan_rounds", 0) + 1
     state["feedback"] = feedback
-    save(run["card"], state)
-    if state["plan_rounds"] > MAX_ROUNDS:
+    if state.get("plan_rounds", 0) >= state.get("plan_rounds_allowed", MAX_ROUNDS):
+        state["plan_at_limit"] = True  # as a task's at_limit: see retry
+        save(run["card"], state)
         stop(run, state, f"the plan is still failing after {MAX_ROUNDS} fix rounds", "plan-rounds")
     else:
+        state["plan_rounds"] = state.get("plan_rounds", 0) + 1
+        save(run["card"], state)
         goto(run, state, "plan")  # the last round's plan file is still there for the new planner to edit
 
 
@@ -1609,26 +1608,22 @@ def fix_it(run, state):
     goto(run, state, "plan")
 
 
-STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step, "coder": coder_step,
-         "review": review_step,
-         "branch-review": branch_review_step,
-         "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step}
-
-
 def fix(run, state, feedback, found=None):
     """One more fix round for the task, or the end of them. found: the blocking findings of a review, None after a
     failed check or a task's first review (never parked: no fix round has run on those findings yet)."""
     task = state["tasks"][state["at"]]
-    task["rounds"] += 1
     state["feedback"] = feedback
-    save(run["card"], state)
-    # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
-    # round. Accepted: it errs toward asking the human sooner.
-    if task["rounds"] > MAX_ROUNDS:
+    if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
+        task["at_limit"] = True  # retry grants a round only after this, not after another stop in the last round
+        save(run["card"], state)
         if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
             return park(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds", "task-rounds")
     else:
+        task["rounds"] += 1
+        save(run["card"], state)
+        # A crash here leaves the old step's idle sessions: the next flush judges that step again and counts one more
+        # round. Accepted: it errs toward asking the human sooner.
         goto(run, state, "coder")
 
 
@@ -1677,7 +1672,6 @@ def park(run, state, task, found):
             return
         return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds, and its open findings "
                                 f"could not be parked in an issue: {adhoc.last_line(error)}")
-    task["rounds"] = MAX_ROUNDS  # the rounds that ran, for the Deviations bullet (tick saves it)
     tick(run, state, task)
 
 
@@ -2000,9 +1994,14 @@ def retry(run, state):
         step = "coder" if step == "review" else "plan"
     if step == "coder":
         task = state["tasks"][state["at"]]
-        task["rounds"] = min(task["rounds"], MAX_ROUNDS)  # one more round
+        allowed = task.get("rounds_allowed", MAX_ROUNDS)
+        # rounds > allowed: an older muster stopped it at the limit, and counted one round that never ran
+        if task.pop("at_limit", False) or task["rounds"] > allowed:  # one more round
+            task["rounds"] = task["rounds_allowed"] = allowed + 1
     elif step == "plan":
-        state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
+        allowed = state.get("plan_rounds_allowed", MAX_ROUNDS)
+        if state.pop("plan_at_limit", False) or state.get("plan_rounds", 0) > allowed:  # as for a task, above
+            state["plan_rounds"] = state["plan_rounds_allowed"] = allowed + 1
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
     if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:
@@ -2380,3 +2379,17 @@ def build_finish(run, state):
             runs.log(f"{card} pipeline: no wait card for the Build question: {error}")
     state["step"] = "finished"
     save(card, state)
+
+
+def land_step(run, state):
+    """Land a finished run's reviewed change on its pull request."""
+    from . import conflicts  # lazy: conflicts imports pipeline
+
+    return conflicts.land(run, state)
+
+
+STEPS = {"debug": debug_step, "plan": plan_step, "plan-review": plan_review_step, "coder": coder_step,
+         "review": review_step,
+         "branch-review": branch_review_step,
+         "branch-fix": branch_fix_step, "branch-rereview": branch_rereview_step, "conclude": conclude_step,
+         "build": build_step, "root-cause": ask_root_cause, "land": land_step}

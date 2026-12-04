@@ -11,7 +11,6 @@ import time
 
 from . import config
 
-AGENTS = ("codex", "pi", "omp")  # the kinds model_tiers maps (claude uses the tier names as they are)
 NEEDS = ("muster configure needs questionary and tomlkit: reinstall muster "
          "(uv tool install --editable <checkout>/engine --reinstall)")
 HOSTS = ("herdr", "orca", "herdr-core")
@@ -160,6 +159,8 @@ def main(args, ask=None):
 
 def ask_all(ask, current):
     """The answers, in the design's order. Each question shows the file's value (else the default)."""
+    from . import core
+
     def get(key):
         return current.get(key, config.DEFAULTS[key])
 
@@ -179,10 +180,10 @@ def ask_all(ask, current):
     values["agent_kind"] = ask.select("agent_kind: the agent a run uses", config.KINDS, get("agent_kind"))
     values["agent_model"] = ask.text("agent_model: blank for the agent's own default", get("agent_model"))
     tiers = list(get("model_tiers"))
-    for agent in AGENTS:
+    for agent in (k for k in config.KINDS if not core.adapter(k).TIER_NAMES):
         have = tiers_of(tiers, agent)
         if ask.confirm(f"Set models for {agent}?", bool(have)):
-            check = provider_model if agent in ("pi", "omp") else None
+            check = provider_model if core.adapter(agent).PROVIDER_MODELS else None
             models = {tier: ask.text(f"{agent} {tier}: blank for none", have.get(tier, ""), validate=check)
                       for tier in config.TIERS}
             if {t: m for t, m in models.items() if m} != have:

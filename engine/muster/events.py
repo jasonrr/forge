@@ -621,7 +621,7 @@ def blocked(card, kind, why):
 
 def walled(run):
     """True for a run whose pi or omp role is shut in: its hook events arrive as files (drain), never from its pane."""
-    return bool(run.get("role") or run.get("pipeline")) and core.kind_of(run.get("launch")) in ("pi", "omp")
+    return bool(run.get("role") or run.get("pipeline")) and core.adapter(core.kind_of(run.get("launch"))).EVENT_FILES
 
 
 def drain(directory):

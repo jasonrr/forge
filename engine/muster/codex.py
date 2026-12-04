@@ -20,6 +20,14 @@ from . import core
 
 NAME = "Codex"
 DIALOG = False
+PROVIDER_MODELS = False  # a role's model is the name as it is
+TIER_NAMES = False
+ENV_FILE = False
+LOST = None  # no screen line of its own for a lost connection
+ROLE_HOSTS = None  # the hosts a role can start on; None: every host
+EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
+SESSION_END = False  # it registers no SessionEnd hook (HOOKS)
+SESSION_CREDENTIAL = False
 # Codex hook -> muster hook event, as claude.hook_settings maps Claude Code's. No SessionEnd: its reason is always
 # "other", so /new or /clear in the TUI would read as the end of the session; the host check ends a run whose pane
 # lost its agent (adhoc.reconcile, runs.issue_runs).
@@ -45,8 +53,30 @@ def toml(text):
 
 def home():
     """The Codex home a role's Codex reads: $CODEX_HOME, else ~/.codex, absolute. The role pane gets the same value as
-    its CODEX_HOME (adhoc.role_env), since its clean environment would otherwise drop it (hosts.BASICS)."""
+    its CODEX_HOME (role_env), since its clean environment would otherwise drop it (hosts.BASICS)."""
     return Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser().resolve()
+
+
+def role_env(cache, settings, codex_home=None):
+    """A Codex role pane's own pairs (adhoc.role_env): TMPDIR, inside the run's cache (the macOS default is outside the
+    wall, and xcrun and clang need one, measured 2026-11-29), and CODEX_HOME (the run's, fixed at launch:
+    run["codex_home"]; this process's only for a record from before), so the Codex the clean pane starts reads the
+    config whose MCP servers muster turned off (mcp_ids)."""
+    return [f"TMPDIR={cache / 'tmp'}", f"CODEX_HOME={codex_home or home()}"]
+
+
+def check_role(models, clone, base):
+    """Refuses, before any card or worktree, what a Codex role cannot start with (write refuses both again before each
+    start). Returns the Codex home, decided once: every session of this run, wherever it starts, uses it."""
+    codex_home = home()
+    mcp_ids(codex_home)  # raises on a Codex config that does not parse
+    try:
+        core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:.codex"])
+    except core.CommandError:
+        return codex_home
+    # The untrusted-folder alternative: issue #119.
+    raise core.LaunchError(f".codex is on origin/{base}: a Codex role cannot be walled in a repository that "
+                           f"ships Codex settings (they can widen the wall). Run this role with --agent claude")
 
 
 def mcp_ids(codex_home=None):

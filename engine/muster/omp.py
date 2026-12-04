@@ -21,13 +21,20 @@ import time
 from pathlib import Path
 
 from . import core, hosts, pi
-from .pi import DIALOG, EXTENSION  # noqa: F401 - part of the adapter contract (core.adapter)
+from .pi import DIALOG, EXTENSION, PROVIDER_MODELS  # noqa: F401 - part of the adapter contract (core.adapter)
 
 NAME = "omp"
 # omp 19.3 --help, "Built-in Tools". No find (it needs a judge model), task, eval, ask, web_search, lsp or debug.
 EDITS = "read,bash,edit,write,grep,glob"
 TOOLS = {"role-coder": EDITS, "role-planner": EDITS}
 OTHER_TOOLS = "read,bash,write,grep,glob"
+TIER_NAMES = False
+ENV_FILE = False
+LOST = None  # no screen line of its own for a lost connection
+ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
+EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
+SESSION_END = True
+SESSION_CREDENTIAL = True  # True: each write makes a session agent directory holding a credential (pi.forget)
 # --no-tools would be tighter but omp refuses it with -e (measured). --auto-approve: a repo's own approval mode never
 # makes the role wait. Measured with these and CONFIG: a worktree's .omp/hooks, .omp/extensions, .omp/settings.json
 # extensions, .omp/mcp.json, .claude/mcp.json, .cursor/mcp.json, .vscode/mcp.json and .mcp.json ran nothing.
@@ -52,6 +59,14 @@ def config_dir(root):
     even when it is absolute (path.join(os.homedir(), it)), so an absolute path would leave logs in
     $HOME/<that path> (measured, omp 19.3). PI_CODING_AGENT_DIR is taken as it is."""
     return os.path.relpath(root, Path.home())
+
+
+def role_env(cache, settings, codex_home=None):
+    """An omp role pane's own pairs (adhoc.role_env): TMPDIR inside the run's cache, MUSTER_EVENTS, where the extension
+    writes each hook event (events.drain), PI_CONFIG_DIR relative to the home folder (config_dir) and the session's
+    own agent directory (agent_dir of its settings file)."""
+    return [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+            f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}"]
 
 
 def exe():
@@ -157,6 +172,16 @@ def carry(root, head, entry):
         omp_run(["auth", "import", str(file)], session_env(root))
     finally:
         file.unlink(missing_ok=True)
+
+
+def check_role(models, clone, base):
+    """Refuses, before any card or worktree, what an omp role cannot start with (write checks again at each start)."""
+    pi.domains()  # first: no credential is read for a role that cannot reach its model
+    pi.harness(NAME, node=False)
+    found = credentials()  # one export for the whole check
+    for model in models:
+        pi.need_credential(NAME, model, found)
+    return None
 
 
 def write(hook_cmd, settings, contract=None, cwd=None):

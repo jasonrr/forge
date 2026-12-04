@@ -127,3 +127,9 @@ Each ends with a live run on herdr-core against a throwaway repo, from a separat
 - T3 commit 9cdced4 — deviation: none — parked: none
 - T4 commit befd2f1 — deviation: 1 fix round after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 4: notes from the review, not fixed"
 - review commit aec2f03 — deviation: one fix round for the branch review's p1 findings — parked: none
+- T1 commit 34977e9 — deviation: none — parked: none
+- T2 commit 72ac39e — deviation: none — parked: none
+- T3 commit 89965e6 — deviation: none — parked: none
+- T4 commit 0e77583 — deviation: none — parked: none
+- T5 commit dc8c8fe — deviation: none — parked: none
+- T6 commit 1f451f9 — deviation: none — parked: none

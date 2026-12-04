@@ -262,6 +262,15 @@ export const buildWith = (text) => setting(text, "build-with", ["together", "han
 export const decideOf = (text) => setting(text, "decide", ["ask", "auto", "yolo"]);
 // The answers Start runs with: the person's pick, else the repo's line (build-with: handed-off picks Sandboxed, anything else Full access; decide:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "handed-off" ? "handed-off" : "together");
+export const REFUSED = "That agent cannot take a hand-off yet. Pick another, or choose Full access.";
+// The Start dialog's whole choice. offer: "Sandboxed" is drawn for `kind`. key: what Start runs (handed-off only while offered and wanted).
+// refused: the question was drawn for the Start button's agent (startKind) with Sandboxed wanted, and `kind`, picked from the menu, has no roles.
+export function startWay({ muster, startKind, kind, pick = null, line = null }) {
+  const shown = canHandOff({ muster, kind: startKind });
+  const want = shown ? wayOf(pick, line) : "together"; // no question drawn for the Start button's agent: always together
+  const offer = canHandOff({ muster, kind });
+  return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && shown };
+}
 export const levelOf = (pick, decide) => pick ?? decide ?? "ask";
 // The line under "Sandboxed": what the agent will do, from what the window can see. The agent reads the text and may route another way.
 export function sandboxedLine({ issue = null, draft = null } = {}) {
