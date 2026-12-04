@@ -619,8 +619,8 @@ def new_state(tasks, design=None, bug=None):
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
             "at": 0, "step": "debug" if bug else "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None,
             "note": None,
-            "request": None, "why": None, "code": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
-            "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
+            "request": None, "why": None, "code": None, "decision": None, "idle_since": None, "rereview_base": None,
+            "lenses": [], "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
             "fix_head": None, "bug": bug, "blocking": None, "verdict": None,
             "reviewed_head": None}
 
@@ -1999,8 +1999,8 @@ def retry(run, state):
         state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
         (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
-    if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:  # the work is in the worktree: publish it again
-        return answered(run, state)
+    if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:
+        return answered(run, state)  # the work is in the worktree: publish it again
     if step in ("coder", "plan"):
         state["feedback"] = state["feedback"] or "> " + adhoc.said(state["why"] or "")  # why the last attempt stopped
     answered(run, state)
