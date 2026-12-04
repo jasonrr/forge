@@ -1972,7 +1972,9 @@ def halt(run, state):
     if events.status(card) == "ready":
         pr = (f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this card."
               if run.get("lands") else f"The pull request stays a draft: {state['pr']}" if state["pr"] else
-              "No pull request was opened.")
+              " ".join(["No pull request was opened.", *(
+                  f"The {name} is saved in {runs.run_dir(card) / name}.md." for name in ("design", "plan")
+                  if (runs.run_dir(card) / f"{name}.md").is_file())]))
         core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}")
     if run.get("lands"):
         from . import conflicts  # lazy: conflicts imports pipeline

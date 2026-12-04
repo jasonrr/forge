@@ -240,6 +240,56 @@ def test_recover_marks_a_run_launched_when_no_session_needed_launching(board, cl
     assert runs.load(card)["launched"] is True
 
 
+def test_take_drafts_removes_only_an_unchanged_file_git_neither_tracks_nor_ignores(tmp_path):
+    repo = tmp_path / "repo"
+    subprocess.run(["git", "init", "-q", str(repo)], check=True)
+    run = {"card": "t_1", "clone": str(repo), "plan": "docs/plans/x.md", "design": "docs/decisions/x.md"}
+    directory = runs.run_dir("t_1")
+    directory.mkdir(parents=True)
+    plan, design = repo / run["plan"], repo / run["design"]
+    for path, name in ((plan, "plan.md"), (design, "design.md")):
+        path.parent.mkdir(parents=True)
+        path.write_bytes(b"one\r\ntwo\r\n")  # both sides are read as text
+        (directory / name).write_text("one\ntwo\n")
+
+    design.write_text("edited\n")
+    adhoc.take_drafts(run)
+    assert not plan.exists() and design.exists()
+
+    design.write_text("one\ntwo\n")
+    (repo / ".gitignore").write_text("docs/decisions/\n")
+    adhoc.take_drafts(run)  # its plan is gone already
+    assert design.exists()
+
+    (repo / ".gitignore").unlink()
+    subprocess.run(["git", "-C", str(repo), "add", run["design"]], check=True)
+    adhoc.take_drafts(run)
+    assert design.exists()
+
+    subprocess.run(["git", "-C", str(repo), "rm", "-q", "--cached", run["design"]], check=True)
+    (directory / "design.md").rename(directory / "kept.md")  # no copy: logged, never raised
+    adhoc.take_drafts(run)
+    assert design.exists()
+
+    (directory / "kept.md").rename(directory / "design.md")
+    adhoc.take_drafts(run)
+    assert not design.exists()
+
+
+def test_the_drafts_are_taken_when_the_launch_or_its_recover_has_worked(board, clone, srt, tmp_path, monkeypatch):
+    taken, begin = [], pipeline.begin
+    monkeypatch.setattr(adhoc, "take_drafts", lambda run: taken.append(run["plan"]))
+    monkeypatch.setattr(pipeline, "begin", lambda run, state: (_ for _ in ()).throw(core.CommandError("herdr down")))
+    with pytest.raises(core.LaunchError):
+        launch(clone, tmp_path)
+    [card] = [c for c in board["cards"]]
+    assert adhoc.recover(card) == 1 and taken == []
+    monkeypatch.setattr(pipeline, "begin", begin)
+    assert adhoc.recover(card) == 0 and taken == ["docs/plans/the-plan.md"]
+    adhoc.launch_run(clone["path"], "fix/y", "Build it", None, plan=str(plan_file(tmp_path)))
+    assert taken == ["docs/plans/the-plan.md"] * 2
+
+
 def lens_repo(tmp_path, lenses=None):
     """A repo whose origin/main ref holds one commit, with docs/review-lenses.md in it when `lenses` is given."""
     repo = tmp_path / "lens-repo"

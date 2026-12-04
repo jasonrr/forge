@@ -610,6 +610,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `git rev-parse` fails in the same way for "no repository" and "git refuses this one" → match the text "not a git repository (or any" under `LC_ALL=C` before you read a file as one no branch can write.
 ## hand-off-clean-up (2026-12-03)
 
-- `muster launch` returns when the first role has its brief, but the plan and design are committed only when the first coder ends (`--plan`) or the plan is accepted (`--design`) → a draft removed after the launch is on no branch yet; compare with the branch before removing it.
+- `muster launch` returns when the first role has its brief, but the plan and design are committed only when the first coder ends (`--plan`) or the plan is accepted (`--design`) → a draft removed after the launch is on no branch yet; the run folder's copy is the safe one, so the engine compares with that and removes the draft itself (`take_drafts`).
 - Herdr cancels a closed dialog's tasks, but its `exec` goes on → work that must follow a long `exec` belongs to Home's refresh, not to the dialog.
 - `git log --find-object` on a branch also matches the base's old history → use the range `origin/<base>..<branch>` to ask what the branch itself added.
