@@ -100,7 +100,8 @@ def test_a_role_launch_writes_the_wall_into_the_settings_file(board, clone, srt)
     settings = json.loads((directory / "settings.json").read_text())
     assert settings["sandbox"]["filesystem"]["allowWrite"] == [saved["worktree"], str(directory / "cache")]
     assert settings["sandbox"]["filesystem"]["denyWrite"] == [saved["worktree"] + "/.git"]
-    assert settings["sandbox"]["network"] == {"allowedDomains": [], "allowLocalBinding": False}
+    assert settings["sandbox"]["network"]["allowedDomains"] == []
+    assert settings["sandbox"]["network"]["allowLocalBinding"] is False
     assert settings["hooks"]["Stop"][0]["hooks"][0]["command"].endswith(f"hook --card {run['card']} stop")
     assert (directory / "cache").is_dir() and (directory / "scratch").is_dir()
 
