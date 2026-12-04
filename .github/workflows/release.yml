@@ -1,0 +1,16 @@
+name: release
+on:
+  push:
+    branches: [production]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  ci-passed: # installs read the production branch itself, so there is nothing to deploy: this says the released commit was tested
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - run: bash scripts/ci-passed.sh "$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
