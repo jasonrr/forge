@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from muster import core, publish, pulls
+from muster import adhoc, core, publish, pulls
 
 OWN = {"number": 9, "url": "https://github.com/o/r/pull/9", "state": "OPEN", "isCrossRepository": False}
 FORK_OPEN = {"number": 10, "url": "https://github.com/o/r/pull/10", "state": "OPEN", "isCrossRepository": True}
@@ -54,3 +54,10 @@ def test_a_merged_fork_pull_request_does_not_stop_a_run_publishing(gh):
     gh["prs"] = [FORK_MERGED, FORK_OPEN, OWN]
     publish.refuse_merged(run)  # raised "the pull request is merged" before
     assert publish.pr_url(run) == OWN["url"]  # was the fork's
+
+
+def test_an_open_fork_pull_request_does_not_make_a_finished_run_look_unfinished(gh):
+    own = {**OWN, "headRefOid": "h1", "baseRefName": "main", "isDraft": False}
+    gh["prs"] = [{**FORK_OPEN, "headRefOid": "evil", "baseRefName": "main", "isDraft": False}, own]
+    run = {"repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt"}
+    assert adhoc.verify(run) == (own, None)  # was (None, "2 pull requests are open from this branch")

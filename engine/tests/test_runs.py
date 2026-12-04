@@ -6,7 +6,9 @@ import hashlib
 import io
 import json
 import os
+import sys
 import time
+import types
 from pathlib import Path
 
 import pytest
@@ -20,6 +22,7 @@ import muster.hosts as hosts
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.progress as progress
+import muster.pulls as pulls
 import muster.runs as runs
 from tests.fake_herdr import World
 
@@ -33,6 +36,14 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 @pytest.fixture
 def board(tmp_path, monkeypatch):
     """hermes, git, gh and herdr as the run sees them; hermes moves follow tests/test_kanban_contract.py."""
+    try:
+        import agent.redact  # noqa: F401
+    except ImportError:  # no Hermes here (the walled check): a stand-in, as in tests/fake_hermes.py
+        agent, redact = types.ModuleType("agent"), types.ModuleType("agent.redact")
+        redact.redact_approval_display = lambda text, force=False, prose=False: str(text or "")
+        agent.redact = redact
+        monkeypatch.setitem(sys.modules, "agent", agent)
+        monkeypatch.setitem(sys.modules, "agent.redact", redact)
     state = {"cards": {}, "blocks": {}, "keys": {}, "calls": [], "fail": {}, "down": False, "mode": "notify+wake", "modes": {}, "events": {},
              "seq": 0, "cursor": 0, "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
              "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}}
@@ -706,7 +717,7 @@ def test_an_unverifiable_stop_does_not_hold_up_a_later_ask(board, run1, monkeypa
 def test_a_pane_that_no_longer_runs_claude_ends_the_session(board, run1, monkeypatch):
     real = core.run
 
-    def run(argv):
+    def run(argv, env=None):
         if argv[:3] == ["herdr", "agent", "get"]:
             return json.dumps({"result": {"agent": {"agent_status": "unknown"}}})
         return real(argv)
@@ -720,7 +731,7 @@ def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, 
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": "codex"}})
     real = core.run
 
-    def run(argv):
+    def run(argv, env=None):
         if argv[:3] == ["herdr", "agent", "get"]:
             return json.dumps({"result": {"agent": {"agent": shown, "agent_status": "working", "state_change_seq": 1}}})
         return real(argv)
@@ -1697,3 +1708,23 @@ def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind)
     events.drain(d)
     runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush
     assert board["cards"]["t_wait1"] == "archived" and not (d / core.WAIT_KIND).exists()
+
+
+PULLS_RUN = {"card": "t_v", "repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt"}
+
+
+def test_verify_judges_what_pulls_names(monkeypatch):
+    asked, prs = [], [{"url": "u1", "state": "OPEN", "headRefOid": "h1", "baseRefName": "main", "isDraft": False},
+                      {"url": "u0", "state": "CLOSED", "headRefOid": "h0", "baseRefName": "main", "isDraft": False}]
+    monkeypatch.setattr(core, "run", lambda argv, env=None, **_: "h1\n" if "rev-parse" in argv else "")
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: asked.append((repo, branch, env)) or prs)
+    assert adhoc.verify(PULLS_RUN) == (prs[0], None)
+    assert asked == [("o/r", "feat/x", None)]
+
+
+def test_ended_is_the_last_close_of_what_pulls_names(monkeypatch):
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: [
+        {"state": "MERGED", "closedAt": "2026-12-01T00:00:00Z"}, {"state": "CLOSED", "closedAt": "2026-12-02T00:00:00Z"}])
+    assert adhoc.ended(PULLS_RUN) == 1796169600  # 2026-12-02T00:00:00Z
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: [{"state": "OPEN", "closedAt": None}])
+    assert adhoc.ended(PULLS_RUN) is None
