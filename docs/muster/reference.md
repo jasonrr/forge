@@ -101,9 +101,9 @@ Your Hermes agent's `muster:coordinate` skill writes your request to a brief fil
   "how to work" text issue runs get, and the rule never to push to the base, merge, deploy or force-push.
   A brief that already states the approach and scope counts as the approved design.
 - **Completion:** the builder does not report it. Each time its turn ends, Muster checks GitHub. The run
-  is finished when exactly one open or merged, non-draft pull request goes from the branch into the base,
-  its head is the worktree's HEAD, and no tracked file has uncommitted changes. If the builder sits idle
-  for 10 minutes without that, a wait card tells you.
+  is finished when exactly one open or merged, non-draft pull request goes from the branch
+  (never a fork's branch of the same name) into the base, its head is the worktree's HEAD, and no tracked
+  file has uncommitted changes. If the builder sits idle for 10 minutes without that, a wait card tells you.
 
 #### Roles
 
