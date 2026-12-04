@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from muster import adhoc, core, launcher, publish, pulls
+from muster import adhoc, core, launcher, publish, pulls, release
 
 OWN = {"number": 9, "url": "https://github.com/o/r/pull/9", "state": "OPEN", "isCrossRepository": False}
 FORK_OPEN = {"number": 10, "url": "https://github.com/o/r/pull/10", "state": "OPEN", "isCrossRepository": True}
@@ -79,3 +79,8 @@ def test_an_open_fork_pull_request_does_not_make_a_finished_run_look_unfinished(
 def test_a_fork_pull_request_does_not_refuse_a_relaunch(gh):
     gh["prs"] = [FORK_MERGED, FORK_OPEN]
     assert launcher.pull_requests("o/r", "feat/x") == []  # named both fork urls before
+
+
+def test_a_newer_fork_pull_request_is_not_the_runs_release_change(gh):
+    gh["prs"] = [FORK_MERGED, {**OWN, "state": "MERGED"}]
+    assert release.by_branch("o/r", "feat/x")["number"] == OWN["number"]  # was the fork's 11

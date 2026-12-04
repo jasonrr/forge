@@ -17,6 +17,7 @@ import muster.decisions as decisions
 import muster.launcher as launcher
 import muster.pipeline as pipeline
 import muster.progress as progress
+import muster.pulls as pulls
 import muster.release as release
 import muster.runs as runs
 import muster.status as status
@@ -2486,3 +2487,11 @@ def test_no_release_replaces_a_failed_deploy_before_its_roll_back_starts(deployi
     assert (deploy()["sha"], deploy()["state"]) == ("c7", "failed") and changes()[11]["state"] == "held"
     release.rollbacks()
     assert deploy()["revert"]["step"] == "start"
+
+
+def test_by_branch_is_the_newest_of_what_pulls_names(monkeypatch):
+    asked = []
+    monkeypatch.setattr(pulls, "of_branch",
+                        lambda repo, branch, env=None: asked.append((repo, branch)) or [{"number": 3}, {"number": 8}])
+    assert release.by_branch("o/r", "feat/x") == {"number": 8}
+    assert release.by_branch("o/r", None) is None and asked == [("o/r", "feat/x")]
