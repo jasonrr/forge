@@ -922,6 +922,7 @@ export default class Forge extends View {
     const script = await exec("cat", [`${appHome()}/mods/forge/../../../hooks/dev-loop.sh`]).catch(() => null); // mods/forge is a link into the forge checkout
     const r = script?.code === 0 ? await exec("bash", ["-c", script.stdout], { cwd: root, on, timeout: 20000 }).catch(() => null) : null;
     if (this.bwFor !== key) return; // another repo was picked meanwhile
+    if (this.launching) { this.bwFor = null; return; } // Start runs with the answers that were on the screen; a failed start reads again
     if (r?.code === 0) { this.buildWith = buildWith(r.stdout); this.decide = decideOf(r.stdout); }
     cx.notify();
   }

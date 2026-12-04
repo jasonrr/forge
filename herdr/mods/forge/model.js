@@ -254,10 +254,12 @@ export const LEVEL_Q = "How much may it decide without you?";
 export const LEVELS = [["ask", "Ask", "It asks you each question."],
   ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
   ["yolo", "Yolo", "It also merges when the tests and the review pass."]];
+// The first `<name>: ` line of a dev-loop file decides, as in the skills and the hook; a value not in the list is null.
+const setting = (text, name, values) => { const v = new RegExp(`^${name}: (.*)$`, "m").exec(text ?? "")?.[1]; return values.includes(v) ? v : null; };
 // The answer a repo preselects: the exact line `build-with: together|handed-off` of its dev-loop file (the setup skill writes it); null when absent.
-export const buildWith = (text) => /^build-with: (together|handed-off)$/m.exec(text ?? "")?.[1] ?? null;
+export const buildWith = (text) => setting(text, "build-with", ["together", "handed-off"]);
 // The level a repo hands off at: the exact line `decide: ask|auto|yolo` of its dev-loop file; null when absent.
-export const decideOf = (text) => /^decide: (ask|auto|yolo)$/m.exec(text ?? "")?.[1] ?? null;
+export const decideOf = (text) => setting(text, "decide", ["ask", "auto", "yolo"]);
 // The answers Start runs with: the person's pick, else the repo's line (build-with: handed-off picks Sandboxed, anything else Full access; decide:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "handed-off" ? "handed-off" : "together");
 export const levelOf = (pick, decide) => pick ?? decide ?? "ask";

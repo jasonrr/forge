@@ -83,6 +83,9 @@ run "$k" | jq -e '.hookSpecificOutput.additionalContext | test("level is auto[.]
 w="$t/wt"; git init -q -b main "$w"; $g -C "$w" commit -q --allow-empty -m a; mkdir "$w/.claude"; printf 'routing: on\n' > "$w/.claude/dev-loop.md"
 git -C "$w" worktree add -q -b side "$t/side"
 run "$t/side" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
+# A byte that is not UTF-8 cuts nothing off.
+b="$t/bytes"; mkdir -p "$b/.claude"; printf 'note: caf\351\ndecide: auto\n' > "$b/.claude/dev-loop.md"
+[ "$(cd "$b" && LC_ALL=en_US.UTF-8 bash "$here/dev-loop.sh" | LC_ALL=C sed -n 's/^decide: //p')" = auto ]
 # Home sends the script's text to another machine.
 [ "$(cd "$k" && bash -c "$(cat "$here/dev-loop.sh")" | sed -n 's/^decide: //p')" = auto ]
 # A remote nothing was fetched from yet: the local main still decides.

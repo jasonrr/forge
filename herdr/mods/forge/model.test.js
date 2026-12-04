@@ -727,7 +727,7 @@ test("a hand-off's launch arguments: one shape per start", () => {
   assert.equal(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: "t", decide: "yolo" }).includes("--decide"), false);
   assert.equal(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", decide: "ask" }).includes("--decide"), false);
   assert.equal(decideOf("routing: on\ndecide: yolo\n"), "yolo"); assert.equal(decideOf("decide: auto"), "auto");
-  for (const t of ["decide: yolo please", "decide: always", null]) assert.equal(decideOf(t), null);
+  for (const t of ["decide: yolo please", "decide: always", "decide: always\ndecide: yolo", null]) assert.equal(decideOf(t), null); // the first line decides, as in the skills and the hook
 });
 
 test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {

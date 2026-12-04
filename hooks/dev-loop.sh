@@ -6,7 +6,7 @@
 # must not use $0 or any file beside it.
 set -uo pipefail
 names=".claude/dev-loop.md .claude/tally-dev-loop.md"
-text() { tr -d '\r'; } # a CRLF file reads the same for every caller
+text() { LC_ALL=C tr -d '\r'; } # a CRLF file reads the same for every caller; LC_ALL=C: tr stops at a byte that is not UTF-8
 if ! common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then # no repository, so no branch
   for f in $names; do [ -f "$f" ] && { text 2>/dev/null < "$f"; exit 0; }; done
   exit 0

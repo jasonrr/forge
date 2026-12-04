@@ -9,6 +9,8 @@ You are configuring, never assuming. This skill writes one file in the repo — 
 
 ## 1. Current state
 
+Look for both files in the main checkout, as every path in these steps is: a linked worktree has no copy of an ignored one, and a file you do not see is one you would overwrite.
+
 If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work is handed over (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `decide` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
