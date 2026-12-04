@@ -593,3 +593,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A fix that depends on the coordinator → a machine or channel with no agent gets nothing; muster's own roles are the only agents every run has.
 - `role_prepare` runs with a network → run it on the base's files when the branch holds code nobody has merged.
 - A wait card closed by one check and opened by another → the same ping every few minutes; the check that closes it must know who still waits.
+
+## muster: cleanup-tracebacks (PR #246, 2026-12-03)
+
+- muster: an `except` that turns an error into `NotReady` (cleanup's `owner_free`) → the handlers that print a traceback never see the original error; call `trace(error)` before the new raise.

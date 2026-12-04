@@ -452,6 +452,7 @@ def owner_free(ledger):
         if runs.owned(ledger):
             raise NotReady("an outbox event is not delivered yet")
     except (OSError, ValueError, AttributeError) as error:
+        trace(error)
         raise NotReady(f"run ownership unknown: {error}") from None
 
 

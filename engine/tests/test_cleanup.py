@@ -878,6 +878,14 @@ def test_an_unexpected_error_prints_its_traceback_and_a_failed_command_does_not(
     assert list(quiet_state()) == ["wY:term_y"]  # the next workspace was still checked, and its state saved
 
 
+def test_an_unexpected_error_while_reading_a_runs_owner_prints_its_traceback(capsys):
+    decisions.root().mkdir(parents=True)
+    (decisions.root() / "damaged.json").write_text("[]")
+    with pytest.raises(cleanup.NotReady, match="run ownership unknown"):
+        cleanup.owner_free("t_1")
+    assert "AttributeError: 'list' object" in capsys.readouterr().out
+
+
 def test_a_printed_traceback_redacts_anything_shaped_like_a_github_token(capsys):
     cleanup.trace(KeyError("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
     assert "KeyError: '[redacted]'" in capsys.readouterr().out
