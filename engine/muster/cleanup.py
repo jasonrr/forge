@@ -86,6 +86,7 @@ import stat
 import sys
 import time
 import tomllib
+import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -132,6 +133,12 @@ clock = time.time
 def say(line):
     """One log line: whitespace folded, anything shaped like a GitHub token redacted."""
     print(core.SECRET.sub("[redacted]", " ".join(str(line).split()))[:400])
+
+
+def trace(error):
+    """Where an error no command or file explains came from, GitHub tokens redacted: a bug here or a damaged record."""
+    if not isinstance(error, (core.CommandError, core.LaunchError, config.ConfigError, OSError)):
+        print(core.SECRET.sub("[redacted]", "".join(traceback.format_exception(error))), end="")
 
 
 def git(path, *args):
@@ -595,6 +602,7 @@ def step(target, state, dry):
     except FAILURES as error:
         (logged if key in old else say)(f"{name}: kept, check failed: {error}"
                                         + ("; quiet clock dropped" if key in old else ""))
+        trace(error)
         return True
     held = warned.get(key, {})
     if held and (warning[1] != held["sig"] if warning else not (gate and held.get("overdue"))) and not dry:
@@ -629,6 +637,7 @@ def step(target, state, dry):
             card = escalate(target["link"], reason, signature, ledger_of(target), stranded=bool(kind))
         except FAILURES as error:
             say(f"{name}: kept, {reason}; warning failed: {error}")
+            trace(error)
             return True
         warned[key] = {"sig": signature, "card": card}
         say(f"{name}: kept, {reason}; human warned on card {card}")
@@ -646,6 +655,7 @@ def step(target, state, dry):
             return False
         except FAILURES as error:
             say(f"{name}: retiring ledger {ledger} failed: {error}")
+            trace(error)
             return True
         say(f"{name}: ledger {ledger} retired: issue closed ({reason}); removal waits for a quiet window")
         return False
@@ -669,6 +679,7 @@ def forget(name, key, warned):
         say(f"{name}: state changed; warning card {card} archived")
     except FAILURES as error:  # the card is only a notice: forget it rather than stall this target
         say(f"{name}: state changed; archiving warning card {card} failed, archive it by hand: {error}")
+        trace(error)
 
 
 def resolved(ledger):
@@ -700,6 +711,7 @@ def overdue(target, why, warned, dry):
         card = escalate(link, why, signature, ledger, overdue=True)
     except FAILURES as error:
         say(f"{name}: escalating the kept worktree failed: {error}")
+        trace(error)
         return True
     warned[key] = {"sig": signature, "card": card, "overdue": True}
     say(f"{name}: kept a day after its work resolved; human warned on card {card}")
@@ -722,6 +734,7 @@ def remove(target, fingerprint, times, new, dry):
         return False
     except FAILURES as error:
         say(f"{name}: kept, recheck failed: {error}")
+        trace(error)
         return True
     try:
         argv, what = target["remove"]()
@@ -730,6 +743,7 @@ def remove(target, fingerprint, times, new, dry):
         return False
     except FAILURES as error:
         say(f"{name}: remove failed: {error}")
+        trace(error)
         return True
     if dry:
         say(f"{name}: would {what}")
@@ -748,6 +762,7 @@ def remove(target, fingerprint, times, new, dry):
         return False
     except FAILURES as error:
         say(f"{name}: {what} failed: {error}")
+        trace(error)
         return True
     say(f"{name}: did {what}; branch kept")
     ledger = ledger_of(target)
@@ -896,6 +911,7 @@ def settle(dry):
             say(f"{ledger}: kept, a launch or recover holds the run")
         except FAILURES as error:
             say(f"{ledger}: kept, check failed: {error}")
+            trace(error)
             failed = True
     return failed
 
@@ -932,6 +948,7 @@ def resolve(dry):
                 kind = decisions.handoff(ledger, link["repo"], newest["number"], newest["head"]["sha"])
             except Exception as error:  # noqa: BLE001 - subscribe raises LaunchError too; unresolved, retried next pass
                 say(f"{ledger}: not resolved yet, activation handoff failed: {error}")
+                trace(error)
                 failed = True
                 continue
             for req in decisions.for_ledger(ledger):
@@ -949,6 +966,7 @@ def resolve(dry):
             say(f"{ledger}: not resolved yet, {why}")
         except FAILURES as error:
             say(f"{ledger}: resolve check failed: {error}")
+            trace(error)
             failed = True
     return failed
 
@@ -991,6 +1009,7 @@ def targets(dry=False):
                 lists[key] = listed(clone, host)
             except FAILURES as error:
                 say(f"{label}: worktree list failed: {error}")
+                trace(error)
                 lists[key] = None
         return lists[key]
 
@@ -1014,6 +1033,7 @@ def targets(dry=False):
                     continue  # the user's own branch, or a run's: not an issue worktree
             except FAILURES as error:
                 say(f"{repo}: {wt['path']}: kept, check failed: {error}")
+                trace(error)
                 failed = True
                 continue
             paths.add(wt["path"])  # claimed even when its card is unreadable: no record may take it over
@@ -1059,6 +1079,7 @@ def targets(dry=False):
                                            None if owned else record.parent.name, host=host))
         except (*FAILURES, config.ConfigError) as error:
             say(f"{record}: kept, unreadable: {error}")
+            trace(error)
             failed = True
     return found, failed
 
@@ -1086,6 +1107,7 @@ def run_once(dry):
             failed = step(target, (quiet_old, new, warned), dry) or failed
         except FAILURES as error:
             say(f"{target['name']}: kept, {error}")
+            trace(error)
             failed = True
     failed = settle(dry) or failed
     try:
