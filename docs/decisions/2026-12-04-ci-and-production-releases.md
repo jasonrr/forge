@@ -35,3 +35,4 @@ None.
 - T3 commit 7f71d4f — deviation: none — parked: none
 - T4 commit 7b39d0e — deviation: none — parked: none
 - T5 commit 8aec864 — deviation: the controller corrected the workflow names in AGENTS.md — parked: none
+- review commit — deviation: docs only: AGENTS.md, README.md and the engine manual say that pi, Hermes and an editable muster follow main, and when publish.sh sets KANBAN_LIVE — parked: see the pull request's findings comment

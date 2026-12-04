@@ -27,7 +27,7 @@ Codex:
     codex plugin marketplace add jasonrr/forge@production
     codex plugin add forge@forge
 
-Claude Code and omp follow the `production` branch by themselves. An older Codex install needs `codex plugin marketplace remove forge` and the two commands once.
+Claude Code and omp follow the `production` branch by themselves. pi follows `main`. An older Codex install needs `codex plugin marketplace remove forge` and the two commands once.
 
 Codex skips plugin hooks until you trust them: accept forge's SessionStart hook when Codex asks, or routing stays off.
 
