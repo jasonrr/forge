@@ -39,3 +39,4 @@ None.
 ## Deviations
 
 - one commit, no plan file: the code was complete once its approach had been checked — deviation: one `git ls-files --others --exclude-standard` answers "neither tracked nor ignored", so a failed git keeps the draft — parked: none
+- review — deviation: a run that ends with every task skipped and no pull request also names the saved copy — parked: https://github.com/jasonrr/forge/issues/278
