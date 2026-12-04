@@ -45,8 +45,16 @@ def toml(text):
 
 def home():
     """The Codex home a role's Codex reads: $CODEX_HOME, else ~/.codex, absolute. The role pane gets the same value as
-    its CODEX_HOME (adhoc.role_env), since its clean environment would otherwise drop it (hosts.BASICS)."""
+    its CODEX_HOME (role_env), since its clean environment would otherwise drop it (hosts.BASICS)."""
     return Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser().resolve()
+
+
+def role_env(cache, settings, codex_home=None):
+    """A Codex role pane's own pairs (adhoc.role_env): TMPDIR, inside the run's cache (the macOS default is outside the
+    wall, and xcrun and clang need one, measured 2026-11-29), and CODEX_HOME (the run's, fixed at launch:
+    run["codex_home"]; this process's only for a record from before), so the Codex the clean pane starts reads the
+    config whose MCP servers muster turned off (mcp_ids)."""
+    return [f"TMPDIR={cache / 'tmp'}", f"CODEX_HOME={codex_home or home()}"]
 
 
 def mcp_ids(codex_home=None):

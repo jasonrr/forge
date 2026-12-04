@@ -54,6 +54,14 @@ def config_dir(root):
     return os.path.relpath(root, Path.home())
 
 
+def role_env(cache, settings, codex_home=None):
+    """An omp role pane's own pairs (adhoc.role_env): TMPDIR inside the run's cache, MUSTER_EVENTS, where the extension
+    writes each hook event (events.drain), PI_CONFIG_DIR relative to the home folder (config_dir) and the session's
+    own agent directory (agent_dir of its settings file)."""
+    return [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+            f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}"]
+
+
 def exe():
     return pi.harness(NAME, node=False)[0]
 

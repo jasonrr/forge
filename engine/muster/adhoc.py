@@ -43,7 +43,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
+from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress,
                publish, roles, runs, sandbox, sendback)
 
 IDLE_AFTER = 10 * 60
@@ -455,26 +455,13 @@ def footer(run):
 def role_env(card, kind="claude", codex_home=None, settings=None):
     """A role pane's env pairs: no gh login at all (muster publishes), git blind to the unreadable home (its config
     and its ignore file, $XDG_CONFIG_HOME/git/ignore), caches in the run's own folder, and env.sh (role_prepare: PATH
-    and TMPDIR for a Claude role) sourced by Claude Code before each Bash command. For Codex also TMPDIR, inside the run's cache (the macOS default
-    is outside the wall, and xcrun and clang need one, measured 2026-11-29), and CODEX_HOME (the run's, fixed at
-    launch: run["codex_home"]; this process's only for a record from before), so the Codex the clean pane starts
-    reads the config whose MCP servers muster turned off (codex.mcp_ids). For pi and omp also TMPDIR, the session's
-    own agent directory (pi.agent_dir, omp.agent_dir of its settings file, default the run's settings.json), no update
-    check or start-up download for pi, PI_CONFIG_DIR relative to the home folder for omp (omp.config_dir), and MUSTER_EVENTS, where their extension writes each hook event (events.drain)."""
+    and TMPDIR for a Claude role) sourced by Claude Code before each Bash command. The kind's own pairs come last,
+    from its adapter's role_env; settings is the session's settings file, default the run's settings.json."""
     directory = runs.run_dir(card)
     cache = directory / "cache"
     settings = settings or directory / "settings.json"
     pairs = [p for p in launcher.pane_env() if not p.startswith(("GH_CONFIG_DIR=", "GH_TOKEN=", "GITHUB_TOKEN="))]
-    own = []
-    if kind == "codex":
-        own = [f"TMPDIR={cache / 'tmp'}", f"CODEX_HOME={codex_home or codex.home()}"]
-    elif kind == "pi":
-        own = [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
-               f"PI_CODING_AGENT_DIR={pi.agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
-    elif kind == "omp":
-        own = [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
-               f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
-               f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}"]
+    own = core.adapter(kind).role_env(cache, settings, codex_home)
     return [*pairs, "GH_TOKEN=", "GITHUB_TOKEN=", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_CONFIG_NOSYSTEM=1",
             f"XDG_CACHE_HOME={cache}", f"XDG_CONFIG_HOME={cache / 'config'}", f"npm_config_cache={cache / 'npm'}",
             f"CLAUDE_ENV_FILE={directory / 'env.sh'}", *own]

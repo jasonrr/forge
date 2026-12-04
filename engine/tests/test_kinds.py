@@ -812,3 +812,17 @@ def test_another_sessions_running_agent_does_not_keep_a_dead_sessions_directory(
     harness["sessions"].clear()  # the fake's stores do not go with their folders, as agent.db does
     adapter.write(HOOK, settings, contract)
     assert not stale.exists()
+
+
+def test_each_adapter_gives_its_role_env(tmp_path):
+    cache = tmp_path / "cache"
+    settings = tmp_path / "settings-4.json"
+    assert claude.role_env(cache, settings) == []
+    assert codex.role_env(cache, settings, "/h") == [f"TMPDIR={cache / 'tmp'}", "CODEX_HOME=/h"]
+    assert pi.role_env(cache, settings) == [
+        f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+        f"PI_CODING_AGENT_DIR={pi.agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
+    assert omp.role_env(cache, settings) == [
+        f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+        f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
+        f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}"]

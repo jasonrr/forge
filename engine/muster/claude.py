@@ -12,6 +12,11 @@ DIALOG = True  # AskUserQuestion and permission dialogs, answered by bridge.py
 ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog|worker_permission_prompt"
 
 
+def role_env(cache, settings, codex_home=None):
+    """A Claude role needs no pairs of its own (adhoc.role_env)."""
+    return []
+
+
 def hook_settings(hook_cmd: list[str]) -> dict:
     """Claude Code settings.json: every hook runs `<hook_cmd> <event>`. Same eight hooks for issue and ad-hoc runs."""
     def hook(event, matcher=None):
