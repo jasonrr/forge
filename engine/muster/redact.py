@@ -13,12 +13,15 @@ from pathlib import Path
 GITHUB = re.compile(r"\b(?:gh[pousr]_\w+|github_pat_\w+)")  # any length: gitleaks wants the exact one
 OWN = (
     GITHUB,
-    re.compile(r"""://[^\s/:@"'`]*:([^\s/"'`]+)@"""),  # scheme://user:password@host
+    re.compile(r"""://[^\s/?#:@"'`]*:([^\s/?#"'`]+)@"""),  # scheme://user:password@host. A `?` or `#` ends the host
+    # A private key block cut before its end: gitleaks wants the end marker.
+    re.compile(r"(?i)-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?![\s\S]*KEY(?: BLOCK)?-----)[\s\S]*"),
 )
 # What most gitleaks rules want after a secret. A code scan meets a quote or a space there. A sentence or a command on
-# a card puts anything there, so any character that cannot be part of a word ends a secret.
+# a card puts anything there, so each such rule is read twice, and `found` joins what the two readings hide. In one, any
+# character that cannot be part of a word ends a secret. In the other, `+` and `/` do not end it: a base64 key has them.
 END = r"""(?:[\x60'"\s;]|\\[nr]|$)"""
-CARD_END = r"(?!\w)"
+CARD_ENDS = (r"(?!\w)", r"(?![\w+/])")
 # An approval card must show each command it asks about. So each `[redacted]` hides one word, and a hidden part stops
 # where a shell could start a command: at an operator or an expansion. A `|` before 32 letters and digits is in a key.
 RUNS = re.compile(r"[;&()<`]|>(?![-+]?[ \t]*\n)|\|(?![-+]?[ \t]*\n|\w{32})|\$[({]|\$IFS")
@@ -57,11 +60,13 @@ def python(pattern):
 
 @functools.cache
 def rules():
-    """(pattern, keywords, secretGroup, entropy) of each gitleaks rule that has a regex: one rule names files only."""
+    """(pattern, keywords, secretGroup, entropy) of each reading of each gitleaks rule that has a regex: one rule names
+    files only."""
     found = tomllib.loads(Path(__file__).with_name("gitleaks.toml").read_text(encoding="utf-8"))["rules"]
-    return [(re.compile(python(rule["regex"].replace(END, CARD_END)), re.ASCII),  # ASCII: \w, \d and \b as in Go
+    return [(re.compile(python(regex), re.ASCII),  # ASCII: \w, \d and \b as in Go
              rule.get("keywords", ()), rule.get("secretGroup"), rule.get("entropy", 0))
-            for rule in found if "regex" in rule]
+            for rule in found if "regex" in rule
+            for regex in dict.fromkeys(rule["regex"].replace(END, end) for end in CARD_ENDS)]
 
 
 def entropy(text):
@@ -81,7 +86,8 @@ def key_data(text, start, end):
     a file name."""
     block = re.sub(r"\\[nr]", " \n", text[start:end])  # a new line inside a string, at the same length
     around, left = None, 0
-    for line in block[:block.rfind("-----END")].split("\n"):
+    last = block.rfind("-----END")
+    for line in block[:last if last >= 0 else None].split("\n"):
         parts, before = KEY_WORD.split(line), ""  # other text, word, other text, word, ..., other text
         for n in range(1, len(parts), 2):
             start += len(parts[n - 1])

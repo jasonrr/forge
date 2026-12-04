@@ -33,7 +33,7 @@ def test_every_gitleaks_rule_compiles():
             for key in ("regex", "path"):  # pkcs12-file has a path only
                 re.compile(redact.python(rule.get(key, "")), re.ASCII)
         redact.rules.cache_clear()
-        assert len(redact.rules()) == sum("regex" in rule for rule in rules)
+        assert len(redact.rules()) == sum(1 + (redact.END in rule["regex"]) for rule in rules if "regex" in rule)
 
 
 @pytest.mark.parametrize("go, yes, no", [
@@ -62,6 +62,20 @@ def test_a_key_is_hidden_wherever_a_sentence_puts_it(name, around):
 ])
 def test_the_shapes_gitleaks_lacks(text, shown):
     assert redact.secrets(text) == shown
+
+
+@pytest.mark.parametrize("name, value", [
+    ("aws_secret_access_key = ", "wJalrXUtnFEMI" + "/K7MDENG/bPxRfiCYZq8Lm3Vt2Ks"),
+    ("API_KEY=", "aB3dE5gH7jK9" + "+mN1pQ2sT4vW6/xY8zA0cD"),
+])
+@pytest.mark.parametrize("after", ["", " now", ".", ", then stop."])
+def test_a_key_with_a_plus_or_a_slash_is_hidden_whole(name, value, after):
+    assert redact.secrets(name + value + after) == f"{name}[redacted]{after}"
+
+
+@pytest.mark.parametrize("url", ["http://evil.example:80?x=@github.com/o/r", "http://evil.example:80#@github.com/o/r"])
+def test_a_url_keeps_the_host_it_calls(url):
+    assert redact.secrets(f"curl {url}") == f"curl {url}"
 
 
 BEGIN, FINISH = "-----BEGIN PRIVATE" + " KEY-----", "-----END PRIVATE" + " KEY-----"
@@ -102,6 +116,16 @@ def test_a_key_block_is_hidden_whole(prefix, end, header):
 def test_a_key_line_that_looks_like_a_path_is_hidden():
     line = "/BR4StRMTP/mwrhf7wI2cs2/bZos08jkK9zSpEdba5Pj/Qqt9C4yY2nbWWT6wUkY"
     assert line not in redact.secrets("\n".join([BEGIN, MIX[:64], line, MIX[:20] + "==", FINISH]))
+
+
+@pytest.mark.parametrize("end", ["\n", "\\n"])
+def test_a_key_block_cut_before_its_end_is_hidden(end):
+    data = [MIX[:64], MIX[5:69], MIX[7:71]]
+    assert redact.secrets(end.join([BEGIN, *data])) == end.join([BEGIN, *["[redacted]"] * 3])
+
+
+def test_a_key_block_cut_inside_its_last_line_hides_that_line():
+    assert redact.secrets(f"{BEGIN}\n{MIX[:64]}\n{MIX[:20]}") == f"{BEGIN}\n[redacted]\n[redacted]"
 
 
 def test_a_key_block_on_one_line_is_hidden():
