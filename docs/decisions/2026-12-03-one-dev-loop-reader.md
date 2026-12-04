@@ -31,3 +31,7 @@ Followed: `docs/learnings.md` (read a permission from main; one exec per remote 
 ## Open questions
 
 None. One check is left for the build: run Home's read against a connected machine. None was connected when this was written.
+
+## Deviations
+
+- T1 commit db2e35d — deviation: none — parked: none
