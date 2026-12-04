@@ -169,13 +169,18 @@ HC_SENT = re.compile(r'<hc from="[^"]*">(?P<inner>.*)</hc>', re.S)
 
 def prompt_seen(directory, payload):
     """A UserPromptSubmit hook's evidence that a prompt reached Claude: its sha256, kept beside the record,
-    and for a prompt Claude wrapped as a paste, or hc wrapped as sent from a terminal, the sha256 of the text inside the wrapper as `inner`."""
+    and for a prompt Claude wrapped as a paste, hc wrapped as sent from a terminal, or both, the sha256 of the text
+    inside the wrappers as `inner`."""
     if not isinstance(payload, dict) or not isinstance(payload.get("prompt"), str):
         return
     record = {"sha256": hashlib.sha256(payload["prompt"].encode()).hexdigest()}
-    wrapped = PASTED.fullmatch(payload["prompt"]) or HC_SENT.fullmatch(payload["prompt"])
-    if wrapped:
-        record["inner"] = hashlib.sha256(wrapped.group("inner").encode()).hexdigest()
+    inner = payload["prompt"]
+    for wrapper in (PASTED, HC_SENT):  # outermost first: Claude wraps what hc already wrapped
+        wrapped = wrapper.fullmatch(inner)
+        if wrapped:
+            inner = wrapped.group("inner")
+    if inner != payload["prompt"]:
+        record["inner"] = hashlib.sha256(inner.encode()).hexdigest()
     path = Path(directory) / "prompt-seen.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path, "ab+") as out:

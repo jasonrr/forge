@@ -938,6 +938,14 @@ def test_a_prompt_claude_wrapped_as_a_paste_is_seen_as_the_exact_text_sent(run1)
     assert not launcher.seen(run1, None) and not launcher.seen(run1, "")
 
 
+def test_a_prompt_hc_wrapped_and_claude_then_wrapped_as_a_paste_is_seen_as_the_exact_text_sent(run1):
+    sha = lambda text: __import__("hashlib").sha256(text.encode()).hexdigest()  # noqa: E731
+    brief = "the brief\nwith a second line"
+    launcher.prompt_seen(run1, {"prompt": pasted(f'<hc from="t48">{brief}</hc>')})
+    assert launcher.seen(run1, sha(brief))
+    assert not launcher.seen(run1, sha(brief + " "))
+
+
 @pytest.mark.parametrize("prompt", [pasted("the brief", close_id="ab12"), "note " + pasted("the brief"),
                                     pasted("the brief") + "more", pasted("the brief")[2:]])
 def test_anything_but_the_exact_paste_wrapper_is_not_the_text_inside_it(run1, prompt):
