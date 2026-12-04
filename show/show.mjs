@@ -272,7 +272,8 @@ async function mirror(machine, stem, serve) {
 }
 
 const WATCHER = 'forge-show-watch'
-const VERSION = (() => { try { return JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version } catch { return '0.0.0' } })()
+// An install is a fresh checkout, so its files are newer than the last install's.
+const VERSION = (() => { try { return String(Math.floor(statSync(new URL(import.meta.url)).mtimeMs / 1000)) } catch { return '0.0.0' } })()
 const newer = (a, b) => {
   const x = String(a).split('.').map(Number), y = String(b).split('.').map(Number)
   for (let i = 0; i < 3; i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) > (y[i] || 0)
@@ -438,7 +439,7 @@ async function watch() {
 }
 
 // Starts the watcher on the one machine that opted in (scripts/install-herdr-mod.sh --watch writes the marker).
-// Replaces a running one only when this copy's forge is newer: Claude, Codex and omp each run their own copy, and
+// Replaces a running one only when this copy's file is newer: Claude, Codex and omp each run their own copy, and
 // replacing on any difference would make them kill each other's watcher. hc's unique --name stops two at once.
 export function ensureWatcher() {
   if (!existsSync(path('watch-on'))) return 'off'
