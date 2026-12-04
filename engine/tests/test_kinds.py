@@ -826,3 +826,8 @@ def test_each_adapter_gives_its_role_env(tmp_path):
         f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
         f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
         f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}"]
+
+
+def test_each_adapter_states_its_role_checks(tmp_path):
+    assert [core.adapter(k).PROVIDER_MODELS for k in config.KINDS] == [False, False, True, True]
+    assert claude.check_role({"opus"}, tmp_path, "main") is None

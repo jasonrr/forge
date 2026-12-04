@@ -40,7 +40,10 @@ def adapter(kind):
     """An agent kind's adapter, the module muster/<kind>.py (config.KINDS). Each has NAME (the agent's name in
     messages), DIALOG (True when it asks through dialogs muster answers), write(hook_cmd, settings, contract=None, cwd=None)
     (its files; cwd is the run's worktree, which a Codex role requires), command(model, hook_cmd, settings, tools=None,
-    cwd=None) (the whole command line; cwd is the run's worktree), env(hook_cmd) (extra NAME=value pairs for the pane)
+    cwd=None) (the whole command line; cwd is the run's worktree), env(hook_cmd) (extra NAME=value pairs for the pane),
+    PROVIDER_MODELS (True when a role's model is provider/model), check_role(models, clone, base) (refuses, before any
+    card or worktree, what a role of this kind cannot start with; models: the mapped model names the run can reach;
+    returns the Codex home a Codex role keeps, else None)
     and role_env(cache, settings, codex_home=None) (the kind's own pairs for a role pane: cache is the run's cache
     folder, settings the session's settings file, codex_home the run's saved Codex home or None). No base class, as
     hosts/ and channels/."""

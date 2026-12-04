@@ -43,7 +43,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress,
+from . import (bridge, claude, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress,
                publish, roles, runs, sandbox, sendback)
 
 IDLE_AFTER = 10 * 60
@@ -744,13 +744,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                       *((orchestrator.TIER,) if decide not in (None, "ask") else ())}
         for each in reach:
             roles.tier(kind, each)
-        if kind in ("pi", "omp"):  # each start checks again (pi.write, omp.write); here before any card or worktree
-            pi.domains()  # first: no credential is read for a role that cannot reach its model
-            pi.harness(kind, node=kind == "pi")
-            found = core.adapter(kind).credentials()  # omp: one export for the whole check
-            for each in reach:
-                pi.need_credential(kind, roles.tier(kind, each), found)
-        else:  # only names from reviewer_model or model_tiers: one typed with --model passes (a Bedrock ARN has a "/")
+        adapter = core.adapter(kind)
+        # only names from reviewer_model or model_tiers: one typed with --model passes (a Bedrock ARN has a "/")
+        if not adapter.PROVIDER_MODELS:
             configured = {roles.tier(kind, t) for t in reach if t in config.TIERS}
             if tasks is not None:
                 configured.add(roles.reviewer_model(repo))
@@ -759,16 +755,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                                        f"role; this {kind} role reaches {sorted(m for m in configured if '/' in m)}: "
                                        f"set reviewer_model or model_tiers to {kind} models")
         chosen = roles.tier(kind, chosen)
-    if role and kind == "codex":  # codex.write refuses both again before each start; here before any card or worktree
-        codex_home = codex.home()  # decided once: every session of this run, wherever it starts, uses it
-        codex.mcp_ids(codex_home)  # raises on a Codex config that does not parse
-        try:
-            core.run(["git", "-C", str(clone), "cat-file", "-e", f"origin/{base}:.codex"])
-        except core.CommandError:
-            pass
-        else:  # the untrusted-folder alternative: issue #119
-            raise core.LaunchError(f".codex is on origin/{base}: a Codex role cannot be walled in a repository that "
-                                   f"ships Codex settings (they can widen the wall). Run this role with --agent claude")
+        # each start checks again (the adapter's write); here before any card or worktree
+        codex_home = adapter.check_role({roles.tier(kind, each) for each in reach}, clone, base)
     if design_name:  # the worktree is cut from the base: its copy would be read, or replaced by an older one
         try:
             published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/decisions/{design_name}"])

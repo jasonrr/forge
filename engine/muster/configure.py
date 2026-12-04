@@ -160,6 +160,8 @@ def main(args, ask=None):
 
 def ask_all(ask, current):
     """The answers, in the design's order. Each question shows the file's value (else the default)."""
+    from . import core
+
     def get(key):
         return current.get(key, config.DEFAULTS[key])
 
@@ -182,7 +184,7 @@ def ask_all(ask, current):
     for agent in AGENTS:
         have = tiers_of(tiers, agent)
         if ask.confirm(f"Set models for {agent}?", bool(have)):
-            check = provider_model if agent in ("pi", "omp") else None
+            check = provider_model if core.adapter(agent).PROVIDER_MODELS else None
             models = {tier: ask.text(f"{agent} {tier}: blank for none", have.get(tier, ""), validate=check)
                       for tier in config.TIERS}
             if {t: m for t, m in models.items() if m} != have:

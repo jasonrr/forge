@@ -7,6 +7,7 @@ from . import sandbox
 
 NAME = "Claude"
 DIALOG = True  # AskUserQuestion and permission dialogs, answered by bridge.py
+PROVIDER_MODELS = False  # a role's model is the name as it is
 # Claude Code notification_type values that mean a dialog waits on a person. Not idle_prompt: Claude
 # sends it while background work runs and after the job is done (F11).
 ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog|worker_permission_prompt"
@@ -15,6 +16,11 @@ ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog
 def role_env(cache, settings, codex_home=None):
     """A Claude role needs no pairs of its own (adhoc.role_env)."""
     return []
+
+
+def check_role(models, clone, base):
+    """A Claude role has no checks of its own before it starts."""
+    return None
 
 
 def hook_settings(hook_cmd: list[str]) -> dict:

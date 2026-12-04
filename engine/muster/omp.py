@@ -21,7 +21,7 @@ import time
 from pathlib import Path
 
 from . import core, hosts, pi
-from .pi import DIALOG, EXTENSION  # noqa: F401 - part of the adapter contract (core.adapter)
+from .pi import DIALOG, EXTENSION, PROVIDER_MODELS  # noqa: F401 - part of the adapter contract (core.adapter)
 
 NAME = "omp"
 # omp 19.3 --help, "Built-in Tools". No find (it needs a judge model), task, eval, ask, web_search, lsp or debug.
@@ -165,6 +165,16 @@ def carry(root, head, entry):
         omp_run(["auth", "import", str(file)], session_env(root))
     finally:
         file.unlink(missing_ok=True)
+
+
+def check_role(models, clone, base):
+    """Refuses, before any card or worktree, what an omp role cannot start with (write checks again at each start)."""
+    pi.domains()  # first: no credential is read for a role that cannot reach its model
+    pi.harness(NAME, node=False)
+    found = credentials()  # one export for the whole check
+    for model in models:
+        pi.need_credential(NAME, model, found)
+    return None
 
 
 def write(hook_cmd, settings, contract=None, cwd=None):

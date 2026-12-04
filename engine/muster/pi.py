@@ -24,6 +24,7 @@ from . import config, core, hosts, roles, sandbox
 
 NAME = "pi"
 DIALOG = False
+PROVIDER_MODELS = True  # a role's model is provider/model
 EXTENSION = Path(__file__).resolve().with_name("pi_events.ts")
 # A role's --tools, by its prompt (roles.ROLES), in pi's names (pi 1.7 --help: read, bash, edit, write, grep, find,
 # ls). The coder and the planner edit (roles.ROLES gives both Edit); the debugger and reviewer write their report whole.
@@ -228,6 +229,16 @@ def forget(directory, settings=None):
         if (names is None and re.fullmatch(r"(pi-agent|omp)(-\d+)?", path.name)) or (names and path.name in names):
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path, ignore_errors=True)
+
+
+def check_role(models, clone, base):
+    """Refuses, before any card or worktree, what a pi role cannot start with (write checks again at each start)."""
+    domains()  # first: no credential is read for a role that cannot reach its model
+    harness(NAME)
+    found = credentials()
+    for model in models:
+        need_credential(NAME, model, found)
+    return None
 
 
 def write(hook_cmd, settings, contract=None, cwd=None):
