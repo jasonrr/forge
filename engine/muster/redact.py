@@ -11,11 +11,18 @@ from collections import Counter
 from pathlib import Path
 
 GITHUB = re.compile(r"\b(?:gh[pousr]_\w+|github_pat_\w+)")  # any length: gitleaks wants the exact one
+# A private key block cut before its end (gitleaks wants the end marker): the marker, then only lines of a key. Those
+# are headers, empty lines, long lines of key data and one short last line. A line may start as in a diff or a listing.
+NEW_LINE = r"""[ \t]*+(?:\\r)?(?:\n|\\n)[ \t]*+(?:(?:[>+#"'-]|//|\d+[:\t→-])[ \t]*+)?"""
+HEADER = r"(?:(?:Proc-Type|DEK-Info|Version|Comment|Charset|MessageID|Hash):[^\n\\]*)?"
+CUT_KEY = (r"(?i:-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----)"
+           rf"(?:{NEW_LINE}{HEADER})*?(?:{NEW_LINE}[A-Za-z0-9+/=]{{40,}}(?![\w+/=.-]))+"
+           rf"""(?:{NEW_LINE}[A-Za-z0-9+/=]{{4,39}}(?=[ \t]*(?:["'\n]|\\[nr]|$)))?""")
 OWN = (
     GITHUB,
-    re.compile(r"""://[^\s/?#:@"'`]*:([^\s/?#"'`]+)@"""),  # scheme://user:password@host. A `?` or `#` ends the host
-    # A private key block cut before its end: gitleaks wants the end marker.
-    re.compile(r"(?i)-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----(?![\s\S]*KEY(?: BLOCK)?-----)[\s\S]*"),
+    # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
+    re.compile(r"""://[^\s/?#:@"'`]*:(?!\d+[?#])([^\s/"'`]+)@"""),
+    re.compile(CUT_KEY),
 )
 # What most gitleaks rules want after a secret. A code scan meets a quote or a space there. A sentence or a command on
 # a card puts anything there, so each such rule is read twice, and `found` joins what the two readings hide. In one, any
@@ -86,7 +93,7 @@ def key_data(text, start, end):
     a file name."""
     block = re.sub(r"\\[nr]", " \n", text[start:end])  # a new line inside a string, at the same length
     around, left = None, 0
-    last = block.rfind("-----END")
+    last = block.rfind("-----END")  # none in a cut block
     for line in block[:last if last >= 0 else None].split("\n"):
         parts, before = KEY_WORD.split(line), ""  # other text, word, other text, word, ..., other text
         for n in range(1, len(parts), 2):

@@ -73,6 +73,14 @@ def test_a_key_with_a_plus_or_a_slash_is_hidden_whole(name, value, after):
     assert redact.secrets(name + value + after) == f"{name}[redacted]{after}"
 
 
+@pytest.mark.parametrize("before, password", [
+    ("postgres://app:", "Xy7#kQ9pLm"), ("psql postgresql://app:", "hunter2?Zz"), ("redis://:", "p4ss#w0rd"),
+    ("postgres://app:", "#hunter2"),
+])
+def test_a_password_with_a_question_mark_or_a_hash_is_hidden(before, password):
+    assert redact.secrets(f"{before}{password}@db.example/x") == f"{before}[redacted]@db.example/x"
+
+
 @pytest.mark.parametrize("url", ["http://evil.example:80?x=@github.com/o/r", "http://evil.example:80#@github.com/o/r"])
 def test_a_url_keeps_the_host_it_calls(url):
     assert redact.secrets(f"curl {url}") == f"curl {url}"
@@ -126,6 +134,31 @@ def test_a_key_block_cut_before_its_end_is_hidden(end):
 
 def test_a_key_block_cut_inside_its_last_line_hides_that_line():
     assert redact.secrets(f"{BEGIN}\n{MIX[:64]}\n{MIX[:20]}") == f"{BEGIN}\n[redacted]\n[redacted]"
+
+
+@pytest.mark.parametrize("prefix", ["    ", "+", "> ", "// ", "{}: ", "{:6}\t"])
+def test_a_cut_key_block_is_hidden_behind_a_line_prefix(prefix):
+    lines = [BEGIN, "Proc-Type: 4,ENCRYPTED", "", MIX[:64], MIX[5:69]]
+    shown = redact.secrets("\n".join(prefix.format(n) + line for n, line in enumerate(lines)))
+    assert MIX[:64] not in shown and MIX[5:69] not in shown and shown.count("[redacted]") == 2
+
+
+def test_a_cut_key_block_inside_quotes_is_hidden():
+    assert redact.secrets(f"printf '{BEGIN}\n{MIX[:64]}' > k") == f"printf '{BEGIN}\n[redacted]' > k"
+
+
+TARGET = "/Users/bob/Work2/Client3/Archive4/Reports2025"
+
+
+@pytest.mark.parametrize("command", [
+    f"grep -rn -e '{BEGIN}' . ; rm -rf {TARGET}",
+    f"grep -rn -e '{BEGIN}' .\nrm -rf {TARGET}",
+    f"echo {BEGIN}\nrm -rf {TARGET}",
+    f"grep -e '{BEGIN}' . ; git reset --hard d5243a1f0c9e8b7a6d5c4b3a291807f6e5d4c3b2",
+    f"echo {BEGIN}\n{MIX[:64]}\nrm -rf {TARGET}",
+])
+def test_a_marker_with_no_end_does_not_hide_a_later_command(command):
+    assert command.rsplit("\n", 1)[-1] in redact.secrets(command)
 
 
 def test_a_key_block_on_one_line_is_hidden():
