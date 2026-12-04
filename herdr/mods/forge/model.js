@@ -546,6 +546,18 @@ printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w;
   [ -n "$d" ] && grep '#[0-9]' "$w/$d"
 done
 exit 0`;
+// Removes the drafts a hand-off carried from the main checkout: $1 the branches of its runs (space-separated), then the draft files. The
+// engine commits a draft long after `muster launch` returns, so a file goes only when it is untracked and a commit on one of those
+// branches holds the same text at the same path. An edited draft, or one whose run ended before its first commit, stays.
+export const SWEEP_SCRIPT = `bs=$1; shift
+for f; do
+  git ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && continue
+  h=$(git hash-object -- "$f" 2>/dev/null) || continue
+  for b in $bs; do
+    [ -n "$(git log -1 --format=%H --find-object="$h" "refs/heads/$b" -- "$f" 2>/dev/null)" ] && { rm -f -- "$f"; break; }
+  done
+done
+exit 0`;
 // -> { base, porcelain, status (null: git status could not run), per: { <worktree path>: { files, age, ahead, designText } } }.
 // age/ahead null = could not read (the caller keeps what it had). designText holds only the design's lines with a #ref: all tracks() reads.
 export function parseRepo(out) {

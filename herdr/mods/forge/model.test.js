@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch } from "./model.js";
+import { REPO_SCRIPT, SWEEP_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -412,6 +412,27 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
     assert.deepEqual(p.files, ["docs/decisions/2026-01-01-x.md", "docs/plans/2026-01-01-x.md"]);
     assert.equal(p.ahead, 1); assert.ok(p.age > 1600000000); assert.equal(p.designText, "Closes #12 and #13");
     assert.throws(() => execFileSync("sh", ["-c", REPO_SCRIPT], { cwd: dir, stdio: "pipe" })); // not a repo: non-zero, never an empty success
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
+test("SWEEP_SCRIPT: removes a draft only when a handed-off branch holds the same text", () => {
+  const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge sweep-`)), root = `${dir}/main`, wt = `${dir}/wt`;
+  const git = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...a], { cwd, stdio: "pipe" }).toString();
+  const plan = "docs/plans/2026-01-01-x.md", design = "docs/decisions/2026-01-01-x.md", put = (at, f, s) => { mkdirSync(`${at}/${f}`.replace(/\/[^/]+$/, ""), { recursive: true }); writeFileSync(`${at}/${f}`, s); };
+  const sweep = () => { execFileSync("sh", ["-c", SWEEP_SCRIPT, "sh", "feat/gone feat/x", plan, design], { cwd: root, stdio: "pipe" }); return [plan, design].filter((f) => existsSync(`${root}/${f}`)); };
+  try {
+    mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a"); git(root, "add", "."); git(root, "commit", "-qm", "init");
+    git(root, "worktree", "add", "-q", "-b", "feat/x", wt);
+    put(root, plan, "plan"); put(root, design, "design");
+    assert.deepEqual(sweep(), [plan, design]); // launched, nothing committed yet
+    put(wt, plan, "plan"); put(wt, design, "design"); git(wt, "add", "."); git(wt, "commit", "-qm", "plan: x");
+    writeFileSync(`${root}/${design}`, "design, edited");
+    assert.deepEqual(sweep(), [design]); // the edit is on no branch
+    put(root, plan, "plan"); git(wt, "rm", "-q", plan); git(wt, "commit", "-qm", "plan done");
+    writeFileSync(`${root}/${design}`, "design");
+    assert.deepEqual(sweep(), []); // the branch's history still holds the plan its last step removed
+    put(root, plan, "plan"); git(root, "add", plan);
+    assert.deepEqual(sweep(), [plan]); // tracked: not a draft git would trip over
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
