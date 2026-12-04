@@ -5,7 +5,7 @@ description: One-time, consent-gated setup of the dev loop for this repo — ask
 
 # Setup
 
-You are configuring, never assuming. This skill writes one file in the repo — `.claude/dev-loop.md` at the repo root, only after the user approves its exact content — plus the ignore lines in step 5. Section 3b may write one more, outside the repo, with its own yes. Never touch `.claude/settings.json`, Claude Code's own global config, or anything else, except the muster config file of section 3b, with its own yes. Ask every question of the user (use AskUserQuestion when available).
+You are configuring, never assuming. This skill writes one file in the repo — `.claude/dev-loop.md` in the main checkout (`dirname "$(git rev-parse --path-format=absolute --git-common-dir)"`), never a linked worktree's, which nothing reads, only after the user approves its exact content — plus the ignore lines in step 5. Section 3b may write one more, outside the repo, with its own yes. Never touch `.claude/settings.json`, Claude Code's own global config, or anything else, except the muster config file of section 3b, with its own yes. Ask every question of the user (use AskUserQuestion when available).
 
 ## 1. Current state
 
@@ -50,7 +50,7 @@ Say what the lines are, in one line: in that agent, reviewers use the `sonnet` m
 
 Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**. Give each the sentence the **Handing off** section of /forge:plan gives it. Write the answer as the exact line `build-with: together` or `build-with: handed-off`: **Full access** is `together`, **Sandboxed** is `handed-off`.
 
-Say what the key is, in one line: it is the answer offered first, not a lock. /forge:brainstorm, /forge:plan, /forge:debug, /forge:start and the Herdr panel read it with `grep '^build-with:'`.
+Say what the key is, in one line: it is the answer offered first, not a lock. /forge:brainstorm, /forge:plan, /forge:debug, /forge:start and the Herdr panel read it through `hooks/dev-loop.sh`.
 
 If `command -v muster` succeeds, `muster status --json` fails and `${MUSTER_HOME:-$HOME/.muster}/config.toml` does not exist, the engine is installed and not set up. Offer to write that file. Show the exact content and get a yes first. This is the one file outside the repo this skill may write, and never when it already exists. Then run the two commands at the top of this section again.
 
@@ -100,6 +100,6 @@ Recap in two lines: what was written and where; that `rm .claude/dev-loop.md` (o
 Then ask (use AskUserQuestion when available) whether to gitignore or commit the file:
 
 - **Gitignore (default)** — add `.claude/dev-loop.md` to `.gitignore`. The loop stays personal to this checkout. This is the safe default because committing it means every teammate who *also* has the forge plugin gets the `<dev-loop>` block injected into their sessions on clone — arming routing for them without their own consent, which is exactly what the rest of this setup is careful to ask about first. (For a purely local ignore that doesn't touch a shared `.gitignore`, use `$(git rev-parse --git-path info/exclude)` instead.) On a new machine a gitignored file isn't cloned, so this repo needs `/forge:setup` again there.
-- **Commit** — the whole team shares one loop. Choose this only when everyone works in this repo with the forge plugin and wants the same routing + lenses. Teammates without the plugin just see inert markdown.
+- **Commit** — the whole team shares one loop. Choose this only when everyone works in this repo with the forge plugin and wants the same routing + lenses. Teammates without the plugin just see inert markdown. A committed file counts once it is on main: until then it sets nothing.
 
 Either way, make sure `.claude/worktrees/` and `.claude/dispatch-log.md` are ignored — the loop's build checkouts and dispatch log, never committed. Without this they show as untracked in the main checkout. Add any that are missing to the same file the user chose above (`.gitignore`, or `info/exclude` for a local-only ignore; `.gitignore` when they chose Commit), and show the lines you added.

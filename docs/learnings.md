@@ -593,3 +593,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A fix that depends on the coordinator → a machine or channel with no agent gets nothing; muster's own roles are the only agents every run has.
 - `role_prepare` runs with a network → run it on the base's files when the branch holds code nobody has merged.
 - A wait card closed by one check and opened by another → the same ping every few minutes; the check that closes it must know who still waits.
+
+## one-dev-loop-reader (2026-12-03)
+
+- Claude Code replaces `$1` in skill text with a skill argument, so plan's shell function ran `dir=--decide` → put no positional parameter in a skill's shell block.
