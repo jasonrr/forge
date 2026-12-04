@@ -42,3 +42,7 @@ Followed: `docs/decisions/2026-12-01-no-waits.md` (what is retried) and `docs/de
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 7d512a4 — deviation: none (d550fa2 tidies three lines) — parked: none
