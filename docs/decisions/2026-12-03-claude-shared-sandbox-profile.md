@@ -34,3 +34,7 @@ Followed: `docs/decisions/2026-11-28-role-contracts.md` (one contract, three lay
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 21f5895 — deviation: none — parked: none
