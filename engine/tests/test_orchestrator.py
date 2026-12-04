@@ -15,35 +15,20 @@ from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
 CLASSES = {
-    "plan": ["the plan is still failing after 3 fix rounds"],
-    "stuck": [
-        "the coder is blocked: x", "the reviewer is blocked: x", "the planner is blocked: x",
-        "the debugger is blocked: x", "the coder changed nothing for this task",
-        "task 2 is still failing after 3 fix rounds", "task 2 is still failing after 3 fix rounds: gh said no",
-        "after the branch fix, the check of task 1 failed: FAILED t.py",
-        "the branch fix changed nothing: the branch review's p1 findings are still open",
-        "the pull request is not finished: x is still a draft",
-    ],
-    None: [
-        "a session did not start: x", "a session ended before its step was done",
-        "a session ended before its step was done (muster already retried this step once)",
-        "a session is blocked: the coder is blocked",
-        "a session shows a dialog (an expired login?): look at its tab",
-        "a session lost its connection to the model", "the reviewer left no usable findings: x",
-        "the re-reviewer left no usable findings: x", "publishing failed: x", "the debugger did not finish: x",
-        "the run has no open pull request", "could not skip: x",
-        "task 1 is still failing after 3 fix rounds, and its open findings could not be parked in an issue: x",
-    ],
+    "plan": ["plan-rounds"],
+    "stuck": ["coder-blocked", "reviewer-blocked", "planner-blocked", "debugger-blocked", "unchanged", "task-rounds",
+              "branch-check", "branch-unchanged", "unfinished"],
+    None: ["session", "findings", "report", "publish", "nothing", None, "a code added later"],
 }
 
 
-@pytest.mark.parametrize("why,klass", [(w, k) for k, ws in CLASSES.items() for w in ws])
-def test_classify(why, klass):
-    assert orchestrator.classify(why) == klass
+@pytest.mark.parametrize("code,klass", [(c, k) for k, cs in CLASSES.items() for c in cs])
+def test_classify(code, klass):
+    assert orchestrator.classify(code) == klass
 
 
 def test_a_finished_branch_that_could_not_be_pushed_is_the_humans():
-    assert orchestrator.classify("the pull request is not finished: x", unpushed="could not be pushed") is None
+    assert orchestrator.classify("unfinished", unpushed="could not be pushed") is None
 
 
 def test_the_table():

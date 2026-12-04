@@ -186,6 +186,10 @@ def author(run):
             for arg in ("-c", f"{key}={core.run(['git', '-C', run['clone'], 'config', key]).strip()}")]
 
 
+class NothingToPublish(core.LaunchError):
+    """The branch has no commit to push: the role changed nothing."""
+
+
 def publish(run, message=None, draft=False, pr_body=None):
     """Commit what is staged, push it and open the pull request. A conflict run only commits: conflicts.land pushes."""
     git = git_of(run)
@@ -194,7 +198,7 @@ def publish(run, message=None, draft=False, pr_body=None):
     if run.get("lands"):
         return
     if not ahead(run):
-        raise core.LaunchError(f"the {run['role']} changed nothing: there is nothing to publish")
+        raise NothingToPublish(f"the {run['role']} changed nothing: there is nothing to publish")
     core.run([*git, *HELPER, "push", "origin", f"HEAD:refs/heads/{run['branch']}"], env=bot_env())
     if not open_prs(run):
         core.run(["gh", "pr", "create", "-R", run["repo"], "--head", run["branch"], "--base", run["base"],

@@ -33,8 +33,7 @@ SILENT_AFTER = 60
 # still shows the session working.
 LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
 # Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
-RETRIED = ("a session did not start", "a session ended before its step was done", "left no usable findings",
-           "publishing failed", "the debugger did not finish", "a session lost its connection")
+RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
@@ -56,7 +55,7 @@ RETRY_SAYS = "Run this step again with a fresh agent. To give it a hint, type th
 STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a draft."
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
               "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
-_BLOCKED_HEAD = re.compile(r"the (coder|reviewer|planner|debugger) is blocked")
+BLOCKED = {f"{role}-blocked": role for role in ROLE_WORDS}
 ROOT_HEADER = "Root cause"
 ROOT_CHOICES = ["Fix it", "Leave it"]
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
@@ -620,8 +619,8 @@ def new_state(tasks, design=None, bug=None):
     return {"tasks": [{**t, "state": "pending", "rounds": 0, "base": None, "p3": []} for t in tasks],
             "at": 0, "step": "debug" if bug else "plan" if design else "coder", "sessions": [], "seq": 0, "feedback": None,
             "note": None,
-            "request": None, "why": None, "decision": None, "idle_since": None, "rereview_base": None, "lenses": [],
-            "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
+            "request": None, "why": None, "code": None, "decision": None, "idle_since": None, "rereview_base": None,
+            "lenses": [], "lenses_left": [], "branch_skipped": False, "pr": None, "design": design, "plan_rounds": 0, "plan_skipped": False,
             "fix_head": None, "bug": bug, "blocking": None, "verdict": None,
             "reviewed_head": None}
 
@@ -960,7 +959,7 @@ def advance(run):
                 return begin(run, state)
             ensure_sessions(run, state)
         except runs.ERRORS as error:
-            return stop(run, state, f"a session did not start: {adhoc.said(error)}")
+            return stop(run, state, f"a session did not start: {adhoc.said(error)}", "session")
         if turn_ended(run, state):
             STEPS[state["step"]](run, state)
 
@@ -973,7 +972,7 @@ def turn_ended(run, state):
     for rec in state["sessions"]:
         agent = hosts.of(rec).agent(rec["pane"])
         if agent is None or agent.get("agent") != core.kind_of(rec):
-            stop(run, state, "a session ended before its step was done")
+            stop(run, state, "a session ended before its step was done", "session")
             return False
         if agent.get("agent_status") == "blocked":
             # stop caps the whole why (adhoc.said); the channel applies core.display to question text itself
@@ -982,12 +981,12 @@ def turn_ended(run, state):
             return False
         # Each session's own sighting, kept on its record: every session is looked at, a busy one does not hide the next.
         if agent.get("agent_status") not in hosts.READY and silent(card, rec):
-            stop(run, state, "a session lost its connection to the model")
+            stop(run, state, "a session lost its connection to the model", "session")
             return False
         was, now = bool(rec.get("lost")), agent.get("agent_status") not in hosts.READY and lost(rec)
         if was and now:  # two flushes in a row: not a blip
             rec["lost"] = False
-            stop(run, state, "a session lost its connection to the model")
+            stop(run, state, "a session lost its connection to the model", "session")
             return False
         if was != now:
             rec["lost"], moved = now, True
@@ -1057,7 +1056,7 @@ def checked_plan(run, state):
 
 def plan_step(run, state):
     if (reason := adhoc.blocked_reason(contract(run, "planner"))) is not None:
-        return stop(run, state, f"the planner is blocked: {reason}")
+        return stop(run, state, f"the planner is blocked: {reason}", "planner-blocked")
     _, _, why = checked_plan(run, state)
     if why:
         return plan_fix(run, state, "> " + why)
@@ -1067,7 +1066,7 @@ def plan_step(run, state):
 
 def plan_review_step(run, state):
     if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}")
+        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
     if state.get("plan_skipped"):  # the human accepted it: a crash or a stop after their Skip must not un-accept it
         return accept_plan(run, state, [])
     # By the sessions, not by plan_recheck: a crash after plan_fix saved it, before goto cleared the two reviewers,
@@ -1075,7 +1074,7 @@ def plan_review_step(run, state):
     rechecked = [rec.get("tab") for rec in state["sessions"]] == ["plan-recheck"]
     found, why = lens_findings([["recheck", ""]] if rechecked else PLAN_LENSES, state["sessions"])
     if why:
-        return stop(run, state, why)
+        return stop(run, state, why, "findings")
     keep(run, state, found)
     if blocking(found):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
@@ -1091,7 +1090,7 @@ def plan_fix(run, state, feedback):
     state["feedback"] = feedback
     save(run["card"], state)
     if state["plan_rounds"] > MAX_ROUNDS:
-        stop(run, state, f"the plan is still failing after {MAX_ROUNDS} fix rounds")
+        stop(run, state, f"the plan is still failing after {MAX_ROUNDS} fix rounds", "plan-rounds")
     else:
         goto(run, state, "plan")  # the last round's plan file is still there for the new planner to edit
 
@@ -1123,7 +1122,7 @@ def accept_plan(run, state, found):
     try:
         publish.publish(run, message=f"plan: {name.removesuffix('.md')}"[:72], draft=True, pr_body=checklist(tasks))
     except (core.LaunchError, core.CommandError) as error:
-        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
+        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}", publish_code(error))
     state["pr"] = publish.pr_url(run)
     try:
         state["plan_link"] = (None if publish.ignored(run, f"docs/plans/{name}")  # not on the branch: no link
@@ -1151,11 +1150,11 @@ def coder_step(run, state):
         core.save_json(directory / "run.json", run)
     walls = contract(run, "coder")
     if (reason := adhoc.blocked_reason(walls)) is not None:
-        return stop(run, state, f"the coder is blocked: {reason}")
+        return stop(run, state, f"the coder is blocked: {reason}", "coder-blocked")
     try:
         commit_plan(run, state)  # before task 1's base: its review diff does not hold the plan or the design
     except (core.LaunchError, core.CommandError) as error:
-        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
+        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}", publish_code(error))
     try:
         publish.guard(run)
         publish.refuse_merged(run)
@@ -1176,10 +1175,10 @@ def coder_step(run, state):
         publish.publish(run, message=f"Task {task['n']}: {task['title']}"[:72], draft=True,
                         pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
-        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
+        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}", publish_code(error))
     if publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"]) and (
             task.get("fix") or not run.get("lands")):  # a merge can be right as git left it: its reviewer says
-        return stop(run, state, "the coder changed nothing for this task")
+        return stop(run, state, "the coder changed nothing for this task", "unchanged")
     state.update(pr=publish.pr_url(run), feedback=None)
     goto(run, state, "review")
 
@@ -1187,10 +1186,10 @@ def coder_step(run, state):
 def review_step(run, state):
     task = state["tasks"][state["at"]]
     if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}")
+        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
     found, why = read_findings(state["sessions"][0]["out"])
     if why:
-        return stop(run, state, f"the reviewer left no usable findings: {why}")
+        return stop(run, state, f"the reviewer left no usable findings: {why}", "findings")
     keep(run, state, found)
     rechecked = task.get("fix") is not None  # a recheck reports only p1s outside the fix: earlier p3 notes still stand
     earlier = task.get("p3", []) if rechecked else []
@@ -1226,10 +1225,10 @@ def tick(run, state, task):
 
 def branch_review_step(run, state):
     if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}")
+        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
     found, why = lens_findings(state["lenses"], state["sessions"])
     if why:
-        return stop(run, state, why)
+        return stop(run, state, why, "findings")
     keep(run, state, found)
     state["blocking"] = len(blocking(found))
     left = state.get("lenses_left") or []  # get: a run started before this key existed
@@ -1262,7 +1261,7 @@ def branch_fix_step(run, state):
     card, directory = run["card"], runs.run_dir(run["card"])
     walls = contract(run, "coder")
     if (reason := adhoc.blocked_reason(walls)) is not None:
-        return stop(run, state, f"the coder is blocked: {reason}")
+        return stop(run, state, f"the coder is blocked: {reason}", "coder-blocked")
     try:
         publish.guard(run)
         publish.refuse_merged(run)
@@ -1275,7 +1274,7 @@ def branch_fix_step(run, state):
         except (core.CommandError, OSError) as error:  # one fix round only: the human chooses
             publish.exclude_untracked(run)
             return stop(run, state, f"after the branch fix, the check of task {task['n']} failed: "
-                                    f"{adhoc.last_line(error)}")
+                                    f"{adhoc.last_line(error)}", "branch-check")
     publish.exclude_untracked(run)
     if state["rereview_base"] is None:
         state["rereview_base"] = publish.head(run)
@@ -1284,19 +1283,19 @@ def branch_fix_step(run, state):
         publish.publish(run, message="Fix the branch review's p1 findings", draft=True,
                         pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:
-        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
+        return stop(run, state, f"publishing failed: {adhoc.last_line(error)}", publish_code(error))
     if publish.head(run) == state["rereview_base"]:  # a fix that changed nothing must not ship the p1 as ready
-        return stop(run, state, "the branch fix changed nothing: the branch review's p1 findings are still open")
+        return stop(run, state, "the branch fix changed nothing: the branch review's p1 findings are still open", "branch-unchanged")
     state["fix_head"] = publish.head(run)
     goto(run, state, "branch-rereview")
 
 
 def branch_rereview_step(run, state):
     if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}")
+        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
     found, why = read_findings(state["sessions"][0]["out"])
     if why:
-        return stop(run, state, f"the re-reviewer left no usable findings: {why}")
+        return stop(run, state, f"the re-reviewer left no usable findings: {why}", "findings")
     keep(run, state, found)
     # What it still finds is left to the coordinator and the human: one fix round, one re-review.
     try:
@@ -1314,6 +1313,15 @@ def skipped(state):
     return " and ".join(words + (["the branch review"] if state["branch_skipped"] else []))
 
 
+class PublishFailed(core.LaunchError):
+    """publishing()'s failure, so the step that stops on it knows its code."""
+
+
+def publish_code(error):
+    """The code of a stop on what publish.publish raised."""
+    return "nothing" if isinstance(error, publish.NothingToPublish) else "publish"
+
+
 @contextlib.contextmanager
 def publishing():
     """A refused push or another git failure here can last until someone acts: it asks the human, as in the other
@@ -1321,7 +1329,7 @@ def publishing():
     try:
         yield
     except core.CommandError as error:
-        raise core.LaunchError(f"publishing failed: {adhoc.last_line(error)}") from None
+        raise PublishFailed(f"publishing failed: {adhoc.last_line(error)}") from None
 
 
 READBACK_WAIT = 2  # seconds between reads of the pull request, as in decisions.py
@@ -1453,7 +1461,8 @@ def conclude_step(run, state):
             record(run, state)
             publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
         except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
-            return stop(run, state, adhoc.said(error), unpushed=error.block if isinstance(error, Unpushed) else False)
+            return stop(run, state, adhoc.said(error), "publish" if isinstance(error, PublishFailed) else None,
+                        unpushed=error.block if isinstance(error, Unpushed) else False)
         for attempt in range(READBACK_TRIES):  # GitHub can take a moment to show the push and the ready mark
             if attempt:
                 time.sleep(READBACK_WAIT)
@@ -1461,7 +1470,7 @@ def conclude_step(run, state):
             if not why:
                 break
         if why:
-            return stop(run, state, f"the pull request is not finished: {why}")
+            return stop(run, state, f"the pull request is not finished: {why}", "unfinished")
         # The reviewer's verdict, for the repo's merge rule (release.merge_rule): clean means the branch review
         # reported no p1 and no p2 (so no fix round ran) and every lens ran (finish_tasks names lenses past the
         # third in lenses_left and runs none of them), and the head is the commit that review read, or adds only
@@ -1486,13 +1495,13 @@ def debug_step(run, state):
     copies. What the human is shown is then what gets built, whatever a later session writes."""
     walls, directory = contract(run, "debugger"), runs.run_dir(run["card"])
     if (reason := adhoc.blocked_reason(walls)) is not None:
-        return stop(run, state, f"the debugger is blocked: {reason}")
+        return stop(run, state, f"the debugger is blocked: {reason}", "debugger-blocked")
     texts = []
     for out in walls["outputs"]:  # root-cause.md, then repro.sh (roles.ROLES)
         raw, why = _read_file(out, FINDINGS_MAX, Path(out).name)
         text = _data(raw.decode("utf-8", "replace"), FINDINGS_MAX) if raw is not None else ""
         if why or not text.strip():
-            return stop(run, state, f"the debugger did not finish: {why or Path(out).name + ' is empty'}")
+            return stop(run, state, f"the debugger did not finish: {why or Path(out).name + ' is empty'}", "report")
         texts.append(text)
     cause = texts[0] if len(texts[0]) <= ROOT_SHOWN else texts[0][:ROOT_SHOWN] + ROOT_CUT  # all of it is shown
     (directory / "root-cause.md").write_text(cause)
@@ -1618,7 +1627,7 @@ def fix(run, state, feedback, found=None):
     if task["rounds"] > MAX_ROUNDS:
         if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
             return park(run, state, task, found)
-        stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds")
+        stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds", "task-rounds")
     else:
         goto(run, state, "coder")
 
@@ -1661,7 +1670,7 @@ def park(run, state, task, found):
             publish.comment(run, comment(f"Task {n}: findings left at the round limit, parked in {task['parked']}", each),
                             f"task-{n}-parked" + (f"-{k + 1}" if k else ""))
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
-        return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds: {adhoc.said(error)}")
+        return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds: {adhoc.said(error)}", "task-rounds")
     except core.CommandError as error:
         if found in filed:  # they are in the issue: the next flush repeats the comments and the tick
             runs.log(f"{run['card']} pipeline: task {n} parked in {task['parked']}, not commented yet: {error}")
@@ -1729,32 +1738,31 @@ def still_open(state):
     return f"\n\nWhat is still wrong:\n{state['feedback'][:1500]}" if state.get("feedback") else ""
 
 
-def what_stopped(run, state, why):
+def what_stopped(run, state, why, code):
     """What happened, after the question's decision line: the work by name, then what is stuck and why, in place of muster's
     short reason. A reason with no wording of its own here is shown as it is."""
-    head = why.split(":", 1)[0].strip()
-    if role := _BLOCKED_HEAD.fullmatch(head):
-        note = blocked_note(contract(run, role[1]))
-        body = f"{ROLE_WORDS[role[1]]} stopped." + (f"\n{note}" if note else "")
-    elif re.fullmatch(r"task \d+ is still failing after \d+ fix rounds", head):
+    if role := BLOCKED.get(code):
+        note = blocked_note(contract(run, role))
+        body = f"{ROLE_WORDS[role]} stopped." + (f"\n{note}" if note else "")
+    elif code == "task-rounds":
         verify = state["tasks"][state["at"]]["verify"]
         body = f"it is still failing after {MAX_ROUNDS} fix rounds. Its check is: {verify}" + still_open(state)
-    elif re.fullmatch(r"the plan is still failing after \d+ fix rounds", head):
+    elif code == "plan-rounds":
         body = f"the plan is still failing its review after {MAX_ROUNDS} rounds of fixes." + still_open(state)
-    elif head == "the coder changed nothing for this task":
+    elif code == "unchanged":
         body = "the agent writing the code ended its turn without changing any file."
-    elif head == "the branch fix changed nothing":
+    elif code == "branch-unchanged":
         body = "the agent fixing the branch review's most serious findings changed nothing." + still_open(state)
     else:
         body = adhoc.said(why)
     return f"{subject(state)}: {body}"
 
 
-def retry_because(why):
+def retry_because(code, again=False):
     """The question's pick: muster would pick Retry, and why, in one sentence."""
-    if why.endswith("(muster already retried this step once)"):
+    if again:
         return f"{orchestrator.AGAIN} To give it a hint, type the hint instead of tapping."
-    if _BLOCKED_HEAD.fullmatch(why.split(":", 1)[0].strip()):
+    if code in BLOCKED:
         return "the agent says above what it needs. If you can give it, type it as a hint instead of tapping."
     return "a fresh agent often gets past this. To give it a hint, type the hint instead of tapping."
 
@@ -1772,38 +1780,37 @@ def where(state):
     return "the branch review"
 
 
-def stop(run, state, why, unpushed=False):
+def stop(run, state, why, code=None, unpushed=False):
     """Ask the human: a held question, then the page. The step and its sessions stay, so the human can look at the
     tab. A request a crash left behind is adopted, never asked twice."""
     card = run["card"]
     if state["request"]:
         page(run, state)
         return
-    # Only muster's own words, before the first colon: what follows can quote a role's note or a command's output.
     # Not with unpushed: the branch is finished there, and Retry would start a session only to record it.
-    mark, head = [state["step"], state["at"]], why.split(":", 1)[0]
-    if not unpushed and any(r in head for r in RETRIED):
+    mark, again = [state["step"], state["at"]], False
+    if not unpushed and code in RETRIED:
         spent = state.get("retried") or []  # get: a run started before this key existed
         if mark not in spent:
             runs.log(f"{card} pipeline: retried once without asking at {where(state)}: {adhoc.said(why)}")
-            state.update(why=why, unpushed=unpushed, decision="Retry", retried=[*spent, mark])
+            state.update(why=why, code=code, unpushed=unpushed, decision="Retry", retried=[*spent, mark])
             save(card, state)  # the decision is saved first, as a human's is: a crash here repeats the retry, once
             return act(run, state)
-        why += " (muster already retried this step once)"
-    state.update(why=why, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip)
+        why, again = why + " (muster already retried this step once)", True
+    state.update(why=why, code=code, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip)
     save(card, state)
-    klass = orchestrator.classify(why, unpushed)
+    klass = orchestrator.classify(code, unpushed)
     held, note = holds(run, state, QUESTION_HEADER, klass)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
     req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
                 and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
     if req is None:
-        pick = f"Muster would pick Retry: {retry_because(why)}"
+        pick = f"Muster would pick Retry: {retry_because(code, again)}"
         decide = "What you need to decide: what the run does next."
         if note:  # only the orchestrator's dialog or the cap kept it from answering: said right after the decision
             decide += "\n\n" + orchestrator.lines(note)
         text = (f"{decide}\n\nThe run for {adhoc.said(run['title'], 120)} stopped.\n\n"
-                f"{what_stopped(run, state, why)}\n\n{pick}")
+                f"{what_stopped(run, state, why, code)}\n\n{pick}")
         options = [{"label": "Retry", "description": RETRY_SAYS},
                    {"label": "Skip",
                     "description": SKIP_SAYS["unpushed"].format(what=unpushed) if unpushed else
@@ -1848,7 +1855,7 @@ def answer(run, state):
     except FileNotFoundError:
         req = None
     if req is None or req["status"] not in ("open", "answered"):
-        state["request"] = state["why"] = None
+        state["request"] = state["why"] = state["code"] = None
         events.close_wait(runs.run_dir(card), "pipeline")
         save(card, state)
         return True
@@ -1990,10 +1997,10 @@ def retry(run, state):
         task["rounds"] = min(task["rounds"], MAX_ROUNDS)  # one more round
     elif step == "plan":
         state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
-    if (kind(decision) == "retry" and step in ("coder", "branch-fix")
-            and (state["why"] or "").startswith("publishing failed")
-            and "nothing to publish" not in state["why"]):  # the work is in the worktree: publish it again
-        return answered(run, state)
+    refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
+        (state["why"] or "").startswith("publishing failed") and "nothing to publish" not in state["why"])
+    if kind(decision) == "retry" and step in ("coder", "branch-fix") and refused:
+        return answered(run, state)  # the work is in the worktree: publish it again
     if step in ("coder", "plan"):
         state["feedback"] = state["feedback"] or "> " + adhoc.said(state["why"] or "")  # why the last attempt stopped
     answered(run, state)
@@ -2004,7 +2011,7 @@ def answered(run, state):
     """The common ending of an answer, after the action's own saved changes and before goto or next_task, whose
     crash windows advance repairs."""
     events.close_wait(runs.run_dir(run["card"]), "pipeline")
-    state.update(request=None, why=None, decision=None, by=None)
+    state.update(request=None, why=None, code=None, decision=None, by=None)
     save(run["card"], state)
 
 

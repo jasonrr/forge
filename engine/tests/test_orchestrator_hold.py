@@ -41,9 +41,9 @@ def ask(board, clone, srt, tmp_path, monkeypatch):
     return launched(board, clone, srt, tmp_path, monkeypatch, None)
 
 
-def stopped(p, why=STUCK):
+def stopped(p, why=STUCK, code="unchanged"):
     """The run stops with why, as test_pipeline_no_waits.py:65-67 stops one directly; the request it opened."""
-    pipeline.stop(run(p), state(p), why)
+    pipeline.stop(run(p), state(p), why, code)
     [req] = [r for r in requests(p) if r["status"] == "open"]
     return req
 
@@ -108,7 +108,7 @@ def test_at_ask_nothing_changes(ask):
 
 
 def test_a_reason_the_table_does_not_name_is_the_human_s(auto):
-    req = stopped(auto, "a session shows a dialog (an expired login?): look at its tab")
+    req = stopped(auto, "a session shows a dialog (an expired login?): look at its tab", None)
     assert "holder" not in req and len(auto["waits"]) == 1 and state(auto).get("orchestrator") is None
 
 
