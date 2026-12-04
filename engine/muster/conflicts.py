@@ -9,8 +9,8 @@ import json
 import time
 from pathlib import Path
 
-from . import (adhoc, config, core, decisions, events, hosts, launcher, pipeline, progress, publish, runs, sendback,
-               status)
+from . import (adhoc, config, core, decisions, events, hosts, launcher, pipeline, progress, publish, pulls, runs,
+               sendback, status)
 
 LOOK = 300  # s between two looks at one run's pull request
 PATIENCE = 3600  # s a conflict waits for a cause that is not a running agent before the human is told (tell)
@@ -26,10 +26,8 @@ def notice(run):
     if (run.get("lands") or not Path(run.get("worktree") or "/nonexistent").is_dir() or now - seen.get("at", 0) < LOOK):
         return
     core.save_json(path, {**seen, "at": now})  # first: a look that fails waits for its turn too
-    pr = next((pr for pr in json.loads(core.run(
-        ["gh", "pr", "list", "-R", run["repo"], "--head", run["branch"], "--state", "all", "--json",
-         "url,state,isDraft,mergeable,headRefOid,baseRefName,isCrossRepository"], env=publish.bot_env()))
-        if pr["state"] == "OPEN" and pr["baseRefName"] == run["base"] and not pr.get("isCrossRepository")), None)
+    pr = next((pr for pr in pulls.of_branch(run["repo"], run["branch"], env=publish.bot_env())
+               if pr["state"] == "OPEN" and pr["baseRefName"] == run["base"]), None)
     if not pr:
         return tell(run)
     head = pr["headRefOid"]

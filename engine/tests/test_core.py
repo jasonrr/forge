@@ -219,7 +219,7 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
     git_dir = tmp_path / "gitdirs" / "muster-397"
     completed = set(done)
 
-    def fake_run(argv):
+    def fake_run(argv, env=None):
         if fail_on and fail_on(argv):
             calls.append(argv)
             raise core.CommandError(f"{' '.join(argv[:3])}: exit 1\nboom")
@@ -561,7 +561,7 @@ def test_tick_refuses_missing_board(tmp_path, monkeypatch):
 def test_a_board_list_that_fails_or_is_not_json_is_a_config_error(tmp_path, monkeypatch, out):
     base = fake_world(tmp_path, [])[0]
 
-    def run(argv):
+    def run(argv, env=None):
         if argv[:4] == ["hermes", "kanban", "boards", "list"]:
             if out == "boom":
                 raise core.CommandError("hermes kanban boards: exit 1\ndatabase is locked")
@@ -586,7 +586,8 @@ def test_unparseable_create_output_is_reported_and_nothing_launches(tmp_path, mo
     calls = []
     base = fake_world(tmp_path, calls)[0]
     monkeypatch.setattr(core, "run",
-                        lambda a: "warning: something\n" if a[:2] == ["hermes", "kanban"] and a[4] == "create" else base(a))
+                        lambda a, env=None: ("warning: something\n"
+                                             if a[:2] == ["hermes", "kanban"] and a[4] == "create" else base(a)))
     assert tick() == 1
     assert not any(c[0] == "herdr" for c in calls)
     assert any(line.startswith(f"{REPO}#397: ") for line in capsys.readouterr().out.splitlines())
@@ -596,7 +597,8 @@ def test_one_issue_with_a_failing_timeline_is_named_and_the_next_issue_still_run
     calls = []
     base = fake_world(tmp_path, calls)[0]
     monkeypatch.setattr(core, "run",
-                        lambda a: "[]\n" if a[:2] == ["gh", "api"] and "/issues/5/timeline" in a[-1] else base(a))
+                        lambda a, env=None: ("[]\n" if a[:2] == ["gh", "api"] and "/issues/5/timeline" in a[-1]
+                                             else base(a)))
     assert tick() == 1
     out = capsys.readouterr().out
     assert f"{REPO}#5: " in out and f"{REPO}#397 task t_abc123 pane w1:p2" in out
@@ -615,7 +617,8 @@ def test_a_readback_with_no_task_blocks_the_card(tmp_path, monkeypatch):
     calls = []
     fake = fake_world(tmp_path, calls)[0]
     null_task = json.dumps({"task": None})
-    monkeypatch.setattr(core, "run", lambda a: null_task if a[:2] == ["hermes", "kanban"] and a[4] == "show" else fake(a))
+    monkeypatch.setattr(core, "run", lambda a, env=None: (null_task if a[:2] == ["hermes", "kanban"] and a[4] == "show"
+                                                         else fake(a)))
     assert tick() == 1
     assert "(the card readback step failed)" in blocks(calls)[0][8]
 
@@ -624,7 +627,7 @@ def test_a_block_that_itself_fails_is_printed_for_the_cron_log(tmp_path, monkeyp
     calls = []
     fake = fake_world(tmp_path, calls, fail_on=lambda a: a[:3] == ["herdr", "agent", "start"])[0]
 
-    def run(argv):
+    def run(argv, env=None):
         if argv[:2] == ["hermes", "kanban"] and argv[4] == "block":
             calls.append(argv)
             raise FileNotFoundError("hermes")
@@ -678,7 +681,7 @@ class Recovery:
         self.events = events or [labeled(JASON, 407, "2026-09-16T10:00:00Z")]
         base = fake_world(tmp_path, self.calls, world=self.world)[0]
 
-        def run(argv):
+        def run(argv, env=None):
             if argv[:2] == ["hermes", "kanban"] and argv[4] in ("show", "block", "unblock"):
                 self.calls.append(argv)
                 card = argv[7] if argv[4] == "block" else argv[5]
@@ -912,7 +915,7 @@ def bot_world(tmp_path, calls, issue=None):
     issue = issue or bot_issue()
     base = fake_world(tmp_path, calls)[0]
 
-    def run(argv):
+    def run(argv, env=None):
         if argv[:2] == ["gh", "api"] and f"repos/{REPO}/issues?" in argv[-1]:
             calls.append(argv)
             return json.dumps(issue) + "\n"
