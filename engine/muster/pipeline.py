@@ -939,20 +939,18 @@ def advance(run):
             if conflicts.over(run, state):
                 return
         if state["step"] == "build":
-            return build_step(run, state)  # no request and no step session
+            return STEPS["build"](run, state)  # no request and no step session
         if state["request"] and not answer(run, state):
             return
-        if state["step"] == "root-cause":
-            return ask_root_cause(run, state)  # no session to wait for
-        if state["step"] == "land":
-            return conflicts.land(run, state)  # no session to wait for
+        if state["step"] in NO_SESSION:
+            return STEPS[state["step"]](run, state)  # no session to wait for
         tasks = state["tasks"]
         if state["step"] in TASK_STEPS and (state["at"] >= len(tasks) or tasks[state["at"]]["state"] != "pending"):
             return next_task(run, state)  # a crash after a skip or a tick was saved
         if state["branch_skipped"] and state["step"] in BRANCH_STEPS:
             return goto(run, state, "conclude")  # a crash after a branch skip was saved
         if state["step"] == "conclude" and skipped(state):
-            return conclude_step(run, state)  # no session to wait for
+            return STEPS["conclude"](run, state)  # no session to wait for
         try:
             wanted = {"branch-review": len(state["lenses"]),
                       "plan-review": 1 if state.get("plan_recheck") else len(PLAN_LENSES)}.get(state["step"], 1)
