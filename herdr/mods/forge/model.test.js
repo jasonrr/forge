@@ -695,6 +695,7 @@ test("Start dialog: no file fields, and a start from an issue or a brief always 
   assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
   assert.equal((main.match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
   assert.match(main, /LEVELS\.map\(/); assert.match(main, /WAYS\.map\(/);
+  assert.doesNotMatch(main, /\bwayOf\(/); assert.doesNotMatch(main, /cannot take a hand-off/); assert.match(main, /startWay\(/);
   assert.doesNotMatch(main, /tally-dev-loop/); assert.match(main, /hooks\/dev-loop\.sh/);
 });
 

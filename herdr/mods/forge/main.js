@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, startWay, REFUSED, levelOf, sandboxedLine, startArgs, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -927,15 +927,9 @@ export default class Forge extends View {
     cx.notify();
   }
   startAgent() { return pickAgent(this.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
-  // The answer Start runs with `agent`. offer: "Sandboxed" is drawn (the files backend answers on this machine and the agent's kind has roles).
-  // key: the person's pick, else the repo's build-with line, else together; handed-off only while it is offered.
-  // refused: the question was drawn for the Start button's agent with Sandboxed picked (by the person or the repo's line), and another agent
-  // whose kind has no roles was picked from the ▾.
+  // The answer Start runs with `agent`: offer, key and refused, as startWay in model.js says.
   wayNow(agent = this.startAgent()) {
-    const starts = this.musterOf(this.on)?.starts, shown = canHandOff({ muster: starts, kind: kindFor(this.startAgent().key) });
-    const want = shown ? wayOf(this.wayPick, this.buildWith) : "together"; // no question drawn for the Start button's agent: always together
-    const offer = canHandOff({ muster: starts, kind: kindFor(agent.key) });
-    return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && shown };
+    return startWay({ muster: this.musterOf(this.on)?.starts, startKind: kindFor(this.startAgent().key), kind: kindFor(agent.key), pick: this.wayPick, line: this.buildWith });
   }
   levelNow() { return levelOf(this.levelPick, this.decide); } // the level Start runs with: the person's pick, else the repo's decide: line, else ask
   // A draft's hand-off: the engine makes the worktree (through its host), the card and the pane, so Home makes none. Home opens the track pane
@@ -989,7 +983,7 @@ export default class Forge extends View {
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
       const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
       const way = this.wayNow(agent), fromShelf = shelfBranch(issue) !== null, level = this.levelNow(), extra = this.mode === "issue" ? "" : this.brief.value().trim();
-      if (way.refused) { this.busy = "That agent cannot take a hand-off yet. Pick another, or choose Full access."; cx.notify(); return; }
+      if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
       if (way.key === "handed-off") { // Sandboxed: an agent tab in the main checkout reads the work, then hands it off. /forge:start makes no worktree first, so a hand-off leaves none behind
         if (fromShelf) { this.busy = "This issue was shelved with work on its branch. Choose Full access to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base
         this.busy = "Opening the agent…"; cx.notify();
@@ -1030,7 +1024,7 @@ export default class Forge extends View {
   // A draft's start: together runs what the row's button ran before; handed off starts from the draft's plan, else its design.
   async startDraft(cx, picked) {
     const d = this.draft, agent = picked ?? this.startAgent(), way = this.wayNow(agent);
-    if (way.refused) { this.busy = "That agent cannot take a hand-off yet. Pick another, or choose Full access."; cx.notify(); return; }
+    if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
     try {
       if (way.key === "together") { this.busy = "Opening the agent…"; cx.notify(); await this.draftStart(d, this.root, this.on, this.levelNow()).go(cx, agent); this.dismiss(); return; }
       this.busy = "Reading the draft…"; cx.notify();
