@@ -627,3 +627,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## notice-cards (PR #299, 2026-12-04)
 
 - A plan with a blank line between `## Task N` and its bold title → the checklist command in /forge:build reads the title from the next line and writes empty titles. Put the title directly under the heading.
+- A caller that saves a card's id only after the post returns loses the card when a later step fails → save the id when the card is made, with a mark that it is not sent yet.
