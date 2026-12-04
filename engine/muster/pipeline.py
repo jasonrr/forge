@@ -1621,6 +1621,7 @@ def fix(run, state, feedback, found=None):
     task = state["tasks"][state["at"]]
     state["feedback"] = feedback
     if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
+        task["at_limit"] = True  # retry grants a round only after this, not after another stop in the last round
         save(run["card"], state)
         if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
             return park(run, state, task, found)
@@ -2000,9 +2001,10 @@ def retry(run, state):
         step = "coder" if step == "review" else "plan"
     if step == "coder":
         task = state["tasks"][state["at"]]
-        if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):  # one more round
-            task["rounds_allowed"] = task.get("rounds_allowed", MAX_ROUNDS) + 1
-            task["rounds"] += 1
+        allowed = task.get("rounds_allowed", MAX_ROUNDS)
+        # rounds > allowed: an older muster stopped it at the limit, and counted one round that never ran
+        if task.pop("at_limit", False) or task["rounds"] > allowed:  # one more round
+            task["rounds"] = task["rounds_allowed"] = allowed + 1
     elif step == "plan":
         state["plan_rounds"] = min(state.get("plan_rounds", 0), MAX_ROUNDS)
     refused = state["code"] == "publish" if "code" in state else (  # absent: stopped by a muster that saved no code
