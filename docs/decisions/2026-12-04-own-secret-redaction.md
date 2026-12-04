@@ -34,6 +34,8 @@ Inside the sandbox there is no network and no Hermes. Every Verify must pass in 
 - A script or a schedule that updates the rule file: replacing one file by hand is enough.
 - Moving the other `core.SECRET.sub` callers (logs and outcomes in `hold.py`, `release.py`, `events.py`, `decisions.py`, `cleanup.py`, `core.run`) to the new function: not what stopped the runs. A later change can do it in one line each.
 - A setting that turns the function off.
+- A pattern for a cut private key (a `BEGIN` marker with no `END` marker). Such a key stays visible. This is an accepted limit. Each fix found new layouts, and one version ran for 26 minutes on one input.
+- Showing the text inside a whole key block. The gitleaks `private-key` rule hides the block from `BEGIN` to `END` as one `[redacted]`. So a command written between the two markers is hidden too, also on an approval card.
 
 ## Open questions
 

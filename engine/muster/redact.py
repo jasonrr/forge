@@ -11,25 +11,10 @@ from collections import Counter
 from pathlib import Path
 
 GITHUB = re.compile(r"\b(?:gh[pousr]_\w+|github_pat_\w+)")  # any length: gitleaks wants the exact one
-# A private key block cut before its end (gitleaks wants the end marker): the marker, then only lines of a key. Those
-# are headers, empty lines, long lines of key data and one short last line. A line may start as in a diff, a listing,
-# `grep` or `git blame`. Strings joined in code end a line with a quote and `+` or `,`.
-MARK = r"""(?:(?:[>+#"'|*-]|//)[ \t]*+)"""
-PLACE = (r"""(?:\d{1,9}[:\t→-]|[\w./~-]{0,200}(?<=\.\w{3}):|[\w./~-]{0,200}?[:-]\d{1,9}[:-]"""
-         r"""|\^?[0-9a-f]{7,40}(?:[ \t]++[^\s(]{1,200})?[ \t]++\([^()\n]{0,200}\))""")
-NEW_LINE = (r"""[ \t]*+(?:\\r)?(?:(?:\\n)?["'][ \t]*+[+,][ \t]*+(?:\\r)?\n|\n|\\n)"""
-            rf"""[ \t]*+{MARK}{{0,3}}(?:{PLACE}[ \t]*+{MARK}{{0,2}})?""")
-HEADER = r"(?:[A-Za-z][\w-]*+:(?![^ \t\n\\])[^\n\\]*)?"
-DATA = r"[A-Za-z0-9+/=]{40,}(?![\w+/=.-])"
-# Key data may also follow spaces, on one line. A word there that starts as a path does is a command's argument.
-CUT_KEY = (r"(?i:-----BEGIN[ A-Z0-9_-]{0,100}PRIVATE KEY(?: BLOCK)?-----)"
-           rf"(?>{NEW_LINE}{HEADER})*?(?:(?:{NEW_LINE}|[ \t]++(?!(?:/[A-Za-z]+){{2}})){DATA})+"
-           rf"""(?:{NEW_LINE}[A-Za-z0-9+/=]{{4,39}}(?=[ \t]*(?:["'\n]|\\[nr]|$)))?""")
 OWN = (
     GITHUB,
     # scheme://user:password@host. Digits and then `?` or `#` are a port, so the host ends there
     re.compile(r"""://[^\s/?#:@"'`]*:(?!\d+[?#])([^\s/"'`]+)@"""),
-    re.compile(CUT_KEY),
 )
 # What most gitleaks rules want after a secret. A code scan meets a quote or a space there. A sentence or a command on
 # a card puts anything there, so each such rule is read twice, and `found` joins what the two readings hide. In one, any
@@ -38,11 +23,8 @@ END = r"""(?:[\x60'"\s;]|\\[nr]|$)"""
 CARD_ENDS = (r"(?!\w)", r"(?![\w+/])")
 # An approval card must show each command it asks about. So each `[redacted]` hides one word, and a hidden part stops
 # where a shell could start a command: at an operator or an expansion. A `|` before 32 letters and digits is in a key.
+# A whole private key block is the exception: `found` hides all of it.
 RUNS = re.compile(r"[;&()<`]|>(?![-+]?[ \t]*\n)|\|(?![-+]?[ \t]*\n|\w{32})|\$[({]|\$IFS")
-# In a private key block only the key data is hidden (`key_data`). All else in the block is shown, so a command between
-# two marker lines is too. A word of small letters, or of digits, is not key data: `reboot`, a line number.
-KEY_WORD = re.compile(r"(?<![\w+/=])(?=[a-z/]*[A-Z0-9+=])(?!\+?\d+(?![\w+/=]))([A-Za-z0-9+/=]{4,})")
-MIXED = re.compile(r"[a-z][A-Z]|[A-Za-z]\d|\d[A-Za-z]")  # key data has many of these, a file path few
 WORDS = re.compile(r"\S+")
 TOKEN = re.compile(r"\\.|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\])*\]|\(\?i\)|[()|]", re.S)
 # Characters that show nothing and are in no class `hidden` reads: fillers, joiners and variation selectors.
@@ -94,31 +76,6 @@ def hidden(character):
                                         or bool(BLANK.match(character)))
 
 
-def key_data(text, start, end):
-    """The (start, end) of each word of key data in a private key block: each long one, and the one or two short ones
-    that end the key. A short one ends its line, and has the same text around it as a long one: a quote, a comment sign,
-    a file name."""
-    block = re.sub(r"\\[nr]", " \n", text[start:end])  # a new line inside a string, at the same length
-    around, left = None, 0
-    last = block.rfind("-----END")  # none in a cut block
-    for line in block[:last if last >= 0 else None].split("\n"):
-        parts, before = KEY_WORD.split(line), ""  # other text, word, other text, word, ..., other text
-        for n in range(1, len(parts), 2):
-            start += len(parts[n - 1])
-            before += re.sub(r"[^A-Za-z;&|$`(]", "", parts[n - 1])  # no digits: a line number changes
-            here, word = (before, re.sub("[^A-Za-z&|]", "", parts[n + 1])), parts[n]
-            if len(word) >= 40 and len(MIXED.findall(word)) > 3:
-                around, left = here, 3
-            ends = n + 2 == len(parts) or parts[n + 2][0] == "="  # or a PGP checksum follows
-            if left == 3 or left and ends and here == around:
-                left -= 1
-                yield start, start + len(word)
-            else:
-                before += "0"  # a word that stays, such as a commit id
-            start += len(word)
-        start += len(parts[-1]) + 1
-
-
 def found(text):
     """The (start, end) of each secret in the text."""
     text = text.replace("\r", " ")  # many `\r` keep the curl rules busy for minutes
@@ -132,8 +89,8 @@ def found(text):
             if match[at] and entropy(match[at]) >= least:
                 matches.append(match.span(at))
     for start, end in matches:
-        if text[start:start + 10].upper() == "-----BEGIN":
-            yield from key_data(text, start, end)
+        if text[start:start + 10].upper() == "-----BEGIN":  # a private key block, hidden whole: a header such as
+            yield start, end  # `(GNU/Linux)` would stop `RUNS` before the key data
             continue
         stop = RUNS.search(text, start, end)
         yield from (word.span() for word in WORDS.finditer(text, start, stop.start() if stop else end))
