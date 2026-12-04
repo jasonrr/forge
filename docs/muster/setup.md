@@ -434,8 +434,11 @@ A release made while an earlier deploy is still followed takes it over, and the 
 followed. A newer run of the same workflow stands for an older one; a workflow the newer commit did not run, or
 skipped, is still judged by the older run.
 
-The check is your command. It runs in `/bin/sh`, in an empty folder, not in a checkout, with `LIVE_SHA` (the released
-commit), `LIVE_BRANCH` and `LIVE_REPO` set, and has 300 seconds. It runs outside any sandbox with your `gh` login.
+When you release a commit the deploy branch already holds under a newer one (someone pushed the branch by hand), muster
+follows and checks the newer commit: that is the one deployed. A roll back still reverts only what the release carried.
+
+The check is your command. It runs in `/bin/sh`, in an empty folder, not in a checkout, with `LIVE_SHA` (the commit to
+find live), `LIVE_BRANCH` and `LIVE_REPO` set, and has 300 seconds. It runs outside any sandbox with your `gh` login.
 Exit 0 means live. Its stdout is discarded, so it should print why it fails on stderr. Name a command that does not
 run files from the repository: a merged change could otherwise rewrite what checks it.
 
