@@ -90,6 +90,20 @@ b="$t/bytes"; mkdir -p "$b/.claude"; printf 'note: caf\351\ndecide: auto\n' > "$
 [ "$(cd "$k" && bash -c "$(cat "$here/dev-loop.sh")" | sed -n 's/^decide: //p')" = auto ]
 # A remote nothing was fetched from yet: the local main still decides.
 git -C "$k" remote add origin /nowhere; [ "$(lv "$k")" = auto ]
+# The only remote has another name (issue 266): its main decides. With two remotes and no origin, neither does: one can be a contributor's fork.
+u="$t/upstream"; git init -q -b main "$u"; mkdir "$u/.claude"; printf 'decide: auto\n' > "$u/.claude/dev-loop.md"; $g -C "$u" add -f .; $g -C "$u" commit -qm a
+git -C "$u" remote add upstream /nowhere; git -C "$u" update-ref refs/remotes/upstream/main HEAD; git -C "$u" checkout -q -b up
+printf 'decide: yolo\n' > "$u/.claude/dev-loop.md"; $g -C "$u" commit -qam b
+[ "$(lv "$u")" = auto ]
+git -C "$u" remote add fork /nowhere; [ -z "$(lv "$u")" ]
+# No remote and a main branch with another name: init.defaultBranch names it.
+r="$t/trunk"; git init -q -b trunk "$r"; mkdir "$r/.claude"; printf 'decide: auto\n' > "$r/.claude/dev-loop.md"; $g -C "$r" add -f .; $g -C "$r" commit -qm a
+git -C "$r" config init.defaultBranch trunk; git -C "$r" checkout -q -b up; printf 'decide: yolo\n' > "$r/.claude/dev-loop.md"; $g -C "$r" commit -qam b
+[ "$(lv "$r")" = auto ]
+# Only "no repository here" reads the folder's own file (issue 268): not a checkout git refuses, nor a worktree whose repository is gone.
+[ -z "$(export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; lv "$t/raise")" ]
+gone="$t/gone"; mkdir -p "$gone/.claude"; echo "gitdir: $t/nowhere" > "$gone/.git"; printf 'decide: yolo\n' > "$gone/.claude/dev-loop.md"
+[ -z "$(lv "$gone")" ]
 # A submodule's git folder is elsewhere: its own untracked file still counts.
 sm="$t/super"; git init -q -b main "$sm"; $g -C "$sm" -c protocol.file.allow=always submodule --quiet add "$w" sub; mkdir -p "$sm/sub/.claude"; printf 'decide: auto\n' > "$sm/sub/.claude/dev-loop.md"
 [ "$(lv "$sm/sub")" = auto ]
