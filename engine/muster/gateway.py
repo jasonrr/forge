@@ -207,23 +207,28 @@ async def handle(req):
         return
     if req["status"] != "open" or rid in S.presenting:
         return
+    S.presenting.add(rid)  # held until offer() ends, so a concurrent scan cannot send the request too
+    try:
+        await offer(req)
+    finally:
+        S.presenting.discard(rid)
+
+
+async def offer(req):
+    """Present what is not shown yet of an open request. The caller holds it in S.presenting."""
+    rid, kind = req["id"], req["kind"]
     if req.get("prompt_sha"):  # a retry whose first send may have arrived after all
-        S.presenting.add(rid)  # held across the await, so a concurrent scan cannot present it meanwhile
-        try:  # retired now, or answered by a tap during the await: either way not to present
-            ended = await asyncio.to_thread(lambda: decisions.reconcile(req) or decisions.load(rid)["status"] != "open")
-        finally:
-            S.presenting.discard(rid)
-        if ended:
-            CHANNEL.release(rid)
-            return
+        await asyncio.to_thread(decisions.reconcile, req)
+    req = await asyncio.to_thread(decisions.load, rid)  # the scan's copy is old: another scan may have shown it since
+    if req["status"] != "open":  # retired just now, or ended since the scan read it
+        CHANNEL.release(rid)
+        return
     if CHANNEL.durable_prompts and await obsolete(req):  # first: a durable Merge button stays live otherwise
         return
     shown = req.get("presented") or {}
     if shown and shown.get("platform", "telegram") != CHANNEL.name:  # shown on another platform (none: Telegram)
         await asyncio.to_thread(decisions.update, rid, presented={}, partial={})  # its ids and answers are not ours
         shown, req = {}, {**req, "partial": {}}
-    if req.get("proposal"):  # a design step earlier in this scan may have answered a part: read it again
-        req = {**req, "partial": (await asyncio.to_thread(decisions.load, rid)).get("partial") or {}}
     covered = decisions.approval_slot(req)
     if covered is not None and (req["ledger"], pinned(req)) in S.covered:
         shown = await redirect(req, covered, shown)
@@ -241,21 +246,17 @@ async def handle(req):
         return
     if not CHANNEL.durable_prompts and await obsolete(req):
         return
-    S.presenting.add(rid)
-    try:
-        ready, meta = await CHANNEL.destination(req)  # first: nothing is registered for a request that waits
-        if not ready or (await asyncio.to_thread(decisions.load, rid))["status"] != "open":
-            return
-        if kind == "permission":
-            sent = await CHANNEL.present_approval(req, meta)
-        else:
-            sent = await CHANNEL.present(req, meta, [int(n) for n in slots])
-        messages = {k: list(v) for k, v in (shown.get("messages") or {}).items()}
-        for n, ids in sent["messages"].items():
-            messages.setdefault(n, []).extend(ids)
-        await presented(rid, messages, sent["failure"])
-    finally:
-        S.presenting.discard(rid)
+    ready, meta = await CHANNEL.destination(req)  # first: nothing is registered for a request that waits
+    if not ready or (await asyncio.to_thread(decisions.load, rid))["status"] != "open":
+        return
+    if kind == "permission":
+        sent = await CHANNEL.present_approval(req, meta)
+    else:
+        sent = await CHANNEL.present(req, meta, [int(n) for n in slots])
+    messages = {k: list(v) for k, v in (shown.get("messages") or {}).items()}
+    for n, ids in sent["messages"].items():
+        messages.setdefault(n, []).extend(ids)
+    await presented(rid, messages, sent["failure"])
 
 
 def pinned(req):
