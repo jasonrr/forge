@@ -268,9 +268,9 @@ export function sandboxedLine({ issue = null, draft = null } = {}) {
   return "It writes the design with you in a tab first. After your yes, it builds sandboxed.";
 }
 // What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes
-// (kindFor), given only for Sandboxed, which adds --hand-off; null for Full access. alsoIssue: the brief asks for an issue too.
+// (kindFor), given only for Sandboxed, which adds --hand-off; null for Full access, which sends --build-with together (a repo with build-with: handed-off must not undo the pick). alsoIssue: the brief asks for an issue too.
 export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, level = "ask", agent = null }) {
-  const flags = `--decide ${level}${agent ? ` --hand-off --agent ${agent}` : ""}`;
+  const flags = `--decide ${level}${agent ? ` --hand-off --agent ${agent}` : " --build-with together"}`;
   if (issue) return `#${issue.number} ${flags}`;
   const extra = brief.trim();
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;

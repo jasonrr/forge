@@ -690,6 +690,7 @@ test("Start dialog: no file fields, and a start from an issue or a brief always 
   assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
   assert.equal((main.match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
   assert.match(main, /LEVELS\.map\(/); assert.match(main, /WAYS\.map\(/);
+  assert.doesNotMatch(main, /tally-dev-loop/); assert.match(main, /hooks\/dev-loop\.sh/);
 });
 
 test("Start: the two questions, the answer picked first, the line under Sandboxed, what Start sends to /forge:start", () => {
@@ -709,9 +710,9 @@ test("Start: the two questions, the answer picked first, the line under Sandboxe
   for (const issue of [feat, null]) assert.equal(sandboxedLine({ issue }), "It writes the design with you in a tab first. After your yes, it builds sandboxed.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: "docs/plans/2026-12-01-x.md", design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the plan docs/plans/2026-12-01-x.md.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: null, design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the approved design docs/decisions/2026-12-01-x.md.");
-  assert.equal(startArgs({ issue: bug, level: "auto" }), "#184 --decide auto");
+  assert.equal(startArgs({ issue: bug, level: "auto" }), "#184 --decide auto --build-with together");
   assert.equal(startArgs({ issue: bug, level: "yolo", agent: "codex" }), "#184 --decide yolo --hand-off --agent codex");
-  assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, level: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--decide ask");
+  assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, level: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--decide ask --build-with together");
   assert.equal(startArgs({ title: "Fix login", level: "auto", agent: "claude" }), "Fix login\n\n--decide auto --hand-off --agent claude");
   assert.equal(taskFor("claude", "start", startArgs({ issue: bug, level: "auto", agent: "claude" })), "/forge:start #184 --decide auto --hand-off --agent claude");
 });

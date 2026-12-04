@@ -519,7 +519,7 @@ export default class Forge extends View {
     return { label: nextLabel(t), pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(t.path, { skill: "start" }, { agent, on: ctx.on, track: t }) };
   }
   draftStart(d, root, on, level = null) { // /forge:plan moves the uncommitted draft into a fresh worktree; /forge:start would not see it there. level: the Start dialog's pick
-    const args = `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the hand-off` : d.design}${level ? ` --decide ${level}` : ""}`;
+    const args = `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the hand-off` : d.design}${level ? ` --decide ${level} --build-with together` : ""}`;
     return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
   }
   designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: designArgs(it.needed.issue) }, { agent, on: it.on }) }; } // together, in the main checkout: the skill hands the approved design off with --issue
@@ -915,10 +915,14 @@ export default class Forge extends View {
     this.brief = TextareaState.new({ placeholder: "Links, constraints, what you already ruled out…", rows: 6 });
     this.wayPick = null; this.levelPick = null; this.buildWith = null; this.decide = null; this.draft = props().draft ?? null; this.bwFor = null;
   }
-  // The answer a repo preselects, read once per repo: .claude/dev-loop.md, else .claude/tally-dev-loop.md (the first that exists decides, as the routing hook).
+  // The answers a repo preselects, read once per repo through hooks/dev-loop.sh, the one reader of the dev-loop file. Its text is read here and run
+  // where the repo is, so a connected machine needs no forge. It cannot run: nothing is preselected (Full access, Ask).
   async loadBuildWith(root, on, cx) {
-    if (this.bwFor === root) return; this.bwFor = root; this.buildWith = null; this.decide = null;
-    for (const f of ["dev-loop.md", "tally-dev-loop.md"]) { const t = await readTextFile(`${root}/.claude/${f}`, { on }).catch(() => null); if (t != null) { this.buildWith = buildWith(t); this.decide = decideOf(t); break; } }
+    const key = `${on ?? ""}:${root}`; if (this.bwFor === key) return; this.bwFor = key; this.buildWith = null; this.decide = null;
+    const script = await exec("cat", [`${appHome()}/mods/forge/../../../hooks/dev-loop.sh`]).catch(() => null); // mods/forge is a link into the forge checkout
+    const r = script?.code === 0 ? await exec("bash", ["-c", script.stdout], { cwd: root, on, timeout: 20000 }).catch(() => null) : null;
+    if (this.bwFor !== key) return; // another repo was picked meanwhile
+    if (r?.code === 0) { this.buildWith = buildWith(r.stdout); this.decide = decideOf(r.stdout); }
     cx.notify();
   }
   startAgent() { return pickAgent(this.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
