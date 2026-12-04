@@ -85,3 +85,8 @@ try reconcile "$SCAN"
 try answer_part test_a_telegram_restart_presents_only_the_unanswered_questions_and_keeps_the_answers
 exit $bad
 ~~~~
+
+## Deviations
+
+- T1 commit 4e74722 — deviation: none — parked: none
+- T2 commit 5e7c22b — deviation: none — parked: none
