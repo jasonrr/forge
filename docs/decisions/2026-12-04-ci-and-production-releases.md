@@ -27,3 +27,7 @@ Update **Shipping** in `AGENTS.md`.
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit d6ef1e1 — deviation: none — parked: none
