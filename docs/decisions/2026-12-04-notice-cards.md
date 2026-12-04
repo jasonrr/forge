@@ -38,3 +38,7 @@ Followed: `2026-11-21-standalone-muster.md` (`core.kanban` stays the one way to 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 74b2cd7 — deviation: none — parked: none
