@@ -42,7 +42,8 @@ def test_it_asks_gh_for_every_state_of_the_branch_in_the_runs_repository(gh):
     env = {"GH_CONFIG_DIR": "/bot"}
     pulls.of_branch("o/r", "feat/x", env=env)
     [(argv, used)] = gh["calls"]
-    assert argv == ["gh", "pr", "list", "-R", "o/r", "--head", "feat/x", "--state", "all", "--json", pulls.FIELDS]
+    assert argv == ["gh", "pr", "list", "-R", "o/r", "--head", "feat/x", "--state", "all", "--limit", "1000",
+                    "--json", pulls.FIELDS]
     assert used is env
     assert {"isCrossRepository", "number", "url", "state", "title", "isDraft", "headRefOid", "baseRefName",
             "closedAt", "mergedAt", "mergeCommit", "mergeable"} == set(pulls.FIELDS.split(","))

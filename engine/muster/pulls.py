@@ -16,6 +16,7 @@ FIELDS = ("number,url,state,title,isDraft,headRefOid,baseRefName,closedAt,merged
 def of_branch(repo, branch, env=None):
     """The pull requests from `branch` of `repo` itself, in every state, newest first. Raises CommandError when gh
     cannot answer: unknown is never "none"."""
-    found = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all",
+    # gh stops at 30 unless told, before the fork filter below: forks could push the run's own pull request off.
+    found = json.loads(core.run(["gh", "pr", "list", "-R", repo, "--head", branch, "--state", "all", "--limit", "1000",
                                  "--json", FIELDS], env=env))
     return [pr for pr in found if not pr.get("isCrossRepository")]
