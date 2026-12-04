@@ -543,6 +543,23 @@ def test_a_warning_whose_subscription_does_not_read_back_is_retried(world, monke
     assert sum(world.blocks.values()) == 1
 
 
+def unread(card, ledger=None):
+    raise core.LaunchError("the notify+wake subscription did not read back")
+
+
+def test_a_warning_whose_subscription_failed_is_archived_once_its_state_changes(world, monkeypatch):
+    """Issue #274: its card was not kept, so it stayed on the board as ready for good."""
+    world.status = "UU a.py\n"
+    monkeypatch.setattr(core, "subscribe", unread)
+    window(world)
+    [card] = world.cards
+    assert world.cards[card]["status"] == "ready"
+    world.status = ""
+    tick(world, 5)
+    assert world.cards[card]["status"] == "archived"
+
+
+
 # 7b. agent scaffolding copied from the main checkout --------------------------------
 
 HOOKS = '{{"hooks": {{"PostToolUse": [{{"command": "{root}/.codex/hooks/post-edit-checks.sh"}}]}}}}'
@@ -1645,6 +1662,19 @@ def test_a_blocked_worktree_is_escalated_once_a_day_after_resolution(world):
         tick(world, 5)
     assert list(overdue_cards(world)) == [card] and warned(world)[1] == {card: 1}  # deduplicated
     assert topic()["state"] == "closing"  # never reopened
+
+
+def test_an_overdue_card_whose_subscription_failed_is_tried_again_not_replaced(world, monkeypatch):
+    resolvable(world)
+    world.agent_status["wR:p2"] = "working"
+    assert main([]) == 0
+    subscribe = core.subscribe
+    monkeypatch.setattr(core, "subscribe", unread)
+    assert tick(world, 60 * 25) == 1
+    [card] = overdue_cards(world)
+    monkeypatch.setattr(core, "subscribe", subscribe)
+    assert tick(world, 5) == 0
+    assert list(overdue_cards(world)) == [card] and world.cards[card]["status"] == "blocked"
 
 
 def test_a_new_blocker_replaces_the_overdue_card_and_a_cleared_one_archives_it(world):
