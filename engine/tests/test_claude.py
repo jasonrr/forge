@@ -86,7 +86,8 @@ def test_role_settings_keep_the_hooks_and_add_the_wall():
         "enabled": True, "failIfUnavailable": True, "allowUnsandboxedCommands": False, "autoAllowBashIfSandboxed": True,
         "filesystem": {"denyRead": ["/Users/me", "/data"], "allowRead": ["/wt", "/clone/.git"],
                        "allowWrite": ["/wt"], "denyWrite": ["/wt/.git"]},
-        "network": {"allowedDomains": [], "allowLocalBinding": False},
+        "network": {"allowedDomains": [], "deniedDomains": [], "allowLocalBinding": False,
+                    "allowMachLookup": ["com.apple.SystemConfiguration.configd"]},
     }
     # CLAUDE_CODE_SUBPROCESS_ENV_SCRUB forces the permission mode back to default (seen live, Claude Code 2.1.332):
     # an interactive role pane then prompts, and the Bash tool lost GIT_CONFIG_GLOBAL.
