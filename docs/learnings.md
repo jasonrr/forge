@@ -618,7 +618,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A caller that must guess when a file is safe to delete gets a new edge with each fix → let the side that holds the copy delete the original.
 
-## ci-and-production-releases (2026-12-04)
+## ci-and-production-releases (PR #279, 2026-12-04)
 
 - A file's time comes from a coarse clock on Linux, so two writes in one instant tie → set the time from `time.time_ns()` when order matters.
 - A test that awaits `asyncio.all_tasks()` once misses a task that a task starts → loop until none is left.
