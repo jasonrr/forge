@@ -34,3 +34,20 @@ def test_the_pull_request_is_the_finished_runs():
 def test_a_comment_marker_names_the_head_on_another_runs_pull_request():
     assert lands.comment_marker(RUN, "task-1-p3") == "task-1-p3"
     assert lands.comment_marker(LANDS, "task-1-p3") == "merge-aaaaaaaaaaaa-task-1-p3"
+
+
+def test_only_a_conflict_runs_first_round_may_change_nothing():
+    task = {"n": 1, "title": "Resolve the conflicts"}
+    assert lands.may_be_unchanged(LANDS, task)  # a merge can be right as git left it: its reviewer says
+    assert not lands.may_be_unchanged(LANDS, {**task, "fix": {"base": "c" * 40, "feedback": "x"}})
+    assert not lands.may_be_unchanged(RUN, task)
+
+
+def test_a_conflict_run_names_its_task_by_title():
+    task = {"n": 1, "title": "Resolve the conflicts of PR #9 with main"}
+    assert lands.task_name(RUN, task) == "Task 1"
+    assert lands.task_name(LANDS, task) == "Resolve the conflicts of PR #9 with main"
+
+
+def test_a_conflict_run_never_parks():
+    assert lands.parks(RUN) and not lands.parks(LANDS)

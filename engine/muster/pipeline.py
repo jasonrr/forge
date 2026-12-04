@@ -15,8 +15,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adhoc, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress, publish, roles, runs,
-               sandbox, sendback)
+from . import (adhoc, config, core, decisions, events, hosts, lands, launcher, orchestrator, pi, progress, publish, roles,
+               runs, sandbox, sendback)
 
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
@@ -1192,8 +1192,8 @@ def coder_step(run, state):
                         pr_body=checklist(state["tasks"], state.get("plan_link")))
     except (core.LaunchError, core.CommandError) as error:  # nothing to publish, or a refused push
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}", publish_code(error))
-    if publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"]) and (
-            task.get("fix") or not run.get("lands")):  # a merge can be right as git left it: its reviewer says
+    if (publish.head(run) == (task["fix"]["base"] if task.get("fix") else task["base"])
+            and not lands.may_be_unchanged(run, task)):
         return stop(run, state, "the coder changed nothing for this task", "unchanged")
     state.update(pr=publish.pr_url(run), feedback=None)
     goto(run, state, "review")
@@ -1221,7 +1221,7 @@ def tick(run, state, task):
         publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]],
                                         state.get("plan_link")))
         if task["p3"]:
-            publish.comment(run, comment(f"{task['title'] if run.get('lands') else f'Task {n}'}: notes from the review, not fixed",
+            publish.comment(run, comment(f"{lands.task_name(run, task)}: notes from the review, not fixed",
                                          task["p3"]), f"task-{n}-p3")
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, adhoc.said(error))
@@ -1621,7 +1621,7 @@ def fix(run, state, feedback, found=None):
     if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
         task["at_limit"] = True  # retry grants a round only after this, not after another stop in the last round
         save(run["card"], state)
-        if found and not any(f["severity"] == "p1" for f in found) and not run.get("lands"):
+        if found and not any(f["severity"] == "p1" for f in found) and lands.parks(run):
             return park(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds", "task-rounds")
     else:

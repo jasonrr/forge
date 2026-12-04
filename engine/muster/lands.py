@@ -20,3 +20,21 @@ def comment_marker(run, marker):
     """The marker of a comment, once per run: on the finished run's pull request, whose own comments have the same
     markers, a conflict run's names the head it merges."""
     return f"merge-{run['lands']['head'][:12]}-{marker}" if run.get("lands") else marker
+
+
+def may_be_unchanged(run, task):
+    """Whether a coder round that changed nothing still goes to the review: only a conflict run's first round, whose
+    merge can be right as git left it (its reviewer says). A fix round must change something."""
+    return bool(run.get("lands")) and not task.get("fix")
+
+
+def task_name(run, task):
+    """How a pull request comment names the task: a conflict run's one task by its title, on a pull request whose own
+    comments already speak of Task 1."""
+    return task["title"] if run.get("lands") else f"Task {task['n']}"
+
+
+def parks(run):
+    """Whether findings with no p1 left at a task's round limit may be parked in an issue and the task ticked. Never in
+    a conflict run: a resolution a review still blocks is not landed, the run asks instead."""
+    return not run.get("lands")
