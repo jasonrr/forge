@@ -11,7 +11,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config, core, pulls, runs
+from . import config, core, lands, pulls, runs
 
 SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all"]
 COMMENT_MAX = 60000  # GitHub refuses a comment over 65,536 characters
@@ -62,8 +62,8 @@ def closing(run, text):
 
 
 def open_prs(run):
-    """The pull requests of the run's branch; a conflict run's (muster.conflicts) is the one it lands on."""
-    return [pr for pr in pulls.of_branch(run["repo"], (run.get("lands") or run)["branch"], env=bot_env())
+    """The pull requests the run works on (lands.pr_branch)."""
+    return [pr for pr in pulls.of_branch(run["repo"], lands.pr_branch(run), env=bot_env())
             if pr["state"] in ("OPEN", "MERGED")]
 
 
@@ -193,7 +193,7 @@ def publish(run, message=None, draft=False, pr_body=None):
     git = git_of(run)
     if core.run([*git, "diff", "--cached", "--name-only"], env=repo_only_env()).strip():
         core.run([*git, *author(run), "commit", "-q", "--no-verify", "-m", message or run["title"]], env=repo_only_env())
-    if run.get("lands"):
+    if not lands.owns_pull_request(run):
         return
     if not ahead(run):
         raise NothingToPublish(f"the {run['role']} changed nothing: there is nothing to publish")
@@ -218,8 +218,8 @@ def view(run, fields):
 
 
 def set_body(run, text):
-    if run.get("lands"):
-        return  # the pull request is another run's
+    if not lands.owns_pull_request(run):
+        return
     text = closing(run, text)
     url, now = view(run, "body,isDraft")
     if now["body"] != text:
@@ -228,8 +228,7 @@ def set_body(run, text):
 
 def comment(run, text, marker):
     """Post once per marker: a replay reads the comments back first."""
-    if run.get("lands"):  # on the finished run's pull request, whose own comments have these markers too
-        marker = f"merge-{run['lands']['head'][:12]}-{marker}"
+    marker = lands.comment_marker(run, marker)
     if not re.fullmatch(r"[a-z0-9-]+", marker):
         raise core.LaunchError(f"bad comment marker: {marker[:50]}")
     line = f"<!-- muster:{marker} -->"
