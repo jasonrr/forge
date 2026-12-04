@@ -597,3 +597,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## one-dev-loop-reader (PR #251, 2026-12-03)
 
 - Claude Code replaces `$1` in skill text with a skill argument, so plan's shell function ran `dir=--decide` → put no positional parameter in a skill's shell block.
+- macOS `tr` in a UTF-8 locale stops at a byte that is not UTF-8 and the rest of the file is lost → run `LC_ALL=C tr` on text a person wrote.
+- A dialog that reads its defaults in the background can change them between the click and the launch → ignore a read that ends while a launch runs.

@@ -37,3 +37,4 @@ None. One check is left for the build: run Home's read against a connected machi
 - T1 commit db2e35d — deviation: none — parked: none
 - T2 commit b8ff894 — deviation: the first pass left out the `routing: off` sentence in `hooks/routing.md`; the next commit adds it and pins it — parked: none
 - T3 commit aec57fe — deviation: the read on a connected machine was not checked, because none was connected — parked: none
+- review commit cc4fc20 — deviation: Home ignores a settings read that ends during a Start, its `decide:` and `build-with:` readers take the first line, and setup looks in the main checkout — parked: https://github.com/jasonrr/forge/issues/266 https://github.com/jasonrr/forge/issues/267 https://github.com/jasonrr/forge/issues/268
