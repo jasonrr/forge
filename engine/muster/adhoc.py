@@ -14,9 +14,9 @@ human and wake the agent.
   hook --card <card> <event>            the pane's hooks: save the event to the run's outbox, then deliver it
   flush                                 cron, every minute: deliver or ack every saved event; find missed hooks
 
-A turn end is not success. `stop` completes the ledger only when exactly one open or merged,
-non-draft pull request from the run's branch into its base has the worktree's HEAD as its head and
-no tracked file is changed; otherwise it pages no one, because a turn also ends while background
+A turn end is not success. `stop` completes the ledger only when exactly one open or merged, non-draft pull request
+from the run's branch (in the run's own repository: never a fork's, muster.pulls) into its base has the worktree's
+HEAD as its head and no tracked file is changed; otherwise it pages no one, because a turn also ends while background
 work runs. The human is paged when the agent asks (a permission prompt or AskUserQuestion, as in
 events), when its session ends unfinished, and when herdr shows it idle for IDLE_AFTER with no
 finished pull request (the flush). Unknown (a failed gh, git or hermes call) moves nothing: the event
@@ -44,7 +44,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
-               publish, roles, runs, sandbox, sendback)
+               publish, pulls, roles, runs, sandbox, sendback)
 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
@@ -64,9 +64,7 @@ def verify(run):
     git = publish.git_of(run) if run.get("role") else ["git", "-C", tree]
     head = core.run([*git, "rev-parse", "HEAD"]).strip()
     dirty = core.run([*git, "status", "--porcelain", "--untracked-files=no"]).strip()
-    prs = [pr for pr in json.loads(core.run(
-        ["gh", "pr", "list", "-R", run["repo"], "--head", run["branch"], "--state", "all",
-         "--json", "url,state,headRefOid,baseRefName,isDraft"])) if pr["state"] in ("OPEN", "MERGED")]
+    prs = [pr for pr in pulls.of_branch(run["repo"], run["branch"]) if pr["state"] in ("OPEN", "MERGED")]
     if len(prs) != 1:
         return None, ("there is no open pull request yet" if not prs
                       else f"{len(prs)} pull requests are open from this branch")
@@ -84,9 +82,7 @@ def verify(run):
 
 def ended(run):
     """When the run's last pull request was merged or closed (epoch seconds), or None: one is open, or it has none."""
-    prs = [pr for pr in json.loads(core.run(
-        ["gh", "pr", "list", "-R", run["repo"], "--head", run["branch"], "--state", "all",
-         "--json", "state,closedAt,isCrossRepository"])) if not pr.get("isCrossRepository")]
+    prs = pulls.of_branch(run["repo"], run["branch"])
     if not prs or any(pr["state"] == "OPEN" for pr in prs):
         return None
     return max(datetime.fromisoformat(pr["closedAt"].replace("Z", "+00:00")).timestamp() for pr in prs)
