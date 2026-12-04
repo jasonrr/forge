@@ -213,8 +213,8 @@ def answer_tap(channel, body, action):
     async def go():
         ack = fs.Ack(channel.order)
         await slack.on_action(ack, body, action)
-        for task in [t for t in asyncio.all_tasks() if t is not asyncio.current_task()]:
-            await task
+        while tasks := asyncio.all_tasks() - {asyncio.current_task()}:  # a task may start another
+            await asyncio.gather(*tasks)
         return ack
 
     return asyncio.run(go())

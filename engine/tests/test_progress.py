@@ -400,3 +400,12 @@ def test_a_run_with_no_release_reads_as_before(monkeypatch):
     monkeypatch.setattr(release, "of", lambda ledger: None)
     assert state(ref={"state": "closing", "resolved_at": 5}) == ("finished", "✅ Finished · the pull request merged", True)
     assert state(waits=[(NOW - 100, "question")], ref={"state": "closing", "resolved_at": 5})[0] == "finished"
+
+
+def test_two_observations_in_one_instant_keep_their_order(monkeypatch):
+    progress.touch("t_tie", "launched", "{}")
+    for n, kind in ((1_000_000_001_000, "review"), (1_000_000_002_000, "revision")):
+        monkeypatch.setattr(progress.time, "time_ns", lambda n=n: n)
+        progress.touch("t_tie", kind)
+    times = progress.mtimes("t_tie")
+    assert times["review"] < times["revision"] < 1001  # the two times above, about 1000 s after 1970

@@ -23,6 +23,7 @@ final, posting, lost, retry_at}. Only hooks and completions write activity, so a
 import collections
 import contextlib
 import json
+import os
 import re
 import time
 
@@ -66,6 +67,8 @@ def touch(ledger, kind, text=None):
             file.touch()
         else:
             file.write_text(text)
+        now = time.time_ns()
+        os.utime(file, ns=(now, now))
     except OSError as caught:
         with contextlib.suppress(OSError):  # an unwritable log must not fail a launch or a completion either
             core.log("progress", f"{ledger}: {kind}: {caught}")
