@@ -26,7 +26,7 @@ import json
 import re
 import time
 
-from . import config, conversation, core, launcher
+from . import config, conversation, core, launcher, sendback
 
 QUIET = 15 * 60  # s without a tool before the message says no new activity was observed
 REFRESH = 5 * 60  # s between edits that only age the same state's times
@@ -240,12 +240,13 @@ def state(ledger, now, waits, ref, archived):
     if m.get("proposal", 0) > recommended:
         plan = f"design {read('proposal')}" if read("proposal") else "the design"
         return f"reviewing:{m['proposal']}", f"🔍 {who} is reviewing {plan} · nothing to decide yet", False
-    if m.get("revision", 0) > max(review, m.get("proposal", 0)):
-        if latest < stop <= m.get("blocked", 0):  # this turn's end left a note; its wait card is no open request
-            return f"waiting:blocked:{stop}", f"🟡 Your decision: the builder is blocked · since {hm(stop)}", False
+    revision = sendback.state(m)
+    if revision == "blocked":  # this turn's end left a note; its wait card is no open request
+        return f"waiting:blocked:{stop}", f"🟡 Your decision: the builder is blocked · since {hm(stop)}", False
+    if revision:
         return (f"revision:{m['revision']}",
                 f"↩️ Feedback delivered {hm(m['revision'])} · revisions pending" + (
-                    f" · last activity {ago(tool, now)}" if tool and tool > m["revision"] else ""), False)
+                    f" · last activity {ago(tool, now)}" if revision == "working" else ""), False)
     if review > prompt:
         pr = pr_name(read("review"))
         if review > recommended:

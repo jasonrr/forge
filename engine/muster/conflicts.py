@@ -9,7 +9,8 @@ import json
 import time
 from pathlib import Path
 
-from . import adhoc, config, core, decisions, events, hosts, launcher, pipeline, progress, publish, runs, status
+from . import (adhoc, config, core, decisions, events, hosts, launcher, pipeline, progress, publish, runs, sendback,
+               status)
 
 LOOK = 300  # s between two looks at one run's pull request
 PATIENCE = 3600  # s a conflict waits for a cause that is not a running agent before the human is told (tell)
@@ -190,8 +191,7 @@ def land(run, state):
             return pipeline.stop(run, state, f"publishing failed: {adhoc.last_line(error)}")
     except core.LaunchError as error:
         return pipeline.stop(run, state, adhoc.said(error))
-    cycle = 1 + sum(r["status"] == "done" and r.get("outcome") in decisions.SENT
-                    for r in decisions.for_ledger(lands["card"], "feedback"))
+    cycle = 1 + len(sendback.delivered(decisions.for_ledger(lands["card"], "feedback")))
     decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle, "Its merge conflicts are resolved.")
     # The review card only wakes an agent. This one only pings the human, who may have no agent there.
     pr = progress.pr_name(lands["pr"])

@@ -13,6 +13,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
+import muster.sendback as sendback
 from tests.test_orchestrator_hold import answers, logged, orch  # noqa: F401
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_loop import PR, advance, agents, closed, pipe, run, settle, state  # noqa: F401
@@ -134,7 +135,7 @@ def test_checks_that_never_settle_leave_it_to_the_human(yb, monkeypatch):
 
 
 def test_send_back_once(yb, monkeypatch):
-    executes(yb, monkeypatch, sorted(decisions.SENT)[0])
+    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
     asked(yb)
     answers(yb, 1, choice="send-back", note="rename x", reason="a name")
     advance(yb)
@@ -145,7 +146,7 @@ def test_send_back_once(yb, monkeypatch):
 
 
 def test_a_second_send_back_is_the_human_s(yb, monkeypatch):
-    executes(yb, monkeypatch, sorted(decisions.SENT)[0])
+    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
     concluded(yb)
     s = state(yb)
     s["sent_back"] = True

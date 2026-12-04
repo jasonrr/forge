@@ -74,6 +74,7 @@ The three processes share no memory. They communicate only through files under `
 | `gateway`, `channels/` | The gateway side: present requests in Telegram or Slack and take the answers |
 | `conversation` | A run's topic or thread, and where its messages go |
 | `progress` | The evidence behind each run's status message |
+| `sendback` | What became of a send-back: delivered or not, at which commit, and whether its revision is pending, working or blocked |
 | `cleanup` | Close finished workspaces, after backing up unsaved work (Git preservation lives here) |
 | `ledger` | Standalone only: the card ledger as one JSON file per card, with the verbs of `hermes kanban` |
 | `inbox` | Standalone only: `muster decisions list\|show\|answer`, `muster ledger`, and the sweep `flush` runs |
