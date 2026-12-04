@@ -159,6 +159,7 @@ export default class Forge extends View {
           if (!common.ok) { this.root = null; this.resetData(); this.watch([], cx, machine); this.error = "no git repo in this space"; this.findRepos(cx); cx.notify(); return; }
           const r0 = common.out.replace(/\/\.git$/, "");
           if (r0 !== this.root) {
+            if (!this.root && this.route() === "start") this.focusSearch(cx); // no guess at open: the repo is known only now
             this.root = r0; this.resetData(); this.seed();
             if (this.route() === "start") { this.bwFor = null; this.buildWith = null; this.decide = null; } // the Start dialog's per-repo state belongs to the old repo
           } // another repo's PRs, issues and url must never show; its own last snapshot may
@@ -914,6 +915,11 @@ export default class Forge extends View {
     this.title.on("change", (_e, cx) => cx.notify());
     this.brief = TextareaState.new({ placeholder: "Links, constraints, what you already ruled out…", rows: 6 });
     this.wayPick = null; this.levelPick = null; this.buildWith = null; this.decide = null; this.draft = props().draft ?? null; this.bwFor = null;
+    if (this.root) this.focusSearch(cx);
+  }
+  // The Start window's search field takes the keyboard once a render has drawn it, as Home does with this.keys. A draft's window and the repo picker have no field.
+  focusSearch(cx) {
+    cx.spawn(async (cx) => { await cx.sleep(100); if (this.draft || !this.root || this.mode !== "issue") return; try { this.search.focus(); } catch {} });
   }
   // The answers a repo preselects, read once per repo through hooks/dev-loop.sh, the one reader of the dev-loop file. Its text is read here and run
   // where the repo is, so a connected machine needs no forge. It cannot run: nothing is preselected (Full access, Ask).
@@ -1054,7 +1060,7 @@ export default class Forge extends View {
     };
     const picking = !this.root && (this.finding || this.pickRepos?.length > 0); // no repo focused: choose one first
     const pick = (r, i) => h_flex().id(`rp-${i}`).px(10).py(7).rounded(6).gap(8).items_center().cursor_pointer().hover((e) => e.bg(t.hover))
-      .on_click((_e, cx) => { this.root = r.root; this.on = r.on; this.here = null; this.error = null; this.busy = null; this.resetData(); this.seed(); this.refresh(cx); })
+      .on_click((_e, cx) => { this.root = r.root; this.on = r.on; this.here = null; this.error = null; this.busy = null; this.resetData(); this.seed(); this.refresh(cx); this.focusSearch(cx); })
       .child(div().font_medium().child(r.root.split("/").pop()))
       .when(r.on, (e) => e.child(div().text_size(11).text_color(t.muted).child(r.on)));
     const k = tokens(), now = this.wayNow(), handed = now.key === "handed-off", lv = this.levelNow();
@@ -1071,6 +1077,7 @@ export default class Forge extends View {
       ? (sel ? `Worktree ${branchFor(sel)}${/Branch: `/.test(sel.body ?? "") ? " (resumes the shelved branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
       : "Worktree from your one-liner · agent tab opens there with your brief";
     return v_flex().id("root").size_full().bg(t.surface).text_size(13).text_color(t.foreground).rounded(10).on_size_change(this.onSize)
+      .on_key_down((e, cx) => { if (e.keystroke === "escape" && !this.menu) { cx.stop_propagation(); this.dismiss(); } }) // the search field has the keyboard: Escape still closes the window
       .child(this.header(t, "Start work", [this.button(t, "close", "✕", () => this.dismiss())], this.root ? undefined : picking ? "pick a repo" : ""))
       .when(picking, (el) => el.child(v_flex().flex_1().overflow_y_scroll().px(8).py(8).gap(2)
         .child(div().px(8).pb(4).text_size(12).text_color(t.muted).child("Start work in…"))
