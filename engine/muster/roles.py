@@ -98,7 +98,8 @@ def host_refusal(kind):
     herdr-core types as given: the herdr TUI starts the kind's own executable (https://github.com/jasonrr/forge/issues/105), and Orca's view of an
     agent under srt is not measured (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.handed_off reads it."""
     host = config.settings["host"]
-    if kind not in ("pi", "omp") or host == "herdr-core":
+    hosts = core.adapter(kind).ROLE_HOSTS
+    if hosts is None or host in hosts:
         return None
     if host == "herdr":
         return (f"a {kind} role runs inside srt, and the herdr host starts {kind} itself (herdr agent start --kind), so "

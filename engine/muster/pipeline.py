@@ -1014,7 +1014,8 @@ def silent(card, rec):
     session's, so of several sessions working at once a hung one is seen only when the others are done, and a
     session that hangs before its first heartbeat is not seen; a file per session if either matters."""
     seen = progress.mtimes(card)
-    if core.kind_of(rec) not in ("pi", "omp") or seen.get("beat", 0) < ((rec.get("prompt") or {}).get("at") or 0):
+    since = (rec.get("prompt") or {}).get("at") or 0
+    if not core.adapter(core.kind_of(rec)).EVENT_FILES or seen.get("beat", 0) < since:
         return False
     return time.time() - max(seen["beat"], seen.get("tool", 0), seen.get("prompt", 0)) > SILENT_AFTER
 

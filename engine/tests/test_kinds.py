@@ -837,3 +837,18 @@ def test_only_claude_has_tier_names_an_env_file_and_a_lost_line():
     assert [core.adapter(k).TIER_NAMES for k in config.KINDS] == [True, False, False, False]
     assert [core.adapter(k).ENV_FILE for k in config.KINDS] == [True, False, False, False]
     assert [core.adapter(k).LOST is None for k in config.KINDS] == [False, True, True, True]
+
+
+def test_each_adapter_states_its_hosts_and_events(monkeypatch):
+    adapters = [core.adapter(k) for k in config.KINDS]
+    assert [a.ROLE_HOSTS for a in adapters] == [None, None, ("herdr-core",), ("herdr-core",)]
+    assert [a.EVENT_FILES for a in adapters] == [False, False, True, True]
+    assert [a.SESSION_END for a in adapters] == [True, False, True, True]
+    for host in ("herdr", "orca", "herdr-core"):
+        monkeypatch.setitem(config.settings, "host", host)
+        assert roles.host_refusal("claude") is None
+        refusal = roles.host_refusal("pi")
+        if host == "herdr-core":
+            assert refusal is None
+        else:
+            assert {"herdr": "issues/105", "orca": "issues/104"}[host] in refusal

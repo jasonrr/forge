@@ -28,6 +28,9 @@ PROVIDER_MODELS = True  # a role's model is provider/model
 TIER_NAMES = False
 ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
+ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
+EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
+SESSION_END = True
 EXTENSION = Path(__file__).resolve().with_name("pi_events.ts")
 # A role's --tools, by its prompt (roles.ROLES), in pi's names (pi 1.7 --help: read, bash, edit, write, grep, find,
 # ls). The coder and the planner edit (roles.ROLES gives both Edit); the debugger and reviewer write their report whole.

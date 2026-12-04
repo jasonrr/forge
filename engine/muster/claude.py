@@ -14,6 +14,9 @@ ENV_FILE = True  # its shell commands source CLAUDE_ENV_FILE, so env.sh puts the
 # this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
 # still shows the session working.
 LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
+ROLE_HOSTS = None  # the hosts a role can start on; None: every host
+EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
+SESSION_END = True
 # Claude Code notification_type values that mean a dialog waits on a person. Not idle_prompt: Claude
 # sends it while background work runs and after the job is done (F11).
 ASK_NOTIFICATIONS = "permission_prompt|elicitation_dialog|elicitation_url_dialog|worker_permission_prompt"
