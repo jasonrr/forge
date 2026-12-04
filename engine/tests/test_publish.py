@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, core, publish, runs
+from muster import config, core, publish, pulls, runs
 
 RUN = {"card": "t_r1", "repo": "o/r", "clone": "/clone", "worktree": "/wt", "branch": "feat/x", "base": "main",
        "title": "Add the thing", "role": "coder", "verify": "pytest -q",
@@ -17,7 +17,7 @@ GIT = ["git", "--git-dir", "/clone/.git/worktrees/wt", "--work-tree", "/wt", "-c
 
 @pytest.fixture
 def git(monkeypatch):
-    state = {"calls": [], "changed": ["app.py"], "staged": [], "raw": "", "ahead": "1\n", "prs": [],
+    state = {"calls": [], "changed": ["app.py"], "staged": [], "raw": "", "ahead": "1\n", "prs": [], "asked": [],
              "view": {"body": "old", "isDraft": True, "comments": []}}
 
     def fake(argv, env=None):
@@ -43,8 +43,6 @@ def git(monkeypatch):
             return state.get("status", "")
         if argv[0] == "git":
             return ""
-        if argv[:3] == ["gh", "pr", "list"]:
-            return json.dumps(state["prs"])
         if argv[:3] == ["gh", "pr", "view"]:
             return json.dumps(state["view"])
         if argv[:2] == ["gh", "pr"] and argv[2] in ("edit", "comment", "ready"):
@@ -54,6 +52,8 @@ def git(monkeypatch):
             return "https://github.com/o/r/pull/9\n"
         raise AssertionError(argv)
     monkeypatch.setattr(core, "run", fake)
+    monkeypatch.setattr(pulls, "of_branch",
+                        lambda repo, branch, env=None: state["asked"].append((repo, branch, env)) or list(state["prs"]))
     return state
 
 
@@ -219,6 +219,14 @@ def test_pr_url_is_the_open_one(git):
     assert publish.pr_url(RUN) is None
     git["prs"] = [{"url": "m", "state": "MERGED"}, *OPEN]
     assert publish.pr_url(RUN) == OPEN[0]["url"]
+
+
+def test_open_prs_asks_pulls_for_the_branch_it_lands_on_with_the_bot_login(git):
+    git["prs"] = [*OPEN, {"url": "m", "state": "MERGED"}, {"url": "c", "state": "CLOSED"}]
+    assert publish.open_prs(RUN) == [*OPEN, {"url": "m", "state": "MERGED"}]
+    publish.open_prs({**RUN, "lands": {"branch": "feat/y", "head": "h" * 40}})
+    assert [(repo, branch) for repo, branch, _ in git["asked"]] == [("o/r", "feat/x"), ("o/r", "feat/y")]
+    assert git["asked"][0][2]["GH_CONFIG_DIR"] == str(core.gh_config_dir())
 
 
 def test_set_body_edits_only_on_a_difference(git):

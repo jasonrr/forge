@@ -11,7 +11,7 @@ import re
 import time
 from pathlib import Path
 
-from . import config, core, runs
+from . import config, core, pulls, runs
 
 SAFE = ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=false", "-c", "diff.ignoreSubmodules=all"]
 COMMENT_MAX = 60000  # GitHub refuses a comment over 65,536 characters
@@ -63,10 +63,8 @@ def closing(run, text):
 
 def open_prs(run):
     """The pull requests of the run's branch; a conflict run's (muster.conflicts) is the one it lands on."""
-    return [pr for pr in json.loads(core.run(
-        ["gh", "pr", "list", "-R", run["repo"], "--head", (run.get("lands") or run)["branch"], "--state", "all",
-         "--json", "url,state"],
-        env=bot_env())) if pr["state"] in ("OPEN", "MERGED")]
+    return [pr for pr in pulls.of_branch(run["repo"], (run.get("lands") or run)["branch"], env=bot_env())
+            if pr["state"] in ("OPEN", "MERGED")]
 
 
 def refuse_merged(run):
