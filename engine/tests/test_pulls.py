@@ -4,7 +4,7 @@ import json
 
 import pytest
 
-from muster import core, pulls
+from muster import core, publish, pulls
 
 OWN = {"number": 9, "url": "https://github.com/o/r/pull/9", "state": "OPEN", "isCrossRepository": False}
 FORK_OPEN = {"number": 10, "url": "https://github.com/o/r/pull/10", "state": "OPEN", "isCrossRepository": True}
@@ -47,3 +47,10 @@ def test_it_asks_gh_for_every_state_of_the_branch_in_the_runs_repository(gh):
     assert used is env
     assert {"isCrossRepository", "number", "url", "state", "title", "isDraft", "headRefOid", "baseRefName",
             "closedAt", "mergedAt", "mergeCommit", "mergeable"} == set(pulls.FIELDS.split(","))
+
+
+def test_a_merged_fork_pull_request_does_not_stop_a_run_publishing(gh):
+    run = {"repo": "o/r", "branch": "feat/x"}
+    gh["prs"] = [FORK_MERGED, FORK_OPEN, OWN]
+    publish.refuse_merged(run)  # raised "the pull request is merged" before
+    assert publish.pr_url(run) == OWN["url"]  # was the fork's
