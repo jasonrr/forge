@@ -423,7 +423,7 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
       if (!t.merged && r.nwo) for (const n of t.closes ?? []) built.add(`${r.nwo}#${n}`.toLowerCase());
     }
     for (const d of r.drafts ?? []) {
-      if (r.tracks.some((t) => t.run && t.run.state !== "finished" && t.slug === d.slug)) continue; // handed off: the draft file left the main checkout, the git read has not caught up yet
+      if (r.tracks.some((t) => t.run && t.run.state !== "finished" && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // handed off: the draft stays in the main checkout until the branch holds it, and the plan's header may name another branch
       items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
     }
   }
@@ -544,6 +544,21 @@ printf '%s\\n' "$wl" | sed -n 's/^worktree //p' | sed 1d | while IFS= read -r w;
   printf '@@age %s\\n@@ahead %s\\n@@design\\n' "$(g -C "$w" log -1 --format=%ct 2>/dev/null)" "$(g -C "$w" rev-list --count "$b..HEAD" 2>/dev/null)"
   d=$(printf '%s\\n' "$f" | grep -m1 '^docs/decisions/')
   [ -n "$d" ] && grep '#[0-9]' "$w/$d"
+done
+exit 0`;
+// Removes the drafts a hand-off carried from the main checkout: $1 its runs' own commits as ranges (space-separated), then the draft files.
+// The engine commits a draft long after `muster launch` returns, so a file goes only when it is untracked and a commit in one of those
+// ranges holds the same text at the same path. An edited draft, or one whose run ended before its first commit, stays.
+export const SWEEP_SCRIPT = `g() { git --no-optional-locks -c core.fsmonitor=false "$@"; }
+rs=$1; shift
+for f; do
+  g ls-files --error-unmatch -- "$f" >/dev/null 2>&1 && continue
+  h=$(g hash-object -- "$f" 2>/dev/null) || continue
+  for r in $rs; do
+    [ -n "$(g log -1 --format=%H --find-object="$h" "$r" -- "$f" 2>/dev/null)" ] || continue
+    [ "$(g hash-object -- "$f" 2>/dev/null)" = "$h" ] && rm -f -- "$f"
+    break
+  done
 done
 exit 0`;
 // -> { base, porcelain, status (null: git status could not run), per: { <worktree path>: { files, age, ahead, designText } } }.

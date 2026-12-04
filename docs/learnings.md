@@ -603,3 +603,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## muster: cleanup-tracebacks (PR #246, 2026-12-03)
 
 - muster: an `except` that turns an error into `NotReady` (cleanup's `owner_free`) → the handlers that print a traceback never see the original error; call `trace(error)` before the new raise.
+
+## hand-off-clean-up (2026-12-03)
+
+- `muster launch` returns when the first role has its brief, but the plan and design are committed only when the first coder ends (`--plan`) or the plan is accepted (`--design`) → a draft removed after the launch is on no branch yet; compare with the branch before removing it.
+- Herdr cancels a closed dialog's tasks, but its `exec` goes on → work that must follow a long `exec` belongs to Home's refresh, not to the dialog.
+- `git log --find-object` on a branch also matches the base's old history → use the range `origin/<base>..<branch>` to ask what the branch itself added.
