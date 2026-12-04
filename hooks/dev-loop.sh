@@ -7,15 +7,17 @@
 set -uo pipefail
 names=".claude/dev-loop.md .claude/tally-dev-loop.md"
 text() { LC_ALL=C tr -d '\r'; } # a CRLF file reads the same for every caller; LC_ALL=C: tr stops at a byte that is not UTF-8
-if ! common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then # no repository, so no branch
+if ! common="$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null)"; then
+  # Only "no repository here" means no branch. Any other failure (another user owns the checkout) says nothing about whose file this is.
+  case "$(LC_ALL=C git rev-parse --git-dir 2>&1)" in *"not a git repository (or any"*) ;; *) exit 0 ;; esac
   for f in $names; do [ -f "$f" ] && { text 2>/dev/null < "$f"; exit 0; }; done
   exit 0
 fi
 root="$(dirname "$common")"
 # Not a linked worktree: git knows the folder itself (a submodule's git folder is elsewhere).
 [ "$(git rev-parse --path-format=absolute --git-dir)" = "$common" ] && root="$(git rev-parse --show-toplevel 2>/dev/null || echo "$root")"
-refs="remotes/origin/main remotes/origin/HEAD remotes/origin/master"
-[ -n "$(git for-each-ref --count=1 refs/remotes)" ] || refs="$refs heads/main heads/master" # once anything is fetched, a local main can be any branch
+refs="remotes/origin/main remotes/origin/HEAD remotes/origin/master remotes/upstream/main remotes/upstream/HEAD remotes/upstream/master" # no other remote: it can be a contributor's fork
+[ -n "$(git for-each-ref --count=1 refs/remotes)" ] || refs="$refs heads/main heads/master heads/$(git config init.defaultBranch)" # once anything is fetched, a local main can be any branch
 for ref in $refs; do
   base="$(git rev-parse -q --verify "refs/$ref" 2>/dev/null)" && break
 done
