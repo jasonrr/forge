@@ -524,14 +524,15 @@ def test_a_failed_warning_is_retried_and_pages_once(world):
     assert sum(world.blocks.values()) == 1
 
 
+def unread(card, ledger=None):
+    raise core.LaunchError("the notify+wake subscription did not read back")
+
+
 def test_a_warning_whose_subscription_does_not_read_back_is_retried(world, monkeypatch, capsys):
     """Issue #249: the LaunchError left run_once, so later workspaces were skipped and no state was saved."""
     world.status = "UU a.py\n"
     window(world, 5)
     subscribe = core.subscribe
-
-    def unread(card, ledger=None):
-        raise core.LaunchError("the notify+wake subscription did not read back")
 
     monkeypatch.setattr(core, "subscribe", unread)
     assert tick(world, 5) == 1
@@ -541,10 +542,6 @@ def test_a_warning_whose_subscription_does_not_read_back_is_retried(world, monke
     monkeypatch.setattr(core, "subscribe", subscribe)
     assert tick(world, 5) == 0
     assert sum(world.blocks.values()) == 1
-
-
-def unread(card, ledger=None):
-    raise core.LaunchError("the notify+wake subscription did not read back")
 
 
 def test_a_warning_whose_subscription_failed_is_archived_once_its_state_changes(world, monkeypatch):
@@ -557,7 +554,6 @@ def test_a_warning_whose_subscription_failed_is_archived_once_its_state_changes(
     world.status = ""
     tick(world, 5)
     assert world.cards[card]["status"] == "archived"
-
 
 
 # 7b. agent scaffolding copied from the main checkout --------------------------------
