@@ -27,3 +27,7 @@ Followed: `docs/decisions/2026-11-02-herdr-work-panel.md` (no second copy of sta
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 9d43878 — deviation: the review cycle in `rereview` is now counted, not read from the newest request; the two differ only for a recommendation tapped after a later send-back — parked: none

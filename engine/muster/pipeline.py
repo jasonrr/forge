@@ -15,7 +15,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import adhoc, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress, publish, roles, runs, sandbox, sendback
+from . import (adhoc, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress, publish, roles, runs,
+               sandbox, sendback)
 
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
