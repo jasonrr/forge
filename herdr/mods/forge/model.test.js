@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
+import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch } from "./model.js";
+import { REPO_SCRIPT, SWEEP_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -415,6 +415,27 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 
+test("SWEEP_SCRIPT: removes a draft only when a handed-off branch holds the same text", () => {
+  const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge sweep-`)), root = `${dir}/main`, wt = `${dir}/wt`;
+  const git = (cwd, ...a) => execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "init.defaultBranch=main", ...a], { cwd, stdio: "pipe" }).toString();
+  const plan = "docs/plans/2026-01-01-x.md", design = "docs/decisions/2026-01-01-x.md", put = (at, f, s) => { mkdirSync(`${at}/${f}`.replace(/\/[^/]+$/, ""), { recursive: true }); writeFileSync(`${at}/${f}`, s); };
+  const sweep = () => { execFileSync("sh", ["-c", SWEEP_SCRIPT, "sh", "main..refs/heads/feat/gone main..refs/heads/feat/x", plan, design], { cwd: root, stdio: "pipe" }); return [plan, design].filter((f) => existsSync(`${root}/${f}`)); };
+  try {
+    mkdirSync(root); git(root, "init", "-q"); writeFileSync(`${root}/a`, "a"); put(root, plan, "plan"); git(root, "add", "."); git(root, "commit", "-qm", "init"); git(root, "rm", "-q", plan); git(root, "commit", "-qm", "gone");
+    git(root, "worktree", "add", "-q", "-b", "feat/x", wt);
+    put(root, plan, "plan"); put(root, design, "design");
+    assert.deepEqual(sweep(), [plan, design]); // launched, nothing committed yet; main's old history does not count
+    put(wt, plan, "plan"); put(wt, design, "design"); git(wt, "add", "."); git(wt, "commit", "-qm", "plan: x");
+    writeFileSync(`${root}/${design}`, "design, edited");
+    assert.deepEqual(sweep(), [design]); // the edit is on no branch
+    put(root, plan, "plan"); git(wt, "rm", "-q", plan); git(wt, "commit", "-qm", "plan done");
+    writeFileSync(`${root}/${design}`, "design");
+    assert.deepEqual(sweep(), []); // the branch's history still holds the plan its last step removed
+    put(root, plan, "plan"); git(root, "add", plan);
+    assert.deepEqual(sweep(), [plan]); // tracked: not a draft git would trip over
+  } finally { rmSync(dir, { recursive: true, force: true }); }
+});
+
 test("slimIssue keeps what the views read, with the whole body (search), cut only past the cap", () => {
   const i = { number: 7, title: "Shelved: ring", url: "u", createdAt: "2026-01-01T00:00:00Z", labels: [{ name: "shelved", color: "x" }], author: { login: "me", id: 1 }, body: "First line\n\nlots of prose\nBranch: `feat/ring`\nFrom review of PR #9\nmore" };
   const s = slimIssue(i);
@@ -638,6 +659,11 @@ test("homeGroups and homeRow with runs: a run no track shows is a row of its own
   assert.deepEqual([row.key, row.tone, row.icon, row.title, row.meta, row.requests.length], ["run::t_9", "blocked", "circle-help", "Far", "far · handed off · Your decision: question", 1]);
   const fl = homeRow("flight", flight[0], 1e12);
   assert.deepEqual([fl.tone, fl.meta], ["working", "r · handed off · task 2 of 2 · coder · Working · last activity 2 min ago"]);
+});
+test("homeGroups: a handed-off draft is hidden when its plan's header names another branch", () => {
+  const plan = "docs/plans/2026-11-01-other.md", t = { ...tracks(input({ root: "/r", nwo: "me/r", runs: [RUN] })).find((x) => x.run), plan };
+  const rows = (d) => homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [t], drafts: [{ slug: "other", design: null, plan: d }] }] }).flatMap((g) => g.items).filter((i) => i.draft).length;
+  assert.equal(rows(plan), 0); assert.equal(rows("docs/plans/2026-11-02-other.md"), 1);
 });
 test("homeGroups: a stray run whose PR is merged is not a row, and the PR shows once under Done", () => {
   const now = Date.parse("2026-11-29T00:00:00Z"), pr = "https://github.com/me/far/pull/117";

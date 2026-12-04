@@ -524,6 +524,25 @@ def test_a_failed_warning_is_retried_and_pages_once(world):
     assert sum(world.blocks.values()) == 1
 
 
+def test_a_warning_whose_subscription_does_not_read_back_is_retried(world, monkeypatch, capsys):
+    """Issue #249: the LaunchError left run_once, so later workspaces were skipped and no state was saved."""
+    world.status = "UU a.py\n"
+    window(world, 5)
+    subscribe = core.subscribe
+
+    def unread(card, ledger=None):
+        raise core.LaunchError("the notify+wake subscription did not read back")
+
+    monkeypatch.setattr(core, "subscribe", unread)
+    assert tick(world, 5) == 1
+    assert "warning failed: the notify+wake subscription did not read back" in capsys.readouterr().out
+    assert quiet_state()[world.path]["seen"] == world.t[0]  # the pass went on to save its state
+    assert not world.blocks
+    monkeypatch.setattr(core, "subscribe", subscribe)
+    assert tick(world, 5) == 0
+    assert sum(world.blocks.values()) == 1
+
+
 # 7b. agent scaffolding copied from the main checkout --------------------------------
 
 HOOKS = '{{"hooks": {{"PostToolUse": [{{"command": "{root}/.codex/hooks/post-edit-checks.sh"}}]}}}}'
