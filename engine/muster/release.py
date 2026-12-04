@@ -10,7 +10,7 @@ import os
 import shlex
 import time
 
-from . import adhoc, config, core, decisions, launcher, orchestrator, progress, publish, pulls, runs, status
+from . import adhoc, cards, config, core, decisions, launcher, orchestrator, progress, publish, pulls, runs, status
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -115,16 +115,12 @@ WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the hum
 def notice(ledger, key, title, line):
     """Tell the human one thing that needs no answer: a small card, subscribed, completed with the line, as
     decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
-    Unlike rereview it subscribes with the default mode (notify and wake) and expects no event: no status message
-    said this, so the human is pinged and the coordinator is woken to say it in one sentence. True once the board has
-    the card: a caller that must tell the human tries again on its next pass when it is False."""
+    Unlike rereview it pings the human too: no status message said this, and the coordinator is woken to say it in one
+    sentence. True once the board has the card: a caller that must tell the human tries again on its next pass when it
+    is False."""
     try:
-        card = json.loads(core.kanban("create", "--body", f"{line}\nledger {ledger}\n{core.PROVENANCE}",
-                                      "--idempotency-key", f"notice:{ledger}:{key}", "--created-by", core.CREATED_BY,
-                                      "--json", "--", title))
-        if card["status"] == "ready":
-            core.subscribe(card["id"], ledger)
-            core.kanban("complete", card["id"], "--summary", line[:200])
+        cards.post(cards.TELL_AND_WAKE, ledger, f"notice:{ledger}:{key}", title,
+                   f"{line}\nledger {ledger}\n{core.PROVENANCE}", line[:200])
         return True
     except runs.ERRORS as error:
         runs.log(f"{ledger} notice {key}: {error}")

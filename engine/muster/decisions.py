@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, core, events, hosts, launcher, progress, sendback
+from . import cards, config, core, events, hosts, launcher, progress, sendback
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
@@ -268,20 +268,18 @@ def rereview(ledger, run=None):
 def review_card(ledger, run, url, head, cycle, why):
     """The card that wakes the coordinator to review a finished run's new head; the build requests for older ones end.
     Its idempotency key holds the head, so a repeat makes nothing new."""
-    card = json.loads(core.kanban(
-        "create", "--body", f"{why} ledger {ledger} | {url} | head {head} | review cycle {cycle}\n" + core.PROVENANCE,
-        "--idempotency-key", f"review:{ledger}:{head}", "--created-by", core.CREATED_BY, "--json", "--", f"{short(run)}: {progress.pr_name(url)} revised"))
-    if card["status"] == "ready":
-        core.subscribe(card["id"], ledger, mode="wake")  # no ping: the status message says the re-review started
-        core.kanban("complete", card["id"], "--summary", f"🔍 {progress.pr_name(url)} updated · {who()} is "
-                    f"re-reviewing it. Nothing to decide yet; nothing is merged or deployed. {url}")
-        events.expect(card["id"], "done", "rereview")
+    card, ended = cards.post(
+        cards.WAKE, ledger, f"review:{ledger}:{head}", f"{short(run)}: {progress.pr_name(url)} revised",
+        f"{why} ledger {ledger} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
+        f"🔍 {progress.pr_name(url)} updated · {who()} is re-reviewing it. Nothing to decide yet; nothing is merged or "
+        f"deployed. {url}")
+    if ended:
         progress.touch(ledger, "review", url)  # only when the card is made: a replay keeps "since"
     for old in for_ledger(ledger, "build"):  # a recommendation for this head is the current one: keep it
         if old["status"] == "open" and old.get("head") != head:
             transition(old["id"], ("open",), "stale", outcome="Superseded: the pull request has new commits; "
                                                                f"{who()} reviews them next.")
-    return card["id"]
+    return card
 
 
 # -- recommend: the coordinator's review of a finished build becomes a `build` request ------------------
@@ -1205,8 +1203,6 @@ def handoff(ledger, repo, number, head):
     unless there is nothing to activate, and record the kind for the status line. Safe to repeat, from either process:
     the card's idempotency key is the head, and the lock keeps the gateway and cron from both blocking it. Returns the
     kind."""
-    from . import conversation
-
     kind, text, url = activation_for(ledger, repo, number, head)
     if kind == "none":
         progress.touch(ledger, "activation", "none")
@@ -1214,19 +1210,12 @@ def handoff(ledger, repo, number, head):
     builds = for_ledger(ledger, "build")
     run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": ledger}
     with locked(f"activate-{ledger}"):
-        card = json.loads(core.kanban(
-            "create", "--body", f"Activation handoff. ledger {ledger} | {url} | head {head}\n{text}\n{core.PROVENANCE}",
-            "--idempotency-key", f"muster-activate:{ledger}:{head}", "--created-by", core.CREATED_BY, "--json",
-            "--", f"Activate · {short(run)} ({progress.pr_name(url)})"))
-        if card["status"] == "ready":
-            ref = conversation.load(ledger) or {}
-            # in the run's thread while it is open; a closed one may refuse the ping, so the main chat then
-            core.subscribe(card["id"], ledger if ref.get("state") == "open" and not ref.get("resolved_at") else None)
+        card, _ = cards.post(
+            cards.ASK, ledger, f"muster-activate:{ledger}:{head}", f"Activate · {short(run)} ({progress.pr_name(url)})",
+            f"Activation handoff. ledger {ledger} | {url} | head {head}\n{text}\n{core.PROVENANCE}",
             # the alert shows only this reason, so "steps" carries the link on its own line ("unknown" names it already)
-            reason = text.replace("\n", f"\n{url}\n", 1) if kind == "steps" else text
-            core.kanban("block", "--kind", "needs_input", card["id"], reason)  # never "-": "Merged;" or "Activation …"
-            events.expect(card["id"], "blocked", "activation handoff")
-    progress.touch(ledger, "activation", f"{kind} {card['id']}")
+            text.replace("\n", f"\n{url}\n", 1) if kind == "steps" else text)
+    progress.touch(ledger, "activation", f"{kind} {card}")
     return kind
 
 

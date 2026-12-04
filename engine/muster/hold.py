@@ -25,7 +25,7 @@ import shlex
 import time
 from pathlib import Path
 
-from . import config, conversation, core, events, hosts, intake, launcher
+from . import cards, config, conversation, core, events, hosts, intake, launcher
 
 TASK = "muster_dedupe"
 LIVE = 10  # newest live runs a new issue is compared with
@@ -249,14 +249,9 @@ def remind(rec, why):
     text = (f"{rec['repo']}#{rec['issue']} is held as a possible duplicate and was not dispatched (held card "
             f"{rec['card']}): {why}. Release it with `{shlex.join([*core.muster_cmd(), 'recover', rec['card']])}`, or close "
             f"the issue if it is a duplicate. This is the only reminder.")
-    made = json.loads(core.kanban(
-        "create", "--body", f"{text}\n{core.PROVENANCE}", "--idempotency-key", f"muster-hold-reminder:{rec['card']}",
-        "--created-by", core.CREATED_BY, "--json", "--",
-        f"Still held: {config.repos()[rec['repo']][1]}#{rec['issue']} not dispatched"))
-    if made.get("status") == "ready":
-        core.subscribe(made["id"], rec["card"])
-        core.kanban("block", "--", made["id"], text)
-    rec["reminder"] = made["id"]
+    rec["reminder"], _ = cards.post(
+        cards.ASK, rec["card"], f"muster-hold-reminder:{rec['card']}",
+        f"Still held: {config.repos()[rec['repo']][1]}#{rec['issue']} not dispatched", f"{text}\n{core.PROVENANCE}", text)
     save(rec)
 
 

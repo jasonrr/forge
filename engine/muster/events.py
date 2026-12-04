@@ -50,7 +50,8 @@ import sys
 import time
 from pathlib import Path
 
-from . import bridge, claude, config, core, decisions, launcher, progress
+from . import bridge, cards, claude, config, core, decisions, launcher, progress
+from .cards import expect, status  # this module's callers read them here
 
 STALE_CLAIM = 120  # s: an empty wait marker this old is from a hook killed at its 30 s timeout
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
@@ -72,16 +73,6 @@ def context(cwd):
         return None
     path = git_dir / core.CARD_FILE
     return (git_dir, json.loads(path.read_text())) if path.is_file() else None
-
-
-def status(card):
-    return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
-
-
-def expect(card, want, event):
-    got = status(card)
-    if got != want:
-        raise core.CommandError(f"{event}: card {card} read back {got}, wanted {want}")
 
 
 class Unfinished(core.CommandError):
@@ -263,16 +254,11 @@ def review(ledger, proposal, title=None):
     """
     head, n = heading(proposal), proposal["version"]
     who = config.settings.get("coordinator_name") or "Coordinator"
-    card = json.loads(core.kanban(
-        "create", "--body", f"Design review; {core.REVIEW_CUE}. ledger {ledger} | {head}\n{core.PROVENANCE}"
-        + attached(ledger, proposal),
-        "--idempotency-key", f"design:{ledger}:v{n}:{proposal['sha']}", "--created-by",
-        core.CREATED_BY, "--json", "--", f"{title or ledger}: design v{n} review"))
-    if card["status"] == "ready":
-        core.subscribe(card["id"], ledger, mode="wake")
-        core.kanban("complete", card["id"], "--summary", f"🔍 {who} is reviewing design v{n}. Nothing to decide yet.")
-        expect(card["id"], "done", "design")
-    return f"design: {head} review card {card['id']}"
+    card, _ = cards.post(
+        cards.WAKE, ledger, f"design:{ledger}:v{n}:{proposal['sha']}", f"{title or ledger}: design v{n} review",
+        f"Design review; {core.REVIEW_CUE}. ledger {ledger} | {head}\n{core.PROVENANCE}" + attached(ledger, proposal),
+        f"🔍 {who} is reviewing design v{n}. Nothing to decide yet.")
+    return f"design: {head} review card {card}"
 
 
 def enqueue(card, event, detail, payload, pin=None, **issue):

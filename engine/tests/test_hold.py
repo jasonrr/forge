@@ -385,7 +385,7 @@ def test_a_gone_agent_gets_one_notice_and_no_delivery(fake):
     tick()
     tick()
     notices = [c for c in fake.cards.values() if c["title"].startswith("Still held: radicalcandorai#494")]
-    assert len(notices) == 1 and "is gone" in notices[0]["body"] and notices[0]["blocks"] == [None]
+    assert len(notices) == 1 and "is gone" in notices[0]["body"] and notices[0]["blocks"] == ["needs_input"]
     assert len(fake.prompts(fake.pane(493))) == 1
 
 

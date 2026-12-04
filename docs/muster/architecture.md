@@ -59,6 +59,7 @@ The three processes share no memory. They communicate only through files under `
 | `cli` | The `hermes muster` subcommands and which module runs each |
 | `config` | Settings, their validation, the prompt files, and `data_dir()` |
 | `core` | Shared plumbing: the files muster writes, the data paths, the one subprocess seam (`run`, which tests replace), `kanban()`, the environment, the board check, the chat target and `subscribe()`, and `save_json` |
+| `cards` | The small board cards muster posts about a run: who hears of one, how it ends, and what a repeat does. Not the wait card (`events`) or a run's own card |
 | `launcher` | The launch engine both routes use: the launch record (`plan`), `ensure` and its worktree, tab, agent and prompt steps, the launch lock, the prompt-seen evidence, and launch-failure reporting and `recoverable` |
 | `intake` | The issue route: approval rules, the issue brief, the card, `launch`, `recover_card`, `intake` and `tick`, plus `recover`, which dispatches `hermes muster recover` for every kind of card |
 | `hold` | Duplicate holds: a cheap model judges an automatic approval before it launches |
