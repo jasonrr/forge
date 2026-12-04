@@ -3,7 +3,6 @@
 Data and pure functions only. pipeline.py writes the questions, reads the answers and applies them; this says which
 answers are allowed. A question or a choice this table does not name is the human's."""
 
-import re
 
 LEVELS = ("ask", "auto", "yolo")
 TIER = "opus"  # the orchestrator's model tier; roles.tier maps it for another agent kind
@@ -15,18 +14,11 @@ TABLE = {  # (question header, class) -> {level: the choices the orchestrator ma
     ("Root cause", None): {"yolo": ("Fix it", "Leave it")},  # never Roll back
     ("Build", None): {"yolo": ("merge", "send-back", "nothing")},
 }
-# A Pipeline reason's class, from muster's own words before the first colon (what follows can quote a role's note or
-# a command's output), as pipeline.RETRIED is read. The first full match wins; no match is the human's: a session or
-# the network failing, a dialog, an unpublished final record, and any reason added later until it is listed here.
-CLASSES = (
-    (re.compile(r"the plan is still failing after \d+ fix rounds"), "plan"),
-    (re.compile(r"the (?:coder|reviewer|planner|debugger) is blocked"), "stuck"),
-    (re.compile(r"the coder changed nothing for this task"), "stuck"),
-    (re.compile(r"task \d+ is still failing after \d+ fix rounds"), "stuck"),
-    (re.compile(r"after the branch fix, the check of task \d+ failed"), "stuck"),
-    (re.compile(r"the branch fix changed nothing"), "stuck"),
-    (re.compile(r"the pull request is not finished"), "stuck"),
-)
+# A Pipeline stop's class, by the reason code pipeline.stop was given. A code that is not here, or none, is the human's:
+# a session or the network failing, a dialog, and any code added later until it is listed here.
+CLASSES = {"plan-rounds": "plan", **dict.fromkeys(
+    ("coder-blocked", "reviewer-blocked", "planner-blocked", "debugger-blocked", "unchanged", "task-rounds",
+     "branch-check", "branch-unchanged", "unfinished"), "stuck")}
 
 
 def level(run):
@@ -34,13 +26,10 @@ def level(run):
     return run.get("decide") or "ask"
 
 
-def classify(why, unpushed=False):
-    """"stuck", "plan" or None (the human's) for a Pipeline stop's reason. A stop with the branch finished
+def classify(code, unpushed=False):
+    """"stuck", "plan" or None (the human's) for a Pipeline stop's code. A stop with the branch finished
     (pipeline.stop's unpushed: the final record is not published) is always the human's."""
-    if unpushed:
-        return None
-    head = why.split(":", 1)[0].strip()
-    return next((name for pattern, name in CLASSES if pattern.fullmatch(head)), None)
+    return None if unpushed else CLASSES.get(code)
 
 
 def may_ask(level_, header, klass):

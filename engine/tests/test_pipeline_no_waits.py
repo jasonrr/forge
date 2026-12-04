@@ -1,9 +1,11 @@
 """A stopped session is acted on at the next flush: one retry without asking, and a one-minute idle clock."""
+import ast
 import time
+from pathlib import Path
 
 import pytest
 
-from muster import core, pipeline, progress
+from muster import core, orchestrator, pipeline, progress, publish
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_pipeline_loop import advance, agents, checks, requests, run, settle, state, to_review
 from tests.test_role_runs import srt  # noqa: F401 - fixture
@@ -51,24 +53,26 @@ def test_a_retry_in_one_task_does_not_spend_the_next_tasks(pipe):
     assert requests(pipe) == [] and state(pipe)["retried"] == [["coder", 0], ["coder", 1]]
 
 
-@pytest.mark.parametrize("why, retried", [
-    ("a session did not start: launch failed at agent", True),
-    ("publishing failed: remote hung up", True),
-    ("the debugger did not finish: report.md is empty", True),
-    ("the security reviewer left no usable findings: no findings file was written", True),
-    ("the re-reviewer left no usable findings: not JSON", True),
-    ("the coder is blocked: gh says publishing failed", False),  # a role's own words after the colon
-    ("a session is blocked: auth: a session did not start", False),
-    ("task 1 is still failing after 3 fix rounds", False),
-    ("the coder changed nothing for this task", False),
+@pytest.mark.parametrize("why, code, retried", [
+    ("a session did not start: launch failed at agent", "session", True),
+    ("publishing failed: remote hung up", "publish", True),
+    ("publishing failed: there is nothing to publish", "nothing", True),
+    ("the debugger did not finish: report.md is empty", "report", True),
+    ("the security reviewer left no usable findings: not JSON", "findings", True),
+    ("these words were changed", "session", True),  # the code decides, never the words
+    ("a session did not start: x", None, False),
+    ("the coder is blocked: gh says publishing failed", "coder-blocked", False),
+    ("a session is blocked: auth: a session did not start", None, False),
+    ("task 1 is still failing after 3 fix rounds", "task-rounds", False),
+    ("the coder changed nothing for this task", "unchanged", False),
 ])
-def test_only_muster_s_own_words_for_a_session_or_network_failure_are_retried(pipe, why, retried):
-    pipeline.stop(run(pipe), state(pipe), why)
+def test_only_a_session_or_network_code_is_retried(pipe, why, code, retried):
+    pipeline.stop(run(pipe), state(pipe), why, code)
     assert (requests(pipe) == []) is retried and (state(pipe).get("retried") == [["coder", 0]]) is retried
 
 
 def test_a_stop_with_the_branch_finished_is_never_retried(pipe):
-    pipeline.stop(run(pipe), state(pipe), "publishing failed: remote hung up", unpushed="the record")
+    pipeline.stop(run(pipe), state(pipe), "publishing failed: remote hung up", "publish", unpushed="the record")
     assert len(requests(pipe)) == 1 and not state(pipe).get("retried")
 
 
@@ -223,3 +227,14 @@ def test_a_heartbeat_since_the_idle_clock_started_restarts_it(pipe, monkeypatch)
     monkeypatch.setattr(time, "time", lambda: since + pipeline.IDLE_AFTER)
     advance(pipe)
     assert checks(pipe) == [] and state(pipe)["idle_since"] == since + pipeline.IDLE_AFTER
+
+
+def test_every_code_a_stop_passes_is_in_a_table():
+    """A mistyped code would go to the human with no error, as a reworded sentence did."""
+    used = {pipeline.publish_code(e) for e in (core.CommandError("x"), publish.NothingToPublish("x"))}
+    for module in ("pipeline", "conflicts"):
+        for node in ast.walk(ast.parse((Path(pipeline.__file__).parent / f"{module}.py").read_text())):
+            if isinstance(node, ast.Call) and getattr(node.func, "attr", getattr(node.func, "id", None)) == "stop":
+                used |= {c.value for arg in node.args[3:4] for c in ast.walk(arg)
+                         if isinstance(c, ast.Constant) and isinstance(c.value, str)}
+    assert used == set(RETRIED) | set(orchestrator.CLASSES)

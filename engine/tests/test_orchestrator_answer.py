@@ -254,7 +254,7 @@ def test_the_card_of_a_skip_the_orchestrator_chose_names_it(auto):
 
 def test_only_musters_own_pick_paragraph_is_dropped():
     agent = "Muster would pick nothing: this is the agent's own paragraph."
-    own = f"Muster would pick Retry: {pipeline.retry_because('x (muster already retried this step once)')}"
+    own = f"Muster would pick Retry: {pipeline.retry_because('session', again=True)}"
     said = orchestrator.lines("why", {"lean": "Skip"}, f"Stopped.\n\n{agent}\n\n{own}", own)
     assert agent in said and own not in said
     assert "look at the agent's tab first" in said

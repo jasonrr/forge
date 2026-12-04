@@ -210,8 +210,23 @@ def test_retry_after_a_refused_publish_starts_no_new_session(pipe):
     assert state(pipe)["step"] == "review" and state(pipe)["seq"] == seq + 1
 
 
+def test_a_run_stopped_before_the_codes_still_publishes_again(pipe):
+    pipe["refuse"] = 1
+    settle(pipe)
+    s = state(pipe)
+    del s["code"]  # what an older muster saved: the sentence only
+    pipeline.save(pipe["card"], s)
+    seq = s["seq"]
+    answer(pipe, "Retry")
+    for _ in range(3):
+        advance(pipe)
+        if state(pipe)["step"] != "coder":
+            break
+    assert state(pipe)["step"] == "review" and state(pipe)["seq"] == seq + 1
+
+
 def test_retry_after_nothing_to_publish_starts_a_fresh_coder(pipe):
-    pipe["refuse"], pipe["refusal"] = 1, core.LaunchError("the coder changed nothing: there is nothing to publish")
+    pipe["refuse"], pipe["refusal"] = 1, publish.NothingToPublish("the coder changed nothing: there is nothing to publish")
     settle(pipe)
     assert "nothing to publish" in state(pipe)["why"]
     seq = state(pipe)["seq"]

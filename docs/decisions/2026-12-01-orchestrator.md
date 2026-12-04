@@ -31,7 +31,7 @@ Followed: `docs/decisions/2026-12-01-no-waits.md`, `docs/decisions/2026-11-30-fe
 | Pipeline: a session or the network failed twice, a session shows a dialog, the final record is unpublished | human | human | human |
 | Root cause: Roll back; every Release and Not live request | human | human | human |
 
-The class of a Pipeline question is read from muster's own words before the first colon of the reason, as `RETRIED` is.
+The class of a Pipeline question is read from muster's own words before the first colon of the reason, as `RETRIED` is. (Changed in #239: both are read from the stop's reason code.)
 
 **6. Yolo's build review and merge.** When the run ends with a pull request and a clean verdict, muster asks the orchestrator the Build question (the diff, the checks, the findings). `merge` is carried out by `decisions._merge` as a tap is (the same pull request, the reviewed head, the human's own `gh` login), and additionally only when every check in `statusCheckRollup` passed (`release.checks`) and `state["verdict"]` is clean at that head; otherwise the human is asked. `send back` goes to the standby coder as a tap's does, once per run; a second goes to the human. A merge is not a release: release rules are unchanged.
 

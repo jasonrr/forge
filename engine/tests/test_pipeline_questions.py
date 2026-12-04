@@ -21,7 +21,7 @@ def text_of(p):
 
 
 def test_a_stop_has_three_choices_and_a_pick(pipe):
-    pipeline.stop(run(pipe), state(pipe), "the coder changed nothing for this task")
+    pipeline.stop(run(pipe), state(pipe), "the coder changed nothing for this task", "unchanged")
     [req] = requests(pipe)
     q = req["questions"][0]
     assert req["choices"] == [["Retry", "Skip", "Stop the pipeline"]]
@@ -40,7 +40,7 @@ def test_a_blocked_role_is_quoted_in_plain_words(pipe, where, role, words):
     note = Path(pipeline.contract(run(pipe), role)["blocked"])
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("Doing: the export\nStuck on: src/a.py:3\nNeed: the table name\nTried: grep")
-    pipeline.stop(run(pipe), state(pipe), f"the {role} is blocked: Doing: the export")
+    pipeline.stop(run(pipe), state(pipe), f"the {role} is blocked: Doing: the export", f"{role}-blocked")
     text = text_of(pipe)
     assert words in text and f"the {role} is blocked" not in text
     assert "Doing: the export\nStuck on: src/a.py:3\nNeed: the table name\nTried: grep" in text
@@ -54,9 +54,13 @@ def test_a_failing_check_shows_the_command_and_its_output(pipe):
     assert "pytest -q tests/test_1.py" in text and "FAILED tests/test_1.py" in text
 
 
-def test_after_one_retry_the_pick_says_to_look_at_the_tab(pipe):
-    pipeline.stop(run(pipe), state(pipe), "the coder changed nothing for this task (muster already retried this step once)")
-    assert "look at the agent's tab first" in text_of(pipe)
+def test_after_one_retry_the_pick_says_to_look_at_the_tab(pipe, monkeypatch):
+    monkeypatch.setattr(pipeline, "RETRIED", ("session",))  # conftest's asks_at_once empties it
+    s = state(pipe)
+    s["retried"] = [[s["step"], s["at"]]]
+    pipeline.stop(run(pipe), s, "a session ended before its step was done", "session")
+    text = text_of(pipe)
+    assert "look at the agent's tab first" in text and "(muster already retried this step once)" in text
 
 
 def test_the_root_cause_question_is_plain(bug):
