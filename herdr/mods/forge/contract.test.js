@@ -134,7 +134,7 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "Where does it work?",
     "**Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.",
     "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--decide <level>", "ls-files --error-unmatch",
+    "muster status --json", "hermes muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--decide <level>",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
     // decide-together: the level and the flags /forge:start passes on
     "**The level.**", "after the arguments of the forge skill you were started with", "a line `<name>: <value>` in your brief", "Ask nothing when you were started with `--hand-off`",
@@ -142,11 +142,10 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
   ]) assert.ok(first.includes(words), words);
   // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
   assert.doesNotMatch(first, /from a worktree/);
-  // The launch also prints a path git ignores, which its commit does not carry: that copy must not be removed.
-  assert.ok(first.includes('check-ignore -q -- "$p" || rm -f -- "${ROOT:?}/${p:?}"'));
+  // The engine removes the drafts it took (take_drafts): no skill removes a file after a launch.
+  for (const name of [...HAND, "coordinate"]) assert.doesNotMatch(skill(name), /rm -f --/, name);
   assert.ok(skill("start").includes("it must be new: when it already exists locally or on `origin`"));
-  // The coordinator removes drafts too, and a track's own worktree may hold the name a hand-off would take.
-  assert.ok(skill("coordinate").includes('check-ignore -q -- "$p" || rm -f -- "<clone>/$p"'));
+  // A track's own worktree may hold the name a hand-off would take.
   assert.ok(first.includes("use the first free `<branch>-2` to `-9`"));
 });
 

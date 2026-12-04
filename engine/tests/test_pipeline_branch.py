@@ -268,7 +268,8 @@ def test_all_tasks_skipped_skips_the_branch_review(br):
     assert state(br)["step"] == "conclude" and state(br)["sessions"] == [] and state(br)["lenses"] == []
     advance(br)
     assert block_text(br["board"], br["card"]) == (
-        "The pipeline finished with tasks 1, 2 skipped, so the pull request stays a draft: none was opened")
+        "The pipeline finished with tasks 1, 2 skipped, so the pull request stays a draft: none was opened. "
+        f"The plan is saved in {runs.run_dir(br['card']) / 'plan.md'}.")
     assert state(br)["step"] == "finished" and br["ready"] == 0
 
 

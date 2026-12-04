@@ -889,9 +889,25 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if not isinstance(error, runs.ERRORS):
             raise
         raise core.LaunchError(reason) from None
+    take_drafts(run)
     if issue is not None:
         intake.project_moved(repo, issue, card)
     return run
+
+
+def take_drafts(run):
+    """Remove the plan and the design this run was handed from the clone: left there, they block the pull that brings
+    the merged ones back. The run folder has the copy, so a file goes only when its text is that copy's and git neither
+    tracks nor ignores it. Never raises: the launch has worked."""
+    for key in ("plan", "design"):
+        try:
+            draft = Path(run["clone"]) / run[key] if run.get(key) else None
+            if draft and draft.is_file() and core.run(
+                    ["git", "-C", run["clone"], *publish.SAFE, "ls-files", "--others", "--exclude-standard", "--",
+                     run[key]]).strip() and draft.read_text() == (runs.run_dir(run["card"]) / f"{key}.md").read_text():
+                draft.unlink()
+        except runs.ERRORS as error:
+            runs.log(f"{run['card']} launch: {run[key]} stays in the clone: {' '.join(str(error).split())}")
 
 
 def branch_holder(repo, branch):
@@ -1004,6 +1020,7 @@ def recover(card, resend=False, adopt=False):
                 core.save_json(directory / "run.json", run)
                 if status == "blocked":
                     core.kanban("unblock", card)
+                take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
                 return 0
             if "launch" not in run:

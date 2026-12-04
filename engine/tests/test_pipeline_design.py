@@ -559,6 +559,8 @@ def test_skip_at_the_plan_ends_as_stop(dz):
     advance(dz)
     assert state(dz)["step"] == "stopped" and dz["commits"] == [] and "discard" not in dz["calls"]
     assert dz["board"]["cards"][dz["card"]] == "blocked"
+    saved = runs.run_dir(dz["card"]) / "design.md"
+    assert block_text(dz["board"], dz["card"]).endswith(f"No pull request was opened. The design is saved in {saved}.")
 
 
 def stuck_in_plan_review(p):

@@ -187,7 +187,10 @@ accepts the plan as written (the pull request then stays a draft); with no plan 
 no Verify is refused before any card exists. Muster's first commit, `plan: <name>`, holds the plan and the design its
 header names (the line ``**Design:** `docs/decisions/<file>.md` ``, when that file is in the clone and matches the
 base's copy). It pushes and opens the draft pull request before task 1's check has run, and the checklist links each
-task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch. A file `.gitignore` covers is
+task to the plan. The launch JSON gains `plan` and `design`, the paths on the branch.
+When a `--plan` or `--design` launch (or its `recover`) has worked, muster removes those files from the clone. A file
+that git tracks or ignores, or that was edited since, stays. The run's folder keeps a copy, and a run stopped before it
+has a pull request says where. A file `.gitignore` covers is
 not committed: an ignored plan is not linked, and the Deviations bullets for an ignored design are a pull request
 comment. A launch is refused when the plan or the design is on the base with different text. An edit task 1's coder
 makes to either file is not in that first commit; it is in task 1's own commit, where its reviewer sees it.

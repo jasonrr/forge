@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, SWEEP_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -41,7 +41,6 @@ const repoKey = (on, root) => `forge.repo.${on ?? ""}:${root}`, issuesKey = (on,
 const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,labels,author,createdAt"];
 const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
 const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files?, hermes? } (model.js musterEntry)
-const HANDED = "forge.handed"; // shared.json: { on, root, branch, at } of a hand-off whose dialog was closed before its track pane opened. ponytail: one at a time, the last closed wins
 const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 // One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
 const agentRows = (on) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null })); };
@@ -286,8 +285,6 @@ export default class Forge extends View {
         cx.notify();
         const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
         for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); await this.loadMuster(m, cx); }
-        for (const r of out) if (!r.error?.startsWith("can't reach")) await this.sweepDrafts(r);
-        this.openHanded(out);
         this.homeIssues(cx); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
         cx.notify();
         this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
@@ -375,7 +372,7 @@ export default class Forge extends View {
   }
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
-  // --- actions: every write is an agent's or the person's, never the panel's bookkeeping (sweepDrafts is the one exception) ---
+  // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
   // Each machine's knownAgents() list (most picked first) in shared(), so every view and copy draws its launch menus at once. Written only on a change; a failed
   // or unanswered check keeps the last list. knownAgents documents no timeout: the race keeps a machine that stops answering from holding this.refreshing for good.
   async loadAgents(on, cx) {
@@ -942,43 +939,26 @@ export default class Forge extends View {
   }
   levelNow() { return levelOf(this.levelPick, this.decide); } // the level Start runs with: the person's pick, else the repo's decide: line, else ask
   // A draft's hand-off: the engine makes the worktree (through its host), the card and the pane, so Home makes none. Home opens the track pane
-  // on the worktree the launch names. It passes the level picked in the dialog. The drafts stay until the branch holds them (sweepDrafts).
-  // Closing the dialog cancels this task but not the launch: `handing` then lets close() leave the track pane to Home (openHanded).
+  // on the worktree the launch names. It passes the level picked in the dialog. The engine removes the draft it took.
   // It always runs on files, where Home can answer: with only Hermes answering, no hand-off is offered.
   async handOff(cx, { from, file, branch, title, agent }) {
     const m = this.musterOf(this.on), say = (s) => { this.busy = s; cx.notify(); };
     if (!m?.starts) return say("Nothing on this machine can take a hand-off now. Choose Full access.");
-    say("Handing it off…"); this.handing = { on: this.on, root: this.root, branch };
+    say("Handing it off…");
     const [cmd, args] = musterCmd("files", handOffArgv({ root: this.root, branch, title, from, file, kind: kindFor(agent.key), decide: m.has.includes("decide") ? this.levelNow() : null }));
     const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
-    if (r.code !== 0) { this.handing = null; return say((r.stderr || r.stdout || "The hand-off failed.").trim().split("\n").pop().replace(/^muster launch: /, "")); }
+    if (r.code !== 0) return say((r.stderr || r.stdout || "The hand-off failed.").trim().split("\n").pop().replace(/^muster launch: /, ""));
     let run; try { run = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate
       await this.loadMuster(this.on, cx, true); this.handed = true; return say("Handed off, but its output could not be read: open Home to find the run.");
     }
     const wt = run.worktree ?? run.launch?.path;
     await this.loadMuster(this.on, cx, true);
-    this.handing = null;
     if (wt) this.openTrack(wt, branch);
     this.dismiss();
   }
-  // The main checkout gives up the drafts a hand-off carried, once its branch holds them (model.js SWEEP_SCRIPT): a draft left there would block
-  // the pull that brings the merged file back. Home does it on each refresh, so no dialog has to stay open. The one repo write Home makes itself.
-  async sweepDrafts({ root, on, data }) {
-    const files = (data.drafts ?? []).flatMap((d) => [d.plan, d.design]).filter(Boolean);
-    const ranges = (this.musterOf(on)?.runs ?? []).filter((r) => r.clone === root).map((r) => `refs/remotes/origin/${r.base ?? "main"}..refs/heads/${r.branch}`);
-    if (files.length && ranges.length) await exec("sh", ["-c", SWEEP_SCRIPT, "sh", ranges.join(" "), ...files], { cwd: root, on, timeout: 20000 }).catch(() => null); // not run: the next refresh tries again
-  }
-  // The track pane of a hand-off whose dialog was closed while it launched, once its worktree is there. A launch takes up to 10 minutes.
-  openHanded(repos) {
-    const h = shared(HANDED); if (!h) return;
-    if (Date.now() - h.at > 15 * 60000) { setShared(HANDED, null); return; } // Home was closed, or the launch failed: no pane opens by itself this late
-    const wt = this.musterOf(h.on)?.runs.find((r) => r.clone === h.root && r.branch === h.branch)?.worktree;
-    const there = wt && repos.some((r) => r.root === h.root && (r.on ?? null) === (h.on ?? null) && r.data.worktrees.some((w) => w.path === wt));
-    if (there) { setShared(HANDED, null); this.openTrack(wt, h.branch, h.root, h.on); }
-  }
   // The track pane beside the pane the hand-off opened. With no Herdr space on that worktree (another host), a tab of its own.
-  openTrack(wt, name, root = this.root, on = this.on) {
-    const p = { view: "track", track: wt, root, on }, sp = this.spaceAt(wt, on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
+  openTrack(wt, name) {
+    const p = { view: "track", track: wt, root: this.root, on: this.on }, sp = this.spaceAt(wt, this.on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
     const pane = sp ? panes().find((x) => tabs.has(x.tab) && x.terminal && x.cwd === wt)?.pane : null;
     if (pane) { run("space.select", { id: sp.id }); run("pane.split", { direction: "right", pane, mod: "forge", props: p }); }
     else run("tab.new", { name, mod: "forge", props: p });
@@ -1135,10 +1115,7 @@ export default class Forge extends View {
   // Which view this copy is. mod.open:forge (the ⌘⇧N key) opens the overlay with props {overlay} only — verified live 2026-11-06.
   // A docked layout block from before this change gets no props at all: "moved".
   // Herdr's lifecycle hook (AGENTS.md "Cleanup"): this Home tab is going, so it no longer keeps the badge true. Another open Home copy sets it again on its next refresh (syncBadge).
-  async close() {
-    if (this.route() === "home") setBadge(null);
-    if (this.handing) setShared(HANDED, { ...this.handing, at: Date.now() }); // the launch goes on without the dialog
-  }
+  async close() { if (this.route() === "home") setBadge(null); }
 
   route() {
     const p = props() ?? {};

@@ -1455,7 +1455,7 @@ def conclude_step(run, state):
         close_orchestrator(run, state)
         if events.status(card) == "ready":
             core.kanban("block", "--kind", "needs_input", card, f"The pipeline finished with {what} skipped, so the "
-                        f"pull request stays a draft: {state['pr'] or 'none was opened'}")
+                        f"pull request stays a draft: {state['pr'] or 'none was opened.' + saved(card)}")
     else:
         try:
             record(run, state)
@@ -1961,6 +1961,12 @@ def skip(run, state):
     next_task(run, state)
 
 
+def saved(card):
+    """Where a run with no pull request keeps its design and plan: adhoc.take_drafts removed the ones it was handed."""
+    return "".join(f" The {name} is saved in {runs.run_dir(card) / name}.md." for name in ("design", "plan")
+                   if (runs.run_dir(card) / f"{name}.md").is_file())
+
+
 def halt(run, state):
     card = run["card"]
     if run.get("deploy") and state["step"] == "debug":  # no root cause: the release asks Roll back or Leave it
@@ -1972,7 +1978,7 @@ def halt(run, state):
     if events.status(card) == "ready":
         pr = (f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this card."
               if run.get("lands") else f"The pull request stays a draft: {state['pr']}" if state["pr"] else
-              "No pull request was opened.")
+              "No pull request was opened." + saved(card))
         core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}")
     if run.get("lands"):
         from . import conflicts  # lazy: conflicts imports pipeline
