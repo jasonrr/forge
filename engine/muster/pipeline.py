@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import adhoc, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress, publish, roles, runs, sandbox
+from . import adhoc, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress, publish, roles, runs, sandbox, sendback
 
 # The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_TIER, PLANNER_TIER = "sonnet", "opus"
@@ -2334,7 +2334,7 @@ def send_back(run, state, ans):
         status="answered", answer={"action": "send-back", "by": "orchestrator"})
     decisions.execute(req["id"], f"cli:{os.getpid()}")
     done = decisions.load(req["id"])
-    if done["status"] == "done" and done.get("outcome") in decisions.SENT:
+    if sendback.arrived(done):
         return None
     return f"its send-back did not go through: {adhoc.said(done.get('outcome') or done['status'])}"
 

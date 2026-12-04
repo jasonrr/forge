@@ -44,7 +44,7 @@ from datetime import datetime
 from pathlib import Path
 
 from . import (bridge, claude, codex, config, core, decisions, events, hosts, launcher, omp, orchestrator, pi, progress,
-               publish, roles, runs, sandbox)
+               publish, roles, runs, sandbox, sendback)
 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
@@ -369,17 +369,12 @@ def revised(run):
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         return
     requests = decisions.for_ledger(card)
-    sent = next((r for r in requests if r["kind"] == "feedback" and r["status"] == "done"
-                 and r.get("outcome") in decisions.SENT), None)
+    sent = next(iter(sendback.delivered(requests)), None)
     if not sent:
         return
     git, head, tip = branch_heads(run)
 
-    def seen(commit):
-        return any(r.get("head") == commit and (commit != sent.get("head") or r["created_at"] > sent["created_at"])
-                   for r in requests)
-
-    if head == tip and seen(head):
+    if head == tip and sendback.covered(requests, sent, head):
         return
     if (head != tip or head != sent.get("head")) and events.status(card) != "done":
         return
@@ -395,7 +390,7 @@ def revised(run):
             own = core.run([*git, "rev-list", "--boundary", f"{sent.get('head')}..{head}"]).replace("-", "").split()
             if tip not in own:  # someone else moved the branch: nothing here is the builder's to finish or push
                 return
-    if seen(head):
+    if sendback.covered(requests, sent, head):
         return
     if head != sent.get("head"):
         _, why = decisions.rereview(card, run)

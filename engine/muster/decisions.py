@@ -19,13 +19,12 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, core, events, hosts, launcher, progress
+from . import config, core, events, hosts, launcher, progress, sendback
+from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
 # An outcome's first line is the settled card's headline, the rest what follows (channels.shared.settled). Each claims
 # only its evidence: delivered is not done, so nothing says the builder "is revising".
-DELIVERED = "↩️ Sent back\nYour feedback reached the builder; revisions are pending."  # the prompt hook saw it (launcher.seen)
-SENT = (DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # its outcome now, before #58, before #48
 ANSWER_SENT = "Answer sent to the builder"  # a question the pane's hook answered (bridge.deliver)
 TERMINAL = ("done", "failed", "stale")
 
@@ -250,8 +249,7 @@ def rereview(ledger, run=None):
     """
     from . import adhoc  # adhoc imports events, which imports decisions
 
-    sent = next((r for r in for_ledger(ledger, "feedback") if r["status"] == "done" and r.get("outcome") in SENT),
-                None)
+    sent = sendback.delivered(for_ledger(ledger, "feedback"))
     if not sent:
         return None, None
     run = run or run_of(ledger)
@@ -262,9 +260,9 @@ def rereview(ledger, run=None):
     if why:
         return None, why
     head = pr["headRefOid"]
-    if head == sent.get("head"):
+    if head == sent[0].get("head"):
         return None, f"no new commits since the reviewed head {head[:7]}"
-    return review_card(ledger, run, pr["url"], head, sent.get("cycle", 0) + 1, "Revised after a send-back."), None
+    return review_card(ledger, run, pr["url"], head, 1 + len(sent), "Revised after a send-back."), None
 
 
 def review_card(ledger, run, url, head, cycle, why):
@@ -443,7 +441,7 @@ def recommend(args):
         if word and held_back(args.ledger, args.head):
             word, why = "ask", "you already left it open or sent it back at this commit"
     order = [args.choice] + [a for a in LABELS if a != args.choice and not (skipped and a == "send-back")]
-    sent = sum(1 for r in for_ledger(args.ledger, "feedback") if r["status"] == "done" and r.get("outcome") in SENT)
+    sent = len(sendback.delivered(for_ledger(args.ledger, "feedback")))
     pr = progress.pr_name(args.pr)
     labels = {**LABELS, "merge": LABELS["merge"].format(pr=pr), **({"send-back": SEND_BACK} if feedback else {})}
     after, branch = release.after_merge(run), config.repo_value("deploy_branch", run["repo"])
