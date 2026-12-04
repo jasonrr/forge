@@ -773,3 +773,23 @@ def test_each_review_round_keeps_its_findings_in_the_run_folder(pipe):
     kept = [json.loads(line) for line in (runs.run_dir(pipe["card"]) / "findings.jsonl").read_text().splitlines()]
     assert [(k["step"], k["task"], [f["severity"] for f in k["findings"]]) for k in kept] == [
         ("review", 1, ["p2"]), ("review", 1, ["p3"])]
+
+
+def test_round_findings_stops_or_keeps_and_returns_the_findings(pipe, monkeypatch):
+    to_review(pipe)
+    s, stops = state(pipe), []
+    monkeypatch.setattr(pipeline, "stop", lambda run, state, why, code=None, unpushed=False: stops.append((why, code)))
+    assert pipeline.round_findings(run(pipe), s, who="re-reviewer") is None  # no findings file yet
+    assert stops == [("the re-reviewer left no usable findings: no findings file was written", "findings")]
+    kept = runs.run_dir(pipe["card"]) / "findings.jsonl"
+    assert not kept.exists()
+    findings(pipe, "p3")
+    assert [f["summary"] for f in pipeline.round_findings(run(pipe), s)] == ["finding p3"]
+    assert [f["summary"] for f in pipeline.round_findings(run(pipe), s, [["simplicity", ""]])] == ["[simplicity] finding p3"]
+    assert [(k["step"], k["task"]) for k in map(json.loads, kept.read_text().splitlines())] == [("review", 1)] * 2
+    note = Path(pipeline.contract(run(pipe), "reviewer")["blocked"])
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text("no network here\n")
+    assert pipeline.round_findings(run(pipe), s) is None
+    assert stops[-1][1] == "reviewer-blocked" and stops[-1][0].startswith("the reviewer is blocked: ")
+    assert len(kept.read_text().splitlines()) == 2  # a blocked reviewer's findings are not kept
