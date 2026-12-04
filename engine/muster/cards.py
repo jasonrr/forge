@@ -1,0 +1,50 @@
+"""cards: the one way muster posts a small board card about a run. Every step that follows the create is safe to
+repeat, and lives here only. The wait card (events.open_wait) and a run's own card are not posted here."""
+
+import json
+
+from . import conversation, core
+
+# A purpose says who hears of the card and how it ends. No mode: core.subscribe's own, notify+wake.
+WAKE, TELL, TELL_AND_WAKE, ASK = "wake", "tell", "tell-and-wake", "ask"
+PURPOSES = {WAKE: ({"mode": "wake"}, "done"),  # the coordinator alone: the run's status message tells the human
+            TELL: ({"mode": "notify"}, "done"),  # the human alone
+            TELL_AND_WAKE: ({}, "done"),
+            ASK: ({}, "blocked")}  # the human must act
+
+
+def status(card):
+    return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
+
+
+def expect(card, want, event):
+    got = status(card)
+    if got != want:
+        raise core.CommandError(f"{event}: card {card} read back {got}, wanted {want}")
+
+
+def where(ledger):
+    """The ledger whose conversation gets a ping, or None for the main chat: a closed topic may refuse it."""
+    ref = (conversation.load(ledger) if ledger else None) or {}
+    return None if ref.get("resolved_at") or ref.get("state") in ("closing", "closed") else ledger
+
+
+def post(purpose, ledger, key, title, body, text, made=None):
+    """Post a card about the run `ledger` (None: about no run) and end it with `text`: (its id, whether this call ended
+    it). The key finds the card an earlier try made, and one that is no longer ready is left alone. `made` gets the id
+    before anyone is subscribed, for a caller that must know a card whose next step failed. Raises when a step fails or
+    the card does not read back as ended: call again with the same key."""
+    mode, end = PURPOSES[purpose]
+    card = json.loads(core.kanban("create", "--body", body, "--idempotency-key", key, "--created-by", core.CREATED_BY,
+                                  "--json", "--", title))
+    if made:
+        made(card["id"])
+    if card["status"] != "ready":
+        return card["id"], False
+    core.subscribe(card["id"], ledger if purpose == WAKE else where(ledger), **mode)
+    if end == "done":
+        core.kanban("complete", card["id"], "--summary", text)
+    else:
+        core.kanban("block", "--kind", "needs_input", card["id"], text)
+    expect(card["id"], end, key)
+    return card["id"], True

@@ -51,6 +51,7 @@ import time
 from pathlib import Path
 
 from . import bridge, claude, config, core, decisions, launcher, progress
+from .cards import expect, status  # this module's callers read them here
 
 STALE_CLAIM = 120  # s: an empty wait marker this old is from a hook killed at its 30 s timeout
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
@@ -72,16 +73,6 @@ def context(cwd):
         return None
     path = git_dir / core.CARD_FILE
     return (git_dir, json.loads(path.read_text())) if path.is_file() else None
-
-
-def status(card):
-    return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
-
-
-def expect(card, want, event):
-    got = status(card)
-    if got != want:
-        raise core.CommandError(f"{event}: card {card} read back {got}, wanted {want}")
 
 
 class Unfinished(core.CommandError):
