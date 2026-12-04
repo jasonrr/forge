@@ -24,6 +24,14 @@ from . import config, core, hosts, roles, sandbox
 
 NAME = "pi"
 DIALOG = False
+PROVIDER_MODELS = True  # a role's model is provider/model
+TIER_NAMES = False
+ENV_FILE = False
+LOST = None  # no screen line of its own for a lost connection
+ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
+EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
+SESSION_END = True
+SESSION_CREDENTIAL = True  # True: each write makes a session agent directory holding a credential (pi.forget)
 EXTENSION = Path(__file__).resolve().with_name("pi_events.ts")
 # A role's --tools, by its prompt (roles.ROLES), in pi's names (pi 1.7 --help: read, bash, edit, write, grep, find,
 # ls). The coder and the planner edit (roles.ROLES gives both Edit); the debugger and reviewer write their report whole.
@@ -49,6 +57,14 @@ def agent_dir(settings):
     writes (roles.py: only {cache}, {scratch} and the worktree), so no session can create the next one's."""
     settings = Path(settings)
     return settings.with_name(settings.stem.replace("settings", "pi-agent", 1))
+
+
+def role_env(cache, settings, codex_home=None):
+    """A pi role pane's own pairs (adhoc.role_env): TMPDIR inside the run's cache, MUSTER_EVENTS, where the extension
+    writes each hook event (events.drain), the session's own agent directory (agent_dir of its settings file), and no
+    update check or start-up download."""
+    return [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+            f"PI_CODING_AGENT_DIR={agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
 
 
 def harness(kind, node=True):
@@ -220,6 +236,16 @@ def forget(directory, settings=None):
         if (names is None and re.fullmatch(r"(pi-agent|omp)(-\d+)?", path.name)) or (names and path.name in names):
             if path.is_dir() and not path.is_symlink():
                 shutil.rmtree(path, ignore_errors=True)
+
+
+def check_role(models, clone, base):
+    """Refuses, before any card or worktree, what a pi role cannot start with (write checks again at each start)."""
+    domains()  # first: no credential is read for a role that cannot reach its model
+    harness(NAME)
+    found = credentials()
+    for model in models:
+        need_credential(NAME, model, found)
+    return None
 
 
 def write(hook_cmd, settings, contract=None, cwd=None):

@@ -28,10 +28,6 @@ IDLE_AFTER = 25
 # s a working pi or omp session may go with no heartbeat (pi_events.ts sends one each 10 s while its model streams or
 # a tool runs) before it is taken as having lost its connection.
 SILENT_AFTER = 60
-# Claude Code's own line for a stalled connection, as a pattern its source text does not match (a session that prints
-# this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
-# still shows the session working.
-LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
 # Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
 RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
@@ -689,8 +685,8 @@ def ensure_sessions(run, state):
         adapter = core.adapter(core.kind_of(rec))
         # events.muster_pages reads settings.json for its PermissionRequest hook. A pi or omp role never asks, and each
         # write makes an agent directory with a credential: one only, which close_tabs removes.
-        walled = core.kind_of(rec) in ("pi", "omp")
-        for file in (rec["settings"], *(() if walled or not own(rec) else (directory / "settings.json",))):
+        credential = adapter.SESSION_CREDENTIAL
+        for file in (rec["settings"], *(() if credential or not own(rec) else (directory / "settings.json",))):
             adapter.write(hook_of(rec), file, {**contract, "model": rec["model"]}, cwd=rec["path"])
         return prompt
 
@@ -791,7 +787,7 @@ def close_tabs(run, recs):
                 hosts.of(rec).close_tab(rec["pane"])
             except core.CommandError as error:
                 runs.log(f"{run['card']} pipeline: could not close pane {rec['pane']}: {error}")
-        if core.kind_of(rec) in ("pi", "omp"):
+        if core.adapter(core.kind_of(rec)).SESSION_CREDENTIAL:
             pi.forget(runs.run_dir(run["card"]), rec["settings"])  # the session is over: its credential goes
 
 
@@ -1017,19 +1013,21 @@ def silent(card, rec):
     session's, so of several sessions working at once a hung one is seen only when the others are done, and a
     session that hangs before its first heartbeat is not seen; a file per session if either matters."""
     seen = progress.mtimes(card)
-    if core.kind_of(rec) not in ("pi", "omp") or seen.get("beat", 0) < ((rec.get("prompt") or {}).get("at") or 0):
+    since = (rec.get("prompt") or {}).get("at") or 0
+    if not core.adapter(core.kind_of(rec)).EVENT_FILES or seen.get("beat", 0) < since:
         return False
     return time.time() - max(seen["beat"], seen.get("tool", 0), seen.get("prompt", 0)) > SILENT_AFTER
 
 
 def lost(rec):
-    """True when a working Claude session's screen shows LOST. Only a host that can read a screen (hosts' optional
-    `screen(pane)`) says so; a read that fails says nothing."""
+    """True when a working session's screen shows its adapter's LOST line. Only a host that can read a screen (hosts'
+    optional `screen(pane)`) says so; a read that fails says nothing."""
     read = getattr(hosts.of(rec), "screen", None)
-    if read is None or core.kind_of(rec) != "claude":
+    lost_line = core.adapter(core.kind_of(rec)).LOST
+    if read is None or lost_line is None:
         return False
     try:
-        return bool(LOST.search(read(rec["pane"])))
+        return bool(lost_line.search(read(rec["pane"])))
     except core.CommandError:
         return False
 

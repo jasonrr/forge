@@ -812,3 +812,47 @@ def test_another_sessions_running_agent_does_not_keep_a_dead_sessions_directory(
     harness["sessions"].clear()  # the fake's stores do not go with their folders, as agent.db does
     adapter.write(HOOK, settings, contract)
     assert not stale.exists()
+
+
+def test_each_adapter_gives_its_role_env(tmp_path):
+    cache = tmp_path / "cache"
+    settings = tmp_path / "settings-4.json"
+    assert claude.role_env(cache, settings) == []
+    assert codex.role_env(cache, settings, "/h") == [f"TMPDIR={cache / 'tmp'}", "CODEX_HOME=/h"]
+    assert pi.role_env(cache, settings) == [
+        f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+        f"PI_CODING_AGENT_DIR={pi.agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
+    assert omp.role_env(cache, settings) == [
+        f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+        f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
+        f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}"]
+
+
+def test_each_adapter_states_its_role_checks(tmp_path):
+    assert [core.adapter(k).PROVIDER_MODELS for k in config.KINDS] == [False, False, True, True]
+    assert claude.check_role({"opus"}, tmp_path, "main") is None
+
+
+def test_only_claude_has_tier_names_an_env_file_and_a_lost_line():
+    assert [core.adapter(k).TIER_NAMES for k in config.KINDS] == [True, False, False, False]
+    assert [core.adapter(k).ENV_FILE for k in config.KINDS] == [True, False, False, False]
+    assert [core.adapter(k).LOST is None for k in config.KINDS] == [False, True, True, True]
+
+
+def test_each_adapter_states_its_hosts_and_events(monkeypatch):
+    adapters = [core.adapter(k) for k in config.KINDS]
+    assert [a.ROLE_HOSTS for a in adapters] == [None, None, ("herdr-core",), ("herdr-core",)]
+    assert [a.EVENT_FILES for a in adapters] == [False, False, True, True]
+    assert [a.SESSION_END for a in adapters] == [True, False, True, True]
+    for host in ("herdr", "orca", "herdr-core"):
+        monkeypatch.setitem(config.settings, "host", host)
+        assert roles.host_refusal("claude") is None
+        refusal = roles.host_refusal("pi")
+        if host == "herdr-core":
+            assert refusal is None
+        else:
+            assert {"herdr": "issues/105", "orca": "issues/104"}[host] in refusal
+
+
+def test_only_pi_and_omp_sessions_carry_a_credential():
+    assert [core.adapter(k).SESSION_CREDENTIAL for k in config.KINDS] == [False, False, True, True]
