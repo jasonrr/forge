@@ -1081,17 +1081,15 @@ def round_findings(run, state, lenses=None, who="reviewer"):
 
 
 def plan_review_step(run, state):
-    if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
-    if state.get("plan_skipped"):  # the human accepted it: a crash or a stop after their Skip must not un-accept it
+    # The human accepted it: a crash or a stop after their Skip must not un-accept it, and a note a reviewer of the
+    # skipped review left must not stop the accept.
+    if state.get("plan_skipped"):
         return accept_plan(run, state, [])
     # By the sessions, not by plan_recheck: a crash after plan_fix saved it, before goto cleared the two reviewers,
     # must read both again.
     rechecked = [rec.get("tab") for rec in state["sessions"]] == ["plan-recheck"]
-    found, why = lens_findings([["recheck", ""]] if rechecked else PLAN_LENSES, state["sessions"])
-    if why:
-        return stop(run, state, why, "findings")
-    keep(run, state, found)
+    if (found := round_findings(run, state, [["recheck", ""]] if rechecked else PLAN_LENSES)) is None:
+        return
     if blocking(found):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
         state["plan_recheck"] = quoted(blocking(found))
@@ -1238,12 +1236,8 @@ def tick(run, state, task):
 
 
 def branch_review_step(run, state):
-    if (reason := adhoc.blocked_reason(contract(run, "reviewer"))) is not None:
-        return stop(run, state, f"the reviewer is blocked: {reason}", "reviewer-blocked")
-    found, why = lens_findings(state["lenses"], state["sessions"])
-    if why:
-        return stop(run, state, why, "findings")
-    keep(run, state, found)
+    if (found := round_findings(run, state, state["lenses"])) is None:
+        return
     state["blocking"] = len(blocking(found))
     left = state.get("lenses_left") or []  # get: a run started before this key existed
     title = "Branch review" + (f"\n\nLenses not run: {', '.join(left)}" if left else "")

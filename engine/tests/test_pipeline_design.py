@@ -614,6 +614,19 @@ def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, mon
     assert sessions == ["plan-ambiguity", "plan-adversary"]  # Retry started no second pair of reviewers
 
 
+def test_a_skipped_plan_review_is_accepted_whatever_its_reviewers_left(dz):
+    stuck_in_plan_review(dz)
+    s = state(dz)
+    s.update(plan_skipped=True, request=None, why=None, decision=None)  # the crash: after answered, before the accept
+    pipeline.save(dz["card"], s)
+    pipeline.events.close_wait(runs.run_dir(dz["card"]), "pipeline")  # as answered did
+    note = Path(pipeline.contract(run(dz), "reviewer")["blocked"])
+    note.parent.mkdir(parents=True, exist_ok=True)
+    note.write_text("no network here\n")  # left by a reviewer of the review the human skipped
+    advance(dz)
+    assert state(dz)["step"] == "coder" and [c["message"] for c in dz["commits"]] == ["plan: 2026-11-28-x"]
+
+
 def test_the_skip_button_says_what_it_does_in_each_plan_step(dz):
     stuck_in_plan_review(dz)
     [req] = requests(dz)
