@@ -1,7 +1,7 @@
 """lands: what a run that resolves merge conflicts does differently in the pipeline and in publish. Such a run is marked
 by run["lands"] (the finished run's card, pull request, branch, head, and the base commit merged), which conflicts.start
 gives adhoc.launch_run (docs/decisions/2026-12-03-merge-conflicts.md). This module only reads the run: it imports
-nothing, so pipeline, publish and adhoc import it at their top. What acts on these runs (start, land, end) is conflicts.
+nothing, so pipeline and publish import it at their top. What acts on these runs (start, land, end) is conflicts.
 """
 
 
