@@ -36,3 +36,4 @@ None. One check is left for the build: run Home's read against a connected machi
 
 - T1 commit db2e35d — deviation: none — parked: none
 - T2 commit b8ff894 — deviation: the first pass left out the `routing: off` sentence in `hooks/routing.md`; the next commit adds it and pins it — parked: none
+- T3 commit aec57fe — deviation: the read on a connected machine was not checked, because none was connected — parked: none
