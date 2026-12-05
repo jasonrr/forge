@@ -1220,7 +1220,6 @@ def issue_run(board, monkeypatch, tmp_path):
         "pane": "muster-r-220", "path": str(worktree), "host": "herdr-core", "name": "muster-r-220"}})
     board["cards"]["t_220"] = "ready"
     board["hc"] = AUTH
-    monkeypatch.setattr(core, "display", lambda text, prose=False: text)  # Hermes's redaction: not importable here
     inner = core.run
 
     def run(argv):

@@ -3,6 +3,7 @@ import json
 import os
 import sys
 import time
+import types
 
 import pytest
 
@@ -244,13 +245,6 @@ def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys)
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
-def test_display_without_hermes_fails_when_the_flag_is_off(monkeypatch):
-    monkeypatch.setattr(config, "standalone", False)
-    monkeypatch.setitem(sys.modules, "agent.redact", None)
-    with pytest.raises(ImportError):
-        core.display("token ghp_abc123 here")
-
-
 def test_a_malformed_review_key_and_a_foreign_ledger_file_are_skipped(home, capsys):
     card("review:abc")
     made = card("ok", "done")
@@ -296,10 +290,21 @@ def test_ledger_under_hermes_is_refused(home, capsys):
     assert "hermes kanban" in capsys.readouterr().err
 
 
-def test_display_redacts_a_token_without_hermes(monkeypatch):
-    monkeypatch.setattr(config, "standalone", True)
+@pytest.mark.parametrize("standalone", [True, False])
+def test_display_hides_a_secret_without_hermes(monkeypatch, standalone):
+    monkeypatch.setattr(config, "standalone", standalone)
     monkeypatch.setitem(sys.modules, "agent.redact", None)
-    assert core.display("token ghp_abc123 here") == "token [redacted] here"
+    assert core.display("token ghp_abc123 at postgres://u:hunter2@db") == "token [redacted] at postgres://u:[redacted]@db"
+
+
+def test_display_gives_hermes_the_text_before_hidden_characters_are_made_visible(monkeypatch):
+    given, hermes = [], types.ModuleType("agent.redact")
+    hermes.redact_approval_display = lambda text, force, prose: given.append((text, force, prose)) or "as Hermes shows it"
+    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
+    monkeypatch.setitem(sys.modules, "agent.redact", hermes)
+    split = f"hermes{chr(0x200B)}only"  # a key only Hermes knows must reach it unchanged
+    assert core.display(f"token ghp_abc123 {split}", prose=True) == "as Hermes shows it"
+    assert given == [(f"token [redacted] {split}", True, True)]
 
 
 def two_questions():

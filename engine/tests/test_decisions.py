@@ -1634,7 +1634,6 @@ def test_answer_part_two_threads_lose_neither_part():
 
 
 def test_revisions_and_what_each_button_does_survive_a_cap_that_cuts_the_review(world, tmp_path, capsys):
-    pytest.importorskip("agent.redact")
     from muster.channels import shared
     s1, s2 = save_versions("plan one", "plan two")
     args = design_args(tmp_path, f"v2:{s2}", "revise", "DROP THE CACHE")

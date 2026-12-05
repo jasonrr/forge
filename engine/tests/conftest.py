@@ -12,9 +12,9 @@ from muster import config, core
 import muster.hosts.orca as orca
 
 # Hermes's own launcher puts its checkout root on sys.path; its venv's editable-install map can predate newer
-# root modules (hermes_yaml). Appended, so this repo's own packages still win. An interpreter without Hermes (this
-# repo's .venv) gets the checkout too: core.display needs Hermes's redactor (agent.redact), and without it those
-# tests fail for a reason that says nothing about muster.
+# root modules (hermes_yaml). Appended, so this repo's own packages still win.
+# An interpreter without Hermes (this repo's .venv) gets the checkout too, so core.display runs with Hermes's redactor
+# (agent.redact) where there is one. A sandboxed run has none, and the tests must pass there too.
 _hermes = importlib.util.find_spec("hermes_cli")
 _hermes_root = (Path(_hermes.origin).parent.parent if _hermes and _hermes.origin
                 else Path(os.environ.get("HERMES_AGENT_DIR") or Path.home() / ".hermes" / "hermes-agent"))

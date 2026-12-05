@@ -624,6 +624,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A test that awaits `asyncio.all_tasks()` once misses a task that a task starts → loop until none is left.
 - A next version committed after each release gives two merged changes one number → let Claude Code use the commit id.
 
+## muster: own-secret-redaction (2026-12-04)
+
+- Tests that needed Hermes's `agent.redact` failed in each sandboxed run and stopped three of them → a sandboxed run has no Hermes, so a test must not need it. Check with `HERMES_AGENT_DIR=/nonexistent`.
 ## notice-cards (PR #299, 2026-12-04)
 
 - A plan with a blank line between `## Task N` and its bold title → the checklist command in /forge:build reads the title from the next line and writes empty titles. Put the title directly under the heading.
