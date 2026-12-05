@@ -236,7 +236,7 @@ def test_release_cards(cards, monkeypatch):
     rec = {"changes": [*earlier, export], "branch": "production", "base": "main", "standing": None, "refused": None,
            "deploy": None}
     commits = [{"sha": c["sha"], "title": c["title"]} for c in rec["changes"]]
-    monkeypatch.setattr(release, "waiting", lambda repo, branch, sha: ("ahead", commits))
+    monkeypatch.setattr(release, "waiting", lambda repo, branch, sha: ("ahead", commits, "c" * 40))
     monkeypatch.setattr(release, "save", lambda rec: None)
     release.ask("acme/app", rec, export)
     cards.card("release-now", {"id": export["request"]})

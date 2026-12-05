@@ -370,7 +370,7 @@ def test_a_tap_answers_the_request(hermes, monkeypatch):
     async def go():
         await gateway.scan()
         assert hermes.resolve_gateway_clarify(f"mu{rid}q0", "Beta")  # what Hermes's callback does
-        await until(lambda: status(req) == "answered")
+        await until(lambda: called)  # on_answered runs after the answer is saved
 
     run(go())
     assert decisions.load(rid)["answer"] == {"Which?": "Beta"} and [c["id"] for c in called] == [rid]
@@ -417,7 +417,7 @@ def test_a_telegram_restart_presents_only_the_unanswered_questions_and_keeps_the
         (again,) = sent()  # only the question still unanswered; the human's first answer stands
         assert again["cid"] == f"mu{rid}q1" and decisions.load(rid)["partial"] == {"0": ["Yes", [0]]}
         assert hermes.resolve_gateway_clarify(f"mu{rid}q1", "No")
-        await until(lambda: status(req) == "answered")
+        await until(lambda: called)  # on_answered runs after the answer is saved
 
     run(go())
     assert decisions.load(rid)["answer"] == {"Q0": "Yes", "Q1": "No"} and len(called) == 1

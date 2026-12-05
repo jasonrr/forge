@@ -90,7 +90,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from . import config, conversation, core, decisions, events, hosts, launcher, pi, release, runs
+from . import cards, config, conversation, core, decisions, events, hosts, launcher, pi, release, runs
 from .hosts import NotReady
 
 
@@ -539,11 +539,11 @@ def analysis(rec):
     return fingerprint(record=rec, seen=host.quiet(rec["workspace"])), None, None
 
 
-def escalate(link, reason, signature, ledger=None, stranded=False, overdue=False):
-    """Open (or find) this state's warning card, subscribed notify+wake and blocked once. Its id. `stranded`: the
-    run's pull requests all closed unmerged, so the question is whether to retire it, not what to do with work.
-    `overdue`: the run's work resolved a day ago and `reason` still keeps its worktree. A resolved run's card goes to
-    the main chat: its topic stays closed."""
+def escalate(link, reason, signature, made, ledger=None, stranded=False, overdue=False):
+    """Open (or find) this state's warning card, subscribed notify+wake and blocked once. Its id, which `made` also gets
+    before the card is subscribed. `stranded`: the run's pull requests all closed unmerged, so the question is whether
+    to retire it, not what to do with work. `overdue`: the run's work resolved a day ago and `reason` still keeps its
+    worktree. A resolved run's card goes to the main chat: its topic stays closed."""
     where = (f"workspace {link.get('workspace')} | {link.get('repo')} {link.get('branch')} | "
              f"worktree {link.get('worktree')}")
     name = str(link.get("repo")).split("/")[-1]
@@ -579,15 +579,20 @@ def escalate(link, reason, signature, ledger=None, stranded=False, overdue=False
         title, block = f"Workspace kept · unsaved work in {name}", (
             f"Cleanup kept this workspace: {reason}. No pull request from its branch is open.\n{choices}\n{KEEP}\n"
             f"Herdr workspace: {link['workspace']}.")
-    card = json.loads(core.kanban(
-        "create", "--body", f"{body}\n{ASK_LINE}\n{core.PROVENANCE}",
-        "--idempotency-key", f"muster-cleanup:{signature}", "--created-by", "muster-cleanup", "--json",
-        "--", title))["id"]
-    if events.status(card) == "ready":
-        core.subscribe(card, None if resolved(ledger) else ledger)  # in the run's open topic, when it has one
-        core.kanban("block", "--kind", "needs_input", card, block)
-        events.expect(card, "blocked", "cleanup warning")
-    return card
+    return cards.post(cards.ASK, ledger, f"muster-cleanup:{signature}", title, f"{body}\n{ASK_LINE}\n{core.PROVENANCE}",
+                      block, made=made)[0]
+
+
+def unsent(warned, key, entry):
+    """escalate's `made`: the warning is kept before anyone is subscribed, so a card whose subscription failed is still
+    archived when its state changes (forget). `unsent` until escalate returns: the next pass tries the same card."""
+    return lambda card: warned.update({key: {**entry, "card": card, "unsent": True}})
+
+
+def sent(warned, key, signature):
+    """Whether the human already has this exact warning."""
+    held = warned.get(key, {})
+    return held.get("sig") == signature and not held.get("unsent")
 
 
 def step(target, state, dry):
@@ -629,13 +634,14 @@ def step(target, state, dry):
         return False
     if warning:
         reason, signature, *kind = warning
-        if warned.get(key, {}).get("sig") == signature:
-            return False  # the human already has this exact state
+        if sent(warned, key, signature):
+            return False
         if dry:
             say(f"{name}: would warn the human: {reason}")
             return False
         try:
-            card = escalate(target["link"], reason, signature, ledger_of(target), stranded=bool(kind))
+            card = escalate(target["link"], reason, signature, unsent(warned, key, {"sig": signature}),
+                            ledger_of(target), stranded=bool(kind))
         except FAILURES as error:
             say(f"{name}: kept, {reason}; warning failed: {error}")
             trace(error)
@@ -700,16 +706,17 @@ def overdue(target, why, warned, dry):
     if not at or clock() - at < OVERDUE:
         return False
     signature = digest([key, "overdue", why])
-    if warned.get(key, {}).get("sig") == signature:
-        return False  # the human already has this blocker
+    if sent(warned, key, signature):
+        return False
     if dry:
         say(f"{name}: would warn the human: worktree kept a day after its work resolved: {why}")
         return False
-    if key in warned:
+    if key in warned and warned[key]["sig"] != signature:  # the same one is unsent: escalate finds its card
         forget(name, key, warned)
     try:
         link = {**(provenance(ledger) or {}), **target.get("link", {})}
-        card = escalate(link, why, signature, ledger, overdue=True)
+        card = escalate(link, why, signature, unsent(warned, key, {"sig": signature, "overdue": True}), ledger,
+                        overdue=True)
     except FAILURES as error:
         say(f"{name}: escalating the kept worktree failed: {error}")
         trace(error)

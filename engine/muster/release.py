@@ -10,7 +10,7 @@ import os
 import shlex
 import time
 
-from . import adhoc, config, core, decisions, launcher, orchestrator, progress, publish, pulls, runs, status
+from . import adhoc, cards, config, core, decisions, launcher, orchestrator, progress, publish, pulls, runs, status
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -115,16 +115,12 @@ WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the hum
 def notice(ledger, key, title, line):
     """Tell the human one thing that needs no answer: a small card, subscribed, completed with the line, as
     decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
-    Unlike rereview it subscribes with the default mode (notify and wake) and expects no event: no status message
-    said this, so the human is pinged and the coordinator is woken to say it in one sentence. True once the board has
-    the card: a caller that must tell the human tries again on its next pass when it is False."""
+    Unlike rereview it pings the human too: no status message said this, and the coordinator is woken to say it in one
+    sentence. True once the board has the card: a caller that must tell the human tries again on its next pass when it
+    is False."""
     try:
-        card = json.loads(core.kanban("create", "--body", f"{line}\nledger {ledger}\n{core.PROVENANCE}",
-                                      "--idempotency-key", f"notice:{ledger}:{key}", "--created-by", core.CREATED_BY,
-                                      "--json", "--", title))
-        if card["status"] == "ready":
-            core.subscribe(card["id"], ledger)
-            core.kanban("complete", card["id"], "--summary", line[:200])
+        cards.post(cards.TELL_AND_WAKE, ledger, f"notice:{ledger}:{key}", title,
+                   f"{line}\nledger {ledger}\n{core.PROVENANCE}", line[:200])
         return True
     except runs.ERRORS as error:
         runs.log(f"{ledger} notice {key}: {error}")
@@ -257,10 +253,11 @@ def discover(repo, rec):
 
 
 def waiting(repo, branch, sha):
-    """(status, commits) of what moving `branch` to `sha` would carry: commits [{"sha", "title"}], oldest first."""
+    """(status, commits, tip) of what moving `branch` to `sha` would carry: commits [{"sha", "title"}], oldest first.
+    `tip` is the commit `branch` is at now."""
     got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{branch}...{sha}"], env=decisions.human_gh_env()))
     return got["status"], [{"sha": c["sha"], "title": adhoc.said((c["commit"]["message"].splitlines() or [""])[0], 120)}
-                           for c in got["commits"]]
+                           for c in got["commits"]], got["base_commit"]["sha"]
 
 
 def named(rec, commits):
@@ -297,7 +294,7 @@ def ask(repo, rec, change):
     """Ask whether to release this one change now, naming everything else the release would carry."""
     req = found(change["card"], "release", change["sha"])
     if req is None:
-        _, commits = waiting(repo, rec["branch"], change["sha"])
+        _, commits, _ = waiting(repo, rec["branch"], change["sha"])
         entries = named(rec, commits)
         n, base, branch = change["number"], rec["base"], rec["branch"]
         text = f"PR #{n} is merged into {base}. Release it to {branch} now?"
@@ -353,7 +350,7 @@ def standing(repo, rec, refused=None):
         return
     req = found(newest["card"], "waiting", newest["sha"])
     if req is None:
-        _, commits = waiting(repo, rec["branch"], newest["sha"])
+        _, commits, _ = waiting(repo, rec["branch"], newest["sha"])
         entries = named(rec, commits)
         text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
                 f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}. To keep holding, do "
@@ -461,35 +458,38 @@ class Refused(Exception):
 
 
 def advance(repo, rec, sha):
-    """The one function that moves the deploy branch: a fast-forward to `sha`, a commit of the base. The shas the move
-    put on the branch, oldest first, or Refused(why). `moving` is saved before the call, so a replay compares again
-    and never moves twice. Never a force, never a push."""
+    """The one function that moves the deploy branch: a fast-forward to `sha`, a commit of the base. (the shas the move
+    put on the branch, oldest first, the commit the branch is at now), or Refused(why). The branch is past `sha` when a
+    person pushed a newer commit. `moving` is saved before the call, so a replay compares again and never moves twice.
+    Never a force, never a push."""
     base, branch = rec["base"], rec["branch"]
     try:
         got = json.loads(core.run(["gh", "api", f"repos/{repo}/compare/{sha}...{base}"], env=decisions.human_gh_env()))
         if got["status"] not in ("ahead", "identical"):
             raise Refused(f"{sha[:7]} is not a commit of {base}")
-        status, commits = waiting(repo, branch, sha)
+        status, commits, tip = waiting(repo, branch, sha)
     except core.CommandError as error:
         if (rec.get("moving") or {}).get("sha") == sha:  # a PATCH may have been sent: compared again on the next pass
             raise
         why = f"GitHub did not compare {branch} with {base} for {sha[:7]} ({adhoc.last_line(error)})"
         raise Refused(why) from error
     if status in ("identical", "behind"):  # the branch holds it already: a replay, or a release made by hand
-        return (rec.get("moving") or {}).get("commits") or [sha]
+        return (rec.get("moving") or {}).get("commits") or [sha], tip
     if status != "ahead":
         raise Refused(f"{branch} has commits {base} does not")
     rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
     save(rec)
+    tip = sha
     try:
         core.run(["gh", "api", "-X", "PATCH", f"repos/{repo}/git/refs/heads/{branch}", "-f", f"sha={sha}",
                   "-F", "force=false"], env=decisions.human_gh_env())
     except core.CommandError as error:
         # read back: a call that timed out may have moved it. A read that fails too raises with `moving` kept, so the
         # next pass compares again; a refusal is said only once the branch is known to be where it was
-        if waiting(repo, branch, sha)[0] not in ("identical", "behind"):
+        status, _, tip = waiting(repo, branch, sha)
+        if status not in ("identical", "behind"):
             raise Refused(adhoc.last_line(error)) from error
-    return rec["moving"]["commits"]
+    return rec["moving"]["commits"], tip
 
 
 def move(repo, rec, change):
@@ -503,8 +503,10 @@ def move(repo, rec, change):
                  and config.repo_value("rollback_rule", repo) == "by-itself")
     if busy(rec) or unstarted:
         moving = rec["moving"] if (rec["moving"] or {}).get("sha") == change["sha"] else None
-        if moving and waiting(repo, rec["branch"], change["sha"])[0] in ("identical", "behind"):
-            return begin_deploy(repo, rec, change["sha"], moving["commits"])
+        if moving:
+            status, _, tip = waiting(repo, rec["branch"], change["sha"])
+            if status in ("identical", "behind"):
+                return begin_deploy(repo, rec, change["sha"], moving["commits"], tip=tip)
         return refuse(repo, rec, change, "a roll back is in progress")
     rule = config.repo_value("release_rule", repo) or "ask-me"
     if rule == "never":
@@ -521,7 +523,8 @@ def move(repo, rec, change):
         save(rec)
         return
     try:
-        begin_deploy(repo, rec, change["sha"], advance(repo, rec, change["sha"]))
+        commits, tip = advance(repo, rec, change["sha"])
+        begin_deploy(repo, rec, change["sha"], commits, tip=tip)
     except Refused as why:
         refuse(repo, rec, change, str(why))
 
@@ -554,11 +557,19 @@ def refuse(repo, rec, change, why):
     standing(repo, rec)
 
 
-def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
+def installed(deploy):
+    """The commit the deploy branch was at when this deploy was recorded: the one GitHub deploys and the live check can
+    find. It is past the deploy's `sha` when a person had pushed a newer commit. `sha` stays the release's name: two
+    releases can have one `tip`. A deploy saved before deploys had a `tip` reads its `sha`."""
+    return deploy.get("tip") or deploy["sha"]
+
+
+def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None):
     """Record the deploy a move to `sha` started, for task 6 to follow. Without `cards`, every change the move carried
     becomes `deploying` and its decision is cleared in the same save, so a saved decision is acted on once. With
     `cards` (a roll back passes the failed deploy's), no change's state moves. A deploy still being followed is taken
-    over: its cards and commits come first, and its commit's deploy runs are still followed (`earlier`)."""
+    over: its cards and commits come first, and its commit's deploy runs are still followed (`earlier`).
+    `tip` is the commit the branch is at, when that can be past `sha` (see installed)."""
     target = next((c for c in rec["changes"] if c["sha"] == sha), None)
     if cards is None:
         carried = upto(rec, target, commits)
@@ -568,10 +579,10 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     prior = rec["deploy"]
     if prior and prior.get("request"):  # a failed deploy's fallback: its tap would act on a release that is gone
         stale(prior["request"], f"Out of date\n{rec['branch']} was released again at {sha[:7]}.")
-    after = prior and {"sha": prior["sha"], "state": prior["state"]}  # where the branch was, and how that ended
+    after = prior and {"sha": installed(prior), "state": prior["state"]}  # where the branch was, and how that ended
     earlier = []
     if prior and prior["state"] in FOLLOWED:
-        earlier = [*prior.get("earlier", []), {"sha": prior["sha"], "branch": deployed_to(rec, prior)}]
+        earlier = [*prior.get("earlier", []), {"sha": installed(prior), "branch": deployed_to(rec, prior)}]
         cards = prior["cards"] + [c for c in cards if c not in prior["cards"]]
         commits = prior["commits"] + [c for c in commits if c not in prior["commits"]]
         after = prior.get("after")
@@ -583,9 +594,9 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False):
     if rec["standing"] and not still_held:
         stale(rec["standing"], outcome)
         rec["standing"] = None
-    rec["deploy"] = {"sha": sha, "branch": rec["branch"], "commits": commits, "cards": cards, "moved_at": time.time(),
-                     "state": "following", "run": None, "tries": 0, "output": "", "rollback": rollback,
-                     "after": after or None, "earlier": earlier}
+    rec["deploy"] = {"sha": sha, "tip": tip or sha, "branch": rec["branch"], "commits": commits, "cards": cards,
+                     "moved_at": time.time(), "state": "following", "run": None, "tries": 0, "output": "",
+                     "rollback": rollback, "after": after or None, "earlier": earlier}
     rec["moving"] = None
     save(rec)
     if still_held:
@@ -742,7 +753,7 @@ def releases():
                 going = upto(rec, newest, [c["sha"] for c in rec["changes"]])
                 shas = [c["sha"] for c in going]
                 if rec["deploy"]:
-                    status, gained = waiting(repo, rec["deploy"]["sha"], newest["sha"])
+                    status, gained, _ = waiting(repo, rec["deploy"]["sha"], newest["sha"])
                     shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
                 begin_deploy(repo, rec, newest["sha"], shas)
             elif rule == "by-itself":
@@ -889,7 +900,7 @@ def follow(repo, rec):
     with a live check goes to it with `run` None, since unread runs say nothing of the site, and a repo with none fails
     the deploy, so the human is told. Reads only: a replay reads again."""
     d = rec["deploy"]
-    heads = [*d.get("earlier", []), {"sha": d["sha"], "branch": deployed_to(rec)}]
+    heads = [*d.get("earlier", []), {"sha": installed(d), "branch": deployed_to(rec)}]
     try:
         listed = [json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", h["sha"], "--branch", h["branch"],
                                        "--event", "push", "--json", RUNS], env=decisions.human_gh_env()))
@@ -940,7 +951,7 @@ def check(repo, rec):
     d, command = rec["deploy"], config.repo_value("live_check", repo)
     folder = config.data_dir() / "release" / "check"  # empty, and outside every checkout: a merged change cannot reach it
     folder.mkdir(parents=True, exist_ok=True)
-    env = {**decisions.human_gh_env(), "LIVE_SHA": d["sha"], "LIVE_BRANCH": deployed_to(rec), "LIVE_REPO": repo}
+    env = {**decisions.human_gh_env(), "LIVE_SHA": installed(d), "LIVE_BRANCH": deployed_to(rec), "LIVE_REPO": repo}
     argv = ["/bin/sh", "-c", f"cd {shlex.quote(str(folder))} && {{ {command}\n}} >/dev/null"]
     try:  # its exit status is the verdict: stdout (a page, an image) is never read, and must not need to be text
         core.run(argv, env=env)
@@ -996,7 +1007,7 @@ def settle(repo, rec, state):
                 c.update({"state": "rolled-back"} if c["sha"] in undone
                          else {"state": "live", "live_at": now} if state == "live" else {"state": "released"})
     if state == "live":
-        rec["live"] = d["sha"]
+        rec["live"] = installed(d)
     d["state"] = state
     save(rec)
     if newest is None:
@@ -1024,7 +1035,7 @@ def held_reverts(repo, rec):
     Compared only for a revert of a change still not live or deploying."""
     d, open_ = rec["deploy"], {c["sha"] for c in rec["changes"] if c["state"] in ("not-live", "deploying")}
     held = [r for r in rec.get("reverts", []) if open_ & set(r["commits"]) and (
-        r["sha"] in d["commits"] or waiting(repo, r["sha"], d["sha"])[0] in ("identical", "ahead"))]
+        r["sha"] in d["commits"] or waiting(repo, r["sha"], installed(d))[0] in ("identical", "ahead"))]
     return {s for r in held for s in r["commits"]}
 
 
@@ -1033,6 +1044,9 @@ def failed(repo, rec, what, run=None):
     by the commit. Nothing else: tasks 7 and 8 act on a `failed` deploy in their own pass, which resumes after a
     crash."""
     d = rec["deploy"]
+    if installed(d) != d["sha"]:  # said wherever `why` is: to the human, the debugger and in the revert
+        what += (f" ({deployed_to(rec)} was at the newer {installed(d)[:7]}, which holds other commits too: a roll back "
+                 "does not revert those)")
     d.update(state="failed", why=what, failed_at=time.time(), failed_run=run)
     cards, newest = cards_of(rec)
     if not d["rollback"]:
@@ -1513,7 +1527,7 @@ def revert_release(repo, rec):
     """The step `merged`: released like any release, as a roll back carrying the failed deploy's cards. advance
     compares first, so a replay after a crash moves nothing twice."""
     d = rec["deploy"]
-    sha = d["revert"]["sha"]
+    sha = tip = d["revert"]["sha"]
     if rec["branch"] != rec["base"]:
         # advance moves to a commit of the base: one past the revert's parent would release what nobody approved
         held_back = also(repo, rec, sha)
@@ -1521,12 +1535,12 @@ def revert_release(repo, rec):
             stuck(repo, rec, f"The roll back was merged and not released: {held_back}")
             return
         try:
-            advance(repo, rec, sha)
+            _, tip = advance(repo, rec, sha)
         except Refused as why:
             stuck(repo, rec, f"The roll back was merged and not released: {why}")
             return
     rec["reverted"] = rec.get("reverted", []) + [c for c in d["commits"] if c not in rec.get("reverted", [])]
-    begin_deploy(repo, rec, sha, [sha], cards=list(d["cards"]), rollback=True)
+    begin_deploy(repo, rec, sha, [sha], cards=list(d["cards"]), rollback=True, tip=tip)
 
 
 def reason(error):

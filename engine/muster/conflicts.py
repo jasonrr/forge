@@ -5,11 +5,10 @@ review has passed. Nothing is merged in the finished run's worktree, and the con
 """
 
 import contextlib
-import json
 import time
 from pathlib import Path
 
-from . import (adhoc, config, core, decisions, events, hosts, launcher, pipeline, progress, publish, pulls, runs,
+from . import (adhoc, cards, config, core, decisions, events, hosts, launcher, pipeline, progress, publish, pulls, runs,
                sendback, status)
 
 LOOK = 300  # s between two looks at one run's pull request
@@ -193,14 +192,12 @@ def land(run, state):
     decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle, "Its merge conflicts are resolved.")
     # The review card only wakes an agent. This one only pings the human, who may have no agent there.
     pr = progress.pr_name(lands["pr"])
-    card = json.loads(core.kanban(
-        "create", "--body", f"Merge conflicts resolved. ledger {lands['card']} | {lands['pr']}\n{core.PROVENANCE}",
-        "--idempotency-key", f"landed:{lands['card']}:{state['merge']}", "--created-by", core.CREATED_BY, "--json", "--",
-        f"{decisions.short(finished)}: {pr} can merge again"))
-    if card["status"] == "ready":
-        core.subscribe(card["id"], lands["card"], mode="notify")
-        core.kanban("complete", card["id"], "--summary", f"✅ {pr} can merge again: its conflicts with {run['base']} are "
-                                                         f"resolved. Read the new version before you merge it. {lands['pr']}")
+    cards.post(
+        cards.TELL, lands["card"], f"landed:{lands['card']}:{state['merge']}",
+        f"{decisions.short(finished)}: {pr} can merge again",
+        f"Merge conflicts resolved. ledger {lands['card']} | {lands['pr']}\n{core.PROVENANCE}",
+        f"✅ {pr} can merge again: its conflicts with {run['base']} are resolved. Read the new version before you merge "
+        f"it. {lands['pr']}")
     end(run, state, landed=True)
 
 
