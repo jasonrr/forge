@@ -7,7 +7,7 @@
 # Exit 1: a retired word is back. Exit 2: a path does not exist or git grep failed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-RETIRED=('shel[fv]' '--decide' 'decide: ?(ask|auto|yolo|always|<)' '`decide:?`' 'decide(Of|=)' 'this\.decide' $'["\']decide["\']'
+RETIRED=('(^|[^s.])park' '(^|[^l])\.park' 'ispark' 'shel[fv]' '--decide' 'decide: ?(ask|auto|yolo|always|<)' '`decide:?`' 'decide(Of|=)' 'this\.decide' $'["\']decide["\']'
   'level(Of|Now|Line|Pick|_Q)' 'orchestrator\.level' '(^|[^a-z_.-])levels?([^a-z_]|$)')
 SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .

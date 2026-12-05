@@ -29,7 +29,7 @@ const check = async (t, words) => {
   return g.state === "live" && Array.isArray(g.argv) && words.every((w) => g.argv.includes(w)) ? "yes" : "no";
 };
 // Close: the remote page first (like closing a local page pane), then the mirror. A machine that cannot be reached
-// keeps the window: closing it would strand a parked page nobody can see.
+// keeps the window: closing it would strand a hidden page nobody can see.
 const endPage = async (h, overlay) => {
   const serve = await check(h.serve, ["serve", h.stem]);
   if (serve === "unknown") return;

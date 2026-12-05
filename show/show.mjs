@@ -5,7 +5,7 @@
 //   log <stem> <n>  a log pane's program
 //   pick <file>     a floating window's program: asks the choice or confirm block in one snapshot file and sends the answer to the session
 //   preview <file> <i>  prints the preview of option i in a pick snapshot file
-//   parks           prints yes: this copy's open understands parked page terminals
+//   hidden          prints yes: this copy's open understands hidden page terminals
 //   watch <version> follows hc events and opens a local window for each new show page on another machine
 //   watch --ensure  starts it where scripts/install-herdr-mod.sh --watch opted in
 //   mirror <machine> <stem> <serve>  a remote show window's program: a local terminal-browser on a copy of that page
@@ -204,14 +204,14 @@ export function localPictures(html, fetch, dir, prefix) {
 
 // The program of a remote show window (show.mjs watch opens it): a local terminal-browser on a copy of the remote
 // page, so its frames never cross Herdr's remote path, where each new frame can blank the pane.
-// <stem>.ready: the browser started (the watcher parks the remote pane only then). <stem>.parked: written by the
-// watcher when it parks; removed here only once the page is settled, so recover() still finds a page left parked.
+// <stem>.ready: the browser started (the watcher hides the remote pane only then). <stem>.hidden: written by the
+// watcher when it hides; removed here only once the page is settled, so recover() still finds a page left hidden.
 async function mirror(machine, stem, serve) {
   if (!MACHINE.test(machine ?? '') || !STEM.test(stem ?? '') || typeof serve !== 'string') throw new Error('usage: show.mjs mirror <machine> <stem> <serve>')
   const dir = path(join('remote', machine))
   mkdirSync(dir, { recursive: true })
   const file = join(dir, stem + '.html')
-  const record = join(dir, stem + '.parked')
+  const record = join(dir, stem + '.hidden')
   const ready = join(dir, stem + '.ready')
   const picture = (p) => Buffer.from(sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'base64 < "$1"', 'sh', p], { timeout: 20000, maxBuffer: 64 << 20, stdio: ['ignore', 'pipe', 'pipe'] }), 'base64')
   let stamp, child, ending = false
@@ -230,8 +230,8 @@ async function mirror(machine, stem, serve) {
     for (const f of readdirSync(dir)) if (f.startsWith(stem + '-pic-') && !html.includes(f)) rmSync(join(dir, f), { force: true })
   }
   // Every way out. ended: the serve finished. quit: the person quit the browser, or the mirror was killed; a page this
-  // window parked is ended too, like Close. failed: the window cannot show the page; a parked page gets its pane back.
-  // A page this window never parked (no record, or a stale one for another serve) still has its pane: leave it be,
+  // window hidden is ended too, like Close. failed: the window cannot show the page; a hidden page gets its pane back.
+  // A page this window never hidden (no record, or a stale one for another serve) still has its pane: leave it be,
   // and leave another serve's record to recover().
   const mine = () => { try { return read(record).serve === serve } catch { return false } }
   const finish = (how, code = 0) => {
@@ -303,16 +303,16 @@ export function serveOf(line) {
 // The windows this watcher opened: "<machine>/<stem>" -> { serve, mirror }.
 const opened = new Map()
 
-// Opens the local window for one remote page. Once Herdr shows it and its browser runs, records the park and parks the
-// remote pane (its serve keeps refreshing the page). The record comes first, so a page is never parked unrecorded.
-// With no Herdr window here nothing is parked, so the phone still gets the pane. Returns whether a window shows the page.
-function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
+// Opens the local window for one remote page. Once Herdr shows it and its browser runs, records the hide and hides the
+// remote pane (its serve keeps refreshing the page). The record comes first, so a page is never hidden unrecorded.
+// With no Herdr window here nothing is hidden, so the phone still gets the pane. Returns whether a window shows the page.
+function mirrorFor({ machine, stem, serve, script }, { hidden = false } = {}) {
   const key = machine + '/' + stem
   const had = opened.get(key)
   if (had?.serve === serve && runs(had.mirror, ['mirror', stem]) === 'yes') return true // announced again (a reconnect)
-  // A show.mjs that predates parking would split a second pane on its next update: leave that page as a pane.
-  if (!parked && sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'exec node "$1" parks', 'sh', script], { timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }).trim() !== 'yes') {
-    console.log(`forge show: ${serve}: its show.mjs predates parking; left as a pane`)
+  // A show.mjs that cannot hide pages would split a second pane on its next update: leave that page as a pane.
+  if (!hidden && sh(['hc', 'exec', '--on', machine, 'sh', '-c', 'exec node "$1" hidden', 'sh', script], { timeout: 10000, stdio: ['ignore', 'pipe', 'pipe'] }).trim() !== 'yes') {
+    console.log(`forge show: ${serve}: its show.mjs cannot hide pages; left as a pane`)
     return false
   }
   let view = {}
@@ -330,16 +330,16 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
   const wait = Number(process.env.FORGE_SHOW_READY_MS) || 5000
   for (const end = Date.now() + wait; acked && !isReady() && Date.now() < end; sleep(100));
   const why = !acked ? 'helper did not ack' : !isReady() ? `browser not ready in ${wait} ms` : runs(address, ['mirror', stem]) !== 'yes' ? 'mirror not running' : null
-  const record = join(dir, stem + '.parked')
+  const record = join(dir, stem + '.hidden')
   if (why) {
     console.log(`forge show: ${serve}: ${why}; left as a pane`)
-    // A parked page gets its pane back first: with its record gone, the killed mirror leaves the serve alone.
-    if (parked) try { if (!herdr('terminal.keep', '--terminal', serve).error) rmSync(record, { force: true }) } catch { /* left for recover() */ }
-    // Still parked (no Herdr window to give the pane back to): hide the record while the mirror dies, or its quit
+    // A hidden page gets its pane back first: with its record gone, the killed mirror leaves the serve alone.
+    if (hidden) try { if (!herdr('terminal.keep', '--terminal', serve).error) rmSync(record, { force: true }) } catch { /* left for recover() */ }
+    // Still hidden (no Herdr window to give the pane back to): hide the record while the mirror dies, or its quit
     // would end the serve; then put it back so recover() tries again.
     const hold = record + '.hold'
     let held = false
-    if (parked && existsSync(record)) try { renameSync(record, hold); held = true } catch { /* the mirror may settle it */ }
+    if (hidden && existsSync(record)) try { renameSync(record, hold); held = true } catch { /* the mirror may settle it */ }
     try { sh(['hc', 'kill', address]) } catch { /* gone already */ }
     if (held) {
       for (const end = Date.now() + 3000; runs(address, ['mirror', stem]) !== 'no' && Date.now() < end; sleep(100));
@@ -348,18 +348,18 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
     return false
   }
   opened.set(key, { serve, mirror: address })
-  if (parked) return true
-  if (runs(serve, ['serve', stem]) !== 'yes') return true // ended meanwhile, or its id now runs something else: never park that
+  if (hidden) return true
+  if (runs(serve, ['serve', stem]) !== 'yes') return true // ended meanwhile, or its id now runs something else: never hide that
   put(record, JSON.stringify({ serve, script }))
-  let reply = park(serve)
-  // Herdr can answer a park without an error and not take it (#78): only the pane leaving herdr-app ls proves it.
-  // Still listed after a short wait: park once more. `listed` null (ls unreadable) proves nothing either way.
+  let reply = hide(serve)
+  // Herdr can answer a hide without an error and not take it (#78): only the pane leaving herdr-app ls proves it.
+  // Still listed after a short wait: hide once more. `listed` null (ls unreadable) proves nothing either way.
   if (!reply?.error) {
-    for (const end = Date.now() + (Number(process.env.FORGE_SHOW_PARK_MS) || 2000); listed(serve) === true && Date.now() < end; sleep(200));
-    if (listed(serve) === true) reply = park(serve)
+    for (const end = Date.now() + (Number(process.env.FORGE_SHOW_HIDE_MS) || 2000); listed(serve) === true && Date.now() < end; sleep(200));
+    if (listed(serve) === true) reply = hide(serve)
   }
   if (reply?.error) { rmSync(record, { force: true }); return true }
-  // The window went (quit, or failed) before the record was written, so its mirror did not settle the park: give the
+  // The window went (quit, or failed) before the record was written, so its mirror did not settle the hide: give the
   // pane back here. Unsure: leave the record for recover().
   if (runs(address, ['mirror', stem]) !== 'no') return true
   try { if (!herdr('terminal.keep', '--terminal', serve).error) rmSync(record, { force: true }) } catch { /* left for recover() */ }
@@ -367,8 +367,8 @@ function mirrorFor({ machine, stem, serve, script }, { parked = false } = {}) {
 }
 
 // One `terminal.park`, its reply logged: the parsed reply, a refusal (herdr-app prints it and exits 1) included, or
-// undefined when unreadable (the park may have taken effect).
-function park(serve) {
+// undefined when unreadable (the hide may have taken effect).
+function hide(serve) {
   let reply
   try { reply = herdr('terminal.park', '--terminal', serve) } catch (e) {
     try { reply = JSON.parse(e.stdout) } catch { /* unsure */ }
@@ -382,7 +382,7 @@ function listed(t) {
   try { return terminalsOf(JSON.parse(sh(['herdr-app', 'ls'], { stdio: ['ignore', 'pipe', 'pipe'] }))).some((x) => x.terminal === t) } catch { return null }
 }
 
-// Pages this watcher parked whose window is gone (the mirror was killed hard, or could not settle them). Their serve
+// Pages this watcher hidden whose window is gone (the mirror was killed hard, or could not settle them). Their serve
 // runs with no pane anywhere, so nothing else would show them again. Returns how many are still unshown (their
 // machine unreachable, or their window failed to open), to try again later.
 function recover() {
@@ -393,11 +393,11 @@ function recover() {
     let names = []
     try { names = readdirSync(path(join('remote', machine))) } catch { continue }
     // A record still on hold was left by a watcher that died during the hold (mirrorFor runs synchronously here).
-    for (const n of names.filter((n) => n.endsWith('.parked.hold') && !names.includes(n.slice(0, -'.hold'.length)))) {
+    for (const n of names.filter((n) => n.endsWith('.hidden.hold') && !names.includes(n.slice(0, -'.hold'.length)))) {
       try { renameSync(path(join('remote', machine, n)), path(join('remote', machine, n.slice(0, -'.hold'.length)))); names.push(n.slice(0, -'.hold'.length)) } catch { /* gone meanwhile */ }
     }
-    for (const name of names.filter((n) => n.endsWith('.parked'))) {
-      const stem = name.slice(0, -'.parked'.length)
+    for (const name of names.filter((n) => n.endsWith('.hidden'))) {
+      const stem = name.slice(0, -'.hidden'.length)
       const file = path(join('remote', machine, name))
       let rec
       try { rec = read(file) } catch { continue }
@@ -407,14 +407,14 @@ function recover() {
       const state = runs(rec.serve, ['serve', stem])
       if (state === 'no') rmSync(file, { force: true })
       else if (state === 'unknown') unsure++
-      else try { if (!mirrorFor({ machine, stem, serve: rec.serve, script: rec.script }, { parked: true })) unsure++ } catch (e) { console.log(`forge show: ${rec.serve}: ${first200(e)}`); unsure++ }
+      else try { if (!mirrorFor({ machine, stem, serve: rec.serve, script: rec.script }, { hidden: true })) unsure++ } catch (e) { console.log(`forge show: ${rec.serve}: ${first200(e)}`); unsure++ }
     }
   }
   return unsure
 }
 
 // The Mac side of remote pages: follows every terminal change, local and remote, and mirrors each new remote page.
-// Panes already open when it starts are left alone; pages it parked earlier are recovered, retrying while their
+// Panes already open when it starts are left alone; pages it hidden earlier are recovered, retrying while their
 // machine is unreachable. Ends when hc events ends (only when the core ends, which also ends this terminal);
 // session start and show calls start it again.
 async function watch() {
@@ -583,8 +583,8 @@ function open(view) {
   const stem = stemOf(terminal, view.pane)
   const cwd = view.cwd ?? process.cwd()
   const alive = (p) => p && terminals.some((t) => t.terminal === p.terminal && t.pane === p.pane)
-  // A page terminal parked by the Mac's watcher (show.mjs watch) runs with no pane, so it is not in herdr-app ls.
-  // 'alive' (in ls), 'yes' (parked), 'no' (none or gone), or 'unknown' (hc could not say: never replace or end it).
+  // A page terminal hidden by the Mac's watcher (show.mjs watch) runs with no pane, so it is not in herdr-app ls.
+  // 'alive' (in ls), 'yes' (hidden), 'no' (none or gone), or 'unknown' (hc could not say: never replace or end it).
   const pageState = (p) => !p ? 'no' : alive(p) ? 'alive' : typeof p.terminal === 'string' ? runs(p.terminal, ['serve', stem]) : 'no'
   let panes = {}
   try { panes = read(path(stem + '.json')).panes ?? {} } catch { /* first show of this pane */ }
@@ -742,7 +742,7 @@ export async function main([cmd, ...args]) {
     console.log(JSON.stringify(cmd === 'open' ? open(view) : pageFolder(view)))
   } else if (cmd === 'serve') await serve(args[0])
   else if (cmd === 'log') await log(args[0], Number(args[1]))
-  else if (cmd === 'parks') console.log('yes')
+  else if (cmd === 'hidden') console.log('yes')
   else if (cmd === 'mirror') await mirror(args[0], args[1], args[2])
   else if (cmd === 'watch') { if (args[0] === '--ensure') console.log(ensureWatcher()); else await watch() }
   else if (cmd === 'pick') await pick(args[0])
