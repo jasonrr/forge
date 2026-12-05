@@ -1,13 +1,13 @@
-"""orchestrator: what a run's orchestrator may answer at each level (docs/decisions/2026-12-01-orchestrator.md).
+"""orchestrator: what a run's orchestrator may answer at each mode (docs/decisions/2026-12-01-orchestrator.md).
 
 Data and pure functions only. pipeline.py writes the questions, reads the answers and applies them; this says which
 answers are allowed. A question or a choice this table does not name is the human's."""
 
-LEVELS = ("ask", "auto", "yolo")
+MODES = ("ask", "auto", "yolo")
 TIER = "opus"  # the orchestrator's model tier; roles.tier maps it for another agent kind
 CAP = 2  # answers per step of a task; the next question there is the human's. Cut test: Retry looping for ever
 PIPELINE = ("Retry", "Skip", "Stop the pipeline")
-TABLE = {  # (question header, class) -> {level: the choices the orchestrator may give}
+TABLE = {  # (question header, class) -> {mode: the choices the orchestrator may give}
     ("Pipeline", "stuck"): {"auto": PIPELINE, "yolo": PIPELINE},
     ("Pipeline", "plan"): {"yolo": PIPELINE},
     ("Root cause", None): {"yolo": ("Fix it", "Leave it")},  # never Roll back
@@ -20,9 +20,9 @@ CLASSES = {"plan-rounds": "plan", **dict.fromkeys(
      "branch-check", "branch-unchanged", "unfinished"), "stuck")}
 
 
-def level(run):
-    """The run's level: run.json's decide; absent (every run from before this feature) is ask."""
-    return run.get("decide") or "ask"
+def mode(run):
+    """The run's mode: run.json's mode; absent (every run from before this feature) is ask."""
+    return run.get("mode") or "ask"
 
 
 def classify(code, unpushed=False):
@@ -31,15 +31,15 @@ def classify(code, unpushed=False):
     return None if unpushed else CLASSES.get(code)
 
 
-def may_ask(level_, header, klass):
-    """Whether a question with this header and class goes to the orchestrator first at this level."""
-    return bool(TABLE.get((header, klass), {}).get(level_))
+def may_ask(mode_, header, klass):
+    """Whether a question with this header and class goes to the orchestrator first at this mode."""
+    return bool(TABLE.get((header, klass), {}).get(mode_))
 
 
-def may(level_, header, klass, choice):
-    """Whether the orchestrator's choice stands at this level: the authority check, made by muster, never by the
+def may(mode_, header, klass, choice):
+    """Whether the orchestrator's choice stands at this mode: the authority check, made by muster, never by the
     orchestrator."""
-    return choice in TABLE.get((header, klass), {}).get(level_, ())
+    return choice in TABLE.get((header, klass), {}).get(mode_, ())
 
 
 AGAIN = "it already failed again after one fresh try, so look at the agent's tab first."

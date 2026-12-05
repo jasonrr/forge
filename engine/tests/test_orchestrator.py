@@ -1,4 +1,4 @@
-"""orchestrator: the decide level, the level table and the question classifier."""
+"""orchestrator: the mode mode, the mode table and the question classifier."""
 
 import argparse
 
@@ -39,7 +39,7 @@ def test_the_table():
     assert not orchestrator.may("yolo", "Root cause", None, "Roll back")
     assert not orchestrator.may("auto", "Pipeline", "plan", "Retry")
     assert orchestrator.may("yolo", "Build", None, "merge")
-    assert orchestrator.level({}) == "ask"
+    assert orchestrator.mode({}) == "ask"
 
 
 def launch(board, clone, srt, tmp_path, monkeypatch, text=PLAN, **kw):
@@ -49,37 +49,37 @@ def launch(board, clone, srt, tmp_path, monkeypatch, text=PLAN, **kw):
     return adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), **kw)
 
 
-def test_the_level_is_kept_in_run_json(board, clone, srt, tmp_path, monkeypatch):
-    run = launch(board, clone, srt, tmp_path, monkeypatch, decide="auto")
-    assert runs.load(run["card"])["decide"] == "auto"
+def test_the_mode_is_kept_in_run_json(board, clone, srt, tmp_path, monkeypatch):
+    run = launch(board, clone, srt, tmp_path, monkeypatch, mode="auto")
+    assert runs.load(run["card"])["mode"] == "auto"
 
 
 def test_no_decide_keeps_no_key(board, clone, srt, tmp_path, monkeypatch):
     run = launch(board, clone, srt, tmp_path, monkeypatch)
-    assert "decide" not in runs.load(run["card"])
+    assert "mode" not in runs.load(run["card"])
 
 
-def test_an_unknown_level_is_refused(board, clone, srt, tmp_path, monkeypatch):
+def test_an_unknown_mode_is_refused(board, clone, srt, tmp_path, monkeypatch):
     with pytest.raises(core.LaunchError, match="ask, auto, yolo"):
-        launch(board, clone, srt, tmp_path, monkeypatch, decide="sometimes")
+        launch(board, clone, srt, tmp_path, monkeypatch, mode="sometimes")
 
 
 def test_a_brief_launch_takes_only_ask(board, clone, srt, tmp_path, monkeypatch):
     fakes(board, srt, monkeypatch)
     args = (clone["path"], "fix/x", "Build it", clone["brief"])
-    with pytest.raises(core.LaunchError, match="--decide goes with --plan, --design or --bug"):
-        adhoc.launch_run(*args, role="coder", verify="true", decide="auto")
-    assert adhoc.launch_run(*args, role="coder", verify="true", decide="ask")["card"]
+    with pytest.raises(core.LaunchError, match="--mode goes with --plan, --design or --bug"):
+        adhoc.launch_run(*args, role="coder", verify="true", mode="auto")
+    assert adhoc.launch_run(*args, role="coder", verify="true", mode="ask")["card"]
 
 
 SONNETS = PLAN.replace("haiku", "sonnet").replace("opus", "sonnet")
 
 
-@pytest.mark.parametrize("text,decide,reached", [(PLAN, "auto", True), (SONNETS, None, False)])
-def test_the_tier_reach_includes_the_orchestrators(board, clone, srt, tmp_path, monkeypatch, text, decide, reached):
+@pytest.mark.parametrize("text,mode,reached", [(PLAN, "auto", True), (SONNETS, None, False)])
+def test_the_tier_reach_includes_the_orchestrators(board, clone, srt, tmp_path, monkeypatch, text, mode, reached):
     seen = []
     monkeypatch.setattr(roles, "tier", lambda kind, model: seen.append(model) or model)
-    launch(board, clone, srt, tmp_path, monkeypatch, text, decide=decide)
+    launch(board, clone, srt, tmp_path, monkeypatch, text, mode=mode)
     assert (orchestrator.TIER in seen) is reached
 
 
@@ -87,9 +87,9 @@ def test_the_cli_flag():
     parser = argparse.ArgumentParser()
     cli.setup(parser)
     base = ["launch", "--cwd", ".", "--title", "t", "--plan", "p.md"]
-    assert parser.parse_args(base + ["--decide", "yolo"]).decide == "yolo"
+    assert parser.parse_args(base + ["--mode", "yolo"]).mode == "yolo"
     with pytest.raises(SystemExit):
-        parser.parse_args(base + ["--decide", "never"])
+        parser.parse_args(base + ["--mode", "never"])
 
 
 def test_an_orchestrator_runs_only_inside_a_pipeline(board, clone, srt):

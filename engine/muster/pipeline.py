@@ -1482,7 +1482,7 @@ def conclude_step(run, state):
                             "clean": state.get("blocking") == 0 and state["rereview_base"] is None and not parked_findings(state)
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
-        if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.level(run), BUILD_HEADER, None):
+        if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), BUILD_HEADER, None):
             state["step"] = "build"  # build_step asks the orchestrator; build_done completes the card
             save(card, state)
             return
@@ -2029,8 +2029,8 @@ ORCH_MAX = 600  # seconds the orchestrator has for one question; then it is the 
 
 def holds(run, state, header, klass):
     """(True, None) when the run's orchestrator answers this question first; (False, why) when only its dialog or the
-    cap kept it from it (the question says so first); (False, None) when the run's level leaves it to the human."""
-    if not orchestrator.may_ask(orchestrator.level(run), header, klass):
+    cap kept it from it (the question says so first); (False, None) when the run's mode leaves it to the human."""
+    if not orchestrator.may_ask(orchestrator.mode(run), header, klass):
         return False, None
     if (state.get("orchestrator") or {}).get("dialog"):
         return False, "its session shows a dialog: look at its tab"
@@ -2176,7 +2176,7 @@ def log_answer(run, asking, ans, applied, handed_up=None):
 
 
 def await_orchestrator(run, state, req):
-    """The question the orchestrator holds, at one flush: its answer applied when the run's level allows it, else the
+    """The question the orchestrator holds, at one flush: its answer applied when the run's mode allows it, else the
     question handed to the human. Returns what answer() returns."""
     got, value = heard(run, state, req["choices"][0])
     if got == "wait":
@@ -2186,8 +2186,8 @@ def await_orchestrator(run, state, req):
         why = value
     elif ans["choice"] == "ask":
         why = f"it handed this to you, saying: {ans['reason']}" if ans["reason"] else "it handed this to you"
-    elif not orchestrator.may(orchestrator.level(run), asking["header"], asking["class"], ans["choice"]):
-        why = f"it chose {ans['choice']}, which this run leaves to you (handed off at {orchestrator.level(run)})"
+    elif not orchestrator.may(orchestrator.mode(run), asking["header"], asking["class"], ans["choice"]):
+        why = f"it chose {ans['choice']}, which this run leaves to you (handed off at {orchestrator.mode(run)})"
     else:
         return apply_answer(run, state, req, ans)
     hand_up(run, state, req, why, ans)
@@ -2284,7 +2284,7 @@ def build_step(run, state):
     ans = value
     if ans["choice"] == "ask":
         return build_done(run, state, f"it handed this to you, saying: {ans['reason']}", ans)
-    if not orchestrator.may(orchestrator.level(run), BUILD_HEADER, None, ans["choice"]):
+    if not orchestrator.may(orchestrator.mode(run), BUILD_HEADER, None, ans["choice"]):
         return build_done(run, state, f"it chose {ans['choice']}, which this run leaves to you", ans)
     if ans["choice"] == "nothing":
         return build_done(run, state, None, ans)

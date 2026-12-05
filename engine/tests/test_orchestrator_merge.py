@@ -13,10 +13,10 @@ GREEN = [{"__typename": "CheckRun", "name": "t", "status": "COMPLETED", "conclus
 
 @pytest.fixture
 def rule(monkeypatch):
-    """merge_rule's reads, faked: the run's level, the verdict, GitHub's checks and the changed files."""
-    got = {"decide": "yolo", "verdict": {"head": "h1", "clean": True}, "checks": GREEN, "state": "CLEAN",
+    """merge_rule's reads, faked: the run's mode, the verdict, GitHub's checks and the changed files."""
+    got = {"mode": "yolo", "verdict": {"head": "h1", "clean": True}, "checks": GREEN, "state": "CLEAN",
            "changed": []}
-    monkeypatch.setattr(runs, "load", lambda card: {"decide": got["decide"], "pipeline": True})
+    monkeypatch.setattr(runs, "load", lambda card: {"mode": got["mode"], "pipeline": True})
     monkeypatch.setattr(release, "reviewer_verdict", lambda run: got["verdict"])
     monkeypatch.setattr(decisions, "view", lambda url, fields, env=None: {
         "mergeStateStatus": got["state"], "statusCheckRollup": got["checks"]})
@@ -33,11 +33,11 @@ def by_orch(head="h1"):
     return release.merge_rule({"repo": "o/r", "card": "t_1"}, "https://github.com/o/r/pull/1", head, by="orchestrator")
 
 
-def ran_on_disk(decide):
-    """The run.json decisions.run_of reads for card t_1 (world's run), with this level."""
+def ran_on_disk(mode):
+    """The run.json decisions.run_of reads for card t_1 (world's run), with this mode."""
     core.save_json(runs.run_dir("t_1") / "run.json", {
         "card": "t_1", "repo": "acme/app", "branch": "muster/3", "base": "main", "title": "T", "pipeline": True,
-        "decide": decide, "launch": {"path": "/wt", "pane": "p_1"}})
+        "mode": mode, "launch": {"path": "/wt", "pane": "p_1"}})
 
 
 def test_an_orchestrator_merge_holds_at_yolo_with_green_checks_and_a_clean_review(rule):
@@ -46,7 +46,7 @@ def test_an_orchestrator_merge_holds_at_yolo_with_green_checks_and_a_clean_revie
 
 
 def test_an_orchestrator_merge_asks_below_yolo(rule):
-    rule["decide"] = "auto"
+    rule["mode"] = "auto"
     assert by_orch() == ("ask", "this run does not let its orchestrator merge")
 
 
