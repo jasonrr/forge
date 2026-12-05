@@ -48,3 +48,5 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - T2 commit b6a6f60 — deviation: also reworded "module-level" in engine/muster/config.py (the guard catches it) — parked: none
 - T3 commit f87eab0 — deviation: none — parked: none
 - T4 commit 5a8aad1 — deviation: none — parked: none
+- review commit 67c00c7 — deviation: the skills check `grep -qw -- --mode` (whole word: `--mode` also matched an old muster's `--model`); decide-to-mode.sh follows a symlinked dev-loop file, keeps an existing .bak, refuses a missing repository path (exit 2), skips an unparsable run.json, and also rewrites Hermes profiles; skills/build says "The mode is the `mode` setting." — parked: none
+- review commit e3490f3 — deviation: decide-to-mode.sh stops on a failed write and skips a run.json that is not an object — parked: none
