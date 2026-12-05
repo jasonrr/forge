@@ -325,8 +325,8 @@ After changing Claude Code, the runtime or `muster/roles.py`, run the attack tes
 `ROLES_LIVE=1 bash scripts/test-engine.sh tests/test_roles_live.py`.
 After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled_codex`.
 After changing pi, omp, `muster/pi.py` or `muster/omp.py`, run `KINDS_LIVE=1 KINDS_LIVE_MODEL_PI=<provider/model> KINDS_LIVE_MODEL_OMP=<provider/model> bash scripts/test-engine.sh tests/test_kinds_live.py::test_a_walled_pi_or_omp_role_writes_its_worktree_and_nothing_else`.
-After changing `muster/ledger.py`, `core.kanban` or the Hermes version, run the real-Hermes ledger contract:
-`KANBAN_LIVE=1 bash scripts/test-engine.sh tests/test_kanban_contract.py` (`publish.sh` sets it only when `ledger.py`, `core.py` or that test changed since the last release).
+After changing `muster/files_backend.py`, `core.kanban` or the Hermes version, run the real-Hermes kanban contract:
+`KANBAN_LIVE=1 bash scripts/test-engine.sh tests/test_kanban_contract.py` (`publish.sh` sets it only when `files_backend.py`, `core.py` or that test changed since the last release).
 
 ## Merge, release and the live check
 
@@ -491,7 +491,7 @@ What happens to other changes while a roll back is in flight depends on the depl
 
 ## Standalone
 
-Muster also runs with no Hermes installed, as the `muster` command. It keeps its settings, ledger and decisions in
+Muster also runs with no Hermes installed, as the `muster` command. It keeps its settings, cards and decisions in
 files, and any harness that can run a shell command can use it.
 
 1. Install it from a checkout:

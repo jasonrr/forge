@@ -51,7 +51,7 @@ muster wait: nothing breaks at a one-minute poll, and OpenMausBot has its own sc
 
 Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standalone). This page does not restate it differently.
 
-**Version.** Every `--json` output carries `"api": 3`. A surface that sees another number shows "update forge" and reads nothing. Version 2 renamed the run field `host` to `multiplexer`. Version 3 renamed the field `ledger` of a request and of a review to `run_card`.
+**Version.** Every `--json` output carries `"api": 3`. A surface that sees another number shows "update forge" and reads nothing. Version 2 renamed the run field `host` to `multiplexer`. Version 3 renamed the field that names the run card, of a request and of a review, to `run_card`.
 
 **Backends.** `muster` is always the files backend and `hermes muster` is always the Hermes backend, and one machine can have both. A surface reads both `muster status --json` and `hermes muster status --json`, shows the union, and uses each run's own prefix for every later command on that run. A backend that is not set up shows nothing and no warning: the files backend is set up when `muster` is a command and `config.toml` exists in `$MUSTER_HOME` (default `~/.muster`), the Hermes backend when `hermes` is a command and `plugins/muster` exists in `$HERMES_HOME` (default `~/.hermes`). A set-up backend fails when its status command fails or prints no JSON. The surface then keeps that backend's last runs and shows the error. A Hermes backend that has never answered stays silent, since its plugin may be switched off. On the Hermes backend a surface cannot answer and says "answer in your chat channel".
 

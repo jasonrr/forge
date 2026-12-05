@@ -5,13 +5,13 @@ description: Direct sandboxed coding runs for a human without acting for them. W
 
 # Coordinate
 
-This is written for the files backend. Under Hermes, type `hermes muster` where it says `muster`, and `hermes kanban --board <board>` where it says `muster ledger`. Kanban wakes replace polling. Never run `muster decisions answer` to merge, approve or allow unless the human asked for that in this conversation.
+This is written for the files backend. Under Hermes, type `hermes muster` where it says `muster`, and `hermes kanban --board <board>` where it says `muster card`. Kanban wakes replace polling. Never run `muster decisions answer` to merge, approve or allow unless the human asked for that in this conversation.
 
 When you talk to the human, call the two answers "Full access" and "Sandboxed", and say a sandboxed run is "shut in". Say what happens, in plain words. Do not name this tool or its roles to them, except in a command they must type themselves.
 
 ## Watch
 
-Outside Hermes nothing wakes you. Poll when the human asks what is running, and before you tell them a run's state. A machine can have both backends: run `muster status --json` and `hermes muster status --json`, skip one that fails, refuse output whose `api` is not `1`, and show the union. If both fail, this skill does not apply on this machine: say that starting a run is not set up here, and stop. Every later command about a run uses the command whose output listed it. `runs` is every live run with its `state`, `text`, `step` and `pr`. A run with `"locked_in": true` is a sandboxed run, shut in. A run with `"locked_in": false` was started by the older builder, which is not shut in: when you tell the human about it, say "not locked in". `requests` are questions and permission prompts waiting for the human, and a request belongs to the run whose `card` equals the request's `ledger`. `reviews` are finished builds and design versions waiting for your recommendation (steps 3 and 4 under "On a wake" below). A `reviews` row of kind `design-needed` is not a build or a design version: follow "Issues and bugs" above. `blocked` are cards that need the human. A request is the human's to answer, in the pane or in their chat. On the Hermes backend the answer command is refused: tell them to answer in their chat channel.
+Outside Hermes nothing wakes you. Poll when the human asks what is running, and before you tell them a run's state. A machine can have both backends: run `muster status --json` and `hermes muster status --json`, skip one that fails, refuse output whose `api` is not `3`, and show the union. If both fail, this skill does not apply on this machine: say that starting a run is not set up here, and stop. Every later command about a run uses the command whose output listed it. `runs` is every live run with its `state`, `text`, `step` and `pr`. A run with `"locked_in": true` is a sandboxed run, shut in. A run with `"locked_in": false` was started by the older builder, which is not shut in: when you tell the human about it, say "not locked in". `requests` are questions and permission prompts waiting for the human, and a request belongs to the run whose `card` equals the request's `run_card`. `reviews` are finished builds and design versions waiting for your recommendation (steps 3 and 4 under "On a wake" below). A `reviews` row of kind `design-needed` is not a build or a design version: follow "Issues and bugs" above. `blocked` are cards that need the human. A request is the human's to answer, in the pane or in their chat. On the Hermes backend the answer command is refused: tell them to answer in their chat channel.
 
 ## Write a design with the human
 
@@ -139,7 +139,7 @@ delivery.
 
 On a herdr run (`multiplexer` absent or `herdr` in the links):
 
-1. Find the target: the run's ledger (`muster links` comment) or wait card names the pane and worktree. Check it
+1. Find the target: the run's run card (`muster links` comment) or wait card names the pane and worktree. Check it
    with `herdr agent get <pane>`: the pane must still hold an agent session (`agent_session` is set) whose `cwd`
    is that worktree. If it does not, or the pane is gone, tell the human what you found; never pick another
    target.
@@ -195,16 +195,16 @@ Feedback from your own review goes only through your recommendation and the huma
 ## Cards
 
 The muster board (the `board` setting) holds six kinds of card:
-- A LEDGER card, one per approved GitHub issue (or per run started with `muster launch`) that an interactive coding agent is
+- A run card, one per approved GitHub issue (or per run started with `muster launch`) that an interactive coding agent is
   working in a terminal pane on the human's machine. For an issue, its comment `muster links: {...}` names
   the issue, the pane and the worktree.
 - A WAIT card, titled with the issue's (or run's) title. One is opened each time the agent stops to wait
-  for the human; its body names the ledger card, the issue or branch, the pane and the worktree. It is
+  for the human; its body names the run card, the issue or branch, the pane and the worktree. It is
   archived when the question is answered.
 - A REVIEW card, titled "<title>: PR #<n> revised": the agent pushed a revision after the
-  human sent a build back. Its body names the ledger, the pull request and the new head.
+  human sent a build back. Its body names the run card, the pull request and the new head.
 - A DESIGN REVIEW card, titled "<title>: design v<n> review": the coding agent
-  published that version of its design. Its body names the ledger and holds that version's full text.
+  published that version of its design. Its body names the run card and holds that version's full text.
   Its ping told the human you are reviewing: say nothing until you recommend.
 - A CLEANUP WARNING card, titled "Workspace kept · …" or "Work finished · workspace kept …": cleanup kept a
   quiet workspace because it has unsaved work it may not remove (the work is not finished, or the reason starts
@@ -214,7 +214,7 @@ The muster board (the `board` setting) holds six kinds of card:
   <data dir>/backups/cleanup/<time>-<name>/ and removes it. If the human wants it back, give them the `restore`
   command from that backup's manifest.json; never run it yourself.
 - An ACTIVATE card, titled "Activate · …": a merged change whose activation is not verified. Its body names the
-  ledger, the pull request and the merged head; its block text is the activation handoff (or "Activation unknown",
+  run card, the pull request and the merged head; its block text is the activation handoff (or "Activation unknown",
   when no reviewed handoff matches the merged commit). It stays blocked until activation is recorded (step 5).
 
 Questions and permission prompts reach the human as their own message (Telegram or Slack), with every option as a
@@ -226,15 +226,15 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
 
 ## On a wake, or a row in reviews or blocked
 
-1. Read the card: `muster ledger show <task id> --json`.
+1. Read the card: `muster card show <task id> --json`.
 2. Activate card (titled "Activate · "; check this before the blocked-card rules below): its ping is the handoff.
    Reply `[SILENT]`, on its block wake and on the wake from your own completion of it (step 5).
    Blocked wait card (one muster could not page itself: an idle run, an older pane, the gateway side
    down): the ping has the question. Add a sentence only if you have something new; otherwise reply
    `[SILENT]`. A question muster pages itself never wakes you.
-   Blocked ledger: if the block reason says the launch failed ("The coding agent did not start", "did not
+   Blocked run card: if the block reason says the launch failed ("The coding agent did not start", "did not
    become ready", "its first prompt may not have arrived", "The launch was refused"), tell the human the
-   retry is theirs to run once the cause is fixed: `muster recover <ledger card id>`. For "may not
+   retry is theirs to run once the cause is fixed: `muster recover <run card id>`. For "may not
    have arrived", they look at the pane first and add `--resend` only if it shows no brief. Never run it
    yourself. A comment "Recovery failed again" on a blocked card is that command's result; it raises no
    ping. A session that ended without a pull request: say so.
@@ -245,10 +245,10 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
    never pushes, commits, discards or removes anything for them.
    Completed design-needed card (its summary starts "Design needed:"): follow "Issues and bugs" above. There is
    nothing to recommend.
-   Completed ledger whose summary starts "Root cause written:": a root cause was written and nothing was built.
+   Completed run card whose summary starts "Root cause written:": a root cause was written and nothing was built.
    Tell the human where it is, and that the agent wrote repro.sh, so it is read before anyone runs it. There is
    nothing to recommend.
-3. Completed ledger (its summary says "PR #<n> opened") or completed review card: review the build, then
+3. Completed run card (its summary says "PR #<n> opened") or completed review card: review the build, then
    recommend. The ping already told the human you are reviewing; say nothing until you recommend.
    - Read the pull request: `gh pr view <url> --json state,headRefOid,baseRefName,isDraft,mergeStateStatus,body`,
      `gh pr diff <url>`, `gh pr checks <url>`, and the code around the change in the worktree. The body
@@ -283,12 +283,12 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
    - Record it, using the head sha you reviewed:
 
      ```bash
-     muster recommend <ledger card id> --pr <url> --head <headRefOid> \
+     muster recommend <run card id> --pr <url> --head <headRefOid> \
        --choice merge|send-back|nothing --review <review file> --summary <summary file> \
        --activation <activation file> [--feedback <feedback file>]
      ```
 
-     For a review card, use the ledger id named in its body. It prints a request id; the human gets your
+     For a review card, use the run card id named in its body. It prints a request id; the human gets your
      summary, with your feedback quoted whole above it and Merge PR, Send back and Leave PR open buttons, with your full review attached as a Markdown file. A refusal on stderr says why (for example, the
      head moved: read the pull request again and review the new head).
    - The printed id means the recommendation was recorded and the human gets it as a message. On an
@@ -309,7 +309,7 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
      the human can weigh; say what). Record it with the version from the heading:
 
      ```bash
-     muster recommend-design <ledger card id> --proposal v<n>:<sha> \
+     muster recommend-design <run card id> --proposal v<n>:<sha> \
        --choice approve|revise|judgment --review <review file> --summary <summary file> \
        [--feedback <revisions file>]
      ```
@@ -329,9 +329,9 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
    carry it out. A merge, a wake or a card is never that request. Their request authorizes only that card's steps,
    nothing more; show a configuration change as a diff before you write it.
    - Run the card's Verify live check (read-only), whoever ran the steps.
-   - Record it: `muster ledger comment <card> -- "<the command and its output>"`.
+   - Record it: `muster card comment <card> -- "<the command and its output>"`.
    - Complete the card with what the evidence shows:
-     `muster ledger complete <card> --summary "✅ Active · verified: <evidence>"`, or,
+     `muster card complete <card> --summary "✅ Active · verified: <evidence>"`, or,
      when you could not verify it, `--summary "Reported done by you · not verified: <why>"`. Never merge the two
      into one claim.
    This is the only card you may complete. Tell the human the result in a sentence or two.
@@ -374,7 +374,7 @@ Every text the human reads (the summary, the feedback or revisions, the full rev
   recommendation ("Send it back: …", "Approve: …"), not with a version label.
 - Name which part of the software does which job ("intake reads issues and starts runs"), never an abstraction
   such as "the ownership split meets the dispatch brief".
-- No commit hashes, ledger or card ids, internal task states or references the human cannot open. The version pin
+- No commit hashes, run card or card ids, internal task states or references the human cannot open. The version pin
   goes only in the command's `--head` or `--proposal`.
 - Don't restate the brief, the plan, the card or each other: the card already shows the subject, your
   recommendation and the quoted feedback.
