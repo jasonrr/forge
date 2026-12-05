@@ -323,7 +323,7 @@ export function tracks(input) {
       run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && r.state !== "finished" && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
       agents: (input.agents ?? []).filter((a) => a.cwd && under(a.cwd, w.path)),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
-      issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|parked|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
+      issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,
       ahead: input.ahead?.[w.path] ?? null, // null: unknown (see reason)
       merged: pr?.state === "MERGED",
@@ -357,7 +357,7 @@ export function agentsOn(agents, spaces, on) {
 // issue number -> slug of the track that references it (greyed in Start work).
 export function takenIssues(ts) {
   const m = new Map();
-  for (const t of ts) if (!t.merged) for (const n of t.issues) if (!m.has(n)) m.set(n, t.slug); // a merged PR's body files parked issues that must stay startable
+  for (const t of ts) if (!t.merged) for (const n of t.issues) if (!m.has(n)) m.set(n, t.slug); // a merged PR's body files issues for findings not fixed that must stay startable
   return m;
 }
 
@@ -376,13 +376,13 @@ export function branchFor(issue, title) {
 }
 
 // Forge's agents file issues as `[p<sev>] …` with "From PR #n" / "From review of …" / "Filed from the plan".
-export function isParked(issue) {
-  return /^\[p\d\]/.test(issue.title ?? "") || parkedFrom(issue) !== "";
+export function isAgentIssue(issue) {
+  return /^\[p\d\]/.test(issue.title ?? "") || issueFrom(issue) !== "";
 }
-// The "parked from" phrase the backlog shows, or "": one regex for the badge and the cell, so an agent badge always has a source.
+// The "from" phrase the backlog shows, or "": one regex for the badge and the cell, so an agent badge always has a source.
 // Writers today: review-branch "From review of PR #n", build "From PR #n", brainstorm "Deferred from design <file>"; the bare words are what a person types.
-export function parkedFrom(issue) {
-  return /\b(From (PR #\d+|review of PR #\d+|review|PR)|Filed from( the \w+)?|Parked|Deferred from( design \S+)?)\b/.exec(issue.body ?? "")?.[0] ?? "";
+export function issueFrom(issue) {
+  return /\b(From (PR #\d+|review of PR #\d+|review|PR)|Filed from( the \w+)?|Deferred from( design \S+)?)\b/.exec(issue.body ?? "")?.[0] ?? "";
 }
 
 // The shared gh cache persists to shared.json on every write: keep only the body lines the panel reads —
@@ -520,7 +520,7 @@ export function homeRow(lane, it, now = Date.now()) {
 }
 // An open issue of the shown repo's backlog as a dense row.
 export function backlogRow(i, now = Date.now()) {
-  const k = kind(i) ?? (isParked(i) ? "agent" : null);
+  const k = kind(i) ?? (isAgentIssue(i) ? "agent" : null);
   return { key: `backlog:#${i.number}`, lane: "backlog", dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: [k, age(Date.parse(i.createdAt) / 1000, now)].filter(Boolean).join(" · "), url: i.url ?? null };
 }
 

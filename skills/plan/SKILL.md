@@ -68,7 +68,7 @@ child pushing*. Don't "fix" it back to silence.)
 
 **Put a return address and the exact report line in the brief.** Append the block under `## Return address` in your multiplexer's file, with your own address filled in. The report line, exactly:
 
-    <slug>: <done|blocked|failed> — PR #<n> <url> | suite <N> OK | parked: <ids or none> | needs human: <one line or none>
+    <slug>: <done|blocked|failed> — PR #<n> <url> | suite <N> OK | not fixed: <issue ids or none> | needs human: <one line or none>
 
 **One exception to "once":** a build that stops at review-branch's merge gate reports `blocked`. If the user then picks "merge it" (or abandons the branch) in the child, review-branch sends one more line — `done` (or `failed`) — and that line, not the `blocked`, is the outcome you verify and clean up on. Treat the latest line per slug as the outcome.
 

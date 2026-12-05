@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, handOffArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -115,11 +115,11 @@ test("branchFor: a paused issue resumes its recorded branch; a bug gets fix/, el
   assert.equal(branchFor({ number: 7, title: "日本語", labels: [], body: "" }), "feat/issue-7");
 });
 
-test("takenIssues and isParked", () => {
+test("takenIssues and isAgentIssue", () => {
   assert.deepEqual(takenIssues(tracks(input())), new Map([[38, "ring"], [51, "ring"]]));
-  assert.equal(isParked({ title: "[p2] Dispatch log grows", body: "" }), true);
-  assert.equal(isParked({ title: "Thing", body: "Filed from the plan as out of scope.\nFrom PR #8" }), true);
-  assert.equal(isParked({ title: "Thing", body: "No design yet." }), false);
+  assert.equal(isAgentIssue({ title: "[p2] Dispatch log grows", body: "" }), true);
+  assert.equal(isAgentIssue({ title: "Thing", body: "Filed from the plan as out of scope.\nFrom PR #8" }), true);
+  assert.equal(isAgentIssue({ title: "Thing", body: "No design yet." }), false);
 });
 
 test("branchFor: a Branch: line counts only on a paused issue", () => {
@@ -323,17 +323,17 @@ test("newest picks the latest timestamp in a gh list, else null", () => {
   assert.equal(newest({ login: "x" }), null);
 });
 
-test("parkedFrom shows a source for every body isParked accepts (#12)", () => {
-  for (const body of ["x\n\nFrom review of PR #11 https://g/11", "From PR #4", "Deferred from design docs/decisions/a.md.", "Filed from the build", "From review of the plan", "Parked: later", "Deferred from the design review"]) {
+test("issueFrom shows a source for every body isAgentIssue accepts (#12)", () => {
+  for (const body of ["x\n\nFrom review of PR #11 https://g/11", "From PR #4", "Deferred from design docs/decisions/a.md.", "Filed from the build", "From review of the plan", "Deferred from design docs/decisions/x.md", "Deferred from the design review"]) {
     const i = { title: "t", body };
-    assert.equal(isParked(i), true, body);
-    assert.notEqual(parkedFrom(i), "", body);
+    assert.equal(isAgentIssue(i), true, body);
+    assert.notEqual(issueFrom(i), "", body);
   }
-  assert.equal(parkedFrom({ body: "From review of PR #11 https://github.com/x/pull/11" }), "From review of PR #11");
-  assert.equal(parkedFrom({ body: "Deferred from design docs/decisions/2026-11-06-forge-home.md. Build once" }), "Deferred from design docs/decisions/2026-11-06-forge-home.md");
-  assert.equal(parkedFrom({ body: "Parked: later\nmore" }), "Parked");
-  for (const body of ["From discussion on PR #29", "From reviewing the logs", "From PRs on this repo", "Unparked now"]) { assert.equal(parkedFrom({ body }), "", body); assert.equal(isParked({ title: "t", body }), false, body); }
-  assert.equal(isParked({ title: "[p3] x", body: "" }), true);
+  assert.equal(issueFrom({ body: "From review of PR #11 https://github.com/x/pull/11" }), "From review of PR #11");
+  assert.equal(issueFrom({ body: "Deferred from design docs/decisions/2026-11-06-forge-home.md. Build once" }), "Deferred from design docs/decisions/2026-11-06-forge-home.md");
+  assert.equal(issueFrom({ body: "Deferred from design docs/decisions/x.md\nmore" }), "Deferred from design docs/decisions/x.md");
+  for (const body of ["From discussion on PR #29", "From reviewing the logs", "From PRs on this repo", "Undeferred from design x"]) { assert.equal(issueFrom({ body }), "", body); assert.equal(isAgentIssue({ title: "t", body }), false, body); }
+  assert.equal(isAgentIssue({ title: "[p3] x", body: "" }), true);
 });
 
 test("the start skill states the slug rule model.js implements (#13)", () => {
@@ -420,7 +420,7 @@ test("slimIssue keeps what the views read, with the whole body (search), cut onl
   const s = slimIssue(i);
   assert.equal(s.body, i.body); assert.equal(slimIssue({ body: "x".repeat(30000) }).body.length, 20000);
   assert.equal(Array.from({ length: 101 }, () => ({ body: "x".repeat(5000) })).map(slimIssue)[0].body.length, 300); // a long list keeps short bodies
-  assert.equal(pausedBranch(s), "feat/ring"); assert.equal(parkedFrom(s), parkedFrom(i)); assert.equal(isParked(s), true);
+  assert.equal(pausedBranch(s), "feat/ring"); assert.equal(issueFrom(s), issueFrom(i)); assert.equal(isAgentIssue(s), true);
   assert.deepEqual(s.labels, [{ name: "paused" }]); assert.deepEqual(s.author, { login: "me" });
   assert.equal(slimIssue({ number: 1, title: "t" }).body, "");
 });
@@ -798,7 +798,7 @@ test("design needed: only an unmerged track that closes the issue replaces the r
   }
   for (const body of ["This PR closes #12.", "Closes #3, closes #12", "See #7. Fixes #12", "Part of #7, closes #12"]) assert.equal(rows({ body }), 0, body);
   for (const designText of ["- **Issue:** #12", "- Issue: #12"]) assert.equal(rows({ designText }), 0, designText);
-  assert.equal(rows({ body: "Closes #12", state: "MERGED" }), 1); // a merged track's body files parked issues that must stay startable
+  assert.equal(rows({ body: "Closes #12", state: "MERGED" }), 1); // a merged track's body files issues for findings not fixed that must stay startable
 });
 test("design needed: the design is asked to name its issue, in the form that later replaces the row", () => {
   const args = designArgs(12);
