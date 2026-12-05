@@ -151,7 +151,7 @@ def settle(rig, decision, pattern, timeout=30):
 
 
 def prompts(rig):
-    """Every prompt delivered to the builder, whichever host carried it."""
+    """Every prompt delivered to the builder, whichever multiplexer carried it."""
     found = []
     for e in rig.entries():
         argv = e.get("argv", [])

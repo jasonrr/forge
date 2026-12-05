@@ -55,7 +55,7 @@ herdr-core host only.
 ### Orca
 
 The same reasons hold for Orca: a run there is a visible, ordinary Claude Code session in a terminal you can
-watch and take over. Orca and the Herdr desktop app's core (`herdr-core`) are alternative hosts behind `muster/hosts/`, chosen with the
+watch and take over. Orca and the Herdr desktop app's core (`herdr-core`) are alternative hosts behind `muster/multiplexers/`, chosen with the
 `host` setting. The herdr TUI stays the default.
 
 ## GitHub identity is a control, not a sandbox

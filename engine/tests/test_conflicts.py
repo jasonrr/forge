@@ -500,7 +500,7 @@ def test_a_launch_that_fails_after_its_card_closes_the_older_card(w, monkeypatch
     look()
     assert len(cannot(w)) == 1
     monkeypatch.setattr(publish, "can_push", can)
-    monkeypatch.setattr(pipeline, "begin", lambda *a: (_ for _ in ()).throw(core.CommandError("no host")))
+    monkeypatch.setattr(pipeline, "begin", lambda *a: (_ for _ in ()).throw(core.CommandError("no multiplexer")))
     look()
     assert w["board"]["cards"][made()[0]["card"]] == "blocked" and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
 
@@ -527,7 +527,7 @@ def test_a_launch_that_is_refused_tells_the_human_once_and_its_card_closes_when_
 
 
 def test_the_flush_looks_at_a_closed_run_even_when_its_revision_look_fails(w, monkeypatch):
-    monkeypatch.setattr(adhoc, "revised", lambda run: (_ for _ in ()).throw(core.CommandError("host down")))
+    monkeypatch.setattr(adhoc, "revised", lambda run: (_ for _ in ()).throw(core.CommandError("multiplexer down")))
     runs.flush()
     assert len(made()) == 1
     monkeypatch.setattr(conflicts, "LOOK", 300)

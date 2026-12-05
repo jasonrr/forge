@@ -64,9 +64,9 @@ def test_lenses_fixture_every_lens_is_read_and_three_are_run():
         assert every[:pipeline.BRANCH_REVIEWERS] == want["run"] and every[pipeline.BRANCH_REVIEWERS:] == want["left"]
 
 
-def test_agents_table_matches_the_adapters_and_the_host_names():
+def test_agents_table_matches_the_adapters_and_the_multiplexer_names():
     from muster import config
-    from muster.hosts import herdr_core
+    from muster.multiplexers import herdr_core
 
     table = json.loads((CONTRACT / "agents.json").read_text())
     assert table["api"] == core.API and tuple(table["kinds"]) == config.KINDS

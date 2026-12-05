@@ -20,7 +20,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from . import config, core, hosts, roles, sandbox
+from . import config, core, multiplexers, roles, sandbox
 
 NAME = "pi"
 DIALOG = False
@@ -28,7 +28,7 @@ PROVIDER_MODELS = True  # a role's model is provider/model
 OWN_MODEL_NAMES = False
 ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
-ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
+ROLE_MULTIPLEXERS = ("herdr-core",)  # the multiplexers a role can start on; None: every multiplexer
 EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = True
 SESSION_CREDENTIAL = True  # True: each write makes a session agent directory holding a credential (pi.forget)
@@ -69,7 +69,7 @@ def role_env(cache, settings, codex_home=None):
 
 def harness(kind, node=True):
     """(the harness's PATH-found path, what of its install a role reads). The path goes into argv as found, never
-    resolved, so hosts.runs knows the pane by the kind's name. The reads name the found program and its resolved
+    resolved, so multiplexers.runs knows the pane by the kind's name. The reads name the found program and its resolved
     target as files, never their folders (here ~/.local/bin, which holds other programs); the target's package (the
     nearest package.json above it) only when its path has a node_modules component; and pi's managed releases
     (~/.pi/agent/bin/pi runs ~/.pi/agent/install/releases/<version>, measured 2026-11-29, pi 1.7). Cut test: a read
@@ -81,8 +81,8 @@ def harness(kind, node=True):
     if not found:
         raise core.LaunchError(f"{kind} is not on PATH")
     found = os.path.abspath(found)
-    if hosts.program(found) != kind:
-        raise core.LaunchError(f"{found}: a path with a space, which the hosts would not know as {kind}; put {kind} "
+    if multiplexers.program(found) != kind:
+        raise core.LaunchError(f"{found}: a path with a space, which the multiplexers would not know as {kind}; put {kind} "
                                f"on PATH in a folder without one")
     real = Path(os.path.realpath(found))
     if not node:
@@ -112,7 +112,7 @@ def harness(kind, node=True):
 
 
 def domains():
-    """The hosts a pi or omp role reaches its model on (role_agent_domains); empty refuses the role."""
+    """The multiplexers a pi or omp role reaches its model on (role_agent_domains); empty refuses the role."""
     if not config.settings["role_agent_domains"]:
         raise core.LaunchError('role_agent_domains is empty: a pi or omp role could not reach its model. Name the '
                                'provider\'s API host there (role_agent_domains: ["api.openai.com"])')

@@ -128,9 +128,9 @@ def space(path):
                     return s["id"]
             return json.loads(core.run(["herdr-app", "do", "space.new", "--folder", path]))["space"]
     except (core.CommandError, OSError, ValueError, KeyError) as error:
-        core.log("hosts", f"herdr-core: the Herdr window failed for {path}: {error}")
+        core.log("multiplexers", f"herdr-core: the Herdr window failed for {path}: {error}")
         return None
-    core.log("hosts", f"herdr-core: no Herdr window came up; {path} runs hidden (hc ls --label {LABEL}={path})")
+    core.log("multiplexers", f"herdr-core: no Herdr window came up; {path} runs hidden (hc ls --label {LABEL}={path})")
     return None
 
 
@@ -222,7 +222,7 @@ def agent(target):
 
 def start_agent(name, kind_, pane_id, argv, env, clean=False):
     """Type `env <env> <argv>` into the pane's shell (the env is the agent's alone: it does not outlive it in
-    the visible shell), or `env -i …` when clean (hosts.clean_env; hc still detects it, checked 2026-11-28), then wait until hc shows the agent ready or at a
+    the visible shell), or `env -i …` when clean (multiplexers.clean_env; hc still detects it, checked 2026-11-28), then wait until hc shows the agent ready or at a
     dialog (herdr's start contract). A pane already running the agent (a crash after typing, Claude still booting
     with no status yet) gets nothing typed and is waited on; a pane running anything else raises."""
     t = get(pane_id)

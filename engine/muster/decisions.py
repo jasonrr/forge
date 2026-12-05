@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import cards, config, core, events, hosts, launcher, progress, sendback
+from . import cards, config, core, events, multiplexers, launcher, progress, sendback
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
@@ -1277,20 +1277,20 @@ def type_prompt(rid, run, text):
     already saw is never typed again. run carries evidence_dir."""
     evidence, sha = run["evidence_dir"], hashlib.sha256(text.encode()).hexdigest()
     if not launcher.seen(evidence, sha):
-        host = hosts.of(run)
+        multiplexer = multiplexers.of(run)
         try:
-            agent = host.agent(run["pane"]) if run.get("pane") else None
+            agent = multiplexer.agent(run["pane"]) if run.get("pane") else None
         except core.CommandError as caught:  # unknown, not gone: an Orca terminal detached by a restart
-            core.log("decisions", f"{rid}: {host.NAME} agent: {caught}")
+            core.log("decisions", f"{rid}: {multiplexer.NAME} agent: {caught}")
             return "Not sent: the host cannot show the agent's session right now, so Muster did not send it"
         if agent is None:
             return "Not sent: the agent's session is gone, so Muster did not send it"
         if agent.get("agent_status") in BUSY:
             return "Not sent: the agent was busy, so Muster did not send it"
         try:
-            host.prompt(run["pane"], text)
+            multiplexer.prompt(run["pane"], text)
         except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides
-            core.log("decisions", f"{rid}: {host.NAME} prompt: {caught}")
+            core.log("decisions", f"{rid}: {multiplexer.NAME} prompt: {caught}")
     end = time.monotonic() + SEEN_WAIT
     while not launcher.seen(evidence, sha):
         if time.monotonic() >= end:

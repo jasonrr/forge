@@ -12,7 +12,7 @@ import pytest
 import muster.adhoc as adhoc
 import muster.config as config
 import muster.core as core
-import muster.hosts.herdr as herdr
+import muster.multiplexers.herdr as herdr
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.progress as progress
@@ -92,20 +92,20 @@ def test_the_launch_runs_no_setup_command_before_the_brief(world):
     assert calls.index(start) < calls.index(submit)
 
 
-def test_a_launch_record_names_the_configured_host(world, monkeypatch):
+def test_a_launch_record_names_the_configured_multiplexer(world, monkeypatch):
     assert new_rec(world)["host"] == "herdr"
     monkeypatch.setitem(config.settings, "host", "orca")
     assert new_rec(world)["host"] == "orca"
 
 
-def test_a_record_from_before_hosts_launches_on_herdr(world):
+def test_a_record_from_before_multiplexers_launches_on_herdr(world):
     rec = new_rec(world)
     del rec["host"]
     assert ensure(world, rec) == "working"
     assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh"} == {"herdr"}
 
 
-def test_intake_links_carry_the_host(world):
+def test_intake_links_carry_the_multiplexer(world):
     record = {"card": "t_1", "repo": "o/r", "issue": 3, "title": "x", "launch": {}}
     assert intake.links(record, new_rec(world))["host"] == "herdr"
 
@@ -448,7 +448,7 @@ def test_a_checkout_on_another_branch_at_the_planned_path_is_refused(world):
     assert caught.value.kind == "refused" and herdr_calls(world, "tab", "create") == []
 
 
-def test_a_checkout_the_host_put_elsewhere_is_recorded_and_used(world, monkeypatch):
+def test_a_checkout_the_multiplexer_put_elsewhere_is_recorded_and_used(world, monkeypatch):
     elsewhere = str(world.tmp / "elsewhere" / "x")
     real = herdr.create_worktree
     monkeypatch.setattr(herdr, "create_worktree", lambda clone, branch, base, path, label:

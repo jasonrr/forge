@@ -537,7 +537,7 @@ def test_a_gone_or_stuck_agent_stops(pipe, change, why):
         pipe["world"].agents.pop(pane)
     elif change == "shell":  # the agent exited and the pane is a bare shell
         pipe["world"].agents[pane]["agent"] = "zsh"
-    else:  # a host with a reason (herdr-core's hc status kind and msg) gives it
+    else:  # a multiplexer with a reason (herdr-core's hc status kind and msg) gives it
         pipe["world"].agents[pane].update(agent_status="blocked", reason=None if change == "blocked"
                                           else "auth: Login reached its time limit")
     advance(pipe)

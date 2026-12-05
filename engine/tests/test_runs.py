@@ -16,7 +16,7 @@ import muster.claude as claude
 import muster.config as config
 import muster.core as core
 import muster.events as events
-import muster.hosts as hosts
+import muster.multiplexers as multiplexers
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.progress as progress
@@ -568,9 +568,9 @@ def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(bo
     assert second[second.index("-m") + 1] == "gpt-x"
 
 
-@pytest.mark.parametrize("host, match", [("herdr", "herdr host starts {} itself"), ("orca", "issues/104")])
-def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(board, clone, monkeypatch, host, match):
-    monkeypatch.setitem(config.settings, "host", host)
+@pytest.mark.parametrize("multiplexer, match", [("herdr", "herdr host starts {} itself"), ("orca", "issues/104")])
+def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(board, clone, monkeypatch, multiplexer, match):
+    monkeypatch.setitem(config.settings, "host", multiplexer)
     for agent in ("pi", "omp"):
         with pytest.raises(core.LaunchError, match=match.format(agent)):
             adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
@@ -592,11 +592,11 @@ def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_r
     assert calls(board, "create") == []
 
 
-@pytest.mark.parametrize("host, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
+@pytest.mark.parametrize("multiplexer, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
                                                 ("herdr", "pi", False), ("orca", "omp", False),
                                                 ("herdr", "codex", True), ("orca", "claude", True)])
-def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_roles_run(monkeypatch, host, kind, starts):
-    monkeypatch.setitem(config.settings, "host", host)
+def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_roles_run(monkeypatch, multiplexer, kind, starts):
+    monkeypatch.setitem(config.settings, "host", multiplexer)
     monkeypatch.setitem(config.settings, "agent_kind", kind)
     assert intake.sandboxed() is starts
 
@@ -852,7 +852,7 @@ def test_a_run_from_before_launch_records_is_planned_on_herdr_whatever_the_host_
     planned = []
     monkeypatch.setattr(launcher, "ensure", lambda rec, *a, **k: planned.append(dict(rec)) or "working")
     assert recover("t_old", adopt=True) == 0
-    herdr_path = hosts.get("herdr").worktree_path(old["clone"], "fix/x")
+    herdr_path = multiplexers.get("herdr").worktree_path(old["clone"], "fix/x")
     assert (planned[0]["host"], planned[0]["path"], planned[0]["planned"]) == ("herdr", herdr_path, herdr_path)
 
 
@@ -1201,7 +1201,7 @@ def test_a_merged_pr_is_not_called_ready_for_review(board, run1, monkeypatch):
     assert board["cards"][CARD] == "done" and not (progress.activity(CARD) / "review").exists()
 
 
-# host_block (#96): the host shows a block no hook reported, as a logged-out agent runs no hooks
+# multiplexer_block (#96): the host shows a block no hook reported, as a logged-out agent runs no hooks
 
 AUTH = {"app": "claude-code", "state": "blocked", "kind": "auth", "msg": "Login reached its time limit · Please run /login"}
 
@@ -1599,7 +1599,7 @@ def test_closing_a_pipeline_sessions_tab_removes_only_its_own_agent_dir(board, m
     for name in ("pi-agent-2", "pi-agent-3"):
         (d / name).mkdir()
     closed = []
-    monkeypatch.setattr(hosts, "of", lambda rec: type("Host", (), {"close_tab": staticmethod(closed.append)}))
+    monkeypatch.setattr(multiplexers, "of", lambda rec: type("Host", (), {"close_tab": staticmethod(closed.append)}))
     pipeline.close_tabs({"card": "t_walled"}, [{"kind": "pi", "pane": "p2", "settings": str(d / "settings-2.json")}])
     assert closed == ["p2"] and not (d / "pi-agent-2").exists() and (d / "pi-agent-3").exists()
 

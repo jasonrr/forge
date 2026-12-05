@@ -9,7 +9,7 @@ import pytest
 import muster.adhoc as adhoc
 import muster.config as config
 import muster.core as core
-import muster.hosts as hosts
+import muster.multiplexers as multiplexers
 import muster.launcher as launcher
 import muster.pipeline as pipeline
 import muster.runs as runs
@@ -71,7 +71,7 @@ def test_a_plan_launches_a_pipeline_run_and_its_first_coder_session(board, clone
     assert [t["state"] for t in state["tasks"]] == ["pending", "pending"]
     assert state["step"] == "coder" and state["seq"] == 1
     [session] = state["sessions"]
-    assert session["prompt"]["state"] in hosts.DELIVERED and session["role"] == "coder" and session["model"] == "haiku"
+    assert session["prompt"]["state"] in multiplexers.DELIVERED and session["role"] == "coder" and session["model"] == "haiku"
     assert run["launch"] == session and run["pane"] == session["pane"]
     [sent] = board["world"].submitted
     assert "Write part 1." in sent and "Write part 2." not in sent and "(coder)" in sent
@@ -109,7 +109,7 @@ def test_a_second_session_opens_its_own_tab_with_the_reviewers_wall_and_both_clo
     first, second = state["sessions"]
     assert second["workspace"] == first["workspace"] and second["path"] == first["path"] == run["worktree"]
     assert second["pane"] != first["pane"] and second["name"] != first["name"] and len(tabs(board)) == 2
-    assert second["prompt"]["state"] in hosts.DELIVERED and second["out"] == "/x/findings.json"
+    assert second["prompt"]["state"] in multiplexers.DELIVERED and second["out"] == "/x/findings.json"
     assert pipeline.load(card)["sessions"] == state["sessions"] and runs.load(card)["launch"] == second
     settings = json.loads((directory / "settings-2.json").read_text())
     assert settings["sandbox"]["network"]["allowLocalBinding"] is True
@@ -126,14 +126,14 @@ def test_a_tab_that_will_not_close_does_not_stop_the_others(board, clone, srt, t
     run, state = runs.load(card), pipeline.load(card)
     state["sessions"].insert(0, {**state["sessions"][0], "pane": "w9:gone"})
     board["world"].panes["w9:gone"] = "w9"
-    real = hosts.get("herdr").close_tab
+    real = multiplexers.get("herdr").close_tab
 
     def close(pane):
         if pane == "w9:gone":
             raise core.CommandError("herdr pane close: exit 1")
         real(pane)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(hosts.get("herdr"), "close_tab", close)
+        mp.setattr(multiplexers.get("herdr"), "close_tab", close)
         pipeline.close_sessions(run, state)
     assert board["world"].panes.get(run["pane"]) is None and state["sessions"] == []
 
@@ -156,7 +156,7 @@ def test_ensure_sessions_finishes_a_session_whose_agent_did_not_start(board, clo
     with launcher.launch_lock(runs.run_dir(card)):
         pipeline.ensure_sessions(run, state)
     [session] = pipeline.load(card)["sessions"]
-    assert session["prompt"]["state"] in hosts.DELIVERED and len(tabs(board)) == 1
+    assert session["prompt"]["state"] in multiplexers.DELIVERED and len(tabs(board)) == 1
     assert runs.load(card)["launched"] is True
 
 
@@ -173,7 +173,7 @@ def test_recover_starts_the_first_session_of_a_launch_that_failed_before_it(boar
     assert adhoc.recover(card) == 0
     assert json.loads(capsys.readouterr().out) == {"card": card, "state": "resumed; the flush advances the pipeline"}
     [session] = pipeline.load(card)["sessions"]
-    assert session["prompt"]["state"] in hosts.DELIVERED and board["cards"][card] == "ready"
+    assert session["prompt"]["state"] in multiplexers.DELIVERED and board["cards"][card] == "ready"
     assert runs.load(card)["launched"] is True
 
 

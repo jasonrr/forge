@@ -24,12 +24,12 @@ PROVIDER_MODELS = False  # a role's model is the name as it is
 OWN_MODEL_NAMES = False
 ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
-ROLE_HOSTS = None  # the hosts a role can start on; None: every host
+ROLE_MULTIPLEXERS = None  # the multiplexers a role can start on; None: every multiplexer
 EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = False  # it registers no SessionEnd hook (HOOKS)
 SESSION_CREDENTIAL = False
 # Codex hook -> muster hook event, as claude.hook_settings maps Claude Code's. No SessionEnd: its reason is always
-# "other", so /new or /clear in the TUI would read as the end of the session; the host check ends a run whose pane
+# "other", so /new or /clear in the TUI would read as the end of the session; the multiplexer check ends a run whose pane
 # lost its agent (adhoc.reconcile, runs.issue_runs).
 # No PermissionRequest either: a plain run bypasses approvals so it never fires, and registering it would replace the
 # user's own hook for the run.
@@ -53,7 +53,7 @@ def toml(text):
 
 def home():
     """The Codex home a role's Codex reads: $CODEX_HOME, else ~/.codex, absolute. The role pane gets the same value as
-    its CODEX_HOME (role_env), since its clean environment would otherwise drop it (hosts.BASICS)."""
+    its CODEX_HOME (role_env), since its clean environment would otherwise drop it (multiplexers.BASICS)."""
     return Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser().resolve()
 
 
@@ -158,7 +158,7 @@ def write(hook_cmd, settings, contract=None, cwd=None):
 
 def command(model, hook_cmd, settings, tools=None, cwd=None):
     """codex [-m model] with no update dialog, muster's hooks, hook trust given, and no approvals or Codex sandbox.
-    cwd (the run's worktree) is trusted, or Codex shows a "Trust this folder?" dialog the host reports no status for.
+    cwd (the run's worktree) is trusted, or Codex shows a "Trust this folder?" dialog the multiplexer reports no status for.
     Each -c value is TOML; a JSON string is a valid TOML basic string. Only the hook keys measured live are used.
     A role's wall comes from the settings file write() saved."""
     argv = ["codex", *(["-m", model] if model else []), "-c", "check_for_update_on_startup=false"]

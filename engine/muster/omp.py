@@ -3,9 +3,9 @@ approval mode is already yolo, so it never asks (measured 2026-11-29, omp 19.3).
 
 A role is shut in as pi's is (muster/pi.py), with omp's own differences, each measured on omp 19.3: its config root
 (PI_CONFIG_DIR, relative to the home folder: config_dir) and agent directory are the session's; a new config root
-opens a setup wizard the host reports as idle, and project MCP files run even with --no-extensions, so the session's
+opens a setup wizard the multiplexer reports as idle, and project MCP files run even with --no-extensions, so the session's
 config.yml turns both off; omp reads its native addon from ~/.omp/natives; and it sends model calls through PI_PROXY
-only, so the lock's proxy (srt's HTTPS_PROXY, new at each start) is copied into it (hosts.SH_WRAPPER).
+only, so the lock's proxy (srt's HTTPS_PROXY, new at each start) is copied into it (multiplexers.SH_WRAPPER).
 
 Its one credential, for the model's provider, is one entry imported into the session's own new store outside the lock
 (carry): a login's short-lived access token with no refresh token when the user's store has a login for it, else its
@@ -20,7 +20,7 @@ import shutil
 import time
 from pathlib import Path
 
-from . import core, hosts, pi
+from . import core, multiplexers, pi
 from .pi import DIALOG, EXTENSION, PROVIDER_MODELS  # noqa: F401 - part of the adapter contract (core.adapter)
 
 NAME = "omp"
@@ -31,7 +31,7 @@ OTHER_TOOLS = "read,bash,write,grep,glob"
 OWN_MODEL_NAMES = False
 ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
-ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
+ROLE_MULTIPLEXERS = ("herdr-core",)  # the multiplexers a role can start on; None: every multiplexer
 EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = True
 SESSION_CREDENTIAL = True  # True: each write makes a session agent directory holding a credential (pi.forget)
@@ -200,7 +200,7 @@ def write(hook_cmd, settings, contract=None, cwd=None):
         pi.secret(root / "agent" / "config.yml", CONFIG)  # first: the import reads the config the role's omp reads
         carry(root, head, found[head])
         pi.save_role(settings, contract, root, [*reads, str(Path.home() / ".omp" / "natives")],
-                     ["/bin/sh", "-c", hosts.SH_WRAPPER, path, *OFF], TOOLS.get(contract["prompt"], OTHER_TOOLS))
+                     ["/bin/sh", "-c", multiplexers.SH_WRAPPER, path, *OFF], TOOLS.get(contract["prompt"], OTHER_TOOLS))
     except BaseException:
         shutil.rmtree(root, ignore_errors=True)
         raise

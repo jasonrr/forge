@@ -4,7 +4,7 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.hosts.herdr_core as herdr_core
+import muster.multiplexers.herdr_core as herdr_core
 import muster.launcher as launcher
 from tests.fake_herdr_core import HcWorld
 from tests.test_herdr_core import calls, jump
@@ -20,7 +20,7 @@ STEPS = {
 
 @pytest.fixture
 def w(tmp_path, monkeypatch):
-    """test_launch's world fixture on HcWorld, with host herdr-core."""
+    """test_launch's world fixture on HcWorld, with multiplexer herdr-core."""
     world = HcWorld(tmp_path)
 
     def run(argv, env=None):

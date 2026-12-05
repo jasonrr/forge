@@ -921,7 +921,7 @@ def test_a_gone_agent_fails(world):
     assert world.prompts == []
 
 
-def test_an_agent_the_host_cannot_show_fails_with_a_retry(world):
+def test_an_agent_the_multiplexer_cannot_show_fails_with_a_retry(world):
     world.agent = "down"
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
@@ -1708,8 +1708,8 @@ def test_a_cards_documents_are_the_pinned_proposal_and_the_whole_review(world, t
 def typed_design(world, answer, agent_kind="codex"):
     """An answered design request on a run of agent_kind. Not named design: tests/test_decisions.py:1187 has one.
     decisions.create(kind, ledger, **fields) (decisions.py:65) saves the fields as given; run_of is the world
-    fixture's stub (line 248), so the run _type_design types into is world.run_dict: RUN's pane "p_1", no host (herdr,
-    hosts.of), and evidence_dir = world.evidence, where World.run's herdr agent prompt records the hook's evidence."""
+    fixture's stub (line 248), so the run _type_design types into is world.run_dict: RUN's pane "p_1", no multiplexer (herdr,
+    multiplexers.of), and evidence_dir = world.evidence, where World.run's herdr agent prompt records the hook's evidence."""
     req = decisions.create("design", "t_1", run={**world.run_dict, "agent_kind": agent_kind},
                            proposal={"version": 2, "sha": "abc"}, review="r", summary=None, feedback="Use a list.",
                            wait=None, actions=["approve", "send-back", "nothing"],

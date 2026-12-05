@@ -4,7 +4,7 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.hosts.orca as orca
+import muster.multiplexers.orca as orca
 import muster.launcher as launcher
 from tests.fake_orca import OrcaWorld
 from tests.test_launch import HOOK, ensure, last, new_rec
@@ -12,7 +12,7 @@ from tests.test_launch import HOOK, ensure, last, new_rec
 
 @pytest.fixture
 def w(tmp_path, monkeypatch):
-    """test_launch's world fixture on OrcaWorld, with host orca."""
+    """test_launch's world fixture on OrcaWorld, with multiplexer orca."""
     world = OrcaWorld(tmp_path)
 
     def run(argv, env=None):

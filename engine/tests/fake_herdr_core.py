@@ -1,4 +1,4 @@
-"""hc (herdr-core), herdr-app, git and ps as muster's herdr-core host sees them, with the shapes checked live on
+"""hc (herdr-core), herdr-app, git and ps as muster's herdr-core multiplexer sees them, with the shapes checked live on
 2026-11-19 (docs/plans/2026-11-19-herdr-core-host.md, "Live check"). Built on OrcaWorld for `git worktree
 list/add`, ps and `gh pr list`; nothing here answers an orca call."""
 
@@ -8,7 +8,7 @@ import shlex
 from pathlib import Path
 
 import muster.core as core
-from muster.hosts.herdr_core import worktree_path
+from muster.multiplexers.herdr_core import worktree_path
 from tests.fake_herdr import AGENTS
 from tests.fake_orca import OrcaWorld
 
@@ -28,7 +28,7 @@ class HcWorld(OrcaWorld):
         self.opens = True            # `open -g -a Herdr` brings a window up
         self.spaces = {}             # space id -> {"name", "folder"}
         # hc's own knobs: OrcaWorld's agent_start, send_mode and after_turn keep their orca meanings, because
-        # AcceptanceWorld (Task 8) serves both hosts from one world.
+        # AcceptanceWorld (Task 8) serves both multiplexers from one world.
         self.hc_start = "idle"       # what a typed `claude` reports first: idle | blocked | none
         self.hc_send = "started"     # started | not_started | blocked
         self.hc_late = 0             # `hc get`s a new Claude answers with no status yet (booting)

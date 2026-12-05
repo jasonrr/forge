@@ -15,8 +15,8 @@ import muster.adhoc as adhoc
 import muster.cli as cli
 import muster.config as config
 import muster.core as core
-import muster.hosts as hosts
-import muster.hosts.herdr as herdr
+import muster.multiplexers as multiplexers
+import muster.multiplexers.herdr as herdr
 import muster.omp as omp
 import muster.publish as publish
 import muster.roles as roles
@@ -118,11 +118,11 @@ def test_a_role_pane_starts_with_the_roles_tools_and_no_gh_login(board, clone, s
     assert f"XDG_CACHE_HOME={runs.run_dir(run['card']) / 'cache'}" in env
     # git reads $XDG_CONFIG_HOME/git/ignore: there, not in the home folder the role cannot read.
     assert f"XDG_CONFIG_HOME={runs.run_dir(run['card']) / 'cache' / 'config'}" in env
-    # Claude starts in a shell built from nothing, before herdr types it (hosts.herdr.start_agent).
+    # Claude starts in a shell built from nothing, before herdr types it (multiplexers.herdr.start_agent).
     order = [c[:3] for c in board["calls"] if c[:3] in (["herdr", "pane", "run"], ["herdr", "agent", "start"])]
     assert order == [["herdr", "pane", "run"], ["herdr", "agent", "start"]]
     shell = next(c for c in board["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
-    assert shell == f"exec {hosts.clean_env(env)} /bin/zsh -f"
+    assert shell == f"exec {multiplexers.clean_env(env)} /bin/zsh -f"
 
 
 def test_a_roles_shell_commands_find_the_worktrees_tools_first_as_the_verify_command_does(board, clone, srt):
@@ -456,7 +456,7 @@ def test_a_codex_role_starts_walled_with_its_own_tmp_and_codex_home(board, clone
     assert env["CODEX_HOME"] == os.environ["CODEX_HOME"]  # conftest's, never the operator's
     assert {"GH_TOKEN", "GITHUB_TOKEN", "GIT_CONFIG_GLOBAL", "GIT_CONFIG_NOSYSTEM"} <= set(env)
     shell = next(c for c in board["calls"] if c[:3] == ["herdr", "pane", "run"])[-1]
-    assert shell == f"exec {hosts.clean_env(run['launch']['env'])} /bin/zsh -f"  # the pairs reach the clean pane
+    assert shell == f"exec {multiplexers.clean_env(run['launch']['env'])} /bin/zsh -f"  # the pairs reach the clean pane
 
 
 def test_a_codex_debugger_launches_and_a_claude_roles_pairs_are_unchanged(board, clone, srt):
@@ -547,7 +547,7 @@ def hc_clone(board, clone, monkeypatch, tmp_path):
     /bin/omp does not exist, so its first bytes are faked as a compiled program's (pi.harness reads them)."""
     from tests.fake_herdr_core import HcWorld
 
-    import muster.hosts.herdr_core as herdr_core
+    import muster.multiplexers.herdr_core as herdr_core
     import muster.pi as pi
 
     world = board["world"] = HcWorld(tmp_path)

@@ -12,7 +12,7 @@ from pathlib import Path
 from . import config, core
 
 # The worktree's own tool folders (role_prepare installs them there), first on PATH for the verify command here and
-# for the role pane's Claude (hosts.clean_env): a command finds the same program in both.
+# for the role pane's Claude (multiplexers.clean_env): a command finds the same program in both.
 TOOLS = (".venv/bin", "node_modules/.bin")
 SYSTEM = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
 

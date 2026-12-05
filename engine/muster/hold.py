@@ -25,7 +25,7 @@ import shlex
 import time
 from pathlib import Path
 
-from . import cards, config, conversation, core, events, hosts, intake, launcher
+from . import cards, config, conversation, core, events, multiplexers, intake, launcher
 
 TASK = "muster_dedupe"
 LIVE = 10  # newest live runs a new issue is compared with
@@ -96,7 +96,7 @@ def run_of(card):
 
 def ours(launch):
     """The run's own agent in its pane, None when it is gone. Raises when herdr fails (try again later)."""
-    agent = hosts.of(launch).agent(launch["pane"])
+    agent = multiplexers.of(launch).agent(launch["pane"])
     return agent if agent and launcher.is_ours(agent, launch) else None
 
 
@@ -282,9 +282,9 @@ def deliver(rec):
     delivery["sent_at"], delivery["sends"] = clock(), delivery["sends"] + 1
     save(rec)  # before the send: a crash after it counts as a send
     try:
-        hosts.of(run["launch"]).prompt(run["launch"]["pane"], delivery["text"])
+        multiplexers.of(run["launch"]).prompt(run["launch"]["pane"], delivery["text"])
     except core.CommandError as error:  # not proof it did not arrive: the hook's evidence decides
-        core.log("hold", f"{rec['card']}: {hosts.of(run['launch']).NAME} prompt: {error}")
+        core.log("hold", f"{rec['card']}: {multiplexers.of(run['launch']).NAME} prompt: {error}")
 
 
 def resolve(rec, state, reason):

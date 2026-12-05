@@ -2289,7 +2289,7 @@ def test_telegram_never_lets_a_local_write_failure_hide_the_card(hermes, monkeyp
     monkeypatch.setattr(telegram.Path, "write_text", full)
     run(gateway.scan())
     assert not telegram.T.adapter.documents
-    assert sent()[-1]["text"].endswith("⚠️ Full review and design could not be attached (OSError on the gateway host). "
+    assert sent()[-1]["text"].endswith("⚠️ Full review and design could not be attached (OSError on the gateway multiplexer). "
                                        "Ask Coordinator in this thread for it.")
 
 

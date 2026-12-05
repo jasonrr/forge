@@ -9,7 +9,7 @@ from pathlib import Path
 import pytest
 
 from muster import config, core
-import muster.hosts.orca as orca
+import muster.multiplexers.orca as orca
 
 # Hermes's own launcher puts its checkout root on sys.path; its venv's editable-install map can predate newer
 # root modules (hermes_yaml). Appended, so this repo's own packages still win.
