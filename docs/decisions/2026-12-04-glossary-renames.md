@@ -45,3 +45,4 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - T2 commit 67dd38c — deviation: none — parked: none
 - T3 commit 1538448 — deviation: none — parked: none
 - T1 commit 385af5b — deviation: none — parked: none
+- T2 commit b6a6f60 — deviation: also reworded "module-level" in engine/muster/config.py (the guard catches it) — parked: none
