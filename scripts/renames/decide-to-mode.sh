@@ -5,7 +5,7 @@
 # Hermes-installed muster (${HERMES_HOME:-~/.hermes}/plugin-data/muster/runs/) and of each Hermes profile
 # (${HERMES_HOME:-~/.hermes}/profiles/*/plugin-data/muster/runs/; a profile is its own Hermes home), and the line
 # "decide: <value>" of each given repository's dev-loop file (.claude/dev-loop.md, .claude/tally-dev-loop.md).
-# A run.json it cannot parse is reported on stderr and skipped. A repository that is not a directory stops the
+# A run.json it cannot read or parse is reported on stderr and skipped; a failed write stops the script. A repository that is not a directory stops the
 # script (exit 2) before anything changes.
 # Run it while no muster run works: it takes no lock. A dev-loop file is tracked: commit the change in that
 # repository yourself. Safe to run twice.
@@ -23,14 +23,15 @@ import json, os, sys
 p = sys.argv[1]
 try:
     run = json.load(open(p))
-    if "decide" in run:
-        run["mode"] = run.pop("decide")
-        with open(p + ".tmp", "w") as out:
-            out.write(json.dumps(run))
-        os.replace(p + ".tmp", p)
-        print("renamed the key in", p)
-except (OSError, ValueError, TypeError) as e:
+except (OSError, ValueError) as e:
+    run = None
     print("skipped %s: %s" % (p, e), file=sys.stderr)
+if isinstance(run, dict) and "decide" in run:
+    run["mode"] = run.pop("decide")
+    with open(p + ".tmp", "w") as out:
+        out.write(json.dumps(run))
+    os.replace(p + ".tmp", p)
+    print("renamed the key in", p)
 PY
   done
 done
