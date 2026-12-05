@@ -42,3 +42,4 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 
 ## Deviations
 - T1 commit efbc855 — deviation: none — parked: none
+- T2 commit 67dd38c — deviation: none — parked: none
