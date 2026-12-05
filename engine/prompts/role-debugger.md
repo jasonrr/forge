@@ -21,8 +21,8 @@ You are finished when both of these exist and are not empty:
 
 - `$scratch/root-cause.md`: the cause, the evidence for it (file and line), and what you ruled out.
 - `$scratch/repro.sh`: a script that, run from the worktree root, exits non-zero while the bug is there. Run it
-  and see it fail before you end your turn. When the failure cannot happen inside the walls, show as much of it as
-  can be shown here and say in `root-cause.md` what the script cannot show.
+  before you end your turn. When the failure cannot happen inside the walls, make the script check the nearest
+  thing that can be checked here, and start `root-cause.md` with one line that says what the script does not show.
 
 Muster checks for them each time you end a turn.
 

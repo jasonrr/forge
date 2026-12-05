@@ -678,3 +678,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A test fixture that adds only a body to an issue meant to read as paused → it does not count, because the paused test needs the label or a `Paused:` title as well; give fixtures every field the predicate reads.
 - A skill that restates a predicate from code in its own words (here `pausedBranch`) → it drops a clause (the branch-name check) and the two disagree; when a plan copies a predicate into a skill, copy every clause or point at the code.
+
+## agent-docs (PR #337, 2026-12-05)
+
+- A sharper end condition in a role prompt that names a way out (a section for parts left out) → it contradicts the brief the engine puts above it ("cut none"), and nothing in the engine reads that section; check each new prompt sentence against every brief the engine sends that role (`planner_brief`, the release brief of the debugger).
+- A demand in a role prompt that the engine does not check (a script that must fail) → a role that cannot meet it inside its sandbox fakes it or blocks; say in the same sentence what to do when it cannot be met.
