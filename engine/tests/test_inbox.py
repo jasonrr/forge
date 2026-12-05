@@ -297,13 +297,14 @@ def test_display_hides_a_secret_without_hermes(monkeypatch, standalone):
     assert core.display("token ghp_abc123 at postgres://u:hunter2@db") == "token [redacted] at postgres://u:[redacted]@db"
 
 
-def test_display_gives_hermes_what_muster_already_hid(monkeypatch):
+def test_display_gives_hermes_the_text_before_hidden_characters_are_made_visible(monkeypatch):
     given, hermes = [], types.ModuleType("agent.redact")
     hermes.redact_approval_display = lambda text, force, prose: given.append((text, force, prose)) or "as Hermes shows it"
     monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
     monkeypatch.setitem(sys.modules, "agent.redact", hermes)
-    assert core.display(f"token ghp_abc123 {chr(0x202E)}", prose=True) == "as Hermes shows it"
-    assert given == [(f"token [redacted] {chr(92)}u202e", True, True)]  # chr(92) is a backslash
+    split = f"hermes{chr(0x200B)}only"  # a key only Hermes knows must reach it unchanged
+    assert core.display(f"token ghp_abc123 {split}", prose=True) == "as Hermes shows it"
+    assert given == [(f"token [redacted] {split}", True, True)]
 
 
 def two_questions():

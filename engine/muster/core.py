@@ -169,16 +169,16 @@ SECRET = redact.GITHUB  # GitHub token shapes
 
 
 def display(text, prose=False):
-    """Agent-written text as a card shows it: each secret hidden and hidden characters made visible (muster.redact), in
-    both backends. With Hermes, then as Hermes shows its own approval (prose=False) and clarify (prose=True) prompts
-    (agent/redact.py redact_approval_display). Forced: muster's cards reach a shared channel, so
-    `security.redact_secrets: false` does not put a secret there."""
-    text = redact.display(text, prose)
+    """Agent-written text as a card shows it: each secret hidden and hidden characters made visible, in both backends.
+    With Hermes: muster's secret pass (muster.redact), then as Hermes shows its own approval (prose=False) and clarify
+    (prose=True) prompts (agent/redact.py redact_approval_display). Hermes hides its secrets before it makes hidden
+    characters visible, so muster must not make them visible first. Without Hermes: redact.display. Forced: muster's
+    cards reach a shared channel, so `security.redact_secrets: false` does not put a secret there."""
     try:
         from agent.redact import redact_approval_display
     except Exception:  # noqa: BLE001 - no Hermes, or a broken one: muster's own protection holds
-        return text
-    return redact_approval_display(text, force=True, prose=prose)
+        return redact.display(text, prose)
+    return redact_approval_display(redact.secrets(text), force=True, prose=prose)
 
 
 class CommandError(Exception):
