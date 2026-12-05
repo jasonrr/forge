@@ -197,7 +197,7 @@ def require():
                               f"(agent: {', '.join(name_owners)}; name: {', '.join(MODEL_NAMES)})")
         seen.append((owner, word))
     if len(set(seen)) < len(seen):
-        raise ConfigError("muster: model_names names a name twice for one agent")
+        raise ConfigError("muster: model_names has the same name twice for one agent")
     for key in ("role_prepare_domains", "role_agent_domains"):
         for domain in settings[key]:
             if not re.fullmatch(r"[A-Za-z0-9*][A-Za-z0-9.*-]*", domain):
