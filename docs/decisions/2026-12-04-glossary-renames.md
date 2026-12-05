@@ -39,3 +39,6 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 ## Open questions
 
 - None that blocks the first pull request. Each later plan confirms its typed and saved names against the code at that time.
+
+## Deviations
+- T1 commit efbc855 — deviation: none — parked: none
