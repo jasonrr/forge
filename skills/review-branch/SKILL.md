@@ -23,7 +23,7 @@ Each brief is adversarial and live-tree:
 - Paste the whole of `standard.md` into the brief: its Findings and Probing sections are the reviewer's rules.
 - A clean report without a probe log is incomplete. Dispatch it again.
 
-In Codex, pi or omp, a model word (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that word, with `<kind>` = `codex`, `pi` or `omp`: `bash ../../hooks/dev-loop.sh | grep -m1 '^<kind>-models:'` (the path is relative to the directory this SKILL.md is in) prints that line, and after the colon it holds words `<word>=<model>` separated by spaces. When the line or the word is missing, pass no model, as before.
+In Codex, pi or omp, a model name (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that name, with `<kind>` = `codex`, `pi` or `omp`: `bash ../../hooks/dev-loop.sh | grep -m1 '^<kind>-models:'` (the path is relative to the directory this SKILL.md is in) prints that line, and after the colon it holds entries `<name>=<model>` separated by spaces. When the line or the name is missing, pass no model, as before.
 
 **Multiplexer.** Read `multiplexers/README.md` in this plugin (`../../multiplexers/README.md` relative to the directory this SKILL.md is in) and do its Detect: it names the multiplexer this session is in, or none, and that multiplexer's file. Run the reviewers as that file's `## Reviewers` says, so the human can watch (with no window too: they run hidden). No multiplexer, or a file with no `## Reviewers`: use your harness's own subagent tool (the Agent tool in Claude Code, `spawn_agent` in Codex) with the same briefs.
 

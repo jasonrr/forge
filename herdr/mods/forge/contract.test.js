@@ -210,8 +210,8 @@ test("words: no skill uses a word the design bans", () => {
     assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
 });
 
-const MODELS = "In Codex, pi or omp, a model word (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that word, with `<kind>` = `codex`, `pi` or `omp`: `bash ../../hooks/dev-loop.sh | grep -m1 '^<kind>-models:'` (the path is relative to the directory this SKILL.md is in) prints that line, and after the colon it holds words `<word>=<model>` separated by spaces. When the line or the word is missing, pass no model, as before.";
-test("agent-models: plan, build and review-branch map a model word through the agent's line, in one sentence", () => {
+const MODELS = "In Codex, pi or omp, a model name (`haiku`, `sonnet`, `opus` or `fable`) means the model that the dev-loop file's `<kind>-models:` line gives that name, with `<kind>` = `codex`, `pi` or `omp`: `bash ../../hooks/dev-loop.sh | grep -m1 '^<kind>-models:'` (the path is relative to the directory this SKILL.md is in) prints that line, and after the colon it holds entries `<name>=<model>` separated by spaces. When the line or the name is missing, pass no model, as before.";
+test("agent-models: plan, build and review-branch map a model name through the agent's line, in one sentence", () => {
   for (const name of ["plan", "build", "review-branch"]) assert.equal(skill(name).split(MODELS).length, 2, name);
   const rb = adapter("herdr-app");
   for (const w of ["`-m <sonnet's model>`", "`pi --model <sonnet's model>`", "`omp --model <sonnet's model>`"]) assert.ok(rb.includes(w), w);
@@ -240,6 +240,6 @@ test("one reader: no skill searches for the dev-loop file itself, and none copie
 
 test("agent-models: setup asks the other agents' models and writes one line each", () => {
   const s = skill("setup");
-  for (const w of ["## 3a. Models for Codex, pi and omp", "`codex-models:`", "`pi-models:`", "`omp-models:`", "`<word>=<model>`", "provider/model"]) assert.ok(s.includes(w), w);
+  for (const w of ["## 3a. Models for Codex, pi and omp", "`codex-models:`", "`pi-models:`", "`omp-models:`", "`<name>=<model>`", "provider/model"]) assert.ok(s.includes(w), w);
   assert.ok(!s.includes("other agent kinds launch bare"));
 });
