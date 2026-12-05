@@ -15,6 +15,7 @@ muster's goal is to write as little standalone code as possible. Reuse Hermes, s
 ## Two backends
 
 - muster has two backends, chosen by `config.standalone`. `hermes muster` uses Hermes. `muster` alone uses files.
-- The files backend (`muster/ledger.py`, `muster/inbox.py`) exists by decision `docs/decisions/2026-11-21-standalone-muster.md`. It is the one approved reimplementation of Hermes features.
+- The files backend (`muster/ledger.py`, `muster/inbox.py`) exists by decision `docs/decisions/2026-11-21-standalone-muster.md`. It is the first of two approved reimplementations of Hermes features.
 - `ledger.py` must pass `tests/test_kanban_contract.py` on both params. The hermes param runs only with `KANBAN_LIVE=1` (`publish.sh` sets it only when `ledger.py`, `core.py` or that test changed since the last release); set it yourself after changing `ledger.py`, `core.kanban` or the Hermes version.
+- `muster/redact.py` is the second, by decision `docs/decisions/2026-12-04-own-secret-redaction.md`: muster's cards must be safe with no Hermes. Nobody keeps its secret shapes current on a schedule. `engine/THIRD_PARTY_NOTICES.md` says how to replace the rule file.
 - No other Hermes feature may be reimplemented.

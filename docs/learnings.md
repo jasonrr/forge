@@ -623,3 +623,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A file's time comes from a coarse clock on Linux, so two writes in one instant tie → set the time from `time.time_ns()` when order matters.
 - A test that awaits `asyncio.all_tasks()` once misses a task that a task starts → loop until none is left.
 - A next version committed after each release gives two merged changes one number → let Claude Code use the commit id.
+
+## muster: own-secret-redaction (2026-12-04)
+
+- Tests that needed Hermes's `agent.redact` failed in each sandboxed run and stopped three of them → a sandboxed run has no Hermes, so a test must not need it. Check with `HERMES_AGENT_DIR=/nonexistent`.
