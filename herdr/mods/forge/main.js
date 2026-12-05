@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, shelfBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, startWay, REFUSED, levelOf, sandboxedLine, startArgs, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, branchFor, pausedBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, startWay, REFUSED, levelOf, sandboxedLine, startArgs, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -53,7 +53,7 @@ export default class Forge extends View {
     this.filter = "all"; this.shown = 50; this.error = null; this.menu = null; // each view is its own copy of the mod, so these never collide; menu: the launch menu open in this copy (an agentMenu id), one at a time
     this.search = InputState.new({ placeholder: "Search" });
     this.search.on("change", (_e, cx) => cx.notify());
-    this.repos = []; this.found = { assigned: [], shelved: [], merged: [] }; this.homeErr = null; this.meBy = {}; this.loaded = false; // Home: every repo; meBy: gh login per machine
+    this.repos = []; this.found = { assigned: [], paused: [], merged: [] }; this.homeErr = null; this.meBy = {}; this.loaded = false; // Home: every repo; meBy: gh login per machine
     this.issuesFor = {}; this.hereErr = null; // Home: when the shown repo's backlog was last fetched, per repo
     const r = this.route();
     if (r === "moved") return; // an old docked copy: no git or gh work
@@ -269,16 +269,16 @@ export default class Forge extends View {
         const sinceDay = new Date(Date.now() - DONE_WINDOW_MS).toISOString().slice(0, 10);
         const search = (key, args) => this.cachedGh(key, ["search", ...args], home(), null);
         const issueFields = "repository,number,title,url,labels,createdAt"; // no body: Home never reads it and the cache persists
-        const [[assigned, shelved, merged]] = await Promise.all([ // this computer in parallel; each remote machine one exec at a time
+        const [[assigned, paused, merged]] = await Promise.all([ // this computer in parallel; each remote machine one exec at a time
           Promise.all([search("s:assigned", ["issues", "--assignee", "@me", "--state", "open", "--limit", "100", "--json", issueFields]),
-            search("s:shelved", ["issues", "--author", "@me", "--label", "shelved", "--state", "open", "--limit", "100", "--json", issueFields]),
+            search("s:paused", ["issues", "--author", "@me", "--label", "paused", "--state", "open", "--limit", "100", "--json", issueFields]),
             search("s:merged", ["prs", "--author", "@me", "--merged-at", `>=${sinceDay}`, "--limit", "100", "--json", "repository,number,title,url,closedAt"])]),
           ...repos.filter((r) => !r.on).map(load),
           ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
         ]);
         this.repos = out;
-        this.found = { assigned: assigned ?? this.found.assigned, shelved: shelved ?? this.found.shelved, merged: merged ?? this.found.merged };
-        this.homeErr = [assigned, shelved, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
+        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged };
+        this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
         const meBy = {};
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
         this.meBy = meBy; this.loaded = true;
@@ -530,7 +530,7 @@ export default class Forge extends View {
     if (!canHandOff({ muster: !!this.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
     return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
-  shelve(t, agent = null) { this.openAgent(t.path, { skill: "shelve" }, { agent, track: t }); }
+  pause(t, agent = null) { this.openAgent(t.path, { skill: "pause" }, { agent, track: t }); }
 
   // --- shared pieces ---
   button(t, id, label, fn, primary = false) {
@@ -604,7 +604,7 @@ export default class Forge extends View {
     const groups = this.homeModel(), now = Date.now(), here = this.hereRepo(), BACKLOG_ROWS = 8;
     const act = (g, it) => {
       if (it.needed) return it.root ? this.designStart(it) : null;
-      if (g.key === "planned") return it.root ? { label: it.shelved ? "Resume" : "Start", go: () => this.openStart(it.issue.number, it.root, it.on) } : null;
+      if (g.key === "planned") return it.root ? { label: it.paused ? "Resume" : "Start", go: () => this.openStart(it.issue.number, it.root, it.on) } : null;
       if (it.draft) return this.draftAct(it, it.root, it.on);
       return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
     };
@@ -619,7 +619,7 @@ export default class Forge extends View {
     if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
       const cached = shared(issuesKey(here.on, here.root))?.data;
       const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
-      const open = (cached ?? []).filter((i) => !skip.has(i.number) && !(i.labels ?? []).some((l) => l.name === "shelved"));
+      const open = (cached ?? []).filter((i) => !skip.has(i.number) && !(i.labels ?? []).some((l) => l.name === "paused"));
       const name = here.root.split("/").pop(), lane = { key: "backlog", title: `Backlog · ${here.on ? `${name} @ ${here.on}` : name}`, here, loading: !cached, count: open.length,
         rows: open.slice(0, BACKLOG_ROWS).map((i) => ({ ...backlogRow(i, now), act: { label: "Start", go: () => this.openStart(i.number, here.root, here.on) }, jump: null })) };
       const p = lanes.findIndex((l) => l.key === "planned");
@@ -706,9 +706,9 @@ export default class Forge extends View {
   renderBacklog(cx) {
     const t = theme(), q = this.search.value().trim().toLowerCase(), taken = takenIssues(this.live()), me = this.data.me;
     const labels = (i) => (i.labels ?? []).map((l) => l.name);
-    const shelved = this.data.issues.filter((i) => labels(i).includes("shelved") && !taken.has(i.number)); // already resumed → it is a track, not a shelf
+    const paused = this.data.issues.filter((i) => labels(i).includes("paused") && !taken.has(i.number)); // already resumed → it is a track, not a paused issue
     const pass = (i) => this.filter === "all" || (this.filter === "bug" && kind(i) === "bug") || (this.filter === "feature" && kind(i) === "feature") || (this.filter === "agent" && isParked(i)) || (this.filter === "yours" && i.author?.login === me);
-    const rows = this.data.issues.filter((i) => !labels(i).includes("shelved") && pass(i) && (!q || `#${i.number} ${i.title} ${i.body ?? ""}`.toLowerCase().includes(q)));
+    const rows = this.data.issues.filter((i) => !labels(i).includes("paused") && pass(i) && (!q || `#${i.number} ${i.title} ${i.body ?? ""}`.toLowerCase().includes(q)));
     const chips = [["all", "All"], ["bug", "Bugs"], ["feature", "Features"], ["agent", "Parked by agents"], ["yours", "Yours"]];
     const cell = (w, el) => div().w(w).flex_none().child(el);
     const wide = !this.narrow(640); // below this the KIND, PARKED FROM and BY columns go, header and rows together
@@ -731,9 +731,9 @@ export default class Forge extends View {
         this.button(t, "home", "Home", () => this.openHome()),
       ]))
       .when(this.error, (el) => el.child(this.empty(t, this.error)))
-      .when(shelved.length, (el) => el.child(v_flex().mx(12).mt(10).p(10).gap(6).rounded(8).bg(t.surface).border(1).border_color(alpha(t.ansi5, "66"))
-        .child(div().text_size(10.5).font_semibold().text_color(t.ansi5).child("SHELVED WORK — a branch is waiting"))
-        .children(shelved.map((i) => h_flex().id(`sh-${i.number}`).gap(10).items_center().py(3)
+      .when(paused.length, (el) => el.child(v_flex().mx(12).mt(10).p(10).gap(6).rounded(8).bg(t.surface).border(1).border_color(alpha(t.ansi5, "66"))
+        .child(div().text_size(10.5).font_semibold().text_color(t.ansi5).child("PAUSED WORK — a branch is waiting"))
+        .children(paused.map((i) => h_flex().id(`sh-${i.number}`).gap(10).items_center().py(3)
           .child(this.link(t, `shl-${i.number}`, `#${i.number}`, i.url))
           .child(div().flex_1().min_w(0).truncate().child(i.title))
           .child(MONO(div()).text_size(11).text_color(t.muted).child(since(i.createdAt)))
@@ -813,7 +813,7 @@ export default class Forge extends View {
     if (!tr) {
       const pane = (...kids) => v_flex().id("root").size_full().bg(t.surface).p(12).gap(8).text_color(t.dim).children(kids);
       if (!this.data.worktrees.length && !this.error) return pane("loading…");
-      if (this.trackPath() && this.data.worktrees.length) return pane("This track's worktree is gone (shelved or removed).");
+      if (this.trackPath() && this.data.worktrees.length) return pane("This track's worktree is gone (paused or removed).");
       const here = this.data.drafts ?? [];
       return pane(div().font_semibold().text_size(14).text_color(t.foreground).child(this.repoName() || "No repo"), this.data.worktrees.length ? "Not in a track." : this.error,
         ...(here.length ? [div().text_size(12).text_color(t.muted).child("Drafts here (not dispatched yet)"), ...here.map((d) => {
@@ -827,7 +827,7 @@ export default class Forge extends View {
         h_flex().gap(8).child(this.button(t, "start", "+ Start work", () => this.openStart(null), true))
           .child(this.button(t, "home", "Home", () => this.openHome())));
     }
-    const color = this.groupColor(t, tr.group), live = ownsTree(tr.run, tr.merged), nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a handed-off run owns its worktree: no next step, no shelve, no second agent
+    const color = this.groupColor(t, tr.group), live = ownsTree(tr.run, tr.merged), nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a handed-off run owns its worktree: no next step, no pause, no second agent
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
       .on_click((_e, cx) => {
@@ -892,7 +892,7 @@ export default class Forge extends View {
         .children(tr.issues.slice(0, 3).map((n) => this.link(t, `hi-${n}`, `#${n}`, `${gh}/issues/${n}`)))
         .child(h_flex().flex_grow(1).justify_end().items_center().gap(8)
           .child(div().px(6).py(1).rounded(9).text_size(10.5).bg(alpha(color, "22")).text_color(color).child(chip(tr)))
-          .when(!tr.merged && !live, (e) => e.child(this.button(t, "shelve", "Shelve → issue", () => this.shelve(tr))).children(this.agentMenu("m-shelve", { on: this.on, track: tr }, (_cx, a) => this.shelve(tr, a))))))
+          .when(!tr.merged && !live, (e) => e.child(this.button(t, "pause", "Pause → issue", () => this.pause(tr))).children(this.agentMenu("m-pause", { on: this.on, track: tr }, (_cx, a) => this.pause(tr, a))))))
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
         .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
@@ -911,7 +911,7 @@ export default class Forge extends View {
   initStart(cx) {
     this.pickRepos = null; this.finding = false; // repos to choose from when no repo is focused; null until discovered
     this.mode = "issue"; this.sel = props().issue ?? null; this.alsoIssue = true; this.busy = null;
-    this.title = InputState.new({ placeholder: "e.g. Shelve a track with a reason" });
+    this.title = InputState.new({ placeholder: "e.g. Pause a track with a reason" });
     this.title.on("change", (_e, cx) => cx.notify());
     this.brief = TextareaState.new({ placeholder: "Links, constraints, what you already ruled out…", rows: 6 });
     this.wayPick = null; this.levelPick = null; this.buildWith = null; this.decide = null; this.draft = props().draft ?? null; this.bwFor = null;
@@ -988,28 +988,28 @@ export default class Forge extends View {
       this.busy = "Checking the branch…"; cx.notify();
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
       const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
-      const way = this.wayNow(agent), fromShelf = shelfBranch(issue) !== null, level = this.levelNow(), extra = this.mode === "issue" ? "" : this.brief.value().trim();
+      const way = this.wayNow(agent), fromPaused = pausedBranch(issue) !== null, level = this.levelNow(), extra = this.mode === "issue" ? "" : this.brief.value().trim();
       if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
       if (way.key === "handed-off") { // Sandboxed: an agent tab in the main checkout reads the work, then hands it off. /forge:start makes no worktree first, so a hand-off leaves none behind
-        if (fromShelf) { this.busy = "This issue was shelved with work on its branch. Choose Full access to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base
+        if (fromPaused) { this.busy = "This issue was paused with work on its branch. Choose Full access to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base
         this.busy = "Opening the agent…"; cx.notify();
         await this.openAgent(this.root, { skill: "start", args: startArgs({ issue, title, brief: extra, level, agent: kindFor(agent.key) }) }, { agent });
         this.dismiss(); return;
       }
       await this.git(["fetch", "-q", "origin", "main"]);
       const has = (b) => this.hasBranch(b), onOrigin = (b) => this.onOrigin(b);
-      if (!fromShelf && await has(branch)) { // never silently reuse a branch that isn't this shelf's: first free -2, -3, …
+      if (!fromPaused && await has(branch)) { // never silently reuse a branch that isn't this paused issue's: first free -2, -3, …
         const base = branch; let n = 2;
         for (; n <= 9; n++) { branch = `${base}-${n}`; if (!(await has(branch)) && !(await onOrigin(branch))) break; }
         if (n > 9) throw new Error(`${base} and ${base}-2…-9 are all taken — pick another title.`);
       }
       this.busy = "Creating worktree…"; cx.notify();
       let exists = await has(branch);
-      if (fromShelf && !exists && await onOrigin(branch)) { // a shelf from another machine: resume its work, not a fresh branch from main
+      if (fromPaused && !exists && await onOrigin(branch)) { // a paused issue from another machine: resume its work, not a fresh branch from main
         const f = await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]);
         if (!f.ok) throw new Error(`could not fetch ${branch} from origin`);
         exists = true;
-      } else if (fromShelf && exists && await onOrigin(branch)) await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]); // fast-forward a stale local shelf branch; a non-ff or checked-out branch is left as is
+      } else if (fromPaused && exists && await onOrigin(branch)) await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]); // fast-forward a stale local paused branch; a non-ff or checked-out branch is left as is
       const path = `${await this.homeOn()}/.herdr/worktrees/${this.repoName()}/${branch.replace(/\//g, "-")}`; // Herdr's worktree path rule: branch with / as -
       const r = await exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, this.base])], { cwd: this.root, on: this.on });
       if (r.code !== 0) { this.busy = (r.stderr || "git worktree add failed").trim(); cx.notify(); return; }
@@ -1074,7 +1074,7 @@ export default class Forge extends View {
       .children(WAYS.map(way))
       .when(under, (e) => e.child(muted(under).pl(20)));
     const footer = picking ? "Pick a repo to start work in" : this.draft ? (handed ? "Handed off: it gets its own copy of the code and works by itself." : "Opens an agent tab with the draft") : handed ? "Opens an agent tab in the main checkout. It reads the work, then hands it off." : this.mode === "issue"
-      ? (sel ? `Worktree ${branchFor(sel)}${/Branch: `/.test(sel.body ?? "") ? " (resumes the shelved branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
+      ? (sel ? `Worktree ${branchFor(sel)}${/Branch: `/.test(sel.body ?? "") ? " (resumes the paused branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
       : "Worktree from your one-liner · agent tab opens there with your brief";
     return v_flex().id("root").size_full().bg(t.surface).text_size(13).text_color(t.foreground).rounded(10).on_size_change(this.onSize)
       .on_key_down((e, cx) => { if (e.keystroke === "escape" && !this.menu) { cx.stop_propagation(); this.dismiss(); } }) // the search field has the keyboard: Escape still closes the window

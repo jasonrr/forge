@@ -67,7 +67,7 @@ const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewi
 const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held"]); // nothing is going on and nothing is asked: the Done row says it
 // The word a Done row adds for a release (merge design, point 11). null: say nothing.
 export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release" })[state] ?? null;
-// Whether a run owns its worktree now (a builder is or may be at work, or the human must decide): Home then offers no next step, no shelve, no second agent there.
+// Whether a run owns its worktree now (a builder is or may be at work, or the human must decide): Home then offers no next step, no pause, no second agent there.
 export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
 export const ownsTree = (r, merged) => runLive(r) && (!merged || r.state === "deploying");
@@ -316,7 +316,7 @@ export function tracks(input) {
     const mine = (input.prs ?? []).filter((p) => p.headRefName === w.branch);
     const at = input.ages?.[w.path] ?? 0; // HEAD's commit time
     const stale = (p) => at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
-    const pr = w.branch ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p)) ?? null : null; // a shelved track's closed draft PR is history, not state
+    const pr = w.branch ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p)) ?? null : null; // a paused track's closed draft PR is history, not state
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
@@ -361,15 +361,15 @@ export function takenIssues(ts) {
   return m;
 }
 
-// The branch a track for this issue lives on: a shelf issue (label or `Shelved:` title) names it (`Branch: \`x\``, written by
-// /forge:shelve); otherwise fix/<slug> for a labelled bug, else feat/<slug>. The skill mirrors this.
-export function shelfBranch(issue) {
-  const shelf = (issue?.labels ?? []).some((l) => l.name === "shelved") || /^Shelved:/.test(issue?.title ?? "");
-  const m = shelf ? /Branch: `([^`\s]+)`/.exec(issue?.body ?? "") : null;
+// The branch a track for this issue lives on: a paused issue (label or `Paused:` title) names it (`Branch: \`x\``, written by
+// /forge:pause); otherwise fix/<slug> for a labelled bug, else feat/<slug>. The skill mirrors this.
+export function pausedBranch(issue) {
+  const paused = (issue?.labels ?? []).some((l) => l.name === "paused") || /^Paused:/.test(issue?.title ?? "");
+  const m = paused ? /Branch: `([^`\s]+)`/.exec(issue?.body ?? "") : null;
   return m && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(m[1]) ? m[1] : null;
 }
 export function branchFor(issue, title) {
-  const sb = shelfBranch(issue);
+  const sb = pausedBranch(issue);
   if (sb) return sb;
   const slug = slugify(issue?.title ?? title) || (issue?.number ? `issue-${issue.number}` : "work"); // a non-Latin title slugifies to ""
   return `${kind(issue ?? {}) === "bug" ? "fix" : "feat"}/${slug}`;
@@ -413,10 +413,10 @@ export function drafts(porcelain) {
   return [...by.values()];
 }
 
-// Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/shelved: `gh search issues` rows
+// Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/paused: `gh search issues` rows
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
-export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [], muster = {}, now = Date.now() }) {
+export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
   const built = new Set(); // the issues an unmerged track closes: it is being built
   const taken = new Set(), seenPr = new Set(), byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
@@ -459,12 +459,12 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
     taken.add(`${at?.nwo ?? v.repo}#${v.issue}`.toLowerCase()); // its Up-next row would be the same issue twice
   }
   const seen = new Set();
-  for (const [i, shelf] of [...shelved.map((i) => [i, true]), ...assigned.map((i) => [i, false])]) {
+  for (const [i, isPaused] of [...paused.map((i) => [i, true]), ...assigned.map((i) => [i, false])]) {
     const nwo = i.repository?.nameWithOwner, key = `${nwo}#${i.number}`;
     if (seen.has(key) || taken.has(key.toLowerCase())) continue;
     seen.add(key);
     const r = byNwo.get(nwo);
-    items.planned.push({ issue: i, shelved: shelf, repo: i.repository?.name ?? nwo, root: r?.root ?? null, on: r?.on ?? null, at: Date.parse(i.createdAt) / 1000 || 0 });
+    items.planned.push({ issue: i, paused: isPaused, repo: i.repository?.name ?? nwo, root: r?.root ?? null, on: r?.on ?? null, at: Date.parse(i.createdAt) / 1000 || 0 });
   }
   for (const p of merged) {
     const ms = Date.parse(p.closedAt);
@@ -474,7 +474,7 @@ export function homeGroups({ repos = [], assigned = [], shelved = [], merged = [
   const rank = (it) => (it.group === "flight" ? 0 : it.draft ? 1 : 2); // agent-backed, then drafts, then no-agent
   items.flight.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? b.at - a.at : rank(a) === 2 ? a.at - b.at : 0));
   items.needs.sort((a, b) => b.at - a.at);
-  items.planned.sort((a, b) => (b.shelved - a.shelved) || b.at - a.at); // shelved first, then newest
+  items.planned.sort((a, b) => (b.paused - a.paused) || b.at - a.at); // paused first, then newest
   items.done.sort((a, b) => b.at - a.at);
   return HOME_GROUPS.map(([key, title]) => ({ key, title, items: items[key] }));
 }
@@ -499,7 +499,7 @@ export function homeRow(lane, it, now = Date.now()) {
   if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta("needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
   if (lane === "planned") {
     const i = it.issue;
-    return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.shelved ? "shelved" : null, age(it.at, now)), url: i.url ?? null };
+    return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };
   }
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;

@@ -25,6 +25,7 @@ jobs:
       - run: bash hooks/session-start.test.sh
       - run: bash hooks/standards.test.sh
       - run: bash hooks/multiplexers.test.sh
+      - run: bash hooks/glossary.test.sh
       - run: node --test show/*.test.mjs
       - run: node --test herdr/mods/forge/model.test.js herdr/mods/forge/contract.test.js
       - run: node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
