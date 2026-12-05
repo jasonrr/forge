@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Bootstrap a fresh git worktree: copy local env files from the main checkout,
-# then install deps for whatever stacks the repo has (root + one level down).
+# then install deps for whatever stacks the repo has (root + one folder down).
 # Run by Orca (orca.yaml scripts.setup) and by the herdr/Claude SessionStart hook.
 # Writes .worktree-bootstrapped on success; re-runs are no-ops unless --force.
 set -euo pipefail

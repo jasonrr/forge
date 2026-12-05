@@ -73,7 +73,7 @@ def test_a_long_lean_is_cut_at_a_word_with_an_ellipsis(tmp_path):
     assert pipeline.read_answer(f, ["Retry"])[0]["lean"] == "short"
 
 
-def test_a_choice_the_level_does_not_allow_is_handed_up(auto, monkeypatch):
+def test_a_choice_the_mode_does_not_allow_is_handed_up(auto, monkeypatch):
     monkeypatch.setitem(orchestrator.TABLE, ("Pipeline", "stuck"), {"auto": ("Retry",)})
     req = stopped(auto)
     answers(auto, 1, choice="Skip")

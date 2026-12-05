@@ -42,7 +42,7 @@ def setup(parser):
                    help="hand off a bug report: a debugger that is shut in finds the root cause, you choose fix it or "
                         "leave it, and a fix is planned and built from it")
     p.add_argument("--issue", type=int, default=None, help="tie the run to this issue: its pull request body ends Closes #<n>")
-    p.add_argument("--decide", default=None, choices=["ask", "auto", "yolo"],
+    p.add_argument("--mode", default=None, choices=["ask", "auto", "yolo"],
                    help="with --plan, --design or --bug: what the run's orchestrator may answer for you; ask (the "
                         "default) starts none, and every question is yours")
     p.add_argument("--base", default=None, help="default: the repos entry's @base, else origin's default branch")

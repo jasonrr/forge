@@ -14,9 +14,9 @@ from tests.test_runs import board, clone  # noqa: F401 - fixtures
 import muster.release as release
 
 
-def bug_at(env, monkeypatch, decide):
+def bug_at(env, monkeypatch, mode):
     env["card"] = adhoc.launch_run(env["clone"]["path"], "fix/x", "Fix the crash", None,
-                                   bug="It crashes on empty input.", decide=decide)["card"]
+                                   bug="It crashes on empty input.", mode=mode)["card"]
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: None)
     return env
 
@@ -73,7 +73,7 @@ def test_a_failed_release_is_never_held(env, monkeypatch):
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: None)
     env["deploy"] = {"repo": "o/r", "branch": "production", "sha": "c" * 40}
     env["card"] = adhoc.launch_run(env["clone"]["path"], "fix/not-live-ccccccc", "Not live", None,
-                                   bug="A release is not live.", deploy=env["deploy"], decide="yolo")["card"]
+                                   bug="A release is not live.", deploy=env["deploy"], mode="yolo")["card"]
     asked(env)
     [req] = headed(env, "Root cause")
     assert req["release"] and not req.get("holder")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Prints the dev-loop file (.claude/dev-loop.md, else the older .claude/tally-dev-loop.md) as this repository's main branch
-# has it, or nothing. Never the branch's own copy: a branch under review must not raise its own level (issue 191). It is the
+# has it, or nothing. Never the branch's own copy: a branch under review must not raise its own mode (issue 191). It is the
 # one tracked on main, else the main checkout's untracked one; this folder's, then the repository's. The session hook,
 # routing.ts, the skills and Home all run this and take the lines they need. Home sends this text to other machines, so it
 # must not use $0 or any file beside it.

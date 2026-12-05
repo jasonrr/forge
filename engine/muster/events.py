@@ -264,7 +264,7 @@ def review(ledger, proposal, title=None):
 def enqueue(card, event, detail, payload, pin=None, **issue):
     """Save one hook event. An AskUserQuestion also saves its questions, and an allowed approval
     request its pin (gate), so a revision made later never changes what this question was asked about."""
-    from . import runs  # lazy: runs imports events at module level
+    from . import runs  # lazy: runs imports events at the top of the module
     questions = claude.ask(payload) if event == "notification" else None
     return runs.enqueue(card, event, detail, ask=questions, proposal=pin, bridged=is_bridged(event, payload), **issue)
 
@@ -276,7 +276,7 @@ def gate(card, directory, event, payload, command):
     wait card, which would otherwise swallow it. Queued events are delivered first, so a close already
     on its way lands before the check. A denial leaves the proposal armed for the next request.
     """
-    from . import runs  # lazy: runs imports events at module level
+    from . import runs  # lazy: runs imports events at the top of the module
     # Only the ask itself (PreToolUse, saved as `notification`): its PostToolUse carries the same payload
     # as a `prompt`, and must still close the wait the human just answered.
     if event != "notification" or not claude.approval(payload):
@@ -339,7 +339,7 @@ def propose(card, file, **issue):
     unlike the latest version makes a new one (a revert is a new revision). Every call queues a post,
     so running it again heals a kill between the save and the queue; the post skips a header it finds.
     """
-    from . import runs  # lazy: runs imports events at module level
+    from . import runs  # lazy: runs imports events at the top of the module
     try:
         if not file:
             raise ValueError(f"usage: {config.muster_name()} hook propose <file>")
@@ -470,7 +470,7 @@ def hook(args):
         if args.event == "duplicate":
             print("hook duplicate: run it from the issue run's worktree, without --card", file=sys.stderr)
             return 1
-        from . import adhoc  # lazy: adhoc imports events at module level
+        from . import adhoc  # lazy: adhoc imports events at the top of the module
         return adhoc.hook(args)
     event = args.event
     payload = {}
@@ -539,7 +539,7 @@ def hook(args):
         detail = args.url
     else:
         detail = claude.detail(payload)
-    from . import runs  # lazy: runs imports events at module level
+    from . import runs  # lazy: runs imports events at the top of the module
     card = link["card"]
     try:
         pin, why = gate(card, git_dir, event, payload, f"{config.muster_cli()} hook propose <file>")
@@ -690,7 +690,7 @@ def take(card, folder, name):
     pi and omp a person who types into the pane does not end a pipeline stop question; they tap a button.
     Returns (event, reason) when fed, else None. Every descriptor it opens is closed, whatever the entry is; a folder
     is removed when it is empty and left otherwise."""
-    from . import adhoc, pipeline  # lazy: both import events at module level
+    from . import adhoc, pipeline  # lazy: both import events at the top of the module
 
     match = EVENT_FILE.fullmatch(name)
     raw, why = None, None

@@ -50,7 +50,7 @@ DEFAULTS = {
     "project_status_value": "In Progress",  # the option it is set to
 }
 standalone = False  # True only in the `muster` console command (cli.standalone): files backend, no Hermes
-settings = dict(DEFAULTS)  # module-level; cli.main fills it; tests assign into it
+settings = dict(DEFAULTS)  # a module global; cli.main fills it; tests assign into it
 AUTO_LABEL = "automatic-approval"  # an auto_approvers entry's label when it names none
 AUTO_KEYS = {"login", "id", "label", "repos"}
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")

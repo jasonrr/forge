@@ -47,7 +47,7 @@ def unchecked(now):
 
 
 def entry(card, rec, file, now, waits):
-    from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at module level
+    from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at the top of the module
 
     launch, step, tasks, pr = rec["launch"], None, None, None
     if rec.get("pipeline"):

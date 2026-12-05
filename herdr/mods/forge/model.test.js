@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch, startWay, REFUSED } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, handOffArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -569,11 +569,11 @@ test("MUSTER_SCRIPT: runs against a stand-in engine, reads its status and the fl
   try {
     mkdirSync(`${dir}/bin`); mkdirSync(`${dir}/home`);
     assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // no command, no settings file
-    writeFileSync(`${dir}/bin/muster`, `#!/bin/sh\ncase "$1 $2" in "status --json") echo 'a warning'; echo '{"api": 1, "runs": [], "requests": []}';; "launch --help") echo 'usage: muster launch [--bug BUG] [--decide {ask,auto,yolo}] [--agent {claude}]';; *) exit 9;; esac\n`, { mode: 0o755 });
+    writeFileSync(`${dir}/bin/muster`, `#!/bin/sh\ncase "$1 $2" in "status --json") echo 'a warning'; echo '{"api": 1, "runs": [], "requests": []}';; "launch --help") echo 'usage: muster launch [--bug BUG] [--mode {ask,auto,yolo}] [--agent {claude}]';; *) exit 9;; esac\n`, { mode: 0o755 });
     assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // the command without its settings file
     writeFileSync(`${dir}/home/config.toml`, "");
     const v = musterView(musterEntry(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" })));
-    assert.deepEqual([v.backends, v.runs, v.has], [["files"], [], ["bug", "decide"]]);
+    assert.deepEqual([v.backends, v.runs, v.has], [["files"], [], ["bug", "mode"]]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
 test("kindFor and musterCmd: Herdr's agent key as the engine's kind; the program per backend", () => {
@@ -694,14 +694,14 @@ test("Start dialog: no file fields, and a start from an issue or a brief always 
   assert.doesNotMatch(main, /\b(startsFrom|handOffGap|docFor|HAND_OVER|designDoc|planDoc|writeBrief|handOffInput|fromNow|fillDocs)\b/);
   assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
   assert.equal((main.match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
-  assert.match(main, /LEVELS\.map\(/); assert.match(main, /WAYS\.map\(/);
+  assert.match(main, /MODES\.map\(/); assert.match(main, /WAYS\.map\(/);
   assert.doesNotMatch(main, /\bwayOf\(/); assert.doesNotMatch(main, /cannot take a hand-off/); assert.match(main, /startWay\(/);
   assert.doesNotMatch(main, /tally-dev-loop/); assert.match(main, /hooks\/dev-loop\.sh/);
 });
 
 test("Start: the two questions, the answer picked first, the line under Sandboxed, what Start sends to /forge:start", () => {
-  assert.equal(LEVEL_Q, "How much may it decide without you?");
-  assert.deepEqual(LEVELS, [["ask", "Ask", "It asks you each question."],
+  assert.equal(MODE_Q, "How much may it decide without you?");
+  assert.deepEqual(MODES, [["ask", "Ask", "It asks you each question."],
     ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
     ["yolo", "Yolo", "It also merges when the tests and the review pass."]]);
   assert.equal(WHERE, "Where does it work?");
@@ -709,18 +709,18 @@ test("Start: the two questions, the answer picked first, the line under Sandboxe
     ["handed-off", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]]);
   assert.equal(wayOf(null, buildWith("build-with: handed-off\n")), "handed-off"); assert.equal(wayOf(null, buildWith("build-with: together\n")), "together");
   assert.equal(wayOf(null, null), "together"); assert.equal(wayOf("together", "handed-off"), "together");
-  assert.equal(levelOf(null, null), "ask"); assert.equal(levelOf(null, "auto"), "auto"); assert.equal(levelOf("ask", "yolo"), "ask");
-  assert.equal(levelOf(null, decideOf("routing: on\ndecide: yolo\n")), "yolo"); assert.equal(levelOf(null, decideOf("decide: always\n")), "ask");
-  const bug = { number: 184, title: "Orchestrator answers twice", labels: [{ name: "bug" }] }, feat = { number: 179, title: "Show the level in Home", labels: [] };
+  assert.equal(modeFor(null, null), "ask"); assert.equal(modeFor(null, "auto"), "auto"); assert.equal(modeFor("ask", "yolo"), "ask");
+  assert.equal(modeFor(null, modeOf("routing: on\nmode: yolo\n")), "yolo"); assert.equal(modeFor(null, modeOf("mode: always\n")), "ask");
+  const bug = { number: 184, title: "Orchestrator answers twice", labels: [{ name: "bug" }] }, feat = { number: 179, title: "Show the mode in Home", labels: [] };
   assert.equal(sandboxedLine({ issue: bug }), "#184 is a bug. It finds the cause, then asks you: fix it, or leave it.");
   for (const issue of [feat, null]) assert.equal(sandboxedLine({ issue }), "It writes the design with you in a tab first. After your yes, it builds sandboxed.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: "docs/plans/2026-12-01-x.md", design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the plan docs/plans/2026-12-01-x.md.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: null, design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the approved design docs/decisions/2026-12-01-x.md.");
-  assert.equal(startArgs({ issue: bug, level: "auto" }), "#184 --decide auto --build-with together");
-  assert.equal(startArgs({ issue: bug, level: "yolo", agent: "codex" }), "#184 --decide yolo --hand-off --agent codex");
-  assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, level: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--decide ask --build-with together");
-  assert.equal(startArgs({ title: "Fix login", level: "auto", agent: "claude" }), "Fix login\n\n--decide auto --hand-off --agent claude");
-  assert.equal(taskFor("claude", "start", startArgs({ issue: bug, level: "auto", agent: "claude" })), "/forge:start #184 --decide auto --hand-off --agent claude");
+  assert.equal(startArgs({ issue: bug, mode: "auto" }), "#184 --mode auto --build-with together");
+  assert.equal(startArgs({ issue: bug, mode: "yolo", agent: "codex" }), "#184 --mode yolo --hand-off --agent codex");
+  assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, mode: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--mode ask --build-with together");
+  assert.equal(startArgs({ title: "Fix login", mode: "auto", agent: "claude" }), "Fix login\n\n--mode auto --hand-off --agent claude");
+  assert.equal(taskFor("claude", "start", startArgs({ issue: bug, mode: "auto", agent: "claude" })), "/forge:start #184 --mode auto --hand-off --agent claude");
 });
 
 test("Start: the choice, and an agent that cannot run sandboxed", () => {
@@ -748,11 +748,11 @@ test("a hand-off's launch arguments: one shape per start", () => {
   assert.deepEqual(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", issue: 42 }), [...head, "--plan", "docs/plans/x.md", "--agent", "claude", "--issue", "42"]);
   assert.deepEqual(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: " node --test show/*.test.mjs " }), [...head, "--brief", "/tmp/b.md", "--role", "coder", "--verify=node --test show/*.test.mjs", "--agent", "claude"]);
   assert.deepEqual(handOffArgv({ ...base, from: "bug", file: "/tmp/b.md" }), [...head, "--bug", "/tmp/b.md", "--agent", "claude"]);
-  assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md", decide: "auto" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude", "--decide", "auto"]);
-  assert.equal(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: "t", decide: "yolo" }).includes("--decide"), false);
-  assert.equal(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", decide: "ask" }).includes("--decide"), false);
-  assert.equal(decideOf("routing: on\ndecide: yolo\n"), "yolo"); assert.equal(decideOf("decide: auto"), "auto");
-  for (const t of ["decide: yolo please", "decide: always", "decide: always\ndecide: yolo", null]) assert.equal(decideOf(t), null); // the first line decides, as in the skills and the hook
+  assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md", mode: "auto" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude", "--mode", "auto"]);
+  assert.equal(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: "t", mode: "yolo" }).includes("--mode"), false);
+  assert.equal(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", mode: "ask" }).includes("--mode"), false);
+  assert.equal(modeOf("routing: on\nmode: yolo\n"), "yolo"); assert.equal(modeOf("mode: auto"), "auto");
+  for (const t of ["mode: yolo please", "mode: always", "mode: always\nmode: yolo", null]) assert.equal(modeOf(t), null); // the first line decides, as in the skills and the hook
 });
 
 test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {

@@ -24,10 +24,10 @@ from tests.test_runs import board, clone  # noqa: F401 - fixtures
 GREEN = [{"__typename": "CheckRun", "name": "t", "status": "COMPLETED", "conclusion": "SUCCESS"}]
 
 
-def at(p, decide):
-    """The run's level, as launch_run would have saved it (run.json's decide, which orchestrator.level reads)."""
+def at(p, mode):
+    """The run's mode, as launch_run would have saved it (run.json's mode, which orchestrator.mode reads)."""
     r = run(p)
-    r["decide"] = decide
+    r["mode"] = mode
     core.save_json(runs.run_dir(p["card"]) / "run.json", r)
 
 

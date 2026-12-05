@@ -627,7 +627,7 @@ def relaunch(run, prepare_text):
 
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
-               agent=None, bug=None, issue=None, card=None, deploy=None, decide=None, tasks=None, lands=None):
+               agent=None, bug=None, issue=None, card=None, deploy=None, mode=None, tasks=None, lands=None):
     """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
@@ -636,11 +636,11 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     issue: the GitHub issue number the run's pull request closes; branch may then be None.
     card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" card).
     deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
-    decide: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
+    mode: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
     tasks, lands: a plan's tasks with no plan file, on the pull request in lands; only conflicts.notice passes them.
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
-    from . import intake, pipeline  # lazy: pipeline imports adhoc at module level
+    from . import intake, pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     clone = Path(clone).expanduser().resolve()
     start = "plan" if plan else "design" if design else "bug" if bug is not None else role
@@ -649,10 +649,10 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                                "the run whose pull request closes it")
     if deploy is not None and bug is None:
         raise core.LaunchError("deploy goes with bug")
-    if decide is not None and decide not in orchestrator.LEVELS:
-        raise core.LaunchError(f"--decide is one of {', '.join(orchestrator.LEVELS)}")
-    if decide not in (None, "ask") and not (plan or design or bug is not None):
-        raise core.LaunchError("--decide goes with --plan, --design or --bug: only those runs ask questions an "
+    if mode is not None and mode not in orchestrator.MODES:
+        raise core.LaunchError(f"--mode is one of {', '.join(orchestrator.MODES)}")
+    if mode not in (None, "ask") and not (plan or design or bug is not None):
+        raise core.LaunchError("--mode goes with --plan, --design or --bug: only those runs ask questions an "
                                "orchestrator can answer")
     own = issue is not None and not branch  # the issue's own branch: config.require checked its prefix
     branch = branch or (f"{config.settings['branch_prefix']}{issue}" if own else None)
@@ -667,7 +667,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if role == "planner":
         raise core.LaunchError("--role planner runs only inside a pipeline (--design)")
     if role == "orchestrator":
-        raise core.LaunchError("--role orchestrator runs only inside a pipeline, at --decide auto or yolo")
+        raise core.LaunchError("--role orchestrator runs only inside a pipeline, at --mode auto or yolo")
     kind = agent or config.settings["agent_kind"]
     codex_home = None
     refused = (roles.host_refusal(kind) if kind in roles.ROLE_KINDS else
@@ -736,7 +736,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         if tasks is not None:  # a pipeline: branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any tier
             reach |= {pipeline.FIX_TIER, roles.reviewer_model(repo), *(t["model"] for t in tasks),
                       *(config.TIERS if design or bug is not None else ()),
-                      *((orchestrator.TIER,) if decide not in (None, "ask") else ())}
+                      *((orchestrator.TIER,) if mode not in (None, "ask") else ())}
         for each in reach:
             roles.tier(kind, each)
         adapter = core.adapter(kind)
@@ -819,8 +819,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             run["issue"] = issue
         if deploy is not None:
             run["deploy"] = deploy
-        if decide is not None:
-            run["decide"] = decide
+        if mode is not None:
+            run["mode"] = mode
         if lands is not None:
             run["lands"] = lands
         if role:
@@ -895,7 +895,7 @@ def branch_holder(repo, branch):
 
 def read_design(clone, design):
     """(file name, text) of a design file, or LaunchError: checked before any card."""
-    from . import pipeline  # lazy: pipeline imports adhoc at module level
+    from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     source = clone / Path(design).expanduser()
     if not DESIGN_NAME.fullmatch(source.name):
@@ -919,7 +919,7 @@ def design_slug(branch):
 
 def read_bug(path):
     """The text of a bug report file, or LaunchError: checked before any card."""
-    from . import pipeline  # lazy: pipeline imports adhoc at module level
+    from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     try:
         text = Path(path).expanduser().read_text()
@@ -948,7 +948,7 @@ def launch(args):
         run = launch_run(args.cwd, args.branch, args.title, args.brief, args.base,
                          args.model, getattr(args, "role", None), getattr(args, "verify", None), plan, design,
                          getattr(args, "agent", None), bug=read_bug(bug) if bug else None,
-                         issue=getattr(args, "issue", None), decide=getattr(args, "decide", None))
+                         issue=getattr(args, "issue", None), mode=getattr(args, "mode", None))
     except runs.ERRORS as error:
         print(f"muster launch: {' '.join(str(error).split())}", file=sys.stderr)
         return 1
@@ -976,7 +976,7 @@ def recover(card, resend=False, adopt=False):
             step = "card"
             status = launcher.recoverable(card)
             if run.get("pipeline"):
-                from . import pipeline  # lazy: pipeline imports adhoc at module level
+                from . import pipeline  # lazy: pipeline imports adhoc at the top of the module
 
                 step = "launch"  # a launch that failed before its first session: launched is false, the flush waits
                 pipeline.begin(run, pipeline.load(card))

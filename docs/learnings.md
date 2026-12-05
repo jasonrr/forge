@@ -635,3 +635,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## glossary-renames (PR #306, 2026-12-05)
 
 - A guard script that runs `git grep` inside `if` reads exit 128 (bad regex, bad path) as "no match" → it prints OK having checked nothing; a guard test must fail on an exit above 1 (#307).
+
+## glossary-mode (PR #309, 2026-12-05)
+
+- A capability probe with `grep -q -- --<flag>` matches any longer flag with that prefix (`--mode` in `--model`), and argparse then reads the new flag as an abbreviation of the old one → probe a flag with `grep -qw`.
+- A one-time rewrite script that uses `sed -i` silently fails on a symlink on macOS, and an `&&` list hides the failure from `set -e` → write through the link (`sed > tmp; cat tmp > f`) on its own lines, and test the script on a symlink, a broken file and a missing path.

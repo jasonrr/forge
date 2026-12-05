@@ -21,11 +21,11 @@ STUCK = "the coder changed nothing for this task"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 
 
-def launched(board, clone, srt, tmp_path, monkeypatch, decide):
+def launched(board, clone, srt, tmp_path, monkeypatch, mode):
     p = fakes(board, srt, monkeypatch)
     plan = tmp_path / "plan.md"
     plan.write_text(PLAN)
-    p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), decide=decide)["card"]
+    p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan), mode=mode)["card"]
     p["typed"] = []  # later questions are typed into the live session (decisions.type_prompt): recorded here
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: p["typed"].append((rec["pane"], text)))
     return p

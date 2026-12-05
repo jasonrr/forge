@@ -67,7 +67,7 @@ ROLES = {
         "prompt": "role-planner",
     },
     "orchestrator": {
-        # Answers the run's questions within the level the human chose (docs/decisions/2026-12-01-orchestrator.md).
+        # Answers the run's questions within the mode the human chose (docs/decisions/2026-12-01-orchestrator.md).
         # Shut in like a reviewer, minus loopback; writes its own folder and {cache}, which is every kind's TMPDIR
         # ({cache}/tmp: role_prepare's env.sh, role_env) and where a pi or omp role reports its turns ({cache}/events).
         # No other contract names {orchestrator}, and roles.hidden() hides muster's data folder, which holds it, from

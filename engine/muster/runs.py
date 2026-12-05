@@ -142,7 +142,7 @@ def drain(card, wait=False):
     An issue run's events (no run.json) are replayed by events.replay and need no ack. False when
     another hook or the flush held the lock (`wait` blocks for it instead).
     """
-    from . import adhoc  # lazy: adhoc imports runs at module level
+    from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     directory = run_dir(card)
     with open(directory / "lock", "w") as lock:
@@ -207,7 +207,7 @@ def host_block(card, directory, agent, flagged, flag, **issue):
     - Only a positive reading (working, or ready) ends the block: a gone pane or an unknown status is no news, and
       while the host still shows the block no second card opens, even after the human closed the first.
     The caller has checked that nothing is queued. directory holds the run's wait marker; issue as for enqueue."""
-    from . import adhoc  # lazy: adhoc imports runs at module level
+    from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     status = (agent or {}).get("agent_status")
     wait = (directory / core.WAIT_KIND).exists()
@@ -272,7 +272,7 @@ def flush_command(args=None):
 
 
 def flush(args=None):
-    from . import adhoc, conflicts, pipeline  # lazy: they import runs at module level
+    from . import adhoc, conflicts, pipeline  # lazy: they import runs at the top of the module
 
     core.prepare_env()
     runs_dir().mkdir(parents=True, exist_ok=True)

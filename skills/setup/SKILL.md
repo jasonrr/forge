@@ -11,7 +11,7 @@ You are configuring, never assuming. This skill writes one file in the repo — 
 
 Look for both files in the main checkout, as every path in these steps is: a linked worktree has no copy of an ignored one, and a file you do not see is one you would overwrite.
 
-If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work is handed over (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `decide` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
+If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work is handed over (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `mode` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
 
@@ -63,7 +63,7 @@ If `command -v muster` succeeds, `muster status --json` fails and `${MUSTER_HOME
 
 ## 3c. How much an agent decides
 
-Ask this whether or not section 3b asked anything: the level also holds for work done in a session (Full access). Ask (use AskUserQuestion when available), in exactly these words:
+Ask this whether or not section 3b asked anything: the mode also holds for work done in a session (Full access). Ask (use AskUserQuestion when available), in exactly these words:
 
 > How much may an agent decide without you?
 >
@@ -71,9 +71,9 @@ Ask this whether or not section 3b asked anything: the level also holds for work
 > - **Auto.** It takes the usual answer for small questions. The design and the merge stay yours.
 > - **Yolo.** It also merges when the tests and the review pass.
 
-Write the answer as the exact line `decide: ask`, `decide: auto` or `decide: yolo`.
+Write the answer as the exact line `mode: ask`, `mode: auto` or `mode: yolo`.
 
-Say what the key is, in one line: it is the level every skill and the Herdr panel start from, not a lock. A level the human says in a session, or `--decide` on /forge:start, wins over it.
+Say what the key is, in one line: it is the mode every skill and the Herdr panel start from, not a lock. A mode the human says in a session, or `--mode` on /forge:start, wins over it.
 
 ## 4. Reviewer lenses — scan, propose, confirm
 
@@ -88,7 +88,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
     builder-model: opus
     codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
     build-with: together
-    decide: ask
+    mode: ask
 
     ## Lenses
     - correctness: ...
