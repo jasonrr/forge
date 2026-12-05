@@ -518,18 +518,18 @@ def recheck_brief(task, fix, out, lens_text, note=None):
     return reviewer_brief({"text": text}, fix["base"], out, lens_text, note)
 
 
-def parked_findings(state):
-    """[(issue URL, findings)] for every filing park made in this run, in task order."""
-    return [(t["parked"], each) for t in state["tasks"] if t.get("parked") for each in t.get("parked_filed", [])]
+def unfixed_findings(state):
+    """[(issue URL, findings)] for every filing file_unfixed made in this run, in task order."""
+    return [(t["issue"], each) for t in state["tasks"] if t.get("issue") for each in t.get("issue_findings", [])]
 
 
-def branch_brief(lens, base, out, note=None, parked=()):
-    """parked: what parked_findings(state) returns. A reviewer is shut in and cannot read an issue, so the brief quotes the
+def branch_brief(lens, base, out, note=None, unfixed=()):
+    """unfixed: what unfixed_findings(state) returns. A reviewer is shut in and cannot read an issue, so the brief quotes the
     findings each issue holds."""
-    known = ("\n\n## Findings already parked\n\nThe quoted findings below were left open at a task's round limit and "
+    known = ("\n\n## Findings already in an issue\n\nThe quoted findings below were left open at a task's round limit and "
              "are filed in the issue named above them. Do not report a finding that is already among them, unless under your "
              "lens it is a p1. "
-             + DATA_NOTE + "".join(f"\n\n{url}\n{quoted(found)}" for url, found in parked)) if parked else ""
+             + DATA_NOTE + "".join(f"\n\n{url}\n{quoted(found)}" for url, found in unfixed)) if unfixed else ""
     return (f"Review the whole branch, `git diff origin/{base}...HEAD`, through one lens, {lens[0]}: {lens[1]}\n\n"
             f"Write your findings to `{out}`." + known + (_note(_NOTE, note) if note else ""))
 
@@ -562,16 +562,16 @@ def deviations(state):
         what = "none" if not t["rounds"] else (f"{t['rounds']} fix round{'' if t['rounds'] == 1 else 's'} after a failed "
                                                "check or a review finding")
         notes = []
-        if t.get("parked"):  # get: a task saved before this key. park's issue: the URL, as forge's build writes it
-            what += "; the review's open findings were parked at the round limit, none of them a p1"
-            notes.append(t["parked"])
+        if t.get("issue"):  # get: a task saved before this key. file_unfixed's issue: the URL, as forge's build writes it
+            what += "; the review's open findings were put in an issue at the round limit, none of them a p1"
+            notes.append(t["issue"])
         if t["p3"]:
             notes.append(f"p3 notes in the pull request comment \"Task {t['n']}: notes from the review, not fixed\"")
-        parked = " and ".join(notes) or "none"
-        out.append(f"- T{t['n']} commit {(t.get('head') or 'unknown')[:7]} — deviation: {what} — parked: {parked}")
+        unfixed = " and ".join(notes) or "none"
+        out.append(f"- T{t['n']} commit {(t.get('head') or 'unknown')[:7]} — deviation: {what} — not fixed: {unfixed}")
     if state.get("fix_head"):
         out.append(f"- review commit {state['fix_head'][:7]} — deviation: one fix round for the branch review's p1 "
-                   "findings — parked: none")
+                   "findings — not fixed: none")
     return out
 
 
@@ -827,7 +827,7 @@ def begin(run, state):
             out = directory / "scratch" / f"findings-{lens[0]}.json"
             out.unlink(missing_ok=True)
             start_session(run, state, "reviewer", roles.reviewer_model(run["repo"]),
-                          branch_brief(lens, run["base"], str(out), state["note"], parked_findings(state)),
+                          branch_brief(lens, run["base"], str(out), state["note"], unfixed_findings(state)),
                           out=str(out),
                           label=f"branch-{lens[0]}")
         return
@@ -1479,7 +1479,7 @@ def conclude_step(run, state):
         # record's own commit to it. The head saved is the pull request's, as GitHub has it now.
         head = pr.get("headRefOid")
         state["verdict"] = {"head": head,
-                            "clean": state.get("blocking") == 0 and state["rereview_base"] is None and not parked_findings(state)
+                            "clean": state.get("blocking") == 0 and state["rereview_base"] is None and not unfixed_findings(state)
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
         if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), BUILD_HEADER, None):
@@ -1613,14 +1613,14 @@ def fix_it(run, state):
 
 def fix(run, state, feedback, found=None):
     """One more fix round for the task, or the end of them. found: the blocking findings of a review, None after a
-    failed check or a task's first review (never parked: no fix round has run on those findings yet)."""
+    failed check or a task's first review (never put in an issue: no fix round has run on those findings yet)."""
     task = state["tasks"][state["at"]]
     state["feedback"] = feedback
     if task["rounds"] >= task.get("rounds_allowed", MAX_ROUNDS):
         task["at_limit"] = True  # retry grants a round only after this, not after another stop in the last round
         save(run["card"], state)
-        if found and not any(f["severity"] == "p1" for f in found) and lands.parks(run):
-            return park(run, state, task, found)
+        if found and not any(f["severity"] == "p1" for f in found) and lands.may_file_unfixed(run):
+            return file_unfixed(run, state, task, found)
         stop(run, state, f"task {task['n']} is still failing after {MAX_ROUNDS} fix rounds", "task-rounds")
     else:
         task["rounds"] += 1
@@ -1630,7 +1630,7 @@ def fix(run, state, feedback, found=None):
         goto(run, state, "coder")
 
 
-def parked_issue(run, task, found, pr):
+def unfixed_issue(run, task, found, pr):
     """(title, body) of the issue that holds what a task's review still reports at the round limit. The findings are
     in a code fence, as in every comment muster posts: an agent wrote them."""
     n = task["n"]
@@ -1640,41 +1640,41 @@ def parked_issue(run, task, found, pr):
     return title, f"{body}\n\nFrom PR #{pr.rstrip('/').rsplit('/', 1)[-1]} {pr}"
 
 
-def park(run, state, task, found):
+def file_unfixed(run, state, task, found):
     """At the round limit with no p1 open, rule as forge's build skill does (skills/build/SKILL.md step 4): the open
     findings go into one GitHub issue, its link into a pull request comment and the task's Deviations bullet, and
-    the task is ticked. task["parked"] is the issue's URL and task["parked_filed"] every list of findings filed in
+    the task is ticked. task["issue"] is the issue's URL and task["issue_findings"] every list of findings filed in
     it, each saved before anything else is done, so a repeat files nothing twice. A task can come here again with
     other findings (a stop after the issue was opened, then Retry): those are added to the same issue as a comment,
     and each filing has its own pull request comment.
     ponytail: a crash between gh's call and that save files the same findings again on the next flush; read the
     issue back first if that ever happens."""
     n = task["n"]
-    filed = task.setdefault("parked_filed", [])
+    filed = task.setdefault("issue_findings", [])
     try:
         if found not in filed:
-            if task.get("parked"):
-                publish.issue_comment(run, task["parked"], comment(
+            if task.get("issue"):
+                publish.issue_comment(run, task["issue"], comment(
                     f"After one more fix round the review of task {n} reported these. None is a p1, so the build went "
                     "on without fixing them.", found))
             else:
                 pr = publish.pr_url(run)
                 if pr is None:
                     raise core.LaunchError("the run has no open pull request")
-                task["parked"] = publish.open_issue(run, *parked_issue(run, task, found, pr))
+                task["issue"] = publish.open_issue(run, *unfixed_issue(run, task, found, pr))
             filed.append(found)
             save(run["card"], state)
         for k, each in enumerate(filed):  # every filing, also one whose comment an earlier try could not post
-            publish.comment(run, comment(f"Task {n}: findings left at the round limit, parked in {task['parked']}", each),
-                            f"task-{n}-parked" + (f"-{k + 1}" if k else ""))
+            publish.comment(run, comment(f"Task {n}: findings left at the round limit, now in {task['issue']}", each),
+                            f"task-{n}-unfixed" + (f"-{k + 1}" if k else ""))
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds: {adhoc.said(error)}", "task-rounds")
     except core.CommandError as error:
         if found in filed:  # they are in the issue: the next flush repeats the comments and the tick
-            runs.log(f"{run['card']} pipeline: task {n} parked in {task['parked']}, not commented yet: {error}")
+            runs.log(f"{run['card']} pipeline: task {n} put in {task['issue']}, not commented yet: {error}")
             return
         return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds, and its open findings "
-                                f"could not be parked in an issue: {adhoc.last_line(error)}")
+                                f"could not be put in an issue: {adhoc.last_line(error)}")
     tick(run, state, task)
 
 

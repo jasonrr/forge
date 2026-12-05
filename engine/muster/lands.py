@@ -34,8 +34,8 @@ def task_name(run, task):
     return task["title"] if run.get("lands") else f"Task {task['n']}"
 
 
-def parks(run):
-    """Whether findings with no p1 left at a task's round limit may be parked in an issue and the task ticked. Never in
+def may_file_unfixed(run):
+    """Whether findings with no p1 left at a task's round limit may be put in an issue and the task ticked. Never in
     a conflict run: a resolution a review still blocks is not landed, the run asks instead."""
     return not run.get("lands")
 

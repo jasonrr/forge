@@ -134,7 +134,7 @@ blocked and says so.
 | `operating_profile` | `""` | The Hermes profile Muster runs as. Empty: the profile it is enabled in. See [Operating profile](#operating-profile). |
 | `coordinator_name` | `Coordinator` | The name Muster's messages give your Hermes agent ("Ella is reviewing design v2"). |
 | `button_hints` | `true` | `false` drops the "What each button does" list and the input hints from decision cards. The recommendation, the feedback, the reason and the deploy line always stay. |
-| `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. That login must be able to push to every repository muster publishes to: a plan, design or coder launch is refused when it cannot. It must also be able to open issues and comment on them: findings parked at a task's round limit go into an issue. |
+| `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. That login must be able to push to every repository muster publishes to: a plan, design or coder launch is refused when it cannot. It must also be able to open issues and comment on them: findings not fixed at a task's round limit go into an issue. |
 | `notes_dir` | `""` | Where [production notes](#production-notes) live. Empty means `$HERMES_HOME/plugin-data/muster/repos`. |
 | `workflow_prompt_file` | `""` | A non-empty file that replaces [`prompts/builder-workflow.md`](../../engine/prompts/builder-workflow.md) in every brief. |
 
@@ -381,7 +381,7 @@ hold:
 
 1. A clean verdict from a branch review that ran every lens. The run is a pipeline run, the review reported no p1 and
    no p2, nothing was skipped, and the pull request is still at the commit the pipeline finished at. A sent-back
-   revision, a small job and a run of the old builder are never clean. A run with findings parked at a task's round
+   revision, a small job and a run of the old builder are never clean. A run with findings not fixed at a task's round
    limit is not clean either: it waits for a tap.
 2. Green checks. GitHub's merge state is clean and every check on the head has passed. Branch protection is never
    bypassed.

@@ -49,8 +49,8 @@ def test_a_conflict_run_names_its_task_by_title():
     assert lands.task_name(LANDS, task) == "Resolve the conflicts of PR #9 with main"
 
 
-def test_a_conflict_run_never_parks():
-    assert lands.parks(RUN) and not lands.parks(LANDS)
+def test_a_conflict_run_never_files_unfixed():
+    assert lands.may_file_unfixed(RUN) and not lands.may_file_unfixed(LANDS)
 
 
 def test_a_conflict_runs_stop_offers_no_skip_and_says_the_pull_request_keeps_its_conflicts():
