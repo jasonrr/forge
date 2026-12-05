@@ -1367,7 +1367,7 @@ def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leav
 def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(standalone_home, tmp_path, monkeypatch,
                                                                            capsys):
     import muster.cli as cli
-    import muster.ledger as ledger
+    import muster.files_backend as files_backend
 
     assert cli.standalone(["decisions", "list", "--json"]) == 0  # loads the files backend's config
     assert "blocked" in json.loads(capsys.readouterr().out)
@@ -1392,7 +1392,7 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
     assert cli.standalone(["decisions", "list", "--json"]) == 0
     [blocked] = json.loads(capsys.readouterr().out)["blocked"]
     assert blocked["reason"] == "The agent is blocked: auth: Login reached its time limit · Please run /login."
-    assert ledger.load(config.settings["board"], card)["status"] == "ready"
+    assert files_backend.load(config.settings["board"], card)["status"] == "ready"
 
 
 ASKED = f"/bin/muster hook --card {CARD} notification <<'MUSTER_QUESTION'\nWhich file name?\nMUSTER_QUESTION"

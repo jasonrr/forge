@@ -7,7 +7,7 @@ import time
 
 import pytest
 
-from muster import adhoc, cli, config, core, decisions, launcher, ledger, pipeline, progress, release, runs, status
+from muster import adhoc, cli, config, core, decisions, launcher, files_backend, pipeline, progress, release, runs, status
 
 PIPE, OLD, BLOCKED = "t_ad4cb79d", "t_c0b1c2d3", "t_5e6f7a8b"
 
@@ -19,7 +19,7 @@ def home(standalone_home):
 
 
 def card(cid, state="ready", title="T", **fields):
-    ledger.save(config.settings["board"], {
+    files_backend.save(config.settings["board"], {
         "id": cid, "title": title, "body": "", "status": state, "assignee": None, "created_at": int(time.time()),
         "created_by": "", "key": None, "block_kind": None, "kinds_blocked": [], "events": 0, "comments": [], "subs": [],
         **fields})

@@ -11,9 +11,9 @@ def cards():
     """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
     block_kind, comments. Under Hermes the cards come from hermes_private.task_rows."""
     if config.standalone:
-        from . import ledger
+        from . import files_backend
 
-        return [c for c in ledger.cards(config.settings["board"]) if c["status"] != "archived"]
+        return [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
     found = []
     for card, title, status, key, kind in hermes_private.task_rows(core.board_db()):
         comments = []

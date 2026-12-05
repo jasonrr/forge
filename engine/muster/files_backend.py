@@ -1,4 +1,4 @@
-"""The standalone ledger: `hermes kanban --board <b> ...` over one JSON file per card.
+"""The files backend: `hermes kanban --board <b> ...` over one JSON file per card.
 
 `call(board, args)` takes the argv after `--board <b>` and returns the stdout the real CLI would print; a refusal
 is a core.CommandError. tests/test_kanban_contract.py runs the same cases against both backends.
@@ -23,7 +23,7 @@ class Parser(argparse.ArgumentParser):
 
 
 def root(board):
-    return config.data_dir() / "ledger" / board
+    return config.data_dir() / "cards" / board
 
 
 @contextlib.contextmanager
@@ -56,7 +56,7 @@ def cards(board):
             rec = json.loads(path.read_text())
             rec["created_at"]
         except (OSError, ValueError, KeyError, TypeError):
-            core.log("ledger", f"skipped unreadable card file {path.name}")  # one foreign file must not break every list
+            core.log("files_backend", f"skipped unreadable card file {path.name}")  # one foreign file must not break every list
             continue
         found.append(rec)
     return sorted(found, key=lambda rec: rec["created_at"])

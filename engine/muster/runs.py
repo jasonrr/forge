@@ -83,9 +83,9 @@ def wait_card(directory):
 def last_event(card):
     """Id of the card's newest blocked or completed event, read-only from the board db; 0 if none."""
     if config.standalone:
-        from . import ledger
+        from . import files_backend
 
-        return ledger.last_event(config.settings["board"], card)
+        return files_backend.last_event(config.settings["board"], card)
     with contextlib.closing(sqlite3.connect(f"file:{core.board_db()}?mode=ro", uri=True)) as db:
         row = db.execute("SELECT max(id) FROM task_events WHERE task_id = ? AND kind IN ('blocked', 'completed')",
                          (card,)).fetchone()

@@ -907,7 +907,7 @@ test("archivable: only a blocked files-backend run with nothing asked and no rel
   assert.equal(archivable(r("ended"), [{ id: "r1" }]), false); // an open request keeps its run
   assert.equal(archivable(r("ended", { release: { state: "merged" } })), false);
   assert.equal(archivable(r("ended", { release: { state: "live" } })), true);
-  assert.equal(archivable(r("ended", { backend: "hermes" })), false); // `muster ledger` is the files backend's only
+  assert.equal(archivable(r("ended", { backend: "hermes" })), false); // `muster card` is the files backend's only
   assert.equal(archivable(null), false);
-  assert.deepEqual(musterCmd("files", archiveArgv(r("ended"))), ["muster", ["ledger", "archive", "t_1"]]);
+  assert.deepEqual(musterCmd("files", archiveArgv(r("ended"))), ["muster", ["card", "archive", "t_1"]]);
 });

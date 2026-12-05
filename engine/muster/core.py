@@ -220,9 +220,9 @@ def run(argv, env=None, timeout=300):
 
 def kanban(*args):
     if config.standalone:
-        from . import ledger
+        from . import files_backend
 
-        return ledger.call(config.settings["board"], list(args))
+        return files_backend.call(config.settings["board"], list(args))
     return run(["hermes", "kanban", "--board", config.settings["board"], *args])
 
 
@@ -236,7 +236,7 @@ def prepare_env():
 def board_exists():
     """The kanban board must exist before the first tick: a missing board is a CommandError on every call."""
     if config.standalone:
-        return  # the ledger directory is made on first use
+        return  # the cards directory is made on first use
     board = config.settings["board"]
     try:
         boards = [b.get("slug") for b in json.loads(run(["hermes", "kanban", "boards", "list", "--json"]))]

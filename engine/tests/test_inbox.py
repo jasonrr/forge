@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from muster import cli, config, core, decisions, events, inbox, ledger, runs
+from muster import cli, config, core, decisions, events, inbox, files_backend, runs
 
 PROPOSAL = {"version": 1, "sha": "a" * 12}
 
@@ -38,9 +38,9 @@ def build():
 
 
 def card(key, status="ready"):
-    made = json.loads(ledger.call(config.settings["board"], ["create", "--idempotency-key", key, "--json", "--", key]))
+    made = json.loads(files_backend.call(config.settings["board"], ["create", "--idempotency-key", key, "--json", "--", key]))
     if status != "ready":
-        ledger.call(config.settings["board"], ["complete", made["id"], "--summary", "s"])
+        files_backend.call(config.settings["board"], ["complete", made["id"], "--summary", "s"])
     return made
 
 
@@ -97,7 +97,7 @@ def test_a_builder_pane_cannot_answer(home, capsys, monkeypatch):
     monkeypatch.setenv("MUSTER_PANE", "1")
     code, _, err = run(capsys, "decisions", "answer", rid, "--choice", "pg")
     assert code == 2 and "pane" in err and decisions.load(rid)["status"] == "open"
-    assert run(capsys, "ledger", "show", "t_x")[0] == 2
+    assert run(capsys, "card", "show", "t_x")[0] == 2
 
 
 def test_answer_under_hermes_exits_2_and_records_nothing(home, capsys):
@@ -250,7 +250,7 @@ def test_a_malformed_review_key_and_a_foreign_ledger_file_are_skipped(home, caps
     made = card("ok", "done")
     (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
     (config.data_dir() / "runs" / made["id"] / "run.json").write_text("{}")
-    root = ledger.root(config.settings["board"])
+    root = files_backend.root(config.settings["board"])
     (root / "junk.json").write_text("{not json")
     (root / "t_00000000.json").write_text("{}")  # no created_at
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
@@ -270,23 +270,23 @@ def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, ca
 def test_a_blocked_card_is_listed_with_its_reason(home, capsys):
     made = card("k")
     card("fine")  # a card that is not blocked stays out
-    ledger.call(config.settings["board"], ["block", made["id"], "launch failed", "--kind", "capability"])
+    files_backend.call(config.settings["board"], ["block", made["id"], "launch failed", "--kind", "capability"])
     blocked = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert blocked == [{"card": made["id"], "title": "k", "block_kind": "capability", "reason": "launch failed"}]
     assert "launch failed" in run(capsys, "decisions", "list")[1]
 
 
-def test_ledger_shows_a_card(home, capsys):
+def test_card_shows_a_card(home, capsys):
     made = card("k")
-    code, out, _ = run(capsys, "ledger", "show", made["id"], "--json")
+    code, out, _ = run(capsys, "card", "show", made["id"], "--json")
     assert code == 0 and json.loads(out)["task"]["id"] == made["id"]
 
 
-def test_ledger_under_hermes_is_refused(home, capsys):
+def test_card_under_hermes_is_refused(home, capsys):
     config.standalone = False
     args = argparse.ArgumentParser()
     cli.setup(args)
-    assert inbox.ledger_cmd(args.parse_args(["ledger", "show", "t_1"])) == 2
+    assert inbox.card_cmd(args.parse_args(["card", "show", "t_1"])) == 2
     assert "hermes kanban" in capsys.readouterr().err
 
 

@@ -13,7 +13,7 @@ mkdir -p scripts engine/muster
 cp "$here/publish.sh" scripts/publish.sh
 printf '#!/usr/bin/env bash\nexit "${CI_EXIT:-0}"\n' > scripts/ci-passed.sh
 printf '#!/usr/bin/env bash\necho "$KANBAN_LIVE $*" > "$REC"\n' > scripts/test-engine.sh
-echo a > engine/muster/ledger.py; echo a > engine/muster/core.py; echo a > README
+echo a > engine/muster/files_backend.py; echo a > engine/muster/core.py; echo a > README
 git add -A; git commit -q -m init; git push -q origin HEAD:main HEAD:production
 
 prod() { git -C "$t/origin.git" rev-parse production; }

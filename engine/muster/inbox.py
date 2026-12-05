@@ -1,4 +1,4 @@
-"""`muster decisions` and `muster ledger`: the human's side of muster's requests, from a command line.
+"""`muster decisions` and `muster card`: the human's side of muster's requests, from a command line.
 
 Standalone has no chat channel, so the person (or the coordinator for them) lists the open requests and answers them
 here, through the same request files and the same gateway.shape/compose the channels use."""
@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, events, gateway, ledger
+from . import config, core, decisions, events, gateway, files_backend
 
 ID = re.compile(r"[0-9a-f]{16}")
 STALE = gateway.STALE
@@ -130,7 +130,7 @@ def blocked(cards):
 def list_(args):
     out = {"api": core.API, "requests": requests()}
     if config.standalone:
-        cards = [c for c in ledger.cards(config.settings["board"]) if c["status"] != "archived"]
+        cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
         out.update(reviews=reviews(cards), blocked=blocked(cards))
     if args.json:
         print(json.dumps(out))
@@ -298,12 +298,12 @@ def main(args):
     return {"list": list_, "show": show, "answer": answer}[args.decisions_command](args)
 
 
-def ledger_cmd(args):
-    """`muster ledger <hermes kanban args>`: any kanban verb (the coordinator mostly needs show, comment, complete)."""
+def card_cmd(args):
+    """`muster card <hermes kanban args>`: any kanban verb (the coordinator mostly needs show, comment, complete)."""
     if not config.standalone:
         return fail("use hermes kanban")
     if os.environ.get("MUSTER_PANE"):
-        return fail("an agent pane cannot use the ledger")
+        return fail("an agent pane cannot use the cards")
     try:
         print(core.kanban(*args.args))
     except core.CommandError as error:
