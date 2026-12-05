@@ -2314,6 +2314,17 @@ def test_telegram_shows_an_upload_error_redacted(hermes, monkeypatch):
     assert "AAH-SECRET" not in sent()[-1]["text"] and "api.telegram.org/bot*/sendDocument" in sent()[-1]["text"]
 
 
+def test_telegram_hides_a_secret_hermes_does_not_know_in_an_upload_error(hermes, monkeypatch):
+    tg_design()
+
+    async def refused(label, path, chat_id, reply_to, metadata, media_key, build_kwargs, on_error):
+        return await on_error(RuntimeError("proxy http://muster:hunter2@proxy.example refused"))
+
+    monkeypatch.setattr(telegram.T.adapter, "_send_local_file", refused)
+    run(gateway.scan())
+    assert "hunter2" not in sent()[-1]["text"] and "http://muster:[redacted]@proxy.example" in sent()[-1]["text"]
+
+
 def test_telegram_does_not_reread_the_design_once_every_file_arrived(hermes, monkeypatch):
     from muster import events
     req = tg_design()

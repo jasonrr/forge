@@ -9,6 +9,8 @@ import contextlib
 import sqlite3
 from types import SimpleNamespace
 
+from . import redact
+
 
 def task_rows(board_db):
     """(id, title, status, idempotency_key, block_kind) of every card not archived, oldest first, read-only.
@@ -101,14 +103,14 @@ async def send_document(adapter, chat_id, path, name, caption, metadata=None):
     delivered file from a failed one, and would claim documents the human never got. This goes through the same send
     shell (`_send_local_file`, telegram_media_flood.py:114: existence check, open, topic routing and retry in `_send_media`) with
     an `on_error` that returns the failure instead of the notice. Wanted upstream: `send_document` reporting a failed
-    upload as `success=False` (the notice may still post). The failure text is redacted with Hermes's public
-    `agent.redact.redact_sensitive_text`, since muster shows it on the card.
+    upload as `success=False` (the notice may still post). The failure text is redacted with muster's own
+    `redact.secrets`, then with Hermes's public `agent.redact.redact_sensitive_text`, since muster shows it on the card.
     """
     async def failed(caught):  # redacted as Hermes redacts its Telegram errors (adapter.py:32): they reach the chat
         try:
             from agent.redact import redact_sensitive_text
 
-            error = redact_sensitive_text(str(caught), force=True) or type(caught).__name__
+            error = redact_sensitive_text(redact.secrets(str(caught)), force=True) or type(caught).__name__
         except Exception:  # noqa: BLE001 - as Hermes: never show an unredacted error
             error = "<telegram error redacted>"
         return SimpleNamespace(success=False, message_id=None, error=error)
