@@ -5,7 +5,7 @@ description: Turn an approved design into an executable plan — authored as doc
 
 # Plan
 
-Write a plan a fresh agent with zero context can execute. Every ambiguity you leave becomes a wrong guess by an coder that never saw this conversation.
+Write a plan a fresh agent with zero context can execute. Every ambiguity you leave becomes a wrong guess by a coder that never saw this conversation.
 
 A design is required input: an uncommitted `docs/decisions/YYYY-MM-DD-<slug>.md` (`git status --porcelain docs/decisions` lists it) or one the user names. If none exists, run /forge:brainstorm first — do not write a plan from a cold request.
 
