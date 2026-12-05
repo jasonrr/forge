@@ -50,6 +50,21 @@ export function kind(issue) {
   return null;
 }
 
+// Every label name of an issue, in the issue's own order. A label arrives as {name} or as a plain string.
+export function labelNames(issue) {
+  return (issue?.labels ?? []).map((l) => (typeof l === "string" ? l : l?.name)).filter(Boolean);
+}
+// The issues that have every picked label. No picked label: all of them.
+export function withLabels(issues, picked) {
+  return picked.length ? issues.filter((i) => { const names = labelNames(i); return picked.every((p) => names.includes(p)); }) : issues;
+}
+// [name, count] for each label of these issues, most used first, then by name.
+export function labelCounts(issues) {
+  const counts = new Map();
+  for (const i of issues) for (const n of new Set(labelNames(i))) counts.set(n, (counts.get(n) ?? 0) + 1);
+  return [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
 // `## Task N` + next-line **title** from the plan, ticked from the PR body's `- [x] TN`.
 export function planTasks(planText, prBody) {
   const ticked = new Set([...(prBody ?? "").matchAll(/^- \[[xX]\] T(\d+)\b/gm)].map((m) => Number(m[1])));
@@ -520,7 +535,7 @@ export function homeRow(lane, it, now = Date.now()) {
 }
 // An open issue of the shown repo's backlog as a dense row.
 export function backlogRow(i, now = Date.now()) {
-  const k = kind(i) ?? (isAgentIssue(i) ? "agent" : null);
+  const k = labelNames(i).join(" · ") || (isAgentIssue(i) ? "agent" : null);
   return { key: `backlog:#${i.number}`, lane: "backlog", dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: [k, age(Date.parse(i.createdAt) / 1000, now)].filter(Boolean).join(" · "), url: i.url ?? null };
 }
 

@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -914,4 +914,41 @@ test("archivable: only a blocked files-backend run with nothing asked and no rel
   assert.equal(archivable(r("ended", { backend: "hermes" })), false); // `muster card` is the files backend's only
   assert.equal(archivable(null), false);
   assert.deepEqual(musterCmd("files", archiveArgv(r("ended"))), ["muster", ["card", "archive", "t_1"]]);
+});
+
+test("labelNames: every label of an issue, in its own order", () => {
+  assert.deepEqual(labelNames({ labels: [{ name: "bug" }, { name: "ready-for-agent" }] }), ["bug", "ready-for-agent"]);
+  assert.deepEqual(labelNames({ labels: ["bug", { name: "" }, null] }), ["bug"]);
+  assert.deepEqual(labelNames({}), []);
+  assert.deepEqual(labelNames(null), []);
+});
+
+test("withLabels: keeps the issues that have every picked label", () => {
+  const a = { number: 1, labels: [{ name: "bug" }, { name: "ready-for-agent" }] }, b = { number: 2, labels: [{ name: "bug" }] }, c = { number: 3, labels: [] };
+  assert.deepEqual(withLabels([a, b, c], []), [a, b, c]);
+  assert.deepEqual(withLabels([a, b, c], ["bug"]), [a, b]);
+  assert.deepEqual(withLabels([a, b, c], ["bug", "ready-for-agent"]), [a]);
+  assert.deepEqual(withLabels([a, b, c], ["wontfix"]), []);
+});
+
+test("labelCounts: each label with its count, most used first, then by name", () => {
+  const issues = [{ labels: [{ name: "bug" }, { name: "ready-for-agent" }] }, { labels: [{ name: "bug" }, { name: "bug" }] }, { labels: [{ name: "enhancement" }] }, { labels: [] }];
+  assert.deepEqual(labelCounts(issues), [["bug", 2], ["enhancement", 1], ["ready-for-agent", 1]]);
+  assert.deepEqual(labelCounts([]), []);
+});
+
+test("backlogRow: the meta shows every label", () => {
+  const now = 1_000_000_000_000, createdAt = new Date(now - 5 * 86400000).toISOString();
+  assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [{ name: "bug" }, { name: "ready-for-agent" }], createdAt }, now).meta, "bug · ready-for-agent · 5d");
+  assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [{ name: "enhancement" }], createdAt }, now).meta, "enhancement · 5d");
+  assert.equal(backlogRow({ number: 9, title: "[p2] t", url: "u", labels: [], createdAt }, now).meta, "agent · 5d");
+  assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [], createdAt }, now).meta, "5d");
+});
+
+test("the Backlog tab shows every label and filters by label", () => {
+  const src = readFileSync(new URL("./main.js", import.meta.url), "utf8");
+  const imports = src.split("\n").find((l) => l.includes('from "./model.js"'));
+  for (const name of ["labelNames", "withLabels", "labelCounts"]) { assert.match(imports, new RegExp(`\\b${name}\\b`), `${name} is imported`); assert.ok(src.includes(`${name}(`), `${name} is called`); }
+  assert.match(src, /this\.labels = \[\]/);
+  assert.doesNotMatch(src, /"Bugs"|"Features"|"KIND"/);
 });
