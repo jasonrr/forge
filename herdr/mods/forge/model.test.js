@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
-import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, handOffArgv, draftBranch, startWay, REFUSED } from "./model.js";
+import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
 import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
@@ -556,13 +556,13 @@ test("musterEntry: a section per backend, the union for the views, the launch fl
   assert.deepEqual(musterView(musterEntry(sec("files", 0, files) + "@@files-has bug\n@@files-has issue\n")).has, ["bug", "issue"]);
   const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both); // no hermes section: its plugin is gone
   assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 2);
-  assert.deepEqual(musterErrors(failed), ["hand-off: /h/config.toml: unknown settings ['x']"]);
+  assert.deepEqual(musterErrors(failed), ["run start: /h/config.toml: unknown settings ['x']"]);
   const mute = musterEntry(sec("files", 0, "no JSON here"), both); // exit 0 with no JSON line keeps the last runs like a failure
-  assert.equal(musterView(mute).runs.length, 2); assert.deepEqual(musterErrors(mute), ["hand-off: status printed no JSON"]);
+  assert.equal(musterView(mute).runs.length, 2); assert.deepEqual(musterErrors(mute), ["run start: status printed no JSON"]);
   assert.equal(musterEntry(sec("hermes", 2, "invalid choice: 'muster'")), null); // a hermes that never answered here is silent
-  assert.deepEqual(musterErrors(musterEntry(sec("hermes", 1, "boom"), both)), ["hand-off through Hermes: boom"]);
+  assert.deepEqual(musterErrors(musterEntry(sec("hermes", 1, "boom"), both)), ["run start through Hermes: boom"]);
   const old = musterEntry(sec("files", 0, JSON.stringify(fx("status/unknown-api.json"))), both);
-  assert.equal(musterView(old), null); assert.match(musterErrors(old)[0], /^hand-off: it speaks surface API 2/);
+  assert.equal(musterView(old), null); assert.match(musterErrors(old)[0], /^run start: it speaks surface API 2/);
 });
 test("MUSTER_SCRIPT: runs against a stand-in engine, reads its status and the flags its launch help names; silent with none set up", () => {
   const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge-muster-`)), env = { PATH: `${dir}/bin:/usr/bin:/bin`, HOME: dir, MUSTER_HOME: `${dir}/home`, HERMES_HOME: `${dir}/none` };
@@ -595,11 +595,11 @@ test("runFor: same branch and the same clone, else the same GitHub name; the new
   assert.equal(runFor([{ ...RUN, branch: "muster/12" }], { root: "/r", nwo: null }, "muster/12").branch, "muster/12");
   assert.equal(runFor(undefined, { root: "/r", nwo: null }, "feat/ring"), null);
 });
-test("tracks with a run: a request or `waiting` needs you, a working run is in flight, the reason says handed off and the chip its state", () => {
+test("tracks with a run: a request or `waiting` needs you, a working run is in flight, the reason says sandboxed run and the chip its state", () => {
   const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", ...over })).find((t) => t.branch === "feat/ring");
   const fly = tr({ runs: [RUN] });
   assert.equal(fly.run.card, "t_1"); assert.deepEqual(fly.requests, []); assert.equal(fly.group, "flight"); assert.equal(chip(fly), "working");
-  assert.equal(fly.reason, "handed off · task 2 of 2 · coder · Working · last activity 2 min ago"); // the PR checklist (1 of 2 ticked) leads
+  assert.equal(fly.reason, "sandboxed run · task 2 of 2 · coder · Working · last activity 2 min ago"); // the PR checklist (1 of 2 ticked) leads
   assert.equal(tr({ runs: [{ ...RUN, state: "quiet" }], requests: [ASK] }).group, "needs");
   assert.deepEqual(tr({ runs: [RUN], requests: [{ ...ASK, backend: "hermes" }] }).requests, []); // the same card id on the other backend is another run's
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }] }).group, "needs");
@@ -612,12 +612,12 @@ test("runLive: a run whose builder is or may be at work owns its worktree; ended
   for (const state of ["ended", "turn", "reviewed", "finished"]) assert.equal(runLive({ state, blocked: null }), false, state);
   assert.equal(runLive({ state: "ended", blocked: "launch failed" }), true); assert.equal(runLive(null), false);
 });
-test("runLine: handed off or not locked in, the task, the step or role, the engine's text, the recommendation", () => {
+test("runLine: sandboxed run or not locked in, the task, the step or role, the engine's text, the recommendation", () => {
   const bare = { requests: [], progress: { done: 0, total: 0 } };
-  assert.equal(runLine({ ...bare, run: RUN }).join(" · "), "handed off · task 1 of 4 · coder · Working · last activity 2 min ago");
-  assert.equal(runLine({ ...bare, run: { ...RUN, role: "debugger", step: null, tasks: null } }).join(" · "), "handed off · debugger · Working · last activity 2 min ago");
-  assert.equal(runLine({ ...bare, run: { ...RUN, state: "waiting", text: "🟡 Your decision: question · since 14:02", tasks: { done: 2, total: 5 } } }).join(" · "), "handed off · task 3 of 5 · 🟡 Your decision: question · since 14:02");
-  assert.equal(runLine({ ...bare, run: { ...RUN, tasks: null, blocked: "launch failed at pane: no window" } }).join(" · "), "handed off · blocked: launch failed at pane: no window · Working · last activity 2 min ago"); // blocked follows the first segment and the step is dropped
+  assert.equal(runLine({ ...bare, run: RUN }).join(" · "), "sandboxed run · task 1 of 4 · coder · Working · last activity 2 min ago");
+  assert.equal(runLine({ ...bare, run: { ...RUN, role: "debugger", step: null, tasks: null } }).join(" · "), "sandboxed run · debugger · Working · last activity 2 min ago");
+  assert.equal(runLine({ ...bare, run: { ...RUN, state: "waiting", text: "🟡 Your decision: question · since 14:02", tasks: { done: 2, total: 5 } } }).join(" · "), "sandboxed run · task 3 of 5 · 🟡 Your decision: question · since 14:02");
+  assert.equal(runLine({ ...bare, run: { ...RUN, tasks: null, blocked: "launch failed at pane: no window" } }).join(" · "), "sandboxed run · blocked: launch failed at pane: no window · Working · last activity 2 min ago"); // blocked follows the first segment and the step is dropped
   assert.equal(runLine({ ...bare, run: { ...RUN, lockedIn: false, step: null, tasks: null, state: "waiting", text: "🟡 Your decision: PR #214 · since 14:02" }, requests: [{ ...ASK, kind: "build", recommended: "merge" }] }).join(" · "), "not locked in · 🟡 Your decision: PR #214 · since 14:02 · reviewed: merge");
 });
 test("no engine: tracks, homeGroups and homeRow give the same result with runs absent, null or empty", () => {
@@ -635,11 +635,11 @@ test("homeGroups and homeRow with runs: a run no track shows is a row of its own
   assert.deepEqual(needs.map((i) => [i.path, i.run.card, i.repo, i.root]), [[null, "t_9", "far", null]]);
   assert.deepEqual(flight.filter((i) => i.run || i.draft).map((i) => i.run?.card), ["t_1"]); assert.equal(flight[0].run.card, "t_1");
   const row = homeRow("needs", needs[0], 1e12);
-  assert.deepEqual([row.key, row.tone, row.icon, row.title, row.meta, row.requests.length], ["run::t_9", "blocked", "circle-help", "Far", "far · handed off · Your decision: question", 1]);
+  assert.deepEqual([row.key, row.tone, row.icon, row.title, row.meta, row.requests.length], ["run::t_9", "blocked", "circle-help", "Far", "far · sandboxed run · Your decision: question", 1]);
   const fl = homeRow("flight", flight[0], 1e12);
-  assert.deepEqual([fl.tone, fl.meta], ["working", "r · handed off · task 2 of 2 · coder · Working · last activity 2 min ago"]);
+  assert.deepEqual([fl.tone, fl.meta], ["working", "r · sandboxed run · task 2 of 2 · coder · Working · last activity 2 min ago"]);
 });
-test("homeGroups: a handed-off draft is hidden when its plan's header names another branch", () => {
+test("homeGroups: a draft with a run is hidden when its plan's header names another branch", () => {
   const plan = "docs/plans/2026-11-01-other.md", t = { ...tracks(input({ root: "/r", nwo: "me/r", runs: [RUN] })).find((x) => x.run), plan };
   const rows = (d) => homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [t], drafts: [{ slug: "other", design: null, plan: d }] }] }).flatMap((g) => g.items).filter((i) => i.draft).length;
   assert.equal(rows(plan), 0); assert.equal(rows("docs/plans/2026-11-02-other.md"), 1);
@@ -682,11 +682,11 @@ test("answerArgv: the exact `decisions answer` arguments per kind", () => {
   assert.equal(isMerge({ kind: "question", actions: null }, 0), false);
 });
 
-test("Start: who can take a hand-off, and the repo's preselected answer", () => {
-  for (const kind of ["claude", "codex", "pi", "omp"]) assert.equal(canHandOff({ muster: true, kind }), true);
-  for (const no of [{ muster: false, kind: "claude" }, { muster: false, kind: "omp" }, { muster: true, kind: "gemini" }, { muster: true, kind: null }]) assert.equal(canHandOff(no), false);
-  assert.equal(buildWith("# dev loop\nrouting: on\nbuild-with: handed-off\n"), "handed-off"); assert.equal(buildWith("build-with: together"), "together");
-  assert.equal(buildWith("build-with: handed-off please\n"), null); assert.equal(buildWith("build-with: walled\n"), null); assert.equal(buildWith(null), null);
+test("Start: who can start a run, and the repo's preselected answer", () => {
+  for (const kind of ["claude", "codex", "pi", "omp"]) assert.equal(canStartRun({ muster: true, kind }), true);
+  for (const no of [{ muster: false, kind: "claude" }, { muster: false, kind: "omp" }, { muster: true, kind: "gemini" }, { muster: true, kind: null }]) assert.equal(canStartRun(no), false);
+  assert.equal(buildWith("# dev loop\nrouting: on\nbuild-with: sandboxed\n"), "sandboxed"); assert.equal(buildWith("build-with: full-access"), "full-access"); assert.equal(buildWith("build-with: to" + "gether"), null);
+  assert.equal(buildWith("build-with: sandboxed please\n"), null); assert.equal(buildWith("build-with: walled\n"), null); assert.equal(buildWith(null), null);
 });
 
 test("Start dialog: no file fields, and a start from an issue or a brief always goes through /forge:start", () => {
@@ -695,7 +695,7 @@ test("Start dialog: no file fields, and a start from an issue or a brief always 
   assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
   assert.equal((main.match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
   assert.match(main, /MODES\.map\(/); assert.match(main, /WAYS\.map\(/);
-  assert.doesNotMatch(main, /\bwayOf\(/); assert.doesNotMatch(main, /cannot take a hand-off/); assert.match(main, /startWay\(/);
+  assert.doesNotMatch(main, /\bwayOf\(/); assert.doesNotMatch(main, /cannot start a run/); assert.match(main, /startWay\(/);
   assert.doesNotMatch(main, /tally-dev-loop/); assert.match(main, /hooks\/dev-loop\.sh/);
 });
 
@@ -705,10 +705,10 @@ test("Start: the two questions, the answer picked first, the line under Sandboxe
     ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
     ["yolo", "Yolo", "It also merges when the tests and the review pass."]]);
   assert.equal(WHERE, "Where does it work?");
-  assert.deepEqual(WAYS, [["together", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
-    ["handed-off", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]]);
-  assert.equal(wayOf(null, buildWith("build-with: handed-off\n")), "handed-off"); assert.equal(wayOf(null, buildWith("build-with: together\n")), "together");
-  assert.equal(wayOf(null, null), "together"); assert.equal(wayOf("together", "handed-off"), "together");
+  assert.deepEqual(WAYS, [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
+    ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]]);
+  assert.equal(wayOf(null, buildWith("build-with: sandboxed\n")), "sandboxed"); assert.equal(wayOf(null, buildWith("build-with: full-access\n")), "full-access");
+  assert.equal(wayOf(null, null), "full-access"); assert.equal(wayOf("full-access", "sandboxed"), "full-access");
   assert.equal(modeFor(null, null), "ask"); assert.equal(modeFor(null, "auto"), "auto"); assert.equal(modeFor("ask", "yolo"), "ask");
   assert.equal(modeFor(null, modeOf("routing: on\nmode: yolo\n")), "yolo"); assert.equal(modeFor(null, modeOf("mode: always\n")), "ask");
   const bug = { number: 184, title: "Orchestrator answers twice", labels: [{ name: "bug" }] }, feat = { number: 179, title: "Show the mode in Home", labels: [] };
@@ -716,46 +716,46 @@ test("Start: the two questions, the answer picked first, the line under Sandboxe
   for (const issue of [feat, null]) assert.equal(sandboxedLine({ issue }), "It writes the design with you in a tab first. After your yes, it builds sandboxed.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: "docs/plans/2026-12-01-x.md", design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the plan docs/plans/2026-12-01-x.md.");
   assert.equal(sandboxedLine({ draft: { slug: "x", plan: null, design: "docs/decisions/2026-12-01-x.md" } }), "It starts from the approved design docs/decisions/2026-12-01-x.md.");
-  assert.equal(startArgs({ issue: bug, mode: "auto" }), "#184 --mode auto --build-with together");
-  assert.equal(startArgs({ issue: bug, mode: "yolo", agent: "codex" }), "#184 --mode yolo --hand-off --agent codex");
-  assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, mode: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--mode ask --build-with together");
-  assert.equal(startArgs({ title: "Fix login", mode: "auto", agent: "claude" }), "Fix login\n\n--mode auto --hand-off --agent claude");
-  assert.equal(taskFor("claude", "start", startArgs({ issue: bug, mode: "auto", agent: "claude" })), "/forge:start #184 --mode auto --hand-off --agent claude");
+  assert.equal(startArgs({ issue: bug, mode: "auto" }), "#184 --mode auto --build-with full-access");
+  assert.equal(startArgs({ issue: bug, mode: "yolo", agent: "codex" }), "#184 --mode yolo --sandboxed --agent codex");
+  assert.equal(startArgs({ title: "Fix login", brief: " the brief ", alsoIssue: true, mode: "ask" }), "Fix login\n\nthe brief\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls.\n\n--mode ask --build-with full-access");
+  assert.equal(startArgs({ title: "Fix login", mode: "auto", agent: "claude" }), "Fix login\n\n--mode auto --sandboxed --agent claude");
+  assert.equal(taskFor("claude", "start", startArgs({ issue: bug, mode: "auto", agent: "claude" })), "/forge:start #184 --mode auto --sandboxed --agent claude");
 });
 
 test("Start: the choice, and an agent that cannot run sandboxed", () => {
   const on = { muster: true, startKind: "claude" };
-  const handed = { offer: true, key: "handed-off", refused: false }, together = { offer: true, key: "together", refused: false };
-  const refused = { offer: false, key: "together", refused: true }, only = { offer: false, key: "together", refused: false };
-  assert.deepEqual(startWay({ ...on, kind: "claude", line: "handed-off" }), handed);
-  assert.deepEqual(startWay({ ...on, kind: "claude" }), together);
-  assert.deepEqual(startWay({ ...on, kind: "claude", pick: "together", line: "handed-off" }), together);
-  assert.deepEqual(startWay({ ...on, kind: "claude", pick: "handed-off" }), handed);
-  assert.deepEqual(startWay({ ...on, kind: "gemini", line: "handed-off" }), refused);
-  assert.deepEqual(startWay({ ...on, kind: "gemini", pick: "handed-off" }), refused);
-  assert.deepEqual(startWay({ ...on, kind: "gemini", pick: "together", line: "handed-off" }), only);
+  const sandboxed = { offer: true, key: "sandboxed", refused: false }, fullAccess = { offer: true, key: "full-access", refused: false };
+  const refused = { offer: false, key: "full-access", refused: true }, only = { offer: false, key: "full-access", refused: false };
+  assert.deepEqual(startWay({ ...on, kind: "claude", line: "sandboxed" }), sandboxed);
+  assert.deepEqual(startWay({ ...on, kind: "claude" }), fullAccess);
+  assert.deepEqual(startWay({ ...on, kind: "claude", pick: "full-access", line: "sandboxed" }), fullAccess);
+  assert.deepEqual(startWay({ ...on, kind: "claude", pick: "sandboxed" }), sandboxed);
+  assert.deepEqual(startWay({ ...on, kind: "gemini", line: "sandboxed" }), refused);
+  assert.deepEqual(startWay({ ...on, kind: "gemini", pick: "sandboxed" }), refused);
+  assert.deepEqual(startWay({ ...on, kind: "gemini", pick: "full-access", line: "sandboxed" }), only);
   // The Start button's own agent cannot run sandboxed: no question is drawn, so nothing is refused.
-  assert.deepEqual(startWay({ muster: true, startKind: "gemini", kind: "claude", line: "handed-off" }), together);
-  assert.deepEqual(startWay({ muster: true, startKind: "gemini", kind: "gemini", line: "handed-off" }), only);
+  assert.deepEqual(startWay({ muster: true, startKind: "gemini", kind: "claude", line: "sandboxed" }), fullAccess);
+  assert.deepEqual(startWay({ muster: true, startKind: "gemini", kind: "gemini", line: "sandboxed" }), only);
   for (const no of [{ muster: false, kind: "claude" }, { muster: undefined, kind: "claude" }, { muster: false, kind: null }])
-    assert.deepEqual(startWay({ startKind: "claude", line: "handed-off", ...no }), only);
-  assert.match(REFUSED, /^That agent cannot take a hand-off yet\. Pick another, or choose Full access\.$/);
+    assert.deepEqual(startWay({ startKind: "claude", line: "sandboxed", ...no }), only);
+  assert.match(REFUSED, /^That agent cannot start a run yet\. Pick another, or choose Full access\.$/);
 });
 
-test("a hand-off's launch arguments: one shape per start", () => {
+test("a run start's launch arguments: one shape per start", () => {
   const base = { root: "/r", branch: "feat/x", title: "X", kind: "claude" }, head = ["launch", "--cwd", "/r", "--branch", "feat/x", "--title=X"];
-  assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude"]);
-  assert.deepEqual(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", issue: 42 }), [...head, "--plan", "docs/plans/x.md", "--agent", "claude", "--issue", "42"]);
-  assert.deepEqual(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: " node --test show/*.test.mjs " }), [...head, "--brief", "/tmp/b.md", "--role", "coder", "--verify=node --test show/*.test.mjs", "--agent", "claude"]);
-  assert.deepEqual(handOffArgv({ ...base, from: "bug", file: "/tmp/b.md" }), [...head, "--bug", "/tmp/b.md", "--agent", "claude"]);
-  assert.deepEqual(handOffArgv({ ...base, from: "design", file: "docs/decisions/x.md", mode: "auto" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude", "--mode", "auto"]);
-  assert.equal(handOffArgv({ ...base, from: "job", file: "/tmp/b.md", verify: "t", mode: "yolo" }).includes("--mode"), false);
-  assert.equal(handOffArgv({ ...base, from: "plan", file: "docs/plans/x.md", mode: "ask" }).includes("--mode"), false);
+  assert.deepEqual(runArgv({ ...base, from: "design", file: "docs/decisions/x.md" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude"]);
+  assert.deepEqual(runArgv({ ...base, from: "plan", file: "docs/plans/x.md", issue: 42 }), [...head, "--plan", "docs/plans/x.md", "--agent", "claude", "--issue", "42"]);
+  assert.deepEqual(runArgv({ ...base, from: "job", file: "/tmp/b.md", verify: " node --test show/*.test.mjs " }), [...head, "--brief", "/tmp/b.md", "--role", "coder", "--verify=node --test show/*.test.mjs", "--agent", "claude"]);
+  assert.deepEqual(runArgv({ ...base, from: "bug", file: "/tmp/b.md" }), [...head, "--bug", "/tmp/b.md", "--agent", "claude"]);
+  assert.deepEqual(runArgv({ ...base, from: "design", file: "docs/decisions/x.md", mode: "auto" }), [...head, "--design", "docs/decisions/x.md", "--agent", "claude", "--mode", "auto"]);
+  assert.equal(runArgv({ ...base, from: "job", file: "/tmp/b.md", verify: "t", mode: "yolo" }).includes("--mode"), false);
+  assert.equal(runArgv({ ...base, from: "plan", file: "docs/plans/x.md", mode: "ask" }).includes("--mode"), false);
   assert.equal(modeOf("routing: on\nmode: yolo\n"), "yolo"); assert.equal(modeOf("mode: auto"), "auto");
   for (const t of ["mode: yolo please", "mode: always", "mode: always\nmode: yolo", null]) assert.equal(modeOf(t), null); // the first line decides, as in the skills and the hook
 });
 
-test("a draft's hand-off: the branch its plan names, else feat/<slug>", () => {
+test("a draft's run start: the branch its plan names, else feat/<slug>", () => {
   assert.equal(draftBranch("# Plan: X\n\n**Branch:** `fix/lens-cap`\n", "lens-cap"), "fix/lens-cap");
   assert.equal(draftBranch("Branch: `deps/bump-node`", "x"), "deps/bump-node");
   assert.equal(draftBranch("**Branch:** `Feature/Bad Name`", "lens-cap"), "feat/lens-cap");

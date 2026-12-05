@@ -1,11 +1,11 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last hand-off status and a hand-off whose dialog was closed (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the host's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canHandOff, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, handOffArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, runArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -496,7 +496,7 @@ export default class Forge extends View {
     if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: "Forge", mod: "forge", props: { view: "home" } });
   }
   openStart(issue, root = this.root, on = this.on, draft = null) { openOverlay({ mod: "forge", props: { view: "start", root, on, issue, draft }, kind: "dialog", width: OVERLAY, height: OVERLAY }); }
-  // A run's tab: its agent when one is on it, else the pane sitting in its worktree, else nothing. Home's rows and a handed-off track's pane share it.
+  // A run's tab: its agent when one is on it, else the pane sitting in its worktree, else nothing. Home's rows and a sandboxed run's track pane share it.
   runTab(it, on = it.on) {
     const a = it.agents ? lead(it) : null;
     if (a) return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
@@ -520,14 +520,14 @@ export default class Forge extends View {
     return { label: nextLabel(t), pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(t.path, { skill: "start" }, { agent, on: ctx.on, track: t }) };
   }
   draftStart(d, root, on, mode = null) { // /forge:plan moves the uncommitted draft into a fresh worktree; /forge:start would not see it there. mode: the Start dialog's pick
-    const args = `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the hand-off` : d.design}${mode ? ` --mode ${mode} --build-with together` : ""}`;
+    const args = `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
     return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
   }
-  designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: designArgs(it.needed.issue) }, { agent, on: it.on }) }; } // together, in the main checkout: the skill hands the approved design off with --issue
-  // A draft's button asks "Where does it work?" (in the Start dialog) only where a hand-off can be offered; elsewhere it starts as before.
+  designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: designArgs(it.needed.issue) }, { agent, on: it.on }) }; } // Full access, in the main checkout: the skill starts a run for the approved design with --issue
+  // A draft's button asks "Where does it work?" (in the Start dialog) only where a run can be started; elsewhere it starts as before.
   draftAct(d, root, on) {
     const ds = this.draftStart(d, root, on), agent = pickAgent(this.agentList(on)) ?? CLAUDE;
-    if (!canHandOff({ muster: !!this.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
+    if (!canStartRun({ muster: !!this.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
     return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
   pause(t, agent = null) { this.openAgent(t.path, { skill: "pause" }, { agent, track: t }); }
@@ -827,7 +827,7 @@ export default class Forge extends View {
         h_flex().gap(8).child(this.button(t, "start", "+ Start work", () => this.openStart(null), true))
           .child(this.button(t, "home", "Home", () => this.openHome())));
     }
-    const color = this.groupColor(t, tr.group), live = ownsTree(tr.run, tr.merged), nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a handed-off run owns its worktree: no next step, no pause, no second agent
+    const color = this.groupColor(t, tr.group), live = ownsTree(tr.run, tr.merged), nx = live ? this.runTab(tr, this.on) : this.next(tr), gh = this.repoUrl(); // a sandboxed run owns its worktree: no next step, no pause, no second agent
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
       .on_click((_e, cx) => {
@@ -938,25 +938,25 @@ export default class Forge extends View {
     return startWay({ muster: this.musterOf(this.on)?.starts, startKind: kindFor(this.startAgent().key), kind: kindFor(agent.key), pick: this.wayPick, line: this.buildWith });
   }
   modeNow() { return modeFor(this.modePick, this.fileMode); } // the mode Start runs with: the person's pick, else the repo's mode: line, else ask
-  // A draft's hand-off: the engine makes the worktree (through its host), the card and the pane, so Home makes none. Home opens the track pane
+  // A draft's run start: the engine makes the worktree (through its host), the card and the pane, so Home makes none. Home opens the track pane
   // on the worktree the launch names. It passes the mode picked in the dialog. The engine removes the draft it took.
-  // It always runs on files, where Home can answer: with only Hermes answering, no hand-off is offered.
-  async handOff(cx, { from, file, branch, title, agent }) {
+  // It always runs on files, where Home can answer: with only Hermes answering, no run start is offered.
+  async startRun(cx, { from, file, branch, title, agent }) {
     const m = this.musterOf(this.on), say = (s) => { this.busy = s; cx.notify(); };
-    if (!m?.starts) return say("Nothing on this machine can take a hand-off now. Choose Full access.");
-    say("Handing it off…");
-    const [cmd, args] = musterCmd("files", handOffArgv({ root: this.root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? this.modeNow() : null }));
+    if (!m?.starts) return say("Nothing on this machine can start a run now. Choose Full access.");
+    say("Starting the run…");
+    const [cmd, args] = musterCmd("files", runArgv({ root: this.root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? this.modeNow() : null }));
     const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
-    if (r.code !== 0) return say((r.stderr || r.stdout || "The hand-off failed.").trim().split("\n").pop().replace(/^muster launch: /, ""));
+    if (r.code !== 0) return say((r.stderr || r.stdout || "The run did not start.").trim().split("\n").pop().replace(/^muster launch: /, ""));
     let run; try { run = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate
-      await this.loadMuster(this.on, cx, true); this.handed = true; return say("Handed off, but its output could not be read: open Home to find the run.");
+      await this.loadMuster(this.on, cx, true); this.runStarted = true; return say("The run started, but its output could not be read: open Home to find the run.");
     }
     const wt = run.worktree ?? run.launch?.path;
     await this.loadMuster(this.on, cx, true);
     if (wt) this.openTrack(wt, branch);
     this.dismiss();
   }
-  // The track pane beside the pane the hand-off opened. With no Herdr space on that worktree (another host), a tab of its own.
+  // The track pane beside the pane the run start opened. With no Herdr space on that worktree (another host), a tab of its own.
   openTrack(wt, name) {
     const p = { view: "track", track: wt, root: this.root, on: this.on }, sp = this.spaceAt(wt, this.on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
     const pane = sp ? panes().find((x) => tabs.has(x.tab) && x.terminal && x.cwd === wt)?.pane : null;
@@ -977,7 +977,7 @@ export default class Forge extends View {
     try { await this.launch(cx, picked); } finally { this.launching = false; cx.notify(); }
   }
   async launch(cx, picked) {
-    if (this.handed) { this.dismiss(); return; } // a hand-off already launched; the dialog only shows its leftover line
+    if (this.runStarted) { this.dismiss(); return; } // a run already started; the dialog only shows its leftover line
     if (this.draft) return this.startDraft(cx, picked);
     const issue = this.startFrom === "issue" ? this.data.issues.find((i) => i.number === this.sel) : null;
     const title = this.startFrom === "issue" ? issue?.title : this.title.value().trim();
@@ -990,7 +990,7 @@ export default class Forge extends View {
       const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
       const way = this.wayNow(agent), fromPaused = pausedBranch(issue) !== null, mode = this.modeNow(), extra = this.startFrom === "issue" ? "" : this.brief.value().trim();
       if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
-      if (way.key === "handed-off") { // Sandboxed: an agent tab in the main checkout reads the work, then hands it off. /forge:start makes no worktree first, so a hand-off leaves none behind
+      if (way.key === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
         if (fromPaused) { this.busy = "This issue was paused with work on its branch. Choose Full access to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base
         this.busy = "Opening the agent…"; cx.notify();
         await this.openAgent(this.root, { skill: "start", args: startArgs({ issue, title, brief: extra, mode, agent: kindFor(agent.key) }) }, { agent });
@@ -1027,16 +1027,16 @@ export default class Forge extends View {
     if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
     return true;
   }
-  // A draft's start: together runs what the row's button ran before; handed off starts from the draft's plan, else its design.
+  // A draft's start: Full access runs what the row's button ran before; Sandboxed starts from the draft's plan, else its design.
   async startDraft(cx, picked) {
     const d = this.draft, agent = picked ?? this.startAgent(), way = this.wayNow(agent);
     if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
     try {
-      if (way.key === "together") { this.busy = "Opening the agent…"; cx.notify(); await this.draftStart(d, this.root, this.on, this.modeNow()).go(cx, agent); this.dismiss(); return; }
+      if (way.key === "full-access") { this.busy = "Opening the agent…"; cx.notify(); await this.draftStart(d, this.root, this.on, this.modeNow()).go(cx, agent); this.dismiss(); return; }
       this.busy = "Reading the draft…"; cx.notify();
       const branch = draftBranch(d.plan ? await readTextFile(`${this.root}/${d.plan}`, { on: this.on }) : null, d.slug);
       if (await this.hasBranch(branch) || await this.onOrigin(branch)) { this.busy = `The branch ${branch} already exists. Name another in the plan's header.`; cx.notify(); return; } // the engine's worktree code would reuse its work or refuse after making a card
-      await this.handOff(cx, { from: d.plan ? "plan" : "design", file: d.plan ?? d.design, branch, title: humanize(d.slug), agent });
+      await this.startRun(cx, { from: d.plan ? "plan" : "design", file: d.plan ?? d.design, branch, title: humanize(d.slug), agent });
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
   }
   dismiss() { if (props().overlay) closeOverlay(props().overlay); } // only the overlay closes; the tab-mounted view (scriptable check) never runs tab.close. NOT named close(): close(cx) is Herdr's lifecycle hook, called when this tab or pane goes
@@ -1063,7 +1063,7 @@ export default class Forge extends View {
       .on_click((_e, cx) => { this.root = r.root; this.on = r.on; this.here = null; this.error = null; this.busy = null; this.resetData(); this.seed(); this.refresh(cx); this.focusSearch(cx); })
       .child(div().font_medium().child(r.root.split("/").pop()))
       .when(r.on, (e) => e.child(div().text_size(11).text_color(t.muted).child(r.on)));
-    const k = tokens(), now = this.wayNow(), handed = now.key === "handed-off", lv = this.modeNow();
+    const k = tokens(), now = this.wayNow(), sandboxed = now.key === "sandboxed", lv = this.modeNow();
     const muted = (text) => div().text_size(TEXT.sm).text_color(k.mutedFg).child(text);
     const modeRadio = ([key, label, hint]) => Radio(`lv-${key}`, { label, w: 140, checked: lv === key, onClick: (_e, cx) => { this.modePick = key; if (!this.launching) this.busy = null; cx.notify(); } }).child(muted(hint).flex_1().min_w(0));
     const way = ([key, label, hint]) => Radio(`way-${key}`, { label, w: 140, checked: now.key === key, onClick: (_e, cx) => { this.wayPick = key; if (!this.launching) this.busy = null; cx.notify(); } }).child(muted(hint).flex_1().min_w(0));
@@ -1073,7 +1073,7 @@ export default class Forge extends View {
       .child(div().font_medium().child(WHERE))
       .children(WAYS.map(way))
       .when(under, (e) => e.child(muted(under).pl(20)));
-    const footer = picking ? "Pick a repo to start work in" : this.draft ? (handed ? "Handed off: it gets its own copy of the code and works by itself." : "Opens an agent tab with the draft") : handed ? "Opens an agent tab in the main checkout. It reads the work, then hands it off." : this.startFrom === "issue"
+    const footer = picking ? "Pick a repo to start work in" : this.draft ? (sandboxed ? "Sandboxed: it gets its own copy of the code and works by itself." : "Opens an agent tab with the draft") : sandboxed ? "Opens an agent tab in the main checkout. It reads the work, then starts a run for it." : this.startFrom === "issue"
       ? (sel ? `Worktree ${branchFor(sel)}${/Branch: `/.test(sel.body ?? "") ? " (resumes the paused branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
       : "Worktree from your one-liner · agent tab opens there with your brief";
     return v_flex().id("root").size_full().bg(t.surface).text_size(13).text_color(t.foreground).rounded(10).on_size_change(this.onSize)
@@ -1100,7 +1100,7 @@ export default class Forge extends View {
         .child(div().h(32).px(10).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.canvas).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.title).h_full().w_full().text_size(13)))
         .child(div().text_size(12).text_color(t.muted).child("Anything the agent should know (optional)"))
         .child(div().flex_1().min_h(120).p(8).rounded(6).border(1).border_color(t.input).bg(t.canvas).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Textarea.new(this.brief).w_full().h_full().text_size(12.5)))
-        .when(!handed, (e) => e.child(h_flex().id("also").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { this.alsoIssue = !this.alsoIssue; cx.notify(); })
+        .when(!sandboxed, (e) => e.child(h_flex().id("also").gap(8).items_center().cursor_pointer().on_click((_e, cx) => { this.alsoIssue = !this.alsoIssue; cx.notify(); })
           .child(div().w(14).h(14).rounded(3).border(1).border_color(t.input).bg(this.alsoIssue ? t.accent : NONE))
           .child(div().text_size(12.5).child("Also open an issue so it shows in the backlog if this stalls"))))))
       .when(this.draft, (el) => el.child(div().flex_1().px(16).py(16).text_color(t.muted).child(`Draft · ${humanize(this.draft.slug)} · ${this.draft.plan ?? this.draft.design}`)))
