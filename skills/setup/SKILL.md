@@ -11,7 +11,7 @@ You are configuring, never assuming. This skill writes one file in the repo — 
 
 Look for both files in the main checkout, as every path in these steps is: a linked worktree has no copy of an ignored one, and a file you do not see is one you would overwrite.
 
-If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work is handed over (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `mode` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
+If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work starts (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `mode` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
 
@@ -50,7 +50,7 @@ Say what the lines are, in one line: in that agent, reviewers use the `sonnet` m
 
 ## 3b. Handing work over (only when it can be)
 
-Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**. Give each the sentence the **Handing off** section of /forge:plan gives it. Write the answer as the exact line `build-with: together` or `build-with: handed-off`: **Full access** is `together`, **Sandboxed** is `handed-off`.
+Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**. Give each the sentence the **Starting a run** section of /forge:plan gives it. Write the answer as the exact line `build-with: full-access` or `build-with: sandboxed`: **Full access** is `full-access`, **Sandboxed** is `sandboxed`.
 
 Say what the key is, in one line: it is the answer offered first, not a lock. /forge:brainstorm, /forge:plan, /forge:debug, /forge:start and the Herdr panel read it through `hooks/dev-loop.sh`.
 
@@ -87,7 +87,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
     routing: on
     builder-model: opus
     codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
-    build-with: together
+    build-with: full-access
     mode: ask
 
     ## Lenses

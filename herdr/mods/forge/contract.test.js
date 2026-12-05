@@ -121,13 +121,13 @@ test("herdr review: the brief reaches the pane as a file, never as a shell argum
 
 const HAND = ["brainstorm", "plan", "debug", "start"];
 const handing = (name) => {
-  const text = skill(name), at = text.indexOf("\n## Handing off\n");
-  assert.ok(at >= 0, `${name} has no Handing off section`);
+  const text = skill(name), at = text.indexOf("\n## Starting a run\n");
+  assert.ok(at >= 0, `${name} has no Starting a run section`);
   const rest = text.slice(at + 1), end = rest.indexOf("\n## ", 1);
   return (end < 0 ? rest : rest.slice(0, end)).trimEnd();
 };
 
-test("hand-off: the four skills hold one identical Handing off section, in the design's words", () => {
+test("run start: the four skills hold one identical Starting a run section, in the design's words", () => {
   const first = handing(HAND[0]);
   for (const name of HAND.slice(1)) assert.equal(handing(name), first, name);
   for (const words of [
@@ -137,20 +137,20 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "muster status --json", "hermes muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--mode <mode>",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
     // mode: the mode and the flags /forge:start passes on
-    "**The mode.**", "after the arguments of the forge skill you were started with", "a line `<name>: <value>` in your brief", "Ask nothing when you were started with `--hand-off`",
-    "At `auto` or `yolo`, ask nothing either", "Add `--agent <kind>` when you were started with `--agent <kind>`", "nothing on this machine can take a hand-off now",
+    "**The mode.**", "after the arguments of the forge skill you were started with", "a line `<name>: <value>` in your brief", "Ask nothing when you were started with `--sandboxed`",
+    "At `auto` or `yolo`, ask nothing either", "Add `--agent <kind>` when you were started with `--agent <kind>`", "nothing on this machine can start a run now",
   ]) assert.ok(first.includes(words), words);
-  // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
+  // Brainstorm, plan and debug start a run from a track's worktree too: only start's small job needs the main checkout.
   assert.doesNotMatch(first, /from a worktree/);
   // The engine removes the drafts it took (take_drafts): no skill removes a file after a launch.
   for (const name of [...HAND, "coordinate"]) assert.doesNotMatch(skill(name), /rm -f --/, name);
   assert.ok(skill("start").includes("it must be new: when it already exists locally or on `origin`"));
-  // A track's own worktree may hold the name a hand-off would take.
+  // A track's own worktree may hold the name a run would take.
   assert.ok(first.includes("use the first free `<branch>-2` to `-9`"));
 });
 
 // full-access-sandboxed: the skills name the question and its answers as Home's Start window does.
-const OLD_ANSWERS = /How do you want to hand this over|work(ing)? on it together|\*\*Hand it off[.*:]|(picks|offer) "Hand it off"|hand-over question/i;
+const OLD_ANSWERS = /How do you want to hand this over|work(ing)? on it together|hand-over question/i;
 const LOWER = /full access/; // case-sensitive: "Full access" is the name of an answer, never a verb phrase
 test("full-access-sandboxed: no skill names the old question or its old answers", () => {
   for (const name of [...HAND, "setup", "coordinate"]) for (const rx of [OLD_ANSWERS, LOWER]) assert.doesNotMatch(skill(name), rx, name);
@@ -162,13 +162,13 @@ test("full-access-sandboxed: no skill names the old question or its old answers"
   assert.ok(skill("setup").includes('when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**'));
 });
 
-test("hand-off: each skill starts from its own written thing, and none sends a brief without a role", () => {
+test("run start: each skill starts from its own written thing, and none sends a brief without a role", () => {
   assert.ok(skill("brainstorm").includes("--design docs/decisions/<design-file>"));
   assert.ok(skill("plan").includes("--plan docs/plans/<plan-file>"));
   assert.ok(skill("debug").includes('--bug "$REPORT"') && skill("debug").includes('--brief "$REPORT" --role debugger'));
   assert.ok(skill("start").includes('--brief "$BRIEF" --role coder --verify "$VERIFY"'));
   for (const name of HAND) for (const line of skill(name).split("\n")) if (line.includes("--brief")) assert.ok(line.includes("--role"), `${name}: ${line}`);
-  assert.ok(skill("setup").includes("`build-with: together` or `build-with: handed-off`"));
+  assert.ok(skill("setup").includes("`build-with: full-access` or `build-with: sandboxed`"));
   assert.ok(skill("coordinate").includes("--mode <mode>"));
   // A shell variable does not outlast one tool call, so it is set in the call that launches.
   assert.ok(skill("debug").includes("`REPORT=<that path>`") && skill("start").includes("`BRIEF=<that path>`"));
@@ -182,7 +182,7 @@ test("mode: the ask points of plan, build, review-branch and debug read the mode
   const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
   for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
     "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
-  assert.ok(skill("debug").includes("or you were started with `--hand-off`"));
+  assert.ok(skill("debug").includes("or you were started with `--sandboxed`"));
   const order = "A setting (`mode`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`.";
   for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) assert.ok(skill(name).includes(order), name);
   assert.ok(skill("build").includes("The mode is the `mode` setting. " + order));
@@ -190,12 +190,12 @@ test("mode: the ask points of plan, build, review-branch and debug read the mode
   assert.ok(routing.includes("the merge follows /forge:review-branch's gate") && !routing.includes("no p1 open"), "routing.md points to the gate");
 });
 
-test("mode: /forge:start takes the mode and the hand-off flags, and hands off from the main checkout", () => {
+test("mode: /forge:start takes the mode and the sandboxed flag, and starts a run from the main checkout", () => {
   const text = skill("start");
-  for (const w of ["## Flags", "`--mode ask|auto|yolo`, `--hand-off` and `--agent <kind>`", "the brief always carries the line `mode: <mode>`, `ask` too", "never a dropped `--hand-off`", "drop `--hand-off` (see **Flags**)", "A small job takes no mode",
+  for (const w of ["## Flags", "`--mode ask|auto|yolo`, `--sandboxed` and `--agent <kind>`", "the brief always carries the line `mode: <mode>`, `ask` too", "never a dropped `--sandboxed`", "drop `--sandboxed` (see **Flags**)", "A small job takes no mode",
     "verbatim, less any flag you dropped",
-    "**Started with `--hand-off`** (check this before you make any worktree)", "with no worktree and no new space", "The flags you were given hold for that skill too."]) assert.ok(text.includes(w), w);
-  assert.ok(text.indexOf("**Started with `--hand-off`**") < text.indexOf("**A small job can be handed off instead**"));
+    "**Started with `--sandboxed`** (check this before you make any worktree)", "with no worktree and no new space", "The flags you were given hold for that skill too."]) assert.ok(text.includes(w), w);
+  assert.ok(text.indexOf("**Started with `--sandboxed`**") < text.indexOf("**A small job can run Sandboxed instead**"));
 });
 
 test("mode: setup asks the mode and writes the exact line", () => {

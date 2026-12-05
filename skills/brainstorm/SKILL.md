@@ -20,13 +20,13 @@ Deferred from design docs/decisions/<file>.
 EOF
 ```
 
-Once the human has approved the design, go to **Handing off** below. When nothing can be handed off, or the answer is **Full access**, offer /forge:plan. For **Sandboxed**: `<what it starts from>` is `--design docs/decisions/<design-file>`, `<branch>` is `<type>/<slug>` with the design's slug, and `<title>` is the design's title. A planner then writes the plan from the design alone and two reviewers check it, so before you launch, reread the design as someone who saw none of this conversation and fix what they would have to guess. Do not run /forge:plan. If this repo has no dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md`), also offer /forge:setup once — one line, not a pitch.
+Once the human has approved the design, go to **Starting a run** below. When no run can start, or the answer is **Full access**, offer /forge:plan. For **Sandboxed**: `<what it starts from>` is `--design docs/decisions/<design-file>`, `<branch>` is `<type>/<slug>` with the design's slug, and `<title>` is the design's title. A planner then writes the plan from the design alone and two reviewers check it, so before you launch, reread the design as someone who saw none of this conversation and fix what they would have to guess. Do not run /forge:plan. If this repo has no dev-loop file (`.claude/dev-loop.md`, or the older `.claude/tally-dev-loop.md`), also offer /forge:setup once — one line, not a pitch.
 
-## Handing off
+## Starting a run
 
 Skip this section unless a step above sent you here.
 
-**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, nothing can be handed off on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--hand-off`, say in one line that nothing on this machine can take a hand-off now, then go on in this conversation (**Full access**). `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, no run can start on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--sandboxed`, say in one line that nothing on this machine can start a run now, then go on in this conversation (**Full access**). `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
 
 **The mode.** It says how much you decide without the human: `ask`, `auto` or `yolo`. It is the `mode` setting. A setting (`mode`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`. `ask` changes nothing below.
 
@@ -37,13 +37,13 @@ Skip this section unless a step above sent you here.
 > - **Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.
 > - **Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.
 
-List first, with `(default)` after its name, the answer the `build-with` setting names: `handed-off` names **Sandboxed**. Anything else, or nothing, names **Full access**.
+List first, with `(default)` after its name, the answer the `build-with` setting names: `sandboxed` names **Sandboxed**. Anything else, or nothing, names **Full access**.
 
-Ask nothing when you were started with `--hand-off`: the human already chose **Sandboxed**. Ask nothing when the human gave `build-with` for this work, in words, as a flag or in the brief: that is their answer, `together` for **Full access** and `handed-off` for **Sandboxed**. At `auto` or `yolo`, ask nothing either: take the answer listed first and say so in one line, such as: Took the answer "Full access" (the mode is auto). Or: Took the answer "Sandboxed" (the mode is auto).
+Ask nothing when you were started with `--sandboxed`: the human already chose **Sandboxed**. Ask nothing when the human gave `build-with` for this work, in words, as a flag or in the brief: that is their answer, `full-access` for **Full access** and `sandboxed` for **Sandboxed**. At `auto` or `yolo`, ask nothing either: take the answer listed first and say so in one line, such as: Took the answer "Full access" (the mode is auto). Or: Took the answer "Sandboxed" (the mode is auto).
 
 **Full access:** go on as the step that sent you here says.
 
-**Sandboxed:** if both commands in the check exited 0, ask one more question first (with `--hand-off`, or at `auto` or `yolo`, do not ask it: `<M>` is `muster`): "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
+**Sandboxed:** if both commands in the check exited 0, ask one more question first (with `--sandboxed`, or at `auto` or `yolo`, do not ask it: `<M>` is `muster`): "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
 
     ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
     <M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>
@@ -53,6 +53,6 @@ Ask nothing when you were started with `--hand-off`: the human already chose **S
 - Add `--issue <n>` when the work came from issue `<n>` and `<M> launch --help | grep -q -- --issue` exits 0.
 - Add `--agent <kind>` when you were started with `--agent <kind>` and `<M> launch --help | grep -q -- --agent` exits 0.
 - Add `--mode <mode>` when the launch starts from `--design`, `--plan` or `--bug`, the mode (**The mode** above) is `auto` or `yolo`, and `<M> launch --help | grep -qw -- --mode` exits 0. At `auto` the run's own agent answers the questions about stuck work for the human; at `yolo` it also answers the root cause question and may merge the finished pull request. At `ask` add nothing.
-- After a launch that worked, tell the human: "Handed off on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to handed-off work.
+- After a launch that worked, tell the human: "Run started on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to a run.
 - A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to go on in this conversation (**Full access**) instead. Do not launch again on another branch.
 - Never pass `--brief` without `--role`.
