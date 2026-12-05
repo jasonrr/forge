@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, runArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, labelNames, withLabels, labelCounts, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, runArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
@@ -50,7 +50,7 @@ export default class Forge extends View {
     this.root = props()?.root ?? null; this.on = props()?.on ?? null; this.issuesAt = 0; this.refreshing = false; this.base = "origin/main";
     this.data = emptyData(); this.seq = 0; this.watchGen = 0; this.watched = "";
     this.w = 0; this.onSize = (size, cx) => { if (Math.abs((this.w ?? 0) - size.width) >= 1) { this.w = size.width; cx.notify(); } }; // container width: the views branch on narrow()
-    this.filter = "all"; this.shown = 50; this.error = null; this.menu = null; // each view is its own copy of the mod, so these never collide; menu: the launch menu open in this copy (an agentMenu id), one at a time
+    this.filter = "all"; this.labels = []; this.shown = 50; this.error = null; this.menu = null; // each view is its own copy of the mod, so these never collide; menu: the launch menu open in this copy (an agentMenu id), one at a time
     this.search = InputState.new({ placeholder: "Search" });
     this.search.on("change", (_e, cx) => cx.notify());
     this.repos = []; this.found = { assigned: [], paused: [], merged: [] }; this.homeErr = null; this.meBy = {}; this.loaded = false; // Home: every repo; meBy: gh login per machine
@@ -706,22 +706,27 @@ export default class Forge extends View {
 
   renderBacklog(cx) {
     const t = theme(), q = this.search.value().trim().toLowerCase(), taken = takenIssues(this.live()), me = this.data.me;
-    const labels = (i) => (i.labels ?? []).map((l) => l.name);
     const paused = this.data.issues.filter((i) => pausedBranch(i) !== null && !taken.has(i.number)); // already resumed → it is a track, not a paused issue
-    const pass = (i) => this.filter === "all" || (this.filter === "bug" && kind(i) === "bug") || (this.filter === "feature" && kind(i) === "feature") || (this.filter === "agent" && isAgentIssue(i)) || (this.filter === "yours" && i.author?.login === me);
-    const rows = this.data.issues.filter((i) => pausedBranch(i) === null && pass(i) && (!q || `#${i.number} ${i.title} ${i.body ?? ""}`.toLowerCase().includes(q)));
-    const chips = [["all", "All"], ["bug", "Bugs"], ["feature", "Features"], ["agent", "Created by agents"], ["yours", "Yours"]];
+    const listed = this.data.issues.filter((i) => pausedBranch(i) === null);
+    if (listed.length) { const known = new Set(listed.flatMap(labelNames)); this.labels = this.labels.filter((p) => known.has(p)); } // a picked label that no listed issue has any more is dropped; an empty list (still loading) drops nothing
+    const pass = (i) => this.filter === "all" || (this.filter === "agent" && isAgentIssue(i)) || (this.filter === "yours" && i.author?.login === me);
+    const rows = withLabels(listed.filter((i) => pass(i) && (!q || `#${i.number} ${i.title} ${i.body ?? ""}`.toLowerCase().includes(q))), this.labels);
+    const tags = labelCounts(listed).map(([n]) => [n, rows.filter((i) => labelNames(i).includes(n)).length]); // every label of the listed issues, in an order the filter does not change; the count is the rows that stay when that label is picked too
+    const chips = [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]];
+    const toggle = (n) => (cx) => { const at = this.labels.indexOf(n); if (at < 0) this.labels.push(n); else this.labels.splice(at, 1); this.shown = 50; cx.notify(); };
+    const tone = (n) => (n === "bug" ? t.blocked : n === "enhancement" || n === "feature" ? t.ansi5 : t.muted);
+    const tag = (n) => div().flex_none().px(6).rounded(9).text_size(10.5).bg(tone(n) === t.muted ? t.border : alpha(tone(n), "22")).text_color(tone(n)).child(n); // the neutral pair is the BY cell's: t.border under t.muted
     const cell = (w, el) => div().w(w).flex_none().child(el);
-    const wide = !this.narrow(640); // below this the KIND, FROM and BY columns go, header and rows together
+    const wide = !this.narrow(640), roomy = !this.narrow(900); // below 640 the LABELS and BY columns go, below 900 the FROM column, header and rows together
     const row = (i) => {
-      const tk = taken.get(i.number), k = kind(i), byAgent = isAgentIssue(i);
+      const tk = taken.get(i.number), byAgent = isAgentIssue(i);
       const from = issueFrom(i);
       return h_flex().id(`b-${i.number}`).px(8).py(6).gap(10).items_center().rounded(6).hover((e) => e.bg(t.hover)).when(tk, (e) => e.opacity(0.55))
         .child(cell(64, this.link(t, `bl-${i.number}`, `#${i.number}`, i.url)))
-        .when(wide, (e) => e.child(cell(72, k ? div().px(6).rounded(9).text_size(10.5).bg(k === "bug" ? alpha(t.blocked, "22") : alpha(t.ansi5, "22")).text_color(k === "bug" ? t.blocked : t.ansi5).child(k) : div())))
         .child(v_flex().flex_1().min_w(0).child(div().truncate().font_medium().child(i.title)).child(div().truncate().text_size(11).text_color(t.muted).child((i.body ?? "").split("\n").find(Boolean) ?? "")))
-        .when(wide, (e) => e.child(cell(150, div().truncate().text_size(11).text_color(t.muted).child(tk ? `in track "${tk}"` : from)))
-          .child(cell(90, div().px(6).rounded(9).truncate().text_size(10.5).bg(byAgent ? alpha(t.accent, "22") : t.border).text_color(byAgent ? t.ansi12 : t.muted).child(byAgent ? "agent" : i.author?.login === me ? "you" : i.author?.login ?? ""))))
+        .when(wide, (e) => e.child(cell(220, h_flex().gap(4).overflow_hidden().children(labelNames(i).map(tag)))))
+        .when(roomy, (e) => e.child(cell(150, div().truncate().text_size(11).text_color(t.muted).child(tk ? `in track "${tk}"` : from))))
+        .when(wide, (e) => e.child(cell(90, div().px(6).rounded(9).truncate().text_size(10.5).bg(byAgent ? alpha(t.accent, "22") : t.border).text_color(byAgent ? t.ansi12 : t.muted).child(byAgent ? "agent" : i.author?.login === me ? "you" : i.author?.login ?? ""))))
         .child(cell(32, MONO(div()).text_size(11).text_color(t.muted).child(since(i.createdAt))))
         .child(cell(56, tk ? div() : this.button(t, `st-${i.number}`, "Start", () => this.openStart(i.number))));
     };
@@ -731,6 +736,10 @@ export default class Forge extends View {
         ...chips.map(([k, l]) => this.button(t, `f-${k}`, l, (cx) => { this.filter = k; this.shown = 50; cx.notify(); }).when(this.filter === k, (e) => e.bg(t.selection))),
         this.button(t, "home", "Home", () => this.openHome()),
       ]))
+      .when(tags.length, (el) => el.child(h_flex().px(12).py(6).gap(6).items_center().flex_wrap().border_b(1).border_color(t.border)
+        .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("LABELS"))
+        .children(tags.map(([n, c]) => this.button(t, `lbl:${n}`, `${n} ${c}`, toggle(n)).when(this.labels.includes(n), (e) => e.bg(t.selection))))
+        .when(this.labels.length, (e) => e.child(this.button(t, "lb-clear", "Clear", (cx) => { this.labels = []; this.shown = 50; cx.notify(); }).bg(NONE).text_color(t.ansi12)))))
       .when(this.error, (el) => el.child(this.empty(t, this.error)))
       .when(paused.length, (el) => el.child(v_flex().mx(12).mt(10).p(10).gap(6).rounded(8).bg(t.surface).border(1).border_color(alpha(t.ansi5, "66"))
         .child(div().text_size(10.5).font_semibold().text_color(t.ansi5).child("PAUSED WORK — a branch is waiting"))
@@ -741,10 +750,10 @@ export default class Forge extends View {
           .child(this.button(t, `rs-${i.number}`, "Resume", () => this.openStart(i.number), true))))))
       .child(v_flex().flex_1().overflow_y_scroll().px(12).py(10).gap(1)
         .child(h_flex().px(8).pb(4).gap(10).text_size(10.5).font_semibold().text_color(t.muted)
-          .child(cell(64, div().child("ISSUE"))).when(wide, (e) => e.child(cell(72, div().child("KIND")))).child(div().flex_1().min_w(0).child("TITLE")).when(wide, (e) => e.child(cell(150, div().child("FROM"))).child(cell(90, div().child("BY")))).child(cell(32, div().child("AGE"))).child(cell(56, div())))
+          .child(cell(64, div().child("ISSUE"))).child(div().flex_1().min_w(0).child("TITLE")).when(wide, (e) => e.child(cell(220, div().child("LABELS")))).when(roomy, (e) => e.child(cell(150, div().child("FROM")))).when(wide, (e) => e.child(cell(90, div().child("BY")))).child(cell(32, div().child("AGE"))).child(cell(56, div())))
         .children(rows.length ? rows.slice(0, this.shown).map(row) : [this.empty(t, this.data.issues.length ? "nothing matches" : this.issuesAt ? "no open issues" : this.error ? "couldn't load the issues" : "loading…")]) // a failed fetch is never "no open issues"
         .child(h_flex().px(8).py(10).gap(12).items_center().text_size(11.5).text_color(t.muted)
-          .child(div().child(`showing ${Math.min(this.shown, rows.length)} of ${rows.length}`))
+          .child(div().child(`showing ${Math.min(this.shown, rows.length)} of ${rows.length}${this.labels.length ? ` · filter: ${this.labels.join(" + ")}` : ""}`))
           .when(rows.length > this.shown, (e) => e.child(this.button(t, "more", "Load 50 more", (cx) => { this.shown += 50; cx.notify(); })))));
   }
   initDetail(cx) {

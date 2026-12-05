@@ -944,3 +944,11 @@ test("backlogRow: the meta shows every label", () => {
   assert.equal(backlogRow({ number: 9, title: "[p2] t", url: "u", labels: [], createdAt }, now).meta, "agent · 5d");
   assert.equal(backlogRow({ number: 9, title: "t", url: "u", labels: [], createdAt }, now).meta, "5d");
 });
+
+test("the Backlog tab shows every label and filters by label", () => {
+  const src = readFileSync(new URL("./main.js", import.meta.url), "utf8");
+  const imports = src.split("\n").find((l) => l.includes('from "./model.js"'));
+  for (const name of ["labelNames", "withLabels", "labelCounts"]) { assert.match(imports, new RegExp(`\\b${name}\\b`), `${name} is imported`); assert.ok(src.includes(`${name}(`), `${name} is called`); }
+  assert.match(src, /this\.labels = \[\]/);
+  assert.doesNotMatch(src, /"Bugs"|"Features"|"KIND"/);
+});
