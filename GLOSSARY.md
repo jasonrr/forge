@@ -1,0 +1,178 @@
+# Forge
+
+Forge is a development loop for work done with coding agents: a person starts work, agents build and review it, and the person decides. This glossary holds the words the project uses for its own concepts.
+
+## Language
+
+### Work
+
+**Track**:
+One piece of work in one worktree, with its design, plan, pull request and issues.
+
+**Run**:
+One piece of work that Sandboxed agents do, which the engine follows from start to end. A person or the coordinator starts a run.
+_Avoid_: hand off, hand-off, handed-off work
+
+**Brief**:
+The written task that a person gives to an agent.
+
+**Pipeline run**:
+A run that the engine moves through its steps by itself.
+
+**Step**:
+One stage of a pipeline run, such as plan, review or conclude.
+
+**Ledger**:
+The checklist in a draft pull request that records which tasks of a build are done.
+
+**Decision**:
+A written record in the repository of a design that a person approved, or of a root cause that was found.
+_Avoid_: decision for a request or for the mode
+
+**Stop**:
+A halt of a run that asks the person what to do next. Only a run stops.
+
+**Design**:
+The written proposal that a person approves before a plan.
+
+**Plan**:
+The list of tasks that builds an approved design.
+
+**Issue run, brief run, plan run, design run**:
+A run, named by what it started from.
+_Avoid_: ad-hoc run
+
+**Fix round**:
+One pass in which the coder answers the blocking findings of a review.
+
+**Send-back**:
+A person's feedback on a finished pull request, given to the agent of that run.
+
+**Revision**:
+The work an agent does after a send-back.
+
+**Pause**:
+To set a track aside so that it can start again later.
+_Avoid_: shelve, park, stop
+
+### What a person sees
+
+**Request**:
+A question for a person, with answers to pick from.
+_Avoid_: decision, card, Release card
+
+**Card**:
+One thing about a run that can reach the person. Every card belongs to a run. A card is never the run itself, and never a question.
+
+**Run card**:
+The card that records one run from its start to its end.
+_Avoid_: ledger card
+
+**Review card**:
+The sign that a design version or a changed pull request is ready for review.
+
+**Wait card**:
+The sign that an agent in a run waits for a person.
+
+**Notice card**:
+A short message about a run that needs no answer.
+### Agents
+
+**Role**:
+A contract that limits what an agent may touch during a run.
+
+**Agent kind**:
+The agent program that does the work: Claude, Codex, pi or omp.
+_Avoid_: kind with no subject
+
+**Coder**:
+The role that writes code in a run.
+_Avoid_: builder, implementer, controller
+
+**Model name**:
+A short name for a model: haiku, sonnet, opus or fable. Each agent kind maps it to one of its own models.
+_Avoid_: model word, tier
+
+**Coordinator**:
+The agent that talks with the person, starts runs and recommends. It does not build.
+
+**Orchestrator**:
+The agent that answers the questions of one run for the person, within the mode.
+
+### Settings
+
+**Mode**:
+How much an agent may decide without the person: ask, auto or yolo.
+_Avoid_: level, decide setting
+
+**Full access**:
+Work that an agent does in the person's own session, with the person's own permissions.
+_Avoid_: together, Work on it together
+
+**Sandboxed**:
+Work that agents do in a run, shut in by their roles.
+_Avoid_: walled, supervised, Hand it off
+
+**Dev-loop file**:
+The file in a repository that holds its settings for the loop.
+_Avoid_: tally file
+
+### Surfaces
+
+**Surface**:
+Anything a person uses to start work, watch it and decide.
+
+**Home**:
+The surface in Herdr that shows the work of every repository.
+
+**Lane**:
+One group of work on Home: Needs you, In progress, Up next or Done this week.
+
+**Channel**:
+A surface that is a chat with buttons.
+
+**Multiplexer**:
+A terminal program that holds the terminals of many agents, such as Herdr or Orca.
+_Avoid_: host
+
+**Backend**:
+Where the engine keeps its runs and cards. There are two: the files backend and the Hermes backend.
+_Avoid_: store, activity store, board, ledger
+
+### Review
+
+**Review**:
+A check of work by an agent that did not do the work. Always said with its subject: plan review, task review, branch review or design review.
+_Avoid_: review with no subject
+
+**Lens**:
+One angle from which a reviewer reads a change.
+
+**Finding**:
+One claim that a reviewer makes about a change. A finding that is not fixed in the change becomes an issue.
+_Avoid_: parked finding
+
+**p1, p2, p3**:
+The severity of a finding: p1 blocks the merge, p2 is an edge case, p3 is tidiness.
+
+### Release
+
+**Release**:
+The act that sends merged changes to the installs.
+_Avoid_: ship, publish
+
+**Release request**:
+The request that asks a person whether to release merged changes.
+_Avoid_: Release card
+
+**Live**:
+The state of a release that reached the installs.
+
+### Show
+
+**Page**:
+A drawing that the show tool puts beside a session.
+
+**Hidden page**:
+A page that is not shown where it was made, because a window on another machine shows it.
+_Avoid_: parked page
