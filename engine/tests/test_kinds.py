@@ -833,8 +833,8 @@ def test_each_adapter_states_its_role_checks(tmp_path):
     assert claude.check_role({"opus"}, tmp_path, "main") is None
 
 
-def test_only_claude_has_tier_names_an_env_file_and_a_lost_line():
-    assert [core.adapter(k).TIER_NAMES for k in config.KINDS] == [True, False, False, False]
+def test_only_claude_has_own_model_names_an_env_file_and_a_lost_line():
+    assert [core.adapter(k).OWN_MODEL_NAMES for k in config.KINDS] == [True, False, False, False]
     assert [core.adapter(k).ENV_FILE for k in config.KINDS] == [True, False, False, False]
     assert [core.adapter(k).LOST is None for k in config.KINDS] == [False, True, True, True]
 

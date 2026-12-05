@@ -646,3 +646,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A guard regex that allows a word only after one letter (`(^|[^l])\.park` keeps `terminal.park`) also catches the escaped form `terminal\.park` in test regexes → plan the guard pattern against every spelling in tests, or the builder rewrites the tests to dodge it.
 - Replacing a verb word for word ("parked" → "hidden") breaks the past tense ("pages it hidden") → a rename plan names the verb forms ("hid", "has hidden"), not only the participle.
 - A plan that dictates a migration script by hand drops paths the earlier script covered (`profiles/*` in decide-to-mode.sh) → a plan for a state-rewrite script lists the earlier script's paths and its skip-a-bad-file rule as requirements.
+
+## glossary-model-name (PR #313, 2026-12-05)
+
+- A plan's "For the pull request body" line → build makes the body from the task checklist only, so the note was missing until review; add it when the draft PR is opened.
+- A guard pattern that spares one API's `tier:` key → it also spares the retired `model_tiers:` in YAML; retire the whole old setting name as its own entry.
+- A one-time key rename script → check whether the new key is already there, or a person who set it by hand gets a file that no longer loads.

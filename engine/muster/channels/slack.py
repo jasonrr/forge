@@ -329,7 +329,7 @@ def approval_body(req):
 
 
 async def present_approval(req, meta):
-    """Allow once / Deny buttons and a "Deny with a message" input (no session or permanent tiers: learnings #17).
+    """Allow once / Deny buttons and a "Deny with a message" input (no session or permanent grants: learnings #17).
     Hermes's approvals.timeout does not apply here: the bridge's own deadline denies an unanswered prompt. A command
     too long to show whole gets a card with no buttons, and the request goes to the pane (stale): nothing is approved
     unseen, and nothing retries forever."""

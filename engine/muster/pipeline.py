@@ -18,8 +18,8 @@ from pathlib import Path
 from . import (adhoc, config, core, decisions, events, hosts, lands, launcher, orchestrator, pi, progress, publish, roles,
                runs, sandbox, sendback)
 
-# The tiers the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
-FIX_TIER, PLANNER_TIER = "sonnet", "opus"
+# The models the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
+FIX_MODEL, PLANNER_MODEL = "sonnet", "opus"
 MAX_ROUNDS = 3
 # s a ready session with no Stop hook, and no tool since, is taken as ended. Under the half minute between flushes
 # (runs.AGAIN), so the first or second flush after the one that started the clock acts: about a minute after the
@@ -163,8 +163,8 @@ def parse(text):
             raise core.LaunchError(f"Task {n} has no **title** line")
         body = list(_outside_fences(lines))
         model = next((m.group(1) for m in map(_MODEL.match, body) if m), "sonnet")
-        if model not in config.TIERS:
-            raise core.LaunchError(f"Task {n}: model {model} is not one of {', '.join(config.TIERS)}")
+        if model not in config.MODEL_NAMES:
+            raise core.LaunchError(f"Task {n}: model {model} is not one of {', '.join(config.MODEL_NAMES)}")
         found = [m.group(1) for m in map(_VERIFY.match, body) if m]
         verify = ""
         if found:
@@ -624,7 +624,7 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
     """A new session record, saved before anything starts, then launched. Returns the record."""
     card, directory = run["card"], runs.run_dir(run["card"])
     kind = core.kind_of(run["launch"])
-    model = roles.tier(kind, model)  # first: a missing tier refuses before the counter or the sessions change
+    model = roles.mapped_model(kind, model)  # first: a missing name refuses before the counter or the sessions change
     state["seq"] += 1
     # Unique per live session: two sessions of one run share its workspace.
     name = launcher.agent_name("run", f"{run['repo'].split('/', 1)[1]}-{run['branch'].split('/', 1)[-1]}-s{state['seq']}")
@@ -858,7 +858,7 @@ def begin(run, state):
                       label="debugger")
         return
     if step == "plan":
-        start_session(run, state, "planner", PLANNER_TIER, planner_brief(state["design"], state["feedback"], state["note"]),
+        start_session(run, state, "planner", PLANNER_MODEL, planner_brief(state["design"], state["feedback"], state["note"]),
                       label="planner")
     elif step == "coder":
         task = state["tasks"][state["at"]]
@@ -875,7 +875,7 @@ def begin(run, state):
                       label=f"t{task['n']}-reviewer")
     elif step == "branch-fix":
         set_verify(run, state)
-        start_session(run, state, "coder", FIX_TIER, coder_brief({"text": FIX_TEXT}, state["feedback"], state["note"]),
+        start_session(run, state, "coder", FIX_MODEL, coder_brief({"text": FIX_TEXT}, state["feedback"], state["note"]),
                       label="branch-coder")
     elif step == "branch-rereview":
         out = directory / "scratch" / "findings-rereview.json"
@@ -888,7 +888,7 @@ def begin(run, state):
         # The standby coder: its pane is the one a send-back reaches, and adhoc.deliver publishes the revision
         # after run["verify"], every done task's check.
         set_verify(run, state)
-        start_session(run, state, "coder", FIX_TIER, HANDBACK, label="handback")
+        start_session(run, state, "coder", FIX_MODEL, HANDBACK, label="handback")
 
 
 def set_verify(run, state):
@@ -2079,7 +2079,7 @@ def ask_orchestrator(run, state, question=None):
         save(card, state)
         rec = state.get("orchestrator")
         if rec is None:
-            start_session(run, state, "orchestrator", orchestrator.TIER, text, label="orchestrator")
+            start_session(run, state, "orchestrator", orchestrator.MODEL, text, label="orchestrator")
         else:
             rec["open"] = True
             save(card, state)

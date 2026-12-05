@@ -63,7 +63,7 @@ def test_the_page_uses_the_words_a_person_reads():
         assert words in text, f"docs/surfaces.md lacks {words!r}"
     for words in ("How do you want to hand this over?", "Work on it together", "**Hand it off.**"):
         assert words not in text, f"docs/surfaces.md still says {words!r}"
-    old = re.findall(r"\b(supervised|walled|grade|ad[ -]hoc|muster tier)\b", text, re.I)
+    old = re.findall(r"\b(supervised|walled|grade|ad[ -]hoc)\b", text, re.I)
     assert not old, f"docs/surfaces.md still says {sorted(set(old))}"
 
 

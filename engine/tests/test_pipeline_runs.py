@@ -367,28 +367,28 @@ def test_git_reads_the_lenses_in_the_c_locale(monkeypatch, logged):
     assert env["LC_ALL"] == "C" and env["GIT_CONFIG_GLOBAL"] == "/dev/null" and env["GIT_CONFIG_NOSYSTEM"] == "1"
 
 
-def test_a_claude_pipeline_ignores_model_tiers(board, clone, srt, tmp_path, monkeypatch):
-    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=gpt-small"])
+def test_a_claude_pipeline_ignores_model_names(board, clone, srt, tmp_path, monkeypatch):
+    monkeypatch.setitem(config.settings, "model_names", ["haiku=gpt-small"])
     run = launch(clone, tmp_path)
     assert pipeline.load(run["card"])["sessions"][0]["model"] == "haiku"
     assert run["launch"]["model"] == "haiku"
 
 
-def test_a_missing_tier_leaves_the_session_counter_alone(board, clone, srt, tmp_path, monkeypatch):
+def test_a_missing_model_name_leaves_the_session_counter_alone(board, clone, srt, tmp_path, monkeypatch):
     run = launch(clone, tmp_path)
     run, state = runs.load(run["card"]), pipeline.load(run["card"])
-    run["launch"] = {**run["launch"], "kind": "codex"}  # as a codex run's record reads; model_tiers is empty
+    run["launch"] = {**run["launch"], "kind": "codex"}  # as a codex run's record reads; model_names is empty
     seq = state["seq"]
     with launcher.launch_lock(runs.run_dir(run["card"])):
-        with pytest.raises(core.LaunchError, match=r"model_tiers.*sonnet"):
+        with pytest.raises(core.LaunchError, match=r"model_names.*sonnet"):
             pipeline.start_session(run, state, "reviewer", "sonnet", "Review it.", out="/x/f.json")
     assert state["seq"] == seq and len(state["sessions"]) == 1
 
 
-def test_a_codex_pipeline_with_a_tier_missing_is_refused_before_any_card(board, clone, srt, tmp_path, monkeypatch):
+def test_a_codex_pipeline_with_a_model_name_missing_is_refused_before_any_card(board, clone, srt, tmp_path, monkeypatch):
     board["world"].kind = "codex"
-    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=gpt-small"])  # sonnet: branch fix, reviewer default
-    with pytest.raises(core.LaunchError, match=r"model_tiers.*sonnet"):
+    monkeypatch.setitem(config.settings, "model_names", ["haiku=gpt-small"])  # sonnet: branch fix, reviewer default
+    with pytest.raises(core.LaunchError, match=r"model_names.*sonnet"):
         adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
     assert not calls(board, "create")
     assert not board["world"].worktrees
@@ -396,7 +396,7 @@ def test_a_codex_pipeline_with_a_tier_missing_is_refused_before_any_card(board, 
 
 def test_every_session_of_a_codex_run_keeps_the_codex_home_it_was_launched_with(board, clone, srt, tmp_path, monkeypatch):
     board["world"].kind = "codex"
-    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=a", "sonnet=b", "opus=c"])
+    monkeypatch.setitem(config.settings, "model_names", ["haiku=a", "sonnet=b", "opus=c"])
     login = tmp_path / "login"
     login.mkdir()
     (login / "config.toml").write_text('[mcp_servers.exa]\ncommand = "exa"\n')
@@ -417,7 +417,7 @@ def test_every_session_of_a_codex_run_keeps_the_codex_home_it_was_launched_with(
 
 def test_every_codex_session_gets_the_mapped_model(board, clone, srt, tmp_path, monkeypatch):
     board["world"].kind = "codex"
-    monkeypatch.setitem(config.settings, "model_tiers", ["haiku=gpt-small", "sonnet=gpt-mid", "opus=gpt-big"])
+    monkeypatch.setitem(config.settings, "model_names", ["haiku=gpt-small", "sonnet=gpt-mid", "opus=gpt-big"])
     run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
     run, state, directory = runs.load(run["card"]), pipeline.load(run["card"]), runs.run_dir(run["card"])
     assert state["sessions"][0]["model"] == "gpt-small"  # the plan's Model: haiku

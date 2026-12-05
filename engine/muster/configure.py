@@ -16,8 +16,8 @@ NEEDS = ("muster configure needs questionary and tomlkit: reinstall muster "
 HOSTS = ("herdr", "orca", "herdr-core")
 
 
-def tiers_of(entries, agent):
-    """{tier: model} of the model_tiers entries that name agent (`codex:sonnet=gpt-6.1-terra`)."""
+def names_of(entries, agent):
+    """{name: model} of the model_names entries that name agent (`codex:sonnet=gpt-6.1-terra`)."""
     found = {}
     for item in entries:
         name, _, model = item.partition("=")
@@ -27,11 +27,11 @@ def tiers_of(entries, agent):
     return found
 
 
-def with_tiers(entries, agent, models):
-    """entries without agent's own, then agent's from models ({tier: model}; a blank model is left out), in TIERS
+def with_names(entries, agent, models):
+    """entries without agent's own, then agent's from models ({name: model}; a blank model is left out), in MODEL_NAMES
     order. Entries with no agent and other agents' entries stay where they were."""
     kept = [item for item in entries if item.partition("=")[0].rpartition(":")[0].strip() != agent]
-    return kept + [f"{agent}:{tier}={models[tier]}" for tier in config.TIERS if models.get(tier)]
+    return kept + [f"{agent}:{name}={models[name]}" for name in config.MODEL_NAMES if models.get(name)]
 
 
 def apply(text, values):
@@ -179,14 +179,14 @@ def ask_all(ask, current):
     values["host"] = ask.select("host: where runs open", HOSTS, get("host"))
     values["agent_kind"] = ask.select("agent_kind: the agent a run uses", config.KINDS, get("agent_kind"))
     values["agent_model"] = ask.text("agent_model: blank for the agent's own default", get("agent_model"))
-    tiers = list(get("model_tiers"))
-    for agent in (k for k in config.KINDS if not core.adapter(k).TIER_NAMES):
-        have = tiers_of(tiers, agent)
+    saved = list(get("model_names"))
+    for agent in (k for k in config.KINDS if not core.adapter(k).OWN_MODEL_NAMES):
+        have = names_of(saved, agent)
         if ask.confirm(f"Set models for {agent}?", bool(have)):
             check = provider_model if core.adapter(agent).PROVIDER_MODELS else None
-            models = {tier: ask.text(f"{agent} {tier}: blank for none", have.get(tier, ""), validate=check)
-                      for tier in config.TIERS}
+            models = {name: ask.text(f"{agent} {name}: blank for none", have.get(name, ""), validate=check)
+                      for name in config.MODEL_NAMES}
             if {t: m for t, m in models.items() if m} != have:
-                tiers = with_tiers(tiers, agent, models)
-    values["model_tiers"] = tiers
+                saved = with_names(saved, agent, models)
+    values["model_names"] = saved
     return values

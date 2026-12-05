@@ -465,11 +465,11 @@ def test_a_codex_debugger_launches_and_a_claude_roles_pairs_are_unchanged(board,
     assert not [p for p in adhoc.role_env(run["card"]) if p.startswith(("TMPDIR=", "CODEX_HOME="))]
 
 
-def test_a_codex_role_with_a_tier_model_and_no_entry_is_refused_before_any_card(board, clone, srt, monkeypatch):
-    with pytest.raises(core.LaunchError, match=r"model_tiers.*opus"):
+def test_a_codex_role_with_a_model_name_and_no_entry_is_refused_before_any_card(board, clone, srt, monkeypatch):
+    with pytest.raises(core.LaunchError, match=r"model_names.*opus"):
         codex_launch(clone, board, model="opus")
     assert calls(board, "create") == []
-    monkeypatch.setitem(config.settings, "model_tiers", ["opus=gpt-big"])
+    monkeypatch.setitem(config.settings, "model_names", ["opus=gpt-big"])
     run = codex_launch(clone, board, model="opus")
     assert run["launch"]["model"] == "gpt-big"
 
@@ -670,8 +670,8 @@ def test_a_model_the_person_typed_with_a_slash_still_launches_a_claude_or_codex_
     assert run["launch"]["model"] == arn
 
 
-def test_a_provider_model_from_model_tiers_on_a_codex_role_is_refused_before_any_card(board, hc_clone, srt, monkeypatch):
-    monkeypatch.setitem(config.settings, "model_tiers", ["sonnet=openai/gpt-5.4-mini"])
+def test_a_provider_model_from_model_names_on_a_codex_role_is_refused_before_any_card(board, hc_clone, srt, monkeypatch):
+    monkeypatch.setitem(config.settings, "model_names", ["sonnet=openai/gpt-5.4-mini"])
     with pytest.raises(core.LaunchError, match="provider/model"):
         walled_launch(hc_clone, board, "codex", "sonnet")
     assert calls(board, "create") == []

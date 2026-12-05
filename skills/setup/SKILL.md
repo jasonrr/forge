@@ -27,7 +27,7 @@ And the mechanism in one sentence: the forge plugin's SessionStart hook emits th
 
 `/forge:plan` dispatches a build controller into its own pane. Launched bare, a Claude-kind
 agent takes its model from the user's global `~/.claude/settings.json`, so the controller lands
-on whatever tier that names — usually the most expensive one. The controller only dispatches,
+on whatever model that names — usually the most expensive one. The controller only dispatches,
 verifies and adjudicates; the plan already pins a model per task for the implementers who do
 the work.
 
@@ -36,17 +36,17 @@ default), `sonnet` (right when plans pin every task to sonnet or haiku), or `fab
 answer as `builder-model: <value>`.
 
 Say what the key is, in one line: it is the **default offered at dispatch, not a lock** —
-`/forge:plan` shows it prefilled and the human can override it per build. Claude uses the word as its model. Codex, pi and omp use the model their line from section 3a gives the word, and start with their own default model when there is none.
+`/forge:plan` shows it prefilled and the human can override it per build. Claude uses the name as its model. Codex, pi and omp use the model their line from section 3a gives the name, and start with their own default model when there is none.
 
 ## 3a. Models for Codex, pi and omp
 
-Ask (use AskUserQuestion when available, multiSelect) which other agents you run forge in: Codex, pi, omp, or none. For each one picked, ask one free-text question (the answer typed as Other): its models as words `<word>=<model>` separated by spaces, for any of `haiku`, `sonnet`, `opus` and `fable`, with an example such as `sonnet=gpt-5.4 opus=gpt-6.2-sol`. A word left out keeps that agent's default for it. For pi and omp, say that provider/model (`openai/gpt-5.4`) is the safe form. Drop any word that is not one of the four, and say so. Write one line per agent that got at least one model, in this order: `haiku`, `sonnet`, `opus`, `fable`:
+Ask (use AskUserQuestion when available, multiSelect) which other agents you run forge in: Codex, pi, omp, or none. For each one picked, ask one free-text question (the answer typed as Other): its models as entries `<name>=<model>` separated by spaces, for any of `haiku`, `sonnet`, `opus` and `fable`, with an example such as `sonnet=gpt-5.4 opus=gpt-6.2-sol`. A name left out keeps that agent's default for it. For pi and omp, say that provider/model (`openai/gpt-5.4`) is the safe form. Drop any name that is not one of the four, and say so. Write one line per agent that got at least one model, in this order: `haiku`, `sonnet`, `opus`, `fable`:
 
     codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
 
 The lines are `codex-models:`, `pi-models:` and `omp-models:`. No agent picked writes no line.
 
-Say what the lines are, in one line: in that agent, reviewers use the `sonnet` model and builders the model of the `builder-model` word; a missing line or word keeps the agent's own default.
+Say what the lines are, in one line: in that agent, reviewers use the `sonnet` model and builders the model that the `builder-model` name gives; a missing line or name keeps the agent's own default.
 
 ## 3b. Handing work over (only when it can be)
 
