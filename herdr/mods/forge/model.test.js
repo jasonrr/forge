@@ -129,6 +129,9 @@ test("branchFor: a Branch: line counts only on a paused issue", () => {
   assert.equal(pausedBranch({ title: "x", labels: [{ name: "paused" }], body: "Branch: `feat/x`" }), "feat/x");
   assert.equal(pausedBranch({ title: "Paused: x", labels: [], body: "Branch: `--detach`" }), null);
   assert.equal(pausedBranch(null), null);
+  assert.equal(pausedBranch({ title: "x", labels: [{ name: "paused" }], body: "no line here" }), null);
+  assert.equal(pausedBranch({ title: "Paused: x", labels: [], body: "" }), null);
+  assert.equal(pausedBranch({ title: "x", labels: [{ name: "paused" }], body: "see Branch: `release/2.0` for details" }), null);
 });
 
 test("nextLabel from facts: Start → Plan → Build → Resume → Review", () => {
@@ -242,8 +245,8 @@ test("homeGroups: needs/flight from tracks, hold folds into flight, planned minu
   ] }];
   const issue = (n, nwo = "o/forge") => ({ repository: { name: nwo.split("/")[1], nameWithOwner: nwo }, number: n, title: `i${n}`, url: `i/${n}`, labels: [], createdAt: "2026-11-01T00:00:00Z" });
   const g = homeGroups({ repos, now,
-    assigned: [issue(5), issue(6), issue(7, "o/elsewhere")],
-    paused: [issue(6)],
+    assigned: [issue(5), issue(6), issue(7, "o/elsewhere"), { ...issue(9), labels: [{ name: "paused" }] }],
+    paused: [{ ...issue(6), labels: [{ name: "paused" }], body: "Paused from track x\nBranch: `feat/x` (pushed)." }, { ...issue(8), labels: [{ name: "paused" }] }, { ...issue(9), labels: [{ name: "paused" }] }],
     merged: [{ repository: { name: "forge", nameWithOwner: "o/forge" }, number: 9, title: "dup", url: "u/9", closedAt: "2026-11-06T10:00:00Z" },
              { repository: { name: "forge", nameWithOwner: "o/forge" }, number: 8, title: "new", url: "u/8", closedAt: "2026-11-05T10:00:00Z" },
              { repository: { name: "forge", nameWithOwner: "o/forge" }, number: 7, title: "old", url: "u/7", closedAt: "2026-10-01T10:00:00Z" }] });
@@ -251,7 +254,8 @@ test("homeGroups: needs/flight from tracks, hold folds into flight, planned minu
   const by = Object.fromEntries(g.map((x) => [x.key, x.items]));
   assert.deepEqual(by.needs.map((i) => i.path), ["/w/a"]);
   assert.deepEqual(by.flight.map((i) => i.path), ["/w/b", "/w/c"]); // agent-backed first, then no-agent oldest first
-  assert.deepEqual(by.planned.map((i) => [i.issue.number, i.paused, i.root]), [[6, true, "/code/forge"], [7, false, null]]); // #5 is taken by /w/a; #6 once, as paused
+  assert.deepEqual(by.planned.map((i) => [i.issue.number, i.paused, i.root]), [[6, true, "/code/forge"], [7, false, null], [9, false, "/code/forge"]]); // #5 is taken by /w/a; #6 once, as paused; #8 has the label and no Branch line: in no lane; #9 only an ordinary row
+  assert.ok(!by.planned.some((i) => i.issue.number === 8));
   assert.deepEqual(by.done.map((i) => i.pr.number), [9, 8]); // #9 from the track (not duplicated), #8 from search, #7 outside the window
   assert.equal(by.needs[0].repo, "forge");
 });

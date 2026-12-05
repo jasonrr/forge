@@ -365,7 +365,7 @@ export function takenIssues(ts) {
 // /forge:pause); otherwise fix/<slug> for a labelled bug, else feat/<slug>. The skill mirrors this.
 export function pausedBranch(issue) {
   const paused = (issue?.labels ?? []).some((l) => l.name === "paused") || /^Paused:/.test(issue?.title ?? "");
-  const m = paused ? /Branch: `([^`\s]+)`/.exec(issue?.body ?? "") : null;
+  const m = paused ? /^Branch: `([^`\s]+)`/m.exec(issue?.body ?? "") : null;
   return m && /^[A-Za-z0-9][A-Za-z0-9._\/-]*$/.test(m[1]) ? m[1] : null;
 }
 export function branchFor(issue, title) {
@@ -414,7 +414,7 @@ export function drafts(porcelain) {
 }
 
 // Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/paused: `gh search issues` rows
-// ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}). merged: `gh search prs --merged-at` rows
+// ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}; `paused` rows add body, only their Branch line). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
@@ -459,7 +459,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     taken.add(`${at?.nwo ?? v.repo}#${v.issue}`.toLowerCase()); // its Up-next row would be the same issue twice
   }
   const seen = new Set();
-  for (const [i, isPaused] of [...paused.map((i) => [i, true]), ...assigned.map((i) => [i, false])]) {
+  for (const [i, isPaused] of [...paused.filter((i) => pausedBranch(i) !== null).map((i) => [i, true]), ...assigned.map((i) => [i, false])]) { // a paused-list row with no Branch line is not paused: only `assigned` can show it, as an ordinary row
     const nwo = i.repository?.nameWithOwner, key = `${nwo}#${i.number}`;
     if (seen.has(key) || taken.has(key.toLowerCase())) continue;
     seen.add(key);
