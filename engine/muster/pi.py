@@ -25,7 +25,7 @@ from . import config, core, hosts, roles, sandbox
 NAME = "pi"
 DIALOG = False
 PROVIDER_MODELS = True  # a role's model is provider/model
-TIER_NAMES = False
+OWN_MODEL_NAMES = False
 ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
 ROLE_HOSTS = ("herdr-core",)  # the hosts a role can start on; None: every host
@@ -124,7 +124,7 @@ def provider(kind, model):
     if not slash or not head:
         raise core.LaunchError(f"this {kind} role needs its model as provider/model (openai/gpt-5.4-mini), not "
                                f"{model or 'its default'!r}: its own settings do not load in a role. Set it with "
-                               f"--model, agent_model, reviewer_model or model_tiers (an entry for this agent, {kind}:sonnet=…, wins over one for every agent)")
+                               f"--model, agent_model, reviewer_model or model_names (an entry for this agent, {kind}:sonnet=…, wins over one for every agent)")
     return head
 
 

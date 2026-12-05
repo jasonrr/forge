@@ -4,7 +4,7 @@ Data and pure functions only. pipeline.py writes the questions, reads the answer
 answers are allowed. A question or a choice this table does not name is the human's."""
 
 MODES = ("ask", "auto", "yolo")
-TIER = "opus"  # the orchestrator's model tier; roles.tier maps it for another agent kind
+MODEL = "opus"  # the orchestrator's model name; roles.mapped_model maps it for another agent kind
 CAP = 2  # answers per step of a task; the next question there is the human's. Cut test: Retry looping for ever
 PIPELINE = ("Retry", "Skip", "Stop the pipeline")
 TABLE = {  # (question header, class) -> {mode: the choices the orchestrator may give}

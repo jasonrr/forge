@@ -782,7 +782,7 @@ def test_a_permission_prompt_is_hermess_approval_card():
 
 @pytest.mark.parametrize("choice,reason,expect", [
     ("once", None, {"decision": "allow"}),
-    ("session", None, {"decision": "deny"}),  # not offered: a tier the card lacks fails closed
+    ("session", None, {"decision": "deny"}),  # not offered: a grant the card lacks fails closed
     ("always", None, {"decision": "deny"}),
     ("deny", None, {"decision": "deny"}),
     ("deny", "use make", {"decision": "deny", "message": "use make"}),

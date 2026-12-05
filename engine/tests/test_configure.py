@@ -7,19 +7,19 @@ pytest.importorskip("tomlkit", reason="muster configure needs engine/.venv (uv s
 from muster import config, configure
 
 
-def test_with_tiers_replaces_one_agents_entries_and_keeps_the_rest():
+def test_with_names_replaces_one_agents_entries_and_keeps_the_rest():
     entries = ["sonnet=x", "codex:sonnet=a", "omp:opus=b"]
-    assert configure.tiers_of(entries, "omp") == {"opus": "b"}
-    assert configure.with_tiers(entries, "codex", {"haiku": "h", "sonnet": "", "opus": "o"}) == [
+    assert configure.names_of(entries, "omp") == {"opus": "b"}
+    assert configure.with_names(entries, "codex", {"haiku": "h", "sonnet": "", "opus": "o"}) == [
         "sonnet=x", "omp:opus=b", "codex:haiku=h", "codex:opus=o"]
 
 
 def test_apply_sets_keys_and_keeps_comments():
     text = '# mine\nrepos = ["a/b"]  # keep\nhost = "herdr"\n'
-    out = configure.apply(text, {"host": "orca", "model_tiers": ["codex:sonnet=gpt-6.1-terra"]})
+    out = configure.apply(text, {"host": "orca", "model_names": ["codex:sonnet=gpt-6.1-terra"]})
     assert "# mine" in out and "# keep" in out
     data = tomllib.loads(out)
-    assert data["host"] == "orca" and data["repos"] == ["a/b"] and data["model_tiers"] == ["codex:sonnet=gpt-6.1-terra"]
+    assert data["host"] == "orca" and data["repos"] == ["a/b"] and data["model_names"] == ["codex:sonnet=gpt-6.1-terra"]
     assert tomllib.loads(configure.apply("", {"repos": ["o/a"]})) == {"repos": ["o/a"]}
 
 
@@ -79,7 +79,7 @@ def test_main_writes_the_answers_keeps_comments_and_a_backup(home):
     assert "# mine" in out
     data = tomllib.loads(out)
     assert data["repos"] == ["o/a", "o/b"]
-    assert data["model_tiers"] == ["codex:haiku=gpt-6-luna", "codex:sonnet=gpt-6.1-terra", "codex:opus=gpt-6.2-sol"]
+    assert data["model_names"] == ["codex:haiku=gpt-6-luna", "codex:sonnet=gpt-6.1-terra", "codex:opus=gpt-6.2-sol"]
     assert "host" not in data  # unchanged from the default: not written
     [backup] = home.glob("config.toml.bak-*")
     assert backup.read_text().startswith("# mine")
@@ -115,7 +115,7 @@ def test_approver_login_is_stripped(home):
 
 
 def test_keeping_every_model_changes_nothing(home):
-    (home / "config.toml").write_text(GOOD + 'model_tiers = ["codex:opus=o", "codex:sonnet=s"]\n')
+    (home / "config.toml").write_text(GOOD + 'model_names = ["codex:opus=o", "codex:sonnet=s"]\n')
     ask = Script("me", "7", "o/a", "herdr", "claude", "", True, "", "s", "o", False, False)
     assert configure.main(None, ask) == 0
     assert (home / "config.toml").read_text().endswith('"codex:sonnet=s"]\n')

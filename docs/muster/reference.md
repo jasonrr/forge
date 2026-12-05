@@ -93,7 +93,7 @@ Your Hermes agent's `muster:coordinate` skill writes your request to a brief fil
 - **Branch:** must match `(feat|fix|chore|deps)/<name>`, with a name of lowercase letters, digits, `.`,
   `_` and `-`. Each branch can be used for one run only.
 - **Base:** `--base`, else the repository's `@base` in `repos`, else origin's default branch.
-- **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_tiers` (an entry for that agent, `codex:sonnet=…`, wins over one for every agent).
+- **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_names` (an entry for that agent, `codex:sonnet=…`, wins over one for every agent).
 - **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs host herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
 - **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the card;
   the retry is yours with `recover`.

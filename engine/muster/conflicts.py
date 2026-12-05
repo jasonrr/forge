@@ -78,7 +78,7 @@ def start(run, pr, name):
                          conflicts="\n".join("> " + adhoc.said(line) for line in said) or "> none: git could merge it")
     try:
         adhoc.launch_run(run["clone"], name, title, None, run["base"], agent=core.kind_of(run.get("launch")),
-                         tasks=[{"n": 1, "title": title, "model": pipeline.FIX_TIER, "verify": verify, "text": text}],
+                         tasks=[{"n": 1, "title": title, "model": pipeline.FIX_MODEL, "verify": verify, "text": text}],
                          lands={"card": run["card"], "pr": pr["url"], "branch": run["branch"], "head": head, "base": theirs})
     except (core.LaunchError, config.ConfigError) as error:
         if not adhoc.branch_holder(run["repo"], name):

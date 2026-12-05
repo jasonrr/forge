@@ -688,7 +688,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
     elif design:
         design_name, design_text = read_design(clone, design)
-        tasks, role, verify, model = [], "coder", "true", pipeline.PLANNER_TIER  # verify: unused until the plan names one
+        tasks, role, verify, model = [], "coder", "true", pipeline.PLANNER_MODEL  # verify: unused until the plan names one
     elif bug is not None:
         if not bug.strip():
             raise core.LaunchError("the bug report is empty")
@@ -731,27 +731,27 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             raise core.LaunchError(f"the login muster publishes with cannot push to {repo}: give it write access, "
                                    f"or change gh_config_dir")
     chosen = config.model_for(kind, model)
-    if role:  # every tier this run can reach, mapped now: a missing one refuses before any card or worktree
+    if role:  # every model name this run can reach, mapped now: a missing one refuses before any card or worktree
         reach = {chosen}
-        if tasks is not None:  # a pipeline: branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any tier
-            reach |= {pipeline.FIX_TIER, roles.reviewer_model(repo), *(t["model"] for t in tasks),
-                      *(config.TIERS if design or bug is not None else ()),
-                      *((orchestrator.TIER,) if mode not in (None, "ask") else ())}
+        if tasks is not None:  # a pipeline: branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any model name
+            reach |= {pipeline.FIX_MODEL, roles.reviewer_model(repo), *(t["model"] for t in tasks),
+                      *(config.MODEL_NAMES if design or bug is not None else ()),
+                      *((orchestrator.MODEL,) if mode not in (None, "ask") else ())}
         for each in reach:
-            roles.tier(kind, each)
+            roles.mapped_model(kind, each)
         adapter = core.adapter(kind)
-        # only names from reviewer_model or model_tiers: one typed with --model passes (a Bedrock ARN has a "/")
+        # only names from reviewer_model or model_names: one typed with --model passes (a Bedrock ARN has a "/")
         if not adapter.PROVIDER_MODELS:
-            configured = {roles.tier(kind, t) for t in reach if t in config.TIERS}
+            configured = {roles.mapped_model(kind, t) for t in reach if t in config.MODEL_NAMES}
             if tasks is not None:
                 configured.add(roles.reviewer_model(repo))
             if any("/" in m for m in configured):
-                raise core.LaunchError(f"a provider/model name from reviewer_model or model_tiers is for a pi or omp "
+                raise core.LaunchError(f"a provider/model name from reviewer_model or model_names is for a pi or omp "
                                        f"role; this {kind} role reaches {sorted(m for m in configured if '/' in m)}: "
-                                       f"set reviewer_model or model_tiers to {kind} models")
-        chosen = roles.tier(kind, chosen)
+                                       f"set reviewer_model or model_names to {kind} models")
+        chosen = roles.mapped_model(kind, chosen)
         # each start checks again (the adapter's write); here before any card or worktree
-        codex_home = adapter.check_role({roles.tier(kind, each) for each in reach}, clone, base)
+        codex_home = adapter.check_role({roles.mapped_model(kind, each) for each in reach}, clone, base)
     if design_name:  # the worktree is cut from the base: its copy would be read, or replaced by an older one
         try:
             published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/decisions/{design_name}"])

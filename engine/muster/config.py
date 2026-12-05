@@ -43,7 +43,7 @@ DEFAULTS = {
     "release_rule": [],  # ["owner/name=ask-me|by-itself|never"]: how merged work reaches deploy_branch; default ask-me
     "live_check": [],  # ["owner/name=command"]: exits 0 when the release is live; run outside every checkout
     "rollback_rule": [],  # ["owner/name=by-itself"]: revert a release that is not live without asking; default ask-me
-    "model_tiers": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
+    "model_names": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
     "project_owner": "",  # "" → no GitHub Project move; else with project_number: `gh project view <number> --owner <owner>`
     "project_number": 0,
     "project_status_field": "Status",  # the single-select field set on launch
@@ -55,7 +55,7 @@ AUTO_LABEL = "automatic-approval"  # an auto_approvers entry's label when it nam
 AUTO_KEYS = {"login", "id", "label", "repos"}
 SLUG = re.compile(r"^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
 KINDS = ("claude", "codex", "pi", "omp")  # one adapter module each, muster/<kind>.py (core.adapter)
-TIERS = ("haiku", "sonnet", "opus")  # the model names plans and the pipeline write: Claude Code's own (roles.tier)
+MODEL_NAMES = ("haiku", "sonnet", "opus")  # the model names plans and the pipeline write: Claude Code's own (roles.mapped_model)
 
 
 class ConfigError(Exception):
@@ -171,7 +171,7 @@ def require():
     if not isinstance(settings["srt_bin"], str) or not settings["srt_bin"].strip():
         raise ConfigError("muster: srt_bin must be a command name or path")
     for key in ("sandbox_reads", "role_prepare", "role_prepare_domains", "role_agent_domains", "reviewer_model",
-                "model_tiers"):
+                "model_names"):
         if not isinstance(settings[key], list) or not all(isinstance(v, str) and v.strip() for v in settings[key]):
             raise ConfigError(f"muster: {key} must be a list of non-empty strings")
     if not all(Path(p).expanduser().is_absolute() for p in settings["sandbox_reads"]):
@@ -185,19 +185,19 @@ def require():
         # "/": a pi or omp role's provider/model; adhoc.launch_run refuses it for claude and codex
         if not eq or not SLUG.match(slug) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", model.strip()):
             raise ConfigError(f"muster: reviewer_model entry {item!r} is not owner/name=model")
-    tier_owners = tuple(k for k in KINDS if k != "claude")
+    name_owners = tuple(k for k in KINDS if k != "claude")
     seen = []
-    for item in settings["model_tiers"]:
+    for item in settings["model_names"]:
         name, eq, model = item.partition("=")
         owner, colon, word = name.rpartition(":")
         owner, word = owner.strip(), word.strip()
-        if (not eq or word not in TIERS or (colon and owner not in tier_owners)
+        if (not eq or word not in MODEL_NAMES or (colon and owner not in name_owners)
                 or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]*", model.strip())):
-            raise ConfigError(f"muster: model_tiers entry {item!r} is not [agent:]tier=model "
-                              f"(agent: {', '.join(tier_owners)}; tier: {', '.join(TIERS)})")
+            raise ConfigError(f"muster: model_names entry {item!r} is not [agent:]name=model "
+                              f"(agent: {', '.join(name_owners)}; name: {', '.join(MODEL_NAMES)})")
         seen.append((owner, word))
     if len(set(seen)) < len(seen):
-        raise ConfigError("muster: model_tiers names a tier twice for one agent")
+        raise ConfigError("muster: model_names names a name twice for one agent")
     for key in ("role_prepare_domains", "role_agent_domains"):
         for domain in settings[key]:
             if not re.fullmatch(r"[A-Za-z0-9*][A-Za-z0-9.*-]*", domain):

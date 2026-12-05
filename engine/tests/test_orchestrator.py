@@ -76,11 +76,11 @@ SONNETS = PLAN.replace("haiku", "sonnet").replace("opus", "sonnet")
 
 
 @pytest.mark.parametrize("text,mode,reached", [(PLAN, "auto", True), (SONNETS, None, False)])
-def test_the_tier_reach_includes_the_orchestrators(board, clone, srt, tmp_path, monkeypatch, text, mode, reached):
+def test_the_model_reach_includes_the_orchestrators(board, clone, srt, tmp_path, monkeypatch, text, mode, reached):
     seen = []
-    monkeypatch.setattr(roles, "tier", lambda kind, model: seen.append(model) or model)
+    monkeypatch.setattr(roles, "mapped_model", lambda kind, model: seen.append(model) or model)
     launch(board, clone, srt, tmp_path, monkeypatch, text, mode=mode)
-    assert (orchestrator.TIER in seen) is reached
+    assert (orchestrator.MODEL in seen) is reached
 
 
 def test_the_cli_flag():

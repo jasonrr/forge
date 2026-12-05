@@ -21,7 +21,7 @@ from . import core
 NAME = "Codex"
 DIALOG = False
 PROVIDER_MODELS = False  # a role's model is the name as it is
-TIER_NAMES = False
+OWN_MODEL_NAMES = False
 ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
 ROLE_HOSTS = None  # the hosts a role can start on; None: every host

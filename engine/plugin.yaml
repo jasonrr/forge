@@ -41,7 +41,7 @@ config_schema:
   release_rule: {type: list, default: [], description: "owner/name=ask-me, by-itself or never: how merged work reaches deploy_branch. Default ask-me"}
   live_check: {type: list, default: [], description: "owner/name=command: exits 0 when the release is live. Run outside every checkout with LIVE_SHA, LIVE_BRANCH and LIVE_REPO set"}
   rollback_rule: {type: list, default: [], description: "owner/name=by-itself: revert a release that is not live without asking. Default ask-me"}
-  model_tiers: {type: list, default: [], description: "[agent:]tier=model (sonnet=gpt-6.2-sol, omp:sonnet=openai/gpt-5.4): the model a role or pipeline on an agent kind other than claude gets for haiku, sonnet or opus; an entry naming the agent wins over one without; a missing tier refuses the launch; ignored for claude"}
+  model_names: {type: list, default: [], description: "[agent:]name=model (sonnet=gpt-6.2-sol, omp:sonnet=openai/gpt-5.4): the model a role or pipeline on an agent kind other than claude gets for haiku, sonnet or opus; an entry naming the agent wins over one without; a missing name refuses the launch; ignored for claude"}
   project_owner: {type: str, default: "", description: "Optional GitHub Project (v2) owner; with project_number, its status moves on launch. Empty = off"}
   project_number: {type: int, default: 0, description: "That Project's number (gh project view <number> --owner <owner>); set both or neither"}
   project_status_field: {type: str, default: Status, description: Single-select field set on launch}

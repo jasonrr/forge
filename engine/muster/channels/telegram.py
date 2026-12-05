@@ -410,7 +410,7 @@ def approval_waiter(rid, command, notify, loop):
     choice = decision.get("choice")
     if choice == "once":
         answer = {"decision": "allow"}
-    elif choice is not None:  # deny, or a tier the card does not offer: fail closed
+    elif choice is not None:  # deny, or a grant the card does not offer: fail closed
         reason = (decision.get("reason") or "").strip()
         answer = {"decision": "deny", **({"message": reason} if reason else {})}
     else:  # Hermes's approvals.timeout passed with no answer: fail closed
