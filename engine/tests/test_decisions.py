@@ -330,7 +330,7 @@ def test_recommend_creates_the_build_request(world, tmp_path, capsys):
                                  "header": "Build", "multi": False, "options": [
         {"label": label, "description": ""} for label in req["choices"][0]]}]
     assert req["hints"] == [
-        "• Send back with this feedback: sends the text above to the builder, asking it to revise PR #9. Nothing is "
+        "• Send back with this feedback: sends the text above to the agent, asking it to revise PR #9. Nothing is "
         "merged.", "• Merge PR #9: puts it into main now, as it stands. Muster does not deploy.",
         "• Leave PR open: nothing changes."]
     assert (req["head"], req["base"], req["pr"], req["cycle"]) == (HEAD, "main", URL, 1)
@@ -717,7 +717,7 @@ def test_send_back_sends_the_cards_feedback_at_once(world):
 
 @pytest.mark.parametrize("agent, delivers, says", [
     ({"agent_status": "idle"}, False, "Delivery could not be confirmed"),
-    ({"agent_status": "working"}, True, "Not sent: the builder was busy, so Muster did not send it")])
+    ({"agent_status": "working"}, True, "Not sent: the agent was busy, so Muster did not send it")])
 def test_a_send_back_that_does_not_land_says_what_is_known_and_offers_a_retry(world, agent, delivers, says):
     world.agent, world.delivers = agent, delivers
     rid = build(world, {"action": "send-back"})
@@ -925,7 +925,7 @@ def test_an_agent_the_host_cannot_show_fails_with_a_retry(world):
     world.agent = "down"
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid)[0] == "failed" and "host cannot show the builder's session right now" in state(rid)[1]
+    assert state(rid)[0] == "failed" and "host cannot show the agent's session right now" in state(rid)[1]
     assert world.prompts == []
     assert len(decisions.for_ledger("t_1", "feedback")) == 2  # a retry request
 

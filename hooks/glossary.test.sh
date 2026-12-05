@@ -11,7 +11,8 @@ RETIRED=('(^|[^s.])park' '(^|[^l])\.park' 'ispark' 'shel[fv]' '--decide' 'decide
   'level(Of|Now|Line|Pick|_Q)' 'orchestrator\.level' '(^|[^a-z_.-])levels?([^a-z_]|$)'
   '(^|[^a-z.])tiers?([^a-z:]|$)' '\.tier(s|_|\()' 'orchestrator\.tier' 'model[ _-]word'
   'hand[ _-]offs?' 'handed[ _-]off' 'hands off' 'handing off' 'hand(s|ed|ing)? it off' 'handed\.json' 'canhandoff|handoffargv'
-  'build-with:? *`?(together|handed)' '--build-with +together' $'["\'`]together["\'`]')
+  'build-with:? *`?(together|handed)' '--build-with +together' $'["\'`]together["\'`]'
+  'builder[-_ ]models?' 'chosen-builder' 'builder settings' '(^|[^a-z])implementers?([^a-z]|$)' 'build controllers?|the controller (lands|only)|are the controller')
 SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .
 for p in "$@"; do [ -e "$p" ] || { echo "glossary.test.sh: no such path: $p" >&2; exit 2; }; done

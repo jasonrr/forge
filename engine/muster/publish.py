@@ -39,7 +39,7 @@ def repo_only_env():
 
 
 def bot_env():
-    """The bot's gh login when one is configured (as launcher.pane_env gives a builder), else the operator's own."""
+    """The bot's gh login when one is configured (as launcher.pane_env gives an agent), else the operator's own."""
     if not config.settings["gh_config_dir"]:
         return dict(os.environ)
     return {**os.environ, "GH_CONFIG_DIR": str(core.gh_config_dir()), "GH_TOKEN": "", "GITHUB_TOKEN": ""}

@@ -16,8 +16,8 @@ Edit the file to change the prompt; nothing else holds a copy.
 
 ## Inventory
 
-Trust: **coordinator** = the Hermes agent the human talks to. **builder** = the coding agent in a terminal pane.
-**model** = the cheap `ctx.llm` call. Text marked *untrusted* is data that the prompt itself tells the reader is
+Trust: **coordinator** = the Hermes agent the human talks to. **agent** = the coding agent in a terminal pane, of any role.
+**builder** = the old builder's agent (a run with no role). **model** = the cheap `ctx.llm` call. Text marked *untrusted* is data that the prompt itself tells the reader is
 never to be taken as instructions.
 
 | File | Read by | Consumer | Dynamic inputs |
@@ -33,27 +33,27 @@ never to be taken as instructions.
 | `no-production-note.md` | builder | `config.production_note` when the repo has no note | none |
 | `activation-handoff.md` | builder | `config.production_note`: the `## Activation` section every pull request carries, in both briefs | none |
 | `ad-hoc-run.md` | builder | `adhoc.footer`: appended to a human's ad-hoc brief (that brief is the human's own text) | `$card` `$repo` `$branch` `$base`; `$workflow`, `$ask`, `$setup` and `$production` as in the issue brief |
-| `reused-worktree.md` | builder | `launcher.reuse_note`: appended when a launch reuses a checkout that has work in it | `$commits` `$uncommitted` |
-| `launch-envelope.md` | builder | `launcher.startup_prompt`: the first prompt, around the brief | `$brief`: the whole brief, JSON-encoded |
-| `build-revision.md` | builder | `decisions.wire_text`: a send-back the human authorized | `$request` `$cycle`; `$feedback`: the feedback plus its tail, JSON-encoded (the pull request and issue stay untrusted) |
+| `reused-worktree.md` | agent | `launcher.reuse_note`: appended when a launch reuses a checkout that has work in it | `$commits` `$uncommitted` |
+| `launch-envelope.md` | agent | `launcher.startup_prompt`: the first prompt, around the brief | `$brief`: the whole brief, JSON-encoded |
+| `build-revision.md` | agent | `decisions.wire_text`: a send-back the human authorized | `$request` `$cycle`; `$feedback`: the feedback plus its tail, JSON-encoded (the pull request and issue stay untrusted) |
 | `build-revision-issue.md` | builder | the tail of `build-revision` for an issue run | `$muster` `$pr` |
-| `build-revision-ad-hoc.md` | builder | the tail of `build-revision` for an ad-hoc run | none |
-| `revision-nudge.md` | builder | `adhoc.stalled`: the one prompt to an agent that stopped before its revision was finished | `$request`; `$why`: why it is not published, JSON-encoded |
+| `build-revision-ad-hoc.md` | agent | the tail of `build-revision` for an ad-hoc run | none |
+| `revision-nudge.md` | agent | `adhoc.stalled`: the one prompt to an agent that stopped before its revision was finished | `$request`; `$why`: why it is not published, JSON-encoded |
 | `design-reply-approve.md` | builder | `decisions._design`: the answer to the approval question on Approve | `$proposal` (`Proposal v<n> <sha>`). Keep the first word `Approve`: `decisions.words()` reads it on records from before `action` was saved. |
 | `design-reply-revise.md` | builder | the answer on Send revisions | `$proposal`; `$revisions`: the human's revisions |
-| `duplicate-report.md` | builder | `hold.wire`: a possible duplicate, sent to the live run's agent | `$number` `$repo` `$muster`; `$data`: JSON with the report and the model's reason (*untrusted*) |
+| `duplicate-report.md` | agent | `hold.wire`: a possible duplicate, sent to the live run's agent | `$number` `$repo` `$muster`; `$data`: JSON with the report and the model's reason (*untrusted*) |
 | `duplicate-classifier.md` | model | `hold.judge`: instructions to the duplicate judge | none; the issues go separately as JSON input (*untrusted*) |
-| `merge-conflicts.md` | builder (coder and reviewer roles) | `conflicts.notice`: the one task of a conflict run | `$pr` `$base`; `$head` and `$theirs`: the two commits merged; `$conflicts`: git's conflict messages, quoted (*untrusted*) |
-| `role-coder.md` | builder (coder role) | `adhoc.role_footer`: follows the caller's brief in a `--role coder` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$verify` (the caller's command), `$command_check` |
-| `role-planner.md` | builder (planner role) | `adhoc.role_footer`: follows the brief of a pipeline's plan session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
-| `role-reviewer.md` | builder (reviewer role) | `adhoc.role_footer`: follows the brief of a pipeline's review session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
-| `role-debugger.md` | builder (debugger role) | `adhoc.role_footer`: follows the caller's brief in a `--role debugger` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
-| `role-tool-paths.md` | builder (non-claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a kind other than claude | none |
-| `standards/review.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
-| `standards/plan-format.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
-| `standards/implement.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
-| `standards/debug.md` | builder roles and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `merge-conflicts.md` | agent (coder and reviewer roles) | `conflicts.notice`: the one task of a conflict run | `$pr` `$base`; `$head` and `$theirs`: the two commits merged; `$conflicts`: git's conflict messages, quoted (*untrusted*) |
+| `role-coder.md` | agent (coder role) | `adhoc.role_footer`: follows the caller's brief in a `--role coder` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$verify` (the caller's command), `$command_check` |
+| `role-planner.md` | agent (planner role) | `adhoc.role_footer`: follows the brief of a pipeline's plan session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
+| `role-reviewer.md` | agent (reviewer role) | `adhoc.role_footer`: follows the brief of a pipeline's review session | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
+| `role-debugger.md` | agent (debugger role) | `adhoc.role_footer`: follows the caller's brief in a `--role debugger` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$scratch`, `$command_check` |
+| `role-tool-paths.md` | agent (non-claude roles) | `adhoc.role_footer`: fills `$command_check` of every role prompt for a kind other than claude | none |
+| `standards/review.md` | role agents and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/plan-format.md` | role agents and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/implement.md` | role agents and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
+| `standards/debug.md` | role agents and forge's skills | the `$standard_*` placeholder of its role prompt, and the `skills/*/standard.md` copies | none |
 | `standards/design.md` | forge's brainstorm skill and the coordinator | the `skills/brainstorm/standard.md` copy, and the `design.md` beside the coordinate skill (a link in `engine/skills/coordinate/`, a copy in `skills/coordinate/`) | none |
 
-Not prompts, so they stay in code: hook refusal reasons the builder sees (`events.py`, `bridge.py`), card titles and
+Not prompts, so they stay in code: hook refusal reasons the agent sees (`events.py`, `bridge.py`), card titles and
 bodies, status and progress messages, button labels, logs and commit text.

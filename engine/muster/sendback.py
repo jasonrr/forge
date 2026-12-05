@@ -7,7 +7,7 @@ SENT = (DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # 
 
 
 def arrived(req):
-    """Whether this request ended with the feedback at the builder. A build request ends with its send's outcome."""
+    """Whether this request ended with the feedback at the agent. A build request ends with its send's outcome."""
     return req["status"] == "done" and req.get("outcome") in SENT
 
 
@@ -24,7 +24,7 @@ def covered(requests, sent, commit):
 
 
 def state(times):
-    """What the builder's revision is: None (none is due), "blocked" (its turn ended and left a blocked note), "working"
+    """What the agent's revision is: None (none is due), "blocked" (its turn ended and left a blocked note), "working"
     (a tool ran since the delivery) or "pending". A design's revisions count too."""
     sent, tool, stop = times.get("revision", 0), times.get("tool", 0), times.get("stop", 0)
     if sent <= max(times.get("review", 0), times.get("proposal", 0)):

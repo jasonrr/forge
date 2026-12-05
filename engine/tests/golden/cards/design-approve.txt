@@ -14,4 +14,4 @@
 │ [ Approve design v1 ]*  [ Send back with revisions… ]  [ Leave pending ]
 │
 │ Your revisions: [ … ]
-│ (Enter sends it back to the builder with these words as the revisions.)
+│ (Enter sends it back to the agent with these words as the revisions.)

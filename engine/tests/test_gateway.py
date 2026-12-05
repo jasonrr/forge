@@ -2048,7 +2048,7 @@ def test_a_confirmed_start_posts_one_status_message_and_a_rescan_posts_nothing(c
 def test_launch_without_confirmed_receipt_says_so_then_turns_into_received(clock):
     launched(received=False)
     run(gateway.scan())
-    assert "waiting for the builder to start" in statuses()[0][1]
+    assert "waiting for the agent to start" in statuses()[0][1]
     (config.data_dir() / "intake" / P / "prompt-seen.jsonl").write_text('{"sha256": "sha", "at": 1}\n')
     run(gateway.scan())
     assert len(statuses()) == 1 and f"started {progress.hm(1)}" in telegram.T.adapter.edits[-1][2].lower()

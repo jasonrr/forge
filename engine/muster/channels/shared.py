@@ -141,7 +141,7 @@ DECISIONS = ("build", "design", "feedback")  # cards whose text decisions writes
 
 
 def hints(req):
-    """True when req's message shows its how-to text: always for a builder's question or a permission, and for a
+    """True when req's message shows its how-to text: always for a question or a permission, and for a
     decision card unless the human turned `button_hints` off."""
     return req["kind"] not in DECISIONS or bool(config.settings.get("button_hints", True))
 

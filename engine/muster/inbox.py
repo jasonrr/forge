@@ -242,7 +242,7 @@ def answer(args):
     if not config.standalone:
         return fail("answer in your chat channel")
     if os.environ.get("MUSTER_PANE"):
-        return fail("a builder pane cannot answer its own request")
+        return fail("an agent pane cannot answer its own request")
     try:
         req = decisions.load(args.id)
     except FileNotFoundError:
@@ -303,7 +303,7 @@ def ledger_cmd(args):
     if not config.standalone:
         return fail("use hermes kanban")
     if os.environ.get("MUSTER_PANE"):
-        return fail("a builder pane cannot use the ledger")
+        return fail("an agent pane cannot use the ledger")
     try:
         print(core.kanban(*args.args))
     except core.CommandError as error:

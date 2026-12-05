@@ -36,7 +36,7 @@ omp:
     omp plugin marketplace add jasonrr/forge
     omp plugin install forge@forge
 
-**New machine:** Claude Code and pi reinstall forge from your settings files if they list it. Codex needs the two commands above, because its `config.toml` holds installs and hook trust. Per repo, a committed `.claude/dev-loop.md` comes back with the clone; a gitignored one doesn't, so run `/forge:setup` there again. Settings come from the file on main. To override one for a session, add a flag such as `--mode ask` or `--builder-model sonnet` after the forge command, or say it.
+**New machine:** Claude Code and pi reinstall forge from your settings files if they list it. Codex needs the two commands above, because its `config.toml` holds installs and hook trust. Per repo, a committed `.claude/dev-loop.md` comes back with the clone; a gitignored one doesn't, so run `/forge:setup` there again. Settings come from the file on main. To override one for a session, add a flag such as `--mode ask` or `--build-model sonnet` after the forge command, or say it.
 
 ## Coming from tally ≤ 0.2.x
 

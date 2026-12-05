@@ -7,10 +7,10 @@
 │
 │ *What each button does*
 │ • Merge PR #9: puts it into main now, as it stands. Muster does not deploy.
-│ • Send back…: type what to change below; your words go to the builder. Nothing is merged.
+│ • Send back…: type what to change below; your words go to the agent. Nothing is merged.
 │ • Leave PR open: nothing changes.
 │
 │ [ Merge PR #9 ]*  [ Send back… ]  [ Leave PR open ]
 │
 │ Your feedback: [ … ]
-│ (Enter sends it back to the builder with these words as the feedback.)
+│ (Enter sends it back to the agent with these words as the feedback.)

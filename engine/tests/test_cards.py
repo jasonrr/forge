@@ -263,8 +263,8 @@ def test_release_cards(cards, monkeypatch):
     cards.shown["release-status-lines"] = "\n".join(re.sub(r"\d\d:\d\d", "HH:MM", line) for line in lines) + "\n"
     compare(cards.shown)
     for name in ("release-now", "release-waiting", "not-live", "pr-merged-by-itself", "release-status-lines"):
-        # the fixture's patched title is "Make Muster docs a manual"; "answers the builder" is the hint every card has
-        text = cards.shown[name].replace("Make Muster docs a manual", "").replace("answers the builder", "")
+        # the fixture's patched title is "Make Muster docs a manual"; "answers the agent" is the hint every card has
+        text = cards.shown[name].replace("Make Muster docs a manual", "").replace("answers the agent", "")
         assert not re.search(r"muster|the builder", text, re.I), name
     for label in ("Release now", "Hold for later", "Roll back", "Leave it"):
         assert any(f"[ {label} ]" in text for text in cards.shown.values()), label

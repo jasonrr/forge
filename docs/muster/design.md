@@ -16,7 +16,7 @@ Improvements committed to the repository travel with its checkouts. A person run
 directly can benefit from the same instructions and tooling without adopting Muster. The aim is to
 make the factory replaceable without losing the project's engineering knowledge.
 
-This does not rule out separate designers, implementers or reviewers. Fresh contexts and different
+This does not rule out separate designers, coders or reviewers. Fresh contexts and different
 permissions can be useful. The distinction is where their working practices belong, not whether roles
 should exist.
 

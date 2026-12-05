@@ -10,9 +10,9 @@ You are the router. The person (or the Herdr forge panel) gave you an issue numb
 
 ## Flags
 
-What you were given may end with flags: `--mode ask|auto|yolo`, `--sandboxed` and `--agent <kind>`, and `--<name> <value>` for any other setting of the dev-loop file, such as `--build-with full-access` or `--builder-model sonnet`. They are not part of the issue or the brief.
+What you were given may end with flags: `--mode ask|auto|yolo`, `--sandboxed` and `--agent <kind>`, and `--<name> <value>` for any other setting of the dev-loop file, such as `--build-with full-access` or `--build-model sonnet`. They are not part of the issue or the brief.
 
-- `--mode <mode>` is the mode for this work in this session. It wins over the dev-loop file's `mode:` line, and every skill you route to uses it (**The mode** under **Starting a run** below). When a skill dispatches a builder into its own space, the brief always carries the line `mode: <mode>`, `ask` too, and a line `<name>: <value>` for each other setting the human gave. When a skill starts a run, it passes `--mode <mode>` to the launch.
+- `--mode <mode>` is the mode for this work in this session. It wins over the dev-loop file's `mode:` line, and every skill you route to uses it (**The mode** under **Starting a run** below). When a skill dispatches a build session into its own space, the brief always carries the line `mode: <mode>`, `ask` too, and a line `<name>: <value>` for each other setting the human gave. When a skill starts a run, it passes `--mode <mode>` to the launch.
 - `--sandboxed` means the human already answered "Where does it work?" with **Sandboxed**. No skill asks it again in this work. When it cannot hold (a paused track, or no run can start on this machine), say so in one line and drop it: it no longer counts, and you never send it on.
 - `--agent <kind>` is the agent kind a run's launch takes.
 
@@ -52,7 +52,7 @@ Skip this section unless a step above sent you here.
 
 **Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, no run can start on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--sandboxed`, say in one line that nothing on this machine can start a run now, then go on in this conversation (**Full access**). `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
 
-**The mode.** It says how much you decide without the human: `ask`, `auto` or `yolo`. It is the `mode` setting. A setting (`mode`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`. `ask` changes nothing below.
+**The mode.** It says how much you decide without the human: `ask`, `auto` or `yolo`. It is the `mode` setting. A setting (`mode`, `build-with`, `build-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`. `ask` changes nothing below.
 
 **Ask** (use AskUserQuestion when available), in exactly these words, unless the human has already said which they want:
 

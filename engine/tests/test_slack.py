@@ -554,7 +554,7 @@ def test_the_gateway_posts_the_thread_parent_once(threads):
     tick(threads)
     (parent,) = threads.client.posts
     assert seen[0]["asked"] is True and seen[0]["state"] == "creating" and seen[0]["attempts"] == 1
-    assert "thread_ts" not in parent and parent["text"] == "*r#7 Fix it · led1*\nDispatched · waiting for the builder to start"
+    assert "thread_ts" not in parent and parent["text"] == "*r#7 Fix it · led1*\nDispatched · waiting for the agent to start"
     ref = conversation.load("led1")
     assert ref["state"] == "open" and ref["thread_id"] == "1.000100"
     req = ask()

@@ -76,7 +76,7 @@ the command, its exit status and the end of its log.
 10. Run the full tests and lint fresh and read the output before saying done. Add one `pattern → consequence` bullet to docs/learnings.md for any surprise, under a heading `## <slug> (YYYY-MM-DD)`.
 11. One PR; when there is an issue, its body ends `Closes #n`. The body is the reviewer's evidence, so they can decide where to look deeper: every review's findings with severity, verdict and outcome (fixed, or not fixed and why), the final review's probe log, the test and lint commands you ran with their result, and anything that deviated from the plan. Never merge, approve, deploy, force-push, push to main, or edit `.github/`, CI, deployment config, secrets, lockfiles or agent-instruction files. Wait for the human's call.
 12. Ask the human when unsure; never guess. Trivial one-file changes skip the design and plan steps.
-13. Sub-agents get a model per job: cheap for transcription, broad scans and per-task review, the default for most work, the top model only for architecture. Never let a sub-agent inherit the top model by default. Give each one a self-contained brief (no session history). One implementer at a time on this tree.
+13. Sub-agents get a model per job: cheap for transcription, broad scans and per-task review, the default for most work, the top model only for architecture. Never let a sub-agent inherit the top model by default. Give each one a self-contained brief (no session history). One coder at a time on this tree.
 
 ## Production and activation
 

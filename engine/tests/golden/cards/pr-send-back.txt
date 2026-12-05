@@ -10,7 +10,7 @@
 │ After merge: nothing to activate.
 │
 │ *What each button does*
-│ • Send back with this feedback: sends the text above to the builder, asking it to revise PR #9.
+│ • Send back with this feedback: sends the text above to the agent, asking it to revise PR #9.
 │ Nothing is merged.
 │ • Merge PR #9: puts it into main now, as it stands. Muster does not deploy.
 │ • Leave PR open: nothing changes.

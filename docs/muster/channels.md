@@ -143,18 +143,18 @@ Claude Code hooks:
 
 | Line | Meaning |
 |---|---|
-| Dispatched 14:01 · waiting for the builder to start | The brief was sent; the builder has not yet confirmed it. |
-| Started 14:02 · no tool activity yet | The builder received the brief. |
-| Working · last activity 3 min ago (14:37) | A tool finished recently, in the builder or one of its subagents. |
+| Dispatched 14:01 · waiting for the agent to start | The brief was sent; the agent has not yet confirmed it. |
+| Started 14:02 · no tool activity yet | The agent received the brief. |
+| Working · last activity 3 min ago (14:37) | A tool finished recently, in the agent or one of its subagents. |
 | Quiet 40 min · last tool 14:37 · long tools can be quiet | No tool has finished for 15 minutes. Unknown, not failed. |
 | Needs your decision: question, design v2 · since 14:41 | Something is waiting for you. |
 | Ella is reviewing design v2 · no action needed | Your Hermes agent is reviewing a design. |
 | PR #9 opened · Ella is reviewing · no action needed | A verified pull request is under review. |
 | PR #9 open · Ella reviewed it | The review is done and you decided. |
-| Feedback delivered 15:10 · revision pending | The builder received your send-back or design revisions. |
-| Your decision: the builder is blocked · since 15:18 | The builder stopped on your send-back and needs your help. `BLOCKED.md` in the run's worktree says why. |
-| Turn ended 15:20 · the builder is waiting at its prompt, no question open | The builder stopped without asking anything. |
-| Session ended 15:30 · the builder is not running | Claude Code exited. |
+| Feedback delivered 15:10 · revision pending | The agent received your send-back or design revisions. |
+| Your decision: the agent is blocked · since 15:18 | The agent stopped on your send-back and needs your help. `BLOCKED.md` in the run's worktree says why. |
+| Turn ended 15:20 · the agent is waiting at its prompt, no question open | The agent stopped without asking anything. |
+| Session ended 15:30 · the agent is not running | Claude Code exited. |
 | ✅ PR #9 merged · activation not verified at merge; current state on its Activate card | Final, and history: the [Activate card](reference.md#activation-after-merge) is the current record. "activation unknown" when no reviewed handoff matched the merge. |
 | ✅ Finished · PR #9 merged · nothing to activate / Archived | Final. |
 

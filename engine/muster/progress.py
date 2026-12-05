@@ -10,7 +10,7 @@ Writers touch one file per kind in <data dir>/runs/<ledger>/activity/; its mtime
   review    a verified pull request (text: its url): events.move done, adhoc.complete, decisions.rereview
   proposal  a saved design version (text: "v2"): events.propose
   recommended  the coordinator's recommendation was recorded: decisions.recommend, recommend_design
-  revision  the human's feedback or plan revisions reached the builder (delivery evidence): decisions
+  revision  the human's feedback or plan revisions reached the agent (delivery evidence): decisions
   blocked   the role ended a revision's turn with a blocked note (BLOCKED.md): adhoc.deliver
 Only `launched` makes the directory, so a run from before this feature, or one cleanup removed, gets nothing.
 Brief receipt is the prompt hook's own evidence (launcher.seen_at), and "needs your decision" is the open requests the
@@ -233,19 +233,19 @@ def state(ledger, now, waits, ref, archived):
         seen = None
     tool, prompt, stop = m.get("tool"), m.get("prompt", 0), m.get("stop", 0)
     latest = max(tool or 0, prompt)
-    if waits:  # before the session's end: a merge or plan decision outlives the builder's session
+    if waits:  # before the session's end: a merge or plan decision outlives the agent's session
         first, counts = min(t for t, _ in waits), collections.Counter(w for _, w in waits)
         what = ", ".join(w if n == 1 else f"{n} {w}s" for w, n in counts.items())
         return f"waiting:{len(waits)}:{first}", f"🟡 Your decision: {what} · since {hm(first)}", False
     if m.get("end", 0) > max(latest, stop):
-        return "ended", f"Session ended {hm(m['end'])} · the builder is not running", False
+        return "ended", f"Session ended {hm(m['end'])} · the agent is not running", False
     recommended, review = m.get("recommended", 0), m.get("review", 0)
     if m.get("proposal", 0) > recommended:
         plan = f"design {read('proposal')}" if read("proposal") else "the design"
         return f"reviewing:{m['proposal']}", f"🔍 {who} is reviewing {plan} · nothing to decide yet", False
     revision = sendback.state(m)
     if revision == "blocked":  # this turn's end left a note; its wait card is no open request
-        return f"waiting:blocked:{stop}", f"🟡 Your decision: the builder is blocked · since {hm(stop)}", False
+        return f"waiting:blocked:{stop}", f"🟡 Your decision: the agent is blocked · since {hm(stop)}", False
     if revision:
         return (f"revision:{m['revision']}",
                 f"↩️ Feedback delivered {hm(m['revision'])} · revisions pending" + (
@@ -256,9 +256,9 @@ def state(ledger, now, waits, ref, archived):
             return f"review:{review}", f"🔍 {who} is reviewing {pr} · nothing to decide yet", False
         return f"reviewed:{recommended}", f"{pr} open · {who} reviewed it", False
     if stop > latest:
-        return "turn", f"Turn ended {hm(stop)} · the builder is waiting at its prompt, no question open", False
+        return "turn", f"Turn ended {hm(stop)} · the agent is waiting at its prompt, no question open", False
     if seen is None:  # prompt evidence is best effort: a verified review or a turn end above outranks its absence
-        return "launched", f"Dispatched {hm(m.get('launched', now))} · waiting for the builder to start", False
+        return "launched", f"Dispatched {hm(m.get('launched', now))} · waiting for the agent to start", False
     last = tool if tool is not None else seen
     if now - last >= QUIET:
         return "quiet", (f"Quiet {int((now - last) // 60)} min · " + (
