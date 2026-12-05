@@ -16,7 +16,8 @@ RETIRED=('(^|[^s.])park' '(^|[^l])\.park' 'ispark' 'shel[fv]' '--decide' 'decide
   'builder[-_ ]models?' 'chosen-builder' 'builder settings' '(^|[^a-z])implementers?([^a-z]|$)' 'build controllers?|the controller (lands|only)|are the controller'
   'muster\.hosts|from \.hosts|import hosts' 'host_(block|refusal)' 'role_hosts' $'["\']host["\']' 'terminal hosts?' '(herdr|orca|herdr-core) host'
   'host[:=] *"?(herdr|orca)' 'host = "'
-  'muster[./ ]ledger' 'ledger\.py' 'ledger (card|id|comment)s?' $'["\']ledger["\']')
+  'muster[./ ]ledger' 'ledger\.py' 'ledger (card|id|comment)s?' $'["\']ledger["\']'
+  'release[ _-]?cards?([^a-z]|$)')
 SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .
 for p in "$@"; do [ -e "$p" ] || { echo "glossary.test.sh: no such path: $p" >&2; exit 2; }; done
