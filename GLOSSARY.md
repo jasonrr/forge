@@ -137,7 +137,11 @@ _Avoid_: host
 
 **Backend**:
 Where the engine keeps its runs and cards. There are two: the files backend and the Hermes backend.
-_Avoid_: store, activity store, board, ledger
+_Avoid_: store, activity store, ledger
+
+**Board**:
+The Hermes kanban board, on which the Hermes backend keeps its cards. The files backend has none.
+_Avoid_: board for a backend in general
 
 ### Review
 

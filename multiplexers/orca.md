@@ -18,7 +18,7 @@ The branch must be free, because Orca gives a taken name a number suffix and doe
 
 The checkout is `.result.worktree.path`. Start no agent here: the skill may have files to move in first. `.result.worktree.branch` must be `refs/heads/<branch>`; if it is another name, or the command fails, stop and tell the human what Orca made; never reuse or remove it.
 
-From /forge:start: when the skill's `<branch>` is not free (a shelved track, or a taken name), do not dispatch: the skill makes the checkout with its own **Create** step and continues in this session. Otherwise the command above with the skill's `<branch>`.
+From /forge:start: when the skill's `<branch>` is not free (a paused track, or a taken name), do not dispatch: the skill makes the checkout with its own **Create** step and continues in this session. Otherwise the command above with the skill's `<branch>`.
 
 ### Agent
 

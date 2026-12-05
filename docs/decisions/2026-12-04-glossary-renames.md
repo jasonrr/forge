@@ -1,0 +1,46 @@
+# Glossary renames: the code and the text use the glossary's words
+
+## Problem
+
+`GLOSSARY.md` (merged in #305) gives each of the project's words one meaning and lists the words to avoid. The docs, the skills, Home and the engine still use the avoided words. People and agents read the code, so an old name in the code comes back in every new text and new name. Two cases are worse than a synonym: in the engine, `ledger.py` is the files backend while the variable `ledger` (about 650 uses) is the id of a run card, and the build skill calls the pull request checklist "the ledger". Forge has no other users (0 stars, forks and watchers on 4 December 2026), so old names need not keep working.
+
+## Chosen approach
+
+Rename in text and in code, one word for each pull request, each with its own plan written after the one before it is merged (the engine changes every day, so a plan written early goes stale). Each pull request is a mechanical rename with no change in behaviour; the existing suites are the check.
+
+Clean break: a name that is typed or saved is renamed too, and the old name stops working. A pull request that renames a saved name carries one script under `scripts/` that rewrites the saved files on a machine (dev-loop files, `~/.muster/config.toml`, the engine's data folder), and says in its body when to run it. A pull request that renames a field of `status --json` raises the surface API number and changes Home and the contract fixtures in `engine/tests/contract/` in the same pull request.
+
+The guard: `hooks/glossary.test.sh`, one list of retired words, grows by one word in each pull request and fails when the word is found in code or text. It skips `docs/decisions/`, `docs/learnings.md`, `engine/docs/plans/`, `docs/plans/` and the `_Avoid_` lines of `GLOSSARY.md`. CI runs it and `AGENTS.md` lists it. It follows the retired-words tests in `herdr/mods/forge/model.test.js` and `herdr/mods/forge/contract.test.js`. Those two stay where they are until their words (ad hoc, supervised, walled, grade) get a step of their own: the engine still uses them.
+
+Order, cheapest first, with the names that people type or save:
+
+1. shelve → pause. `/forge:shelve` → `/forge:pause`; the issue label `shelved` → `paused`; the issue title `Shelved: <slug>` → `Paused: <slug>`. This pull request also adds the guard, and corrects the glossary: "board" is the right word for the Hermes kanban board and stays in the code; it is wrong only as a word for a backend.
+2. level → mode. `decide:` → `mode:`; `--decide` → `--mode`. The values ask, auto and yolo stay.
+3. parked page → hidden page (show: the `parks` command → `hidden`, and its saved files).
+4. model word, tier → model name. `model_tiers` → `model_names`. The `<kind>-models:` lines stay.
+5. hand off → start a run. `--hand-off` → `--sandboxed`; `build-with: together | handed-off` → `build-with: full-access | sandboxed`.
+6. builder → coder, for what phase 8 of `2026-11-29-forge-muster-merge.md` does not delete. `builder-model:` → `build-model:` (it is the model of a Full access build session, which is not the coder role).
+7. host → multiplexer in the engine. `engine/muster/hosts/` → `engine/muster/multiplexers/`; the `host` field of status and of saved launch records → `multiplexer`.
+8. ledger. `engine/muster/ledger.py` → `files_backend.py`; the variable, the saved request field and the status field `ledger` → `run_card`; `<data dir>/ledger/` → `<data dir>/cards/`. After this the only ledger is the build checklist.
+9. A last sweep of text: "Release card" → "Release request", "ledger card" → "run card", Home's lane names in `README.md`, and what the guard still finds.
+
+Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one reader, so a renamed setting changes there and in its callers), `2026-11-29-symlink-proof.md` (edit the source under `engine/`, copy it again, `bash hooks/standards.test.sh`), `2026-12-02-multiplexer-adapters.md`, and `docs/surfaces.md` (surface API 1, another number is refused).
+
+## Cut and why
+
+- Old names that keep working beside the new ones: no user needs them, and they keep the old words in the code.
+- A table that maps code names to glossary words: it is a second vocabulary.
+- Edits to `docs/decisions/`, `docs/learnings.md` and the archived plans: they are records of the past.
+- Renames inside the old builder's path: phase 8 deletes it.
+- "board" in the engine: it names Hermes's own kanban board.
+- Activation: the glossary dropped the word, but the feature exists. Removing it is a change in behaviour and needs its own design.
+- "review" and "kind" with no subject: too common a word for a mechanical test; left to review.
+
+## Open questions
+
+- None that blocks the first pull request. Each later plan confirms its typed and saved names against the code at that time.
+
+## Deviations
+- T1 commit efbc855 — deviation: none — parked: none
+- T2 commit 67dd38c — deviation: none — parked: none
+- T3 commit 1538448 — deviation: none — parked: none

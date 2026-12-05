@@ -14,12 +14,12 @@ Input: the plan file path from your brief — `docs/plans/YYYY-MM-DD-<slug>.md` 
 **First commit, then the draft PR.** If `git status --porcelain docs/plans docs/decisions` is non-empty: `git add docs/plans/<plan-file> docs/decisions/<design-file>` (omit the design if there is none), commit as `plan: <slug>`. Then, always — a resumed session may have committed but not pushed — `git push -u origin HEAD` (the branch must be at least one commit ahead of main for a PR to exist). Then, if `gh pr list --head "$(git branch --show-current)" --state open --json number -q length` prints `0` (a closed or merged PR from an earlier life of the branch does not count), create it as a draft whose body is the checklist — one line per `## Task N` heading in the plan, linking to its anchor:
 ```bash
 BASE=$(gh repo view --json url -q .url); PLAN=docs/plans/<plan-file>; SHA=$(git log -1 --format=%H -- "$PLAN"); BODY=$(mktemp)
-DONE=''  # a resumed shelf's brief carries done: T1 T2 — put those ids here, space-separated; otherwise leave it empty
+DONE=''  # a resumed paused track's brief carries done: T1 T2 — put those ids here, space-separated; otherwise leave it empty
 { echo "Plan: $PLAN"; echo; grep -n '^## Task [0-9][0-9]*[[:space:]]*$' "$PLAN" | while IFS=: read -r ln _; do n=$(sed -n "${ln}p" "$PLAN" | sed 's/## Task //; s/[[:space:]]*$//'); title=$(sed -n "$((ln+1))p" "$PLAN" | sed 's/^\*\*//; s/\*\*[[:space:]]*$//'); box=" "; case " $DONE " in *" T$n "*) box=x;; esac; echo "- [$box] T$n — $title ($BASE/blob/$SHA/$PLAN#task-$n)"; done; } > "$BODY"
 TITLE='<plan goal, one line — single quotes, no quote characters inside>'
 gh pr create --draft --title "$TITLE" --body-file "$BODY"
 ```
-(`gh pr create` has no `--title-file`; the single-quoted variable keeps backticks and `$` in the goal from executing.) The links pin the commit that added the plan, so they keep working after review removes it. The checklist is the ledger: `gh pr view --json body -q .body | grep '^- \[ \]'` lists what is not done. A resumed session starts from the first unticked task after checking `git log`/`git status` for partial work on it. A brief carrying `done: T…` (a resumed shelf) starts with those boxes ticked; all ticked means straight to the review step.
+(`gh pr create` has no `--title-file`; the single-quoted variable keeps backticks and `$` in the goal from executing.) The links pin the commit that added the plan, so they keep working after review removes it. The checklist is the ledger: `gh pr view --json body -q .body | grep '^- \[ \]'` lists what is not done. A resumed session starts from the first unticked task after checking `git log`/`git status` for partial work on it. A brief carrying `done: T…` (a resumed paused track) starts with those boxes ticked; all ticked means straight to the review step.
 
 ## Per task, in plan order, one at a time
 

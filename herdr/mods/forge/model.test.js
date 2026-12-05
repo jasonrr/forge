@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canHandOff, LEVEL_Q, LEVELS, WHERE, WAYS, buildWith, decideOf, wayOf, levelOf, sandboxedLine, startArgs, handOffArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, shelfBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, planTasks, tracks, agentsOn, takenIssues, isParked, parkedFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -89,7 +89,7 @@ test("uppercase [X] counts as ticked", () => {
   assert.equal(planTasks("## Task 1\n**A**\n", "- [X] T1 — A\n")[0].done, true);
 });
 
-test("a CLOSED PR (shelved) does not count", () => {
+test("a CLOSED PR (paused) does not count", () => {
   const t = tracks(input({ prs: [{ ...input().prs[0], state: "CLOSED" }] })).find((x) => x.branch === "feat/ring");
   assert.equal(t.pr, null); assert.equal(nextLabel(t), "Build");
 });
@@ -106,12 +106,12 @@ test("group: blocked agent wins, then ready PR, then working, then merged, else 
   assert.equal(g({ agents: [{ address: "t9", status: "working", cwd: "/r/.claude/worktrees/ring2" }] }), "hold");
 });
 
-test("branchFor: a shelved issue resumes its recorded branch; a bug gets fix/, else feat/", () => {
-  assert.equal(branchFor({ title: "Shelved: ring", labels: [{ name: "shelved" }], body: "Shelved from track `ring` at Plan.\nBranch: `feat/ring` (pushed)." }), "feat/ring");
+test("branchFor: a paused issue resumes its recorded branch; a bug gets fix/, else feat/", () => {
+  assert.equal(branchFor({ title: "Paused: ring", labels: [{ name: "paused" }], body: "Paused from track `ring` at Plan.\nBranch: `feat/ring` (pushed)." }), "feat/ring");
   assert.equal(branchFor({ title: "Login 500s", labels: [{ name: "bug" }], body: "" }), "fix/login-500s");
   assert.equal(branchFor({ title: "Ring: which bus?", labels: [], body: "" }), "feat/ring-which-bus");
   assert.equal(branchFor({ title: "Odd", labels: [], body: "Branch: `--detach`" }), "feat/odd");
-  assert.equal(branchFor(null, "  Shelve a track  "), "feat/shelve-a-track");
+  assert.equal(branchFor(null, "  Pause a track  "), "feat/pause-a-track");
   assert.equal(branchFor({ number: 7, title: "日本語", labels: [], body: "" }), "feat/issue-7");
 });
 
@@ -122,13 +122,13 @@ test("takenIssues and isParked", () => {
   assert.equal(isParked({ title: "Thing", body: "No design yet." }), false);
 });
 
-test("branchFor: a Branch: line counts only on a shelf issue", () => {
+test("branchFor: a Branch: line counts only on a paused issue", () => {
   assert.equal(branchFor({ title: "Plain", labels: [], body: "Branch: `feat/other`" }), "feat/plain");
-  assert.equal(shelfBranch({ title: "Plain", labels: [], body: "Branch: `feat/other`" }), null);
-  assert.equal(shelfBranch({ title: "Shelved: x", labels: [], body: "Branch: `feat/x`" }), "feat/x");
-  assert.equal(shelfBranch({ title: "x", labels: [{ name: "shelved" }], body: "Branch: `feat/x`" }), "feat/x");
-  assert.equal(shelfBranch({ title: "Shelved: x", labels: [], body: "Branch: `--detach`" }), null);
-  assert.equal(shelfBranch(null), null);
+  assert.equal(pausedBranch({ title: "Plain", labels: [], body: "Branch: `feat/other`" }), null);
+  assert.equal(pausedBranch({ title: "Paused: x", labels: [], body: "Branch: `feat/x`" }), "feat/x");
+  assert.equal(pausedBranch({ title: "x", labels: [{ name: "paused" }], body: "Branch: `feat/x`" }), "feat/x");
+  assert.equal(pausedBranch({ title: "Paused: x", labels: [], body: "Branch: `--detach`" }), null);
+  assert.equal(pausedBranch(null), null);
 });
 
 test("nextLabel from facts: Start → Plan → Build → Resume → Review", () => {
@@ -243,7 +243,7 @@ test("homeGroups: needs/flight from tracks, hold folds into flight, planned minu
   const issue = (n, nwo = "o/forge") => ({ repository: { name: nwo.split("/")[1], nameWithOwner: nwo }, number: n, title: `i${n}`, url: `i/${n}`, labels: [], createdAt: "2026-11-01T00:00:00Z" });
   const g = homeGroups({ repos, now,
     assigned: [issue(5), issue(6), issue(7, "o/elsewhere")],
-    shelved: [issue(6)],
+    paused: [issue(6)],
     merged: [{ repository: { name: "forge", nameWithOwner: "o/forge" }, number: 9, title: "dup", url: "u/9", closedAt: "2026-11-06T10:00:00Z" },
              { repository: { name: "forge", nameWithOwner: "o/forge" }, number: 8, title: "new", url: "u/8", closedAt: "2026-11-05T10:00:00Z" },
              { repository: { name: "forge", nameWithOwner: "o/forge" }, number: 7, title: "old", url: "u/7", closedAt: "2026-10-01T10:00:00Z" }] });
@@ -251,7 +251,7 @@ test("homeGroups: needs/flight from tracks, hold folds into flight, planned minu
   const by = Object.fromEntries(g.map((x) => [x.key, x.items]));
   assert.deepEqual(by.needs.map((i) => i.path), ["/w/a"]);
   assert.deepEqual(by.flight.map((i) => i.path), ["/w/b", "/w/c"]); // agent-backed first, then no-agent oldest first
-  assert.deepEqual(by.planned.map((i) => [i.issue.number, i.shelved, i.root]), [[6, true, "/code/forge"], [7, false, null]]); // #5 is taken by /w/a; #6 once, as shelved
+  assert.deepEqual(by.planned.map((i) => [i.issue.number, i.paused, i.root]), [[6, true, "/code/forge"], [7, false, null]]); // #5 is taken by /w/a; #6 once, as paused
   assert.deepEqual(by.done.map((i) => i.pr.number), [9, 8]); // #9 from the track (not duplicated), #8 from search, #7 outside the window
   assert.equal(by.needs[0].repo, "forge");
 });
@@ -416,12 +416,12 @@ test("REPO_SCRIPT: runs against a real repo with a linked worktree (a space in i
 });
 
 test("slimIssue keeps what the views read, with the whole body (search), cut only past the cap", () => {
-  const i = { number: 7, title: "Shelved: ring", url: "u", createdAt: "2026-01-01T00:00:00Z", labels: [{ name: "shelved", color: "x" }], author: { login: "me", id: 1 }, body: "First line\n\nlots of prose\nBranch: `feat/ring`\nFrom review of PR #9\nmore" };
+  const i = { number: 7, title: "Paused: ring", url: "u", createdAt: "2026-01-01T00:00:00Z", labels: [{ name: "paused", color: "x" }], author: { login: "me", id: 1 }, body: "First line\n\nlots of prose\nBranch: `feat/ring`\nFrom review of PR #9\nmore" };
   const s = slimIssue(i);
   assert.equal(s.body, i.body); assert.equal(slimIssue({ body: "x".repeat(30000) }).body.length, 20000);
   assert.equal(Array.from({ length: 101 }, () => ({ body: "x".repeat(5000) })).map(slimIssue)[0].body.length, 300); // a long list keeps short bodies
-  assert.equal(shelfBranch(s), "feat/ring"); assert.equal(parkedFrom(s), parkedFrom(i)); assert.equal(isParked(s), true);
-  assert.deepEqual(s.labels, [{ name: "shelved" }]); assert.deepEqual(s.author, { login: "me" });
+  assert.equal(pausedBranch(s), "feat/ring"); assert.equal(parkedFrom(s), parkedFrom(i)); assert.equal(isParked(s), true);
+  assert.deepEqual(s.labels, [{ name: "paused" }]); assert.deepEqual(s.author, { login: "me" });
   assert.equal(slimIssue({ number: 1, title: "t" }).body, "");
 });
 
@@ -481,8 +481,8 @@ test("homeRow: one title and one meta sentence per item, tone only from state", 
     { key: "draft::/r/forge:command-center", lane: "flight", dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: "Command center", meta: "forge · draft on main · design written", url: null });
   assert.equal(homeRow("flight", { draft: true, path: null, slug: "x", design: "d.md", plan: "p.md", repo: "forge", root: "/r/forge", on: null, agents: [], issues: [], at: 0 }, now).meta, "forge · draft on main · plan written");
   const issue = { number: 31, title: "Board follows focus", url: "https://x/issues/31", repository: { nameWithOwner: "me/forge", name: "forge" } };
-  assert.deepEqual(homeRow("planned", { issue, shelved: true, repo: "forge", root: "/r/forge", on: null, at: now / 1000 - 2 * 86400 }, now),
-    { key: "planned:me/forge#31", lane: "planned", dense: true, tone: "idle", icon: "circle-dashed", ref: "#31", title: "Board follows focus", meta: "forge · shelved · 2d", url: "https://x/issues/31" });
+  assert.deepEqual(homeRow("planned", { issue, paused: true, repo: "forge", root: "/r/forge", on: null, at: now / 1000 - 2 * 86400 }, now),
+    { key: "planned:me/forge#31", lane: "planned", dense: true, tone: "idle", icon: "circle-dashed", ref: "#31", title: "Board follows focus", meta: "forge · paused · 2d", url: "https://x/issues/31" });
   assert.deepEqual(homeRow("done", { ...base, path: null, branch: null, agents: [], pr: { ...pr, state: "MERGED" }, merged: true, at: now / 1000 - 86400 }, now),
     { key: "t::https://x/pull/27", lane: "done", dense: true, tone: "done", icon: "circle-check", ref: "#27", title: "Fix YAML parsing", meta: "forge · merged 1d", url: "https://x/pull/27" });
 });
@@ -497,10 +497,10 @@ test("backlogRow: an open issue as a dense row", () => {
 test("taskFor: each harness's skill syntax; any other agent gets plain words", () => {
   assert.equal(taskFor("claude", "start", "#42"), "/forge:start #42");
   assert.equal(taskFor("codex", "start", "#42"), "$forge:start #42");
-  assert.equal(taskFor("pi", "shelve"), "/skill:shelve");
+  assert.equal(taskFor("pi", "pause"), "/skill:pause");
   assert.equal(taskFor("omp", "plan", "docs/decisions/x.md"), "/skill:plan docs/decisions/x.md");
   assert.equal(taskFor("cursor", "start", "#42"), "Use the forge start skill: #42");
-  assert.equal(taskFor("cursor", "shelve"), "Use the forge shelve skill.");
+  assert.equal(taskFor("cursor", "pause"), "Use the forge pause skill.");
   assert.equal(taskFor("claude", "start", "Fix login\n\nthe brief"), "/forge:start Fix login\n\nthe brief");
 });
 
