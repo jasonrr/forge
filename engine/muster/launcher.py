@@ -2,7 +2,7 @@
 (muster.adhoc). ensure() brings a launch record from wherever it stopped to a delivered first prompt: a trusted
 herdr worktree, a tab, the agent started with no task, then the brief. A failed launch blocks its card as setup
 trouble (report_failure), and `hermes muster recover` resumes it (recoverable).
-The host (muster.hosts) does each step; herdr's protocol is described below, orca's in muster.hosts.orca.
+The multiplexer (muster.multiplexers) does each step; herdr's protocol is described below, orca's in muster.multiplexers.orca.
 """
 
 import contextlib
@@ -16,8 +16,8 @@ import subprocess
 import time
 from pathlib import Path
 
-from . import config, core, hosts, pulls
-from .hosts import DELIVERED, READY
+from . import config, core, multiplexers, pulls
+from .multiplexers import DELIVERED, READY
 
 
 def startup_prompt(text):
@@ -101,7 +101,7 @@ def agent_name(prefix, tail):
 
 
 def worktree_path(clone, branch):
-    return hosts.configured().worktree_path(clone, branch)
+    return multiplexers.configured().worktree_path(clone, branch)
 
 
 def base_of(clone, configured=None):
@@ -135,7 +135,7 @@ def plan(owner, repo, clone, branch, base, label, name, model, settings, tab, en
     return {"owner": owner, "repo": repo, "clone": str(clone), "branch": branch,
             "base": base, "path": worktree_path(clone, branch), "planned": worktree_path(clone, branch), "label": label, "name": name, "model": model,
             "settings": str(settings), "tab": tab, "env": list(env), "step": None, "workspace": None,
-            "pane": None, "prompt": None, "evidence": [], "host": config.settings["host"],
+            "pane": None, "prompt": None, "evidence": [], "multiplexer": config.settings["multiplexer"],
             "kind": kind}
 
 
@@ -240,10 +240,10 @@ def owner_of(path):
 
 def take_worktree(rec, save, known):
     """The record's checkout, made or adopted. Raises LaunchFailure("refused") for anything not ours."""
-    host = hosts.of(rec)
+    multiplexer = multiplexers.of(rec)
     rec["phase"] = "worktree"
     clone, branch, base = rec["clone"], rec["branch"], rec["base"]
-    listing = host.worktrees(clone)
+    listing = multiplexer.worktrees(clone)
     here = next((w for w in listing if w.get("path") == rec["path"]), None)
     other = next((w for w in listing if w.get("branch") == branch and w.get("path") != rec["path"]), None)
     if other:
@@ -276,11 +276,11 @@ def take_worktree(rec, save, known):
                 note(rec, f"branch {branch} had no commits of its own; fast-forwarded {head[:12]} -> {tip[:12]}")
         rec["step"] = "worktree"
         save(rec)
-        made = host.create_worktree(clone, branch, base, rec["path"], rec["label"])
+        made = multiplexer.create_worktree(clone, branch, base, rec["path"], rec["label"])
         rec["workspace"] = made["workspace"]
         if made["path"] != rec["path"]:
             # ponytail: a crash before the save below leaves planned at the old path, so recovery asks for --adopt.
-            note(rec, f"the host put the checkout at {made['path']}")
+            note(rec, f"the multiplexer put the checkout at {made['path']}")
             rec["path"] = rec["planned"] = made["path"]
         git_dir, _ = owner_of(made["path"])
         core.save_json(git_dir / OWNER_FILE, {"owner": rec["owner"], "branch": branch})
@@ -302,7 +302,7 @@ def take_worktree(rec, save, known):
                                            f"to reuse it")
         workspace = here.get("open_workspace_id")
         if workspace:
-            busy = [p["pane_id"] for p in host.panes(workspace) if p.get("agent") and p["pane_id"] != rec.get("pane")]
+            busy = [p["pane_id"] for p in multiplexer.panes(workspace) if p.get("agent") and p["pane_id"] != rec.get("pane")]
             if busy:
                 raise LaunchFailure("refused", f"{rec['path']} has a live agent in pane {busy[0]}; it is not free to reuse")
         dirty = core.run(["git", "-C", rec["path"], "status", "--porcelain", "--untracked-files=all"]).splitlines()
@@ -315,7 +315,7 @@ def take_worktree(rec, save, known):
     if not workspace:
         rec["step"] = "worktree"
         save(rec)
-        workspace = host.open_worktree(rec["clone"], rec["path"], rec["label"])
+        workspace = multiplexer.open_worktree(rec["clone"], rec["path"], rec["label"])
     if workspace != rec.get("workspace"):
         rec["workspace"], rec["pane"] = workspace, (rec["pane"] if rec.get("workspace") == workspace else None)
     save(rec)
@@ -323,10 +323,10 @@ def take_worktree(rec, save, known):
 
 
 def take_pane(rec, save, env):
-    host = hosts.of(rec)
+    multiplexer = multiplexers.of(rec)
     rec["phase"] = "tab"
     if rec.get("pane"):
-        pane = host.pane(rec["pane"])
+        pane = multiplexer.pane(rec["pane"])
         if pane and pane.get("workspace_id") == rec["workspace"]:
             return
         if (rec.get("prompt") or {}).get("state") in DELIVERED:
@@ -334,7 +334,7 @@ def take_pane(rec, save, env):
                                            f"ended. Start a new run")
         note(rec, f"recorded pane {rec['pane']} is gone; opening a new tab")
         rec["pane"] = None
-    agent = host.agent(rec["name"])
+    agent = multiplexer.agent(rec["name"])
     if agent:
         if agent.get("workspace_id") != rec["workspace"]:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {agent.get('pane_id')}, "
@@ -347,12 +347,12 @@ def take_pane(rec, save, env):
     save(rec)
     # ponytail: a crash between this create and the save below leaves one empty shell tab behind.
     # A fresh shell tab, not the layout's own claude pane: its start races any scripted exit.
-    rec["pane"] = host.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"])
+    rec["pane"] = multiplexer.open_tab(rec["workspace"], rec["path"], rec["tab"], env, rec["name"])
     save(rec)
 
 
 def is_ours(agent, rec):
-    """The host's agent dict (herdr's shape) is this record's: its kind, its name, in its checkout."""
+    """The multiplexer's agent dict (herdr's shape) is this record's: its kind, its name, in its checkout."""
     if agent.get("agent") != core.kind_of(rec) or agent.get("name") != rec["name"]:
         return False
     where = agent.get("foreground_cwd") or agent.get("cwd") or ""
@@ -372,32 +372,32 @@ def check_agent(rec, agent):
 
 def take_agent(rec, save, hook, env):
     """The agent in the pane, ready for its first prompt: started here with no task, or adopted."""
-    host = hosts.of(rec)
+    multiplexer = multiplexers.of(rec)
     kind = core.kind_of(rec)
     adapter = core.adapter(kind)
     rec["phase"] = "agent"
-    agent = host.agent(rec["pane"])
+    agent = multiplexer.agent(rec["pane"])
     if agent is None:
-        elsewhere = host.agent(rec["name"])
+        elsewhere = multiplexer.agent(rec["name"])
         if elsewhere:
             raise LaunchFailure("refused", f"agent name {rec['name']} already runs in pane {elsewhere.get('pane_id')}")
         rec["step"] = "agent"
         save(rec)
         try:
-            host.start_agent(rec["name"], kind, rec["pane"],
+            multiplexer.start_agent(rec["name"], kind, rec["pane"],
                              adapter.command(rec["model"], hook, rec["settings"], rec.get("tools"), cwd=rec["path"]), env,
                              clean=rec.get("tools") is not None)
         except core.CommandError as error:
             note(rec, f"agent start: {error}")
             save(rec)
-            agent = host.agent(rec["pane"])
+            agent = multiplexer.agent(rec["pane"])
             if agent is None:
                 raise LaunchFailure("start", f"{adapter.NAME} did not start in pane {rec['pane']}: "
                                                  f"{' '.join(str(error).split())}") from None
         else:
-            agent = host.agent(rec["pane"])
+            agent = multiplexer.agent(rec["pane"])
             if agent is None:
-                raise LaunchFailure("readiness", f"{host.NAME} reported a start but shows no agent in pane {rec['pane']}")
+                raise LaunchFailure("readiness", f"{multiplexer.NAME} reported a start but shows no agent in pane {rec['pane']}")
     else:
         note(rec, f"adopted the agent already in pane {rec['pane']} ({agent.get('agent_status')})")
     check_agent(rec, agent)
@@ -413,7 +413,7 @@ def take_agent(rec, save, hook, env):
 
 def delivered(rec, directory):
     """What the evidence says happened to a prompt whose sending was not confirmed: a delivered state, or None."""
-    agent = hosts.of(rec).agent(rec["pane"])
+    agent = multiplexers.of(rec).agent(rec["pane"])
     status = agent.get("agent_status") if agent else None
     if status in ("working", "blocked"):
         return status
@@ -446,12 +446,12 @@ def send_prompt(rec, save, directory, agent):
     rec["step"] = "prompt"
     rec["prompt"] = {"state": "sending", "at": int(time.time()), "seq": agent.get("state_change_seq")}
     save(rec)
-    host = hosts.of(rec)
+    multiplexer = multiplexers.of(rec)
     try:
-        state = host.prompt(rec["pane"], rec["text"])
+        state = multiplexer.prompt(rec["pane"], rec["text"])
         if state not in ("working", "blocked"):
-            raise core.CommandError(f"{host.NAME} agent prompt: matched {state}")
-    except hosts.Blocked as error:  # refused before any input was sent
+            raise core.CommandError(f"{multiplexer.NAME} agent prompt: matched {state}")
+    except multiplexers.Blocked as error:  # refused before any input was sent
         note(rec, f"agent prompt: {error}")
         rec["prompt"] = {**rec["prompt"], "state": "not-sent"}
         save(rec)
@@ -463,7 +463,7 @@ def send_prompt(rec, save, directory, agent):
         if not state:
             rec["prompt"] = {**rec["prompt"], "state": "unknown"}
             save(rec)
-            raise LaunchFailure("delivery-unknown", f"{host.NAME} could not confirm the brief reached {name} in pane "
+            raise LaunchFailure("delivery-unknown", f"{multiplexer.NAME} could not confirm the brief reached {name} in pane "
                                                     f"{rec['pane']} ({' '.join(str(error).split())[:200]}). Look at the "
                                                     f"pane: if it shows no brief, recover with --resend") from None
     rec["prompt"] = {**rec["prompt"], "state": state}
@@ -499,7 +499,7 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
         rec["sha256"] = hashlib.sha256(rec["text"].encode()).hexdigest()
         save(rec)
     if state in ("sending", "unknown"):
-        agent = hosts.of(rec).agent(rec["pane"])
+        agent = multiplexers.of(rec).agent(rec["pane"])
         if agent:
             check_agent(rec, agent)
         elif rec.get("resend"):

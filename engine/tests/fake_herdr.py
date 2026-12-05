@@ -13,7 +13,7 @@ from pathlib import Path
 import muster.core as core
 import muster.launcher as launcher
 
-# Each agent kind as the hosts show it: hc's status.app, the foreground argv of a running agent, and one word its start
+# Each agent kind as the multiplexers show it: hc's status.app, the foreground argv of a running agent, and one word its start
 # line always carries (the adapter's command, muster/<kind>.py). npm installs pi as a node script.
 AGENTS = {
     "claude": ("claude-code", ["claude", "--model", "opus"], "--settings"),
@@ -126,7 +126,7 @@ class World:
             del self.panes[argv[3]]
             self.agents.pop(argv[3], None)
             return json.dumps({"result": {"type": "ok"}})
-        if verb == ["pane", "run"]:  # only a role run's clean shell (hosts.herdr.start_agent)
+        if verb == ["pane", "run"]:  # only a role run's clean shell (multiplexers.herdr.start_agent)
             self.clean_shells.add(argv[3])
             return json.dumps({"result": {"type": "ok"}})
         if verb == ["pane", "process-info"]:

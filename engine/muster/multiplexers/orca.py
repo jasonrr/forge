@@ -7,7 +7,7 @@ when Orca restarts, and its rows come back orphaned (no title, no agent, recorde
 tab:leaf), so muster's pane is its own durable key, "orca:<worktree id>#<title>#<tab id>:<leaf id>", resolved on
 every call. An orphaned match is unknown, never gone. Orca's agent detection rides on its wrapper around `claude`
 in its shells (a shim first on the shell's PATH), so Claude is typed into a shell; a role run's `env -i` line keeps
-that PATH (hosts.clean_env).
+that PATH (multiplexers.clean_env).
 """
 
 import hashlib
@@ -70,7 +70,7 @@ def worktree_path(clone, branch):
 def worktrees(clone):
     """Every git worktree of the clone, from git: Orca's own list leaves out checkouts it did not create. Read-only:
     a clone Orca does not know yet, or cannot be asked (not running), has no workspace open (open_workspace_id None),
-    so cleanup of every host's worktrees still runs."""
+    so cleanup of every multiplexer's worktrees still runs."""
     try:
         rid = known_repo(clone)
     except core.CommandError:
@@ -237,7 +237,7 @@ def agent(target):
 
 
 def start_agent(name, kind, pane_id, argv, env, clean=False):
-    """Type `export <env>; <argv>` into the pane's shell, or `env -i … <argv>` when clean (hosts.clean_env),
+    """Type `export <env>; <argv>` into the pane's shell, or `env -i … <argv>` when clean (multiplexers.clean_env),
     then wait until the agent is ready or shows a dialog (herdr's start contract)."""
     # ponytail: a crash after typing and before the agent shows (up to START_WAIT) leaves recovery typing the line
     # again, into Claude this time; it then reads busy and a person recovers. Check the shell's children first if
@@ -336,7 +336,7 @@ def quiet(workspace):
     for shell in roots:
         tree = under(shell, table)
         for _, depth, command in tree:
-            # No record here: a workspace runs one run's agent, of whichever kind (hosts.runs: pi runs under node).
+            # No record here: a workspace runs one run's agent, of whichever kind (multiplexers.runs: pi runs under node).
             if depth == 1 and any(runs(command.split(), kind) for kind in config.KINDS):
                 agents_running += 1  # judged by Orca's state above
             elif not (depth == 1 and program(command) in QUIET) and not helper(command):

@@ -43,7 +43,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (bridge, claude, config, core, decisions, events, hosts, launcher, orchestrator, pi, progress,
+from . import (bridge, claude, config, core, decisions, events, multiplexers, launcher, orchestrator, pi, progress,
                publish, pulls, roles, runs, sandbox, sendback)
 
 IDLE_AFTER = 10 * 60
@@ -269,18 +269,18 @@ def read_idle(path):
 def reconcile(run):
     """The backstop for a hook that never ran, and the page for an agent that stopped unfinished.
 
-    Only while the ledger is ready, nothing is queued and no wait card is open but one runs.host_block opened. The
-    host shows the pane's agent: gone -> session-end; blocked -> runs.host_block; newly idle -> stop (completes it
+    Only while the ledger is ready, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
+    multiplexer shows the pane's agent: gone -> session-end; blocked -> runs.multiplexer_block; newly idle -> stop (completes it
     if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages).
     """
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched") or runs.owned(card):
         return
-    if (directory / core.WAIT_KIND).exists() and not run.get("host_blocked"):  # a hook's wait: the hook closes it
+    if (directory / core.WAIT_KIND).exists() and not run.get("multiplexer_blocked"):  # a hook's wait: the hook closes it
         return
     if events.status(card) != "ready":
         return
-    agent = hosts.of(run.get("launch")).agent(run["pane"])  # a host failure raises: unknown, try at the next flush
+    agent = multiplexers.of(run.get("launch")).agent(run["pane"])  # a multiplexer failure raises: unknown, try at the next flush
     kind = core.kind_of(run.get("launch"))
     if agent is None or agent.get("agent") != kind:
         if core.adapter(kind).SESSION_CREDENTIAL:  # killed before its extension could report the end: its credential goes here
@@ -290,13 +290,13 @@ def reconcile(run):
                      else f"the pane runs {agent.get('agent')}, not {kind}")
         return
     state, idle_file = agent.get("agent_status"), directory / "idle.json"
-    if state == "blocked" or run.get("host_blocked"):
+    if state == "blocked" or run.get("multiplexer_blocked"):
         idle_file.unlink(missing_ok=True)
 
         def flag(on):
             with launcher.launch_lock(directory):  # a recover saves run.json under it
-                core.save_json(directory / "run.json", {**runs.load(card), "host_blocked": on})
-        runs.host_block(card, directory, agent, run.get("host_blocked"), flag)
+                core.save_json(directory / "run.json", {**runs.load(card), "multiplexer_blocked": on})
+        runs.multiplexer_block(card, directory, agent, run.get("multiplexer_blocked"), flag)
         return
     if state not in launcher.READY:
         idle_file.unlink(missing_ok=True)
@@ -374,8 +374,8 @@ def revised(run):
         return
     if (head != tip or head != sent.get("head")) and events.status(card) != "done":
         return
-    # A delivered send-back moves no card (the ledger stays done), so only the host says whether a turn is running.
-    agent = hosts.of(run.get("launch")).agent(run["pane"])
+    # A delivered send-back moves no card (the ledger stays done), so only the multiplexer says whether a turn is running.
+    agent = multiplexers.of(run.get("launch")).agent(run["pane"])
     if agent is not None and agent.get("agent_status") not in launcher.READY:
         return  # mid-turn: its own stop publishes and re-reviews
     if head != tip:
@@ -429,7 +429,7 @@ def catch_up(card):
         run = runs.load(card)
         if not Path(run.get("worktree") or "/nonexistent").is_dir():
             return
-        agent = hosts.of(run.get("launch")).agent(run["pane"])
+        agent = multiplexers.of(run.get("launch")).agent(run["pane"])
         if agent is None or agent.get("agent_status") in decisions.BUSY:
             return
         git, head, tip = branch_heads(run)
@@ -620,7 +620,7 @@ def relaunch(run, prepare_text):
     try:
         core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
             {**{k: run[k] for k in ("card", "repo", "branch", "pane", "workspace", "worktree")},
-             "host": run["launch"].get("host") or "herdr"}))
+             "multiplexer": run["launch"].get("multiplexer") or "herdr"}))
     except runs.ERRORS as error:
         runs.log(f"{card} launch: links comment failed: {error}")
     return run
@@ -670,7 +670,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         raise core.LaunchError("--role orchestrator runs only inside a pipeline, at --mode auto or yolo")
     kind = agent or config.settings["agent_kind"]
     codex_home = None
-    refused = (roles.host_refusal(kind) if kind in roles.ROLE_KINDS else
+    refused = (roles.multiplexer_refusal(kind) if kind in roles.ROLE_KINDS else
                f"--role, --plan, --design and --bug run on {', '.join(roles.ROLE_KINDS)} only; this run's agent is "
                f"{kind} (the agent_kind setting, or --agent claude for this run)")
     if (role or plan or design or tasks or bug is not None) and refused:
@@ -982,7 +982,7 @@ def recover(card, resend=False, adopt=False):
                 pipeline.begin(run, pipeline.load(card))
                 state = pipeline.load(card)
                 for rec in state["sessions"]:  # launcher.ensure reads these keys, as for any run
-                    if (rec.get("prompt") or {}).get("state") not in hosts.DELIVERED:
+                    if (rec.get("prompt") or {}).get("state") not in multiplexers.DELIVERED:
                         rec["resend"] = rec.get("resend", False) or resend
                         rec["adopt"] = rec.get("adopt", False) or adopt
                 pipeline.ensure_sessions(run, state)
@@ -1003,9 +1003,9 @@ def recover(card, resend=False, adopt=False):
                 plan = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40],
                                  launcher.agent_name("run", run["branch"].split("/", 1)[1]), config.model_for("claude"),
                                  directory / "settings.json", "run", launcher.pane_env(), kind="claude")
-                plan["host"] = "herdr"  # a run from before launch records lives in herdr, whatever the setting says now
-                plan["path"] = plan["planned"] = hosts.get("herdr").worktree_path(run["clone"], run["branch"])
-                live = hosts.of(plan).agent(run["pane"]) if run.get("pane") else None
+                plan["multiplexer"] = "herdr"  # a run from before launch records lives in herdr, whatever the setting says now
+                plan["path"] = plan["planned"] = multiplexers.get("herdr").worktree_path(run["clone"], run["branch"])
+                live = multiplexers.of(plan).agent(run["pane"]) if run.get("pane") else None
                 plan.update(workspace=run.get("workspace"), pane=run.get("pane") if live else None,
                             prompt={"state": "unknown", "at": None, "seq": None} if live else None)
                 run["launch"] = plan

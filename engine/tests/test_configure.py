@@ -15,11 +15,11 @@ def test_with_names_replaces_one_agents_entries_and_keeps_the_rest():
 
 
 def test_apply_sets_keys_and_keeps_comments():
-    text = '# mine\nrepos = ["a/b"]  # keep\nhost = "herdr"\n'
-    out = configure.apply(text, {"host": "orca", "model_names": ["codex:sonnet=gpt-6.1-terra"]})
+    text = '# mine\nrepos = ["a/b"]  # keep\nmultiplexer = "herdr"\n'
+    out = configure.apply(text, {"multiplexer": "orca", "model_names": ["codex:sonnet=gpt-6.1-terra"]})
     assert "# mine" in out and "# keep" in out
     data = tomllib.loads(out)
-    assert data["host"] == "orca" and data["repos"] == ["a/b"] and data["model_names"] == ["codex:sonnet=gpt-6.1-terra"]
+    assert data["multiplexer"] == "orca" and data["repos"] == ["a/b"] and data["model_names"] == ["codex:sonnet=gpt-6.1-terra"]
     assert tomllib.loads(configure.apply("", {"repos": ["o/a"]})) == {"repos": ["o/a"]}
 
 
@@ -80,7 +80,7 @@ def test_main_writes_the_answers_keeps_comments_and_a_backup(home):
     data = tomllib.loads(out)
     assert data["repos"] == ["o/a", "o/b"]
     assert data["model_names"] == ["codex:haiku=gpt-6-luna", "codex:sonnet=gpt-6.1-terra", "codex:opus=gpt-6.2-sol"]
-    assert "host" not in data  # unchanged from the default: not written
+    assert "multiplexer" not in data  # unchanged from the default: not written
     [backup] = home.glob("config.toml.bak-*")
     assert backup.read_text().startswith("# mine")
 

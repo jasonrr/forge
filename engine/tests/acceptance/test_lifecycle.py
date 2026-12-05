@@ -151,7 +151,7 @@ def settle(rig, decision, pattern, timeout=30):
 
 
 def prompts(rig):
-    """Every prompt delivered to the builder, whichever host carried it."""
+    """Every prompt delivered to the builder, whichever multiplexer carried it."""
     found = []
     for e in rig.entries():
         argv = e.get("argv", [])
@@ -348,8 +348,8 @@ def test_pr_merge(rig, subtests):
 
 
 def test_pr_merge_on_orca(make_rig, subtests, tmp_path):
-    """test_pr_merge with host: orca: the brief goes through `orca terminal send --wait-submit`."""
-    rig = start(make_rig(settings={"host": "orca"}))
+    """test_pr_merge with multiplexer: orca: the brief goes through `orca terminal send --wait-submit`."""
+    rig = start(make_rig(settings={"multiplexer": "orca"}))
     card_id, head = to_pr_card(rig, "o3", subtests, "merge")
     assert prompts(rig) and all(p["argv"][0] == "orca" for p in prompts(rig))
     run = json.loads((rig.hermes / "plugin-data" / "muster" / "runs" / card_id / "run.json").read_text())
@@ -362,8 +362,8 @@ def test_pr_merge_on_orca(make_rig, subtests, tmp_path):
 
 
 def test_pr_merge_on_herdr_core(make_rig, subtests):
-    """test_pr_merge with host: herdr-core: the brief goes through `hc send --wait`."""
-    rig = start(make_rig(settings={"host": "herdr-core"}))
+    """test_pr_merge with multiplexer: herdr-core: the brief goes through `hc send --wait`."""
+    rig = start(make_rig(settings={"multiplexer": "herdr-core"}))
     card_id, head = to_pr_card(rig, "h3", subtests, "merge")
     assert prompts(rig) and all(p["argv"][0] == "hc" for p in prompts(rig))
     run = json.loads((rig.hermes / "plugin-data" / "muster" / "runs" / card_id / "run.json").read_text())

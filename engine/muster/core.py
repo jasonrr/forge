@@ -23,7 +23,7 @@ CREATED_BY = "muster"
 WAIT_KIND = "muster-wait"
 PIN_FILE = "muster-pin"  # the proposal an approval request carried, for the bridge (bridge.write_pin)
 LINKS_PREFIX = "muster links:"
-API = 1  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
+API = 2  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
 # Hermes wakes the coordinator with a generic "[kanban] Task ... completed" turn whose only card-specific text is
 # this summary's first line (gateway/kanban_watchers_notifier.py _fmt_completed): naming the skill there is what
 # makes the woken agent review and record a recommendation instead of answering in prose.
@@ -46,12 +46,12 @@ def adapter(kind):
     card or worktree, what a role of this kind cannot start with; models: the mapped model names the run can reach;
     returns the Codex home a Codex role keeps, else None)
     and role_env(cache, settings, codex_home=None) (the kind's own pairs for a role pane: cache is the run's cache
-    folder, settings the session's settings file, codex_home the run's saved Codex home or None), ROLE_HOSTS (the hosts
-    a role of this kind can start on, or None for every host), EVENT_FILES (True when a role's hook events arrive as
+    folder, settings the session's settings file, codex_home the run's saved Codex home or None), ROLE_MULTIPLEXERS (the multiplexers
+    a role of this kind can start on, or None for every multiplexer), EVENT_FILES (True when a role's hook events arrive as
     files its extension writes, never from its pane), SESSION_END (False when it registers no SessionEnd hook) and
     SESSION_CREDENTIAL (True when each write makes a session agent directory holding a credential, which pi.forget
     removes).
-    No base class, as hosts/ and channels/."""
+    No base class, as multiplexers/ and channels/."""
     if kind not in config.KINDS:
         raise config.ConfigError(f"muster: agent kind {kind!r} is not one of {', '.join(config.KINDS)}")
     return importlib.import_module(f"{__package__}.{kind}")

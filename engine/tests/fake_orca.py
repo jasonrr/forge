@@ -1,11 +1,11 @@
-"""Orca, git, lsof and ps as muster's orca host sees them, with the shapes checked live on 2026-11-12
+"""Orca, git, lsof and ps as muster's orca multiplexer sees them, with the shapes checked live on 2026-11-12
 (docs/plans/2026-11-12-orca-host.md, "Live check"). Built on fake_herdr.World for git and `gh pr list`."""
 
 import json
 from pathlib import Path
 
 import muster.core as core
-import muster.hosts.orca as orca
+import muster.multiplexers.orca as orca
 from tests.fake_herdr import AGENTS, World
 
 

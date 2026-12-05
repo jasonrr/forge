@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 muster = "muster.cli:standalone"
 
 [tool.setuptools]
-packages = ["muster", "muster.channels", "muster.hosts"]
+packages = ["muster", "muster.channels", "muster.multiplexers"]
 
 [tool.setuptools.package-data]
 muster = ["gitleaks.toml"]

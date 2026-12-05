@@ -1,4 +1,4 @@
-"""status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v1).
+"""status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v2).
 Nothing here moves a card, answers a request or starts a process that writes."""
 
 import json
@@ -65,7 +65,7 @@ def entry(card, rec, file, now, waits):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
-            "host": launch.get("host") or "herdr", "agent": core.kind_of(launch),
+            "multiplexer": launch.get("multiplexer") or "herdr", "agent": core.kind_of(launch),
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",

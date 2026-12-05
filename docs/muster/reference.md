@@ -94,7 +94,7 @@ Your Hermes agent's `muster:coordinate` skill writes your request to a brief fil
   `_` and `-`. Each branch can be used for one run only.
 - **Base:** `--base`, else the repository's `@base` in `repos`, else origin's default branch.
 - **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_names` (an entry for that agent, `codex:sonnet=…`, wins over one for every agent).
-- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs host herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
+- **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
 - **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the card;
   the retry is yours with `recover`.
 - **Brief:** your brief, then a footer naming the card, branch and base, the same "ask the human" and
@@ -217,8 +217,8 @@ round limit with a p1 open still ask at once. A session whose turn ended is acte
 harness reported no turn end, muster takes it as ended at the second flush that shows it idle, when no tool ran in between: about a
 minute after its stop. Standalone `muster flush` flushes, waits 30 seconds and flushes again, so a once-a-minute timer checks every half
 minute; `muster flush --once` does not. A Claude Code session whose screen shows its own "Waiting for API response · will retry in" line
-at two flushes in a row has lost its connection while its host still shows it working: muster replaces it under the same one-retry rule
-(on herdr and herdr-core: the hosts muster reads a screen from; measured on herdr-core). A pi or omp session sends a heartbeat every 10 seconds while its model streams or a tool runs; one its host shows working, with none for a minute, has lost its connection too (measured on omp). A failed publish of the final record is not retried: it asks.
+at two flushes in a row has lost its connection while its multiplexer still shows it working: muster replaces it under the same one-retry rule
+(on herdr and herdr-core: the multiplexers muster reads a screen from; measured on herdr-core). A pi or omp session sends a heartbeat every 10 seconds while its model streams or a tool runs; one its multiplexer shows working, with none for a minute, has lost its connection too (measured on omp). A failed publish of the final record is not retried: it asks.
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
@@ -455,7 +455,7 @@ agent a turn. Review starts are subscribed `wake` (a turn, no ping), since the s
 review started: the review cards, and the ledger once it completes with an open pull request. A ledger that
 blocks is switched back to `notify+wake` first, so a block always pings. Your Hermes agent never types into a pane on its own, answers the agent, moves a card or
 merges; it tells you what happened and recommends. The exceptions are a message you ask it to send to a
-running agent, which it delivers through the run's host (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and completing an Activate card when you say the
+running agent, which it delivers through the run's multiplexer (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and completing an Activate card when you say the
 activation is done or ask it to carry it out. Its instructions are the skills `muster:coordinate`
 and `muster:review`.
 
@@ -594,7 +594,7 @@ carries `"api": 1`.
 - `muster status --json` prints every live run and what waits on a person, and changes no card or request. The
   top-mode keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
-  `base`, `worktree`, `host`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
+  `base`, `worktree`, `multiplexer`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
   `updated_at` and `release`. A request belongs to the run whose `card` equals the request's `ledger`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and

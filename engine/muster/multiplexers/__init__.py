@@ -1,32 +1,32 @@
-"""hosts: the terminal host a run lives in, one module per host, picked by name (`host` setting).
+"""multiplexers: the terminal multiplexer a run lives in, one module per multiplexer, picked by name (`multiplexer` setting).
 
 herdr is the default; orca and herdr-core are options (docs/decisions/2026-11-12-orca-host.md,
-docs/decisions/2026-11-19-herdr-core-host.md). A host module is a peer of the
-others; the contract is this docstring, no base class (the muster/channels pattern). Every host speaks herdr's dict
-shapes and fills only the fields it really has. A record made before this seam names no host: it is herdr's.
+docs/decisions/2026-11-19-herdr-core-host.md). A multiplexer module is a peer of the
+others; the contract is this docstring, no base class (the muster/channels pattern). Every multiplexer speaks herdr's dict
+shapes and fills only the fields it really has. A record made before this seam names no multiplexer: it is herdr's.
 
 - `NAME`: the module's name, as records store it.
 - `worktree_path(clone, branch) -> str`: where a new checkout of branch goes.
 - `worktrees(clone) -> [{"path", "branch", "open_workspace_id", "is_linked_worktree"}]`: every git worktree of
-  the clone; branch is short (no refs/heads/); open_workspace_id is None when the host has none open.
+  the clone; branch is short (no refs/heads/); open_workspace_id is None when the multiplexer has none open.
 - `create_worktree(clone, branch, base, path, label) -> {"workspace", "path"}`: a checkout of branch from
   origin/<base>; path is where it really is (the caller records it).
-- `open_worktree(clone, path, label) -> workspace`: the host's workspace for an existing checkout.
+- `open_worktree(clone, path, label) -> workspace`: the multiplexer's workspace for an existing checkout.
 - `panes(workspace) -> [{"pane_id", "workspace_id", "terminal_id", "agent"}]`: agent is the kind, or None.
 - `pane(pane) -> {"pane_id", "workspace_id"} | None`: None only when the pane is gone.
 - `open_tab(workspace, path, label, env, title) -> pane`: a shell tab in the checkout; title names the agent.
 - `close_tab(pane)`: end and remove one pane muster opened (open_tab); one already gone counts as closed.
 - `agent(target) -> {"agent", "name", "cwd", "foreground_cwd", "agent_status", "state_change_seq",
   "completion_seq", "pane_id", "workspace_id"} | None`: target is a pane or an agent name. None only when there is
-  none; raises core.CommandError when the host cannot tell (try again later). agent_status is idle, working,
-  blocked or done; anything else is neither ready nor delivered. A host that can say why its agent waits adds
+  none; raises core.CommandError when the multiplexer cannot tell (try again later). agent_status is idle, working,
+  blocked or done; anything else is neither ready nor delivered. A multiplexer that can say why its agent waits adds
   "reason" (herdr-core: hc's status kind and msg, "auth: Login reached its time limit · Please run /login").
 - `start_agent(name, kind, pane, argv, env, clean=False)`: start the agent's whole command line (the adapter's
   command, muster/<kind>.py) in the pane, returning once it is ready or shows a dialog; raises core.CommandError otherwise (the caller then reads `agent(pane)` itself). clean (a
   role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs.
 - `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
   core.CommandError when delivery is unproven.
-- `screen(pane) -> text`: optional; what the pane shows now. A host without it is never asked.
+- `screen(pane) -> text`: optional; what the pane shows now. A multiplexer without it is never asked.
 - `quiet(workspace) -> list`: each pane's evidence, JSON-serialisable; raises NotReady when one is busy or unknown.
 - `remove_argv(workspace, path, force) -> argv`: the command that removes the checkout and its workspace.
 - `open_workspace(cwd, label) -> {"workspace", "terminal", "pane"}`: an analysis workspace.
@@ -34,11 +34,11 @@ shapes and fills only the fields it really has. A record made before this seam n
 - `analysis_check(rec)`: raises NotReady unless the record still names what is there.
 - `close_argv(rec) -> argv`: closes an analysis workspace; raises NotReady when it cannot be named now.
 
-What needs a terminal. A host whose agents are not processes in a terminal it can type into (a chat-thread tool such
+What needs a terminal. A multiplexer whose agents are not processes in a terminal it can type into (a chat-thread tool such
 as T3 Code: `t3 thread start|send|show`) could meet `worktree_path`, `worktrees`, `create_worktree`, `open_worktree`,
 `agent`, `prompt` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
 command line (a role's sandbox wrapper, `clean`), the process half of `quiet`, or the analysis workspace members. So
-such a host can carry plain runs only when its own agent starter is enough, and no role run. No such host exists yet;
+such a multiplexer can carry plain runs only when its own agent starter is enough, and no role run. No such multiplexer exists yet;
 this note is where its design starts.
 """
 
@@ -72,7 +72,7 @@ class NotReady(Exception):
 
 
 class Blocked(core.CommandError):
-    """The host refused a prompt before sending anything: the agent shows a dialog."""
+    """The multiplexer refused a prompt before sending anything: the agent shows a dialog."""
 
 
 def clean_env(env):
@@ -83,7 +83,7 @@ def clean_env(env):
 
 def get(name):
     if name not in NAMES:
-        raise ConfigError(f"muster: host {name!r} is not one of {', '.join(NAMES)}")
+        raise ConfigError(f"muster: multiplexer {name!r} is not one of {', '.join(NAMES)}")
     return importlib.import_module(f"{__name__}.{name.replace('-', '_')}")
 
 
@@ -105,14 +105,14 @@ def git_worktrees(clone):
 
 
 def of(record):
-    """The host a record names: its own "host", else its launch's; neither (made before this seam) is herdr."""
+    """The multiplexer a record names: its own "multiplexer", else its launch's; neither (made before this seam) is herdr."""
     record = record or {}
     launch = record.get("launch") if isinstance(record.get("launch"), dict) else {}
-    return get(record.get("host") or launch.get("host") or "herdr")
+    return get(record.get("multiplexer") or launch.get("multiplexer") or "herdr")
 
 
 def configured():
-    return get(config.settings["host"])
+    return get(config.settings["multiplexer"])
 
 
 def processes():

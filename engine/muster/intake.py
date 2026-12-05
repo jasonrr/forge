@@ -209,7 +209,7 @@ def intake_known(repo, number):
 def links(record, rec):
     return {"card": record["card"], "repo": record["repo"], "issue": record["issue"], "title": record["title"],
             "pane": rec["pane"], "workspace": rec["workspace"], "worktree": rec["path"], "base": rec["base"], "branch": rec["branch"],
-            "host": rec.get("host") or "herdr", "agent_kind": core.kind_of(rec), "launch_dir": str(core.intake_dir() / record["card"])}
+            "multiplexer": rec.get("multiplexer") or "herdr", "agent_kind": core.kind_of(rec), "launch_dir": str(core.intake_dir() / record["card"])}
 
 
 def relaunch(record, directory, at):
@@ -218,9 +218,9 @@ def relaunch(record, directory, at):
 
     def save(rec):
         record["launch"] = rec
-        with contextlib.suppress(OSError, ValueError):  # the flush's host check (runs.host_block) owns this key
+        with contextlib.suppress(OSError, ValueError):  # the flush's multiplexer check (runs.multiplexer_block) owns this key
             record.update((k, v) for k, v in json.loads((directory / "launch.json").read_text()).items()
-                          if k == "host_blocked")
+                          if k == "multiplexer_blocked")
         core.save_json(directory / "launch.json", record)
 
     at["step"] = "pull requests"
@@ -305,11 +305,11 @@ def launch(repo, issue, card, event=None, auto=None):
 
 def sandboxed():
     """True when the configured agent kind has roles: a labelled issue then starts a sandboxed run, shut in. False: the old
-    builder takes it, exactly as before (also for pi or omp on a host where their roles cannot start, roles.host_refusal)."""
+    builder takes it, exactly as before (also for pi or omp on a multiplexer where their roles cannot start, roles.multiplexer_refusal)."""
     from . import roles
 
     kind = config.settings["agent_kind"]
-    return kind in roles.ROLE_KINDS and roles.host_refusal(kind) is None
+    return kind in roles.ROLE_KINDS and roles.multiplexer_refusal(kind) is None
 
 
 def needed(card):

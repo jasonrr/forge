@@ -119,10 +119,10 @@ def test_a_session_that_lost_its_connection_twice_running_is_replaced(pipe, monk
 def test_lost_reads_only_claude_s_own_line(monkeypatch, screen, kind, said):
     import types
 
-    monkeypatch.setattr(pipeline.hosts, "of", lambda rec: types.SimpleNamespace(screen=lambda pane: screen))
+    monkeypatch.setattr(pipeline.multiplexers, "of", lambda rec: types.SimpleNamespace(screen=lambda pane: screen))
     monkeypatch.setattr(core, "kind_of", lambda rec: kind)
     assert pipeline.lost({"pane": "p"}) is said
-    monkeypatch.setattr(pipeline.hosts, "of", lambda rec: types.SimpleNamespace())  # a host with no screen
+    monkeypatch.setattr(pipeline.multiplexers, "of", lambda rec: types.SimpleNamespace())  # a multiplexer with no screen
     assert pipeline.lost({"pane": "p"}) is False
 
 

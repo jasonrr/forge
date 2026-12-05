@@ -16,7 +16,7 @@ import muster.claude as claude
 import muster.config as config
 import muster.core as core
 import muster.events as events
-import muster.hosts as hosts
+import muster.multiplexers as multiplexers
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.progress as progress
@@ -568,9 +568,9 @@ def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(bo
     assert second[second.index("-m") + 1] == "gpt-x"
 
 
-@pytest.mark.parametrize("host, match", [("herdr", "herdr host starts {} itself"), ("orca", "issues/104")])
-def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(board, clone, monkeypatch, host, match):
-    monkeypatch.setitem(config.settings, "host", host)
+@pytest.mark.parametrize("multiplexer, match", [("herdr", "herdr multiplexer starts {} itself"), ("orca", "issues/104")])
+def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_card(board, clone, monkeypatch, multiplexer, match):
+    monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
     for agent in ("pi", "omp"):
         with pytest.raises(core.LaunchError, match=match.format(agent)):
             adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent=agent)
@@ -578,25 +578,25 @@ def test_a_role_on_pi_or_omp_is_refused_on_the_herdr_tui_and_orca_before_any_car
 
 
 def test_a_bug_on_pi_is_refused_on_the_herdr_tui_before_any_card(board, clone, monkeypatch):
-    monkeypatch.setitem(config.settings, "host", "herdr")
-    with pytest.raises(core.LaunchError, match="herdr host starts pi itself"):
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr")
+    with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", bug="It crashes.")
     assert calls(board, "create") == []
 
 
 @pytest.mark.parametrize("given", [{"plan": "no-such-plan.md"}, {"design": "no-such-design.md"}])
 def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_read(board, clone, monkeypatch, given):
-    monkeypatch.setitem(config.settings, "host", "herdr")
-    with pytest.raises(core.LaunchError, match="herdr host starts pi itself"):
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr")
+    with pytest.raises(core.LaunchError, match="herdr multiplexer starts pi itself"):
         adhoc.launch_run(clone["path"], "fix/x", "Fix", None, agent="pi", **given)
     assert calls(board, "create") == []
 
 
-@pytest.mark.parametrize("host, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
+@pytest.mark.parametrize("multiplexer, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
                                                 ("herdr", "pi", False), ("orca", "omp", False),
                                                 ("herdr", "codex", True), ("orca", "claude", True)])
-def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_roles_run(monkeypatch, host, kind, starts):
-    monkeypatch.setitem(config.settings, "host", host)
+def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_roles_run(monkeypatch, multiplexer, kind, starts):
+    monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
     monkeypatch.setitem(config.settings, "agent_kind", kind)
     assert intake.sandboxed() is starts
 
@@ -841,19 +841,19 @@ def test_a_run_from_before_launch_records_needs_adopt_and_reuses_its_worktree(bo
     assert runs.load("t_old")["worktree"] == path and board["cards"]["t_old"] == "ready"
 
 
-def test_a_run_from_before_launch_records_is_planned_on_herdr_whatever_the_host_setting(board, clone, monkeypatch):
+def test_a_run_from_before_launch_records_is_planned_on_herdr_whatever_the_multiplexer_setting(board, clone, monkeypatch):
     path = str(clone["path"].parent / "old-wt")
     old = {"card": "t_old", "repo": "o/r", "clone": str(clone["path"].resolve()), "branch": "fix/x", "base": "main",
            "title": "Old run", "workspace": "w9", "worktree": path, "pane": "w9:p9"}
     core.save_json(runs.run_dir("t_old") / "run.json", old)
     (runs.run_dir("t_old") / "brief.md").write_text("Old brief.\n\n## This run: t_old\nfooter\n")
     board["cards"]["t_old"], board["kinds"]["t_old"] = "blocked", "capability"
-    monkeypatch.setitem(config.settings, "host", "orca")
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
     planned = []
     monkeypatch.setattr(launcher, "ensure", lambda rec, *a, **k: planned.append(dict(rec)) or "working")
     assert recover("t_old", adopt=True) == 0
-    herdr_path = hosts.get("herdr").worktree_path(old["clone"], "fix/x")
-    assert (planned[0]["host"], planned[0]["path"], planned[0]["planned"]) == ("herdr", herdr_path, herdr_path)
+    herdr_path = multiplexers.get("herdr").worktree_path(old["clone"], "fix/x")
+    assert (planned[0]["multiplexer"], planned[0]["path"], planned[0]["planned"]) == ("herdr", herdr_path, herdr_path)
 
 
 def test_the_same_branch_in_two_repos_launches_two_agents(board, clone):
@@ -1201,7 +1201,7 @@ def test_a_merged_pr_is_not_called_ready_for_review(board, run1, monkeypatch):
     assert board["cards"][CARD] == "done" and not (progress.activity(CARD) / "review").exists()
 
 
-# host_block (#96): the host shows a block no hook reported, as a logged-out agent runs no hooks
+# multiplexer_block (#96): the multiplexer shows a block no hook reported, as a logged-out agent runs no hooks
 
 AUTH = {"app": "claude-code", "state": "blocked", "kind": "auth", "msg": "Login reached its time limit · Please run /login"}
 
@@ -1213,11 +1213,11 @@ def issue_run(board, monkeypatch, tmp_path):
     git_dir.mkdir()
     worktree.mkdir()
     link = {"card": "t_220", "repo": "o/r", "issue": 220, "title": "T", "pane": "muster-r-220", "workspace": str(worktree),
-            "worktree": str(worktree), "branch": "muster/220", "base": "main", "host": "herdr-core"}
+            "worktree": str(worktree), "branch": "muster/220", "base": "main", "multiplexer": "herdr-core"}
     (git_dir / core.CARD_FILE).write_text(json.dumps(link))
     record = core.intake_dir() / "t_220" / "launch.json"
     core.save_json(record, {"card": "t_220", "repo": "o/r", "issue": 220, "launch": {
-        "pane": "muster-r-220", "path": str(worktree), "host": "herdr-core", "name": "muster-r-220"}})
+        "pane": "muster-r-220", "path": str(worktree), "multiplexer": "herdr-core", "name": "muster-r-220"}})
     board["cards"]["t_220"] = "ready"
     board["hc"] = AUTH
     inner = core.run
@@ -1237,10 +1237,10 @@ def issue_run(board, monkeypatch, tmp_path):
 
 
 def flag_of(issue_run):
-    return json.loads(issue_run["record"].read_text()).get("host_blocked")
+    return json.loads(issue_run["record"].read_text()).get("multiplexer_blocked")
 
 
-def test_a_logged_out_issue_run_is_blocked_with_the_hosts_reason_on_the_second_flush_and_unblocked_after(board,
+def test_a_logged_out_issue_run_is_blocked_with_the_multiplexers_reason_on_the_second_flush_and_unblocked_after(board,
                                                                                                          issue_run):
     runs.flush()
     assert calls(board, "create") == [] and flag_of(issue_run) == "seen"  # one sighting: a late hook may still come
@@ -1257,7 +1257,7 @@ def test_a_logged_out_issue_run_is_blocked_with_the_hosts_reason_on_the_second_f
 
 
 @pytest.mark.parametrize("kind, after", [("codex", "blocked"), ("claude", "ready")])
-def test_an_issue_run_on_codex_whose_agent_left_is_ended_by_the_host_check(board, issue_run, kind, after):
+def test_an_issue_run_on_codex_whose_agent_left_is_ended_by_the_multiplexer_check(board, issue_run, kind, after):
     record = json.loads(issue_run["record"].read_text())
     core.save_json(issue_run["record"], {**record, "launch": {**record["launch"], "kind": kind}})
     board["hc"] = None
@@ -1295,7 +1295,7 @@ def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(bo
     assert calls(board, "create") == [] and flag_of(issue_run) is False
 
 
-def test_a_block_the_human_closed_while_the_host_still_shows_it_is_not_paged_again(board, issue_run):
+def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(board, issue_run):
     runs.flush()
     runs.flush()
     (issue_run["git_dir"] / core.WAIT_KIND).unlink()  # the human typed: the prompt hook archived it
@@ -1308,7 +1308,7 @@ def test_a_block_the_human_closed_while_the_host_still_shows_it_is_not_paged_aga
     assert flag_of(issue_run) is False and runs.pending("t_220") == [] and len(calls(board, "create")) == 1
 
 
-def test_the_hosts_reason_is_one_capped_displayed_line_without_a_doubled_stop(board, issue_run, monkeypatch):
+def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_stop(board, issue_run, monkeypatch):
     monkeypatch.setattr(core, "display", lambda text, prose=False: "<" + text + ">")
     board["hc"] = AUTH | {"msg": "Login expired.\n\nRun /login " + "x" * 400 + "."}
     runs.flush()
@@ -1318,8 +1318,8 @@ def test_the_hosts_reason_is_one_capped_displayed_line_without_a_doubled_stop(bo
     assert text.endswith(">.") and len(text) < 340
 
 
-def test_a_recover_keeps_the_host_check_flag(board, issue_run, monkeypatch):
-    record = json.loads(issue_run["record"].read_text())  # loaded before the host check flags it
+def test_a_recover_keeps_the_multiplexer_check_flag(board, issue_run, monkeypatch):
+    record = json.loads(issue_run["record"].read_text())  # loaded before the multiplexer check flags it
     record["title"] = "T"
     record["launch"].update(branch="muster/220", workspace="w", base="main")
     runs.flush()
@@ -1331,7 +1331,7 @@ def test_a_recover_keeps_the_host_check_flag(board, issue_run, monkeypatch):
     assert flag_of(issue_run) is True
 
 
-def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_host_check(board, issue_run):
+def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(board, issue_run):
     (issue_run["git_dir"] / core.WAIT_KIND).write_text("t_wait9")
     board["cards"]["t_wait9"] = "blocked"
     runs.flush()
@@ -1341,7 +1341,7 @@ def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_host_ch
 
 
 @pytest.mark.parametrize("why", ["retired", "ledger-done", "worktree-gone"])
-def test_the_host_check_skips_an_issue_run_that_is_not_live(board, issue_run, why):
+def test_the_multiplexer_check_skips_an_issue_run_that_is_not_live(board, issue_run, why):
     if why == "retired":
         core.save_json(issue_run["record"], json.loads(issue_run["record"].read_text()) | {"retired": {"reason": "x"}})
     elif why == "ledger-done":
@@ -1352,16 +1352,16 @@ def test_the_host_check_skips_an_issue_run_that_is_not_live(board, issue_run, wh
     assert calls(board, "create") == [] and not [c for c in board["calls"] if c[:1] == ["hc"]]
 
 
-def test_an_adhoc_runs_host_block_closes_its_own_wait_when_the_agent_leaves_blocked(board, run1):
+def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leaves_blocked(board, run1):
     board["agent"] = "blocked"
     runs.flush()
     runs.flush()
-    assert board["blocks"] == {"t_wait1": 1} and runs.load(CARD)["host_blocked"] is True
+    assert board["blocks"] == {"t_wait1": 1} and runs.load(CARD)["multiplexer_blocked"] is True
     runs.flush()
     assert board["blocks"] == {"t_wait1": 1}
     board["agent"] = "working"
     runs.flush()
-    assert board["cards"]["t_wait1"] == "archived" and runs.load(CARD)["host_blocked"] is False
+    assert board["cards"]["t_wait1"] == "archived" and runs.load(CARD)["multiplexer_blocked"] is False
 
 
 def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(standalone_home, tmp_path, monkeypatch,
@@ -1378,7 +1378,7 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
     (git_dir / core.CARD_FILE).write_text(json.dumps({"card": card, "repo": "o/r", "issue": 220, "title": "T",
                                                       "pane": "p", "workspace": "w", "worktree": str(worktree)}))
     core.save_json(core.intake_dir() / card / "launch.json", {"card": card, "repo": "o/r", "issue": 220, "launch": {
-        "pane": "p", "path": str(worktree), "host": "herdr-core", "name": "p"}})
+        "pane": "p", "path": str(worktree), "multiplexer": "herdr-core", "name": "p"}})
 
     def run(argv):
         if argv[:2] == ["hc", "get"]:
@@ -1599,7 +1599,7 @@ def test_closing_a_pipeline_sessions_tab_removes_only_its_own_agent_dir(board, m
     for name in ("pi-agent-2", "pi-agent-3"):
         (d / name).mkdir()
     closed = []
-    monkeypatch.setattr(hosts, "of", lambda rec: type("Host", (), {"close_tab": staticmethod(closed.append)}))
+    monkeypatch.setattr(multiplexers, "of", lambda rec: type("Multiplexer", (), {"close_tab": staticmethod(closed.append)}))
     pipeline.close_tabs({"card": "t_walled"}, [{"kind": "pi", "pane": "p2", "settings": str(d / "settings-2.json")}])
     assert closed == ["p2"] and not (d / "pi-agent-2").exists() and (d / "pi-agent-3").exists()
 

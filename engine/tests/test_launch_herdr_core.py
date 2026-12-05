@@ -4,7 +4,7 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.hosts.herdr_core as herdr_core
+import muster.multiplexers.herdr_core as herdr_core
 import muster.launcher as launcher
 from tests.fake_herdr_core import HcWorld
 from tests.test_herdr_core import calls, jump
@@ -20,7 +20,7 @@ STEPS = {
 
 @pytest.fixture
 def w(tmp_path, monkeypatch):
-    """test_launch's world fixture on HcWorld, with host herdr-core."""
+    """test_launch's world fixture on HcWorld, with multiplexer herdr-core."""
     world = HcWorld(tmp_path)
 
     def run(argv, env=None):
@@ -30,7 +30,7 @@ def w(tmp_path, monkeypatch):
         return out
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(herdr_core, "sleep", lambda s: None)
-    monkeypatch.setitem(config.settings, "host", "herdr-core")
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr-core")
     world.clone = tmp_path / "clone"
     world.clone.mkdir()
     world.dir = tmp_path / "launch"
@@ -42,7 +42,7 @@ def w(tmp_path, monkeypatch):
 def test_a_fresh_launch_types_claude_then_delivers_the_brief(w):
     rec = new_rec(w)
     assert ensure(w, rec) == "working"
-    assert rec["host"] == "herdr-core"
+    assert rec["multiplexer"] == "herdr-core"
     assert rec["pane"] == rec["name"]
     assert rec["workspace"] == rec["path"]
     assert "--permission-mode auto --settings" in w.typed[0]

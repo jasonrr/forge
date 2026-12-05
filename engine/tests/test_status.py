@@ -1,4 +1,4 @@
-"""status: the one read-only picture of every live run and of what waits on a person (surface API v1)."""
+"""status: the one read-only picture of every live run and of what waits on a person (surface API v2)."""
 import contextlib
 import json
 import os
@@ -26,7 +26,7 @@ def card(cid, state="ready", title="T", **fields):
 
 
 def adhoc_run(cid, branch="feat/status-json", **fields):
-    launch = {"clone": "/c/forge", "branch": branch, "base": "main", "path": "/w/launch", "host": "herdr-core",
+    launch = {"clone": "/c/forge", "branch": branch, "base": "main", "path": "/w/launch", "multiplexer": "herdr-core",
               "kind": "claude"}
     core.save_json(runs.run_dir(cid) / "run.json",
                    {"card": cid, "repo": "jasonrr/forge", "title": "Status JSON", "launch": launch, **fields})
@@ -39,7 +39,7 @@ def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
 
 
 def issue_run(cid):
-    launch = {"clone": "/c/forge", "branch": "muster/12", "base": "main", "path": "/w/muster-12", "host": "herdr",
+    launch = {"clone": "/c/forge", "branch": "muster/12", "base": "main", "path": "/w/muster-12", "multiplexer": "herdr",
               "kind": "claude"}
     core.save_json(core.intake_dir() / cid / "launch.json",
                    {"card": cid, "repo": "jasonrr/forge", "title": "Lens cap", "launch": launch})
@@ -215,16 +215,16 @@ def test_status_prints_one_object_with_the_api(home, capsys):
     assert cli.standalone(["status", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert list(out) == ["api", "backend", "runs", "requests", "reviews", "blocked"]
-    assert out["api"] == 1 and out["backend"] == "files"
+    assert out["api"] == 2 and out["backend"] == "files"
 
 
 def test_decisions_list_and_launch_carry_the_api(home, capsys, monkeypatch):
     assert cli.standalone(["decisions", "list", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert list(out)[0] == "api" and out["api"] == 1
+    assert list(out)[0] == "api" and out["api"] == 2
     monkeypatch.setattr(adhoc, "launch_run", lambda *args, **kwargs: {"card": "t_1"})
     assert cli.standalone(["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b.md"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"api": 1, "card": "t_1"}
+    assert json.loads(capsys.readouterr().out) == {"api": 2, "card": "t_1"}
 
 
 def test_a_pipeline_run_nothing_has_flushed_for_five_minutes_says_so(home):

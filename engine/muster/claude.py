@@ -11,10 +11,10 @@ PROVIDER_MODELS = False  # a role's model is the name as it is
 OWN_MODEL_NAMES = True  # haiku, sonnet and opus are its own model names (roles.mapped_model)
 ENV_FILE = True  # its shell commands source CLAUDE_ENV_FILE, so env.sh puts the worktree's tools first on PATH
 # Claude Code's own line for a stalled connection, as a pattern its source text does not match (a session that prints
-# this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the host
+# this file must not look lost). Seen live 2026-12-01 (2.1.333): about 20 s after the stream stops, while the multiplexer
 # still shows the session working.
 LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
-ROLE_HOSTS = None  # the hosts a role can start on; None: every host
+ROLE_MULTIPLEXERS = None  # the multiplexers a role can start on; None: every multiplexer
 EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
 SESSION_END = True
 SESSION_CREDENTIAL = False

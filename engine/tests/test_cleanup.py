@@ -994,7 +994,7 @@ def test_open_registers_an_analysis_workspace(world, monkeypatch, capsys):
     rec = json.loads((cleanup.owned_dir() / "term_new.json").read_text())
     assert rec["kind"] == "analysis" and (rec["workspace"], rec["terminal"], rec["label"]) == (
         "w0", "term_new", "deal-review")
-    assert rec["host"] == "herdr"
+    assert rec["multiplexer"] == "herdr"
     assert json.loads(capsys.readouterr().out)["pane"] == "w0:p1"
 
 
@@ -1355,7 +1355,7 @@ def test_settle_stops_probing_historical_runs(world, adhoc, archived, state):
     world.calls.clear()
     world.fail_on = {("herdr", "worktree", "list")}
     assert cleanup.settle(False) is False
-    assert world.calls == []  # no Hermes kanban subprocess, host listing or PR lookup
+    assert world.calls == []  # no Hermes kanban subprocess, multiplexer listing or PR lookup
 
 
 @pytest.mark.parametrize("adhoc", [False, True])
@@ -1973,10 +1973,10 @@ def test_dry_run_preserves_nothing(world, capsys):
     assert "after preserving it" in capsys.readouterr().out
 
 
-# 19. the host seam -----
+# 19. the multiplexer seam -----
 
-def test_host_never_enters_a_links_digest(world):
-    world.card["host"] = "herdr"
+def test_multiplexer_never_enters_a_links_digest(world):
+    world.card["multiplexer"] = "herdr"
     world._write_card()
     assert main([]) == 0
     found, _ = cleanup.targets()
@@ -1985,15 +1985,15 @@ def test_host_never_enters_a_links_digest(world):
         target["check"](world.t[0])  # an issue worktree's link is read from its card by the check
         link = target.get("link", {})
         assert link
-        assert "host" not in link and "host" not in link.get("card", {})
+        assert "multiplexer" not in link and "multiplexer" not in link.get("card", {})
 
 
-def test_a_card_naming_an_unknown_host_keeps_only_that_worktree(world, capsys):
-    world.card["host"] = "bogus"
+def test_a_card_naming_an_unknown_multiplexer_keeps_only_that_worktree(world, capsys):
+    world.card["multiplexer"] = "bogus"
     world._write_card()
     world.extra = []
     _analysis(world, "wY-x.json", "wY", "x", "term_y")
-    assert main([]) == 1  # the unknown host is a reported failure
+    assert main([]) == 1  # the unknown multiplexer is a reported failure
     out = capsys.readouterr().out
     assert "kept" in out and "bogus" in out
     assert "wY x: kept, quiet clock starts now" in out
@@ -2030,19 +2030,19 @@ def test_remove_that_cannot_name_its_target_keeps_it(world, capsys):
     assert "x: kept, gone" in out
 
 
-def test_remove_whose_host_fails_is_a_failure(world, capsys):
+def test_remove_whose_multiplexer_fails_is_a_failure(world, capsys):
     result, out = _cannot_remove(world, capsys, core.CommandError("orca down"))
     assert result is True
     assert "x: remove failed: orca down" in out
 
 
-def test_an_issue_worktree_follows_its_cards_host(world, monkeypatch, capsys):
-    world.card["host"] = "orca"
+def test_an_issue_worktree_follows_its_cards_multiplexer(world, monkeypatch, capsys):
+    world.card["multiplexer"] = "orca"
     world._write_card()
 
     def down(clone):
         raise core.CommandError("orca down")
-    monkeypatch.setattr("muster.hosts.orca.worktrees", down, raising=False)
+    monkeypatch.setattr("muster.multiplexers.orca.worktrees", down, raising=False)
     main([])
     assert "orca down" in capsys.readouterr().out
     assert removes(world) == []

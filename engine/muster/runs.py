@@ -18,7 +18,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import config, core, events, hosts, launcher
+from . import config, core, events, multiplexers, launcher
 
 UNACKED_AFTER = 15 * 60
 ERRORS = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError,
@@ -197,24 +197,24 @@ def closed(card):
             and events.status(card) in ("done", "archived"))
 
 
-def host_block(card, directory, agent, flagged, flag, **issue):
-    """A block no hook reported (a logged-out agent runs none, #96): the host's word opens a wait card with its reason,
-    and closes it once the host shows the agent past it. `flagged` is the run record's host_blocked, saved by
+def multiplexer_block(card, directory, agent, flagged, flag, **issue):
+    """A block no hook reported (a logged-out agent runs none, #96): the multiplexer's word opens a wait card with its reason,
+    and closes it once the multiplexer shows the agent past it. `flagged` is the run record's multiplexer_blocked, saved by
     flag(value): "seen" after one flush showed the block, True once this check opened its card.
 
     - The card opens on the second consecutive sighting: a hook one flush late opens its own, with its questions.
     - A wait a hook opened is the hook's: not reported twice, never closed here.
     - Only a positive reading (working, or ready) ends the block: a gone pane or an unknown status is no news, and
-      while the host still shows the block no second card opens, even after the human closed the first.
+      while the multiplexer still shows the block no second card opens, even after the human closed the first.
     The caller has checked that nothing is queued. directory holds the run's wait marker; issue as for enqueue."""
     from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     status = (agent or {}).get("agent_status")
     wait = (directory / core.WAIT_KIND).exists()
     if flagged is True:
-        if status in ("working", *hosts.READY):
+        if status in ("working", *multiplexers.READY):
             if wait:
-                enqueue(card, "prompt", "the host shows the agent past its block", **issue)  # its delivery closes it
+                enqueue(card, "prompt", "the multiplexer shows the agent past its block", **issue)  # its delivery closes it
             flag(False)
     elif status == "blocked" and not wait and flagged == "seen":
         flag(True)  # first: a crash before the enqueue leaves no card, and a positive reading clears the key
@@ -228,7 +228,7 @@ def host_block(card, directory, agent, flagged, flag, **issue):
 
 
 def issue_runs():
-    """host_block for every live issue run: its hooks are its only other signal. Before the flush's loop, so what it
+    """multiplexer_block for every live issue run: its hooks are its only other signal. Before the flush's loop, so what it
     queues is delivered by the same flush."""
     # ponytail: one board read a minute per issue run whose worktree is still there (cleanup removes it once merged).
     for record in sorted(core.intake_dir().glob("*/launch.json")):
@@ -245,18 +245,18 @@ def issue_runs():
                 git_dir, link = found
 
                 def flag(on):
-                    core.save_json(record, {**json.loads(record.read_text()), "host_blocked": on})
-                agent = hosts.of(launch).agent(launch["pane"])
-                # Codex registers no SessionEnd hook (muster/codex.py): the host's word is its only end signal.
+                    core.save_json(record, {**json.loads(record.read_text()), "multiplexer_blocked": on})
+                agent = multiplexers.of(launch).agent(launch["pane"])
+                # Codex registers no SessionEnd hook (muster/codex.py): the multiplexer's word is its only end signal.
                 if (agent is None and not core.adapter(core.kind_of(launch)).SESSION_END
-                        and not ((git_dir / core.WAIT_KIND).exists() and not rec.get("host_blocked"))):
+                        and not ((git_dir / core.WAIT_KIND).exists() and not rec.get("multiplexer_blocked"))):
                     enqueue(card, "session-end", "the pane's agent is gone", git_dir=str(git_dir), link=link)
                     continue
-                host_block(card, git_dir, agent, rec.get("host_blocked"), flag, git_dir=str(git_dir), link=link)
+                multiplexer_block(card, git_dir, agent, rec.get("multiplexer_blocked"), flag, git_dir=str(git_dir), link=link)
         except launcher.LaunchFailure:
             continue  # busy: a launch or recover holds it; the next flush looks
         except ERRORS as error:
-            log(f"{card} host check: {error}")
+            log(f"{card} multiplexer check: {error}")
 
 
 AGAIN = 30  # s after its flush the standalone command flushes once more: a once-a-minute timer checks twice a minute

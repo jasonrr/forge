@@ -8,7 +8,7 @@ import contextlib
 import time
 from pathlib import Path
 
-from . import (adhoc, cards, config, core, decisions, events, hosts, launcher, pipeline, progress, publish, pulls, runs,
+from . import (adhoc, cards, config, core, decisions, events, multiplexers, launcher, pipeline, progress, publish, pulls, runs,
                sendback, status)
 
 LOOK = 300  # s between two looks at one run's pull request
@@ -96,13 +96,13 @@ def left_open(card, head):
 
 def unrest(run, *known):
     """Why a finished run is not at rest: "" while its agent is in a turn or at a dialog, words for anything else under
-    way (a send-back or a merge, an edit, a commit the pull request, known, does not hold, or a host that cannot say).
+    way (a send-back or a merge, an edit, a commit the pull request, known, does not hold, or a multiplexer that cannot say).
     None when it rests, also with its agent gone."""
     tree = run["worktree"]
     if not Path(tree).is_dir():
         return None
     try:
-        agent = hosts.of(run.get("launch")).agent(run["pane"])
+        agent = multiplexers.of(run.get("launch")).agent(run["pane"])
         if agent is not None and agent.get("agent_status") not in launcher.READY:
             return ""
         if any(r["kind"] in ("build", "feedback") and r["status"] in ("answered", "executing")
@@ -174,7 +174,7 @@ def land(run, state):
         ref, reviewed = f"refs/heads/{lands['branch']}", state["tasks"][0]["head"]
         try:
             if not state.get("merge"):
-                # A copy that a host cut from the base would pass for a resolution, and drop the pull request's changes.
+                # A copy that a multiplexer cut from the base would pass for a resolution, and drop the pull request's changes.
                 core.run([*git, "merge-base", "--is-ancestor", lands["head"], reviewed], env=publish.repo_only_env())
                 state["merge"] = core.run(
                     [*git, *publish.author(run), "commit-tree", f"{reviewed}^{{tree}}", "-p", lands["head"], "-p",
@@ -223,8 +223,8 @@ def remove(run, state=None):
             if state and (runs.run_dir(card) / "prepared").exists():  # else no agent has worked in it
                 publish.set_aside(run, state["tasks"][0]["base"] or "HEAD")
             with contextlib.suppress(*runs.ERRORS):  # a workspace closed by hand: git removes the rest
-                core.run(hosts.of(run["launch"]).remove_argv(run["workspace"], tree, True))
-        with contextlib.suppress(core.CommandError):  # the host removed it
+                core.run(multiplexers.of(run["launch"]).remove_argv(run["workspace"], tree, True))
+        with contextlib.suppress(core.CommandError):  # the multiplexer removed it
             core.run([*git, "worktree", "remove", "--force", tree or "-"])
         core.run([*git, "branch", "-D", run["branch"]])  # refused while a worktree still has it
     except runs.ERRORS as error:

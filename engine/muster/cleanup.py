@@ -32,7 +32,7 @@ Those facts, with each pane's agent state counter, foreground processes and visi
 a fingerprint. herdr keeps no idle timestamp, so the state file records when this job first saw the
 current fingerprint. Once runs no more than MAX_GAP apart, on a clock that never went backwards,
 have seen the same fingerprint for IDLE seconds, everything is read again, and only if it still
-matches does the host's remove (herdr: `herdr worktree remove --workspace`; orca: `orca worktree rm`) or
+matches does the multiplexer's remove (herdr: `herdr worktree remove --workspace`; orca: `orca worktree rm`) or
 close (herdr: `herdr workspace close`; orca: close muster's own terminal) run, never with --force unless preserve() kept the checkout first (below). The branch stays, locally and on GitHub. Any failed check or command
 drops the record, so the 30-minute window starts over. Before that remove, the scaffolding copies
 are read again, backed up under backups/cleanup with a manifest, and deleted, since git refuses to
@@ -90,8 +90,8 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, config, conversation, core, decisions, events, hosts, launcher, pi, release, runs
-from .hosts import NotReady
+from . import cards, config, conversation, core, decisions, events, multiplexers, launcher, pi, release, runs
+from .multiplexers import NotReady
 
 
 def state_path():
@@ -179,19 +179,19 @@ def logged(line):
     core.log("cleanup", core.SECRET.sub("[redacted]", line))
 
 
-def listed(clone, host):
-    return [w for w in host.worktrees(clone) if w.get("is_linked_worktree")]
+def listed(clone, multiplexer):
+    return [w for w in multiplexer.worktrees(clone) if w.get("is_linked_worktree")]
 
 
-def find(clone, path, host):
-    """The host's current entry for this checkout. NotReady when it no longer lists it."""
-    wt = next((w for w in listed(clone, host) if w.get("path") == path), None)
+def find(clone, path, multiplexer):
+    """The multiplexer's current entry for this checkout. NotReady when it no longer lists it."""
+    wt = next((w for w in listed(clone, multiplexer) if w.get("path") == path), None)
     if wt is None:
-        raise NotReady(f"{host.NAME} no longer lists {path}")
+        raise NotReady(f"{multiplexer.NAME} no longer lists {path}")
     return wt
 
 
-def intake_link(repo, wt, host):
+def intake_link(repo, wt, multiplexer):
     """An issue worktree's link, from the card the launch left in its git dir."""
     path, workspace = wt["path"], wt.get("open_workspace_id")
     card = json.loads(Path(git(path, "rev-parse", "--absolute-git-dir").strip(), core.CARD_FILE).read_text())
@@ -199,11 +199,11 @@ def intake_link(repo, wt, host):
     if (not isinstance(number, int)
             or (card.get("repo"), card.get("worktree"), card.get("workspace")) != (repo, path, workspace)):
         raise NotReady(f"card names {card.get('repo')}#{number} {card.get('worktree')} {card.get('workspace')}; "
-                       f"{host.NAME} has {wt.get('branch')} {path} {workspace}")
+                       f"{multiplexer.NAME} has {wt.get('branch')} {path} {workspace}")
     return {"repo": repo, "branch": f"{config.settings['branch_prefix']}{number}",
             "base": card.get("base", "main"),  # cards from before the base was recorded
             "worktree": path, "workspace": workspace, "issue": number,
-            "card": {k: v for k, v in card.items() if k != "host"}}
+            "card": {k: v for k, v in card.items() if k != "multiplexer"}}
 
 
 def regular(root, rel):
@@ -456,16 +456,16 @@ def owner_free(ledger):
         raise NotReady(f"run ownership unknown: {error}") from None
 
 
-def coding(link, wt, now, clone, ledger=None, host=None):
+def coding(link, wt, now, clone, ledger=None, multiplexer=None):
     """(fingerprint, warning, gate, copies, retire, keep) of a quiet tracked worktree. warning is (reason, signature),
     or (reason, signature, "stranded"), when the human must decide; gate says why the pull requests do not allow
     removal yet; copies are the scaffolding files to delete before removal; retire is the closed issue's
     (reason, comment) when the run should be retired first; keep: preserve() it, then remove it with --force."""
-    host = host or hosts.get("herdr")
+    multiplexer = multiplexer or multiplexers.get("herdr")
     path, workspace = wt["path"], wt.get("open_workspace_id")
     if not workspace or (link["worktree"], link["workspace"], link["branch"]) != (path, workspace, wt.get("branch")):
         raise NotReady(f"record names {link['branch']} {link['worktree']} {link['workspace']}; "
-                       f"{host.NAME} has {wt.get('branch')} {path} {workspace}")
+                       f"{multiplexer.NAME} has {wt.get('branch')} {path} {workspace}")
     repo, branch = link["repo"], link["branch"]
     head = git(path, "rev-parse", "HEAD").strip()
     status = git(path, "status", "--porcelain", "--untracked-files=all")
@@ -482,7 +482,7 @@ def coding(link, wt, now, clone, ledger=None, host=None):
     hard = unpreservable(path, rest)
     if hard:
         problems.append(hard)
-    seen = host.quiet(workspace)
+    seen = multiplexer.quiet(workspace)
     # An open pull request is work still under way: its own run pages for it.
     under_way = any(pr.get("state") == "open" for pr in prs)
     warning = ("; ".join(problems), digest([link, head, status])) if problems and not under_way else None
@@ -534,9 +534,9 @@ def closure(link, prs, ledger):
 
 def analysis(rec):
     """(fingerprint, None, None) of a quiet analysis workspace that is still the recorded one."""
-    host = hosts.of(rec)
-    host.analysis_check(rec)
-    return fingerprint(record=rec, seen=host.quiet(rec["workspace"])), None, None
+    multiplexer = multiplexers.of(rec)
+    multiplexer.analysis_check(rec)
+    return fingerprint(record=rec, seen=multiplexer.quiet(rec["workspace"])), None, None
 
 
 def escalate(link, reason, signature, made, ledger=None, stranded=False, overdue=False):
@@ -868,7 +868,7 @@ def vanished(ledger, link):
     request from its branch is open, and nothing still owns it."""
     if ledger_status(ledger) != "done":
         raise NotReady(f"ledger {ledger} is not done")
-    if any(w.get("path") == link["worktree"] for w in listed(link["clone"], hosts.configured())) or os.path.lexists(link["worktree"]):
+    if any(w.get("path") == link["worktree"] for w in listed(link["clone"], multiplexers.configured())) or os.path.lexists(link["worktree"]):
         raise NotReady(f"worktree {link['worktree']} still exists")
     if any(pr.get("state") == "open" for pr in pull_requests(link["repo"], link["branch"])):
         raise NotReady(f"a pull request from {link['branch']} is open")
@@ -979,26 +979,26 @@ def resolve(dry):
     return failed
 
 
-def coding_target(name, repo, clone, path, link=None, record=None, ledger=None, *, host):
+def coding_target(name, repo, clone, path, link=None, record=None, ledger=None, *, multiplexer):
     """A worktree whose link is known up front (run, coding) or read from its card each check (intake)."""
     held, copies, retire, keep = dict(link or {}), [], [], [False]
 
     def check(now):
-        wt = find(clone, path, host)
+        wt = find(clone, path, multiplexer)
         if link is None:
             held.clear()
-            held.update(intake_link(repo, wt, host))
+            held.update(intake_link(repo, wt, multiplexer))
         fingerprint, warning, gate, copies[:], why, keep[0] = coding(held, wt, now, clone, ledger or card_of(held),
-                                                                     host=host)
+                                                                     multiplexer=multiplexer)
         retire[:] = [why] if why else []
         return fingerprint, warning, gate
 
     def remove():
         if keep[0]:  # preserve() checked the checkout against its backup last
-            return (host.remove_argv(held["workspace"], path, True),
+            return (multiplexer.remove_argv(held["workspace"], path, True),
                     f"remove worktree {path} and workspace {held['workspace']}, after preserving it")
         also = f", after deleting {len(copies)} agent scaffolding copies" if copies else ""
-        return (host.remove_argv(held["workspace"], path, False),
+        return (multiplexer.remove_argv(held["workspace"], path, False),
                 f"remove worktree {path} and workspace {held['workspace']}{also}")
     return {"name": name, "key": path, "link": held, "check": check, "remove": remove, "record": record,
             "ledger": ledger, "retire": retire,
@@ -1009,12 +1009,12 @@ def targets(dry=False):
     """Every workspace with an owner record, and whether a listing failed."""
     found, failed, paths, lists = [], False, set(), {}
 
-    def worktrees(label, clone, host):
-        """The host's worktrees of a clone, listed once per run; None when the listing failed."""
-        key = (str(clone), host.NAME)
+    def worktrees(label, clone, multiplexer):
+        """The multiplexer's worktrees of a clone, listed once per run; None when the listing failed."""
+        key = (str(clone), multiplexer.NAME)
         if key not in lists:
             try:
-                lists[key] = listed(clone, host)
+                lists[key] = listed(clone, multiplexer)
             except FAILURES as error:
                 say(f"{label}: worktree list failed: {error}")
                 trace(error)
@@ -1022,7 +1022,7 @@ def targets(dry=False):
         return lists[key]
 
     prefix = config.settings["branch_prefix"]
-    discover = hosts.configured()
+    discover = multiplexers.configured()
     for repo, (clone, _, _) in config.repos().items():
         if worktrees(repo, clone, discover) is None:
             failed = True
@@ -1046,14 +1046,14 @@ def targets(dry=False):
                 continue
             paths.add(wt["path"])  # claimed even when its card is unreadable: no record may take it over
             try:
-                host = hosts.of(json.loads(card_file.read_text()))
+                multiplexer = multiplexers.of(json.loads(card_file.read_text()))
             except config.ConfigError as error:
                 say(f"{repo}: {wt['path']}: kept, {error}")
                 failed = True
                 continue
             except FAILURES:
-                host = hosts.get("herdr")  # its check reads the card again and raises
-            found.append(coding_target(f"{repo}#{branch[len(prefix):]}", repo, clone, wt["path"], host=host))
+                multiplexer = multiplexers.get("herdr")  # its check reads the card again and raises
+            found.append(coding_target(f"{repo}#{branch[len(prefix):]}", repo, clone, wt["path"], multiplexer=multiplexer))
     # Newest first: a branch reused after its old card was archived is claimed by its current run.
     records = sorted(runs.runs_dir().glob("*/run.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     for record in records + sorted(owned_dir().glob("*.json")):
@@ -1061,7 +1061,7 @@ def targets(dry=False):
             rec = json.loads(record.read_text())
             owned = record.parent == owned_dir()
             if owned and rec.get("kind") == "analysis":
-                if hosts.of(rec).analysis_gone(rec):
+                if multiplexers.of(rec).analysis_gone(rec):
                     if not dry:
                         record.unlink()
                     say(f"{record.name}: workspace {rec['workspace']} is gone; record dropped")
@@ -1069,11 +1069,11 @@ def targets(dry=False):
                 found.append({
                     "name": f"{rec['workspace']} {rec['label']}", "key": f"{rec['workspace']}:{rec['terminal']}",
                     "check": lambda now, rec=rec: analysis(rec), "record": record,
-                    "remove": lambda rec=rec: (hosts.of(rec).close_argv(rec),
+                    "remove": lambda rec=rec: (multiplexers.of(rec).close_argv(rec),
                                                f"close workspace {rec['workspace']} ({rec['label']})")})
             elif (not owned or rec.get("kind") == "coding") and rec.get("worktree") and rec.get("workspace"):
-                host = hosts.of(rec)
-                listing = worktrees(rec["repo"], rec["clone"], host)
+                multiplexer = multiplexers.of(rec)
+                listing = worktrees(rec["repo"], rec["clone"], multiplexer)
                 if listing is None:
                     failed = True
                     continue
@@ -1084,7 +1084,7 @@ def targets(dry=False):
                 link = {k: rec[k] for k in ("repo", "branch", "base", "worktree", "workspace")}
                 found.append(coding_target(f"{rec['repo']} {rec['branch']}", rec["repo"], rec["clone"],
                                            rec["worktree"], link, record if owned else None,
-                                           None if owned else record.parent.name, host=host))
+                                           None if owned else record.parent.name, multiplexer=multiplexer))
         except (*FAILURES, config.ConfigError) as error:
             say(f"{record}: kept, unreadable: {error}")
             trace(error)
@@ -1132,9 +1132,9 @@ def run_once(dry):
 def open_one(cwd, label):
     """An analysis workspace: open it and record its owner, so cleanup may close it later."""
     cwd = str(Path(cwd).expanduser().resolve())
-    host = hosts.configured()
-    made = host.open_workspace(cwd, label)
-    rec = {"kind": "analysis", "host": host.NAME, "workspace": made["workspace"], "label": label, "cwd": cwd,
+    multiplexer = multiplexers.configured()
+    made = multiplexer.open_workspace(cwd, label)
+    rec = {"kind": "analysis", "multiplexer": multiplexer.NAME, "workspace": made["workspace"], "label": label, "cwd": cwd,
            "terminal": made["terminal"], "pane": made["pane"], "created": int(clock())}
     owned_dir().mkdir(parents=True, exist_ok=True)
     tmp = owned_dir() / f".{rec['terminal']}.tmp"

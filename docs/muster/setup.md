@@ -118,7 +118,7 @@ or malformed.
 | `worktrees` | `~/.herdr/worktrees` | herdr's worktree directory, which herdr-core shares. Orca uses its own, `~/orca/workspaces`. |
 | `branch_prefix` | `muster/` | Issue branches are named `<prefix><issue number>`. Must be non-empty and used only by Muster, because cleanup treats worktrees on those branches as its own. |
 
-With an agent kind that has roles on your host (Claude Code or Codex; pi or omp on herdr-core), a labelled bug starts a debugger run and any
+With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi or omp on herdr-core), a labelled bug starts a debugger run and any
 other labelled issue waits for a design you write with the coordinator; see
 [issue runs](reference.md#issue-runs). Both need `srt` (see [roles](#roles)). Without it the issue's card is
 blocked and says so.
@@ -127,8 +127,8 @@ blocked and says so.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`, `--bug`) run on every kind; `pi` and `omp` roles need `host: herdr-core` (see [Codex, pi and omp](#codex-pi-and-omp)). |
-| `host` | `herdr` | Terminal host for new runs: `herdr` (the herdr TUI), `orca` or `herdr-core`. A run keeps the host it started on, so changing this never moves a running job. |
+| `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`, `--bug`) run on every kind; `pi` and `omp` roles need `multiplexer: herdr-core` (see [Codex, pi and omp](#codex-pi-and-omp)). |
+| `multiplexer` | `herdr` | Multiplexer for new runs: `herdr` (the herdr TUI), `orca` or `herdr-core`. A run keeps the multiplexer it started on, so changing this never moves a running job. |
 | `agent_model` | empty | The model passed to the `agent_kind` agent's CLI (`--model`; Codex `-m`). Empty: that agent's own default (Claude Code: `opus`). A run on another kind (`--agent`) gets `--model` if given, else its own default. |
 | `board` | `muster` | The Hermes kanban board. Give Muster its own board, and create it before the first tick. |
 | `operating_profile` | `""` | The Hermes profile Muster runs as. Empty: the profile it is enabled in. See [Operating profile](#operating-profile). |
@@ -157,7 +157,7 @@ blocked and says so.
   - There is no per-tool list (Codex has none): the role's tool list is ignored, and the profile is the wall.
   - The agent's shell does not put the worktree's `.venv/bin` and `node_modules/.bin` first on `PATH`, so the brief tells the agent to run them by path.
   - The verify command and `role_prepare` still run in `srt`, so a Codex role needs the same `srt` setup as a Claude one.
-- **pi and omp roles** (`--role`, `--plan`, `--design`, `--bug`): on herdr-core only. The herdr TUI host starts the agent itself and cannot wrap it (https://github.com/jasonrr/forge/issues/105). Orca's view of an agent under srt is not measured yet (https://github.com/jasonrr/forge/issues/104). Both refuse these roles before any card, and a labelled issue on those hosts goes to the old builder.
+- **pi and omp roles** (`--role`, `--plan`, `--design`, `--bug`): on herdr-core only. The herdr TUI starts the agent itself and cannot wrap it (https://github.com/jasonrr/forge/issues/105). Orca's view of an agent under srt is not measured yet (https://github.com/jasonrr/forge/issues/104). Both refuse these roles before any card, and a labelled issue on those multiplexers goes to the old builder.
   - The agent runs whole inside `srt`: `srt --settings <run>/settings-N.srt.json -- <pi or omp, as found on PATH> …`. The settings are the role's contract, plus: the session's own agent directory (writable; muster copies its `pi_events.ts` there and the agent loads that copy), the harness's install (readable; for omp also `~/.omp/natives`), a terminal (`allowPty`), and `role_agent_domains` as the only hosts.
   - `role_agent_domains` (default empty) names the model API hosts, for example `api.openai.com`, `api.anthropic.com` or `openrouter.ai`, with no wildcards. With it empty, a pi or omp role is refused before any card.
   - The role's model must be `provider/model` (`--model`, `agent_model`, `reviewer_model` or `model_names`, for example `sonnet=openai/gpt-5.4-mini`), because your own pi or omp settings do not load in a role. A claude or codex role refuses such a name when it comes from `reviewer_model` or `model_names`; one typed with `--model` (a Bedrock ARN, say) is used as typed. A `--bug` or `--design` run needs all three model names mapped.
@@ -176,7 +176,7 @@ blocked and says so.
 - **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`) with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by your Hermes agent when you ask it to send it. A design approval or revision from the channel is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
 - **Session end.** Codex reports no session end muster can tell from `/new` or `/clear`, so muster registers none: a Codex run whose pane no longer runs Codex is ended by the next flush.
 - **No permission bridge** for these kinds.
-- **Hosts.** herdr TUI, herdr-core and Orca can host plain runs (Orca: a Claude run's checkout, start, state and removal, and a Codex start, were proven live on 2026-12-02; pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
+- **Multiplexers.** herdr TUI, herdr-core and Orca can hold plain runs (Orca: a Claude run's checkout, start, state and removal, and a Codex start, were proven live on 2026-12-02; pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
 - **macOS permission dialog.** The first time Codex runs in a new place, macOS may show a permission dialog that blocks every Codex process until a person answers it (seen 2026-11-29: all Codex commands hung for 15 minutes). If Codex runs hang, look for the dialog and answer it.
 
 ### Operating profile
@@ -240,7 +240,7 @@ first 300 items are searched). The `gh` login the tick uses needs the `project` 
 
 ### Using Orca
 
-The herdr TUI stays the default. Set `host: orca` to run new work in Orca instead.
+The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca instead.
 
 - Muster needs an Orca runtime whenever cron ticks. Run `orca serve service install` once: it adds a LaunchAgent
   that runs `orca serve --supervise` for your profile. It waits while the desktop app is open and takes over when
@@ -262,7 +262,7 @@ The herdr TUI stays the default. Set `host: orca` to run new work in Orca instea
 
 ### Using herdr-core
 
-The Herdr desktop app's core (`hc`) is a third host. Set `host: herdr-core` to run new work there.
+The Herdr desktop app's core (`hc`) is a third multiplexer. Set `multiplexer: herdr-core` to run new work there.
 
 - Worktrees go where the `worktrees` setting says (default `~/.herdr/worktrees`, the app's own layout).
 - With no window open, Muster opens Herdr in the background. A run that still finds no window runs hidden.
@@ -305,7 +305,7 @@ and Anthropic's sandbox runtime, pinned:
   default `sonnet`.
 - `model_names`: `[agent:]name=model` entries (`sonnet=gpt-6.2-sol`). An entry may start with an agent, `codex:`, `pi:` or `omp:` (`omp:sonnet=openai/gpt-5.4`). For a run of that agent it wins over an entry with no agent, so one list can serve several agents. The same name twice for one agent is refused. Plans, the pipeline and `reviewer_model`'s default say `haiku`, `sonnet`, `opus`. For a role or pipeline on another kind each is replaced by its entry here, and a launch that would need a missing one is refused before any card. A design run needs all three. A name that is not a model name passes as written. Ignored for `claude`; plain runs never use it.
 
-A role pane's Claude starts with a clean environment too, on every host: `PATH`, `HOME`, `TERM` and `LANG` come
+A role pane's Claude starts with a clean environment too, on every multiplexer: `PATH`, `HOME`, `TERM` and `LANG` come
 from the pane's shell and nothing else is inherited (the full list is in the reference, under Roles). Its shell
 commands on Claude Code get the worktree's `.venv/bin` and `node_modules/.bin` in front of that `PATH`, as the verify command
 has them. A tool the agent needs must be on that `PATH`; a setting it needs from an exported variable is not there.
@@ -502,13 +502,13 @@ files, and any harness that can run a shell command can use it.
 
    Prompts are found only through an editable install.
 
-2. Run `muster configure` (an older install lacks what it needs: reinstall with `uv tool install --editable <checkout>/engine --reinstall`), or write `~/.muster/config.toml` by hand. The command asks for the approver, the repositories, the host, the agent, its model and the models of Codex, pi and omp (`model_names`). Each question shows the current value; Enter keeps it (the repositories question takes several lines: Esc then Enter finishes it). It checks the answers as muster would, writes only what changed, keeps the file's comments and saves the old file as `config.toml.bak-<date>-<time>`. Every other key is edited by hand. Under Hermes, edit the same settings in Hermes's Plugins hub. The file takes the same keys as the plugin settings above:
+2. Run `muster configure` (an older install lacks what it needs: reinstall with `uv tool install --editable <checkout>/engine --reinstall`), or write `~/.muster/config.toml` by hand. The command asks for the approver, the repositories, the multiplexer, the agent, its model and the models of Codex, pi and omp (`model_names`). Each question shows the current value; Enter keeps it (the repositories question takes several lines: Esc then Enter finishes it). It checks the answers as muster would, writes only what changed, keeps the file's comments and saves the old file as `config.toml.bak-<date>-<time>`. Every other key is edited by hand. Under Hermes, edit the same settings in Hermes's Plugins hub. The file takes the same keys as the plugin settings above:
 
    ```toml
    repos = ["you/app", "you/lib=/Users/you/Code/lib"]
    approver_login = "you"
    approver_id = 1234567
-   host = "herdr"
+   multiplexer = "herdr"
    ```
 
    Set `MUSTER_HOME` to use another directory than `~/.muster`. Data lives in `$MUSTER_HOME/data`.

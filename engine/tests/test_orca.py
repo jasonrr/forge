@@ -5,8 +5,8 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.hosts as hosts
-import muster.hosts.orca as orca
+import muster.multiplexers as multiplexers
+import muster.multiplexers.orca as orca
 from tests.fake_orca import OrcaWorld
 
 
@@ -129,7 +129,7 @@ def test_a_clean_start_types_env_minus_i_and_no_export(world):
     world.boot = ["working"]
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude", "--model", "opus"], ["HERMES_HOME=/h", "GH_TOKEN="], clean=True)
-    assert world.typed == [f"{hosts.clean_env(['HERMES_HOME=/h', 'GH_TOKEN='])} claude --model opus"]
+    assert world.typed == [f"{multiplexers.clean_env(['HERMES_HOME=/h', 'GH_TOKEN='])} claude --model opus"]
 
 
 def test_start_types_claude_with_its_env_and_waits_until_ready(world):
@@ -155,7 +155,7 @@ def test_a_waiting_agent_reads_blocked_and_refuses_a_prompt(world):
     _, p = tab(world)
     orca.start_agent("run-x", "claude", p, ["claude"], [])
     assert orca.agent(p)["agent_status"] == "blocked"
-    with pytest.raises(hosts.Blocked):
+    with pytest.raises(multiplexers.Blocked):
         orca.prompt(p, "hi")
 
 
@@ -232,7 +232,7 @@ def test_an_unknown_orca_state_is_neither_ready_nor_delivered(world):
     world.orca_agents[next(iter(world.orca_agents))]["state"] = "thinking"
     status = orca.agent(p)["agent_status"]
     assert status == "orca-thinking"
-    assert status not in hosts.READY and status not in hosts.DELIVERED
+    assert status not in multiplexers.READY and status not in multiplexers.DELIVERED
 
 
 def test_an_orphan_elsewhere_does_not_stall_a_name_lookup(world):
@@ -303,14 +303,14 @@ def test_a_process_in_a_sibling_folder_sharing_the_prefix_is_not_in_the_checkout
 def test_a_working_agent_is_busy(world):
     _, h, ws, _, _ = quiet_world(world)
     world.orca_agents[h]["state"] = "working"
-    with pytest.raises(hosts.NotReady, match="is working"):
+    with pytest.raises(multiplexers.NotReady, match="is working"):
         orca.quiet(ws)
 
 
 def test_a_job_under_a_shell_is_busy(world):
     _, _, ws, shell, _ = quiet_world(world)
     world.procs[9001] = (shell, "npm run dev")
-    with pytest.raises(hosts.NotReady, match="npm run dev"):
+    with pytest.raises(multiplexers.NotReady, match="npm run dev"):
         orca.quiet(ws)
 
 
@@ -319,7 +319,7 @@ def test_an_agents_mcp_server_is_quiet_and_its_command_is_not(world):
     world.procs[9002] = (agent_pid, "node tally-mcp")
     orca.quiet(ws)
     world.procs[9003] = (agent_pid, "pytest -q")
-    with pytest.raises(hosts.NotReady, match="pytest"):
+    with pytest.raises(multiplexers.NotReady, match="pytest"):
         orca.quiet(ws)
 
 
@@ -327,7 +327,7 @@ def test_a_detached_job_in_the_checkout_is_busy(world):
     path, _, ws, _, _ = quiet_world(world)
     world.cwds[9100] = path
     world.procs[9100] = (1, "python server.py")
-    with pytest.raises(hosts.NotReady, match="outside any terminal"):
+    with pytest.raises(multiplexers.NotReady, match="outside any terminal"):
         orca.quiet(ws)
 
 
@@ -335,21 +335,21 @@ def test_a_shell_that_left_the_checkout_is_busy(world):
     path, _, ws, _, _ = quiet_world(world)
     h2 = world.terminal(ws, path, None)
     world.cwds[world.terminals[h2]["shell"]] = "/elsewhere"
-    with pytest.raises(hosts.NotReady, match="left the checkout"):
+    with pytest.raises(multiplexers.NotReady, match="left the checkout"):
         orca.quiet(ws)
 
 
 def test_a_claude_orca_cannot_see_is_busy(world):
     _, h, ws, _, _ = quiet_world(world)
     world.orca_agents.pop(h)
-    with pytest.raises(hosts.NotReady, match="shows no state"):
+    with pytest.raises(multiplexers.NotReady, match="shows no state"):
         orca.quiet(ws)
 
 
 def test_an_orphaned_terminal_is_busy(world):
     _, _, ws, _, _ = quiet_world(world)
     world.restart()
-    with pytest.raises(hosts.NotReady, match="detached"):
+    with pytest.raises(multiplexers.NotReady, match="detached"):
         orca.quiet(ws)
 
 
@@ -371,7 +371,7 @@ def test_analysis_close_and_gone(world, tmp_path):
     rec = orca.open_workspace(str(folder), "deal review")
     world.handle(orca.close_argv(rec))
     assert orca.analysis_gone(rec)
-    with pytest.raises(hosts.NotReady):
+    with pytest.raises(multiplexers.NotReady):
         orca.close_argv(rec)
 
 
@@ -380,7 +380,7 @@ def test_an_extra_login_shell_in_the_checkout_is_busy(world):
     world.procs[9200] = (1, "/usr/bin/login -flpq u /bin/zsh -l")
     world.procs[9201] = (9200, "-/bin/zsh -l")
     world.cwds[9201] = path
-    with pytest.raises(hosts.NotReady, match="shell from outside"):
+    with pytest.raises(multiplexers.NotReady, match="shell from outside"):
         orca.quiet(ws)
 
 
@@ -388,7 +388,7 @@ def test_a_detached_shell_script_in_the_checkout_is_busy(world):
     path, _, ws, _, _ = quiet_world(world)
     world.cwds[9300] = path
     world.procs[9300] = (1, "bash deploy.sh")
-    with pytest.raises(hosts.NotReady, match="outside any terminal"):
+    with pytest.raises(multiplexers.NotReady, match="outside any terminal"):
         orca.quiet(ws)
 
 
@@ -406,7 +406,7 @@ def test_analysis_check_rejects_a_pane_from_another_workspace(world, tmp_path):
     folder.mkdir()
     rec = orca.open_workspace(str(folder), "deal review")
     orca.analysis_check(rec)
-    with pytest.raises(hosts.NotReady, match="belongs to"):
+    with pytest.raises(multiplexers.NotReady, match="belongs to"):
         orca.analysis_check({**rec, "workspace": "repo99::/elsewhere"})
 
 

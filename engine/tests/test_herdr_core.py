@@ -6,9 +6,9 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.hosts as hosts
-import muster.hosts.herdr_core as herdr_core
-from muster.hosts import NotReady
+import muster.multiplexers as multiplexers
+import muster.multiplexers.herdr_core as herdr_core
+from muster.multiplexers import NotReady
 from tests.fake_herdr_core import HcWorld
 
 
@@ -117,7 +117,7 @@ def test_open_tab_runs_hidden_when_no_window_comes_up(w, monkeypatch):
     jump(monkeypatch, 0, 31)
     assert herdr_core.open_tab(path, path, "run", [], "run-x") == "run-x"
     assert "herdr.space" not in labelled(w, "run-x")
-    assert "runs hidden" in core.log_path("hosts").read_text()
+    assert "runs hidden" in core.log_path("multiplexers").read_text()
 
 
 def test_open_tab_reuses_a_live_terminal_and_labels_it_into_a_space_later(w, monkeypatch):
@@ -196,7 +196,7 @@ def test_the_kind_is_found_anywhere_in_the_foreground_argv():
     (["node", "/opt/homebrew/bin/srt", "--", "/opt/homebrew/lib/node_modules/x/dist/bundle/cli.js", "-ne"], "pi", False),
 ])
 def test_runs_names_the_agent_only_as_program_script_or_wrapped_command(argv, kind, agent):
-    assert hosts.runs(argv, kind) is agent
+    assert multiplexers.runs(argv, kind) is agent
 
 
 def test_agent_is_none_for_a_shell_a_finished_terminal_a_stale_status_and_after_a_core_restart(w):
@@ -224,7 +224,7 @@ def test_a_clean_start_types_env_minus_i_instead(w):
     path = checkout(w)
     herdr_core.open_tab(path, path, "run", [], "run-x")
     herdr_core.start_agent("run-x", "claude", "run-x", ["claude", "--model", "opus"], ["A=1"], clean=True)
-    assert w.typed == [f"{hosts.clean_env(['A=1'])} claude --model opus"]
+    assert w.typed == [f"{multiplexers.clean_env(['A=1'])} claude --model opus"]
 
 
 def test_start_agent_returns_at_a_trust_dialog(w):
@@ -285,7 +285,7 @@ def test_prompt_reports_blocked_when_the_turn_stops_at_a_dialog(w, monkeypatch):
 
 def test_prompt_on_a_dialog_raises_blocked_and_sends_nothing(w):
     w.hc_live(w.clone, "muster/7", "run-x", state="blocked")
-    with pytest.raises(hosts.Blocked):
+    with pytest.raises(multiplexers.Blocked):
         herdr_core.prompt("run-x", "the brief")
     assert w.submitted == []
 
@@ -295,7 +295,7 @@ def test_prompt_without_turn_proof_is_unproven(w):
     w.hc_send = "not_started"
     with pytest.raises(core.CommandError) as err:
         herdr_core.prompt("run-x", "the brief")
-    assert not isinstance(err.value, hosts.Blocked)
+    assert not isinstance(err.value, multiplexers.Blocked)
 
 
 def test_prompt_to_a_bare_shell_or_a_stale_status_types_nothing(w):
@@ -374,7 +374,7 @@ def test_quiet_refuses_a_background_job_but_not_a_helper(w):
 @pytest.mark.parametrize("kind, line, harness", [
     ("pi", ["/opt/homebrew/bin/pi", "-ne"], "pi"),
     ("pi", ["/opt/homebrew/bin/pi", "-ne"], "node /opt/homebrew/bin/pi -ne"),
-    ("omp", ["/bin/sh", "-c", hosts.SH_WRAPPER, "/opt/homebrew/bin/omp"], "/opt/homebrew/bin/omp --auto-approve"),
+    ("omp", ["/bin/sh", "-c", multiplexers.SH_WRAPPER, "/opt/homebrew/bin/omp"], "/opt/homebrew/bin/omp --auto-approve"),
 ])
 def test_quiet_passes_an_idle_agent_inside_srt_but_not_what_it_runs(w, kind, line, harness):
     w.kind = kind

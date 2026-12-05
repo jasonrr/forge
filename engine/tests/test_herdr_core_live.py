@@ -1,4 +1,4 @@
-"""Opt-in check against the real Herdr app's core (HC_LIVE=1): the shapes muster/hosts/herdr_core.py relies on.
+"""Opt-in check against the real Herdr app's core (HC_LIVE=1): the shapes muster/multiplexers/herdr_core.py relies on.
 
 Everything lives under ~/.cache/muster-hc-live: a scratch origin and clone, one fixed worktree, and a space named
 after it in the open Herdr window (closed again). Claude runs with `--model haiku` in an untrusted checkout, so it
@@ -15,8 +15,8 @@ from pathlib import Path
 
 import pytest
 
-from muster import core, hosts
-from muster.hosts import herdr_core
+from muster import core, multiplexers
+from muster.multiplexers import herdr_core
 
 pytestmark = pytest.mark.skipif(
     os.environ.get("HC_LIVE") != "1" or not (shutil.which("hc") or Path.home().joinpath(".local/bin/hc").exists()),
@@ -109,9 +109,9 @@ def test_a_live_run_end_to_end(clone):
 
     herdr_core.start_agent(NAME, "claude", NAME, ["claude", "--model", "haiku"], [])
     assert herdr_core.agent(NAME)["agent_status"] == "blocked"  # the untrusted checkout's trust dialog
-    with pytest.raises(hosts.NotReady):
+    with pytest.raises(multiplexers.NotReady):
         herdr_core.quiet(PATH)
-    with pytest.raises(hosts.Blocked):
+    with pytest.raises(multiplexers.Blocked):
         herdr_core.prompt(NAME, "hello")
 
     core.run(["hc", "keys", NAME, "esc", "--json"])  # the dialog's "No, exit"

@@ -4,7 +4,7 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.hosts.orca as orca
+import muster.multiplexers.orca as orca
 import muster.launcher as launcher
 from tests.fake_orca import OrcaWorld
 from tests.test_launch import HOOK, ensure, last, new_rec
@@ -12,7 +12,7 @@ from tests.test_launch import HOOK, ensure, last, new_rec
 
 @pytest.fixture
 def w(tmp_path, monkeypatch):
-    """test_launch's world fixture on OrcaWorld, with host orca."""
+    """test_launch's world fixture on OrcaWorld, with multiplexer orca."""
     world = OrcaWorld(tmp_path)
 
     def run(argv, env=None):
@@ -22,7 +22,7 @@ def w(tmp_path, monkeypatch):
         return out
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(orca, "sleep", lambda s: None)
-    monkeypatch.setitem(config.settings, "host", "orca")
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
     world.clone = tmp_path / "clone"
     world.clone.mkdir()
     world.dir = tmp_path / "launch"
@@ -49,7 +49,7 @@ def test_each_kind_is_typed_after_its_exported_env(w, kind):
 def test_a_fresh_orca_launch_types_claude_then_delivers_the_brief(w):
     rec = new_rec(w)
     assert ensure(w, rec) == "working"
-    assert rec["host"] == "orca"
+    assert rec["multiplexer"] == "orca"
     assert rec["pane"].startswith("orca:")
     assert rec["workspace"] == f"{w.repos[str(w.clone)]}::{rec['path']}"
     assert "--permission-mode auto --settings" in w.typed[0]

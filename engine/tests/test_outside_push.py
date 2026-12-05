@@ -1,5 +1,5 @@
 """A push from another checkout is re-reviewed after a send-back (issue 227). Real git in a temporary folder; the board,
-GitHub and the host are test_runs' fakes."""
+GitHub and the multiplexer are test_runs' fakes."""
 
 import os
 import subprocess

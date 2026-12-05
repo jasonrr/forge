@@ -1,4 +1,4 @@
-"""Opt-in check against the real Orca app (ORCA_LIVE=1): the shapes muster/hosts/orca.py relies on.
+"""Opt-in check against the real Orca app (ORCA_LIVE=1): the shapes muster/multiplexers/orca.py relies on.
 
 Creates throwaway worktrees under ~/orca/workspaces and starts `claude --model haiku` in them. Like a real run, they
 are worktrees of a repo Claude already trusts: one scratch clone at a fixed path (CLONE), trusted once through Claude's
@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from muster import core
-from muster.hosts import orca
+from muster.multiplexers import orca
 
 ORCA_BIN = "/Applications/Orca.app/Contents/Resources/bin"
 CLONE = Path("~/.cache/muster-orca-live/muster-live").expanduser()  # worktrees: ~/orca/workspaces/muster-live/

@@ -15,7 +15,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adhoc, config, core, decisions, events, hosts, lands, launcher, orchestrator, pi, progress, publish, roles,
+from . import (adhoc, config, core, decisions, events, multiplexers, lands, launcher, orchestrator, pi, progress, publish, roles,
                runs, sandbox, sendback)
 
 # The models the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
@@ -689,7 +689,7 @@ def ensure_sessions(run, state):
         return prompt
 
     for rec in [*state["sessions"], *([state["orchestrator"]] if state.get("orchestrator") else [])]:
-        if (rec.get("prompt") or {}).get("state") in hosts.DELIVERED:
+        if (rec.get("prompt") or {}).get("state") in multiplexers.DELIVERED:
             continue
         got = launcher.ensure(rec, save_rec, directory, prepare, hook=hook_of(rec))
         if own(rec):
@@ -701,7 +701,7 @@ def ensure_sessions(run, state):
             try:
                 core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
                     {**{k: run[k] for k in ("card", "repo", "branch", "pane", "workspace", "worktree")},
-                     "host": rec.get("host") or "herdr"}))
+                     "multiplexer": rec.get("multiplexer") or "herdr"}))
             except runs.ERRORS as error:
                 runs.log(f"{card} launch: links comment failed: {error}")
 
@@ -782,7 +782,7 @@ def close_tabs(run, recs):
     for rec in recs:
         if rec.get("pane"):
             try:
-                hosts.of(rec).close_tab(rec["pane"])
+                multiplexers.of(rec).close_tab(rec["pane"])
             except core.CommandError as error:
                 runs.log(f"{run['card']} pipeline: could not close pane {rec['pane']}: {error}")
         if core.adapter(core.kind_of(rec)).SESSION_CREDENTIAL:
@@ -900,7 +900,7 @@ def set_verify(run, state):
 
 def advance(run):
     """One flush's work for one pipeline run. A step failure never raises: it is recorded and the human is asked. A
-    host or git failure does (runs.flush logs it), and the next flush tries again."""
+    multiplexer or git failure does (runs.flush logs it), and the next flush tries again."""
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched"):  # the launch command is still at work, or failed and blocked the card
         if run.get("lands") and events.status(card) == "ready":  # a flush launches these, and that one was killed
@@ -958,12 +958,12 @@ def advance(run):
 
 
 def turn_ended(run, state):
-    """True when every session is ready and its turn has ended. A host's status alone has read idle mid-work
+    """True when every session is ready and its turn has ended. A multiplexer's status alone has read idle mid-work
     (docs/learnings.md), so it also takes a Stop hook since the newest prompt, or IDLE_AFTER of readiness with no
     tool in it for a hook that never ran."""
     card, busy, moved = run["card"], False, False
     for rec in state["sessions"]:
-        agent = hosts.of(rec).agent(rec["pane"])
+        agent = multiplexers.of(rec).agent(rec["pane"])
         if agent is None or agent.get("agent") != core.kind_of(rec):
             stop(run, state, "a session ended before its step was done", "session")
             return False
@@ -973,17 +973,17 @@ def turn_ended(run, state):
                  else "a session shows a dialog (an expired login?): look at its tab")
             return False
         # Each session's own sighting, kept on its record: every session is looked at, a busy one does not hide the next.
-        if agent.get("agent_status") not in hosts.READY and silent(card, rec):
+        if agent.get("agent_status") not in multiplexers.READY and silent(card, rec):
             stop(run, state, "a session lost its connection to the model", "session")
             return False
-        was, now = bool(rec.get("lost")), agent.get("agent_status") not in hosts.READY and lost(rec)
+        was, now = bool(rec.get("lost")), agent.get("agent_status") not in multiplexers.READY and lost(rec)
         if was and now:  # two flushes in a row: not a blip
             rec["lost"] = False
             stop(run, state, "a session lost its connection to the model", "session")
             return False
         if was != now:
             rec["lost"], moved = now, True
-        busy = busy or agent.get("agent_status") not in hosts.READY
+        busy = busy or agent.get("agent_status") not in multiplexers.READY
     if busy:
         if state["idle_since"] is not None or moved:
             state["idle_since"] = None
@@ -998,7 +998,7 @@ def turn_ended(run, state):
         return True
     seen = progress.mtimes(card)
     if state["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > state["idle_since"]:
-        state["idle_since"] = time.time()  # a tool since the clock started: it was working, whatever the host showed
+        state["idle_since"] = time.time()  # a tool since the clock started: it was working, whatever the multiplexer showed
         save(card, state)
         return False
     return time.time() - state["idle_since"] >= IDLE_AFTER
@@ -1018,9 +1018,9 @@ def silent(card, rec):
 
 
 def lost(rec):
-    """True when a working session's screen shows its adapter's LOST line. Only a host that can read a screen (hosts'
+    """True when a working session's screen shows its adapter's LOST line. Only a multiplexer that can read a screen (multiplexers'
     optional `screen(pane)`) says so; a read that fails says nothing."""
-    read = getattr(hosts.of(rec), "screen", None)
+    read = getattr(multiplexers.of(rec), "screen", None)
     lost_line = core.adapter(core.kind_of(rec)).LOST
     if read is None or lost_line is None:
         return False
@@ -2084,7 +2084,7 @@ def ask_orchestrator(run, state, question=None):
             rec["open"] = True
             save(card, state)
             why = decisions.type_prompt(asking.get("request") or card, {
-                "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "host": rec.get("host")}, text)
+                "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "multiplexer": rec.get("multiplexer")}, text)
     except runs.ERRORS as error:
         why = adhoc.said(error)
     return orchestrator_failed(run, state, f"the question did not reach it: {why}") if why else ("wait", None)
@@ -2118,7 +2118,7 @@ def heard(run, state, choices):
         if asking["at"] and time.time() - asking["at"] > ORCH_MAX:
             return "failed", f"it did not answer in {ORCH_MAX // 60} minutes"
         ensure_sessions(run, state)  # delivers a first prompt a crash cut
-        agent = hosts.of(rec).agent(rec["pane"])
+        agent = multiplexers.of(rec).agent(rec["pane"])
     except runs.ERRORS as error:
         return orchestrator_failed(run, state, f"its session did not start: {adhoc.said(error)}")
     if agent is None or agent.get("agent") != core.kind_of(rec):
@@ -2127,7 +2127,7 @@ def heard(run, state, choices):
         rec["dialog"] = True  # holds() hands every later question up while this is set
         save(card, state)
         return "failed", "its session shows a dialog: look at its tab"
-    if agent.get("agent_status") not in hosts.READY:
+    if agent.get("agent_status") not in multiplexers.READY:
         now = lost(rec)
         if silent(card, rec) or (rec.get("lost") and now):
             return orchestrator_failed(run, state, "its session lost its connection to the model")
