@@ -4,14 +4,19 @@
 # rename in docs/decisions/2026-12-04-glossary-renames.md adds its word here. The records of the past are
 # skipped, and so are the _Avoid_ lines of GLOSSARY.md, which must name the retired words.
 # Usage: bash hooks/glossary.test.sh [path ...]   (no path: the whole repository). Run from anywhere.
+# Exit 1: a retired word is back. Exit 2: a path does not exist or git grep failed.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-RETIRED=('shel[fv]')
-SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh')
+RETIRED=('shel[fv]' '--decide' 'decide: ?(ask|auto|yolo|always|<)' '`decide:?`' 'decide(Of|=)' 'this\.decide' $'["\']decide["\']'
+  'level(Of|Now|Line|Pick|_Q)' 'orchestrator\.level' '(^|[^a-z_.-])levels?([^a-z_]|$)')
+SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .
+for p in "$@"; do [ -e "$p" ] || { echo "glossary.test.sh: no such path: $p" >&2; exit 2; }; done
 bad=0
 for re in "${RETIRED[@]}"; do
-  if git grep -n -I -i -E --untracked -e "$re" -- "$@" "${SKIP[@]}"; then bad=1; fi
+  rc=0; git grep -n -I -i -E --untracked -e "$re" -- "$@" "${SKIP[@]}" || rc=$?
+  [ "$rc" -le 1 ] || { echo "glossary.test.sh: git grep failed (exit $rc) for: $re" >&2; exit 2; }
+  [ "$rc" != 0 ] || bad=1
   if git ls-files --cached --others --exclude-standard -- "$@" "${SKIP[@]}" | grep -i -E -- "$re"; then bad=1; fi
   if grep -n -i -E -- "$re" GLOSSARY.md | grep -v ':_Avoid_: '; then bad=1; fi
 done
