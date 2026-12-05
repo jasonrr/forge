@@ -54,7 +54,7 @@ def render(monkeypatch):
     out["design-approve"], out["design-revise"], out["design-revise-typed"] = (r["intent"]["reply"] for r in replies)
     rec = {"repo": repo, "issue": 9, "candidates": [{"issue": 5, "card": "t_5"}], "reason": NASTY,
            "card": "t_{h}", "event": "e$1"}
-    out["duplicate-handoff"] = hold.wire(rec)
+    out["duplicate-report"] = hold.wire(rec)
     calls = []
 
     def complete_structured(**kw):
@@ -145,7 +145,7 @@ def test_the_design_standard_names_the_four_sections():
 
 def test_no_standard_or_role_prompt_uses_a_word_the_design_bans():
     for path in [*config.PROMPTS.glob("standards/*.md"), *config.PROMPTS.glob("role-*.md")]:
-        found = re.search(r"\b(supervised|walled|grade|sandboxed|ad[ -]hoc)\b", path.read_text(), re.I)
+        found = re.search(r"\b(supervised|walled|grade|ad[ -]hoc)\b", path.read_text(), re.I)
         assert found is None, (path.name, found)
 
 

@@ -37,7 +37,7 @@ def records():
 
 
 def unchecked(now):
-    """Whole minutes since the last flush when that is five or more, else 0. A handed-off run moves only when
+    """Whole minutes since the last flush when that is five or more, else 0. A sandboxed run moves only when
     something runs `muster flush`. ponytail: a home that was never flushed has no file and says nothing."""
     try:
         gone = now - (runs.runs_dir() / "flush.lock").stat().st_mtime
@@ -59,7 +59,7 @@ def entry(card, rec, file, now, waits):
         pr = (progress.activity(card) / "review").read_text().strip() or None
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False)
     updated = int(max(times.values(), default=file.stat().st_mtime))
-    # Only a handed-off run that waits on muster, and not one that moved since the last flush.
+    # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
     if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and now - updated >= 300
             and (minutes := unchecked(now))):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"

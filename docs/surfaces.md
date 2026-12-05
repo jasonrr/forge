@@ -6,12 +6,12 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 
 | Need | Command |
 |---|---|
-| Hand off a design | `muster launch --cwd DIR --branch NAME --title TEXT --design FILE` |
-| Hand off a plan | `muster launch --cwd DIR --branch NAME --title TEXT --plan FILE` |
-| Hand off a small job | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role coder --verify CMD` (the test command must pass before anything is published) |
+| Start a run from a design | `muster launch --cwd DIR --branch NAME --title TEXT --design FILE` |
+| Start a run from a plan | `muster launch --cwd DIR --branch NAME --title TEXT --plan FILE` |
+| Start a run from a small job | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role coder --verify CMD` (the test command must pass before anything is published) |
 | Find a root cause only | `muster launch --cwd DIR --branch NAME --title TEXT --brief FILE --role debugger` |
-| Hand off a bug | `muster launch --cwd DIR --branch NAME --title TEXT --bug FILE` (a debugger finds the root cause, the human gets a request to fix it or leave it, with a note, and "fix it" continues the run as a design run) |
-| Options | `muster launch --agent KIND --base BRANCH` on any of these. `muster launch --issue N` ties the run to that issue's card, so the pull request closes it. `muster launch --mode ask|auto|yolo` with `--plan`, `--design` or `--bug`: a surface passes the mode the human picked, else the dev-loop file's `mode:` line. `muster launch --model NAME` only with `--brief`: `--plan` and `--design` take no `--model`, `--role` or `--verify` (the plan names them). Each hand-off prints the run as JSON. The worktree is `worktree` in it when present, otherwise `launch.path`, as Home and `status` read it. For a plan handed off from a draft, the JSON's `plan` and `design` are the paths it carried to the branch. The caller deletes each of those from the main checkout only when git neither tracks nor ignores it (`git ls-files --error-unmatch PATH` and `git check-ignore -q PATH` both fail), and deletes nothing else. An ignored file is not on the branch, so it stays. |
+| Start a run from a bug | `muster launch --cwd DIR --branch NAME --title TEXT --bug FILE` (a debugger finds the root cause, the human gets a request to fix it or leave it, with a note, and "fix it" continues the run as a design run) |
+| Options | `muster launch --agent KIND --base BRANCH` on any of these. `muster launch --issue N` ties the run to that issue's card, so the pull request closes it. `muster launch --mode ask|auto|yolo` with `--plan`, `--design` or `--bug`: a surface passes the mode the human picked, else the dev-loop file's `mode:` line. `muster launch --model NAME` only with `--brief`: `--plan` and `--design` take no `--model`, `--role` or `--verify` (the plan names them). Each run start prints the run as JSON. The worktree is `worktree` in it when present, otherwise `launch.path`, as Home and `status` read it. For a plan started from a draft, the JSON's `plan` and `design` are the paths it carried to the branch. The caller deletes each of those from the main checkout only when git neither tracks nor ignores it (`git ls-files --error-unmatch PATH` and `git check-ignore -q PATH` both fail), and deletes nothing else. An ignored file is not on the branch, so it stays. |
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the old builder's permission prompts only: they go with it in phase 8, and a surface offers them only on a run labelled "not locked in". |
@@ -44,7 +44,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
   from the board's database read-only (`engine/muster/status.py`, `cards()`, through
   `hermes_private.task_rows`): `hermes kanban list` carries no idempotency key and writes to the board.
 
-A labelled feature issue opens a "design needed" card. On the files backend it is listed under `reviews`. On the Hermes backend it wakes the coordinator. The coordinator writes the design with the human and hands it off with `--design` and `--issue`.
+A labelled feature issue opens a "design needed" card. On the files backend it is listed under `reviews`. On the Hermes backend it wakes the coordinator. The coordinator writes the design with the human and starts a run for it with `--design` and `--issue`.
 
 No push channel is added, and no folder watch. A surface polls `status`. Cut test for a daemon, a watch or
 muster wait: nothing breaks at a one-minute poll, and OpenMausBot has its own schedules (point 6).
@@ -61,7 +61,7 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standal
 
 **Kinds.** `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`). A pi or omp one runs only on host herdr-core; on the herdr TUI and Orca the launch is refused before any card with a one-line reason, which a surface shows as it is. A surface passes `--agent` only for a kind it knows.
 
-**What a hand-off starts from.** Something written, which is one of the rows above. A skill with nothing written yet writes the design with the human first. Home's Start work window needs nothing written: it sends the issue or the brief to `/forge:start` with `--hand-off`, and the skill reads it and picks the start.
+**What a run starts from.** Something written, which is one of the rows above. A skill with nothing written yet writes the design with the human first. Home's Start work window needs nothing written: it sends the issue or the brief to `/forge:start` with `--sandboxed`, and the skill reads it and picks the start.
 
 **Not locked in.** A brief given with no role still starts an older kind of run that is not shut in, until phase 8 removes it. No surface starts one. A surface that meets one in status (`"locked_in": false`) labels it "not locked in".
 
@@ -77,7 +77,7 @@ It has a copy of the code and nothing else. It cannot go online and cannot send 
 when you leave, and messages you when it has a question and when the work is ready to look at. Each step is
 tested and checked by a second agent before the next one starts.
 
-A surface that cannot hand off does not draw that answer, and a surface that can only hand off does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "handed off", "shut in", "locked in", "by itself", "Release now", "Hold for later" and "live", and never name the engine. Command lines, code and this page may name it.
+A surface that cannot start a sandboxed run does not draw that answer, and a surface that can only start a sandboxed run does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "sandboxed run", "shut in", "locked in", "by itself", "Release now", "Hold for later" and "live", and never name the engine. Command lines, code and this page may name it.
 
 ## The three shapes
 
@@ -103,7 +103,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 
 | Step | Command | A surface's test proves |
 |---|---|---|
-| Start | `muster launch` with one hand-off row above | The argv it builds for each thing a hand-off starts from, that it never sends a brief without `--role`, that it reads the worktree from `worktree` in the JSON (or `launch.path` when `worktree` is absent) instead of making one, that it deletes a `plan` or `design` path the JSON names only when git neither tracks nor ignores it, and that what a person reads uses the words above |
+| Start | `muster launch` with one start row above | The argv it builds for each thing a run starts from, that it never sends a brief without `--role`, that it reads the worktree from `worktree` in the JSON (or `launch.path` when `worktree` is absent) instead of making one, that it deletes a `plan` or `design` path the JSON names only when git neither tracks nor ignores it, and that what a person reads uses the words above |
 | Watch | `muster status --json` | It reads both prefixes, refuses `"api": 2`, shows nothing and no warning for a backend that is not set up, and when a set-up backend fails keeps its last runs and shows the error |
 | List | `muster decisions list --json` | It shows each request's `questions` and `choices` unchanged |
 | Answer | `muster decisions answer` | It sends the label exactly as listed, it obeys its row in "Who may answer", and for a Hermes-backend request it says "answer in your chat channel" |
@@ -121,7 +121,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | OpenMausBot bot | Skill rule: answer only when the line that asks carries the label `their own request` from the operator, in a one-to-one chat. Never in a room or channel, never in a scheduled, check-back, webhook, app-event or Bot API turn, never on another bot's word. In those turns the bot reports the request and stops. The pack is not installed for a bot that anyone but the operator can write to. On the Hermes backend a bot cannot answer at all. | A teammate, another bot or a webhook merging |
 | A muster pane | `MUSTER_PANE` refusal (exists) | An agent answering its own request |
 | Herdr Home | None added: a click is the operator at their own machine | n/a |
-| The run's orchestrator | Only in a run handed off with `--mode auto` or `yolo`, only the questions its mode's table names (`engine/muster/orchestrator.py`), checked by muster before the answer stands; never Roll back, Release or Not live | A model's answer standing in for yours beyond what you chose |
+| The run's orchestrator | Only in a run started with `--mode auto` or `yolo`, only the questions its mode's table names (`engine/muster/orchestrator.py`), checked by muster before the answer stands; never Roll back, Release or Not live | A model's answer standing in for yours beyond what you chose |
 
 Shared OpenMausBot servers: not checked on mbp-dev yet (2026-11-30). The rule holds either way: when anyone but the operator can write to a bot, do not install the pack for that bot; use Home, Slack or the CLI to answer. Without --into the pack reaches every bot on the machine that reads ~/.claude/skills, so on such a server install it with --into for each operator-only bot.
 
@@ -133,7 +133,7 @@ The panel in `herdr/mods/forge/`. It reads each backend's `status --json`, refus
 
 ### Skill pack in a session
 
-A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. It can work on a task in the person's session (Full access), or hand it off (Sandboxed) with `coordinate` when the engine is installed.
+A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. It can work on a task in the person's session (Full access), or start a run for it (Sandboxed) with `coordinate` when the engine is installed.
 
 ### Hermes
 
@@ -147,7 +147,7 @@ muster wait: not built (wake: schedule) The design cuts it (point 5: nothing bre
 
 Not confirmed on a live bot (2026-11-30): the wake above is the answer read from OpenMausBot's source. Nobody has yet watched a scheduled turn on mbp-dev run a shell command, and Bean has not been asked to list the pack.
 
-A bot gets the skill pack: `forge-muster` (its rules for handing off, watching and answering), `forge-coordinate` (`engine/skills/coordinate`) and `forge-show`. Bots are callers, not role hosts: a bot hands work off and never builds, so it gets none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
+A bot gets the skill pack: `forge-muster` (its rules for starting runs, watching and answering), `forge-coordinate` (`engine/skills/coordinate`) and `forge-show`. Bots are callers, not role hosts: a bot starts runs and never builds, so it gets none of forge's loop skills. Every link name starts with `forge-`, so a person's own `coordinate` skill is never replaced.
 
 Run one of these from the main checkout:
 

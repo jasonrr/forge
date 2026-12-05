@@ -147,7 +147,7 @@ def carry(root, head, entry):
     token appears anywhere in it, written to a 0600 file in the session's folder, imported (only into a store whose
     export lists nothing, only with session_env), and the file removed.
 
-    Cut test: without it a person whose omp holds only logins cannot hand off to omp at all. What goes inside the lock
+    Cut test: without it a person whose omp holds only logins cannot start a run with omp at all. What goes inside the lock
     is an access token that expires (measured 2026-11-30: anthropic 8 h, openai-codex about 9 days, cursor about 59
     days) and no refresh token, so the agent can never renew it. A turn that outlives it fails; nothing refreshes it."""
     if entry["credential"]["type"] == "oauth":

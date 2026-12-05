@@ -96,7 +96,7 @@ def get(name):
 def host_refusal(kind):
     """Why a role of kind cannot start on the configured host, or None. A pi or omp role runs inside srt, which only
     herdr-core types as given: the herdr TUI starts the kind's own executable (https://github.com/jasonrr/forge/issues/105), and Orca's view of an
-    agent under srt is not measured (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.handed_off reads it."""
+    agent under srt is not measured (https://github.com/jasonrr/forge/issues/104). adhoc.launch_run refuses with this; intake.sandboxed reads it."""
     host = config.settings["host"]
     hosts = core.adapter(kind).ROLE_HOSTS
     if hosts is None or host in hosts:

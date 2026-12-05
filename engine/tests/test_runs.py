@@ -592,13 +592,13 @@ def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_r
     assert calls(board, "create") == []
 
 
-@pytest.mark.parametrize("host, kind, handed", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
+@pytest.mark.parametrize("host, kind, starts", [("herdr-core", "pi", True), ("herdr-core", "omp", True),
                                                 ("herdr", "pi", False), ("orca", "omp", False),
                                                 ("herdr", "codex", True), ("orca", "claude", True)])
-def test_a_labelled_issue_is_handed_off_on_pi_and_omp_only_where_their_roles_run(monkeypatch, host, kind, handed):
+def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_roles_run(monkeypatch, host, kind, starts):
     monkeypatch.setitem(config.settings, "host", host)
     monkeypatch.setitem(config.settings, "agent_kind", kind)
-    assert intake.handed_off() is handed
+    assert intake.sandboxed() is starts
 
 
 def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(board, clone, monkeypatch):

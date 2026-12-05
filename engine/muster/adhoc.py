@@ -866,7 +866,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
 
 
 def take_drafts(run):
-    """Remove the plan and the design this run was handed from the clone: left there, they block the pull that brings
+    """Remove the plan and the design this run was given from the clone: left there, they block the pull that brings
     the merged ones back. The run folder has the copy, so a file goes only when its text is that copy's and git neither
     tracks nor ignores it. Never raises: the launch has worked."""
     for key in ("plan", "design"):

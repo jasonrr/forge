@@ -52,7 +52,7 @@ def test_the_contract_has_the_version_the_shapes_and_the_checklist():
         assert re.search(rf"^\| {row} \|", checklist, re.M), f"no checklist row for {row}"
 
 
-def test_a_brief_is_never_handed_off_without_a_role():
+def test_a_brief_is_never_started_without_a_role():
     for command in re.findall(r"`muster (launch [^`]+)`", DOC.read_text()):
         assert "--brief" not in command or "--role" in command, f"`muster {command}` starts a run that is not locked in"
 
@@ -61,7 +61,7 @@ def test_the_page_uses_the_words_a_person_reads():
     text = DOC.read_text()
     for words in ("Where does it work?", "**Full access.**", "**Sandboxed.**", '"locked_in"', "not locked in"):
         assert words in text, f"docs/surfaces.md lacks {words!r}"
-    for words in ("How do you want to hand this over?", "Work on it together", "**Hand it off.**"):
+    for words in ("How do you want to hand this over?", "Work on it together"):
         assert words not in text, f"docs/surfaces.md still says {words!r}"
     old = re.findall(r"\b(supervised|walled|grade|ad[ -]hoc)\b", text, re.I)
     assert not old, f"docs/surfaces.md still says {sorted(set(old))}"

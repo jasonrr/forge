@@ -136,7 +136,7 @@ def issue_data(repo, number):
 
 
 NEEDED = "needed.json"  # <intake dir>/<card>/needed.json: a labelled issue that waits for a design (need_design)
-HANDED = "handed.json"  # <intake dir>/<card>/handed.json: the label event a bug run was handed off under (hand_off_bug)
+STARTED = "started.json"  # <intake dir>/<card>/started.json: the label event a bug run was started under (start_bug_run)
 
 
 def issue_card(repo, number):
@@ -303,8 +303,8 @@ def launch(repo, issue, card, event=None, auto=None):
         return None
 
 
-def handed_off():
-    """True when the configured agent kind has roles: a labelled issue is then handed off, shut in. False: the old
+def sandboxed():
+    """True when the configured agent kind has roles: a labelled issue then starts a sandboxed run, shut in. False: the old
     builder takes it, exactly as before (also for pi or omp on a host where their roles cannot start, roles.host_refusal)."""
     from . import roles
 
@@ -335,11 +335,11 @@ def issue_run(repo, number):
     return None
 
 
-def handed(repo, number, event_id):
-    """The card of a registered run that this approval event was already handed off to, or None: a bug run
-    (handed.json), or a design run that took the event's "design needed" record (launch --design --issue). Whatever
+def started_run(repo, number, event_id):
+    """The card of a registered run that this approval event was already started for, or None: a bug run
+    (started.json), or a design run that took the event's "design needed" record (launch --design --issue). Whatever
     became of that run since (done, retired, archived), the same event never starts another: a relabel does."""
-    for file in sorted([*core.intake_dir().glob(f"*/{HANDED}"), *core.intake_dir().glob(f"*/{NEEDED}")]):
+    for file in sorted([*core.intake_dir().glob(f"*/{STARTED}"), *core.intake_dir().glob(f"*/{NEEDED}")]):
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):
@@ -369,10 +369,10 @@ def close_needed(file, rec):
 
 def start_issue(repo, issue, card, event, auto=None):
     """Start what a newly approved issue gets. (prompt state, pane) from the old builder's launch, True from a
-    handed-off route, None after blocking the card."""
-    if not handed_off():
+    sandboxed route, None after blocking the card."""
+    if not sandboxed():
         return launch(repo, issue, card, event, auto)
-    started = (hand_off_bug(repo, issue, card, event) if auto or is_bug(issue)
+    started = (start_bug_run(repo, issue, card, event) if auto or is_bug(issue)
                else need_design(repo, issue, card, event))
     if started:
         replace_needed(repo, issue["number"], card)
@@ -397,7 +397,7 @@ def replace_needed(repo, number, card):
             print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
 
 
-def hand_off_failed(repo, number, card, what, error):
+def start_failed(repo, number, card, what, error):
     """Name the failure and block the card once, with the retry. Not called `failed`: intake() has a local of that name."""
     from . import runs
 
@@ -410,9 +410,9 @@ def hand_off_failed(repo, number, card, what, error):
             launcher.report_failure(card, what, core.LaunchError(f"{said}. To retry: {retry}"))
 
 
-def hand_off_bug(repo, issue, card, event=None):
+def start_bug_run(repo, issue, card, event=None):
     """A labelled bug: a --bug run on the issue's own card, with the issue as quoted data (adhoc.launch_run). The
-    approval event is recorded first, so a run it started is never started again under it (handed)."""
+    approval event is recorded first, so a run it started is never started again under it (started_run)."""
     from . import adhoc, pipeline, runs
 
     number = issue["number"]
@@ -423,7 +423,7 @@ def hand_off_bug(repo, issue, card, event=None):
         # A relabel after a run that is done (issue_run let it through) still finds the issue's own branch held by
         # that run until its card is archived: the new run gets a branch of its own.
         if event is not None:
-            core.save_json(core.intake_dir() / card / HANDED, {"card": card, "repo": repo, "issue": number,
+            core.save_json(core.intake_dir() / card / STARTED, {"card": card, "repo": repo, "issue": number,
                                                               "event": event["id"]})
         own = f"{config.settings['branch_prefix']}{number}"
         branch = (f"fix/issue-{number}-{re.sub(r'[^a-z0-9._-]', '', card.lower().removeprefix('t_'))}"
@@ -431,8 +431,8 @@ def hand_off_bug(repo, issue, card, event=None):
         run = adhoc.launch_run(config.repos()[repo][0], branch, issue["title"], None, bug=pipeline.BUG_FROM_ISSUE,
                                issue=number, card=card)
     except runs.ERRORS as error:
-        return hand_off_failed(repo, number, card, "hand-off", error)
-    print(f"{repo}#{number} task {card} handed off as a bug (first prompt: {run.get('state')})")
+        return start_failed(repo, number, card, "run start", error)
+    print(f"{repo}#{number} task {card} started as a bug run (first prompt: {run.get('state')})")
     return True
 
 
@@ -454,7 +454,7 @@ def need_design(repo, issue, card, event):
                 f"{cue_text} ledger {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",
                 cue_text[:200], made=lambda cue: core.save_json(directory / NEEDED, {**record, "cue": cue}))
     except runs.ERRORS as error:
-        return hand_off_failed(repo, number, card, "design-needed card", error)
+        return start_failed(repo, number, card, "design-needed card", error)
     print(f"{repo}#{number} task {card}: design needed")
     return True
 
@@ -584,8 +584,8 @@ def intake(repo, dry=False):
                 print(f"{repo}#{number} skipped: approval event {event['id']} already resolved; a new label event "
                       f"is needed")
                 continue
-            if (took := handed(repo, number, event["id"])):
-                print(f"{repo}#{number} skipped: approval event {event['id']} already handed off to run {took}; a new "
+            if (took := started_run(repo, number, event["id"])):
+                print(f"{repo}#{number} skipped: approval event {event['id']} already started run {took}; a new "
                       f"label event is needed")
                 continue
             if (busy := issue_run(repo, number)):
@@ -595,8 +595,8 @@ def intake(repo, dry=False):
                 print(f"{repo}#{number} would judge against "
                       + ", ".join(f"#{c['issue']}" for c in hold.live(repo)))
                 continue
-            if dry and handed_off():
-                print(f"{repo}#{number} would {'hand off as a bug' if auto or is_bug(issue) else 'ask for a design'}"
+            if dry and sandboxed():
+                print(f"{repo}#{number} would {'start a bug run' if auto or is_bug(issue) else 'ask for a design'}"
                       f"{' (automatic)' if auto else ''}: {repo}#{number}@{event['id']}")
                 continue
             if dry:
@@ -637,7 +637,7 @@ def intake(repo, dry=False):
                 failed = True
                 continue
             if launched is True:
-                continue  # the handed-off routes print their own line
+                continue  # the sandboxed routes print their own line
             state, pane = launched
             print(f"{repo}#{number} task {task['id']} pane {pane} (first prompt: {state})")
         except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:

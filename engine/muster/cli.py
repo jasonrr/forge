@@ -39,7 +39,7 @@ def setup(parser):
     p.add_argument("--design", default=None,
                    help="write the plan from this approved design with a walled planner, then run it (muster/pipeline.py)")
     p.add_argument("--bug", default=None,
-                   help="hand off a bug report: a debugger that is shut in finds the root cause, you choose fix it or "
+                   help="start a run for a bug report: a debugger that is shut in finds the root cause, you choose fix it or "
                         "leave it, and a fix is planned and built from it")
     p.add_argument("--issue", type=int, default=None, help="tie the run to this issue: its pull request body ends Closes #<n>")
     p.add_argument("--mode", default=None, choices=["ask", "auto", "yolo"],

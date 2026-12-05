@@ -61,7 +61,7 @@ Issues opened by a bot listed in `auto_approvers` can be approved by that bot; s
 re-applying only its own label does not. When no entry matches, only you can approve.
 
 Steps 3 to 5 are the old builder's route. With an agent kind that has roles (`claude` or `codex`), a labelled issue
-is handed off instead, shut in:
+starts a sandboxed run instead, shut in:
 
 - A bug (the `bug_label`, or an automatic approval) gets a `--bug` run on the issue's own card, with the issue as
   quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
@@ -74,14 +74,14 @@ is handed off instead, shut in:
   was sent; a record a killed tick left half done is finished by the next tick. It skips an issue that a live run
   (card ready or blocked) already names before making any card. A run whose card is done does not mute a deliberate
   relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
-- A label event that a run was handed off under never starts another, whatever became of that run (done, retired by
-  cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/handed.json`), or a design
+- A label event that a run was started under never starts another, whatever became of that run (done, retired by
+  cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/started.json`), or a design
   run that took the event's "design needed" record (`<intake dir>/<card>/needed.json`, `launch --design --issue`).
 - A "design needed" record whose issue left the open labelled list, and that no run took, is closed: both cards
   archived, the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
   newer record.
 - The issue's card is subscribed before anything else is tried, so a block on it reaches you.
-- A failed hand-off blocks the issue's card, and the block says how to retry: `muster recover <card>` when the run
+- A failed run start blocks the issue's card, and the block says how to retry: `muster recover <card>` when the run
   was registered, otherwise remove the label, wait one tick (which closes a "design needed" record), and apply it
   again, which is a new label event and so a new card.
 
@@ -162,7 +162,7 @@ What the wall does not cover:
 
 #### Pipeline runs
 
-`--bug <file>` hands off a bug report. A debugger that is shut in finds the root cause, and one request with the
+`--bug <file>` starts a run for a bug report. A debugger that is shut in finds the root cause, and one request with the
 header `Root cause` shows it to you: it takes `Fix it`, `Leave it` or a typed note. `Leave it` ends the run with
 nothing built. `Fix it`, or a note, makes the root cause the design, and the run goes on as `--design` does.
 
@@ -518,7 +518,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
 - **Ad-hoc builder:** `launch-envelope.md` wraps your brief plus `ad-hoc-run.md`, which includes the same
   `ask-the-human.md`, `dependency-setup.md`, `builder-workflow.md`, production note and `activation-handoff.md`.
 - **Later in a run:** `build-revision.md` (with `build-revision-issue.md` or `build-revision-ad-hoc.md`),
-  `revision-nudge.md`, `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-handoff.md`.
+  `revision-nudge.md`, `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-report.md`.
 - **Your Hermes agent:** `skills/coordinate/SKILL.md`, `prompts/standards/review.md` and
   `prompts/standards/design.md` are the skills `muster:coordinate`, `muster:review` and `muster:design`. `design-review-cue.md` and
   `cleanup-warning-cue.md` route a card's wake to the right skill.

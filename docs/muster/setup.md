@@ -118,7 +118,7 @@ or malformed.
 | `worktrees` | `~/.herdr/worktrees` | herdr's worktree directory, which herdr-core shares. Orca uses its own, `~/orca/workspaces`. |
 | `branch_prefix` | `muster/` | Issue branches are named `<prefix><issue number>`. Must be non-empty and used only by Muster, because cleanup treats worktrees on those branches as its own. |
 
-With an agent kind that has roles on your host (Claude Code or Codex; pi or omp on herdr-core), a labelled bug is handed off to a debugger run and any
+With an agent kind that has roles on your host (Claude Code or Codex; pi or omp on herdr-core), a labelled bug starts a debugger run and any
 other labelled issue waits for a design you write with the coordinator; see
 [issue runs](reference.md#issue-runs). Both need `srt` (see [roles](#roles)). Without it the issue's card is
 blocked and says so.

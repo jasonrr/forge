@@ -83,7 +83,7 @@ _MODEL = re.compile(r"^\s*(?:-\s*)?\*\*Model:\*\*\s*`?(\w+)`?")
 _VERIFY = re.compile(r"^\s*(?:-\s*)?\*\*Verify:\*\*\s*(.+)$")
 _LENS = re.compile(r"^- ([a-z][a-z0-9-]*):\s*(.+)$")
 _DESIGN = re.compile(r"^\*\*Design:\*\*\s*`?docs/decisions/([A-Za-z0-9][A-Za-z0-9._-]*\.md)`?")
-# Each refusal below is a stop that happened in a handed-off run (docs/decisions/2026-11-30-compounding-runs.md).
+# Each refusal below is a stop that happened in a sandboxed run (docs/decisions/2026-11-30-compounding-runs.md).
 _K_FILTER = re.compile(r"(?:^|\s)-k")
 _RUNNER = re.compile(r"(?:^|[\s/])(?:pytest|test-engine\.sh|node --test|npm test|npm run test)(?=\s|$)([^;|&]*)")
 _BARE_MKTEMP = re.compile(r"\bmktemp\b(?![^;|&)`]*XXX)")
@@ -536,7 +536,7 @@ def branch_brief(lens, base, out, note=None, unfixed=()):
 
 def checklist(tasks, link=None):
     """link: the plan's URL on the branch; each line then links its task."""
-    head = "Handed off. Each task was written by a coder that is shut in, tested and committed, then checked by a reviewer that is shut in."
+    head = "A sandboxed run. Each task was written by a coder that is shut in, tested and committed, then checked by a reviewer that is shut in."
     lines = []
     for t in tasks:  # a title an agent wrote: a code span, so it neither mentions a person nor links anywhere
         title = "`" + " ".join(t["title"].replace("`", "").split())[:120] + "`"
@@ -1959,7 +1959,7 @@ def skip(run, state):
 
 
 def saved(card):
-    """Where a run with no pull request keeps its design and plan: adhoc.take_drafts removed the ones it was handed."""
+    """Where a run with no pull request keeps its design and plan: adhoc.take_drafts removed the ones it was given."""
     return "".join(f" The {name} is saved in {runs.run_dir(card) / name}.md." for name in ("design", "plan")
                    if (runs.run_dir(card) / f"{name}.md").is_file())
 
@@ -2187,7 +2187,7 @@ def await_orchestrator(run, state, req):
     elif ans["choice"] == "ask":
         why = f"it handed this to you, saying: {ans['reason']}" if ans["reason"] else "it handed this to you"
     elif not orchestrator.may(orchestrator.mode(run), asking["header"], asking["class"], ans["choice"]):
-        why = f"it chose {ans['choice']}, which this run leaves to you (handed off at {orchestrator.mode(run)})"
+        why = f"it chose {ans['choice']}, which this run leaves to you (started at mode {orchestrator.mode(run)})"
     else:
         return apply_answer(run, state, req, ans)
     hand_up(run, state, req, why, ans)
