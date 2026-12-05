@@ -7,7 +7,7 @@ A code factory for coding agents. One request in, a reviewed PR out:
 3. `/forge:build` — task by task with fresh subagents, TDD, per-task review. The ledger is a draft PR checklist.
 4. `/forge:review-branch` — adversarial whole-branch review; p1s fixed on the PR, p2/p3 become issues.
 
-Also `/forge:start` (the entry point: an issue or a brief in, the right loop skill out), `/forge:shelve` (park a track as an issue), `/forge:debug` (root cause first) and `/forge:setup` (consent-gated session routing + reviewer lenses, written to `.claude/dev-loop.md`).
+Also `/forge:start` (the entry point: an issue or a brief in, the right loop skill out), `/forge:pause` (pause a track as an issue), `/forge:debug` (root cause first) and `/forge:setup` (consent-gated session routing + reviewer lenses, written to `.claude/dev-loop.md`).
 
 State lives in git and GitHub only. Requires `gh` logged in and a GitHub remote.
 
@@ -44,7 +44,7 @@ The dev-loop skills used to ship inside the [tally](https://github.com/jasonrr/h
 
 ## Herdr work panel
 
-In the Herdr desktop app, a bundled mod shows your forge work: a **Home** tab across every repo (waiting on you, in flight including drafts on main, planned, done), a **track pane** per worktree (design / plan / PR / issues, Shelve), a per-repo **backlog**, and a **Start work** dialog. Start work and Shelve run forge's start and shelve skills in an agent tab, in that agent's own syntax (`/forge:start` in Claude Code, `$forge:start` in Codex, `/skill:start` in pi and omp; any other agent gets the request in plain words). The ▾ beside each button that runs a forge skill picks the agent; it defaults to the agent already on that track, else Herdr's most-picked installed agent.
+In the Herdr desktop app, a bundled mod shows your forge work: a **Home** tab across every repo (waiting on you, in flight including drafts on main, planned, done), a **track pane** per worktree (design / plan / PR / issues, Pause), a per-repo **backlog**, and a **Start work** dialog. Start work and Pause run forge's start and pause skills in an agent tab, in that agent's own syntax (`/forge:start` in Claude Code, `$forge:start` in Codex, `/skill:start` in pi and omp; any other agent gets the request in plain words). The ▾ beside each button that runs a forge skill picks the agent; it defaults to the agent already on that track, else Herdr's most-picked installed agent.
 
 Home also shows the backlog of the repo whose space it is open in. Every view paints from its last result at once and refreshes behind it. Home lists every repo behind an open space or a `~/.herdr/worktrees` entry; to keep a repo on Home with neither, add its path to `~/.config/herdr-app/forge-repos` (one per line, `#` comments, `~` allowed).
 
