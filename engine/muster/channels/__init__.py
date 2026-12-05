@@ -19,7 +19,7 @@ tests/test_channels.py is its test):
 - `release(rid)`, `release_ended(live)`, `track(req)`: the in-process state of a request (no-ops on Slack).
 - `async reply(event) -> dict | None`: pre_gateway_dispatch; {"action": "skip"} when muster took the message.
 - `async steps()`: one lifecycle pass over the conversations (topics, threads).
-- `async show(ledger, line, saved) -> dict | None | False`: the run's one status message (muster.progress): post
+- `async show(run_card, line, saved) -> dict | None | False`: the run's one status message (muster.progress): post
   it once or edit it; {mid, thread} once shown, None when it cannot be shown yet (nothing sent), False when the
   platform refused (tried again after progress.RETRY). Raises only when a post's outcome is unknown.
 
@@ -52,7 +52,7 @@ files and fails on any other). A second host supplies exactly these.
 
 Not in the host: Telegram uses more of Hermes (ctx.register_telegram_handler, tools.clarify_gateway, tools.approval,
 the adapter's send, edit_message, send_exec_approval and bot, and the private names in muster/hermes_private.py), so
-it runs on Hermes only. Outside these three files muster also reaches Hermes for the ledger and its notifier
+it runs on Hermes only. Outside these three files muster also reaches Hermes for the run card and its notifier
 (core.kanban, core.subscribe), the profile and paths (core.operating_profile), redaction (core.display) and gateway
 readiness (decisions.gateway_up); a second host answers those in core and decisions, not here.
 """

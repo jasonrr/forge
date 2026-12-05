@@ -66,7 +66,7 @@ def setup(parser):
     p.add_argument("--orchestrator", action="store_true", help="set by the run's orchestrator session's own hooks")
     sub.add_parser("cleanup", help="close finished workspaces").add_argument("--dry-run", action="store_true")
     p = sub.add_parser("recommend", help="record the coordinator's recommendation on a finished build")
-    p.add_argument("ledger")
+    p.add_argument("run_card", metavar="run-card")
     p.add_argument("--pr", required=True)
     p.add_argument("--head", required=True)
     p.add_argument("--choice", required=True, choices=["merge", "send-back", "nothing"])
@@ -78,7 +78,7 @@ def setup(parser):
     p.add_argument("--activation", required=True, help="file with the checked activation handoff; its text is "
                                                          "'none: <why>' when there is nothing to activate")
     p = sub.add_parser("recommend-design", help="record the coordinator's review of one proposal version")
-    p.add_argument("ledger")
+    p.add_argument("run_card", metavar="run-card")
     p.add_argument("--proposal", required=True, help="v<n>:<sha>, as in the design review card's heading")
     p.add_argument("--choice", required=True, choices=["approve", "revise", "judgment"])
     p.add_argument("--review", required=True, help="file with the review text")

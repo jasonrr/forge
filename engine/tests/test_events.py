@@ -1,4 +1,4 @@
-"""events: hooks in a muster pane open one wait card per wait and move the ledger at most once each way."""
+"""events: hooks in a muster pane open one wait card per wait and move the run card at most once each way."""
 
 import argparse
 import hashlib
@@ -105,7 +105,7 @@ def verbs(state):
     return [c[4] for c in state["calls"] if c[:2] == ["hermes", "kanban"] and c[4] not in ("show", "notify-list")]
 
 
-def test_a_wait_opens_a_subscribed_blocked_wait_card_and_leaves_the_ledger_alone(board, monkeypatch, capsys):
+def test_a_wait_opens_a_subscribed_blocked_wait_card_and_leaves_the_run_card_alone(board, monkeypatch, capsys):
     assert hook(monkeypatch, "notification") == 0
     assert verbs(board) == ["create", "notify-subscribe", "block"]
     assert board["cards"] == {"t_abc123": "ready", "t_wait1": "blocked"}
@@ -114,7 +114,7 @@ def test_a_wait_opens_a_subscribed_blocked_wait_card_and_leaves_the_ledger_alone
     assert block[9] == "Claude is waiting for your input"
     create = next(c for c in board["calls"] if c[4:5] == ["create"])
     assert create[create.index("--idempotency-key") + 1].startswith("t_abc123:wait:")
-    assert "ledger t_abc123" in create[create.index("--body") + 1]
+    assert "run card t_abc123" in create[create.index("--body") + 1]
     assert (board["git_dir"] / core.WAIT_KIND).read_text() == "t_wait1"
     assert capsys.readouterr().out == ""  # hook stdout can reach the agent's context
 
@@ -178,7 +178,7 @@ def test_clear_ends_a_session_but_does_not_block(board, monkeypatch):
     assert verbs(board) == []
 
 
-def test_session_end_blocks_a_ready_ledger_only(board, monkeypatch):
+def test_session_end_blocks_a_ready_run_card_only(board, monkeypatch):
     assert hook(monkeypatch, "session-end", reason="prompt_input_exit") == 0
     assert board["cards"]["t_abc123"] == "blocked"
     assert next(c for c in board["calls"] if c[4:5] == ["block"])[-1] == (
@@ -208,19 +208,19 @@ def test_done_wakes_the_coordinator_without_a_ping_and_a_later_block_pings_again
     """The completion's "PR opened · is reviewing" ping would stay in the thread after the decision card."""
     assert done(PR) == 0
     assert moves(board, "t_abc123") == ["wake", "complete"]
-    board["cards"]["t_abc123"] = "ready"  # say a reopened ledger: its block must ping the human again
+    board["cards"]["t_abc123"] = "ready"  # say a reopened run card: its block must ping the human again
     assert hook(monkeypatch, "session-end", reason="logout") == 0
     assert moves(board, "t_abc123") == ["wake", "complete", "notify+wake", "block"]
 
 
-def test_done_completes_a_blocked_ledger_directly_and_archives_an_open_wait(board, monkeypatch):
+def test_done_completes_a_blocked_run_card_directly_and_archives_an_open_wait(board, monkeypatch):
     hook(monkeypatch, "notification")
     board["cards"]["t_abc123"] = "blocked"
     assert done(PR) == 0
     assert board["cards"] == {"t_abc123": "done", "t_wait1": "archived"}
 
 
-def test_done_on_a_ledger_in_triage_fails_loudly(board, monkeypatch, capsys):
+def test_done_on_a_run_card_in_triage_fails_loudly(board, monkeypatch, capsys):
     board["cards"]["t_abc123"] = "triage"
     assert done(PR) == 1
     assert "triage" in capsys.readouterr().err
@@ -416,14 +416,14 @@ def test_a_question_after_done_still_pages(board, monkeypatch):
     assert board["cards"] == {"t_abc123": "done", "t_wait1": "blocked"}
 
 
-def test_no_wait_card_once_the_ledger_is_archived(board, monkeypatch):
+def test_no_wait_card_once_the_run_card_is_archived(board, monkeypatch):
     board["cards"]["t_abc123"] = "archived"
     assert hook(monkeypatch, "notification") == 0
     assert verbs(board) == []
     assert not (board["git_dir"] / core.WAIT_KIND).exists()
 
 
-def test_a_wait_opens_while_the_ledger_is_blocked(board, monkeypatch):
+def test_a_wait_opens_while_the_run_card_is_blocked(board, monkeypatch):
     board["cards"]["t_abc123"] = "blocked"
     assert hook(monkeypatch, "notification") == 0
     assert board["cards"]["t_wait1"] == "blocked"
@@ -483,7 +483,7 @@ def test_an_intake_wait_card_keeps_its_issue_title_and_body(board, monkeypatch):
     create = next(c for c in board["calls"] if c[4:5] == ["create"])
     assert create[-1] == "acme/app#397 waiting for you"
     assert create[create.index("--body") + 1] == (
-        "Waiting for you. ledger t_abc123 | issue https://github.com/acme/app/issues/397"
+        "Waiting for you. run card t_abc123 | issue https://github.com/acme/app/issues/397"
         f" | pane p_agent | worktree /wt\n{core.PROVENANCE}")
 
 
@@ -530,7 +530,7 @@ def test_a_stop_with_a_links_file_without_a_card_still_exits_0(board, monkeypatc
     assert capsys.readouterr().out == ""
 
 
-def test_done_marks_review_ready_only_once_the_ledger_reads_done(board, monkeypatch):
+def test_done_marks_review_ready_only_once_the_run_card_reads_done(board, monkeypatch):
     progress.launched("t_abc123", "/launch", "sha")
     board["head"] = "other"
     assert done(PR) == 1
@@ -608,7 +608,7 @@ def test_done_that_cannot_land_is_queued_exits_1_and_the_flush_completes_it(boar
     assert board["cards"]["t_abc123"] == "done" and runs.pending("t_abc123") == []
 
 
-def test_a_queued_event_of_an_archived_ledger_is_dropped(board, monkeypatch):
+def test_a_queued_event_of_an_archived_run_card_is_dropped(board, monkeypatch):
     board["fail"]["block"] = 2
     hook(monkeypatch, "session-end")
     board["cards"]["t_abc123"] = "archived"
@@ -616,7 +616,7 @@ def test_a_queued_event_of_an_archived_ledger_is_dropped(board, monkeypatch):
     assert runs.pending("t_abc123") == [] and board["blocks"] == {}
 
 
-def test_a_queued_prompt_of_an_archived_ledger_still_closes_the_wait_card_it_opened(board, monkeypatch):
+def test_a_queued_prompt_of_an_archived_run_card_still_closes_the_wait_card_it_opened(board, monkeypatch):
     hook(monkeypatch, "notification")
     board["fail"]["archive"] = 2
     hook(monkeypatch, "prompt")
@@ -640,7 +640,7 @@ def test_a_tool_use_with_nothing_open_writes_nothing(board, monkeypatch):
 
 def test_tool_uses_behind_a_stuck_queue_add_one_prompt_at_most(board, monkeypatch, capsys):
     board["cards"]["t_abc123"] = "triage"
-    assert done(PR) == 1  # the approved wedge: done on a triage ledger waits for a person
+    assert done(PR) == 1  # the approved wedge: done on a triage run card waits for a person
     hook(monkeypatch, "notification")
     for _ in range(5):
         hook(monkeypatch, "prompt")
@@ -674,20 +674,20 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
-def test_a_proposal_is_one_ledger_comment_and_the_next_ask_carries_it_and_every_option(board, monkeypatch, tmp_path, capsys):
+def test_a_proposal_is_one_run_card_comment_and_the_next_ask_carries_it_and_every_option(board, monkeypatch, tmp_path, capsys):
     text = "## Approach\nA propose hook.\n## Non-goals\nNo auto-approval."
     assert propose(tmp_path, text) == 0
     head = f"Proposal v1 {sha(text)}"
-    assert capsys.readouterr().out == f"proposal: {head} on ledger t_abc123\n"
+    assert capsys.readouterr().out == f"proposal: {head} on run card t_abc123\n"
     assert board["comments"]["t_abc123"] == [f"{head}\n\n{text}"]
     assert ask(monkeypatch) == 0
     shown = json.loads(core.kanban("show", "t_wait1", "--json"))["task"]["body"]
-    assert "ledger t_abc123 | issue https://github.com/acme/app/issues/397 | pane p_agent" in shown  # provenance kept
-    assert f"# {head} (also on ledger t_abc123" in shown and shown.endswith(text)
+    assert "run card t_abc123 | issue https://github.com/acme/app/issues/397 | pane p_agent" in shown  # provenance kept
+    assert f"# {head} (also on run card t_abc123" in shown and shown.endswith(text)
     assert "## Approve this design, as described above?" in shown
     assert "- Approve (Recommended): Build it as proposed." in shown and "\n    a\n    b" in shown
     reason = next(c for c in board["calls"] if c[4:5] == ["block"])[-1]
-    assert reason == (f"Approve this design, as described above?\n{head}: full text on this card and ledger t_abc123.")  # the ping stays short: the text is on the cards
+    assert reason == (f"Approve this design, as described above?\n{head}: full text on this card and run card t_abc123.")  # the ping stays short: the text is on the cards
 
 
 def test_a_revision_is_a_new_version_the_old_one_stays_and_the_next_ask_names_the_new_one(board, monkeypatch, tmp_path):
@@ -717,7 +717,7 @@ def test_each_proposal_version_wakes_the_coordinator_once_in_the_run_topic(board
     head = f"Proposal v1 {sha(first)}"
     assert board["keys"][f"design:t_abc123:v1:{sha(first)}"] == "t_design1"
     body = board["bodies"]["t_design1"]
-    assert body.startswith(f"Design review; {core.REVIEW_CUE}. ledger t_abc123 | {head}\n")  # the pin, in the body
+    assert body.startswith(f"Design review; {core.REVIEW_CUE}. run card t_abc123 | {head}\n")  # the pin, in the body
     assert body.endswith(first)  # the pinned text
     subscribe = next(c for c in board["calls"] if c[4:6] == ["notify-subscribe", "t_design1"])
     # no ping: the run's status message says the review started (progress.state); a ping would stay after the card
@@ -735,7 +735,7 @@ def test_each_proposal_version_wakes_the_coordinator_once_in_the_run_topic(board
     assert len(completes(board, "t_design1")) == 1
 
 
-def test_a_proposal_already_on_the_ledger_still_wakes_the_coordinator(board, tmp_path):
+def test_a_proposal_already_on_the_run_card_still_wakes_the_coordinator(board, tmp_path):
     (events.proposals("t_abc123")).mkdir(parents=True)
     (events.proposals("t_abc123") / "v1.md").write_text("the plan")
     board["comments"]["t_abc123"] = [f"Proposal v1 {sha('the plan')}\n\nthe plan"]  # posted by a killed attempt
@@ -766,7 +766,7 @@ def test_a_proposal_comment_the_board_ignored_is_reported_and_not_armed(board, m
     real = core.run
     monkeypatch.setattr(core, "run", lambda argv: "" if argv[4:5] == ["comment"] else real(argv))
     assert propose(tmp_path, "the plan") == 1
-    assert "did not read back on ledger t_abc123" in capsys.readouterr().err
+    assert "did not read back on run card t_abc123" in capsys.readouterr().err
     assert not (events.proposals("t_abc123") / "armed").exists()
 
 
@@ -805,7 +805,7 @@ def test_propose_redacts_a_github_token(board, tmp_path):
     assert board["comments"]["t_abc123"][0].endswith("use [redacted] to push")
 
 
-def test_propose_on_an_archived_ledger_says_it_was_not_posted(board, tmp_path, capsys):
+def test_propose_on_an_archived_run_card_says_it_was_not_posted(board, tmp_path, capsys):
     board["cards"]["t_abc123"] = "archived"
     assert propose(tmp_path, "the plan") == 1
     assert "archived: not posted" in capsys.readouterr().err and "t_abc123" not in board["comments"]
@@ -847,7 +847,7 @@ def denied(capsys):
 def test_an_approval_request_without_a_saved_proposal_is_denied_before_its_dialog(board, monkeypatch, capsys):
     assert ask(monkeypatch) == 0
     why = denied(capsys)
-    assert why.startswith("No proposal is saved on the ledger card") and "muster hook propose <file>" in why
+    assert why.startswith("No proposal is saved on the run card") and "muster hook propose <file>" in why
     assert "t_wait1" not in board["cards"] and not runs.pending("t_abc123")  # nothing queued, nothing pinged
 
 
@@ -908,7 +908,7 @@ def test_a_pinned_request_that_finds_a_wait_open_at_delivery_keeps_its_proposal_
     assert json.loads(events.proposals("t_abc123").joinpath("armed").read_text()) == pin
 
 
-def test_a_proposal_not_yet_on_the_ledger_is_not_armed_and_the_flush_posts_it_once(board, monkeypatch, tmp_path, capsys):
+def test_a_proposal_not_yet_on_the_run_card_is_not_armed_and_the_flush_posts_it_once(board, monkeypatch, tmp_path, capsys):
     board["fail"]["comment"] = 2
     assert propose(tmp_path, "the plan") == 1
     assert "comment failed (queued for the flush)" in capsys.readouterr().err
@@ -1164,7 +1164,7 @@ def test_a_replayed_done_entry_makes_no_second_card(board, monkeypatch, tmp_path
 
 def test_done_without_a_send_back_neither_verifies_nor_makes_a_card(board, monkeypatch, tmp_path):
     answer = verified(monkeypatch, tmp_path, board)
-    for req in decisions.for_ledger("t_abc123"):
+    for req in decisions.for_run_card("t_abc123"):
         decisions.update(req["id"], outcome="Not sent")
     assert done(PR) == 0
     assert answer["calls"] == [] and verbs(board).count("create") == 0
@@ -1199,11 +1199,11 @@ def test_an_unreported_failure_does_not_hold_a_later_wait(board, monkeypatch, tm
     assert board["cards"]["t_wait1"] == "blocked" and runs.pending("t_abc123") == []
 
 
-# -- run topics (#24): every card of a run is subscribed in its ledger's conversation ----------------
+# -- run topics (#24): every card of a run is subscribed in its run_card's conversation ----------------
 
-def test_a_wait_card_and_a_review_card_subscribe_in_the_ledgers_conversation(board, monkeypatch, tmp_path):
+def test_a_wait_card_and_a_review_card_subscribe_in_the_run_cards_conversation(board, monkeypatch, tmp_path):
     seen = []
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None, mode=None: seen.append((card, ledger)))
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None, mode=None: seen.append((card, run_card)))
     assert hook(monkeypatch, "notification") == 0
     verified(monkeypatch, tmp_path, board)
     assert done(PR) == 0

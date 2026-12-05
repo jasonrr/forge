@@ -20,7 +20,7 @@ def task_rows(board_db):
     and :885; Hermes at 831a873993). `hermes kanban list --json` carries
     neither the key nor the block kind, and it writes to the board. Upstream issue: drafted here, not filed.
     "Add idempotency_key and block_kind to `hermes kanban list --json`, and let that call leave the board unwritten."
-    tests/test_kanban_contract.py test_status_cards_reads_both_ledgers_alike checks this against the real CLI.
+    tests/test_kanban_contract.py test_status_cards_reads_both_backends_alike checks this against the real CLI.
     """
     with contextlib.closing(sqlite3.connect(f"file:{board_db}?mode=ro", uri=True)) as db:
         return db.execute("SELECT id, title, status, idempotency_key, block_kind FROM tasks "

@@ -187,22 +187,22 @@ def test_answering_twice_says_so(home, capsys):
 
 
 def test_a_design_card_without_a_request_is_a_review_until_one_exists(home, capsys, monkeypatch):
-    monkeypatch.setattr(events, "versions", lambda ledger: [1])
+    monkeypatch.setattr(events, "versions", lambda run_card: [1])
     made = card(f"design:t_1:v1:{PROPOSAL['sha']}", "done")
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert reviews == [{"kind": "design", "ledger": "t_1", "proposal": f"v1:{PROPOSAL['sha']}", "card": made["id"]}]
+    assert reviews == [{"kind": "design", "run_card": "t_1", "proposal": f"v1:{PROPOSAL['sha']}", "card": made["id"]}]
     decisions.create("design", "t_1", proposal=PROPOSAL)
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
 def test_a_superseded_design_card_is_not_a_review(home, capsys, monkeypatch):
-    monkeypatch.setattr(events, "versions", lambda ledger: [1, 2])
+    monkeypatch.setattr(events, "versions", lambda run_card: [1, 2])
     card(f"design:t_1:v1:{PROPOSAL['sha']}", "done")
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
 def test_a_design_the_builder_was_asked_directly_is_not_a_review(home, capsys, monkeypatch):
-    monkeypatch.setattr(events, "versions", lambda ledger: [1])
+    monkeypatch.setattr(events, "versions", lambda run_card: [1])
     card(f"design:t_1:v1:{PROPOSAL['sha']}", "done")
     rid = question(proposal=PROPOSAL)["id"]
     decisions.transition(rid, ("open",), "answered", answer={})
@@ -214,11 +214,11 @@ def test_a_finished_run_without_a_build_request_is_a_review(home, capsys):
     (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
     (config.data_dir() / "runs" / made["id"] / "run.json").write_text("{}")
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert [(r["kind"], r["ledger"]) for r in reviews] == [("build", made["id"])]
+    assert [(r["kind"], r["run_card"]) for r in reviews] == [("build", made["id"])]
     unfinished = card("working")  # a run whose card is not done yet is not a review
     (config.data_dir() / "runs" / unfinished["id"]).mkdir(parents=True)
     (config.data_dir() / "runs" / unfinished["id"] / "run.json").write_text("{}")
-    assert [r["ledger"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]] == [made["id"]]
+    assert [r["run_card"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]] == [made["id"]]
     decisions.create("build", made["id"], head="h")
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
@@ -228,7 +228,7 @@ def test_a_closed_run_is_still_a_review_until_a_request_exists(home, capsys):
     (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
     (config.data_dir() / "runs" / made["id"] / "run.json").write_text('{"closed": true}')
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert [(r["kind"], r["ledger"]) for r in reviews] == [("build", made["id"])]
+    assert [(r["kind"], r["run_card"]) for r in reviews] == [("build", made["id"])]
 
 
 def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys):
@@ -236,7 +236,7 @@ def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys)
     core.save_json(core.intake_dir() / "t_1" / "needed.json",
                    {"card": "t_1", "repo": "o/r", "issue": 7, "title": "Add a page", "event": 1, "cue": made["id"]})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert reviews == [{"kind": "design-needed", "ledger": "t_1", "card": made["id"], "repo": "o/r", "issue": 7,
+    assert reviews == [{"kind": "design-needed", "run_card": "t_1", "card": made["id"], "repo": "o/r", "issue": 7,
                         "title": "Add a page"}]
     assert "--design FILE --issue N" in next(line for line in run(capsys, "decisions", "list")[1].splitlines()
                                               if line.startswith("Next:"))
@@ -245,7 +245,7 @@ def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys)
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
-def test_a_malformed_review_key_and_a_foreign_ledger_file_are_skipped(home, capsys):
+def test_a_malformed_review_key_and_a_foreign_run_card_file_are_skipped(home, capsys):
     card("review:abc")
     made = card("ok", "done")
     (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
@@ -254,13 +254,13 @@ def test_a_malformed_review_key_and_a_foreign_ledger_file_are_skipped(home, caps
     (root / "junk.json").write_text("{not json")
     (root / "t_00000000.json").write_text("{}")  # no created_at
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert [r["ledger"] for r in reviews] == [made["id"]]
+    assert [r["run_card"] for r in reviews] == [made["id"]]
 
 
 def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, capsys):
     made = card("review:t_1:abc123")
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert reviews == [{"kind": "build", "ledger": "t_1", "head": "abc123", "card": made["id"]}]
+    assert reviews == [{"kind": "build", "run_card": "t_1", "head": "abc123", "card": made["id"]}]
     decisions.create("build", "t_1", head="older")  # a request for another head does not cover it
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == reviews
     decisions.create("build", "t_1", head="abc123")
@@ -538,4 +538,4 @@ def test_a_finished_debugger_run_is_not_a_build_to_review(home):
     record.write_text('{"role": "debugger"}')
     assert inbox.reviews(cards) == []
     record.write_text('{"role": "coder"}')
-    assert [r["ledger"] for r in inbox.reviews(cards)] == [made["id"]]
+    assert [r["run_card"] for r in inbox.reviews(cards)] == [made["id"]]

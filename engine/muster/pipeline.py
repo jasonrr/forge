@@ -1524,7 +1524,7 @@ def ask_root_cause(run, state):
     if state.get("design"):
         return goto(run, state, "plan")
     if not state["request"]:
-        req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
+        req = next((r for r in decisions.for_run_card(card, "question") if r.get("held")
                     and r["status"] in ("open", "answered") and r["questions"][0].get("header") == ROOT_HEADER), None)
         if req is None:
             cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
@@ -1799,7 +1799,7 @@ def stop(run, state, why, code=None, unpushed=False):
     klass = orchestrator.classify(code, unpushed)
     held, note = holds(run, state, QUESTION_HEADER, klass)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
-    req = next((r for r in decisions.for_ledger(card, "question") if r.get("held")
+    req = next((r for r in decisions.for_run_card(card, "question") if r.get("held")
                 and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
     if req is None:
         pick = f"Muster would pick Retry: {retry_because(code, again)}"
@@ -2308,7 +2308,7 @@ def build_merge(run, state, ans):
     from . import release  # lazy: release imports adhoc
 
     pr, head = state["pr"], state["verdict"]["head"]
-    made = [r for r in decisions.for_ledger(run["card"], "build")
+    made = [r for r in decisions.for_run_card(run["card"], "build")
             if r.get("head") == head and (r.get("answer") or {}).get("by") == "orchestrator"]
     req = made[0] if made else None
     if req is None:  # a repeat after a crash finds its request first: GitHub reads UNKNOWN on a PR it merged

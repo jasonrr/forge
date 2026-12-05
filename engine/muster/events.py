@@ -7,15 +7,15 @@ Telegram ping for the human and a queued agent turn.
 
   notification   open a WAIT card (subscribed notify+wake, or none when muster pages it itself; blocked "<message>")
                  for a permission prompt or an AskUserQuestion (hook matchers in claude.hook_settings)
-                 unless one is open or the ledger is archived (after done the pull request is in
+                 unless one is open or the run card is archived (after done the pull request is in
                  review, so questions still page); its id is kept in <git dir>/muster-wait
   prompt         archive the open wait card (silent): the human answered, or (via PostToolUse,
                  registered on the same event) the agent resumed on its own
-  session-end    block the ledger card, if it is still ready (not on /clear)
-  done <PR url>  complete the ledger card (from ready or blocked), archive any open wait card;
+  session-end    block the run card, if it is still ready (not on /clear)
+  done <PR url>  complete the run card (from ready or blocked), archive any open wait card;
                  refused unless gh names the run's branch as the pull request's head
   propose <file> save the agent's design as the next version, Proposal v<n> <sha256[:12]>,
-                 in <data dir>/runs/<card>/proposals/ and as one ledger comment; once it reads back
+                 in <data dir>/runs/<card>/proposals/ and as one run card comment; once it reads back
                  there it is armed for the next approval request (an AskUserQuestion headed
                  `Approval`), whose wait card carries that version, its full text and every option.
                  The approval request is denied before its dialog shows (PreToolUse) while nothing
@@ -29,7 +29,7 @@ Every block reason and completion summary is written for the human to read whole
 full text. Provenance (pane, branch, worktree, issue) stays on the card: its body and its links comment.
 
 A card per wait because hermes routes a second same-kind block of one card to triage, where
-unblock, block and complete all fail (tests/test_kanban_contract.py). The ledger card is blocked
+unblock, block and complete all fail (tests/test_kanban_contract.py). The run card is blocked
 at most once and completed once. Each event is saved to <data dir>/runs/<card>/outbox/ before any
 kanban call and delivered from there in order (runs.drain, then replay here); one that does not land
 in two tries stays queued, and the flush (runs.flush, every minute) delivers it. A hook never fails
@@ -55,7 +55,7 @@ from .cards import expect, status  # this module's callers read them here
 
 STALE_CLAIM = 120  # s: an empty wait marker this old is from a hook killed at its 30 s timeout
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
-# Bytes. Each text rides in one argv (the ledger comment, the wait card body), and Linux caps one argument at
+# Bytes. Each text rides in one argv (the run card comment, the wait card body), and Linux caps one argument at
 # 128 KB: a body over it would fail every retry and hold the run's queue. 48 + 16 previews x 2 KB stays under.
 PROPOSAL_MAX = 48 * 1024
 PREVIEW_MAX = 2 * 1024
@@ -121,9 +121,9 @@ def muster_pages(directory, link, bridged):
 
 
 def open_wait(git_dir, link, detail, key, ask=None, proposal=None, bridged=False):
-    ledger = status(link["card"])
-    if ledger not in ("ready", "blocked", "done"):  # done: its pull request is in review, questions still page
-        return f"notification: ledger {link['card']} is {ledger}, no wait card"
+    run_card_status = status(link["card"])
+    if run_card_status not in ("ready", "blocked", "done"):  # done: its pull request is in review, questions still page
+        return f"notification: run card {link['card']} is {run_card_status}, no wait card"
     path = git_dir / core.WAIT_KIND
     try:
         # Claim the marker atomically: of two racing Notification hooks, only one opens a card.
@@ -151,7 +151,7 @@ def open_wait(git_dir, link, detail, key, ask=None, proposal=None, bridged=False
             title = link.get("title") or f"{name} waiting for you"
             card = json.loads(core.kanban(
                 "create", "--body",
-                f"Waiting for you. ledger {link['card']} | {ref} | pane {link['pane']} | "
+                f"Waiting for you. run card {link['card']} | {ref} | pane {link['pane']} | "
                 f"worktree {link['worktree']}\n{link.get('provenance', core.PROVENANCE)}"
                 + asked(ask) + attached(link["card"], proposal),
                 "--idempotency-key", key, "--created-by", core.CREATED_BY, "--json",
@@ -167,7 +167,7 @@ def open_wait(git_dir, link, detail, key, ask=None, proposal=None, bridged=False
         if not muster_pages(git_dir, link, bridged or bool(ask)):
             core.subscribe(card, link["card"])
         # "--": the agent's question may start with "--" (e.g. "--kind=..."); argparse would read it as a flag.
-        seen = (f"\n{heading(proposal)}: full text on this card and ledger {link['card']}." if proposal else "")
+        seen = (f"\n{heading(proposal)}: full text on this card and run card {link['card']}." if proposal else "")
         core.kanban("block", "--kind", "needs_input", "--", card,
                     f"{detail or 'The agent is waiting for you.'}{seen}")
     expect(card, "blocked", "notification")
@@ -193,13 +193,13 @@ def close_wait(git_dir, event):
 
 
 def proposals(card):
-    """A ledger's proposal versions, v<n>.md, and `armed`: the version the next question carries.
+    """A run_card's proposal versions, v<n>.md, and `armed`: the version the next question carries.
     In the data dir, not the git dir: a version must still resolve after cleanup removes the worktree."""
     return config.data_dir() / "runs" / card / "proposals"
 
 
 def versions(card):
-    """The ledger's saved proposal version numbers, oldest first."""
+    """The run_card's saved proposal version numbers, oldest first."""
     return sorted(int(p.stem[1:]) for p in proposals(card).glob("v*.md") if p.stem[1:].isdigit())
 
 
@@ -222,30 +222,30 @@ def asked(questions):
     return "".join(lines)
 
 
-def attached(ledger, proposal):
+def attached(run_card, proposal):
     """The pinned version's full text for the wait card body; nothing when the question carries none."""
     if not proposal:
         return ""
-    text = (proposals(ledger) / f"v{proposal['version']}.md").read_text()
-    return f"\n\n# {heading(proposal)} (also on ledger {ledger}, the comment headed so)\n\n{text}"
+    text = (proposals(run_card) / f"v{proposal['version']}.md").read_text()
+    return f"\n\n# {heading(proposal)} (also on run card {run_card}, the comment headed so)\n\n{text}"
 
 
-def post_proposal(ledger, proposal):
-    """One ledger comment per version, read back. A redelivery finds its header and posts nothing."""
+def post_proposal(run_card, proposal):
+    """One run card comment per version, read back. A redelivery finds its header and posts nothing."""
     head = heading(proposal)
 
     def posted():
-        shown = json.loads(core.kanban("show", ledger, "--json"))
+        shown = json.loads(core.kanban("show", run_card, "--json"))
         return any(str(c.get("body") or "").startswith(head + "\n") for c in shown.get("comments") or [])
     if not posted():
-        text = (proposals(ledger) / f"v{proposal['version']}.md").read_text()
-        core.kanban("comment", "--", ledger, f"{head}\n\n{text}")
+        text = (proposals(run_card) / f"v{proposal['version']}.md").read_text()
+        core.kanban("comment", "--", run_card, f"{head}\n\n{text}")
         if not posted():
-            raise core.CommandError(f"proposal: {head} did not read back on ledger {ledger}")
-    return f"proposal: {head} on ledger {ledger}"
+            raise core.CommandError(f"proposal: {head} did not read back on run card {run_card}")
+    return f"proposal: {head} on run card {run_card}"
 
 
-def review(ledger, proposal, title=None):
+def review(run_card, proposal, title=None):
     """Wake the coordinator to review this version (muster:coordinate): one card per version, as decisions.rereview.
 
     Keyed by version and hash, so a replay or the same text proposed again finds the card done and wakes no one.
@@ -255,8 +255,8 @@ def review(ledger, proposal, title=None):
     head, n = heading(proposal), proposal["version"]
     who = config.settings.get("coordinator_name") or "Coordinator"
     card, _ = cards.post(
-        cards.WAKE, ledger, f"design:{ledger}:v{n}:{proposal['sha']}", f"{title or ledger}: design v{n} review",
-        f"Design review; {core.REVIEW_CUE}. ledger {ledger} | {head}\n{core.PROVENANCE}" + attached(ledger, proposal),
+        cards.WAKE, run_card, f"design:{run_card}:v{n}:{proposal['sha']}", f"{title or run_card}: design v{n} review",
+        f"Design review; {core.REVIEW_CUE}. run card {run_card} | {head}\n{core.PROVENANCE}" + attached(run_card, proposal),
         f"🔍 {who} is reviewing design v{n}. Nothing to decide yet.")
     return f"design: {head} review card {card}"
 
@@ -272,7 +272,7 @@ def enqueue(card, event, detail, payload, pin=None, **issue):
 def gate(card, directory, event, payload, command):
     """(pin, None) to let an approval request ask, (None, why) to deny it; (None, None) for any other event.
 
-    An approval request needs an armed proposal (propose read it back on the ledger) and no other open
+    An approval request needs an armed proposal (propose read it back on the run card) and no other open
     wait card, which would otherwise swallow it. Queued events are delivered first, so a close already
     on its way lands before the check. A denial leaves the proposal armed for the next request.
     """
@@ -290,9 +290,9 @@ def gate(card, directory, event, payload, command):
     try:
         pin = json.loads((proposals(card) / "armed").read_text())
     except (OSError, ValueError):
-        return None, (f"No proposal is saved on the ledger card for this approval request. Write the whole "
+        return None, (f"No proposal is saved on the run card for this approval request. Write the whole "
                       f"design to a file, run `{command}`, and ask again once it says the proposal is "
-                      f"on the ledger.")
+                      f"on the run card.")
     marker = directory / core.WAIT_KIND
     try:
         open_card = marker.read_text().strip()
@@ -321,21 +321,21 @@ def deny(why):
     return 0
 
 
-def disarm(ledger, wait, proposal):
+def disarm(run_card, wait, proposal):
     """Consume the armed version once a wait card carries it, read back; a newer one armed since stays."""
     shown = json.loads(core.kanban("show", wait, "--json"))
     if heading(proposal) not in str(shown["task"].get("body") or ""):
         return  # a card this request did not open (finished after a failed subscribe): keep it armed
-    path = proposals(ledger) / "armed"
+    path = proposals(run_card) / "armed"
     with contextlib.suppress(OSError, ValueError):
         if json.loads(path.read_text()) == proposal:
             path.unlink()
 
 
 def propose(card, file, **issue):
-    """`hook propose <file>`: the agent's design as the next version, posted on the ledger.
+    """`hook propose <file>`: the agent's design as the next version, posted on the run card.
 
-    Run by the agent: prints its outcome, 0 once the comment is on the ledger, else 1. Only a text
+    Run by the agent: prints its outcome, 0 once the comment is on the run card, else 1. Only a text
     unlike the latest version makes a new one (a revert is a new revision). Every call queues a post,
     so running it again heals a kill between the save and the queue; the post skips a header it finds.
     """
@@ -368,8 +368,8 @@ def propose(card, file, **issue):
             error = json.loads(path.read_text()).get("error") or "not delivered"
             raise core.CommandError(f"{error} (queued for the flush)")
         if status(card) == "archived":
-            raise core.CommandError(f"ledger {card} is archived: not posted")
-        core.save_json(directory / "armed", proposal)  # only now: an approval request needs it on the ledger
+            raise core.CommandError(f"run card {card} is archived: not posted")
+        core.save_json(directory / "armed", proposal)  # only now: an approval request needs it on the run card
         if new:  # a repeat of the same version keeps its review's state
             progress.touch(card, "proposal", f"v{version}")
     except Exception as caught:  # noqa: BLE001 - the agent reads the reason; nothing may crash it
@@ -377,7 +377,7 @@ def propose(card, file, **issue):
         log(line)
         print(line, file=sys.stderr)
         return 1
-    print(f"proposal: {heading(proposal)} on ledger {card}")
+    print(f"proposal: {heading(proposal)} on run card {card}")
     return 0
 
 
@@ -569,7 +569,7 @@ def hook(args):
         if not path.exists():
             if event != "done":
                 return 0
-            now = status(card)  # an archived ledger's entry is dropped, not completed
+            now = status(card)  # an archived run_card's entry is dropped, not completed
             if now != "done":
                 raise core.CommandError(f"done: card {card} is {now}; complete it by hand")
             print(f"done: card {card} -> done")

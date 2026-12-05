@@ -14,7 +14,7 @@ from muster import config, core, decisions, events, launcher, progress, runs
 
 def test_create_and_load():
     req = decisions.create("question", "t_1", questions=[{"text": "Q"}])
-    assert len(req["id"]) == 16 and req["status"] == "open" and req["ledger"] == "t_1"
+    assert len(req["id"]) == 16 and req["status"] == "open" and req["run_card"] == "t_1"
     assert req["audit"][0]["step"] == "open" and req["audit"][0]["result"] == "created"
     assert decisions.load(req["id"]) == req
 
@@ -82,15 +82,15 @@ def test_open_requests_skips_a_corrupt_file_oldest_first():
     assert "bad.json" in core.log_path("decisions").read_text()
 
 
-def test_for_ledger_newest_first_including_archive():
+def test_for_run_card_newest_first_including_archive():
     old = decisions.create("question", "t_1")["id"]
     new = decisions.create("build", "t_1")["id"]
     decisions.create("question", "t_2")
     decisions.update(old, created_at=1)
     decisions.update(new, created_at=2)
     decisions.transition(old, ("open",), "done")
-    assert [r["id"] for r in decisions.for_ledger("t_1")] == [new, old]
-    assert [r["id"] for r in decisions.for_ledger("t_1", kind="question")] == [old]
+    assert [r["id"] for r in decisions.for_run_card("t_1")] == [new, old]
+    assert [r["id"] for r in decisions.for_run_card("t_1", kind="question")] == [old]
 
 
 def test_stale_others_keeps_one_and_leaves_other_kinds():
@@ -247,9 +247,9 @@ def world(tmp_path, monkeypatch):
     w = World(tmp_path)
     run = {**RUN, "evidence_dir": str(w.evidence)}
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: w.subscribed.append((card, ledger)))
-    monkeypatch.setattr(decisions, "run_of", lambda ledger: dict(run))
-    monkeypatch.setattr(decisions, "skipped_pipeline", lambda ledger: None, raising=False)
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: w.subscribed.append((card, run_card)))
+    monkeypatch.setattr(decisions, "run_of", lambda run_card: dict(run))
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: None, raising=False)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0, raising=False)
     monkeypatch.setattr(decisions, "SEEN_WAIT", 0, raising=False)
     w.run_dict = run
@@ -272,7 +272,7 @@ def rec_args(tmp_path, choice="merge", head=HEAD, pr=URL, review="Looks good." +
     if summary is not None:
         (tmp_path / "summary.md").write_text(summary)
     (tmp_path / "activation.md").write_text(activation)
-    return argparse.Namespace(ledger="t_1", pr=pr, head=head, choice=choice, review=r, feedback=f,
+    return argparse.Namespace(run_card="t_1", pr=pr, head=head, choice=choice, review=r, feedback=f,
                               summary=str(tmp_path / "summary.md") if summary is not None else None,
                               activation=str(tmp_path / "activation.md"))
 
@@ -292,12 +292,12 @@ def test_a_summary_is_the_card_and_the_review_stays_whole(world, tmp_path, capsy
 def test_a_summary_too_long_or_without_the_merge_and_activation_lines_is_refused_not_cut(world, tmp_path, capsys,
                                                                                          summary, why):
     assert decisions.recommend(rec_args(tmp_path, summary=summary)) == 1
-    assert why in capsys.readouterr().err and decisions.for_ledger("t_1") == []
+    assert why in capsys.readouterr().err and decisions.for_run_card("t_1") == []
 
 
 def test_a_short_review_shown_whole_needs_the_lines_too(world, tmp_path, capsys):
     assert decisions.recommend(rec_args(tmp_path, review="Looks good.")) == 1
-    assert "merge triggers" in capsys.readouterr().err and decisions.for_ledger("t_1") == []
+    assert "merge triggers" in capsys.readouterr().err and decisions.for_run_card("t_1") == []
 
 
 def test_the_checked_handoff_is_stored_whole_and_refused_when_too_long(world, tmp_path, capsys):
@@ -305,23 +305,23 @@ def test_the_checked_handoff_is_stored_whole_and_refused_when_too_long(world, tm
     assert decisions.recommend(rec_args(tmp_path, activation=handoff)) == 0
     req = decisions.load(capsys.readouterr().out.strip())
     assert req["activation"] == handoff and decisions.fresh(req)["activation"] == handoff
-    for r in decisions.for_ledger("t_1", "build"):
+    for r in decisions.for_run_card("t_1", "build"):
         decisions.transition(r["id"], ("open",), "stale")
     assert decisions.recommend(rec_args(tmp_path, activation="x" * decisions.FEEDBACK_MAX)) == 0  # at the limit: kept
-    for r in decisions.for_ledger("t_1", "build"):
+    for r in decisions.for_run_card("t_1", "build"):
         decisions.transition(r["id"], ("open",), "stale")
-    made = len(decisions.for_ledger("t_1", "build"))
+    made = len(decisions.for_run_card("t_1", "build"))
     assert decisions.recommend(rec_args(tmp_path, activation="x" * (decisions.FEEDBACK_MAX + 1))) == 1
     err = capsys.readouterr().err
     assert "activation" in err and str(decisions.FEEDBACK_MAX) in err
-    assert len(decisions.for_ledger("t_1", "build")) == made  # refused, never cut: nothing new was recorded
+    assert len(decisions.for_run_card("t_1", "build")) == made  # refused, never cut: nothing new was recorded
 
 
 def test_recommend_creates_the_build_request(world, tmp_path, capsys):
     assert decisions.recommend(rec_args(tmp_path, "send-back", feedback="Fix the null case.")) == 0
     rid = capsys.readouterr().out.strip()
     req = decisions.load(rid)
-    assert req["kind"] == "build" and req["status"] == "open" and req["ledger"] == "t_1"
+    assert req["kind"] == "build" and req["status"] == "open" and req["run_card"] == "t_1"
     assert req["choices"] == [["Send back with this feedback", "Merge PR #9", "Leave PR open"]]
     assert req["actions"] == ["send-back", "merge", "nothing"] and req["recommended"] == "send-back"
     # the feedback the tap sends is on the card, whole and quoted, before the reason
@@ -360,7 +360,7 @@ def test_refuses_a_pull_request_that_is_not_this_runs(world, tmp_path, capsys, c
     world.pr.update(change)
     assert decisions.recommend(rec_args(tmp_path)) == 1
     captured = capsys.readouterr()
-    assert reason in captured.err and captured.out == "" and decisions.for_ledger("t_1") == []
+    assert reason in captured.err and captured.out == "" and decisions.for_run_card("t_1") == []
 
 
 SKIP_LINE = ("Skipped by the human: task 3. The pull request is a draft, and its plan file is still on the branch.")
@@ -368,7 +368,7 @@ SKIP_LINE = ("Skipped by the human: task 3. The pull request is a draft, and its
 
 def skipped(monkeypatch, world):
     world.pr["isDraft"] = True
-    monkeypatch.setattr(decisions, "skipped_pipeline", lambda ledger: "task 3")
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: "task 3")
 
 
 @pytest.mark.parametrize("summary", [None, "Right and tested." + LINES])
@@ -383,7 +383,7 @@ def test_send_back_is_refused_for_a_skipped_pipeline(world, tmp_path, capsys, mo
     skipped(monkeypatch, world)
     assert decisions.recommend(rec_args(tmp_path, "send-back", feedback="Fix it.")) == 1
     assert "no agent is left to send it back to" in capsys.readouterr().err
-    assert decisions.for_ledger("t_1") == []
+    assert decisions.for_run_card("t_1") == []
 
 
 def test_a_skipped_pipelines_card_offers_no_send_back(world, tmp_path, capsys, monkeypatch):
@@ -401,7 +401,7 @@ def test_a_typed_reply_on_a_skipped_pipelines_card_is_refused_with_a_fresh_card(
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "failed" and "no agent is left to send it back to" in outcome and world.prompts == []
-    assert [r["status"] for r in decisions.for_ledger("t_1", "build") if r["id"] != rid] == ["open"]
+    assert [r["status"] for r in decisions.for_run_card("t_1", "build") if r["id"] != rid] == ["open"]
 
 
 def test_refuses_a_url_of_another_repo(world, tmp_path, capsys):
@@ -423,11 +423,11 @@ def test_refuses_empty_or_oversize_files(world, tmp_path, capsys):
     assert decisions.recommend(rec_args(tmp_path, "send-back", feedback="")) == 1
     assert decisions.recommend(rec_args(tmp_path, review="x" * (events.PROPOSAL_MAX + 1))) == 1
     assert "bytes, over" in capsys.readouterr().err  # the file cap, not the later summary rule
-    assert decisions.for_ledger("t_1") == []
+    assert decisions.for_run_card("t_1") == []
 
 
 def test_a_run_that_cannot_be_found_is_a_refusal(world, tmp_path, monkeypatch, capsys):
-    def none(ledger):
+    def none(run_card):
         raise core.CommandError("no run found for card t_1")
 
     monkeypatch.setattr(decisions, "run_of", none)
@@ -458,7 +458,7 @@ def test_the_same_head_again_returns_the_open_request_and_ignores_the_new_text(w
     assert decisions.recommend(rec_args(tmp_path, "nothing", review="second" + LINES)) == 0
     captured = capsys.readouterr()
     assert captured.out.strip() == first and "ignored" in captured.err
-    assert decisions.load(first)["review"] == "first" + LINES and len(decisions.for_ledger("t_1")) == 1
+    assert decisions.load(first)["review"] == "first" + LINES and len(decisions.for_run_card("t_1")) == 1
 
 
 # -- execute (task 6) -----------------------------------------------------------------------------
@@ -512,7 +512,7 @@ def ready_first(world, monkeypatch, lag=0, error=None, unknown=0, unreadable=Fal
 
     skipped(monkeypatch, world)
     readies, left, unsure = [], [lag], [unknown]
-    monkeypatch.setattr(runs, "load", lambda ledger: {"repo": "acme/app", "ledger": ledger})
+    monkeypatch.setattr(runs, "load", lambda run_card: {"repo": "acme/app", "run_card": run_card})
 
     def ready(run):
         readies.append(run)
@@ -565,7 +565,7 @@ def test_merging_a_skipped_pipelines_draft_completes_the_runs_card(world, monkey
 
     ready_first(world, monkeypatch)
     done = []
-    monkeypatch.setattr(adhoc, "complete", lambda run, pr: done.append((run["ledger"], pr)))
+    monkeypatch.setattr(adhoc, "complete", lambda run, pr: done.append((run["run_card"], pr)))
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
     assert state(rid)[0] == "done" and done == [("t_1", {"url": URL, "state": "MERGED"})]
@@ -687,7 +687,7 @@ def test_an_unanswered_or_finished_request_is_not_executed(world):
 
 
 def test_any_exception_in_a_worker_fails_the_request(world, monkeypatch):
-    def boom(ledger):
+    def boom(run_card):
         raise RuntimeError("kaboom")
 
     monkeypatch.setattr(decisions, "run_of", boom)
@@ -698,7 +698,7 @@ def test_any_exception_in_a_worker_fails_the_request(world, monkeypatch):
 
 
 def feedback_of(rid):
-    (found,) = [r for r in decisions.for_ledger("t_1", "feedback") if r.get("source") == rid]
+    (found,) = [r for r in decisions.for_run_card("t_1", "feedback") if r.get("source") == rid]
     return found
 
 
@@ -711,7 +711,7 @@ def test_send_back_sends_the_cards_feedback_at_once(world):
     assert fb["status"] == "done" and fb["outcome"] == decisions.DELIVERED and fb["cycle"] == 1
     assert world.prompts == [wire_of(fb["id"], cycle=1)] and launcher.seen(world.evidence, sha(wire_of(fb["id"], cycle=1)))
     assert state(rid) == ("done", decisions.DELIVERED) and decisions.load(rid)["resolved"] == "Fix the null case."
-    assert [r for r in decisions.for_ledger("t_1") if r["status"] == "open"] == []  # nothing left to confirm
+    assert [r for r in decisions.for_run_card("t_1") if r["status"] == "open"] == []  # nothing left to confirm
     assert fb["run"] == world.run_dict and fb["pr"] == URL and fb["head"] == HEAD
 
 
@@ -725,7 +725,7 @@ def test_a_send_back_that_does_not_land_says_what_is_known_and_offers_a_retry(wo
     status, outcome = state(rid)
     assert status == "done" and outcome.startswith("⚠️ Needs attention\n" + says)
     assert "a retry is available below" in outcome
-    (retry,) = [r for r in decisions.for_ledger("t_1", "feedback") if r["status"] == "open"]
+    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["status"] == "open"]
     assert retry["feedback"] == "Fix the null case." and retry["retry_of"] == feedback_of(rid)["id"]
 
 
@@ -733,7 +733,7 @@ def test_a_late_receipt_retires_the_retry_of_a_one_tap_send_back(world):
     world.delivers = False
     rid = build(world, {"action": "send-back"})
     decisions.execute(rid)
-    (retry,) = [r for r in decisions.for_ledger("t_1", "feedback") if r["status"] == "open"]
+    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["status"] == "open"]
     launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook reports it after all
     assert decisions.reconcile(retry) is True
     assert state(retry["id"]) == ("done", decisions.DELIVERED)
@@ -757,7 +757,7 @@ def test_a_send_back_on_a_pull_request_that_moved_or_closed_sends_nothing(world,
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "failed" and why in outcome and "Nothing was sent" in outcome
-    assert world.prompts == [] and decisions.for_ledger("t_1", "feedback") == []
+    assert world.prompts == [] and decisions.for_run_card("t_1", "feedback") == []
 
 
 def unreadable(world, monkeypatch, how):
@@ -783,8 +783,8 @@ def test_a_send_back_fails_closed_when_github_cannot_confirm_the_pull_request(wo
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "failed" and "GitHub could not confirm the pull request" in outcome and "Nothing was sent" in outcome
-    assert world.prompts == [] and decisions.for_ledger("t_1", "feedback") == []  # no feedback request, no send
-    (again,) = [r for r in decisions.for_ledger("t_1", "build") if r["id"] != rid]  # the human may tap again
+    assert world.prompts == [] and decisions.for_run_card("t_1", "feedback") == []  # no feedback request, no send
+    (again,) = [r for r in decisions.for_run_card("t_1", "build") if r["id"] != rid]  # the human may tap again
     assert again["status"] == "open" and again["head"] == HEAD and again["feedback"] == "Fix the null case."
     assert "hints" in again and "answer" not in again
     monkeypatch.setattr(core, "run", world.run)  # GitHub answers again: the fresh card's tap sends
@@ -800,7 +800,7 @@ def test_a_fresh_card_for_a_pre_58_card_keeps_its_confirmation(world, monkeypatc
     del req["hints"]
     decisions.save(req)
     decisions.execute(rid)  # legacy: confirmation first, no GitHub read needed
-    assert decisions.for_ledger("t_1", "feedback")[0]["status"] == "open" and world.prompts == []
+    assert decisions.for_run_card("t_1", "feedback")[0]["status"] == "open" and world.prompts == []
     assert "hints" not in decisions.fresh(req)
 
 
@@ -823,7 +823,7 @@ def test_send_back_executing_twice_makes_one_feedback_request(world):
     decisions.execute(rid)
     again = dict(decisions.load(rid), status="executing")
     decisions.recover(again)  # a replayed recovery
-    assert len(decisions.for_ledger("t_1", "feedback")) == 1
+    assert len(decisions.for_run_card("t_1", "feedback")) == 1
 
 
 def feedback(world, answer, text="Fix the null case.", **fields):
@@ -910,7 +910,7 @@ def test_a_busy_agent_gets_nothing(world, status):
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
     assert state(rid)[0] == "failed" and "busy, so Muster did not send it" in state(rid)[1] and world.prompts == []
-    assert len(decisions.for_ledger("t_1", "feedback")) == 2  # a retry request
+    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # a retry request
 
 
 def test_a_gone_agent_fails(world):
@@ -927,7 +927,7 @@ def test_an_agent_the_multiplexer_cannot_show_fails_with_a_retry(world):
     decisions.execute(rid)
     assert state(rid)[0] == "failed" and "multiplexer cannot show the agent's session right now" in state(rid)[1]
     assert world.prompts == []
-    assert len(decisions.for_ledger("t_1", "feedback")) == 2  # a retry request
+    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # a retry request
 
 
 def test_a_run_without_evidence_is_never_sent_to(world):
@@ -943,7 +943,7 @@ def test_a_prompt_that_never_shows_up_is_failed_with_a_retry(world):
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "failed" and "Delivery could not be confirmed" in outcome and "not send" not in outcome
-    retry = [r for r in decisions.for_ledger("t_1", "feedback") if r["id"] != rid]
+    retry = [r for r in decisions.for_run_card("t_1", "feedback") if r["id"] != rid]
     assert len(retry) == 1 and retry[0]["status"] == "open" and retry[0]["retry_of"] == rid
     assert retry[0]["feedback"] == "Fix the null case.\n\nAdditional instructions from the human:\nextra"
     assert retry[0]["cycle"] == 2 and f"\n\n{retry[0]['feedback']}\n\n" in retry[0]["questions"][0]["text"]
@@ -960,7 +960,7 @@ def test_a_retry_never_double_sends_when_the_first_send_was_in_fact_seen(world):
     world.delivers = False
     first = feedback(world, {"action": "send"})
     decisions.execute(first)
-    (retry,) = [r["id"] for r in decisions.for_ledger("t_1", "feedback") if r["id"] != first]
+    (retry,) = [r["id"] for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
     launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook fired late
     decisions.transition(retry, ("open",), "answered", answer={"action": "send"})
     decisions.execute(retry)
@@ -971,27 +971,27 @@ def test_a_second_confirmation_while_the_agent_works_on_the_first_is_sent_withou
     world.delivers = False
     first = feedback(world, {"action": "send"})
     decisions.execute(first)
-    (retry,) = [r["id"] for r in decisions.for_ledger("t_1", "feedback") if r["id"] != first]
+    (retry,) = [r["id"] for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
     launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook fired late
     world.agent = {"agent_status": "working"}  # on the first send's instructions
     decisions.transition(retry, ("open",), "answered", answer={"action": "send"})
     decisions.execute(retry)
     assert state(retry) == ("done", decisions.DELIVERED) and len(world.prompts) == 1
-    assert len(decisions.for_ledger("t_1", "feedback")) == 2  # no further retry was offered
+    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # no further retry was offered
 
 
 def test_a_retry_still_open_when_the_late_evidence_arrives_is_retired_as_sent(world):
     world.delivers = False
     first = feedback(world, {"action": "send"})
     decisions.execute(first)
-    (retry,) = [r for r in decisions.for_ledger("t_1", "feedback") if r["id"] != first]
+    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
     assert retry["prompt_sha"] == sha(wire_of(first)) and not decisions.reconcile(retry)
     launcher.prompt_seen(world.evidence, {"prompt": pasted(world.prompts[0])})  # the hook fired late
     assert decisions.reconcile(decisions.load(retry["id"])) and state(retry["id"]) == ("done", decisions.DELIVERED)
     assert not decisions.reconcile(decisions.load(retry["id"]))
     assert decisions.transition(retry["id"], ("open",), "answered", answer={"action": "send"})[1] is False
     decisions.execute(retry["id"])  # a stale tap: nothing is sent
-    assert len(world.prompts) == 1 and len(decisions.for_ledger("t_1", "feedback")) == 2
+    assert len(world.prompts) == 1 and len(decisions.for_run_card("t_1", "feedback")) == 2
 
 
 def test_reconcile_ignores_a_request_without_evidence_or_a_sha(world):
@@ -1004,7 +1004,7 @@ def test_a_retry_not_seen_is_sent_again_with_the_same_text(world):
     world.delivers = False
     first = feedback(world, {"action": "send"})
     decisions.execute(first)
-    (retry,) = [r["id"] for r in decisions.for_ledger("t_1", "feedback") if r["id"] != first]
+    (retry,) = [r["id"] for r in decisions.for_run_card("t_1", "feedback") if r["id"] != first]
     world.delivers = True
     decisions.transition(retry, ("open",), "answered", answer={"action": "send"})
     decisions.execute(retry)
@@ -1097,7 +1097,7 @@ def test_another_head_merged_later_gets_its_own_card(world):
 @pytest.mark.parametrize("empty", ["none:", "none:   ", "None: ."])
 def test_none_without_a_reason_is_refused_before_anything_is_recorded(world, tmp_path, capsys, empty):
     assert decisions.recommend(rec_args(tmp_path, activation=empty)) == 1
-    assert "reason" in capsys.readouterr().err and decisions.for_ledger("t_1") == []
+    assert "reason" in capsys.readouterr().err and decisions.for_run_card("t_1") == []
 
 
 def test_a_legacy_none_without_a_reason_is_activation_unknown_not_nothing(world):
@@ -1175,7 +1175,7 @@ def test_recover_a_merge_that_did_not_fails_and_offers_a_fresh_build_request(wor
     req = executing(world, "merge")
     decisions.recover(req)
     assert state(req["id"]) == ("failed", "interrupted; not merged") and world.merge_calls() == []
-    (fresh,) = [r for r in decisions.for_ledger("t_1", "build") if r["id"] != req["id"]]
+    (fresh,) = [r for r in decisions.for_run_card("t_1", "build") if r["id"] != req["id"]]
     assert fresh["status"] == "open" and fresh["head"] == HEAD and fresh["review"] == "R"
     assert fresh["choices"] == req["choices"] and fresh["actions"] == req["actions"]
     assert fresh["questions"] == req["questions"] and "answer" not in fresh and "presented" not in fresh
@@ -1186,14 +1186,14 @@ def test_recover_a_merge_whose_head_moved_offers_no_fresh_request(world):
     req = executing(world, "merge")
     decisions.recover(req)
     assert state(req["id"])[0] == "failed"
-    assert [r["id"] for r in decisions.for_ledger("t_1", "build")] == [req["id"]]
+    assert [r["id"] for r in decisions.for_run_card("t_1", "build")] == [req["id"]]
 
 
 def test_recover_a_merge_when_gh_cannot_answer_is_failed_without_a_fresh_request(world):
     world.gh_missing = True
     req = executing(world, "merge")
     decisions.recover(req)
-    assert state(req["id"])[0] == "failed" and len(decisions.for_ledger("t_1", "build")) == 1
+    assert state(req["id"])[0] == "failed" and len(decisions.for_run_card("t_1", "build")) == 1
 
 
 def executing_send(world, seen):
@@ -1216,7 +1216,7 @@ def test_recover_a_send_not_seen_is_failed_with_a_retry_and_sends_nothing(world)
     req = executing_send(world, False)
     decisions.recover(req)
     assert state(req["id"])[0] == "failed" and world.prompts == []
-    (retry,) = [r for r in decisions.for_ledger("t_1", "feedback") if r["id"] != req["id"]]
+    (retry,) = [r for r in decisions.for_run_card("t_1", "feedback") if r["id"] != req["id"]]
     assert retry["status"] == "open" and retry["feedback"] == "Fix the null case."
 
 
@@ -1225,7 +1225,7 @@ def test_recover_an_executing_send_back_build_creates_its_feedback_once(world):
     decisions.recover(req)
     assert state(req["id"]) == ("done", decisions.DELIVERED) and feedback_of(req["id"])["status"] == "done"
     decisions.recover(dict(decisions.load(req["id"]), status="executing"))  # replayed: nothing is sent twice
-    assert len(world.prompts) == 1 and len(decisions.for_ledger("t_1", "feedback")) == 1
+    assert len(world.prompts) == 1 and len(decisions.for_run_card("t_1", "feedback")) == 1
 
 
 def test_gateway_up_reads_hermess_runtime_status(monkeypatch):
@@ -1256,8 +1256,8 @@ def test_gateway_up_reads_hermess_runtime_status(monkeypatch):
 
 # -- design reviews (#36) -----------------------------------------------------------------------------
 
-def save_versions(*texts, ledger="t_1"):
-    directory = events.proposals(ledger)
+def save_versions(*texts, run_card="t_1"):
+    directory = events.proposals(run_card)
     directory.mkdir(parents=True, exist_ok=True)
     for n, text in enumerate(texts, 1):
         (directory / f"v{n}.md").write_text(text)
@@ -1266,7 +1266,7 @@ def save_versions(*texts, ledger="t_1"):
 
 def design_args(tmp_path, proposal, choice="approve", feedback=None):
     r, f = files(tmp_path, "Small and right.", feedback)
-    return argparse.Namespace(ledger="t_1", proposal=proposal, choice=choice, review=r, feedback=f)
+    return argparse.Namespace(run_card="t_1", proposal=proposal, choice=choice, review=r, feedback=f)
 
 
 @pytest.mark.parametrize("proposal, choice, feedback, why", [
@@ -1281,7 +1281,7 @@ def test_recommend_design_refuses_anything_but_the_newest_version_as_saved(world
                                                                            feedback, why):
     s1, s2 = save_versions("plan one", "plan two")
     assert decisions.recommend_design(design_args(tmp_path, proposal.format(s1=s1, s2=s2), choice, feedback)) == 1
-    assert why in capsys.readouterr().err and decisions.for_ledger("t_1", "design") == []
+    assert why in capsys.readouterr().err and decisions.for_run_card("t_1", "design") == []
 
 
 def test_recommend_design_creates_a_request_bound_to_the_version(world, tmp_path, capsys):
@@ -1298,7 +1298,7 @@ def test_recommend_design_creates_a_request_bound_to_the_version(world, tmp_path
                                "You review the pull request before anything merges.")
     assert req["feedback"] == "Drop the cache." and req["run"]["repo"] == "acme/app"
     assert decisions.recommend_design(design_args(tmp_path, f"v2:{s2}")) == 0  # the same version again
-    assert capsys.readouterr().out.strip() == req["id"] and len(decisions.for_ledger("t_1", "design")) == 1
+    assert capsys.readouterr().out.strip() == req["id"] and len(decisions.for_run_card("t_1", "design")) == 1
 
 
 def test_judgment_marks_no_choice_and_a_newer_review_stales_the_older(world, tmp_path, capsys):
@@ -1383,7 +1383,7 @@ def test_a_tap_before_the_builder_asks_is_kept_and_given_once_it_asks(world, ans
     save_versions("one", "two")  # the reviewed version, PIN's v2, is the newest saved: not replaced
     rid = design(answer)
     decisions.execute(rid)
-    assert state(rid)[0] == "executing" and decisions.for_ledger("t_1", "design") == [decisions.load(rid)]  # no re-ask
+    assert state(rid)[0] == "executing" and decisions.for_run_card("t_1", "design") == [decisions.load(rid)]  # no re-ask
     assert settle(rid) == f"{what} recorded · the builder hasn't asked yet; it gets this when it does."
     ask = approval()
     assert settle(rid) == f"{what} recorded · delivering to the builder"
@@ -1566,7 +1566,7 @@ def test_recommend_design_refuses_a_version_the_human_already_answered(world, tm
     decisions.answer_part(ask, 0, ["Approve", [0]], 1, lambda parts: {"Approve this design 0?": parts[0][0]})
     assert decisions.recommend_design(design_args(tmp_path, f"v2:{s2}")) == 1
     err = capsys.readouterr().err
-    assert "already answered (Approve)" in err and "short note" in err and decisions.for_ledger("t_1", "design") == []
+    assert "already answered (Approve)" in err and "short note" in err and decisions.for_run_card("t_1", "design") == []
     assert "recommended" in progress.mtimes("t_1")  # the run no longer reads "reviewing"
 
 
@@ -1707,7 +1707,7 @@ def test_a_cards_documents_are_the_pinned_proposal_and_the_whole_review(world, t
 
 def typed_design(world, answer, agent_kind="codex"):
     """An answered design request on a run of agent_kind. Not named design: tests/test_decisions.py:1187 has one.
-    decisions.create(kind, ledger, **fields) (decisions.py:65) saves the fields as given; run_of is the world
+    decisions.create(kind, run card, **fields) (decisions.py:65) saves the fields as given; run_of is the world
     fixture's stub (line 248), so the run _type_design types into is world.run_dict: RUN's pane "p_1", no multiplexer (herdr,
     multiplexers.of), and evidence_dir = world.evidence, where World.run's herdr agent prompt records the hook's evidence."""
     req = decisions.create("design", "t_1", run={**world.run_dict, "agent_kind": agent_kind},
@@ -1719,7 +1719,7 @@ def typed_design(world, answer, agent_kind="codex"):
 
 
 def retries(rid):
-    return [r for r in decisions.for_ledger("t_1", "design") if r.get("retry_of") == rid]
+    return [r for r in decisions.for_run_card("t_1", "design") if r.get("retry_of") == rid]
 
 
 def test_a_design_approval_is_typed_into_a_pane_without_an_ask_dialog(world):
@@ -1752,7 +1752,7 @@ def test_a_typed_verdict_to_a_busy_or_gone_agent_offers_a_retry(world, agent, wh
 
 
 def test_a_typed_verdict_for_a_replaced_version_is_not_sent(world, monkeypatch):
-    monkeypatch.setattr(events, "versions", lambda ledger: [1, 2, 3])
+    monkeypatch.setattr(events, "versions", lambda run_card: [1, 2, 3])
     rid = typed_design(world, {"action": "approve"})
     decisions.execute(rid)
     assert state(rid) == ("failed", "Design v3 replaced v2 before the builder asked. Nothing was approved.")
@@ -1800,8 +1800,8 @@ def test_a_typed_revision_to_a_busy_builder_is_what_the_retry_carries(world):
     assert "use a dict" in world.prompts[0] and "Use a list." not in world.prompts[0]
 
 
-def stamp(ledger, version, at):
-    path = events.proposals(ledger) / f"v{version}.md"
+def stamp(run_card, version, at):
+    path = events.proposals(run_card) / f"v{version}.md"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(f"v{version}")
     os.utime(path, (at, at))
@@ -1848,6 +1848,6 @@ def test_a_verdict_the_hook_saw_is_delivered_even_when_a_newer_version_came_befo
     rid = typed_design(world, {"action": "send-back"})
     decisions.transition(rid, ("answered",), "executing", intent={"reply": reply, "action": "revise", "typed": True})
     launcher.prompt_seen(world.evidence, {"prompt": reply, "session_id": "s"})  # typed and seen; muster died here
-    monkeypatch.setattr(events, "versions", lambda ledger: [1, 2, 3])  # the builder then proposed v3
+    monkeypatch.setattr(events, "versions", lambda run_card: [1, 2, 3])  # the builder then proposed v3
     decisions.recover(decisions.load(rid))
     assert state(rid)[0] == "done" and world.prompts == []

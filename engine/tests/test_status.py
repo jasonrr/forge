@@ -119,7 +119,7 @@ def release_world(monkeypatch):
 
 
 def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_deploys(home, monkeypatch):
-    monkeypatch.setattr(release, "of", lambda ledger: None)
+    monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
     assert list(run)[-1] == "release" and run["release"] is None
@@ -128,7 +128,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
 def test_a_released_run_carries_its_release(home, monkeypatch):
     change = {"number": 9, "sha": "c9", "state": "deploying", "branch": "production", "base": "main",
               "deploy": {"state": "following", "sha": "c9", "run": {"url": "u"}}}
-    monkeypatch.setattr(release, "of", lambda ledger: change)
+    monkeypatch.setattr(release, "of", lambda run_card: change)
     pipeline_run(PIPE)
     run = one(PIPE)
     assert run["release"] == {"branch": "production", "sha": "c9", "state": "deploying", "deploy": "u", "live_at": None}
@@ -143,14 +143,14 @@ def test_a_released_run_carries_its_release(home, monkeypatch):
 def test_a_release_that_is_not_live_gives_the_run_that_did_not_pass(monkeypatch, run, failed_run, shown):
     change = {"sha": "c9", "state": "not-live", "branch": "production",
               "deploy": {"state": "failed", "run": run, "failed_run": failed_run}}
-    monkeypatch.setattr(release, "of", lambda ledger: change)
+    monkeypatch.setattr(release, "of", lambda run_card: change)
     assert release.public(PIPE)["deploy"] == shown
 
 
 @pytest.mark.parametrize("state, shown", [("asked", "merged"), ("never", None), ("closed", None)])
 def test_release_prints_asked_as_merged_and_nothing_for_what_will_not_release(monkeypatch, state, shown):
     change = {"sha": "c9", "state": state, "branch": "production", "deploy": None}
-    monkeypatch.setattr(release, "of", lambda ledger: change)
+    monkeypatch.setattr(release, "of", lambda run_card: change)
     assert (release.public(PIPE) or {}).get("state") == shown
 
 
@@ -215,16 +215,16 @@ def test_status_prints_one_object_with_the_api(home, capsys):
     assert cli.standalone(["status", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
     assert list(out) == ["api", "backend", "runs", "requests", "reviews", "blocked"]
-    assert out["api"] == 2 and out["backend"] == "files"
+    assert out["api"] == 3 and out["backend"] == "files"
 
 
 def test_decisions_list_and_launch_carry_the_api(home, capsys, monkeypatch):
     assert cli.standalone(["decisions", "list", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert list(out)[0] == "api" and out["api"] == 2
+    assert list(out)[0] == "api" and out["api"] == 3
     monkeypatch.setattr(adhoc, "launch_run", lambda *args, **kwargs: {"card": "t_1"})
     assert cli.standalone(["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b.md"]) == 0
-    assert json.loads(capsys.readouterr().out) == {"api": 2, "card": "t_1"}
+    assert json.loads(capsys.readouterr().out) == {"api": 3, "card": "t_1"}
 
 
 def test_a_pipeline_run_nothing_has_flushed_for_five_minutes_says_so(home):

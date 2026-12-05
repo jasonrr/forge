@@ -1,6 +1,6 @@
 """Opt-in: each kind's real CLI, started with its adapter's own command line in print mode, reaches `muster hook`
 (KINDS_LIVE=1; a kind whose program is not on PATH fails: an opt-in run checks every kind). Everything lives under tmp_path: a throwaway
-MUSTER_HOME and git repo; the operator's muster home, ledger and config are never read. Costs one short turn per kind
+MUSTER_HOME and git repo; the operator's muster home, run card and config are never read. Costs one short turn per kind
 on each harness's own default model; KINDS_LIVE_MODEL_<KIND> picks one (KINDS_LIVE_MODEL_CODEX=gpt-6-luna).
 
 The walled Codex tests run codex exec with a role's flags on your real CODEX_HOME, as a Codex role does. They read

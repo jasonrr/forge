@@ -189,7 +189,7 @@ def test_a_merged_pr_whose_head_is_head_is_finished(board, run1, monkeypatch):
     assert calls(board, "complete")[0][7] == f"Merged: {PR['url']} (not checked live)"
 
 
-def test_a_verified_pr_completes_the_ledger_with_run_pr_pane_links(board, run1, monkeypatch):
+def test_a_verified_pr_completes_the_run_card_with_run_pr_pane_links(board, run1, monkeypatch):
     fire(monkeypatch, "notification", message="Claude needs your permission")
     board["prs"] = [PR]
     fire(monkeypatch, "stop")
@@ -207,15 +207,15 @@ def moves(state, card):
 
 
 @pytest.mark.parametrize("state, want", [("OPEN", ["wake", "complete"]), ("MERGED", ["complete"])])
-def test_an_open_pr_completes_the_ledger_without_a_ping(board, run1, monkeypatch, state, want):
+def test_an_open_pr_completes_the_run_card_without_a_ping(board, run1, monkeypatch, state, want):
     """"PR opened · is reviewing" would stay in the thread after the decision card; "Merged" is no review notice."""
     board["prs"] = [PR | {"state": state}]
     fire(monkeypatch, "stop")
     assert moves(board, CARD) == want
 
 
-def test_a_session_end_block_after_a_wake_ledger_pings_again(board, run1, monkeypatch):
-    board["modes"][CARD] = "wake"  # a completion that switched the ledger, then failed
+def test_a_session_end_block_after_a_wake_run_card_pings_again(board, run1, monkeypatch):
+    board["modes"][CARD] = "wake"  # a completion that switched the run card, then failed
     fire(monkeypatch, "session-end", reason="logout")
     assert moves(board, CARD) == ["notify+wake", "block"]
 
@@ -292,7 +292,7 @@ def test_a_prompt_closes_the_open_wait_silently_and_the_archive_acks_it(board, r
     assert files(run1, "sent") == [] and board["blocks"] == {"t_wait1": 1}
 
 
-def test_session_end_without_a_pr_blocks_the_ledger_once_and_clear_does_nothing(board, run1, monkeypatch):
+def test_session_end_without_a_pr_blocks_the_run_card_once_and_clear_does_nothing(board, run1, monkeypatch):
     fire(monkeypatch, "session-end", reason="clear")
     assert board["calls"] == []
     fire(monkeypatch, "notification", message="Claude needs your permission")
@@ -402,7 +402,7 @@ def test_an_agent_that_moves_restarts_the_idle_clock(board, run1):
     assert not idle.exists()
 
 
-def test_missed_callback_a_gone_pane_blocks_the_ledger(board, run1):
+def test_missed_callback_a_gone_pane_blocks_the_run_card(board, run1):
     board["agent"] = None
     runs.flush()
     assert board["cards"] == {CARD: "blocked"}
@@ -417,7 +417,7 @@ def test_missed_callback_a_dialog_opens_a_wait(board, run1):
     assert block_text(board, "t_wait1") == "The agent is waiting on a dialog."
 
 
-@pytest.mark.parametrize("setup", ["working", "open-wait", "herdr-down", "not-launched", "ledger-blocked"])
+@pytest.mark.parametrize("setup", ["working", "open-wait", "herdr-down", "not-launched", "run_card-blocked"])
 def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
     board["agent"] = "idle"
     if setup == "working":
@@ -973,13 +973,13 @@ def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
     assert json.loads((run1 / "run.json").read_text())["closed"] is True
 
 
-def test_an_ad_hoc_proposal_is_a_ledger_comment_and_the_next_ask_carries_it(board, run1, monkeypatch, tmp_path, capsys):
+def test_an_ad_hoc_proposal_is_a_run_card_comment_and_the_next_ask_carries_it(board, run1, monkeypatch, tmp_path, capsys):
     design = tmp_path / "design.md"
     design.write_text("## Approach\nOne propose hook.")
     monkeypatch.setattr("sys.stdin", io.StringIO(""))  # the agent's shell: no hook payload
     assert adhoc.hook(argparse.Namespace(card=CARD, event="propose", url=str(design))) == 0
     head = f"Proposal v1 {hashlib.sha256(design.read_bytes()).hexdigest()[:12]}"
-    assert capsys.readouterr().out == f"proposal: {head} on ledger {CARD}\n"
+    assert capsys.readouterr().out == f"proposal: {head} on run card {CARD}\n"
     assert board["comments"][CARD] == [f"{head}\n\n## Approach\nOne propose hook."]
     assert files(run1, "outbox") == [] and files(run1, "sent") == []  # a comment and a wake: no ping to ack
     assert board["cards"]["t_design1"] == "done" and f"| {head}" in board["bodies"]["t_design1"]
@@ -988,7 +988,7 @@ def test_an_ad_hoc_proposal_is_a_ledger_comment_and_the_next_ask_carries_it(boar
                                  "options": [{"label": "Yes", "description": "build"}]}]})
     body = board["bodies"]["t_wait1"]
     assert "| branch fix/x |" in body and f"# {head}" in body and "- Yes: build" in body
-    assert block_text(board, "t_wait1") == f"Approve?\n{head}: full text on this card and ledger {CARD}."
+    assert block_text(board, "t_wait1") == f"Approve?\n{head}: full text on this card and run card {CARD}."
 
 
 def test_an_ad_hoc_propose_without_a_run_fails_loudly(board, tmp_path, capsys):
@@ -1046,9 +1046,9 @@ def test_an_ad_hoc_approval_request_whose_outbox_save_fails_is_denied_and_keeps_
 import muster.decisions as decisions  # noqa: E402
 
 
-def sent_back(ledger, head, cycle=1, build=None):
+def sent_back(run_card, head, cycle=1, build=None):
     """A delivered send-back (a feedback request done with "Sent ✓") that reviewed `head`."""
-    rid = decisions.create("feedback", ledger, head=head, cycle=cycle)["id"]
+    rid = decisions.create("feedback", run_card, head=head, cycle=cycle)["id"]
     decisions.transition(rid, ("open",), "done", outcome="Sent ✓")
     return rid
 
@@ -1169,8 +1169,8 @@ def test_launch_asks_for_the_runs_topic_before_subscribing_in_it(board, clone, m
     monkeypatch.setattr(launcher, "topic", lambda card, repo, title, issue=None, branch=None:
                         order.append(("topic", card, repo, title, branch)))
     real = core.subscribe
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: (order.append(("subscribe", card, ledger)),
-                                                                      real(card, ledger)))
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: (order.append(("subscribe", card, run_card)),
+                                                                      real(card, run_card)))
     card = launch(clone)["card"]
     assert order[:2] == [("topic", card, "o/r", "Fix the thing", "fix/x"), ("subscribe", card, card)]
 
@@ -1340,11 +1340,11 @@ def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multipl
     assert calls(board, "create") == [] and calls(board, "archive") == [] and board["cards"]["t_wait9"] == "blocked"
 
 
-@pytest.mark.parametrize("why", ["retired", "ledger-done", "worktree-gone"])
+@pytest.mark.parametrize("why", ["retired", "run_card-done", "worktree-gone"])
 def test_the_multiplexer_check_skips_an_issue_run_that_is_not_live(board, issue_run, why):
     if why == "retired":
         core.save_json(issue_run["record"], json.loads(issue_run["record"].read_text()) | {"retired": {"reason": "x"}})
-    elif why == "ledger-done":
+    elif why == "run_card-done":
         board["cards"]["t_220"] = "done"
     else:
         (issue_run["git_dir"].parent / "wt220").rmdir()

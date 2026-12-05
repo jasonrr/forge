@@ -300,7 +300,7 @@ def test_a_running_check_waits(ready):
 def acts(home, monkeypatch):
     """Recorders for what the pass may do; the run is RUN."""
     calls = {"execute": [], "recover": [], "notice": []}
-    monkeypatch.setattr(decisions, "run_of", lambda ledger: dict(RUN))
+    monkeypatch.setattr(decisions, "run_of", lambda run_card: dict(RUN))
     monkeypatch.setattr(decisions, "execute", lambda rid, boot="": calls["execute"].append((rid, boot)))
     monkeypatch.setattr(decisions, "recover", lambda req: calls["recover"].append(req["id"]))
     calls["told"] = True  # what notice answers: False while the board cannot take the card
@@ -337,7 +337,7 @@ def test_a_waiting_request_the_rule_stops_holding_for_keeps_the_tap_and_tells_on
     release.merges()
     req = decisions.load(rid)
     assert req["status"] == "open" and req["rule"]["state"] == "ask"
-    [(ledger, key, title, line)] = acts["notice"]
+    [(run_card, key, title, line)] = acts["notice"]
     assert "was not merged by itself" in line
     release.merges()
     assert len(acts["notice"]) == 1 and acts["execute"] == []
@@ -419,14 +419,14 @@ def test_a_rule_that_cannot_be_read_keeps_waiting_until_the_hour_is_up(acts, mon
 
 
 def test_a_notice_whose_card_does_not_read_back_as_done_is_not_taken(home, monkeypatch):
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: None)
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: None)
     board = {"create": {"id": "t_n", "status": "ready"}, "show": {"task": {"status": "ready"}}}
     monkeypatch.setattr(core, "kanban", lambda verb, *a: json.dumps(board.get(verb, {})))
     assert release.notice("t_1", "k", "T", "line") is False
 
 
 def test_a_notice_says_whether_the_board_took_it(home, monkeypatch):
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: None)
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: None)
     monkeypatch.setattr(core, "kanban", lambda *a: json.dumps({"id": "t_n", "status": "done"}))
     assert release.notice("t_1", "k", "T", "line") is True
 
@@ -468,7 +468,7 @@ def changes():
 
 
 def opened(card=None):
-    return [r for r in decisions.open_requests() if r["status"] == "open" and card in (None, r["ledger"])]
+    return [r for r in decisions.open_requests() if r["status"] == "open" and card in (None, r["run_card"])]
 
 
 def answer(rid, said):
@@ -572,7 +572,7 @@ def test_hold_for_later_collects_into_one_standing_request(shipped):
     assert req["status"] == "done" and req["outcome"].startswith("⏸ Held for later")
     assert (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
     first = decisions.load(release.load("o/r")["standing"])
-    assert first["ledger"] == "t_1" and first["status"] == "open"
+    assert first["run_card"] == "t_1" and first["status"] == "open"
     assert first["questions"][0]["text"].startswith("**Release what is waiting (1 change)**")
     assert first["choices"] == [["Release now"]]
     assert (first["release"]["ask"], first["release"]["sha"]) == ("waiting", "c7")
@@ -581,7 +581,7 @@ def test_hold_for_later_collects_into_one_standing_request(shipped):
     assert old["status"] == "stale" and old["outcome"].startswith("Superseded")
     new = decisions.load(release.load("o/r")["standing"])
     text = new["questions"][0]["text"]
-    assert new["ledger"] == "t_2" and new["release"]["sha"] == "c9" and new["status"] == "open"
+    assert new["run_card"] == "t_2" and new["release"]["sha"] == "c9" and new["status"] == "open"
     assert "(2 changes)" in text
     assert text.endswith("This moves production to main as of PR #9. To keep holding, do nothing.")
 
@@ -1213,7 +1213,7 @@ def deploying(shipped, monkeypatch):
     """A clock the test moves, and a recorder in place of the board's notice."""
     clock, told = [T0], []
     monkeypatch.setattr(time, "time", lambda: clock[0])
-    monkeypatch.setattr(release, "notice", lambda ledger, key, title, line: told.append((ledger, key, line)) or True)
+    monkeypatch.setattr(release, "notice", lambda run_card, key, title, line: told.append((run_card, key, line)) or True)
     shipped.clock, shipped.told = clock, told
     return shipped
 
@@ -1290,8 +1290,8 @@ def test_a_passing_check_marks_every_carried_change_live_and_tells_once(deployin
     assert [(c["state"], c["live_at"]) for c in changes().values()] == [("live", T0)] * 2
     rec = release.load("o/r")
     assert rec["live"] == "c9" and rec["deploy"]["state"] == "live"
-    [(ledger, key, line)] = deploying.told
-    assert (ledger, key) == ("t_9", "live:c9")
+    [(run_card, key, line)] = deploying.told
+    assert (run_card, key) == ("t_9", "live:c9")
     assert line.startswith("✅ Live · PR #9") and "released to production" in line and " · checked " in line
     assert line.endswith(" · with 1 other change")
 
@@ -1700,7 +1700,7 @@ def fallback(deploying, not_live, **settings):
 def test_with_no_debugger_the_request_still_comes(deploying, not_live):
     req = fallback(deploying, not_live)
     q = req["questions"][0]
-    assert req["ledger"] == "t_7" and req["held"] is True and q["header"] == "Not live"
+    assert req["run_card"] == "t_7" and req["held"] is True and q["header"] == "Not live"
     assert req["choices"] == [["Roll back", "Leave it"]] and [o["label"] for o in q["options"]] == ["Roll back",
                                                                                                     "Leave it"]
     assert req["release"]["ask"] == "not-live" and req["release"]["sha"] == SHA
@@ -1937,7 +1937,7 @@ def test_a_debugger_that_found_no_cause_brings_the_fallback(deploying, not_live)
     release.rollbacks()
     release.rollbacks()
     [req] = opened()
-    assert req["ledger"] == "t_7" and req["choices"] == [["Roll back", "Leave it"]]
+    assert req["run_card"] == "t_7" and req["choices"] == [["Roll back", "Leave it"]]
     assert "No root cause was found: the debugger was stopped before it found one." in req["questions"][0]["text"]
     assert len(deploying.launches) == 1 and deploy()["request"] == req["id"]
 

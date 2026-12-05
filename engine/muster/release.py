@@ -112,18 +112,18 @@ def merge_rule(run, pr_url, head, by="rule"):
 WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the human's tap decides
 
 
-def notice(ledger, key, title, line):
+def notice(run_card, key, title, line):
     """Tell the human one thing that needs no answer: a small card, subscribed, completed with the line, as
     decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
     Unlike rereview it pings the human too: no status message said this, and the coordinator is woken to say it in one
     sentence. True once the board has the card: a caller that must tell the human tries again on its next pass when it
     is False."""
     try:
-        cards.post(cards.TELL_AND_WAKE, ledger, f"notice:{ledger}:{key}", title,
-                   f"{line}\nledger {ledger}\n{core.PROVENANCE}", line[:200])
+        cards.post(cards.TELL_AND_WAKE, run_card, f"notice:{run_card}:{key}", title,
+                   f"{line}\nrun card {run_card}\n{core.PROVENANCE}", line[:200])
         return True
     except runs.ERRORS as error:
-        runs.log(f"{ledger} notice {key}: {error}")
+        runs.log(f"{run_card} notice {key}: {error}")
         return False
 
 
@@ -158,31 +158,31 @@ def every():
     return [(slug, load(slug)) for slug in config.repos() if config.repo_value("deploy_branch", slug)]
 
 
-def of(ledger):
+def of(run_card):
     """The change this run's merged pull request became, with its repo's deploy branch and deploy, or None.
     ponytail: one small file read per repo that names a deploy branch, on every call. Cache it per pass if a scan
     shows it."""
     for _, rec in every():
         for change in rec["changes"]:
-            if change["card"] == ledger:
-                deploy = rec["deploy"] if ledger in ((rec["deploy"] or {}).get("cards") or []) else None
+            if change["card"] == run_card:
+                deploy = rec["deploy"] if run_card in ((rec["deploy"] or {}).get("cards") or []) else None
                 return {**change, "repo": rec["repo"], "branch": deployed_to(rec, deploy), "base": rec["base"],
                         "deploy": deploy}
     return None
 
 
-def owns(ledger):
-    change = of(ledger)
+def owns(run_card):
+    change = of(run_card)
     return bool(change and change["state"] in OWNED)
 
 
-def awaited(ledger, repo):
+def awaited(run_card, repo):
     """True for a run in a repo that names a deploy branch and asks about releases while the pass has not enrolled it:
     cleanup asks this of a merged run, whose release is not settled until the pass makes it a change."""
     for slug, rec in every():
         if slug.lower() == repo.lower():
             return (config.repo_value("release_rule", slug) != "never"
-                    and all(c["card"] != ledger for c in rec["changes"]))
+                    and all(c["card"] != run_card for c in rec["changes"]))
     return False
 
 
@@ -276,7 +276,7 @@ def lines(entries):
 def found(card, ask, sha):
     """The open or answered held question on this card for this ask and commit, so a replay adopts the request it
     made, with a tap made before its id was saved."""
-    return next((r for r in decisions.for_ledger(card, "question") if r["status"] in ("open", "answered")
+    return next((r for r in decisions.for_run_card(card, "question") if r["status"] in ("open", "answered")
                  and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
 
 
@@ -783,16 +783,16 @@ def untold():
     return config.data_dir() / "release" / "untold"
 
 
-def tell(ledger, key, title, line):
+def tell(run_card, key, title, line):
     """A notice that must reach the human though nothing will ask for it again (a merge the rule made: its request is
     done). Saved to release/untold/ before it is sent and removed once the board takes it, so the retell pass sends a
     notice the board did not take; the key makes that a retry of the same card. Never raises."""
-    path = untold() / f"{hashlib.sha256(f'{ledger}:{key}'.encode()).hexdigest()[:16]}.json"
+    path = untold() / f"{hashlib.sha256(f'{run_card}:{key}'.encode()).hexdigest()[:16]}.json"
     try:
-        core.save_json(path, {"ledger": ledger, "key": key, "title": title, "line": line})
+        core.save_json(path, {"run_card": run_card, "key": key, "title": title, "line": line})
     except OSError as caught:
-        runs.log(f"{ledger} notice {key}: not kept for a retry: {caught!r}")
-    if notice(ledger, key, title, line):
+        runs.log(f"{run_card} notice {key}: not kept for a retry: {caught!r}")
+    if notice(run_card, key, title, line):
         path.unlink(missing_ok=True)
 
 
@@ -801,7 +801,7 @@ def retell():
     for path in sorted(untold().glob("*.json")):
         try:
             entry = json.loads(path.read_text())
-            if notice(entry["ledger"], entry["key"], entry["title"], entry["line"]):
+            if notice(entry["run_card"], entry["key"], entry["title"], entry["line"]):
                 path.unlink(missing_ok=True)
         except (OSError, ValueError, KeyError, TypeError) as caught:
             runs.log(f"release retell {path.name}: {caught!r}")
@@ -814,7 +814,7 @@ def judged(req):
     do, until WAIT_MAX."""
     error, by = None, (req["rule"] or {}).get("by", "rule")  # a rewaited orchestrator merge stays the orchestrator's
     try:
-        word, why = merge_rule(decisions.run_of(req["ledger"]), req["pr"], req["head"], by=by)
+        word, why = merge_rule(decisions.run_of(req["run_card"]), req["pr"], req["head"], by=by)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
         word, why, error = "wait", None, caught
     if word == "merge":
@@ -844,7 +844,7 @@ def merges():
             if req["status"] == "open" and req["rule"]["state"] == "wait":
                 req, ruled = judged(req)
             if req["status"] == "open" and req.get("untold") and notice(  # until the board takes it
-                    req["ledger"], f"rule:{req['head']}", f"{decisions.short(req['run'])}: needs your tap",
+                    req["run_card"], f"rule:{req['head']}", f"{decisions.short(req['run'])}: needs your tap",
                     f"⚠️ {progress.pr_name(req['pr'])} was not merged by itself: {req['rule']['why']}. It waits for "
                     "your tap."):
                 decisions.update(rid, untold=False)
@@ -1336,9 +1336,9 @@ def settle_failed(repo, rec):
         going = rec["deploy"].get("revert") and rec["deploy"]["state"] == "failed"
         end(rid, "Left as it is" + ("\nThe roll back goes on." if going else ""))
     else:  # a request a crash made and did not save is adopted, with any tap on it
-        again = next((r for r in decisions.for_ledger(req["ledger"], "question") if r["id"] != rid
+        again = next((r for r in decisions.for_run_card(req["run_card"], "question") if r["id"] != rid
                       and r["status"] in ("open", "answered") and r.get("release") == req["release"]), None)
-        again = again or decisions.create("question", req["ledger"], **{k: req[k] for k in (
+        again = again or decisions.create("question", req["run_card"], **{k: req[k] for k in (
             "held", "wait", "run", "release", "questions", "choices")})
         rec["deploy"]["request"] = again["id"]
         save(rec)

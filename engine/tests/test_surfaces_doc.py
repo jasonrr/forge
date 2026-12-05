@@ -44,7 +44,7 @@ def test_every_command_and_flag_in_the_contract_exists():
 
 def test_the_contract_has_the_version_the_shapes_and_the_checklist():
     text = DOC.read_text()
-    assert '"api": 2' in text and "`hermes muster status --json`" in text
+    assert '"api": 3' in text and "`hermes muster status --json`" in text
     for shape in ("Skill pack", "Panel", "Channel"):
         assert f"### {shape}" in text
     checklist = text.split("## Checklist for a new surface")[1].split("\n## ")[0]

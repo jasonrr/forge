@@ -47,8 +47,8 @@ def world(tmp_path, monkeypatch):
     (tmp_path / "hc").mkdir()
     w = HcCleanupWorld(tmp_path)
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: (w.subscribed.append(card),
-                                                                      w.ledgers.append(ledger)))
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: (w.subscribed.append(card),
+                                                                      w.run_cards.append(run_card)))
     monkeypatch.setitem(config.settings, "multiplexer", "herdr-core")
     t = [BASE]
     w.t = t

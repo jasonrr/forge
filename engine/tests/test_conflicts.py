@@ -233,7 +233,7 @@ def test_a_push_by_someone_else_ends_the_run_and_the_next_look_starts_from_it(w)
     new = pushed_by_another(w)
     flushed(w, run)
     assert tip(w) == new and w["board"]["cards"][run["card"]] == "archived" and pings(w) == []
-    assert decisions.for_ledger(run["card"]) == []
+    assert decisions.for_run_card(run["card"]) == []
     look()
     assert [r["lands"]["head"] for r in made() if w["board"]["cards"][r["card"]] == "ready"] == [new]
 
@@ -243,7 +243,7 @@ def test_a_push_github_does_not_show_yet_is_not_overwritten(w, monkeypatch):
     monkeypatch.setattr(conflicts, "over", lambda run, state: False)
     new = pushed_by_another(w)
     flushed(w, run)
-    assert tip(w) == new and w["board"]["cards"][run["card"]] == "archived" and decisions.for_ledger(run["card"]) == []
+    assert tip(w) == new and w["board"]["cards"][run["card"]] == "archived" and decisions.for_run_card(run["card"]) == []
 
 
 def test_a_merge_elsewhere_takes_the_open_question_back(w):
@@ -251,7 +251,7 @@ def test_a_merge_elsewhere_takes_the_open_question_back(w):
     [run] = made()
     (Path(run["worktree"]) / "BLOCKED.md").write_text("Need: help\n")
     flushed(w, run)
-    [req] = decisions.for_ledger(run["card"])
+    [req] = decisions.for_run_card(run["card"])
     assert req["choices"] == [["Retry", "Stop the pipeline"]]
     w["pr"]["state"] = "MERGED"
     flushed(w, run)
@@ -264,7 +264,7 @@ def test_stop_removes_the_copy_and_leaves_the_pull_request(w, word):
     [run] = made()
     (Path(run["worktree"]) / "BLOCKED.md").write_text("Need: help\n")
     flushed(w, run)
-    [req] = decisions.for_ledger(run["card"])
+    [req] = decisions.for_run_card(run["card"])
     decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: word})
     assert flushed(w, run)["step"] == "stopped" and tip(w) == w["head"] and not Path(run["worktree"]).exists()
     assert "keeps its conflicts" in calls(w["board"], "block")[-1][-1]
@@ -278,7 +278,7 @@ def test_a_copy_that_does_not_hold_the_pull_request_is_never_pushed(w):
     state["tasks"][0]["head"] = w["theirs"]
     pipeline.save(run["card"], state)
     flushed(w, run)
-    assert tip(w) == w["head"] and len(decisions.for_ledger(run["card"])) == 1
+    assert tip(w) == w["head"] and len(decisions.for_run_card(run["card"])) == 1
 
 
 def test_a_refused_push_asks(w):
@@ -288,7 +288,7 @@ def test_a_refused_push_asks(w):
     hook.write_text("#!/bin/sh\necho protected branch >&2; exit 1\n")
     hook.chmod(0o755)
     flushed(w, run)
-    [req] = decisions.for_ledger(run["card"])
+    [req] = decisions.for_run_card(run["card"])
     assert "The pull request: publishing failed" in req["questions"][0]["text"]
     hook.unlink()
     decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: "Retry"})
@@ -313,7 +313,7 @@ def test_a_builder_at_work_is_not_disturbed(w, busy):
 
     run = ready_to_land(w)
     work()
-    assert flushed(w, run)["step"] == "land" and tip(w) == w["head"] and decisions.for_ledger(run["card"]) == []
+    assert flushed(w, run)["step"] == "land" and tip(w) == w["head"] and decisions.for_run_card(run["card"]) == []
     w["board"]["cards"][run["card"]] = "archived"
     look()
     assert len(made()) == 1
@@ -479,7 +479,7 @@ def test_a_copy_that_could_not_be_saved_stays_until_the_next_try(w, monkeypatch)
     resolve(run)
     (Path(run["worktree"]) / "BLOCKED.md").write_text("Need: help\n")
     flushed(w, run)
-    [req] = decisions.for_ledger(run["card"])
+    [req] = decisions.for_run_card(run["card"])
     save = publish.set_aside
     monkeypatch.setattr(publish, "set_aside", lambda *a: (_ for _ in ()).throw(OSError("disk full")))
     decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: "Stop the pipeline"})

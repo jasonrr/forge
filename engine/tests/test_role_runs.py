@@ -358,7 +358,7 @@ def test_a_debugger_is_done_when_both_files_exist_and_is_never_published(board, 
 def test_a_late_stop_after_done_republishes_a_coders_revision(board, coder, monkeypatch):
     board["prs"] = [PR]
     flush_stop(monkeypatch)
-    flush_stop(monkeypatch)  # the ledger is done now
+    flush_stop(monkeypatch)  # the run card is done now
     assert coder["steps"].count("publish") == 2
     assert len(calls(board, "complete")) == 1
 

@@ -41,9 +41,9 @@ def question(text="Which?", labels=("Alpha", "Beta"), multi=False):
             "options": [{"label": label, "description": f"about {label}"} for label in labels]}
 
 
-def ask(questions=None, ledger="led1", **fields):
+def ask(questions=None, run_card="led1", **fields):
     questions = questions or [question()]
-    return decisions.create("question", ledger, questions=questions,
+    return decisions.create("question", run_card, questions=questions,
                             choices=[[o["label"] for o in q["options"]] for q in questions],
                             run={"repo": "o/r", "issue": 7, "branch": "muster/7"}, wait="w1", alive=time.time(),
                             **fields)
@@ -147,7 +147,7 @@ def test_too_many_choices_go_to_the_pane(channel):
 
 def test_ids_never_repeat_within_a_block_and_blocks_never_repeat_across_questions_and_runs():
     one = ask([question(), question("Second?", multi=True)])
-    two = ask([question()], ledger="led2")
+    two = ask([question()], run_card="led2")
     seen = []
     for req, n in ((one, 0), (one, 1), (two, 0)):
         for block in slack.blocks(req, n):
@@ -358,7 +358,7 @@ def test_a_retired_runs_prompt_says_its_outcome(channel):
 
 
 def test_two_runs_with_the_same_question_answer_only_their_own(channel):
-    one, two = ask(), ask(ledger="led2")
+    one, two = ask(), ask(run_card="led2")
     shown(one, channel, {"thread_id": "5.1"})
     shown(two, channel, {"thread_id": "6.1"})
     tap(channel, two, 0, "muster_choice_0")
@@ -504,11 +504,11 @@ def threads(channel, monkeypatch):
     return channel
 
 
-def requested(ledger="led1", **fields):
+def requested(run_card="led1", **fields):
     """What the launch writes before it waits (conversation.request)."""
-    return conversation.update(ledger, **{
+    return conversation.update(run_card, **{
         "platform": "slack", "chat_id": CHAN, "user_id": ME, "thread_id": None,
-        "name": f"r#7 Fix it · {ledger}", "attempts": 0, "since": 0, "previous": [], "cards": [], "noticed": False,
+        "name": f"r#7 Fix it · {run_card}", "attempts": 0, "since": 0, "previous": [], "cards": [], "noticed": False,
         "why": "", "state": "pending", **fields})
 
 
@@ -518,12 +518,12 @@ def tick(channel, seconds=0, n=1):
         asyncio.run(gateway.scan())
 
 
-def opened(channel, ledger="led1", cards=()):
-    requested(ledger, cards=list(cards))
+def opened(channel, run_card="led1", cards=()):
+    requested(run_card, cards=list(cards))
     tick(channel)
     for card in cards:
-        core.subscribe(card, ledger)
-    return conversation.load(ledger)["thread_id"]
+        core.subscribe(card, run_card)
+    return conversation.load(run_card)["thread_id"]
 
 
 def test_presenting_through_the_gateway_saves_the_ids_once(channel):
@@ -676,7 +676,7 @@ def test_retiring_stales_requests_marks_the_parent_and_unsubscribes(threads):
     assert decisions.load(req["id"])["status"] == "stale"
     assert any(u["ts"] == thread and u["text"].endswith("\nArchived") for u in threads.client.updates)
     assert threads.subs.rows["t_card"] == [] and threads.subs.rows["t_wait"] == []
-    assert ref["ledger"] not in [r["ledger"] for r in conversation.active()]
+    assert ref["run_card"] not in [r["run_card"] for r in conversation.active()]
 
 
 def test_an_unsubscribe_that_fails_is_retried(threads):
@@ -695,7 +695,7 @@ def test_an_unsubscribe_that_fails_is_retried(threads):
     tick(threads, 31)
     ref = conversation.load("led1")
     assert ref["state"] == "deleted" and ref["unsubscribed"] is False and "led1" in [
-        r["ledger"] for r in conversation.active()]
+        r["run_card"] for r in conversation.active()]
     tick(threads, 10)
     assert conversation.load("led1")["unsubscribed"] is True and threads.subs.rows["t_card"] == []
 
@@ -762,16 +762,16 @@ from muster import events, progress  # noqa: E402
 P = "t_p1"
 
 
-def launched(t, ledger=P):
-    directory = config.data_dir() / "intake" / ledger
+def launched(t, run_card=P):
+    directory = config.data_dir() / "intake" / run_card
     directory.mkdir(parents=True, exist_ok=True)
-    progress.launched(ledger, directory, "sha")
-    os.utime(progress.activity(ledger) / "launched", (t, t))
+    progress.launched(run_card, directory, "sha")
+    os.utime(progress.activity(run_card) / "launched", (t, t))
     (directory / "prompt-seen.jsonl").write_text(f'{{"sha256": "sha", "at": {int(t)}}}\n')
 
 
 def test_the_thread_parent_carries_the_status_line_and_nothing_is_posted(threads):
-    thread = opened(threads, ledger=P)
+    thread = opened(threads, run_card=P)
     posts = len(threads.client.posts)
     launched(940)
     tick(threads)
@@ -784,7 +784,7 @@ def test_the_thread_parent_carries_the_status_line_and_nothing_is_posted(threads
 
 
 def test_only_a_working_run_spins_the_diamond_on_its_parent(threads, monkeypatch):
-    opened(threads, ledger=P)
+    opened(threads, run_card=P)
     now = threads.clock[0]
     launched(now - 60)
     tool = progress.activity(P) / "tool"
@@ -800,7 +800,7 @@ def test_only_a_working_run_spins_the_diamond_on_its_parent(threads, monkeypatch
     os.utime(stop, (threads.clock[0], threads.clock[0]))
     tick(threads)
     assert "\nTurn ended" in threads.client.updates[-1]["text"] and ":diamond_spin:" not in threads.client.updates[-1]["text"]
-    ask([question("Which store?")], ledger=P)
+    ask([question("Which store?")], run_card=P)
     tick(threads)
     assert "\n🟡 Your decision" in threads.client.updates[-1]["text"]
     assert ":diamond_spin:" not in threads.client.updates[-1]["text"]
@@ -839,7 +839,7 @@ def test_the_diamond_marks_the_working_state_and_no_other(key):
     ref = {"resolved_at": NOW} if key == "finished" else None
     got, line, _ = progress.state(P, NOW, waits, ref, key == "archived")
     assert got.split(":")[0] == key
-    shown = slack.parent_line({"ledger": P}, "running", line)
+    shown = slack.parent_line({"run_card": P}, "running", line)
     if key == "working":
         assert shown.split("\n")[1].startswith(":diamond_spin: Working · last activity")
     else:
@@ -847,7 +847,7 @@ def test_the_diamond_marks_the_working_state_and_no_other(key):
 
 
 def test_a_resolved_threads_parent_is_left_to_its_lifecycle(threads):
-    opened(threads, ledger=P)
+    opened(threads, run_card=P)
     launched(940)
     tick(threads)
     conversation.update(P, resolved_at=1000, state="closing")
@@ -892,7 +892,7 @@ def test_a_refused_channel_post_is_retried_and_an_unanswered_one_never(channel, 
 
 
 def test_a_resolved_thread_reopened_for_new_work_gets_no_finished_line_under_running(threads):
-    thread = opened(threads, ledger=P)
+    thread = opened(threads, run_card=P)
     launched(940)
     conversation.update(P, resolved_at=1000)  # resolved, but its thread is open again for a late request
     shown = asyncio.run(slack.show(P, "Finished · the pull request merged", {}))
@@ -1054,10 +1054,10 @@ PLAN_TEXT = "# Design v2\n\nDrop the cache.\n\n## Builder plan\n\n1. Delete cach
 PLAN = {"version": 2, "sha": __import__("hashlib").sha256(PLAN_TEXT.encode()).hexdigest()[:12]}
 
 
-def reviewing_plan(ledger="led1"):
+def reviewing_plan(run_card="led1"):
     from muster import progress
-    progress.activity(ledger).mkdir(parents=True, exist_ok=True)
-    progress.touch(ledger, "proposal", "v2")
+    progress.activity(run_card).mkdir(parents=True, exist_ok=True)
+    progress.touch(run_card, "proposal", "v2")
 
 
 def approval_ask(**fields):
@@ -1164,14 +1164,14 @@ def test_five_parents_scan_without_opening_a_thread(monkeypatch):
              ("t_cc33dd44", None, "", "Quiet 22 min · last tool 14:15 · long tools can be quiet"),
              ("t_ee55ff66", 41, "Slack thread parents", "Finished · PR #44 merged")]
     lines = []
-    for ledger, issue, title, state in runs_:
+    for run_card, issue, title, state in runs_:
         if issue:
-            core.save_json(core.intake_dir() / ledger / "launch.json",
-                           {"card": ledger, "repo": "jasonrr/hermes-muster", "issue": issue, "title": title})
+            core.save_json(core.intake_dir() / run_card / "launch.json",
+                           {"card": run_card, "repo": "jasonrr/hermes-muster", "issue": issue, "title": title})
         else:
-            core.save_json(config.data_dir() / "runs" / ledger / "run.json",
+            core.save_json(config.data_dir() / "runs" / run_card / "run.json",
                            {"repo": "jasonrr/hermes-muster", "branch": "muster/bump-herdr", "title": title})
-        lines.append(slack.headline(ledger, state))
+        lines.append(slack.headline(run_card, state))
     assert lines[0] == ("*Show confirmed build start and lightweight…*\nNeeds your decision: design v2 · since 14:05 · "
                         "<https://github.com/jasonrr/hermes-muster/issues/46|Issue #46>")
     assert lines[2].startswith("*fix flaky cleanup test*\nPR #51 opened · Ella is reviewing · no action needed")
@@ -1190,7 +1190,7 @@ def test_an_open_review_is_linked_from_the_thread_parent_above_the_activity(thre
     """The review lands after the coordinator's activity (Hermes posts that at the first tool call), so the thread
     parent, above every reply, links straight to it while the decision is open, and stops once it ends."""
     thread = opened(threads)
-    launched(940, ledger="led1")
+    launched(940, run_card="led1")
     tick(threads)
     req = make()
     tick(threads)  # one scan: the status line goes to "your decision" first, then the review is posted

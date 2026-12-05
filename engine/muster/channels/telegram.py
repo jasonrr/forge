@@ -11,7 +11,7 @@ only what Hermes lacks (upstream asks: jasonrr/hermes-muster#20):
   lost create reconciled from the bot's own forum_topic_created service message, a deleted topic (a prompt that
   landed outside it) recreated with the run's subscriptions and open prompts moved to it, closed when the run's work
   is resolved (cleanup) or by the human, reopened only by the human or for a request newer than the close, and
-  deleted (never recreated) once its ledger card reads archived. Nothing probes a topic: Telegram has no read of a
+  deleted (never recreated) once its run card reads archived. Nothing probes a topic: Telegram has no read of a
   topic's state, and every call that could stand in for one changes it. Hermes's kanban notifier already sends pings
   and runs wakes in a subscription's thread, so the coordinator follows the topic without any code here.
 Hermes keeps its prompts in memory, so each boot presents open requests again (`durable_prompts` False). Private
@@ -49,8 +49,8 @@ class State:
         self.shown = {}  # id -> number of clarify prompts presented in this process
         self.approvals = set()  # permission request ids whose Hermes approval wait runs in this process
         self.messages = {}  # message id -> (request id, question index), including superseded ones
-        self.ledgers = {}  # request id -> ledger card: whose conversation (topic) the request belongs to
-        self.repairing = set()  # ledgers whose cards and prompts are moving to a new topic
+        self.run_cards = {}  # request id -> run card: whose conversation (topic) the request belongs to
+        self.repairing = set()  # run cards whose cards and prompts are moving to a new topic
 
 
 T = State()
@@ -122,11 +122,11 @@ async def refuse_unless_authorized(query):
 async def in_topic(rid, thread):
     """The message (or reply) is in the request's conversation: its run's topic, or the main chat (General) for a
     run without one. A request muster no longer has passes: Hermes answers it with its own "expired"."""
-    ledger = T.ledgers.get(rid)
+    run_card = T.run_cards.get(rid)
     try:
-        if ledger is None:
-            ledger = T.ledgers[rid] = (await asyncio.to_thread(decisions.load, rid))["ledger"]
-        ref = await asyncio.to_thread(conversation.load, ledger)
+        if run_card is None:
+            run_card = T.run_cards[rid] = (await asyncio.to_thread(decisions.load, rid))["run_card"]
+        ref = await asyncio.to_thread(conversation.load, run_card)
     except FileNotFoundError:
         return True
     except (OSError, ValueError, KeyError) as caught:  # unreadable: fail closed
@@ -134,7 +134,7 @@ async def in_topic(rid, thread):
         return False
     if ref and ref.get("previous") and (ref.get("state") in ("pending", "creating") or not prompts_moved(ref)):
         return False  # its topic is being remade: nowhere answers until its prompts move there
-    expected = (await asyncio.to_thread(conversation.target, ledger))["thread_id"]
+    expected = (await asyncio.to_thread(conversation.target, run_card))["thread_id"]
     got = None if thread in (None, "", "1", 1) else str(thread)  # Telegram's General topic is thread 1
     return got == (str(expected) if expected else None)
 
@@ -153,10 +153,10 @@ async def refuse_unless_in_topic(query, rid):
         req = await asyncio.to_thread(decisions.load, rid)
         presented = req.get("presented") or {}
         await asyncio.to_thread(decisions.update, rid, presented={k: v for k, v in presented.items() if k != "boot"})
-        expected = (await asyncio.to_thread(conversation.target, req["ledger"]))["thread_id"]
+        expected = (await asyncio.to_thread(conversation.target, req["run_card"]))["thread_id"]
         newest = {str(ids[-1]) for ids in (presented.get("messages") or {}).values() if ids}
         if expected and thread in (None, "", "1", 1) and str(getattr(query.message, "message_id", "")) in newest:
-            await gone(req["ledger"], str(expected))  # its newest prompt fell back to General: the topic is gone
+            await gone(req["run_card"], str(expected))  # its newest prompt fell back to General: the topic is gone
     await query.answer("Moved: answer in the run's topic")
     raise ApplicationHandlerStop
 
@@ -218,7 +218,7 @@ def add_reply(rid, n, mid):
 def track(req):
     """Bind a request's saved message ids (prompts and reply prompts) in this process, so a reply binds after a
     restart. Another platform's ids are not Telegram messages."""
-    T.ledgers[req["id"]] = req["ledger"]
+    T.run_cards[req["id"]] = req["run_card"]
     presented = req.get("presented") or {}
     if not mine(presented):
         return
@@ -473,25 +473,25 @@ async def reply(event):
 
 # -- the run's status message (issue #46) ---------------------------------------------------------
 
-async def show(ledger, line, saved):
+async def show(run_card, line, saved):
     """Post the run's status message once (its topic, else the main chat), then edit it. Returns {mid, thread}
     once Telegram took it, None when it cannot be shown yet, False when Telegram refused it (tried later)."""
     if T.adapter is None:
         return None
-    ref = await asyncio.to_thread(conversation.load, ledger)
+    ref = await asyncio.to_thread(conversation.load, run_card)
     state = ref.get("state") if mine(ref) else None
     if state in ("pending", "creating", "retiring", "deleted"):
         return None
-    thread = (await asyncio.to_thread(conversation.target, ledger))["thread_id"]
+    thread = (await asyncio.to_thread(conversation.target, run_card))["thread_id"]
     chat = core.notify_target()["chat_id"]
-    text = f"{await asyncio.to_thread(progress.name, ledger, ref)}\n{line}"
+    text = f"{await asyncio.to_thread(progress.name, run_card, ref)}\n{line}"
     if saved.get("mid") and saved.get("thread") == thread:
         return {"mid": saved["mid"], "thread": thread} if await edit(chat, saved["mid"], text) else False
     if state in ("closing", "closed"):
         return None  # no first post into a topic being closed
     res = await T.adapter.send(chat, text, metadata={"thread_id": thread} if thread else None)
     if not res.success:
-        log(f"{ledger}: status message: {getattr(res, 'error', 'failed')}")
+        log(f"{run_card}: status message: {getattr(res, 'error', 'failed')}")
         return False
     return {"mid": str(res.message_id), "thread": thread}
 
@@ -527,15 +527,15 @@ async def destination(req):
     or closed. A closed topic is reopened only for a request made after it closed (new work); an older one (a replay,
     a restart, a saved approval) waits without reopening it: the pane still takes its answer, and the human may
     reopen the topic. Another platform's conversation: the main chat, and that conversation is left alone."""
-    ledger = req["ledger"]
-    ref = await asyncio.to_thread(conversation.load, ledger)
+    run_card = req["run_card"]
+    ref = await asyncio.to_thread(conversation.load, run_card)
     if not mine(ref):
         return True, None
     state = (ref or {}).get("state")
     if state in ("retiring", "deleted"):
-        await asyncio.to_thread(shared.stale_requests, ledger)
+        await asyncio.to_thread(shared.stale_requests, run_card)
         return False, None
-    if ref and (ledger in T.repairing or (ref.get("previous") and not prompts_moved(ref))):
+    if ref and (run_card in T.repairing or (ref.get("previous") and not prompts_moved(ref))):
         return False, None  # a new destination its prompts have not moved to yet
     if state in (None, "fallback"):
         return True, None  # the main chat
@@ -544,10 +544,10 @@ async def destination(req):
     if state == "closed":
         if req.get("created_at", 0) <= (ref.get("closed_at") or float("inf")):
             return False, None  # older than the close: never reopens it
-        archive = await shared.archived(ledger)  # a fresh read: nothing reopens an archived run's topic
+        archive = await shared.archived(run_card)  # a fresh read: nothing reopens an archived run's topic
         if archive is not False:
             if archive:
-                await shared.retire(ledger)
+                await shared.retire(run_card)
             return False, None
         if not await reopen(ref, req["id"]):
             return False, None
@@ -556,35 +556,35 @@ async def destination(req):
 
 async def reopen(ref, rid):
     """Reopen a closed topic for request rid, new since the close. False when it did not reopen."""
-    ledger, thread = ref["ledger"], ref["thread_id"]
+    run_card, thread = ref["run_card"], ref["thread_id"]
     try:
         await T.bot.reopen_forum_topic(ref["chat_id"], int(thread))
     except Exception as caught:  # noqa: BLE001
         found = outcome_of(caught)
         if found == "deleted":
-            await gone(ledger, thread)
+            await gone(run_card, thread)
             return False
         if found == "unknown":
-            log(f"{ledger}: reopening topic {thread}: {caught}")
+            log(f"{run_card}: reopening topic {thread}: {caught}")
             return False
-    _, ok = await asyncio.to_thread(conversation.swap, ledger, ("closed",), state="open", closed_at=None,
+    _, ok = await asyncio.to_thread(conversation.swap, run_card, ("closed",), state="open", closed_at=None,
                                     closed_by=None)
     if ok:
-        log(f"{ledger}: topic {thread} reopened for request {rid}, made after it closed")
+        log(f"{run_card}: topic {thread} reopened for request {rid}, made after it closed")
     return ok
 
 
-async def gone(ledger, thread):
+async def gone(run_card, thread):
     """The run's topic `thread` was deleted: the next scans make a new one and move its cards and prompts there."""
-    ref = await asyncio.to_thread(conversation.load, ledger)
+    ref = await asyncio.to_thread(conversation.load, run_card)
     if not ref or str(ref.get("thread_id")) != str(thread):
         return  # already left
-    _, ok = await asyncio.to_thread(conversation.swap, ledger, ("open", "closed"), state="creating", thread_id=None,
+    _, ok = await asyncio.to_thread(conversation.swap, run_card, ("open", "closed"), state="creating", thread_id=None,
                                     previous=[*ref.get("previous", []), thread], attempts=0, since=0, asked=False,
                                     moved=None, repaired=None, migrate_at=0, migrate_delay=0, closed_at=None,
                                     closed_by=None)
     if ok:
-        log(f"{ledger}: topic {thread} is gone; making a new one")
+        log(f"{run_card}: topic {thread} is gone; making a new one")
 
 
 async def steps():
@@ -597,19 +597,19 @@ async def steps():
         try:
             await topic_step(ref)
         except Exception as caught:  # noqa: BLE001 - one run's topic must not stop the others
-            log(f"topic {ref.get('ledger')}: {caught}")
+            log(f"topic {ref.get('run_card')}: {caught}")
 
 
 async def topic_step(ref):
-    ledger, state, chat = ref["ledger"], ref.get("state"), ref.get("chat_id")
+    run_card, state, chat = ref["run_card"], ref.get("state"), ref.get("chat_id")
     if state == "deleted":
         await shared.unsubscribe(ref)  # until every card's subscription is gone
         return
     every = shared.CLOSED_EVERY if state == "closed" else shared.CHECK_EVERY
-    if (state != "retiring" and shared.clock() - shared.checked.get(ledger, float("-inf")) >= every
-            and await shared.archived(ledger)):
-        await shared.retire(ledger)
-        ref = await asyncio.to_thread(conversation.load, ledger)
+    if (state != "retiring" and shared.clock() - shared.checked.get(run_card, float("-inf")) >= every
+            and await shared.archived(run_card)):
+        await shared.retire(run_card)
+        ref = await asyncio.to_thread(conversation.load, run_card)
         state = ref.get("state")
     if state == "retiring":
         await delete(ref)
@@ -619,7 +619,7 @@ async def topic_step(ref):
         if not ref.get("noticed"):
             await T.adapter.send(chat, f"Topic not created for {ref.get('name')}: {ref.get('why')}. "
                                        f"This run stays in the main chat.")
-            await asyncio.to_thread(conversation.update, ledger, noticed=True)
+            await asyncio.to_thread(conversation.update, run_card, noticed=True)
         if ref.get("previous") and ref.get("repaired") != "main":
             await repair(ref)  # a recreate that failed: the run moves to the main chat
     elif state == "closing" and shared.now() >= ref.get("retry_at", 0):
@@ -629,8 +629,8 @@ async def topic_step(ref):
                 await T.adapter.send(chat, ("Merged. " if ref.get("resolved_at") else "") + "This topic is now closed.",
                                      metadata={"thread_id": ref["thread_id"]})
             except Exception as caught:  # noqa: BLE001
-                log(f"{ledger}: finish note: {caught}")
-            await asyncio.to_thread(conversation.update, ledger, said=True)
+                log(f"{run_card}: finish note: {caught}")
+            await asyncio.to_thread(conversation.update, run_card, said=True)
         try:
             await T.bot.close_forum_topic(chat, int(ref["thread_id"]))
         except Exception as caught:  # noqa: BLE001 - closed already (not modified) or deleted: nothing to close
@@ -638,10 +638,10 @@ async def topic_step(ref):
                 await shared.backoff(ref, f"closing topic {ref['thread_id']}: {caught}")
                 return
         # closed only once Telegram confirmed it: local state alone is no proof
-        await asyncio.to_thread(conversation.swap, ledger, ("closing",), state="closed", why="", retry_at=0,
+        await asyncio.to_thread(conversation.swap, run_card, ("closing",), state="closed", why="", retry_at=0,
                                 retry_delay=0, closed_at=shared.now(), closed_by="muster")
     elif state == "closed" and not ref.get("closed_at"):  # closed before closed_at was kept: nothing saved reopens it
-        await asyncio.to_thread(conversation.swap, ledger, ("closed",), closed_at=shared.now())
+        await asyncio.to_thread(conversation.swap, run_card, ("closed",), closed_at=shared.now())
     elif state == "open" and ref.get("previous") and ref.get("repaired") != ref["thread_id"]:
         await repair(ref)  # until every card's subscription reads back here
 
@@ -649,10 +649,10 @@ async def topic_step(ref):
 async def delete(ref):
     """The run is archived: its open prompts end and its topic is deleted, so nothing can bring it back. A delete
     Telegram did not confirm closes the topic meanwhile and is tried again."""
-    ledger, chat, thread = ref["ledger"], ref.get("chat_id"), ref.get("thread_id")
+    run_card, chat, thread = ref["run_card"], ref.get("chat_id"), ref.get("thread_id")
     if shared.now() < ref.get("retry_at", 0):
         return
-    await asyncio.to_thread(shared.stale_requests, ledger)
+    await asyncio.to_thread(shared.stale_requests, run_card)
     if thread:
         try:
             await T.bot.delete_forum_topic(chat, int(thread))
@@ -662,10 +662,10 @@ async def delete(ref):
                     await T.bot.close_forum_topic(chat, int(thread))
                 await shared.backoff(ref, f"deleting topic {thread}: {caught}")
                 return
-    ref, ok = await asyncio.to_thread(conversation.swap, ledger, ("retiring",), state="deleted",
+    ref, ok = await asyncio.to_thread(conversation.swap, run_card, ("retiring",), state="deleted",
                                       deleted_at=shared.now(), why="", retry_at=0, retry_delay=0, unsubscribed=False)
     if ok:
-        log(f"{ledger}: topic {thread} deleted")
+        log(f"{run_card}: topic {thread} deleted")
         await shared.unsubscribe(ref)  # pings for an archived run must not land in General
 
 
@@ -675,25 +675,25 @@ async def create(ref):
     (that could make a second topic). The topic is adopted from Telegram's topic-created notice when one arrives
     (topic_created), and after NOTICE_WAIT without one the run uses the main chat; a notice that turns up later
     closes that topic as unused. Only a prerequisite check that could not run is tried again (3 times)."""
-    ledger, attempts = ref["ledger"], ref.get("attempts", 0)
+    run_card, attempts = ref["run_card"], ref.get("attempts", 0)
     if ref.get("asked"):
         if shared.now() - ref.get("since", 0) >= NOTICE_WAIT:
             await asyncio.to_thread(
-                conversation.swap, ledger, ("creating",), state="fallback", noticed=False,
+                conversation.swap, run_card, ("creating",), state="fallback", noticed=False,
                 why="Telegram neither confirmed the topic nor sent its notice; not retried, so no second topic is made")
         return
     if ref["state"] == "creating" and shared.now() - ref.get("since", 0) < TOPIC_RETRY:
         return
     if attempts >= TOPIC_ATTEMPTS:
-        await asyncio.to_thread(conversation.swap, ledger, ("pending", "creating"), state="fallback", noticed=False,
+        await asyncio.to_thread(conversation.swap, run_card, ("pending", "creating"), state="fallback", noticed=False,
                                 why=f"could not check the group after {TOPIC_ATTEMPTS} attempts")
         return
-    gone = await shared.archived(ledger)  # a fresh read before every attempt: no topic is made for an archived run
+    gone = await shared.archived(run_card)  # a fresh read before every attempt: no topic is made for an archived run
     if gone is not False:
         if gone:
-            await shared.retire(ledger)
+            await shared.retire(run_card)
         return
-    ref, ok = await asyncio.to_thread(conversation.swap, ledger, ("pending", "creating"), state="creating",
+    ref, ok = await asyncio.to_thread(conversation.swap, run_card, ("pending", "creating"), state="creating",
                                       attempts=attempts + 1, since=shared.now())
     if not ok:
         return
@@ -701,18 +701,18 @@ async def create(ref):
     if blocked:
         definite, why = blocked
         if definite:
-            await asyncio.to_thread(conversation.swap, ledger, ("creating",), state="fallback", why=why, noticed=False)
-        log(f"{ledger}: topic attempt {attempts + 1}: {why}")
+            await asyncio.to_thread(conversation.swap, run_card, ("creating",), state="fallback", why=why, noticed=False)
+        log(f"{run_card}: topic attempt {attempts + 1}: {why}")
         return
     # Saved before the call: from here on the result may be unknown (a lost reply, or a restart mid-call).
-    _, ok = await asyncio.to_thread(conversation.swap, ledger, ("creating",), asked=True, since=shared.now())
+    _, ok = await asyncio.to_thread(conversation.swap, run_card, ("creating",), asked=True, since=shared.now())
     if not ok:
         return
     thread = await T.adapter.create_handoff_thread(ref["chat_id"], ref["name"])
     if thread:
-        await settle(ledger, str(thread))
+        await settle(run_card, str(thread))
     else:
-        log(f"{ledger}: the topic create returned no thread; waiting {NOTICE_WAIT} s for Telegram's notice, no retry")
+        log(f"{run_card}: the topic create returned no thread; waiting {NOTICE_WAIT} s for Telegram's notice, no retry")
 
 
 async def prerequisites(chat):
@@ -730,35 +730,35 @@ async def prerequisites(chat):
     return True, "the bot cannot manage topics (make it an admin with the Manage Topics right)"
 
 
-async def settle(ledger, thread):
+async def settle(run_card, thread):
     """A topic Telegram made for this run: adopt it, unless the run already has its topic or gave up waiting."""
-    old = await asyncio.to_thread(conversation.load, ledger)
+    old = await asyncio.to_thread(conversation.load, run_card)
     if old and thread in old.get("previous", []):
         return  # a topic the run left: never adopted again
-    ref, ok = await asyncio.to_thread(conversation.swap, ledger, ("pending", "creating"), state="open",
+    ref, ok = await asyncio.to_thread(conversation.swap, run_card, ("pending", "creating"), state="open",
                                       thread_id=thread)
     if ok:
-        log(f"{ledger}: topic {thread} open")
+        log(f"{run_card}: topic {thread} open")
     elif ref and ref.get("thread_id") != thread:
         await close_duplicate(ref, thread)
 
 
 async def close_duplicate(ref, thread):
     if ref.get("state") in ("retiring", "deleted"):  # a late topic of an archived run: deleted, not kept
-        log(f"{ref['ledger']}: topic {thread} of an archived run deleted")
+        log(f"{ref['run_card']}: topic {thread} of an archived run deleted")
         try:
             await T.bot.delete_forum_topic(ref["chat_id"], int(thread))
         except Exception as caught:  # noqa: BLE001
-            log(f"{ref['ledger']}: deleting topic {thread}: {caught}")
+            log(f"{ref['run_card']}: deleting topic {thread}: {caught}")
         return
     where = f'the topic "{ref.get("name")}"' if ref.get("state") in conversation.THREADED else "the main chat"
-    log(f"{ref['ledger']}: duplicate topic {thread} closed")
+    log(f"{ref['run_card']}: duplicate topic {thread} closed")
     try:
         await T.adapter.send(ref["chat_id"], f"Duplicate topic, not used; this run is in {where}.",
                              metadata={"thread_id": thread})
         await T.bot.close_forum_topic(ref["chat_id"], int(thread))
     except Exception as caught:  # noqa: BLE001
-        log(f"{ref['ledger']}: closing duplicate topic {thread}: {caught}")
+        log(f"{ref['run_card']}: closing duplicate topic {thread}: {caught}")
 
 
 async def topic_created(update, context):
@@ -785,7 +785,7 @@ async def topic_created(update, context):
         if thread in ref.get("previous", []):
             return  # a late notice of a topic the run already left (deleted): never adopted, never closed
         if ref.get("state") == "creating" and ref.get("asked"):
-            await settle(ref["ledger"], thread)
+            await settle(ref["run_card"], thread)
         elif ref.get("thread_id") != thread and thread not in ref.get("previous", []):
             await close_duplicate(ref, thread)
     except Exception as caught:  # noqa: BLE001 - never break Hermes's own update handling
@@ -808,21 +808,21 @@ async def topic_toggled(update, context):
                 if str(r.get("thread_id")) == thread and r.get("state") in conversation.THREADED]
         if len(mine) != 1:
             return
-        ledger = mine[0]["ledger"]
+        run_card = mine[0]["run_card"]
         if getattr(msg, "forum_topic_closed", None) is not None:
-            _, ok = await asyncio.to_thread(conversation.swap, ledger, ("open", "closing"), state="closed",
+            _, ok = await asyncio.to_thread(conversation.swap, run_card, ("open", "closing"), state="closed",
                                             closed_at=shared.now(), closed_by="human", resumed=False, why="",
                                             retry_at=0, retry_delay=0)
             if ok:
-                log(f"{ledger}: topic {thread} closed by the human; kept closed")
+                log(f"{run_card}: topic {thread} closed by the human; kept closed")
         else:
             # also from closing: a close whose reply was lost may have landed; its retry must not undo this reopen
-            _, ok = await asyncio.to_thread(conversation.swap, ledger, ("closed", "closing"), state="open",
+            _, ok = await asyncio.to_thread(conversation.swap, run_card, ("closed", "closing"), state="open",
                                             closed_at=None, closed_by=None, resumed=True, why="", retry_at=0,
                                             retry_delay=0)  # kept open, even once resolved
             if ok:
-                log(f"{ledger}: topic {thread} reopened by the human; its prompts show again")
-                for req in await asyncio.to_thread(decisions.for_ledger, ledger):
+                log(f"{run_card}: topic {thread} reopened by the human; its prompts show again")
+                for req in await asyncio.to_thread(decisions.for_run_card, run_card):
                     if req["status"] == "open":  # present again in this boot, now that the topic takes them
                         release(req["id"])
                         presented = req.get("presented") or {}
@@ -836,13 +836,13 @@ async def repair(ref):
     """The run's topic was recreated (or given up on). First, once: its open requests are presented again there and
     the move is said. Then each card's subscription is moved, and a card whose move does not read back is kept in
     `migrating` and tried again (backing off to MIGRATE_MAX). `repaired` is written only when none is left."""
-    ledger, dest = ref["ledger"], dest_of(ref)
-    if ledger in T.repairing or shared.now() < ref.get("migrate_at", 0):
+    run_card, dest = ref["run_card"], dest_of(ref)
+    if run_card in T.repairing or shared.now() < ref.get("migrate_at", 0):
         return
-    T.repairing.add(ledger)
+    T.repairing.add(run_card)
     try:
         if ref.get("moved") != dest:
-            for req in await asyncio.to_thread(decisions.for_ledger, ledger):
+            for req in await asyncio.to_thread(decisions.for_run_card, run_card):
                 if req["status"] == "open":
                     release(req["id"])
                     presented = req.get("presented") or {}
@@ -851,31 +851,31 @@ async def repair(ref):
             if ref.get("thread_id"):
                 await T.adapter.send(ref["chat_id"], "The previous topic was deleted; this run continues here.",
                                      metadata={"thread_id": ref["thread_id"]})
-            ref = await asyncio.to_thread(conversation.update, ledger, moved=dest, migrating=list(ref.get("cards", [])),
+            ref = await asyncio.to_thread(conversation.update, run_card, moved=dest, migrating=list(ref.get("cards", [])),
                                           migrate_delay=0, migrate_at=0)
         left = await asyncio.to_thread(move_cards, ref)
         if left:
             delay = min(max(ref.get("migrate_delay", 0) * 2, shared.SCAN_EVERY), MIGRATE_MAX)
-            await asyncio.to_thread(conversation.update, ledger, migrating=left, migrate_delay=delay,
+            await asyncio.to_thread(conversation.update, run_card, migrating=left, migrate_delay=delay,
                                     migrate_at=shared.now() + delay)
-            log(f"{ledger}: {len(left)} card subscription(s) not moved to {dest} yet, retry in {delay} s: {left}")
+            log(f"{run_card}: {len(left)} card subscription(s) not moved to {dest} yet, retry in {delay} s: {left}")
         else:
-            await asyncio.to_thread(conversation.update, ledger, migrating=[], repaired=dest)
-            log(f"{ledger}: moved to {dest}")
+            await asyncio.to_thread(conversation.update, run_card, migrating=[], repaired=dest)
+            log(f"{run_card}: moved to {dest}")
     finally:
-        T.repairing.discard(ledger)
+        T.repairing.discard(run_card)
 
 
 def move_cards(ref):
     """Move each card in `migrating` to where the run is now. Returns the cards not verified there: a card is done
     only when notify-list shows it subscribed at the destination (core.subscribe reads that back) and nowhere it
     was before, so Hermes's notifier pings it, and wakes the coordinator, in the new place only."""
-    ledger, platform, chat = ref["ledger"], config.settings["notify_platform"], ref["chat_id"]
+    run_card, platform, chat = ref["run_card"], config.settings["notify_platform"], ref["chat_id"]
     olds = [t for t in ref.get("previous", []) if t] + ([None] if ref.get("thread_id") else [])
     left = []
     for card in ref.get("migrating", []):
         try:
-            core.subscribe(card, ledger)
+            core.subscribe(card, run_card)
             for old in olds:
                 with contextlib.suppress(core.CommandError):  # "no such subscription": checked below
                     core.kanban("notify-unsubscribe", card, "--platform", platform, "--chat-id", chat,
@@ -889,8 +889,8 @@ def move_cards(ref):
                 raise core.CommandError("still subscribed where the run was")
         except Exception as caught:  # noqa: BLE001 - one card must not hold up the rest
             if "no such task" in str(caught):  # deleted from the board: nothing left to move
-                log(f"{ledger}: {card} is gone from the board; not moved")
+                log(f"{run_card}: {card} is gone from the board; not moved")
                 continue
-            log(f"{ledger}: moving {card}'s subscription: {caught}")
+            log(f"{run_card}: moving {card}'s subscription: {caught}")
             left.append(card)
     return left

@@ -56,7 +56,7 @@ def test_a_run_never_sent_back_is_not_looked_at(board, run1):
 
 def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the ledger is done now
+    flush_stop(monkeypatch)  # the run card is done now
     said = []
     monkeypatch.setattr(runs, "log", said.append)
     monkeypatch.setattr(adhoc, "finish", lambda run: (None, f"the newest commits are not pushed to {PR['url']}"))
@@ -67,7 +67,7 @@ def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monke
 
 def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the ledger is done now
+    flush_stop(monkeypatch)  # the run card is done now
     (coder["tree"] / "BLOCKED.md").write_text("# Blocked: I cannot edit the pull request body\nMore.\n")
     flush_stop(monkeypatch)
     assert review_cards(board) == {"t_wait1": "blocked"} and board["cards"][CARD] == "done"
@@ -78,7 +78,7 @@ def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, 
 
 def blocked_revision(board, coder, monkeypatch, **more):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the ledger is done now
+    flush_stop(monkeypatch)  # the run card is done now
     core.save_json(coder["dir"] / "run.json", {**coder["run"], **more})  # a pipeline's own stop is the flush's
     (coder["tree"] / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
@@ -101,7 +101,7 @@ def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait_card(board, c
 
 def test_a_turn_end_does_not_close_a_questions_wait_card(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the ledger is done now
+    flush_stop(monkeypatch)  # the run card is done now
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
     assert review_cards(board)["t_wait1"] == "blocked"
@@ -146,7 +146,7 @@ def stopped(board, monkeypatch, typed):
 
 
 def test_a_stopped_revision_is_prompted_once_then_the_human_is_asked(revised, monkeypatch):
-    """Issue 167: the ledger is done, so the first build's idle page never came."""
+    """Issue 167: the run card is done, so the first build's idle page never came."""
     typed = []
     stopped(revised, monkeypatch, typed)
     closed_then_flushed(revised)  # starts the clock
@@ -183,7 +183,7 @@ def test_a_merged_run_is_neither_prompted_nor_paged(revised, monkeypatch):
 
 def test_a_stopped_coders_prompt_says_why_its_revision_was_not_published(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the ledger is done now
+    flush_stop(monkeypatch)  # the run card is done now
     typed = []
     stopped(board, monkeypatch, typed)
     rid = decisions.create("feedback", CARD, head="old")["id"]
@@ -201,8 +201,8 @@ def ended(board, state, at):
 
 
 def test_the_end_of_the_pull_request_closes_the_open_wait_card(board, coder, monkeypatch):
-    """Issue 170: the human merged or closed it and typed nothing, also after the ledger was archived."""
-    for n, (state, ledger) in enumerate([("MERGED", "done"), ("CLOSED", "done"), ("MERGED", "archived")], 1):
+    """Issue 170: the human merged or closed it and typed nothing, also after the run card was archived."""
+    for n, (state, run_card) in enumerate([("MERGED", "done"), ("CLOSED", "done"), ("MERGED", "archived")], 1):
         board["cards"][CARD] = "ready"
         board["prs"] = [PR]
         flush_stop(monkeypatch)
@@ -210,11 +210,11 @@ def test_the_end_of_the_pull_request_closes_the_open_wait_card(board, coder, mon
         flush_stop(monkeypatch)
         runs.flush()
         assert board["cards"][f"t_wait{n}"] == "blocked"  # its pull request is open
-        board["cards"][CARD] = ledger
+        board["cards"][CARD] = run_card
         ended(board, state, time.time() + 5)
         runs.flush()
         assert board["cards"][f"t_wait{n}"] == "archived" and runs.wait_card(coder["dir"]) is None
-        if ledger == "done":
+        if run_card == "done":
             fire(monkeypatch, "session-end", reason="logout")  # the note is still there, and no agent can answer
             runs.drain(CARD)
             assert runs.wait_card(coder["dir"]) is None

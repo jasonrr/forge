@@ -286,13 +286,13 @@ async def link_parent(req, meta):
     """The status line was already edited this scan, before the review existed: now it can link it."""
     if not meta:
         return
-    ref = await asyncio.to_thread(conversation.load, req["ledger"])
+    ref = await asyncio.to_thread(conversation.load, req["run_card"])
     if mine(ref) and ref.get("state") == "open" and not ref.get("resolved_at"):  # as show()
         try:
             await T.client.chat_update(channel=ref["chat_id"], ts=ref["thread_id"],
                                        text=await asyncio.to_thread(parent_line, ref, "running"))
         except Exception as caught:  # noqa: BLE001 - cosmetic: the next status edit carries the link too
-            log(f"{req['ledger']}: review link on the thread parent: {error_of(caught)}")
+            log(f"{req['run_card']}: review link on the thread parent: {error_of(caught)}")
 
 
 async def present(req, meta, questions):
@@ -546,7 +546,7 @@ async def refuse(body_, why):
 
 # -- run threads (notify_topics) ------------------------------------------------------------------
 #
-# One thread per run: the bot posts the parent once (its text names the run and its ledger id), and the run's
+# One thread per run: the bot posts the parent once (its text names the run and its run card id), and the run's
 # messages go under it. A thread cannot close, so "closed" is the parent marked done, and a request made after the
 # close is posted in the thread anyway. muster deletes nothing on Slack: retiring marks the parent archived.
 # Known limit: a parent whose post reply was lost stays "⏳ running" (Slack sends no created notice to adopt it).
@@ -558,29 +558,29 @@ def mine(ref):
 async def destination(req):
     """(ready, send metadata) for a request of this run: its thread; the channel itself without one (or with
     another platform's conversation). A closed thread takes only a request made after its close."""
-    ledger = req["ledger"]
-    ref = await asyncio.to_thread(conversation.load, ledger)
+    run_card = req["run_card"]
+    ref = await asyncio.to_thread(conversation.load, run_card)
     if not mine(ref):
         return True, None
     state = ref.get("state")
     if state in ("retiring", "deleted"):
-        await asyncio.to_thread(shared.stale_requests, ledger)
+        await asyncio.to_thread(shared.stale_requests, run_card)
         return False, None
     if state == "fallback":
         return True, None
     if state == "closed":
         if req.get("created_at", 0) <= (ref.get("closed_at") or float("inf")):
             return False, None  # older than the close: a replay, a restart, a saved approval
-        archive = await shared.archived(ledger)  # a fresh read: nothing reopens an archived run's thread
+        archive = await shared.archived(run_card)  # a fresh read: nothing reopens an archived run's thread
         if archive is not False:
             if archive:
-                await shared.retire(ledger)
+                await shared.retire(run_card)
             return False, None
-        ref, ok = await asyncio.to_thread(conversation.swap, ledger, ("closed",), state="open", closed_at=None,
+        ref, ok = await asyncio.to_thread(conversation.swap, run_card, ("closed",), state="open", closed_at=None,
                                           closed_by=None, parent_text="reopened")
         if not ok:
             return False, None
-        log(f"{ledger}: thread {ref['thread_id']} in use again for request {req['id']}, made after its close")
+        log(f"{run_card}: thread {ref['thread_id']} in use again for request {req['id']}, made after its close")
         await parent(ref)  # cosmetic: retried by the steps, never holds the prompt
         return True, {"thread_id": ref["thread_id"]}
     if state != "open":
@@ -588,24 +588,24 @@ async def destination(req):
     return True, {"thread_id": ref["thread_id"]}
 
 
-def review_url(ledger):
+def review_url(run_card):
     """The permalink of the full review behind the run's open build or design decision (post_detail), or None. Without
     a summary a card attaches no review (shared.documents): its first file is the design, not a review."""
     for req in decisions.open_requests():
         found = req.get("detail") or {}
-        if req["ledger"] == ledger and req["status"] == "open" and req["kind"] in ("build", "design") and (
+        if req["run_card"] == run_card and req["status"] == "open" and req["kind"] in ("build", "design") and (
                 found.get("platform") == name and found.get("url")) and (req.get("summary") or "files" not in found):
             return found["url"]
     return None
 
 
-def headline(ledger, state, name=None):
+def headline(run_card, state, name=None):
     """A run as people scan the channel: its short title in bold, then `state`, then a native link to the open
     decision's full review (it lands below the coordinator's activity, so the parent leads to it), then its issue
     (mrkdwn). The title and state are escaped (shared.slack_text); the issue link comes from progress.identity."""
-    title, url, label = progress.identity(ledger, name)
+    title, url, label = progress.identity(run_card, name)
     tail = f"<{url}|{label}>" if url else shared.slack_text(label) if label != title else ""
-    review = review_url(ledger)
+    review = review_url(run_card)
     if review:
         tail = f"<{review}|{shared.slack_text(decisions.who())}'s full review>" + (f" · {tail}" if tail else "")
     spin = ":diamond_spin: " if state.startswith(progress.WORKING) else ""  # the workspace's custom emoji, working only
@@ -617,21 +617,21 @@ def parent_line(ref, status, line=None):
     parent write keeps it; a final line never shows under "running" (a reopened thread is not finished). Done shows
     the final line when it is a finish ("✅ PR #9 merged · activation not verified at merge; …")."""
     if line is None and status in ("running", "done"):
-        saved = progress.load(ref["ledger"])
+        saved = progress.load(ref["run_card"])
         text = str(saved.get("text") or "")
         if status == "running" and not saved.get("final"):
             line = text or None
         elif status == "done" and saved.get("final") and saved.get("key") == "finished":
             line = text
-    return headline(ref["ledger"], line or PARENT[status], ref.get("name"))
+    return headline(ref["run_card"], line or PARENT[status], ref.get("name"))
 
 
-async def show(ledger, line, saved):
+async def show(run_card, line, saved):
     """The run's status line (muster.progress, the channel contract): on its thread's parent, the run-status message
     it already has; without a thread, one channel message posted once, then edited."""
     if T.client is None:
         return None
-    ref = await asyncio.to_thread(conversation.load, ledger)
+    ref = await asyncio.to_thread(conversation.load, run_card)
     state = ref.get("state") if mine(ref) else None
     if state in ("pending", "creating", "retiring", "deleted"):
         return None
@@ -644,15 +644,15 @@ async def show(ledger, line, saved):
                                            text=parent_line(ref, "running", line))
             except Exception as caught:  # noqa: BLE001 - an update is safe to repeat
                 if error_of(caught) not in GONE:  # a parent gone by hand: nothing left to edit
-                    log(f"{ledger}: status line on the thread parent: {error_of(caught)}")
+                    log(f"{run_card}: status line on the thread parent: {error_of(caught)}")
                     return False
         return {"mid": thread, "thread": thread}
-    text = await asyncio.to_thread(headline, ledger, line, ref and ref.get("name"))
+    text = await asyncio.to_thread(headline, run_card, line, ref and ref.get("name"))
     if saved.get("mid") and saved.get("thread") is None:
         try:
             await T.client.chat_update(channel=chat(), ts=saved["mid"], text=text)
         except Exception as caught:  # noqa: BLE001
-            log(f"{ledger}: status message: {error_of(caught)}")
+            log(f"{run_card}: status message: {error_of(caught)}")
             return False
         return {"mid": saved["mid"], "thread": None}
     try:
@@ -660,7 +660,7 @@ async def show(ledger, line, saved):
     except Exception as caught:
         if getattr(caught, "response", None) is None:
             raise  # no answer from Slack: the post may have landed (the gateway never repeats it)
-        log(f"{ledger}: status message: {error_of(caught)}")
+        log(f"{run_card}: status message: {error_of(caught)}")
         return False
     return {"mid": res.get("ts"), "thread": None}
 
@@ -672,9 +672,9 @@ async def parent(ref):
                                    text=parent_line(ref, ref["parent_text"]))
     except Exception as caught:  # noqa: BLE001
         if error_of(caught) not in GONE:
-            log(f"{ref['ledger']}: thread parent: {error_of(caught)}")
+            log(f"{ref['run_card']}: thread parent: {error_of(caught)}")
             return
-    await asyncio.to_thread(conversation.update, ref["ledger"], parent_text=None)
+    await asyncio.to_thread(conversation.update, ref["run_card"], parent_text=None)
 
 
 async def steps():
@@ -687,19 +687,19 @@ async def steps():
         try:
             await step(ref)
         except Exception as caught:  # noqa: BLE001 - one run's thread must not stop the others
-            log(f"thread {ref.get('ledger')}: {caught}")
+            log(f"thread {ref.get('run_card')}: {caught}")
 
 
 async def step(ref):
-    ledger, state = ref["ledger"], ref.get("state")
+    run_card, state = ref["run_card"], ref.get("state")
     if state == "deleted":
         await shared.unsubscribe(ref)  # until every card's subscription is gone
         return
     every = shared.CLOSED_EVERY if state == "closed" else shared.CHECK_EVERY
-    if (state != "retiring" and shared.clock() - shared.checked.get(ledger, float("-inf")) >= every
-            and await shared.archived(ledger)):
-        await shared.retire(ledger)
-        ref = await asyncio.to_thread(conversation.load, ledger)
+    if (state != "retiring" and shared.clock() - shared.checked.get(run_card, float("-inf")) >= every
+            and await shared.archived(run_card)):
+        await shared.retire(run_card)
+        ref = await asyncio.to_thread(conversation.load, run_card)
         state = ref.get("state")
     if state == "retiring":
         await retire(ref)
@@ -708,11 +708,11 @@ async def step(ref):
     elif state == "fallback" and not ref.get("noticed"):
         await T.client.chat_postMessage(channel=ref["chat_id"], text=shared.slack_text(
             f"Thread not created for {ref.get('name')}: {ref.get('why')}. This run stays in the channel."))
-        await asyncio.to_thread(conversation.update, ledger, noticed=True)
+        await asyncio.to_thread(conversation.update, run_card, noticed=True)
     elif state == "closing" and shared.now() >= ref.get("retry_at", 0):
         await close(ref)
     elif state == "closed" and not ref.get("closed_at"):
-        await asyncio.to_thread(conversation.swap, ledger, ("closed",), closed_at=shared.now())
+        await asyncio.to_thread(conversation.swap, run_card, ("closed",), closed_at=shared.now())
     elif state == "open" and ref.get("parent_text"):
         await parent(ref)
 
@@ -720,17 +720,17 @@ async def step(ref):
 async def create(ref):
     """The parent, posted at most once: `asked` is saved before the call, so a post whose result was lost (an
     error after Slack posted it, or a restart mid-call) falls back to the channel instead of posting a second."""
-    ledger = ref["ledger"]
+    run_card = ref["run_card"]
     if ref.get("asked"):
-        await asyncio.to_thread(conversation.swap, ledger, ("creating",), state="fallback", noticed=False,
+        await asyncio.to_thread(conversation.swap, run_card, ("creating",), state="fallback", noticed=False,
                                 why="the thread's first message was not confirmed; not retried, so no second is made")
         return
-    gone = await shared.archived(ledger)  # a fresh read: no thread is made for an archived run
+    gone = await shared.archived(run_card)  # a fresh read: no thread is made for an archived run
     if gone is not False:
         if gone:
-            await shared.retire(ledger)
+            await shared.retire(run_card)
         return
-    ref, ok = await asyncio.to_thread(conversation.swap, ledger, ("pending", "creating"), state="creating",
+    ref, ok = await asyncio.to_thread(conversation.swap, run_card, ("pending", "creating"), state="creating",
                                       attempts=ref.get("attempts", 0) + 1, since=shared.now(), asked=True)
     if not ok:
         return
@@ -741,34 +741,34 @@ async def create(ref):
     except Exception as caught:  # noqa: BLE001
         ts, why = None, error_of(caught)
     if ts:
-        _, ok = await asyncio.to_thread(conversation.swap, ledger, ("creating",), state="open", thread_id=str(ts))
+        _, ok = await asyncio.to_thread(conversation.swap, run_card, ("creating",), state="open", thread_id=str(ts))
         if ok:
-            log(f"{ledger}: thread {ts} open")
+            log(f"{run_card}: thread {ts} open")
     else:
-        await asyncio.to_thread(conversation.swap, ledger, ("creating",), state="fallback", noticed=False, why=why)
+        await asyncio.to_thread(conversation.swap, run_card, ("creating",), state="fallback", noticed=False, why=why)
 
 
 async def close(ref):
     """The run's work is resolved: the parent says its final line, else Closed (no note in the thread: the parent is
     what people scan).
     closed only once Slack took the update, or the parent is gone."""
-    ledger, thread = ref["ledger"], ref["thread_id"]
+    run_card, thread = ref["run_card"], ref["thread_id"]
     try:
         await T.client.chat_update(channel=ref["chat_id"], ts=thread, text=parent_line(ref, "done"))
     except Exception as caught:  # noqa: BLE001
         if error_of(caught) not in GONE:
             await shared.backoff(ref, f"marking thread {thread} done: {error_of(caught)}")
             return
-    await asyncio.to_thread(conversation.swap, ledger, ("closing",), state="closed", why="", retry_at=0,
+    await asyncio.to_thread(conversation.swap, run_card, ("closing",), state="closed", why="", retry_at=0,
                             retry_delay=0, closed_at=shared.now(), closed_by="muster")
 
 
 async def retire(ref):
     """The run is archived: its open prompts end, the parent says archived, and its cards' subscriptions go."""
-    ledger, thread = ref["ledger"], ref.get("thread_id")
+    run_card, thread = ref["run_card"], ref.get("thread_id")
     if shared.now() < ref.get("retry_at", 0):
         return
-    await asyncio.to_thread(shared.stale_requests, ledger)
+    await asyncio.to_thread(shared.stale_requests, run_card)
     if thread:
         try:
             await T.client.chat_update(channel=ref["chat_id"], ts=thread,
@@ -777,8 +777,8 @@ async def retire(ref):
             if error_of(caught) not in GONE:
                 await shared.backoff(ref, f"marking thread {thread} archived: {error_of(caught)}")
                 return
-    ref, ok = await asyncio.to_thread(conversation.swap, ledger, ("retiring",), state="deleted",
+    ref, ok = await asyncio.to_thread(conversation.swap, run_card, ("retiring",), state="deleted",
                                       deleted_at=shared.now(), why="", retry_at=0, retry_delay=0, unsubscribed=False)
     if ok:
-        log(f"{ledger}: thread {thread} archived")
+        log(f"{run_card}: thread {thread} archived")
         await shared.unsubscribe(ref)

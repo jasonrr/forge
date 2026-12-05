@@ -534,7 +534,7 @@ def card_status(card):
 
 
 def recoverable(card):
-    """The ledger card's status, if a recover may relaunch it: ready, or blocked by a launch failure.
+    """The run card's status, if a recover may relaunch it: ready, or blocked by a launch failure.
     A needs_input block is a session that ended after its launch, not a launch to resume."""
     status = card_status(card)
     if status == "ready" or (status == "blocked" and block_kind(card) == "capability"):

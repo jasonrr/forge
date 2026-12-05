@@ -1,6 +1,6 @@
 """progress: what a run's one status message says (issue #46). Evidence only; nothing here acts on the run.
 
-Writers touch one file per kind in <data dir>/runs/<ledger>/activity/; its mtime is when it was observed:
+Writers touch one file per kind in <data dir>/runs/<run_card>/activity/; its mtime is when it was observed:
   launched  launcher.ensure, once the brief is sent (JSON: the launch dir and the brief's sha256)
   prompt    UserPromptSubmit: the brief, a send-back, a typed reply. Never shown as tool activity
   tool      PostToolUse / PostToolUseFailure, the main agent's or a subagent's
@@ -16,7 +16,7 @@ Only `launched` makes the directory, so a run from before this feature, or one c
 Brief receipt is the prompt hook's own evidence (launcher.seen_at), and "needs your decision" is the open requests the
 human must answer (muster.decisions), which only their own paths end. herdr's screen state is never read.
 
-<data dir>/runs/<ledger>/progress.json is the message record the gateway keeps: {mid, thread, key, text, edited_at,
+<data dir>/runs/<run_card>/progress.json is the message record the gateway keeps: {mid, thread, key, text, edited_at,
 final, posting, lost, retry_at}. Only hooks and completions write activity, so a message edit never moves a time.
 """
 
@@ -35,29 +35,29 @@ RETRY = 60  # s before a send or edit the platform refused is tried again
 WORKING = "Working · "  # the working state's line opens with this; a channel may mark it (Slack: a spinning emoji)
 
 
-def activity(ledger):
-    return config.data_dir() / "runs" / ledger / "activity"
+def activity(run_card):
+    return config.data_dir() / "runs" / run_card / "activity"
 
 
-def path(ledger):
-    return config.data_dir() / "runs" / ledger / "progress.json"
+def path(run_card):
+    return config.data_dir() / "runs" / run_card / "progress.json"
 
 
-def load(ledger):
+def load(run_card):
     try:
-        return json.loads(path(ledger).read_text())
+        return json.loads(path(run_card).read_text())
     except (OSError, ValueError):
         return {}
 
 
-def save(ledger, **fields):
-    core.save_json(path(ledger), {**load(ledger), **fields})
+def save(run_card, **fields):
+    core.save_json(path(run_card), {**load(run_card), **fields})
 
 
-def touch(ledger, kind, text=None):
+def touch(run_card, kind, text=None):
     """Record one observation now. Never raises: evidence is best effort and a hook never fails the agent."""
     try:
-        directory = activity(ledger)
+        directory = activity(run_card)
         if kind == "launched":
             directory.mkdir(parents=True, exist_ok=True)
         elif not directory.is_dir():
@@ -71,40 +71,40 @@ def touch(ledger, kind, text=None):
         os.utime(file, ns=(now, now))
     except OSError as caught:
         with contextlib.suppress(OSError):  # an unwritable log must not fail a launch or a completion either
-            core.log("progress", f"{ledger}: {kind}: {caught}")
+            core.log("progress", f"{run_card}: {kind}: {caught}")
 
 
-def launched(ledger, directory, sha, again=False):
+def launched(run_card, directory, sha, again=False):
     """`again`: a launch already delivered before (a recover); only a run tracked from its first send is kept up."""
-    if not (again and not activity(ledger).is_dir()):
-        touch(ledger, "launched", json.dumps({"dir": str(directory), "sha256": sha}))
+    if not (again and not activity(run_card).is_dir()):
+        touch(run_card, "launched", json.dumps({"dir": str(directory), "sha256": sha}))
 
 
 HOOKED = {("prompt", "UserPromptSubmit"): "prompt", ("prompt", "PostToolUse"): "tool",
           ("prompt", "PostToolUseFailure"): "tool", ("prompt", "Heartbeat"): "beat"}
 
 
-def hooked(ledger, event, payload):
+def hooked(run_card, event, payload):
     """A pane hook's observation (claude.hook_settings names the events)."""
     try:
         name = payload.get("hook_event_name") if isinstance(payload, dict) else None
         kind = {"stop": "stop", "session-end": "end"}.get(event) or HOOKED.get((event, name))
-        if kind and isinstance(ledger, str) and ledger:
-            touch(ledger, kind)
+        if kind and isinstance(run_card, str) and run_card:
+            touch(run_card, kind)
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
         with contextlib.suppress(Exception):
-            core.log("progress", f"{ledger}: {event}: {caught}")
+            core.log("progress", f"{run_card}: {event}: {caught}")
 
 
 def tracked(skip=()):
-    """Ledgers with a launched run whose message is not final yet; `skip`: ledgers already known final."""
+    """Run cards with a launched run whose message is not final yet; `skip`: run cards already known final."""
     names = (file.parent.parent.name for file in sorted((config.data_dir() / "runs").glob("*/activity/launched")))
     return [n for n in names if n not in skip and not load(n).get("final")]
 
 
-def record(ledger):
+def record(run_card):
     """The run's launch record (an issue run's launch.json, else an ad-hoc run's run.json), or {}."""
-    for file in (core.intake_dir() / ledger / "launch.json", config.data_dir() / "runs" / ledger / "run.json"):
+    for file in (core.intake_dir() / run_card / "launch.json", config.data_dir() / "runs" / run_card / "run.json"):
         try:
             rec = json.loads(file.read_text())
             if isinstance(rec, dict) and rec.get("repo"):
@@ -114,34 +114,34 @@ def record(ledger):
     return {}
 
 
-def name(ledger, ref):
+def name(run_card, ref):
     """The run as its message names it: its topic's name, else the same name built from its launch record."""
     if ref and ref.get("name"):
         return ref["name"]
-    rec = record(ledger)
+    rec = record(run_card)
     try:
         return conversation.name(rec["repo"], rec.get("title") or "", issue=rec.get("issue"), branch=rec.get("branch"))
     except (KeyError, TypeError, AttributeError):
-        return ledger
+        return run_card
 
 
 SLUG = re.compile(r"[\w.-]+/[\w.-]+")
 
 
-def identity(ledger, fallback=None):
+def identity(run_card, fallback=None):
     """(short title, issue url or None, link label): what a thread parent shows. The url is built from the launch
     record's repo slug and issue number, never from text an agent wrote. `fallback`: the title without a record."""
-    rec = record(ledger)
+    rec = record(run_card)
     repo, issue, branch = str(rec.get("repo") or ""), rec.get("issue"), rec.get("branch") or ""
-    title = conversation.short(rec.get("title") or "", repo) or branch or fallback or ledger
+    title = conversation.short(rec.get("title") or "", repo) or branch or fallback or run_card
     if SLUG.fullmatch(repo) and isinstance(issue, int) and not isinstance(issue, bool):
         return title, f"https://github.com/{repo}/issues/{issue}", f"Issue #{issue}"
     return title, None, branch
 
 
-def mtimes(ledger):
+def mtimes(run_card):
     out = {}
-    for file in activity(ledger).iterdir() if activity(ledger).is_dir() else ():
+    for file in activity(run_card).iterdir() if activity(run_card).is_dir() else ():
         out[file.name] = file.stat().st_mtime
     return out
 
@@ -151,13 +151,13 @@ def hm(t):
 
 
 def needs(reqs):
-    """ledger -> [(created_at, what)]: each open request, and each unanswered question, the human must answer now.
+    """run_card -> [(created_at, what)]: each open request, and each unanswered question, the human must answer now.
     A builder's Approval question is not one while its version waits for the coordinator's review (no recommendation
     since the proposal was saved), nor while an open design review for its version stands in for it: that review is
     the one decision shown."""
     from . import decisions  # decisions writes progress evidence: imported here, not at the top
 
-    designs = {(r["ledger"], json.dumps(r.get("proposal"), sort_keys=True)) for r in reqs
+    designs = {(r["run_card"], json.dumps(r.get("proposal"), sort_keys=True)) for r in reqs
                if r["kind"] == "design" and r["status"] == "open"}
     out = {}
     for r in reqs:
@@ -168,8 +168,8 @@ def needs(reqs):
             slot, partial = decisions.approval_slot(r), r.get("partial") or {}
             left = [n for n in range(len(r["questions"])) if str(n) not in partial]
             if slot in left:
-                m = mtimes(r["ledger"])
-                if ((r["ledger"], json.dumps(r["proposal"], sort_keys=True)) in designs
+                m = mtimes(r["run_card"])
+                if ((r["run_card"], json.dumps(r["proposal"], sort_keys=True)) in designs
                         or m.get("proposal", 0) > m.get("recommended", 0)):
                     left.remove(slot)
             word = {"Release": "release", "Root cause": "root cause", "Not live": "not live"}.get(
@@ -178,13 +178,13 @@ def needs(reqs):
         else:
             what = [{"permission": "permission", "feedback": "feedback to send"}.get(kind) or (
                 f"design v{(r.get('proposal') or {}).get('version')}" if kind == "design" else pr_name(r.get("pr")))]
-        out.setdefault(r["ledger"], []).extend((r.get("created_at", 0), w) for w in what)
+        out.setdefault(r["run_card"], []).extend((r.get("created_at", 0), w) for w in what)
     return out
 
 
 def opened(url):
     """A completed run's one-line summary, the human's ping: the pull request is open and under review, nothing
-    merged or deployed. The coordinator reviews a completed ledger by its kind (skill muster:coordinate)."""
+    merged or deployed. The coordinator reviews a completed run card by its kind (skill muster:coordinate)."""
     who = config.settings.get("coordinator_name") or "Coordinator"
     return f"🔍 {pr_name(url)} opened · {who} is reviewing it. Nothing to decide yet; nothing is merged or deployed. {url}"
 
@@ -199,23 +199,23 @@ def ago(t, now):
     return f"{int((now - t) // 60)} min ago ({hm(t)})"
 
 
-def state(ledger, now, waits, ref, archived):
+def state(run_card, now, waits, ref, archived):
     """(key, text, final) for the run's message, in human terms: what is happening and whether it needs the human.
     `waits`: (created_at, what) of each open request the human must answer (gateway.needs: an Approval question
     still under the coordinator's review is not one). `ref`: its conversation reference or None. `archived`: the
-    ledger reads archived (True), or not. The first match wins: a decision the human owes outranks everything but
+    run card reads archived (True), or not. The first match wins: a decision the human owes outranks everything but
     the run's end."""
     ref, who = ref or {}, config.settings.get("coordinator_name") or "Coordinator"
-    m = mtimes(ledger)
+    m = mtimes(run_card)
 
     def read(kind):
-        return (activity(ledger) / kind).read_text().strip() if kind in m else ""
+        return (activity(run_card) / kind).read_text().strip() if kind in m else ""
 
     if archived is True or ref.get("state") in ("retiring", "deleted"):
         return "archived", "Archived", True
     from . import release  # lazy: release imports decisions, which imports progress
 
-    rel = release.of(ledger)  # None unless this run's pull request merged in a repo that names a deploy branch
+    rel = release.of(run_card)  # None unless this run's pull request merged in a repo that names a deploy branch
     said = release.words(rel) if rel else None
     if said and not waits:  # an open request (release now, root cause) still outranks it, below
         return said
@@ -227,7 +227,7 @@ def state(ledger, now, waits, ref, archived):
             return "finished", f"✅ {pr} merged · {known}; current state on its Activate card", True
         return "finished", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
     try:
-        launch = json.loads((activity(ledger) / "launched").read_text())
+        launch = json.loads((activity(run_card) / "launched").read_text())
         seen = launcher.seen_at(launch["dir"], launch["sha256"])
     except (OSError, ValueError, KeyError, TypeError):
         seen = None
