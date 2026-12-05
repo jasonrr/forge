@@ -267,11 +267,12 @@ export default class Forge extends View {
           if (!this.loaded) { this.repos = [...out]; cx.notify(); } // very first load (no snapshot): show each repo as it arrives
         };
         const sinceDay = new Date(Date.now() - DONE_WINDOW_MS).toISOString().slice(0, 10);
-        const search = (key, args) => this.cachedGh(key, ["search", ...args], home(), null);
-        const issueFields = "repository,number,title,url,labels,createdAt"; // no body: Home never reads it and the cache persists
+        const search = (key, args, map) => this.cachedGh(key, ["search", ...args], home(), null, undefined, map);
+        const issueFields = "repository,number,title,url,labels,createdAt"; // no body (the cache persists) except the paused search, which keeps only its Branch line
         const [[assigned, paused, merged]] = await Promise.all([ // this computer in parallel; each remote machine one exec at a time
           Promise.all([search("s:assigned", ["issues", "--assignee", "@me", "--state", "open", "--limit", "100", "--json", issueFields]),
-            search("s:paused", ["issues", "--author", "@me", "--label", "paused", "--state", "open", "--limit", "100", "--json", issueFields]),
+            // key s:paused2: a row saved under s:paused has no body and would read as not paused
+            search("s:paused2", ["issues", "--author", "@me", "--label", "paused", "--state", "open", "--limit", "100", "--json", issueFields + ",body"], (rows) => rows.map((row) => ({ ...row, body: /^Branch: `[^`\s]+`.*$/m.exec(row.body ?? "")?.[0] ?? "" }))),
             search("s:merged", ["prs", "--author", "@me", "--merged-at", `>=${sinceDay}`, "--limit", "100", "--json", "repository,number,title,url,closedAt"])]),
           ...repos.filter((r) => !r.on).map(load),
           ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
@@ -619,7 +620,7 @@ export default class Forge extends View {
     if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
       const cached = shared(issuesKey(here.on, here.root))?.data;
       const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
-      const open = (cached ?? []).filter((i) => !skip.has(i.number) && !(i.labels ?? []).some((l) => l.name === "paused"));
+      const open = (cached ?? []).filter((i) => !skip.has(i.number) && pausedBranch(i) === null);
       const name = here.root.split("/").pop(), lane = { key: "backlog", title: `Backlog · ${here.on ? `${name} @ ${here.on}` : name}`, here, loading: !cached, count: open.length,
         rows: open.slice(0, BACKLOG_ROWS).map((i) => ({ ...backlogRow(i, now), act: { label: "Start", go: () => this.openStart(i.number, here.root, here.on) }, jump: null })) };
       const p = lanes.findIndex((l) => l.key === "planned");
@@ -706,9 +707,9 @@ export default class Forge extends View {
   renderBacklog(cx) {
     const t = theme(), q = this.search.value().trim().toLowerCase(), taken = takenIssues(this.live()), me = this.data.me;
     const labels = (i) => (i.labels ?? []).map((l) => l.name);
-    const paused = this.data.issues.filter((i) => labels(i).includes("paused") && !taken.has(i.number)); // already resumed → it is a track, not a paused issue
+    const paused = this.data.issues.filter((i) => pausedBranch(i) !== null && !taken.has(i.number)); // already resumed → it is a track, not a paused issue
     const pass = (i) => this.filter === "all" || (this.filter === "bug" && kind(i) === "bug") || (this.filter === "feature" && kind(i) === "feature") || (this.filter === "agent" && isAgentIssue(i)) || (this.filter === "yours" && i.author?.login === me);
-    const rows = this.data.issues.filter((i) => !labels(i).includes("paused") && pass(i) && (!q || `#${i.number} ${i.title} ${i.body ?? ""}`.toLowerCase().includes(q)));
+    const rows = this.data.issues.filter((i) => pausedBranch(i) === null && pass(i) && (!q || `#${i.number} ${i.title} ${i.body ?? ""}`.toLowerCase().includes(q)));
     const chips = [["all", "All"], ["bug", "Bugs"], ["feature", "Features"], ["agent", "Created by agents"], ["yours", "Yours"]];
     const cell = (w, el) => div().w(w).flex_none().child(el);
     const wide = !this.narrow(640); // below this the KIND, FROM and BY columns go, header and rows together
@@ -1074,7 +1075,7 @@ export default class Forge extends View {
       .children(WAYS.map(way))
       .when(under, (e) => e.child(muted(under).pl(20)));
     const footer = picking ? "Pick a repo to start work in" : this.draft ? (sandboxed ? "Sandboxed: it gets its own copy of the code and works by itself." : "Opens an agent tab with the draft") : sandboxed ? "Opens an agent tab in the main checkout. It reads the work, then starts a run for it." : this.startFrom === "issue"
-      ? (sel ? `Worktree ${branchFor(sel)}${/Branch: `/.test(sel.body ?? "") ? " (resumes the paused branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
+      ? (sel ? `Worktree ${branchFor(sel)}${pausedBranch(sel) !== null ? " (resumes the paused branch)" : ""} · agent tab opens there with #${sel.number}` : "Pick an issue")
       : "Worktree from your one-liner · agent tab opens there with your brief";
     return v_flex().id("root").size_full().bg(t.surface).text_size(13).text_color(t.foreground).rounded(10).on_size_change(this.onSize)
       .on_key_down((e, cx) => { if (e.keystroke === "escape" && !this.menu) { cx.stop_propagation(); this.dismiss(); } }) // the search field has the keyboard: Escape still closes the window
