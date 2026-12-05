@@ -640,3 +640,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A capability probe with `grep -q -- --<flag>` matches any longer flag with that prefix (`--mode` in `--model`), and argparse then reads the new flag as an abbreviation of the old one → probe a flag with `grep -qw`.
 - A one-time rewrite script that uses `sed -i` silently fails on a symlink on macOS, and an `&&` list hides the failure from `set -e` → write through the link (`sed > tmp; cat tmp > f`) on its own lines, and test the script on a symlink, a broken file and a missing path.
+
+## glossary-hidden (PR #310, 2026-12-05)
+
+- A guard regex that allows a word only after one letter (`(^|[^l])\.park` keeps `terminal.park`) also catches the escaped form `terminal\.park` in test regexes → plan the guard pattern against every spelling in tests, or the builder rewrites the tests to dodge it.
+- Replacing a verb word for word ("parked" → "hidden") breaks the past tense ("pages it hidden") → a rename plan names the verb forms ("hid", "has hidden"), not only the participle.
+- A plan that dictates a migration script by hand drops paths the earlier script covered (`profiles/*` in decide-to-mode.sh) → a plan for a state-rewrite script lists the earlier script's paths and its skip-a-bad-file rule as requirements.

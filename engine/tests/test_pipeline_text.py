@@ -287,7 +287,7 @@ def test_deviations_and_the_design_section():
 
 
 def test_the_deviations_section_is_never_taken_from_a_code_fence():
-    bullets = ["- T1 commit 1a2b3c4 — deviation: none — parked: none"]
+    bullets = ["- T1 commit 1a2b3c4 — deviation: none — not fixed: none"]
     example = "```markdown\n## Deviations\n\nNone.\n```\n"
     quoted = f"# D\n\n## Shape\n\n{example}\n## Next\nx\n"
     assert pipeline.with_deviations(quoted, bullets) == quoted + f"\n## Deviations\n\n{bullets[0]}\n"

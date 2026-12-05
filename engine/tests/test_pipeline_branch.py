@@ -814,10 +814,10 @@ def test_changed_since_lists_a_submodule_pointer(tmp_path, monkeypatch):
     assert pipeline.changed_since(run, reviewed, git("rev-parse", "HEAD")) == ["vendor/lib"]
 
 
-def test_a_run_with_findings_parked_at_a_round_limit_is_never_clean(br):
+def test_a_run_with_findings_put_in_an_issue_at_a_round_limit_is_never_clean(br):
     built(br)
     s = state(br)
-    s["tasks"][0].update(parked="https://github.com/o/r/issues/1", parked_filed=[[{
+    s["tasks"][0].update(issue="https://github.com/o/r/issues/1", issue_findings=[[{
         "severity": "p2", "verdict": "real", "where": "a.py:1", "summary": "x", "scenario": "it breaks"}]])
     pipeline.save(br["card"], s)
     reviewed(br, (), ())

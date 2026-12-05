@@ -30,7 +30,7 @@ Substitute your own `$HERDR_PANE_ID` for `<dispatcher-pane-id>`:
 
     Report back when you finish, on every exit path — done, blocked awaiting the operator,
     stopped by a stop condition, or abandoned. Your last action is:
-    herdr agent prompt <dispatcher-pane-id> "<slug>: <done|blocked|failed> — PR #<n> <url> | suite <N> OK | parked: <ids or none> | needs human: <one line or none>"
+    herdr agent prompt <dispatcher-pane-id> "<slug>: <done|blocked|failed> — PR #<n> <url> | suite <N> OK | not fixed: <issue ids or none> | needs human: <one line or none>"
 
 Name `herdr agent prompt` specifically. It is harness-agnostic and works from a background pane, where `agent wait` and `tab close` can be refused by the auto-mode classifier. A Claude-kind child may also use its native SendMessage, but the brief names `agent prompt`.
 

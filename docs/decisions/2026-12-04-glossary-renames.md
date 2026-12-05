@@ -50,3 +50,7 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - T4 commit 5a8aad1 — deviation: none — parked: none
 - review commit 67c00c7 — deviation: the skills check `grep -qw -- --mode` (whole word: `--mode` also matched an old muster's `--model`); decide-to-mode.sh follows a symlinked dev-loop file, keeps an existing .bak, refuses a missing repository path (exit 2), skips an unparsable run.json, and also rewrites Hermes profiles; skills/build says "The mode is the `mode` setting." — parked: none
 - review commit e3490f3 — deviation: decide-to-mode.sh stops on a failed write and skips a run.json that is not an object — parked: none
+- T1 commit 3e1ca6e, 1a629e0 — deviation: test regexes `terminal\.park` became `terminal.park` (unescaped dot) so the guard's `(^|[^l])\.park` pattern lets them pass; past-tense "hid" fixed after review — parked: none
+- T2 commit 5f50af6 — deviation: none — not fixed: none
+- T3 commit 23ba7f7 — deviation: skills/build "a finding you had to park" became "a finding you had to leave not fixed" (not named in the plan, same rule) — not fixed: none
+- review commit 735571e — deviation: scripts/renames/parked.sh also rewrites named Hermes profiles' runs, skips a pipeline.json it cannot read, and skips a show record whose new name is taken — not fixed: https://github.com/jasonrr/forge/issues/311 https://github.com/jasonrr/forge/issues/312
