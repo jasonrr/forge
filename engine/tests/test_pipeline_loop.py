@@ -149,7 +149,7 @@ def checks(p):
 
 
 def requests(p):
-    return decisions.for_ledger(p["card"], "question")
+    return decisions.for_run_card(p["card"], "question")
 
 
 def findings(p, *severities):

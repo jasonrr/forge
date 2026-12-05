@@ -79,7 +79,7 @@ def test_a_second_recommend_for_the_same_head_makes_no_second_request(world, tmp
     first = capsys.readouterr().out.strip()
     assert decisions.recommend(rec_args(tmp_path)) == 0
     assert capsys.readouterr().out.strip() == first
-    assert len(decisions.for_ledger("t_1", "build")) == 1
+    assert len(decisions.for_run_card("t_1", "build")) == 1
 
 
 @pytest.mark.parametrize("said", [{"action": "nothing"}, {"action": "send-back"},
@@ -102,7 +102,7 @@ def ruled(world):
 
 
 def fresh_cards(rid):
-    return [r for r in decisions.for_ledger("t_1", "build") if r["id"] != rid]
+    return [r for r in decisions.for_run_card("t_1", "build") if r["id"] != rid]
 
 
 def test_a_merge_by_the_rule_reads_the_rule_again_and_says_by_itself(world, monkeypatch, told):
@@ -112,7 +112,7 @@ def test_a_merge_by_the_rule_reads_the_rule_again_and_says_by_itself(world, monk
     assert world.merge_calls() == [["gh", "pr", "merge", URL, "--squash", "--match-head-commit", HEAD]]
     status, outcome = state(rid)
     assert status == "done" and outcome.startswith("✅ Merged by itself\n")
-    [(ledger, key, title, line)] = told
+    [(run_card, key, title, line)] = told
     assert key == "merged:" + HEAD
 
 
@@ -145,7 +145,7 @@ def test_a_merge_by_the_rule_settled_after_a_crash_still_tells_once(world, monke
     decisions.recover(decisions.load(rid))
     status, outcome = state(rid)
     assert status == "done" and outcome.startswith("✅ Merged by itself")
-    [(ledger, key, title, line)] = told
+    [(run_card, key, title, line)] = told
     assert key == "merged:" + HEAD
 
 
@@ -301,7 +301,7 @@ def test_a_tap_on_a_card_the_rule_refused_fails_as_a_tap_does(world):
 
 
 def test_a_merge_the_rule_owned_whose_run_cannot_be_read_leaves_a_fresh_card(world, monkeypatch, told):
-    def lost(ledger):
+    def lost(run_card):
         raise core.CommandError("hermes kanban show: exit 1")
 
     rid = ruled(world)
@@ -362,7 +362,7 @@ def test_a_merge_the_rule_made_that_github_cannot_read_back_waits_and_is_told_wh
     release.merges()
     status, outcome = state(rid)
     assert status == "done" and outcome.startswith("✅ Merged by itself") and len(world.merge_calls()) == 1
-    [(ledger, key, title, line)] = told
+    [(run_card, key, title, line)] = told
     assert key == "merged:" + HEAD and fresh_cards(rid) == []
 
 

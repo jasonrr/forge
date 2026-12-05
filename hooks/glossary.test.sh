@@ -3,6 +3,7 @@
 # RETIRED holds one extended regular expression for each retired word, matched in any letter case. Each
 # rename in docs/decisions/2026-12-04-glossary-renames.md adds its word here. The records of the past are
 # skipped, and so are the _Avoid_ lines of GLOSSARY.md, which must name the retired words.
+# SCOPED holds a word that is retired only under some paths (the build checklist keeps the bare word elsewhere).
 # Usage: bash hooks/glossary.test.sh [path ...]   (no path: the whole repository). Run from anywhere.
 # Exit 1: a retired word is back. Exit 2: a path does not exist or git grep failed.
 set -euo pipefail
@@ -14,7 +15,8 @@ RETIRED=('(^|[^s.])park' '(^|[^l])\.park' 'ispark' 'shel[fv]' '--decide' 'decide
   'build-with:? *`?(together|handed)' '--build-with +together' $'["\'`]together["\'`]'
   'builder[-_ ]models?' 'chosen-builder' 'builder settings' '(^|[^a-z])implementers?([^a-z]|$)' 'build controllers?|the controller (lands|only)|are the controller'
   'muster\.hosts|from \.hosts|import hosts' 'host_(block|refusal)' 'role_hosts' $'["\']host["\']' 'terminal hosts?' '(herdr|orca|herdr-core) host'
-  'host[:=] *"?(herdr|orca)' 'host = "')
+  'host[:=] *"?(herdr|orca)' 'host = "'
+  'muster[./ ]ledger' 'ledger\.py' 'ledger (card|id|comment)s?' $'["\']ledger["\']')
 SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .
 for p in "$@"; do [ -e "$p" ] || { echo "glossary.test.sh: no such path: $p" >&2; exit 2; }; done
@@ -25,6 +27,14 @@ for re in "${RETIRED[@]}"; do
   [ "$rc" != 0 ] || bad=1
   if git ls-files --cached --others --exclude-standard -- "$@" "${SKIP[@]}" | grep -i -E -- "$re"; then bad=1; fi
   if grep -n -i -E -- "$re" GLOSSARY.md | grep -v ':_Avoid_: '; then bad=1; fi
+done
+# Words that are retired only under some paths: "<paths, separated by spaces>::<expression>".
+SCOPED=('engine docs/muster docs/surfaces.md docs/review-lenses.md herdr openmausbot scripts hooks pi show multiplexers skills/coordinate AGENTS.md::ledger')
+for entry in "${SCOPED[@]}"; do
+  read -r -a paths <<< "${entry%%::*}"; re="${entry#*::}"
+  rc=0; git grep -n -I -i -E --untracked -e "$re" -- "${paths[@]}" "${SKIP[@]}" || rc=$?
+  [ "$rc" -le 1 ] || { echo "glossary.test.sh: git grep failed (exit $rc) for: $re" >&2; exit 2; }
+  [ "$rc" != 0 ] || bad=1
 done
 if [ "$bad" != 0 ]; then
   echo "glossary.test.sh: a retired word is back (the lines above). GLOSSARY.md names the word to use." >&2

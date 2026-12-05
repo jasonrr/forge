@@ -1,9 +1,9 @@
-"""intake: the issue route. An open issue labeled with the approving label BY THE APPROVER gets one ledger card and one herdr pane.
+"""intake: the issue route. An open issue labeled with the approving label BY THE APPROVER gets one run card and one herdr pane.
 So does a bot's own issue that an auto_approvers entry approves (automatic()).
 
 Cron runs `hermes muster tick` every minute. GitHub is read through the operator's own `gh` login.
 The card lives on the configured kanban board with NO assignee, so no dispatcher ever runs it: it
-is the ledger and the event carrier. It is keyed by the label event, so one approval makes one card
+is the run card and the event carrier. It is keyed by the label event, so one approval makes one card
 and one pane. A card made this tick is subscribed notify+wake to the configured chat: on every
 blocked or completed event the gateway pings the human and queues a fresh agent turn. Then a herdr
 worktree of the repository's local clone gets a new tab in which an interactive coding agent runs.
@@ -451,7 +451,7 @@ def need_design(repo, issue, card, event):
             core.subscribe(card, card)  # first, so a failure below blocks a card that pings the human
             cards.post(
                 cards.WAKE, card, f"design-needed:{card}", f"{short}#{number}: design needed",
-                f"{cue_text} ledger {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",
+                f"{cue_text} run card {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",
                 cue_text[:200], made=lambda cue: core.save_json(directory / NEEDED, {**record, "cue": cue}))
     except runs.ERRORS as error:
         return start_failed(repo, number, card, "design-needed card", error)

@@ -1,5 +1,5 @@
 {
-  "api": 2,
+  "api": 3,
   "kinds": {
     "claude": {"hc_app": "claude-code", "herdr_key": "claude", "argv": ["claude", "--model", "{model}"]},
     "codex": {"hc_app": "codex", "herdr_key": "codex", "argv": ["codex", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]},

@@ -1,4 +1,4 @@
-"""adhoc: the ad-hoc route. An ad-hoc herdr coding run gets a subscribed ledger card before it launches. Its waits, its
+"""adhoc: the ad-hoc route. An ad-hoc herdr coding run gets a subscribed run card before it launches. Its waits, its
 session end and a turn end with a finished pull request become verified kanban events that ping the
 human and wake the agent.
 
@@ -6,7 +6,7 @@ human and wake the agent.
       [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
       [--issue <n>]   the run's pull request closes the issue; --branch may then be left out
       (--base defaults to the repos entry's @base, else origin's default branch, else main)
-      the ledger card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then the
+      the run card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then the
       notify+wake subscription, then launcher.ensure: a trusted herdr worktree, an agent pane (its own
       --settings carry the hooks) started with no task, then its brief as the first prompt (brief.md
       keeps a copy for audit; run.json's "launch" is the resumable record)
@@ -14,7 +14,7 @@ human and wake the agent.
   hook --card <card> <event>            the pane's hooks: save the event to the run's outbox, then deliver it
   flush                                 cron, every minute: deliver or ack every saved event; find missed hooks
 
-A turn end is not success. `stop` completes the ledger only when exactly one open or merged, non-draft pull request
+A turn end is not success. `stop` completes the run card only when exactly one open or merged, non-draft pull request
 from the run's branch (in the run's own repository: never a fork's, muster.pulls) into its base has the worktree's
 HEAD as its head and no tracked file is changed; otherwise it pages no one, because a turn also ends while background
 work runs. The human is paged when the agent asks (a permission prompt or AskUserQuestion, as in
@@ -181,15 +181,15 @@ def deliver(run, entry):
     """One saved event's kanban moves, each read back. Returns the card whose notifier event must be
     acked, or None when the move raised none. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
-    if event == "ended":  # before the archived check: an archived ledger's wait card closes too
+    if event == "ended":  # before the archived check: an archived run card's wait card closes too
         events.close_wait(directory, event)
         if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
             (directory / "idle.json").unlink(missing_ok=True)
         return None
-    ledger = events.status(card)
-    if ledger == "archived":
+    run_card_status = events.status(card)
+    if run_card_status == "archived":
         return None
-    if run.get("pipeline") and ledger != "done" and event in ("stop", "idle", "session-end"):
+    if run.get("pipeline") and run_card_status != "done" and event in ("stop", "idle", "session-end"):
         return None  # the flush advances a pipeline run (pipeline.advance)
     if event == "proposal":
         events.post_proposal(card, entry["proposal"])
@@ -209,7 +209,7 @@ def deliver(run, entry):
         # A wait muster pages itself has no subscription, so no notifier event to ack.
         return card if card and json.loads(core.kanban("notify-list", card, "--json")) else None
     role = run.get("role")
-    if ledger == "done":
+    if run_card_status == "done":
         if role:
             # A coder's revision after a send-back is published the same way, then re-reviewed as any run's.
             result, why = finish(run)
@@ -222,7 +222,7 @@ def deliver(run, entry):
                         return stalled(run, directory, entry, why or "there is no result")
                     close_note_wait(run, directory, event)  # the note is gone: so is its wait
                 elif ended(run) is None:  # else nobody waits: issue 170
-                    # Issue 161: the ledger is done, so no idle page follows (reconcile). The role's own note is a
+                    # Issue 161: the run card is done, so no idle page follows (reconcile). The role's own note is a
                     # wait, as on a first build's idle page. One card: a later event finds the marker.
                     progress.touch(card, "blocked")  # progress.state reads it
                     events.open_wait(directory, as_link(run),
@@ -250,7 +250,7 @@ def deliver(run, entry):
         return runs.wait_card(directory)
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
-    if ledger == "ready":
+    if run_card_status == "ready":
         core.switch_mode(card, "wake", "notify+wake")  # a completion that switched it, then failed: this block pings
         core.kanban("block", "--kind", "needs_input", card,
                     f"The agent's session ended without a finished pull request: {why}.")
@@ -269,7 +269,7 @@ def read_idle(path):
 def reconcile(run):
     """The backstop for a hook that never ran, and the page for an agent that stopped unfinished.
 
-    Only while the ledger is ready, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
+    Only while the run card is ready, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
     multiplexer shows the pane's agent: gone -> session-end; blocked -> runs.multiplexer_block; newly idle -> stop (completes it
     if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages).
     """
@@ -352,7 +352,7 @@ def revised(run):
       finish fails once, and an idle pane sends no later event. decisions.rereview repeats its create, which its key
       makes one card.
     - A push from another checkout (issue 227), which has no stop at all: the worktree follows it here.
-    - A revision that stopped unfinished (issue 167): reconcile pages only while the ledger is ready. The agent is
+    - A revision that stopped unfinished (issue 167): reconcile pages only while the run card is ready. The agent is
       prompted once, then the human is asked (stall). So is one with unpushed commits, but not one whose branch someone
       else moved on GitHub where the worktree cannot follow: that is only logged.
 
@@ -364,7 +364,7 @@ def revised(run):
     card = run["card"]
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
         return
-    requests = decisions.for_ledger(card)
+    requests = decisions.for_run_card(card)
     sent = next(iter(sendback.delivered(requests)), None)
     if not sent:
         return
@@ -374,7 +374,7 @@ def revised(run):
         return
     if (head != tip or head != sent.get("head")) and events.status(card) != "done":
         return
-    # A delivered send-back moves no card (the ledger stays done), so only the multiplexer says whether a turn is running.
+    # A delivered send-back moves no card (the run card stays done), so only the multiplexer says whether a turn is running.
     agent = multiplexers.of(run.get("launch")).agent(run["pane"])
     if agent is not None and agent.get("agent_status") not in launcher.READY:
         return  # mid-turn: its own stop publishes and re-reviews

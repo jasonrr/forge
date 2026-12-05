@@ -28,8 +28,8 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | `hermes muster recover <card> [--resend] [--adopt]` | you | Retries a failed launch. See [recovery](#recovery). |
 | `hermes muster cleanup [--dry-run]` | cron, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
 | `hermes muster flush` | cron, every minute | Delivers hook events a pane could not deliver itself. |
-| `hermes muster recommend <ledger> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the build review you decide on, with its checked activation handoff. |
-| `hermes muster recommend-design <ledger> --proposal v<n>:<sha> --choice approve\|revise\|judgment --review <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the design review you decide on. |
+| `hermes muster recommend <run card> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the build review you decide on, with its checked activation handoff. |
+| `hermes muster recommend-design <run card> --proposal v<n>:<sha> --choice approve\|revise\|judgment --review <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the design review you decide on. |
 | `hermes muster hook <event> [--card <card>]` | agent and its hooks | Events: `notification`, `prompt`, `stop`, `session-end`, `permission` (hooks); `done <PR url>`, `propose <file>`, `duplicate <n> same\|different` (builder). |
 
 To read any card: `hermes kanban --board <board> show <card> --json`.
@@ -41,7 +41,7 @@ To read any card: `hermes kanban --board <board> show <card> --json`.
 1. The approver applies `label` (default `agent-ready`) to an issue in a configured repository.
 2. Within a minute, `tick` checks the issue's timeline: the newest event for the label must come from
    `approver_login` with `approver_id`. A label applied or re-applied by anyone else refuses the issue.
-   Each approving label event makes one ledger card, so re-applying the label later starts a new run.
+   Each approving label event makes one run card, so re-applying the label later starts a new run.
 3. Muster creates a worktree (herdr's, Orca's or herdr-core's) on branch `<branch_prefix><issue number>`, cut from the base branch,
    starts the run's agent (Claude Code, Codex, pi or omp; `agent_kind`) in it, and submits the brief as its first prompt. Issue text never enters the brief:
    the builder reads the issue with `gh` and treats it as data.
@@ -53,7 +53,7 @@ To read any card: `hermes kanban --board <board> show <card> --json`.
    that hook ends, because herdr runs git, and with it the hook, before it answers.
 4. The builder comments "Picked up by muster." on the issue and works it.
 5. It opens one pull request whose body ends with `Closes #<n>`, then runs `hermes muster hook done <PR url>`.
-   Muster accepts it only if `gh` names the run's branch as the pull request's head. The ledger card is
+   Muster accepts it only if `gh` names the run's branch as the pull request's head. The run card is
    completed, and your Hermes agent [reviews the build](#build-review-and-merge).
 
 Issues opened by a bot listed in `auto_approvers` can be approved by that bot; see
@@ -313,7 +313,7 @@ Answer in chat or in the pane; the first answer wins.
 
 1. The builder writes its whole design to a file and runs `hermes muster hook propose <file>` (an ad-hoc
    builder adds `--card <card>`). Each distinct text becomes the next version, `Proposal v<n> <sha>`,
-   saved as a ledger comment and as `<data dir>/runs/<ledger>/proposals/v<n>.md`. Earlier versions are
+   saved as a card comment and as `<data dir>/runs/<run card>/proposals/v<n>.md`. Earlier versions are
    kept. A proposal is capped at 48 KB, and GitHub tokens in it are redacted.
 2. The builder asks with AskUserQuestion, with the header `Approval`. Muster refuses that question, and
    tells the builder why, if no version has been saved, the saved version was already put to you, or
@@ -441,7 +441,7 @@ other questions (the channel, or `muster decisions answer`). The coordinator nev
 
 Each run is tracked on Muster's Hermes kanban board.
 
-- **Ledger card:** the record of one approval or ad-hoc run. Blocked when the launch fails or the session
+- **Run card:** the record of one run. Blocked when the launch fails or the session
   ends without a pull request; completed when the pull request is done. An issue run's
   `muster links: {...}` comment names the issue, pane and worktree.
 - **Wait card:** opened each time the agent waits for you, archived once you answer.
@@ -452,7 +452,7 @@ Each run is tracked on Muster's Hermes kanban board.
 
 Cards that should reach you are subscribed `notify+wake`: the gateway pings you, then gives your Hermes
 agent a turn. Review starts are subscribed `wake` (a turn, no ping), since the status message already says the
-review started: the review cards, and the ledger once it completes with an open pull request. A ledger that
+review started: the review cards, and the run card once it completes with an open pull request. A run card that
 blocks is switched back to `notify+wake` first, so a block always pings. Your Hermes agent never types into a pane on its own, answers the agent, moves a card or
 merges; it tells you what happened and recommends. The exceptions are a message you ask it to send to a
 running agent, which it delivers through the run's multiplexer (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and completing an Activate card when you say the
@@ -462,7 +462,7 @@ and `muster:review`.
 ## Recovery
 
 If a launch failed ("The coding agent did not start", "did not become ready", "its first prompt may not
-have arrived", "The launch was refused"), fix the cause and run `hermes muster recover <ledger card>`.
+have arrived", "The launch was refused"), fix the cause and run `hermes muster recover <run card>`.
 
 - **"May not have arrived":** look at the pane first. Add `--resend` only if the pane shows no brief.
 - **A branch with commits ahead of the base, or a worktree Muster did not make:** add `--adopt` to let the
@@ -489,18 +489,18 @@ worktrees, ad-hoc runs and analysis workspaces. Cleanup never discards anything 
 - **What keeps a worktree:** state a backup cannot capture faithfully (a merge in progress, an
   intent-to-add entry, a nested repository, submodules, index flags hiding edits), an open decision
   request, an undelivered event, or any failed or incomplete check.
-- **Work that ended without a merge:** removed under the same checks once its ledger card is archived and
+- **Work that ended without a merge:** removed under the same checks once its run card is archived and
   no pull request from its branch is open.
 - **Retiring runs:** a run whose issue was closed as not planned or duplicate, with no open pull request,
-  or whose ledger is done and worktree already gone, gets a "retired" comment and its ledger is archived.
+  or whose run card is done and worktree already gone, gets a "retired" comment and its run card is archived.
 
 **Warnings that ask you:**
 
 - *"Workspace kept · pull request closed in <repo>":* the pull requests closed unmerged while the issue
-  stays open. Archive the ledger to end the run and let cleanup remove the workspace (the branch is kept),
+  stays open. Archive the run card to end the run and let cleanup remove the workspace (the branch is kept),
   or keep it as the card explains.
 - *"Workspace kept · unsaved work in <repo>":* unsaved work and no open pull request. Commit, push and
-  open a pull request, or archive the ledger so cleanup backs up the work and removes the workspace. Work
+  open a pull request, or archive the run card so cleanup backs up the work and removes the workspace. Work
   that cannot be preserved you resolve first.
 - *"Work finished · workspace kept in <repo>":* a resolved run's worktree is still there a day later. The
   card names the blocker and the safe next step, and is replaced or archived as the blocker changes.
@@ -554,7 +554,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
 ## Decisions (standalone)
 
 The `muster` command (no Hermes) shows and answers requests from the command line. Under `hermes muster` these
-commands refuse: answer in your chat channel. An agent pane cannot run `answer` or `ledger`.
+commands refuse: answer in your chat channel. An agent pane cannot run `answer` or `card`.
 
 - `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked cards.
   A question the run's orchestrator holds is not sent to any channel or page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.
@@ -563,16 +563,16 @@ commands refuse: answer in your chat channel. An agent pane cannot run `answer` 
   - a question: `--choice <label>` once per question (a multi-select takes a JSON array), or `--text <words>` for a
     single question. Write `--text=<words>` when the words start with `-`.
   - a permission prompt: `--allow`, or `--deny [--message <reason>]`.
-- `muster ledger <args>` runs any `hermes kanban` verb on the ledger (the coordinator mostly needs `show`, `comment` and `complete`), as `hermes kanban --board <board>` would.
+- `muster card <args>` runs any `hermes kanban` verb on the run card (the coordinator mostly needs `show`, `comment` and `complete`), as `hermes kanban --board <board>` would.
 
 `list --json` prints one object:
 
 ```json
 {
   "api": 1,
-  "requests": [{"id": "...", "kind": "question|permission|build|feedback|design", "ledger": "<card>", "run": "...",
+  "requests": [{"id": "...", "kind": "question|permission|build|feedback|design", "run_card": "<card>", "run": "...",
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
-  "reviews": [{"kind": "design|build|design-needed", "ledger": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>",
+  "reviews": [{"kind": "design|build|design-needed", "run_card": "<card>", "proposal": "v<n>:<sha>", "head": "<sha>",
                "card": "<card>", "repo": "owner/name", "issue": 7, "title": "..."}],
   "blocked": [{"card": "...", "title": "...", "block_kind": "...", "reason": "..."}]
 }
@@ -581,8 +581,8 @@ commands refuse: answer in your chat channel. An agent pane cannot run `answer` 
 A `reviews` entry is work no request covers yet. The calling agent reviews it and runs `muster recommend-design` (a
 design) or `muster recommend` (a build); that opens the request a person answers. A design request decides its
 version's Approval question, so answer the design request, not the question.
-A `design-needed` entry (keys `ledger`, `card`, `repo`, `issue` and `title`) is a labelled issue that waits for a
-design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `ledger`. It
+A `design-needed` entry (keys `run_card`, `card`, `repo`, `issue` and `title`) is a labelled issue that waits for a
+design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `run_card`. It
 leaves the list once a run takes that card.
 
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
@@ -595,7 +595,7 @@ carries `"api": 1`.
   top-mode keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `multiplexer`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
-  `updated_at` and `release`. A request belongs to the run whose `card` equals the request's `ledger`.
+  `updated_at` and `release`. A request belongs to the run whose `card` equals the request's `run_card`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
   `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,

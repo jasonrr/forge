@@ -23,7 +23,7 @@ What your operator reads from you says "Sandboxed", "sandboxed run", "shut in", 
 
 Follow this section, not its `Watch` section: never apply that section's skipping a failing command, or saying that starting a run is not set up when both fail.
 
-Run both `muster status --json` and `hermes muster status --json`. They are the only status you read. Refuse to act on one whose `api` is not 1: say "update forge". For every later command on a run, use the prefix its status came from.
+Run both `muster status --json` and `hermes muster status --json`. They are the only status you read. Refuse to act on one whose `api` is not 3: say "update forge". For every later command on a run, use the prefix its status came from.
 
 A run with `"locked_in": false` is not a run you started and is not shut in: when you tell your operator about it, say "not locked in".
 

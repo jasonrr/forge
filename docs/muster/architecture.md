@@ -78,8 +78,8 @@ The three processes share no memory. They communicate only through files under `
 | `progress` | The evidence behind each run's status message |
 | `sendback` | What became of a send-back: delivered or not, at which commit, and whether its revision is pending, working or blocked |
 | `cleanup` | Close finished workspaces, after backing up unsaved work (Git preservation lives here) |
-| `ledger` | Standalone only: the card ledger as one JSON file per card, with the verbs of `hermes kanban` |
-| `inbox` | Standalone only: `muster decisions list\|show\|answer`, `muster ledger`, and the sweep `flush` runs |
+| `files_backend` | Standalone only: the files backend, one JSON file per card, with the verbs of `hermes kanban` |
+| `inbox` | Standalone only: `muster decisions list\|show\|answer`, `muster card`, and the sweep `flush` runs |
 | `claude`, `codex`, `pi`, `omp` | One adapter per agent kind (`core.adapter`): launch arguments, hook settings, a role's environment, the checks before a role starts, the multiplexers a role runs on, and how its events arrive; `claude` also parses every kind's hook payloads |
 | `hermes_private` | The only module that touches private Hermes names (see [AGENTS.md](../../engine/AGENTS.md)) |
 
@@ -92,9 +92,9 @@ the live check). It keeps one record per repo, saved around each act so a crash 
 
 ## Two backends
 
-`config.standalone` picks the backend. `hermes muster` leaves it `False`: the ledger is `hermes kanban`, settings come
+`config.standalone` picks the backend. `hermes muster` leaves it `False`: the backend is `hermes kanban`, settings come
 from the plugin context, and the gateway shows decisions in Telegram or Slack. The `muster` command sets it `True`
-(`cli.standalone`): `core.kanban()` calls `ledger.py` instead of `hermes kanban`, settings come from
+(`cli.standalone`): `core.kanban()` calls `files_backend.py` instead of `hermes kanban`, settings come from
 `$MUSTER_HOME/config.toml`, and `inbox.py` lists and answers decisions. `inbox.sweep` runs the gateway's channel-free
 housekeeping from `muster flush`. `tests/test_kanban_contract.py` runs on both backends, so they cannot drift. The
 design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/2026-11-21-standalone-muster.md).
@@ -103,7 +103,7 @@ design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/202
 
 | Path | Written by | Holds |
 |---|---|---|
-| kanban board (`board` setting) | `intake`, `adhoc`, `events`, `runs`, `decisions` | One ledger card per run; wait, review and Activate cards; card comments such as the links (with `multiplexer`) and proposal versions |
+| kanban board (`board` setting) | `intake`, `adhoc`, `events`, `runs`, `decisions` | One run card per run; wait, review and Activate cards; card comments such as the links (with `multiplexer`) and proposal versions |
 | `<data dir>/intake/<card>/` | `intake`, `launcher`, `hold` | `launch.json` (the issue launch record, with its `multiplexer`), `launch.lock`, `prompt-seen.jsonl`, and a held duplicate's record |
 | `<data dir>/runs/<card>/` | `runs`, `adhoc`, `events`, `progress`, `conversation` | `outbox/`, `sent/` and `lock` for every run. Only an ad-hoc run has `run.json` (its launch record is `run.json`'s `launch`), `brief.md`, `caller-brief.md`, `settings.json`, `launch.lock` and `prompt-seen.jsonl`. Every run has `proposals/`, `activity/`, `progress.json` and `conversation.json` |
 | `<git dir>/muster-card.json`, `muster-brief.md`, `muster-launch-owner.json` | `intake`, `launcher` | The issue worktree's link to its card (it carries `multiplexer`), the audit copy of its brief, and which launch owns the checkout |

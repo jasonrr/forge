@@ -12,7 +12,7 @@ import muster.cli as cli
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
-import muster.ledger as ledger
+import muster.files_backend as files_backend
 import muster.runs as runs
 from tests.fake_herdr import World
 
@@ -38,7 +38,7 @@ def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch
                            "--brief", str(brief)]) == 0
     launched = json.loads(capsys.readouterr().out)
     card = launched["card"]
-    [rec] = ledger.cards(config.settings["board"])
+    [rec] = files_backend.cards(config.settings["board"])
     assert rec["id"] == card and rec["status"] == "ready"
     directory = runs.run_dir(card)
     texts = [directory / "settings.json", directory / "brief.md"]
@@ -48,7 +48,7 @@ def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch
 
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"message": "Claude needs your permission"})))
     assert adhoc.hook(argparse.Namespace(card=card, event="notification", url=None)) == 0
-    assert any(c["status"] == "blocked" for c in ledger.cards(config.settings["board"]) if c["id"] != card)
+    assert any(c["status"] == "blocked" for c in files_backend.cards(config.settings["board"]) if c["id"] != card)
     assert runs.flush(argparse.Namespace()) in (0, None)
 
     req = decisions.create("question", card, tool={"name": "AskUserQuestion"}, proposal=None, wait=None,

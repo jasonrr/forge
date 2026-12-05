@@ -1,5 +1,5 @@
 {
-  "api": 2,
+  "api": 3,
   "backend": "files",
   "runs": [
     {
@@ -85,7 +85,7 @@
     {
       "id": "b44234116e520241",
       "kind": "question",
-      "ledger": "t_rel1",
+      "run_card": "t_rel1",
       "run": {
         "repo": "o/r",
         "pane": null,
@@ -131,7 +131,7 @@
     {
       "id": "09b559ed8a9d7bee",
       "kind": "question",
-      "ledger": "t_bug",
+      "run_card": "t_bug",
       "run": {
         "repo": "o/r",
         "pane": null,

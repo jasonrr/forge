@@ -102,12 +102,12 @@ def test_the_real_merge_refuses_an_orchestrator_merge_when_the_run_is_not_yolo(w
     assert world.merge_calls() == []
     status, outcome = state(rid)
     assert status == "failed" and "this run does not let its orchestrator merge" in outcome
-    [fresh] = [r for r in decisions.for_ledger("t_1", "build") if r["id"] != rid]
+    [fresh] = [r for r in decisions.for_run_card("t_1", "build") if r["id"] != rid]
     assert fresh["status"] == "open"
 
 
 def answered(by):
-    return {"answer": {"action": "merge", "by": by}, "base": "main", "head": HEAD, "pr": URL, "ledger": "t_1",
+    return {"answer": {"action": "merge", "by": by}, "base": "main", "head": HEAD, "pr": URL, "run_card": "t_1",
             "run": {"title": "T", "card": "t_1"}}
 
 

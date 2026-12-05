@@ -58,7 +58,7 @@ def executes(p, monkeypatch, outcome):
 
 
 def builds(p):
-    return decisions.for_ledger(p["card"], "build")
+    return decisions.for_run_card(p["card"], "build")
 
 
 def orchestrator_comments(p):
@@ -287,8 +287,8 @@ def test_a_replay_after_the_merge_looks_for_the_request_before_the_merge_rule(yb
 
 def test_a_skip_card_names_the_orchestrator_that_skipped(world, tmp_path, capsys, monkeypatch):
     world.pr["isDraft"] = True
-    monkeypatch.setattr(decisions, "skipped_pipeline", lambda ledger: "task 3")
-    monkeypatch.setattr(decisions, "skipper", lambda ledger: pipeline.WHO)
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: "task 3")
+    monkeypatch.setattr(decisions, "skipper", lambda run_card: pipeline.WHO)
     assert decisions.recommend(rec_args(tmp_path)) == 0
     req = decisions.load(capsys.readouterr().out.strip())
     assert "Skipped by the run's orchestrator: task 3." in req["questions"][0]["text"]

@@ -77,14 +77,14 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
   for (const name of ["files.json", "hermes.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));
     assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "requests", "reviews", "blocked"], name);
-    assert.equal(s.api, 2);
+    assert.equal(s.api, 3);
     for (const q of s.requests) assert.equal(Object.keys(q).at(-1), "release", name);
     for (const r of s.runs) {
       assert.deepEqual(Object.keys(r), RUN, name);
       assert.ok(typeof r.locked_in === "boolean" && (r.locked_in || r.role === null) && kinds.includes(r.agent) && !r.state.includes(":"));
     }
   }
-  assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 2);
+  assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 3);
 });
 
 test("deviations: the pipeline's bullets have the shape the build and review skills write", () => {

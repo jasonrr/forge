@@ -20,7 +20,7 @@ def note(board, coder, monkeypatch):  # noqa: F811 - board, coder: fixtures
     monkeypatch.setattr(core, "display", lambda text, prose=False: text)  # the real one needs Hermes
     progress.activity(CARD).mkdir(parents=True)
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the ledger is done now
+    flush_stop(monkeypatch)  # the run card is done now
     board["prs"] = []  # so no later stop verifies: muster has not published the revision yet
     for kind, ago in (("stop", 100), ("review", 90), ("recommended", 80), ("prompt", 60), ("revision", 60), ("tool", 30)):
         progress.touch(CARD, kind)

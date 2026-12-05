@@ -23,7 +23,7 @@ CREATED_BY = "muster"
 WAIT_KIND = "muster-wait"
 PIN_FILE = "muster-pin"  # the proposal an approval request carried, for the bridge (bridge.write_pin)
 LINKS_PREFIX = "muster links:"
-API = 2  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
+API = 3  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
 # Hermes wakes the coordinator with a generic "[kanban] Task ... completed" turn whose only card-specific text is
 # this summary's first line (gateway/kanban_watchers_notifier.py _fmt_completed): naming the skill there is what
 # makes the woken agent review and record a recommendation instead of answering in prose.
@@ -220,9 +220,9 @@ def run(argv, env=None, timeout=300):
 
 def kanban(*args):
     if config.standalone:
-        from . import ledger
+        from . import files_backend
 
-        return ledger.call(config.settings["board"], list(args))
+        return files_backend.call(config.settings["board"], list(args))
     return run(["hermes", "kanban", "--board", config.settings["board"], *args])
 
 
@@ -236,7 +236,7 @@ def prepare_env():
 def board_exists():
     """The kanban board must exist before the first tick: a missing board is a CommandError on every call."""
     if config.standalone:
-        return  # the ledger directory is made on first use
+        return  # the cards directory is made on first use
     board = config.settings["board"]
     try:
         boards = [b.get("slug") for b in json.loads(run(["hermes", "kanban", "boards", "list", "--json"]))]
@@ -288,15 +288,15 @@ def notify_target():
     return {"chat_id": chat, "user_id": chat, "chat_type": "dm"}
 
 
-def subscribe(card, ledger=None, mode="notify+wake"):
+def subscribe(card, run_card=None, mode="notify+wake"):
     """notify+wake: the gateway pings the human, then queues a fresh agent turn, for every card event (`wake`: the
     turn only, no ping). With the
-    run's ledger, in the run's topic when it has one: Hermes's notifier sends the ping and runs the wake in the
+    run's run card, in the run's topic when it has one: Hermes's notifier sends the ping and runs the wake in the
     subscription's thread, so the coordinator's commentary lands there too."""
     from . import conversation  # conversation imports core
 
     owner = operating_profile()  # the gateway that delivers and wakes; raises before anything is subscribed
-    target = conversation.target(ledger) if ledger else {**notify_target(), "thread_id": None}
+    target = conversation.target(run_card) if run_card else {**notify_target(), "thread_id": None}
     thread = target.pop("thread_id")
     kanban("notify-subscribe", card, "--platform", config.settings["notify_platform"], "--chat-id", target["chat_id"],
            *(["--thread-id", thread] if thread else []), "--user-id", target["user_id"], "--chat-type",
@@ -306,8 +306,8 @@ def subscribe(card, ledger=None, mode="notify+wake"):
             "delivery_mode": mode}
     if not any(all(str(s.get(k)) == str(v) for k, v in want.items()) for s in subs):
         raise LaunchError(f"the {mode} subscription did not read back")
-    if ledger:
-        conversation.add_card(ledger, card)
+    if run_card:
+        conversation.add_card(run_card, card)
 
 
 def switch_mode(card, old, new):

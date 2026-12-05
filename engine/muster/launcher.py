@@ -520,9 +520,9 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
 def block_kind(card):
     """The kind of the card's current block, read-only from the board db (show --json does not carry it)."""
     if config.standalone:
-        from . import ledger
+        from . import files_backend
 
-        return ledger.block_kind(config.settings["board"], card)
+        return files_backend.block_kind(config.settings["board"], card)
     db = core.board_db()
     with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
         row = conn.execute("SELECT block_kind FROM tasks WHERE id = ?", (card,)).fetchone()
@@ -534,7 +534,7 @@ def card_status(card):
 
 
 def recoverable(card):
-    """The ledger card's status, if a recover may relaunch it: ready, or blocked by a launch failure.
+    """The run card's status, if a recover may relaunch it: ready, or blocked by a launch failure.
     A needs_input block is a session that ended after its launch, not a launch to resume."""
     status = card_status(card)
     if status == "ready" or (status == "blocked" and block_kind(card) == "capability"):

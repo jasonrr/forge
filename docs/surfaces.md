@@ -2,7 +2,7 @@
 
 A surface is anything a human uses to start, watch and decide. All surfaces use the engine through the commands below. A surface never reads the data folder's files.
 
-## Surface API v2
+## Surface API v3
 
 | Need | Command |
 |---|---|
@@ -15,14 +15,14 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the old builder's permission prompts only: they go with it in phase 8, and a surface offers them only on a run labelled "not locked in". |
-| Review | `muster recommend LEDGER --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). `muster recommend-design LEDGER --proposal v1:SHA --choice approve --review FILE --feedback FILE` (choices `approve`, `revise`, `judgment`; the feedback file is needed for revise only): old builder only (its design proposal); it goes with it in phase 8, and a surface offers it only on a run labelled "not locked in". |
+| Review | `muster recommend RUN-CARD --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). `muster recommend-design RUN-CARD --proposal v1:SHA --choice approve --review FILE --feedback FILE` (choices `approve`, `revise`, `judgment`; the feedback file is needed for revise only): old builder only (its design proposal); it goes with it in phase 8, and a surface offers it only on a run labelled "not locked in". |
 | Check a plan | `muster plan check FILE` (exit 0 valid, 1 refused, 2 could not check) |
 | Housekeeping | `muster tick --dry-run`, `muster flush --once`, `muster cleanup --dry-run`, `muster recover CARD --resend`, `muster recover CARD --adopt` |
 
 `status --json` is read-only:
 
 ```json
-{"api": 2, "backend": "files",
+{"api": 3, "backend": "files",
  "runs": [{"card": "t_ad4cb79d", "repo": "jasonrr/forge", "clone": "/Users/j/Code/forge",
            "branch": "feat/status-json", "base": "main", "worktree": "/Users/j/.herdr/worktrees/forge/feat-status-json",
            "multiplexer": "herdr-core", "agent": "claude", "locked_in": true, "role": null,
@@ -40,7 +40,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 - `locked_in` is true for a pipeline run and for a single role run (`role` then names the role). It is false
   only for a run of the old builder, which a surface labels "not locked in".
 - `requests`, `reviews` and `blocked` are what `muster decisions list --json` prints today. A request belongs to
-  the run whose `card` equals the request's `ledger`. On the Hermes backend `reviews` and `blocked` are read
+  the run whose `card` equals the request's `run_card`. On the Hermes backend `reviews` and `blocked` are read
   from the board's database read-only (`engine/muster/status.py`, `cards()`, through
   `hermes_private.task_rows`): `hermes kanban list` carries no idempotency key and writes to the board.
 
@@ -51,13 +51,13 @@ muster wait: nothing breaks at a one-minute poll, and OpenMausBot has its own sc
 
 Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standalone). This page does not restate it differently.
 
-**Version.** Every `--json` output carries `"api": 2`. A surface that sees another number shows "update forge" and reads nothing. Version 2 renamed the run field `host` to `multiplexer`.
+**Version.** Every `--json` output carries `"api": 3`. A surface that sees another number shows "update forge" and reads nothing. Version 2 renamed the run field `host` to `multiplexer`. Version 3 renamed the field that names the run card, of a request and of a review, to `run_card`.
 
 **Backends.** `muster` is always the files backend and `hermes muster` is always the Hermes backend, and one machine can have both. A surface reads both `muster status --json` and `hermes muster status --json`, shows the union, and uses each run's own prefix for every later command on that run. A backend that is not set up shows nothing and no warning: the files backend is set up when `muster` is a command and `config.toml` exists in `$MUSTER_HOME` (default `~/.muster`), the Hermes backend when `hermes` is a command and `plugins/muster` exists in `$HERMES_HOME` (default `~/.hermes`). A set-up backend fails when its status command fails or prints no JSON. The surface then keeps that backend's last runs and shows the error. A Hermes backend that has never answered stays silent, since its plugin may be switched off. On the Hermes backend a surface cannot answer and says "answer in your chat channel".
 
-**Joins.** A request belongs to the run whose `card` equals the request's `ledger`, and a run joins a forge track by `(repo, branch)`.
+**Joins.** A request belongs to the run whose `card` equals the request's `run_card`, and a run joins a forge track by `(repo, branch)`.
 
-**Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. These keys were added in phase 9 without a new number, as keys that are only added keep it (it is `2` now, since a rename): a surface that does not know them shows the run by its `text` and the request by its `questions` and `choices`.
+**Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. These keys were added in phase 9 without a new number, as keys that are only added keep it (it is `3` now, since a rename): a surface that does not know them shows the run by its `text` and the request by its `questions` and `choices`.
 
 **Kinds.** `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`). A pi or omp one runs only on the multiplexer herdr-core; on the herdr TUI and Orca the launch is refused before any card with a one-line reason, which a surface shows as it is. A surface passes `--agent` only for a kind it knows.
 
@@ -95,7 +95,7 @@ For a GUI. It reads `status --json` and calls the CLI. It polls on its own refre
 
 For chat with buttons. It is a Python module meeting the channel contract, run by a channel host. It lives in `engine/muster/channels/`. Members: Slack and Telegram, hosted by the Hermes gateway.
 
-The contract is the docstring of `engine/muster/channels/__init__.py`, and its host interface is the section "The host" there. The engine also reaches Hermes outside that interface for the ledger, the notifier, profiles and redaction, as that section's last paragraph lists.
+The contract is the docstring of `engine/muster/channels/__init__.py`, and its host interface is the section "The host" there. The engine also reaches Hermes outside that interface for the backend, the notifier, profiles and redaction, as that section's last paragraph lists.
 
 ## Checklist for a new surface
 
@@ -104,7 +104,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | Step | Command | A surface's test proves |
 |---|---|---|
 | Start | `muster launch` with one start row above | The argv it builds for each thing a run starts from, that it never sends a brief without `--role`, that it reads the worktree from `worktree` in the JSON (or `launch.path` when `worktree` is absent) instead of making one, that it deletes a `plan` or `design` path the JSON names only when git neither tracks nor ignores it, and that what a person reads uses the words above |
-| Watch | `muster status --json` | It reads both prefixes, refuses `"api": 3`, shows nothing and no warning for a backend that is not set up, and when a set-up backend fails keeps its last runs and shows the error |
+| Watch | `muster status --json` | It reads both prefixes, refuses `"api": 4`, shows nothing and no warning for a backend that is not set up, and when a set-up backend fails keeps its last runs and shows the error |
 | List | `muster decisions list --json` | It shows each request's `questions` and `choices` unchanged |
 | Answer | `muster decisions answer` | It sends the label exactly as listed, it obeys its row in "Who may answer", and for a Hermes-backend request it says "answer in your chat channel" |
 | Review | `muster recommend`, `muster recommend-design` | Only a coordinator surface calls these, never for its own answer |
@@ -137,7 +137,7 @@ A Claude Code, Codex, pi or omp session running forge's skills from `skills/`. I
 
 ### Hermes
 
-A host, not a shape: it supplies the kanban ledger, cron, the channel host and an agent. That agent coordinates with `coordinate`, `review` and `design`, and does not build. Setup is in [`docs/muster/setup.md`](muster/setup.md) and the chat channels are in [`docs/muster/channels.md`](muster/channels.md).
+A host, not a shape: it supplies the kanban backend, cron, the channel host and an agent. That agent coordinates with `coordinate`, `review` and `design`, and does not build. Setup is in [`docs/muster/setup.md`](muster/setup.md) and the chat channels are in [`docs/muster/channels.md`](muster/channels.md).
 Hermes acceptance: CONFIG MISMATCH (2026-11-30, on the branch before merge). The 57 acceptance tests passed with no skip. The gate then found that production's Hermes settings differ from the tested ones in two keys of the muster plugin's settings, notify_platform and notify_topics. Only PASS allows an install: settle those two settings before the Hermes plugin is reinstalled.
 
 

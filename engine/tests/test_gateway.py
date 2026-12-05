@@ -61,11 +61,11 @@ def question(text="Which?", labels=("Alpha", "Beta"), multi=False):
             "options": [{"label": label, "description": f"about {label}"} for label in labels]}
 
 
-def ask(text="Which?", labels=("Alpha", "Beta"), multi=False, ledger="led1", **fields):
+def ask(text="Which?", labels=("Alpha", "Beta"), multi=False, run_card="led1", **fields):
     fields = {"questions": [question(text, labels, multi)], "choices": [list(labels)], "tool": {"name": "AskUserQuestion"},
               "wait": "w1", "run": {"repo": "o/r", "issue": 7, "branch": "muster/7", "pane": "p1", "kind": "issue"},
               "alive": time.time(), **fields}
-    return decisions.create("question", ledger, **fields)
+    return decisions.create("question", run_card, **fields)
 
 
 def permission(**fields):
@@ -971,8 +971,8 @@ def test_an_ended_decision_card_on_telegram_reads_as_its_outcome_first(hermes):
 
 
 def test_build_free_text_is_sent_back_with_the_humans_words_and_no_second_confirmation(hermes, monkeypatch):
-    def no_run(ledger):
-        raise core.CommandError(f"no run found for card {ledger}")
+    def no_run(run_card):
+        raise core.CommandError(f"no run found for card {run_card}")
 
     monkeypatch.setattr(decisions, "run_of", no_run)
     monkeypatch.setattr(decisions, "view", lambda url, fields, env=None: {})  # no gh here: the reviewed PR, as read
@@ -988,7 +988,7 @@ def test_build_free_text_is_sent_back_with_the_humans_words_and_no_second_confir
         await gateway.scan()
 
     run(go())
-    (fb,) = decisions.for_ledger("led1", "feedback")
+    (fb,) = decisions.for_run_card("led1", "feedback")
     assert fb["feedback"] == "Fix it.\n\nAdditional instructions from the human:\nplease also add docs"
     # sent at once (this run has no record, so the send fails visibly), never offered again to confirm
     assert fb["status"] == "failed" and decisions.load(req["id"])["outcome"].startswith("⚠️ Needs attention\n")
@@ -1064,26 +1064,26 @@ def forum(monkeypatch):
     return types.SimpleNamespace(bot=bot, subs=subs, clock=clock, adapter=telegram.T.adapter)
 
 
-def requested(ledger="led1", name="r#7 Fix it", **fields):
+def requested(run_card="led1", name="r#7 Fix it", **fields):
     """What the launch writes before it waits (conversation.request)."""
-    return conversation.update(ledger, **{
+    return conversation.update(run_card, **{
         "platform": "telegram", "chat_id": GROUP_CHAT, "user_id": "42", "thread_id": None, "name": name,
         "state": "pending", "attempts": 0, "since": 0, "previous": [], "cards": [], "noticed": False, "why": "",
         **fields})
 
 
-def opened(forum, ledger="led1", name="r#7 Fix it", cards=()):
+def opened(forum, run_card="led1", name="r#7 Fix it", cards=()):
     """A run whose topic exists, with its cards subscribed there."""
     thread = forum.bot.make_topic(GROUP_CHAT, name)
-    requested(ledger, name, state="open", thread_id=str(thread), attempts=1)
+    requested(run_card, name, state="open", thread_id=str(thread), attempts=1)
     for card in cards:
-        core.subscribe(card, ledger)
+        core.subscribe(card, run_card)
     return str(thread)
 
 
-def found_gone(forum, ledger="led1"):
+def found_gone(forum, run_card="led1"):
     """The run's topic is found deleted (a prompt that fell back to General was tapped; see the tests below)."""
-    run(telegram.gone(ledger, conversation.load(ledger)["thread_id"]))
+    run(telegram.gone(run_card, conversation.load(run_card)["thread_id"]))
 
 
 def tick(forum, seconds, n=1):
@@ -1248,7 +1248,7 @@ def test_a_deleted_topic_then_a_coordinator_wake_lands_in_the_new_topic(forum):
     assert conversation.load("led1")["state"] == "creating"
     tick(forum, 0, n=2)
     new = conversation.load("led1")["thread_id"]
-    # the ledger completes (hook done): Hermes's notifier pings and wakes the coordinator per subscription
+    # the run card completes (hook done): Hermes's notifier pings and wakes the coordinator per subscription
     assert new != old and forum.subs.deliver("led1") == [new]
 
 
@@ -1275,7 +1275,7 @@ def test_after_a_restart_the_topic_is_reused(forum):
 
 def test_two_runs_never_cross_route(forum, hermes):
     a_thread, b_thread = opened(forum, "ledA", "r#1 A"), opened(forum, "ledB", "r#2 B")
-    a, b = ask(ledger="ledA"), ask(ledger="ledB")
+    a, b = ask(run_card="ledA"), ask(run_card="ledB")
     tick(forum, 0)
     sent = {s["cid"]: s for s in forum.adapter.sent}
     assert sent[f"mu{a['id']}q0"]["thread"] == a_thread and sent[f"mu{b['id']}q0"]["thread"] == b_thread
@@ -1432,11 +1432,11 @@ def test_someone_elses_tap_cannot_make_a_prompt_present_again(forum):
 def test_a_card_whose_subscription_does_not_move_is_retried_before_the_repair_is_done(forum):
     old = opened(forum, cards=["led1", "w1"])
     forum.bot.deleted.add(int(old))
-    forum.subs.fail["led1"] = 1  # the ledger: the card the coordinator's review wake comes from
+    forum.subs.fail["led1"] = 1  # the run card: the card the coordinator's review wake comes from
     found_gone(forum)
     tick(forum, 0)  # a new topic
     new = conversation.load("led1")["thread_id"]
-    tick(forum, 0)  # the repair: w1 moves, the ledger's subscribe fails
+    tick(forum, 0)  # the repair: w1 moves, the run card's subscribe fails
     ref = conversation.load("led1")
     assert ref["moved"] == new and ref["migrating"] == ["led1"] and ref.get("repaired") is None
     assert forum.subs.deliver("w1") == [new] and forum.subs.deliver("led1") == [old]  # not claimed as moved
@@ -1446,7 +1446,7 @@ def test_a_card_whose_subscription_does_not_move_is_retried_before_the_repair_is
     tick(forum, 2)
     ref = conversation.load("led1")
     assert ref["migrating"] == [] and ref["repaired"] == new
-    # the ledger completes: Hermes's notifier pings, and wakes the coordinator, in the new topic only
+    # the run card completes: Hermes's notifier pings, and wakes the coordinator, in the new topic only
     assert forum.subs.deliver("led1") == [new] and forum.subs.deliver("w1") == [new]
 
 
@@ -1493,7 +1493,7 @@ def test_topic_notices_bind_to_the_run_not_its_readable_title(forum):
 def test_a_notice_whose_name_matches_two_runs_is_ignored(forum):
     forum.adapter.creates = ["lost", "lost"]
     requested("ledA", "same")
-    requested("ledB", "same")  # cannot happen with ledger-tagged names; refused if it ever does
+    requested("ledB", "same")  # cannot happen with run-card-tagged names; refused if it ever does
     tick(forum, 0)
     run(telegram.topic_created(fh.topic_notice(GROUP_CHAT, 41, "same"), None))
     assert conversation.load("ledA")["state"] == conversation.load("ledB")["state"] == "creating"
@@ -1555,7 +1555,7 @@ def test_a_move_to_the_main_chat_must_read_back_there(forum, monkeypatch):
             return ""
         return real(self, *argv)
     monkeypatch.setattr(forum.subs.__class__, "__call__", silent)
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: real(forum.subs, "notify-list", card))
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: real(forum.subs, "notify-list", card))
     found_gone(forum)
     tick(forum, 0, n=3)
     ref = conversation.load("led1")
@@ -1577,7 +1577,7 @@ def test_an_archived_run_whose_topic_was_deleted_by_hand_never_gets_a_new_one(fo
     assert conversation.active() == []
 
 
-def test_a_ledger_missing_from_the_board_deletes_nothing_and_makes_nothing(forum):
+def test_a_run_card_missing_from_the_board_deletes_nothing_and_makes_nothing(forum):
     """Only an explicit "archived" retires a run: a gateway reading the wrong board must not delete topics."""
     thread = opened(forum)
     forum.subs.missing.add("led1")
@@ -1720,7 +1720,7 @@ def restart(forum):
     telegram.T.adapter, telegram.T.bot = forum.adapter, forum.bot
 
 
-def test_a_fresh_gateway_with_an_open_topic_and_a_done_ledger_changes_nothing(forum):
+def test_a_fresh_gateway_with_an_open_topic_and_a_done_run_card_changes_nothing(forum):
     """Repro (a): the old probe reopened a topic on every boot."""
     opened(forum)
     forum.subs.status["led1"] = "done"
@@ -1922,7 +1922,7 @@ def test_a_human_reopen_while_a_close_retries_wins_and_stays_open(forum, monkeyp
     assert ref["state"] == "open" and ref["resumed"] is True and ref["retry_at"] == ref["retry_delay"] == 0
     assert "boot" not in decisions.load(req["id"])["presented"]  # eligible to present again
     tick(forum, 3600, n=3)  # past any close retry
-    monkeypatch.setattr(cleanup, "ledger_status", lambda ledger: "done")
+    monkeypatch.setattr(cleanup, "run_card_status", lambda run_card: "done")
     assert cleanup.resolve(False) is False
     tick(forum, 0)
     assert conversation.load("led1")["state"] == "open" and int(thread) not in forum.bot.closed
@@ -2010,17 +2010,17 @@ def clock(monkeypatch):
     return t
 
 
-def at(kind, t, ledger=P):
-    path = progress.activity(ledger) / kind
+def at(kind, t, run_card=P):
+    path = progress.activity(run_card) / kind
     path.touch()
     os.utime(path, (t, t))
 
 
-def launched(t=NOW - 60, received=True, ledger=P):
-    directory = config.data_dir() / "intake" / ledger
+def launched(t=NOW - 60, received=True, run_card=P):
+    directory = config.data_dir() / "intake" / run_card
     directory.mkdir(parents=True, exist_ok=True)
-    progress.launched(ledger, directory, "sha")
-    at("launched", t, ledger)
+    progress.launched(run_card, directory, "sha")
+    at("launched", t, run_card)
     if received:
         (directory / "prompt-seen.jsonl").write_text(f'{{"sha256": "sha", "at": {int(t)}}}\n')
 
@@ -2080,7 +2080,7 @@ def test_a_question_shows_waiting_at_once_below_nothing_and_its_answer_ends_it(c
     launched()
     run(gateway.scan())
     [status_id] = telegram.T.adapter.note_ids
-    req = ask(ledger=P)
+    req = ask(run_card=P)
     at("tool", NOW)  # a parallel worker's tool: the question is still open
     run(gateway.scan())
     assert "🟡 Your decision: question · since" in telegram.T.adapter.edits[-1][2]
@@ -2144,7 +2144,7 @@ def test_an_archived_run_never_shown_gets_no_first_post(clock, monkeypatch):
 
 def test_a_finished_run_is_edited_once_and_never_revived(forum, monkeypatch):
     monkeypatch.setattr(shared, "now", lambda: NOW)
-    thread = opened(forum, ledger=P)
+    thread = opened(forum, run_card=P)
     launched()
     run(gateway.scan())
     [(_, _, where)] = statuses(forum.adapter)
@@ -2161,7 +2161,7 @@ def test_a_finished_run_is_edited_once_and_never_revived(forum, monkeypatch):
 
 
 def test_a_refused_final_edit_is_retried_on_the_same_message_even_after_a_restart(forum, clock, monkeypatch):
-    opened(forum, ledger=P)
+    opened(forum, run_card=P)
     launched()
     run(gateway.scan())
     [status_id] = forum.adapter.note_ids
@@ -2180,7 +2180,7 @@ def test_a_refused_final_edit_is_retried_on_the_same_message_even_after_a_restar
 
 def test_a_remade_topic_gets_one_new_status_message(forum, monkeypatch):
     monkeypatch.setattr(shared, "now", lambda: NOW)
-    opened(forum, ledger=P)
+    opened(forum, run_card=P)
     launched()
     run(gateway.scan())
     new = str(forum.bot.make_topic(GROUP_CHAT, "again"))
@@ -2194,13 +2194,13 @@ def test_a_remade_topic_gets_one_new_status_message(forum, monkeypatch):
 TG_PLAN = "# Design v2\n\nDrop the cache.\n\n## Builder plan\n\n1. Delete cache.py.\n"
 
 
-def tg_design(ledger="led1"):
+def tg_design(run_card="led1"):
     from muster import events
-    events.proposals(ledger).mkdir(parents=True, exist_ok=True)
-    (events.proposals(ledger) / "v2.md").write_text(TG_PLAN)
+    events.proposals(run_card).mkdir(parents=True, exist_ok=True)
+    (events.proposals(run_card) / "v2.md").write_text(TG_PLAN)
     pin = {"version": 2, "sha": __import__("hashlib").sha256(TG_PLAN.encode()).hexdigest()[:12]}
     labels = ["Approve design v2", "Send back with these revisions", "Leave pending"]
-    return decisions.create("design", ledger, run={"repo": "o/r", "issue": 7, "branch": "b", "title": "Fix it"},
+    return decisions.create("design", run_card, run={"repo": "o/r", "issue": 7, "branch": "b", "title": "Fix it"},
                             proposal=pin, review="Full review. " * 400, summary="Approve: small and right.",
                             feedback=None, actions=["approve", "send-back", "nothing"], choices=[labels],
                             questions=[{"text": "**🟡 Design v2 · Fix it**\n**Coordinator recommends approving it.**"

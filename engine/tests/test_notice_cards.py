@@ -1,4 +1,4 @@
-"""cards: posting a small board card about a run, on the real file ledger
+"""cards: posting a small board card about a run, on the real file run card
 (docs/decisions/2026-12-04-notice-cards.md)."""
 
 import json
@@ -13,12 +13,12 @@ from muster import cards, config, conversation, core
 
 @pytest.fixture(autouse=True)
 def home(standalone_home):
-    config.load_file()  # the file ledger, under MUSTER_HOME
+    config.load_file()  # the file run card, under MUSTER_HOME
     return standalone_home
 
 
-def post(purpose=cards.ASK, ledger="t_1", key="k", **more):
-    return cards.post(purpose, ledger, key, "Title", "Body", "Text", **more)
+def post(purpose=cards.ASK, run_card="t_1", key="k", **more):
+    return cards.post(purpose, run_card, key, "Title", "Body", "Text", **more)
 
 
 def subs(card):
@@ -48,7 +48,7 @@ def test_a_replay_finds_the_card_and_leaves_it_alone():
 def test_a_card_whose_subscription_failed_is_known_and_ended_by_the_next_try(monkeypatch):
     made, subscribe = [], core.subscribe
 
-    def fails(card, ledger=None):
+    def fails(card, run_card=None):
         raise core.LaunchError("the notify+wake subscription did not read back")
 
     monkeypatch.setattr(core, "subscribe", fails)
@@ -78,7 +78,7 @@ def test_a_ping_never_goes_to_a_closed_topic(purpose, fields, thread):
 
 
 def test_a_card_about_no_run_goes_to_the_main_chat():
-    assert subs(post(ledger=None)[0]) == [("notify+wake", None)]
+    assert subs(post(run_card=None)[0]) == [("notify+wake", None)]
 
 
 @pytest.mark.parametrize("module", ["cards", "events", "decisions", "intake", "hold", "cleanup", "release",

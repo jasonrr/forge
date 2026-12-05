@@ -1,5 +1,5 @@
 """sendback: what became of a send-back, the human's feedback on a run's finished pull request (issue 235). Each answer is
-worked out from records the caller has read: the run's requests, newest first (decisions.for_ledger), or the times of
+worked out from records the caller has read: the run's requests, newest first (decisions.for_run_card), or the times of
 its evidence (progress.mtimes). Nothing here reads, stores or acts."""
 
 DELIVERED = "↩️ Sent back\nYour feedback reached the builder; revisions are pending."  # the prompt hook saw it (launcher.seen)

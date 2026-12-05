@@ -79,7 +79,7 @@ def test_target_without_a_reference_is_the_main_chat():
                                            "thread_id": None}
 
 
-def test_name_is_the_short_title_and_issue_or_branch_without_the_ledger(monkeypatch):
+def test_name_is_the_short_title_and_issue_or_branch_without_the_run_card(monkeypatch):
     monkeypatch.setitem(config.settings, "repos", ["o/app"])
     assert conversation.name("o/app", "Fix it", issue=4) == "Fix it · #4"
     assert conversation.name("o/app", "Thing", branch="feat/x") == "Thing · feat/x"
@@ -129,7 +129,7 @@ def test_finish_closes_only_an_open_topic():
 def test_active_skips_deleted_and_settled_fallbacks():
     conversation.update("a", state="open", thread_id="1")
     conversation.update("b", state="deleted", thread_id="2")
-    conversation.update("h", state="closed", thread_id="4")  # its ledger may be archived later
+    conversation.update("h", state="closed", thread_id="4")  # its run card may be archived later
     conversation.update("c", state="fallback", noticed=True, previous=[])
     conversation.update("d", state="fallback", noticed=False)
     conversation.update("e", state="fallback", noticed=True, previous=["3"], repaired="main")
@@ -138,7 +138,7 @@ def test_active_skips_deleted_and_settled_fallbacks():
     (config.data_dir() / "runs" / "g" / "conversation.json").write_text("{not json")
     conversation.update("i", state="deleted", thread_id="5", unsubscribed=False)  # its cards still to be unsubscribed
     conversation.update("j", state="deleted", thread_id="6", unsubscribed=True)
-    assert sorted(r["ledger"] for r in conversation.active()) == ["a", "d", "f", "h", "i"]
+    assert sorted(r["run_card"] for r in conversation.active()) == ["a", "d", "f", "h", "i"]
 
 
 def test_two_runs_subscribe_their_cards_in_their_own_topics(monkeypatch):
@@ -165,7 +165,7 @@ def test_without_a_topic_the_subscription_is_unchanged(monkeypatch):
     assert all("--thread-id" not in argv for argv in subs.calls)
 
 
-def test_a_fallback_is_said_once_on_the_ledger(monkeypatch):
+def test_a_fallback_is_said_once_on_the_run_card(monkeypatch):
     subs = fh.Subs()
     monkeypatch.setattr(core, "kanban", subs)
     monkeypatch.setattr(decisions, "gateway_up", lambda: False)

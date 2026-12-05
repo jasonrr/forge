@@ -16,7 +16,7 @@ export function parseWorktrees(porcelain) {
 }
 
 export function progress(body) {
-  const boxes = (body ?? "").match(/^- \[[ xX]\] T\d+\b/gm) ?? []; // only the ledger's task lines, not any checkbox in the body
+  const boxes = (body ?? "").match(/^- \[[ xX]\] T\d+\b/gm) ?? []; // only the checklist's task lines, not any checkbox in the body
   return { done: boxes.filter((b) => /x/i.test(b)).length, total: boxes.length };
 }
 
@@ -72,7 +72,7 @@ export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "wa
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
 export const ownsTree = (r, merged) => runLive(r) && (!merged || r.state === "deploying");
 const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-const asks = (requests, run) => (requests ?? []).filter((q) => q.ledger === run.card && q.backend === run.backend);
+const asks = (requests, run) => (requests ?? []).filter((q) => q.run_card === run.card && q.backend === run.backend);
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
 // Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
@@ -140,7 +140,7 @@ export function pickAgent(list, agents = []) {
 }
 
 // --- the run engine (muster). Surface API v2: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
-export const MUSTER_API = 2;
+export const MUSTER_API = 3;
 const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
 // One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
 // line for each of --bug, --issue and --mode that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
@@ -165,13 +165,13 @@ export function runs(status, backend) {
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
     base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy) } : null,
   })).filter((r) => r.state !== "archived"); // its card is gone: a branch that reuses the name is a new track
-  const qs = list(status.requests).filter((q) => q && str(q.id) && str(q.ledger)).map((q) => ({
-    backend, id: q.id, kind: q.kind, ledger: q.ledger, // ledger: the run's card. `card` is a permission's {command, why}, not an id
+  const qs = list(status.requests).filter((q) => q && str(q.id) && str(q.run_card)).map((q) => ({
+    backend, id: q.id, kind: q.kind, run_card: q.run_card, // run_card: the run's card. `card` is a permission's {command, why}, not an id
     questions: list(q.questions).map((x) => ({ text: String(x?.text ?? ""), multi: !!x?.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
   }));
-  const needed = list(status.reviews).filter((v) => v?.kind === "design-needed" && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, card: v.card, ledger: str(v.ledger), repo: v.repo, issue: v.issue, title: str(v.title) ?? "" }));
+  const needed = list(status.reviews).filter((v) => v?.kind === "design-needed" && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "" }));
   return { ok: true, runs: rs, requests: qs, needed };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files?, hermes? }. null: no backend is configured here.
@@ -204,11 +204,11 @@ export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error)
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // A run Home may archive: one the engine marked blocked (a failed launch, a session that ended before its pull request, a pipeline that stopped),
-// on the files backend (`muster ledger` is standalone only), with no open request (it has Answer) and no release still pending. Nothing else:
+// on the files backend (`muster card` is standalone only), with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
 export const archivable = (r, requests = []) => !!r && r.backend === "files" && !!r.blocked && requests.length === 0
   && (!r.release || ["live", "released", "rolled-back", "held"].includes(r.release.state));
-export const archiveArgv = (r) => ["ledger", "archive", r.card];
+export const archiveArgv = (r) => ["card", "archive", r.card];
 // The program and arguments of an engine subcommand on a run's own backend.
 export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
 // The arguments of one answer (engine/muster/inbox.py answer): a permission takes --allow or --deny [--message]; any other kind takes --choice once per

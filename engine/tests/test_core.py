@@ -1,4 +1,4 @@
-"""core: the approver's newest agent-ready label → one ledger card on the muster board → one herdr pane."""
+"""core: the approver's newest agent-ready label → one run card on the muster board → one herdr pane."""
 
 import argparse
 import fcntl
@@ -1065,8 +1065,8 @@ def test_an_issue_launch_asks_for_its_topic_before_subscribing_in_it(tmp_path, m
     monkeypatch.setattr(launcher, "topic", lambda card, repo, title, issue=None, branch=None:
                         order.append(("topic", card, repo, issue)))
     real = core.subscribe
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: (order.append(("subscribe", card, ledger)),
-                                                                      real(card, ledger)))
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: (order.append(("subscribe", card, run_card)),
+                                                                      real(card, run_card)))
     assert tick() == 0
     assert order[:2] == [("topic", "t_abc123", REPO, 397), ("subscribe", "t_abc123", "t_abc123")]
 

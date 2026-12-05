@@ -83,9 +83,9 @@ def wait_card(directory):
 def last_event(card):
     """Id of the card's newest blocked or completed event, read-only from the board db; 0 if none."""
     if config.standalone:
-        from . import ledger
+        from . import files_backend
 
-        return ledger.last_event(config.settings["board"], card)
+        return files_backend.last_event(config.settings["board"], card)
     with contextlib.closing(sqlite3.connect(f"file:{core.board_db()}?mode=ro", uri=True)) as db:
         row = db.execute("SELECT max(id) FROM task_events WHERE task_id = ? AND kind IN ('blocked', 'completed')",
                          (card,)).fetchone()
@@ -192,7 +192,7 @@ def drain(card, wait=False):
 
 
 def closed(card):
-    """Nothing left to do: the ledger is done or archived, nothing queued, every ack seen or given up."""
+    """Nothing left to do: the run card is done or archived, nothing queued, every ack seen or given up."""
     return (not pending(card) and all(json.loads(p.read_text()).get("warned") for p in sent(card))
             and events.status(card) in ("done", "archived"))
 

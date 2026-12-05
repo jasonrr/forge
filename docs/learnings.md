@@ -665,3 +665,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A bulk rename of "host" in tests also caught "the gateway host", a channel's host → only the full engine suite (test_gateway.py is outside the task's Verify list) found it; run the whole suite after a word rename.
 - A rename script listed only the record files the plan named (run.json, launch.json, workspaces) → the branch review found pipeline.json sessions and decision requests also carry the key; before writing a migration, grep every writer of the key into saved data.
+
+## glossary-run-card (PR #324, 2026-12-05)
+- A surface API number is also pinned in prose skills (openmausbot/forge-muster/SKILL.md said 1 while the engine said 2) → the plan's API-number grep must cover openmausbot/, or the bot refuses every status after a bump.
+- A rename script run after the new engine started finds files in both the old and new folder (a fresh .lock) → it must say what it leaves instead of removing the old folder silently.

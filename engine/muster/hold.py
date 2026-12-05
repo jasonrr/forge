@@ -2,7 +2,7 @@
 live run in its repository (issue #34). On "duplicate of run X" the new issue is held, not dispatched, and the
 judgment goes to run X's agent, which evaluates it and answers `hermes muster hook duplicate <n> same|different`.
 
-  live run    an intake run of the same repository whose ledger is not archived and whose agent is still ours in
+  live run    an intake run of the same repository whose run card is not archived and whose agent is still ours in
               its pane, newest first; then sandboxed runs of an issue (runs/<card>/) whose card is not archived and
               whose pipeline has not ended, newest issue first. At most LIVE. A sandboxed run is shut in, so nothing is sent to it: the
               card is only blocked, and the human releases it with `recover` or closes the issue.

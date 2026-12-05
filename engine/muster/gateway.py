@@ -35,8 +35,8 @@ class State:
         self.edit_failed = set()
         self.swept = False
         self.vetted = {}  # build or feedback request id -> clock() of the last read of its pull request
-        self.covered = set()  # (ledger, proposal) of each open design review: it stands in for that approval question
-        self.final = set()  # ledgers whose status message is final: never read again this boot
+        self.covered = set()  # (run_card, proposal) of each open design review: it stands in for that approval question
+        self.final = set()  # run cards whose status message is final: never read again this boot
 
 
 S = State()
@@ -100,7 +100,7 @@ async def scan():
                 background(decisions.recover, req)
             elif req["status"] == "answered":  # tapped, but the gateway went down before it started
                 background(decisions.execute, req["id"], BOOT)
-    S.covered = {(r["ledger"], pinned(r)) for r in reqs if r["kind"] == "design" and r["status"] in decisions.OPEN}
+    S.covered = {(r["run_card"], pinned(r)) for r in reqs if r["kind"] == "design" and r["status"] in decisions.OPEN}
     for req in reqs:
         CHANNEL.track(req)
         if (req.get("presented") or {}).get("messages"):
@@ -132,44 +132,44 @@ async def progress_pass():
     """Each launched run's one status message (muster.progress), one step further. It shows evidence only: nothing
     here retries, redispatches, approves, merges or cleans up."""
     waits = await asyncio.to_thread(lambda: progress.needs(decisions.open_requests()))
-    for ledger in await asyncio.to_thread(progress.tracked, S.final):
+    for run_card in await asyncio.to_thread(progress.tracked, S.final):
         try:
-            await show_progress(ledger, waits.get(ledger, []))
+            await show_progress(run_card, waits.get(run_card, []))
         except Exception as caught:  # noqa: BLE001 - one run's message must not stop the others
-            log(f"{ledger}: progress: {caught}")
+            log(f"{run_card}: progress: {caught}")
 
 
-async def show_progress(ledger, waits):
-    now, saved = shared.now(), await asyncio.to_thread(progress.load, ledger)
+async def show_progress(run_card, waits):
+    now, saved = shared.now(), await asyncio.to_thread(progress.load, run_card)
     if now < saved.get("retry_at", 0):
         return
-    ref = await asyncio.to_thread(conversation.load, ledger)
+    ref = await asyncio.to_thread(conversation.load, run_card)
     archived = None  # a run with a conversation reference: its state says archived (the channel steps read the board)
-    if ref is None and shared.clock() - shared.checked.get(ledger, float("-inf")) >= shared.CLOSED_EVERY:
-        archived = await shared.archived(ledger)
-    key, text, final = await asyncio.to_thread(progress.state, ledger, now, waits, ref, archived)
-    thread = (await asyncio.to_thread(conversation.target, ledger))["thread_id"]
+    if ref is None and shared.clock() - shared.checked.get(run_card, float("-inf")) >= shared.CLOSED_EVERY:
+        archived = await shared.archived(run_card)
+    key, text, final = await asyncio.to_thread(progress.state, run_card, now, waits, ref, archived)
+    thread = (await asyncio.to_thread(conversation.target, run_card))["thread_id"]
     posting = not (saved.get("mid") and saved.get("thread") == thread)
     if not (posting or progress.due(saved, key, text, now)):
         return
     if posting and final:  # archived or finished before it was ever shown here: nothing worth a first post
-        await asyncio.to_thread(progress.save, ledger, final=True, posting=None)
-        S.final.add(ledger)
+        await asyncio.to_thread(progress.save, run_card, final=True, posting=None)
+        S.final.add(run_card)
         return
     if posting and {"thread": thread} in (saved.get("lost"), saved.get("posting")):
         # A post here whose outcome is unknown (it raised, or the gateway died mid-send): never a second one.
         if saved.get("posting"):
-            log(f"{ledger}: status message post not confirmed; not posted again")
-            await asyncio.to_thread(progress.save, ledger, lost={"thread": thread}, posting=None)
+            log(f"{run_card}: status message post not confirmed; not posted again")
+            await asyncio.to_thread(progress.save, run_card, lost={"thread": thread}, posting=None)
         return
     if posting:
-        await asyncio.to_thread(progress.save, ledger, posting={"thread": thread})
+        await asyncio.to_thread(progress.save, run_card, posting={"thread": thread})
     try:
-        shown = await CHANNEL.show(ledger, text, saved)
+        shown = await CHANNEL.show(run_card, text, saved)
     except Exception as caught:  # noqa: BLE001
-        log(f"{ledger}: status message: {caught}")
+        log(f"{run_card}: status message: {caught}")
         if posting:
-            await asyncio.to_thread(progress.save, ledger, lost={"thread": thread}, posting=None)
+            await asyncio.to_thread(progress.save, run_card, lost={"thread": thread}, posting=None)
         return
     if shown:
         fields = {**shown, "key": key, "text": text, "edited_at": now, "final": final, "retry_at": 0}
@@ -177,9 +177,9 @@ async def show_progress(ledger, waits):
         fields = {"final": True}
     else:  # None: not ready yet, tried again next scan; False: refused (a final edit too), tried after RETRY
         fields = {} if shown is None else {"retry_at": now + progress.RETRY}
-    await asyncio.to_thread(progress.save, ledger, posting=None, **fields)
+    await asyncio.to_thread(progress.save, run_card, posting=None, **fields)
     if fields.get("final"):
-        S.final.add(ledger)
+        S.final.add(run_card)
 
 
 async def settle_edit(rid):
@@ -230,7 +230,7 @@ async def offer(req):
         await asyncio.to_thread(decisions.update, rid, presented={}, partial={})  # its ids and answers are not ours
         shown, req = {}, {**req, "partial": {}}
     covered = decisions.approval_slot(req)
-    if covered is not None and (req["ledger"], pinned(req)) in S.covered:
+    if covered is not None and (req["run_card"], pinned(req)) in S.covered:
         shown = await redirect(req, covered, shown)
     else:
         covered = None

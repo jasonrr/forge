@@ -262,7 +262,7 @@ def test_a_recover_of_a_run_from_before_the_feature_starts_no_tracking():
 
 
 def ask(rid, *headers, pin=None, partial=None, kind="question", **fields):
-    return {"id": rid, "kind": kind, "ledger": L, "status": "open", "created_at": NOW - 100,
+    return {"id": rid, "kind": kind, "run_card": L, "status": "open", "created_at": NOW - 100,
             "questions": [{"text": h, "header": h, "options": []} for h in headers], "proposal": pin,
             "partial": partial or {}, **fields}
 
@@ -371,7 +371,7 @@ def released_change(state, deploy=None, branch="production", **fields):
 ])
 def test_a_released_run_says_where_its_release_is(monkeypatch, change, key, start, final, end):
     launched()
-    monkeypatch.setattr(release, "of", lambda ledger: change if ledger == L else None)
+    monkeypatch.setattr(release, "of", lambda run_card: change if run_card == L else None)
     got_key, text, got_final = state()
     assert (got_key.split(":")[0], got_final) == (key, final)
     assert text.startswith(start) and text.endswith(end)
@@ -381,14 +381,14 @@ def test_a_released_runs_key_changes_as_its_deploy_moves(monkeypatch):
     launched()
     keys = []
     for deploy in ("following", "checking"):
-        monkeypatch.setattr(release, "of", lambda ledger, d=deploy: released_change("deploying", d))
+        monkeypatch.setattr(release, "of", lambda run_card, d=deploy: released_change("deploying", d))
         keys.append(state()[0])
     assert keys[0] != keys[1]
 
 
 def test_an_open_request_still_outranks_the_release(monkeypatch):
     launched()
-    monkeypatch.setattr(release, "of", lambda ledger: released_change("held"))
+    monkeypatch.setattr(release, "of", lambda run_card: released_change("held"))
     waits = [(NOW - 100, "question")]
     for ref in (None, {"state": "closing", "resolved_at": 5}):
         key, _, final = state(waits=waits, ref=ref)
@@ -397,7 +397,7 @@ def test_an_open_request_still_outranks_the_release(monkeypatch):
 
 def test_a_run_with_no_release_reads_as_before(monkeypatch):
     launched()
-    monkeypatch.setattr(release, "of", lambda ledger: None)
+    monkeypatch.setattr(release, "of", lambda run_card: None)
     assert state(ref={"state": "closing", "resolved_at": 5}) == ("finished", "✅ Finished · the pull request merged", True)
     assert state(waits=[(NOW - 100, "question")], ref={"state": "closing", "resolved_at": 5})[0] == "finished"
 

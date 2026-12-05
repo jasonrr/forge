@@ -1,5 +1,5 @@
 {
-  "api": 2,
+  "api": 3,
   "backend": "files",
   "runs": [
     {
@@ -47,7 +47,7 @@
     {
       "id": "0123456789abcdef",
       "kind": "question",
-      "ledger": "t_ad4cb79d",
+      "run_card": "t_ad4cb79d",
       "run": {"repo": "jasonrr/forge", "pane": "p1", "kind": "adhoc", "branch": "feat/status-json"},
       "questions": [
         {"text": "Retry?", "header": "Pipeline", "multi": false, "options": [{"label": "Retry", "description": ""}]}

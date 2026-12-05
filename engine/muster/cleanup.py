@@ -39,26 +39,26 @@ are read again, backed up under backups/cleanup with a manifest, and deleted, si
 remove a checkout with untracked files; any change to them since the check keeps the workspace.
 
 A run whose work ended without a merge (issue #34) is removed under the same clean, pushed and quiet
-checks when its ledger card reads `archived` and no pull request from its branch is open, and nothing still owns
+checks when its run card reads `archived` and no pull request from its branch is open, and nothing still owns
 the run: no open, answered or executing decision request, no undelivered outbox event, no launch or recover
 holding its lock. Any evidence that cannot be read completely keeps the worktree. A run whose issue was closed as
 not planned or a duplicate, with no open pull request, is retired first: a neutral `retired` comment and an
-archived ledger, after its quiet window. A quiet run whose pull requests were all closed unmerged while its issue
-stays open gets one notice asking the human to archive its ledger or keep it.
+archived run card, after its quiet window. A quiet run whose pull requests were all closed unmerged while its issue
+stays open gets one notice asking the human to archive its run card or keep it.
 
-Work, conversation and resources are separate. A run's work is resolved once its ledger reads `done` and the newest
+Work, conversation and resources are separate. A run's work is resolved once its run card reads `done` and the newest
 pull request from its branch is merged, none open (an open one is still in review). Then its open build, feedback and
 design requests end, and its topic closes (conversation.finish), whatever is left of its worktree: the checks below
 gate only the removal. A resolved run whose worktree is still kept a day later by any of them gets one warning card
 per blocker, in the main chat; archiving the card keeps the worktree, and that blocker never pings again.
 
-A finished run whose worktree is already gone, whoever removed it (issue #33), is retired too: its ledger reads
+A finished run whose worktree is already gone, whoever removed it (issue #33), is retired too: its run card reads
 `done`, its topic is still open or closed (or it has no conversation reference), a record outside the worktree (run.json, launch.json) names the path,
 herdr no longer lists that path and it is not on disk, no pull request from its branch is open, and nothing still
-owns the run. The gateway then deletes its topic, as for any archived ledger. This includes a run cleanup just
+owns the run. The gateway then deletes its topic, as for any archived run card. This includes a run cleanup just
 removed: its topic closes, then is deleted on the next pass.
 
-A finished worktree (its pull requests merged as the merged gate says, whatever its HEAD; or its ledger archived) that is
+A finished worktree (its pull requests merged as the merged gate says, whatever its HEAD; or its run card archived) that is
 not clean, not pushed or not at the merged head is preserved, then removed with --force. preserve() writes a
 self-contained git bundle of HEAD and of a commit shaped like `git stash push -u` makes (the index, the tracked files
 on disk, the untracked files git does not ignore) to backups/cleanup/<time>-<name>/, fetches it back into an empty
@@ -429,34 +429,34 @@ def pull_requests(repo, branch):
     return [pr for page in pages for pr in page]
 
 
-def ledger_status(ledger):
-    """The ledger card's board status, or None when unknown (a missing card is never `archived`)."""
+def run_card_status(run_card):
+    """The run card's board status, or None when unknown (a missing card is never `archived`)."""
     try:
-        return events.status(ledger)
+        return events.status(run_card)
     except FAILURES:
         return None
 
 
-def owner_free(ledger):
+def owner_free(run_card):
     """NotReady while anything still owns the run: an open decision request or an undelivered outbox event.
     Unreadable evidence counts as an owner. Terminal requests are the only ones archived, so only decisions/ is read."""
     try:
-        if release.owns(ledger):
+        if release.owns(run_card):
             raise NotReady("its release is not settled")
         for path in sorted(decisions.root().glob("*.json")):
             req = json.loads(path.read_text())
             if req.get("kind") == "design" and req.get("status") == "open":
                 continue  # advisory: nothing waits on an untapped design review (stale_requests ends it)
-            if req.get("ledger") == ledger and req.get("status") in decisions.OPEN:
+            if req.get("run_card") == run_card and req.get("status") in decisions.OPEN:
                 raise NotReady(f"decision request {req.get('id') or path.stem} is {req.get('status')}")
-        if runs.owned(ledger):
+        if runs.owned(run_card):
             raise NotReady("an outbox event is not delivered yet")
     except (OSError, ValueError, AttributeError) as error:
         trace(error)
         raise NotReady(f"run ownership unknown: {error}") from None
 
 
-def coding(link, wt, now, clone, ledger=None, multiplexer=None):
+def coding(link, wt, now, clone, run_card=None, multiplexer=None):
     """(fingerprint, warning, gate, copies, retire, keep) of a quiet tracked worktree. warning is (reason, signature),
     or (reason, signature, "stranded"), when the human must decide; gate says why the pull requests do not allow
     removal yet; copies are the scaffolding files to delete before removal; retire is the closed issue's
@@ -488,32 +488,32 @@ def coding(link, wt, now, clone, ledger=None, multiplexer=None):
     warning = ("; ".join(problems), digest([link, head, status])) if problems and not under_way else None
     prs_seen = [[pr["number"], pr["merged_at"], pr["head"]["sha"]] for pr in prs]
     gate, retire, standing = merged_gate(link, prs, head, now), None, None
-    if gate and ledger and not under_way:
-        standing = ledger_status(ledger)
+    if gate and run_card and not under_way:
+        standing = run_card_status(run_card)
         if standing == "archived":
-            owner_free(ledger)
+            owner_free(run_card)
             gate = None
         elif standing is not None and "issue" in link:
-            retire, notice = closure(link, prs, ledger)
+            retire, notice = closure(link, prs, run_card)
             if notice and not warning:
                 warning = (notice, digest([link, "closed-unmerged", prs_seen]), "stranded")
             if retire:
-                owner_free(ledger)
+                owner_free(run_card)
         elif standing is None:
-            gate = f"{gate}; ledger {ledger} status unknown"
+            gate = f"{gate}; run card {run_card} status unknown"
     # Finished work kept only by what preserve() keeps: preserved, then removed.
     finished = not under_way and (standing == "archived" or merged_gate(link, prs, head, now, exact=False) is None)
     keep = bool(finished and not hard and not retire and (problems or gate))
     if keep:
-        if ledger:
-            owner_free(ledger)
+        if run_card:
+            owner_free(run_card)
         warning = gate = None
     return (fingerprint(link=link, head=head, status=status, copies=copies, prs=prs_seen, seen=seen, standing=standing),
             warning, gate, copies, retire, keep)
 
 
-def closure(link, prs, ledger):
-    """(retire, notice) for a run with no open pull request whose ledger is not archived. retire is (reason,
+def closure(link, prs, run_card):
+    """(retire, notice) for a run with no open pull request whose run card is not archived. retire is (reason,
     comment) when its issue was closed as not planned or a duplicate; notice when every pull request closed
     unmerged and the issue did not close that way. Unreadable issue: neither."""
     try:
@@ -525,7 +525,7 @@ def closure(link, prs, ledger):
     listed = ", ".join(f"#{pr['number']}" for pr in closed)
     if state == "closed" and reason in ("not_planned", "duplicate"):
         prs_line = f"PR {listed} closed unmerged" if closed else "no pull request"
-        return (reason, f"retired {ledger}: {link['repo']}#{link['issue']} closed ({reason}); {prs_line}; "
+        return (reason, f"retired {run_card}: {link['repo']}#{link['issue']} closed ({reason}); {prs_line}; "
                         f"no open PR; branch kept"), None
     if prs and len(closed) == len(prs):
         return None, f"PR {listed} closed unmerged"
@@ -539,7 +539,7 @@ def analysis(rec):
     return fingerprint(record=rec, seen=multiplexer.quiet(rec["workspace"])), None, None
 
 
-def escalate(link, reason, signature, made, ledger=None, stranded=False, overdue=False):
+def escalate(link, reason, signature, made, run_card=None, stranded=False, overdue=False):
     """Open (or find) this state's warning card, subscribed notify+wake and blocked once. Its id, which `made` also gets
     before the card is subscribed. `stranded`: the run's pull requests all closed unmerged, so the question is whether
     to retire it, not what to do with work. `overdue`: the run's work resolved a day ago and `reason` still keeps its
@@ -548,7 +548,7 @@ def escalate(link, reason, signature, made, ledger=None, stranded=False, overdue
              f"worktree {link.get('worktree')}")
     name = str(link.get("repo")).split("/")[-1]
     if overdue:
-        body = (f"Cleanup overdue. {where}\nThe work on ledger {ledger} resolved over a day ago; its worktree is "
+        body = (f"Cleanup overdue. {where}\nThe work on run card {run_card} resolved over a day ago; its worktree is "
                 f"still kept: {reason}.\nRecommended: clear that blocker and cleanup removes the worktree by itself; or, once "
                 f"nothing in it is needed, remove it by hand. Archive this card to keep it: this blocker does not ping "
                 f"again.")
@@ -558,10 +558,10 @@ def escalate(link, reason, signature, made, ledger=None, stranded=False, overdue
             f"- Remove the workspace by hand, once nothing in it is needed.\n{KEEP}\n"
             f"Herdr workspace: {link.get('workspace')}.")
     elif stranded:
-        body = (f"Cleanup notice. {where}\n{reason}.\nDecision for the human: archive ledger {ledger} to retire "
+        body = (f"Cleanup notice. {where}\n{reason}.\nDecision for the human: archive run card {run_card} to retire "
                 f"this workspace (cleanup then removes it; the branch stays), or keep it.")
         title, block = f"Workspace kept · pull request closed in {name}", (
-            f"{reason}.\n- Retire the run: archive its ledger card {ledger}. That ends its open prompts, deletes its "
+            f"{reason}.\n- Retire the run: archive its run card {run_card}. That ends its open prompts, deletes its "
             f"Telegram topic (on Slack, marks its thread archived), and lets cleanup remove the workspace. The branch "
             f"is kept.\n{KEEP}\nHerdr workspace: {link['workspace']}.")
     else:
@@ -569,17 +569,17 @@ def escalate(link, reason, signature, made, ledger=None, stranded=False, overdue
                 f"work, discard it, or keep the workspace? Cleanup waits until the checkout is clean and pushed.")
         if "cannot preserve" in reason:
             choices = ("- Resolve that in the workspace: once the work is finished (its pull request merged, or its "
-                       "ledger card archived), cleanup backs up what is left and removes the workspace. The branch is "
+                       "run card archived), cleanup backs up what is left and removes the workspace. The branch is "
                        "kept.")
         else:
             choices = ("- Commit and push it, and open a pull request: the work carries on. Nothing is removed.\n"
-                       + (f"- Archive the run's ledger card {ledger}: cleanup then backs up the unsaved work (its "
+                       + (f"- Archive its run card {run_card}: cleanup then backs up the unsaved work (its "
                           f"manifest.json holds the restore command) and removes the workspace. The branch is kept."
-                          if ledger else "- Discard it in the workspace."))
+                          if run_card else "- Discard it in the workspace."))
         title, block = f"Workspace kept · unsaved work in {name}", (
             f"Cleanup kept this workspace: {reason}. No pull request from its branch is open.\n{choices}\n{KEEP}\n"
             f"Herdr workspace: {link['workspace']}.")
-    return cards.post(cards.ASK, ledger, f"muster-cleanup:{signature}", title, f"{body}\n{ASK_LINE}\n{core.PROVENANCE}",
+    return cards.post(cards.ASK, run_card, f"muster-cleanup:{signature}", title, f"{body}\n{ASK_LINE}\n{core.PROVENANCE}",
                       block, made=made)[0]
 
 
@@ -641,7 +641,7 @@ def step(target, state, dry):
             return False
         try:
             card = escalate(target["link"], reason, signature, unsent(warned, key, {"sig": signature}),
-                            ledger_of(target), stranded=bool(kind))
+                            run_card_of(target), stranded=bool(kind))
         except FAILURES as error:
             say(f"{name}: kept, {reason}; warning failed: {error}")
             trace(error)
@@ -649,28 +649,28 @@ def step(target, state, dry):
         warned[key] = {"sig": signature, "card": card}
         say(f"{name}: kept, {reason}; human warned on card {card}")
         return False
-    ledger = ledger_of(target)
+    run_card = run_card_of(target)
     if target.get("retire"):
         reason, comment = target["retire"][0]
         if dry:
-            say(f"{name}: would retire ledger {ledger}: issue closed ({reason})")
+            say(f"{name}: would retire run card {run_card}: issue closed ({reason})")
             return False
         try:
-            retire(ledger, reason, comment)
+            retire(run_card, reason, comment)
         except launcher.LaunchFailure:
             say(f"{name}: kept, a launch or recover holds the run")
             return False
         except FAILURES as error:
-            say(f"{name}: retiring ledger {ledger} failed: {error}")
+            say(f"{name}: retiring run card {run_card} failed: {error}")
             trace(error)
             return True
-        say(f"{name}: ledger {ledger} retired: issue closed ({reason}); removal waits for a quiet window")
+        say(f"{name}: run card {run_card} retired: issue closed ({reason}); removal waits for a quiet window")
         return False
     if gate:
         say(f"{name}: kept, {gate}")
         return overdue(target, gate, warned, dry)
     try:
-        with ledger_lock(ledger) if ledger else contextlib.nullcontext():
+        with run_card_lock(run_card) if run_card else contextlib.nullcontext():
             return remove(target, fingerprint, (now, since), new, dry)
     except launcher.LaunchFailure:
         say(f"{name}: kept, a launch or recover holds the run")
@@ -689,10 +689,10 @@ def forget(name, key, warned):
         trace(error)
 
 
-def resolved(ledger):
+def resolved(run_card):
     """When the run's work resolved (conversation.json `resolved_at`), or None."""
     with contextlib.suppress(OSError, ValueError, AttributeError):
-        return (conversation.load(ledger) or {}).get("resolved_at") if ledger else None
+        return (conversation.load(run_card) or {}).get("resolved_at") if run_card else None
     return None
 
 
@@ -700,9 +700,9 @@ def overdue(target, why, warned, dry):
     """`why` keeps a resolved run's worktree: past OVERDUE, one warning card per blocker. True on a failed command."""
     name, key = target["name"], target["key"]
     # A worktree whose owner record no longer matches still names its run by path (never by a reusable workspace id)
-    ledger = ledger_of(target) or next((r["ledger"] for r in conversation.every() if r.get("resolved_at")
-                                        and (provenance(r["ledger"]) or {}).get("worktree") == key), None)
-    at = resolved(ledger)
+    run_card = run_card_of(target) or next((r["run_card"] for r in conversation.every() if r.get("resolved_at")
+                                        and (provenance(r["run_card"]) or {}).get("worktree") == key), None)
+    at = resolved(run_card)
     if not at or clock() - at < OVERDUE:
         return False
     signature = digest([key, "overdue", why])
@@ -714,8 +714,8 @@ def overdue(target, why, warned, dry):
     if key in warned and warned[key]["sig"] != signature:  # the same one is unsent: escalate finds its card
         forget(name, key, warned)
     try:
-        link = {**(provenance(ledger) or {}), **target.get("link", {})}
-        card = escalate(link, why, signature, unsent(warned, key, {"sig": signature, "overdue": True}), ledger,
+        link = {**(provenance(run_card) or {}), **target.get("link", {})}
+        card = escalate(link, why, signature, unsent(warned, key, {"sig": signature, "overdue": True}), run_card,
                         overdue=True)
     except FAILURES as error:
         say(f"{name}: escalating the kept worktree failed: {error}")
@@ -773,10 +773,10 @@ def remove(target, fingerprint, times, new, dry):
         trace(error)
         return True
     say(f"{name}: did {what}; branch kept")
-    ledger = ledger_of(target)
-    if ledger:  # the run is finished: the gateway closes its topic, keeping its history
+    run_card = run_card_of(target)
+    if run_card:  # the run is finished: the gateway closes its topic, keeping its history
         try:
-            conversation.finish(ledger)
+            conversation.finish(run_card)
         except OSError as error:
             say(f"{name}: closing the run's topic failed: {error}")
     return False
@@ -787,42 +787,42 @@ def card_of(link):
     return card.get("card") if isinstance(card, dict) else None
 
 
-def ledger_of(target):
-    """The run's ledger card: a run record's directory, or an issue worktree's card file (link["card"])."""
-    return target.get("ledger") or card_of(target.get("link", {}))
+def run_card_of(target):
+    """The run's run card: a run record's directory, or an issue worktree's card file (link["card"])."""
+    return target.get("run_card") or card_of(target.get("link", {}))
 
 
-def ledger_lock(ledger):
+def run_card_lock(run_card):
     """The lock a launch or recover of this run holds: the ad-hoc run's directory, else the intake record's.
     A no-op when the run has neither (nothing could be launching it)."""
-    for directory in (runs.run_dir(ledger), core.intake_dir() / ledger):
-        if directory.is_dir() and (directory != runs.run_dir(ledger) or (directory / "run.json").is_file()):
+    for directory in (runs.run_dir(run_card), core.intake_dir() / run_card):
+        if directory.is_dir() and (directory != runs.run_dir(run_card) or (directory / "run.json").is_file()):
             return launcher.launch_lock(directory)
     return contextlib.nullcontext()
 
 
-def retire(ledger, reason, comment):
-    with ledger_lock(ledger):
-        retired(ledger, reason, comment)
+def retire(run_card, reason, comment):
+    with run_card_lock(run_card):
+        retired(run_card, reason, comment)
 
 
-def retired(ledger, reason, comment):
-    """Record the run as retired, say so once on its ledger, archive it. Each part reads state first, so a
+def retired(run_card, reason, comment):
+    """Record the run as retired, say so once on its run card, archive it. Each part reads state first, so a
     failure is finished by the next run. The caller holds the run's launch lock."""
-    mark_retired(ledger, reason)
-    shown = json.loads(core.kanban("show", ledger, "--json")).get("comments", [])
-    if not any((c.get("body") or "").startswith(f"retired {ledger}:") for c in shown):
-        core.kanban("comment", ledger, comment)
-    pi.forget(runs.run_dir(ledger))  # every pi or omp session's credential goes; the run directory stays
-    if events.status(ledger) != "archived":
-        core.kanban("archive", ledger)
-    mark_retired(ledger, reason, archived=True)
+    mark_retired(run_card, reason)
+    shown = json.loads(core.kanban("show", run_card, "--json")).get("comments", [])
+    if not any((c.get("body") or "").startswith(f"retired {run_card}:") for c in shown):
+        core.kanban("comment", run_card, comment)
+    pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
+    if events.status(run_card) != "archived":
+        core.kanban("archive", run_card)
+    mark_retired(run_card, reason, archived=True)
 
 
-def mark_retired(ledger, reason, *, archived=False):
-    """Keep retirement in the existing owner records; only a completed archive permits skipping the ledger.
+def mark_retired(run_card, reason, *, archived=False):
+    """Keep retirement in the existing owner records; only a completed archive permits skipping the run card.
     Old intake markers predate that flag and may represent an interrupted retirement. Caller holds the launch lock."""
-    for record in (runs.run_dir(ledger) / "run.json", core.intake_dir() / ledger / "launch.json"):
+    for record in (runs.run_dir(run_card) / "run.json", core.intake_dir() / run_card / "launch.json"):
         if record.is_file():
             rec = json.loads(record.read_text())
             if record.name == "launch.json" and not isinstance(rec.get("launch"), dict):
@@ -834,8 +834,8 @@ def mark_retired(ledger, reason, *, archived=False):
             core.save_json(record, rec)
 
 
-def retirement_complete(ledger):
-    for record in (runs.run_dir(ledger) / "run.json", core.intake_dir() / ledger / "launch.json"):
+def retirement_complete(run_card):
+    for record in (runs.run_dir(run_card) / "run.json", core.intake_dir() / run_card / "launch.json"):
         if record.is_file():
             marker = json.loads(record.read_text()).get("retired")
             if isinstance(marker, dict) and marker.get("archived") is True:
@@ -843,16 +843,16 @@ def retirement_complete(ledger):
     return False
 
 
-def provenance(ledger):
+def provenance(run_card):
     """Where a run lived, from its records outside the worktree: {repo, clone, branch, worktree}, or None when
     no record says a worktree was made (an ad-hoc run's run.json, else the intake launch record)."""
     try:
-        rec = runs.load(ledger)
+        rec = runs.load(run_card)
         found = {k: rec.get(k) for k in ("repo", "clone", "branch", "worktree")}
         made = rec.get("workspace")
     except FileNotFoundError:
         try:
-            rec = json.loads((core.intake_dir() / ledger / "launch.json").read_text())
+            rec = json.loads((core.intake_dir() / run_card / "launch.json").read_text())
         except FileNotFoundError:
             return None
         launch = rec.get("launch") if isinstance(rec.get("launch"), dict) else {}
@@ -862,87 +862,87 @@ def provenance(ledger):
     return found if made and all(isinstance(v, str) and v for v in found.values()) else None
 
 
-def vanished(ledger, link):
-    """NotReady unless the run is finished and nothing of it is left to clean: its ledger reads done, its worktree
+def vanished(run_card, link):
+    """NotReady unless the run is finished and nothing of it is left to clean: its run card reads done, its worktree
     is gone from herdr's listing and from disk (judged by path, never by a workspace id herdr may reuse), no pull
     request from its branch is open, and nothing still owns it."""
-    if ledger_status(ledger) != "done":
-        raise NotReady(f"ledger {ledger} is not done")
+    if run_card_status(run_card) != "done":
+        raise NotReady(f"run card {run_card} is not done")
     if any(w.get("path") == link["worktree"] for w in listed(link["clone"], multiplexers.configured())) or os.path.lexists(link["worktree"]):
         raise NotReady(f"worktree {link['worktree']} still exists")
     if any(pr.get("state") == "open" for pr in pull_requests(link["repo"], link["branch"])):
         raise NotReady(f"a pull request from {link['branch']} is open")
-    owner_free(ledger)
-    if release.awaited(ledger, link["repo"]):  # a done card the release pass has not enrolled: it reads done cards only
+    owner_free(run_card)
+    if release.awaited(run_card, link["repo"]):  # a done card the release pass has not enrolled: it reads done cards only
         raise NotReady("its release is not settled")
 
 
 def settle(dry):
     """Retire every finished run whose worktree is already gone, whoever removed it (issue #33), with a chat
     topic (open or closed) or with no conversation reference at all; a topic in fallback or deleted is left alone:
-    targets() finds runs only through worktrees that still exist, and the gateway deletes a topic only once its ledger reads
+    targets() finds runs only through worktrees that still exist, and the gateway deletes a topic only once its run card reads
     archived. The check runs again under the run's launch lock, right before the retirement. True on a failure."""
     failed = False
-    refs = {ref["ledger"]: ref for ref in conversation.every()}
+    refs = {ref["run_card"]: ref for ref in conversation.every()}
     recorded = {f.parent.name for f in [*runs.runs_dir().glob("*/run.json"), *core.intake_dir().glob("*/launch.json")]}
-    for ledger in sorted(refs.keys() | recorded):  # a run with no chat channel has no reference, and is retired all the same
-        ref = refs.get(ledger, {"state": "open"})
+    for run_card in sorted(refs.keys() | recorded):  # a run with no chat channel has no reference, and is retired all the same
+        ref = refs.get(run_card, {"state": "open"})
         try:
-            if ref.get("state") not in ("open", "closed") or retirement_complete(ledger):
+            if ref.get("state") not in ("open", "closed") or retirement_complete(run_card):
                 continue
-            standing = ledger_status(ledger)
+            standing = run_card_status(run_card)
             if standing == "archived" and not dry:
-                with ledger_lock(ledger):
-                    if ledger_status(ledger) == "archived":
-                        mark_retired(ledger, "ledger archived", archived=True)
+                with run_card_lock(run_card):
+                    if run_card_status(run_card) == "archived":
+                        mark_retired(run_card, "run card archived", archived=True)
             if standing != "done":
                 continue  # no topic left to retire, or not finished: nothing to say every five minutes
-            link = provenance(ledger)
+            link = provenance(run_card)
             if link is None:
-                if ledger in refs:  # a run with no conversation reference continues silently, not a line every five minutes
-                    say(f"{ledger}: kept, no record names its worktree")
+                if run_card in refs:  # a run with no conversation reference continues silently, not a line every five minutes
+                    say(f"{run_card}: kept, no record names its worktree")
                 continue
             if os.path.lexists(link["worktree"]):
                 continue  # still checked out: targets() owns it
-            vanished(ledger, link)
-            comment = f"retired {ledger}: worktree {link['worktree']} already gone; no open PR; branch kept"
+            vanished(run_card, link)
+            comment = f"retired {run_card}: worktree {link['worktree']} already gone; no open PR; branch kept"
             if dry:
-                say(f"{ledger}: would retire ledger {ledger}: worktree {link['worktree']} already gone")
+                say(f"{run_card}: would retire run card {run_card}: worktree {link['worktree']} already gone")
                 continue
-            with ledger_lock(ledger):
-                vanished(ledger, link)
-                retired(ledger, "worktree gone", comment)
-            say(f"{ledger}: ledger retired: worktree {link['worktree']} already gone")
+            with run_card_lock(run_card):
+                vanished(run_card, link)
+                retired(run_card, "worktree gone", comment)
+            say(f"{run_card}: run card retired: worktree {link['worktree']} already gone")
         except NotReady as why:
-            say(f"{ledger}: kept, {why}")
+            say(f"{run_card}: kept, {why}")
         except launcher.LaunchFailure:
-            say(f"{ledger}: kept, a launch or recover holds the run")
+            say(f"{run_card}: kept, a launch or recover holds the run")
         except FAILURES as error:
-            say(f"{ledger}: kept, check failed: {error}")
+            say(f"{run_card}: kept, check failed: {error}")
             trace(error)
             failed = True
     return failed
 
 
 def resolve(dry):
-    """Close the topic of every run whose work is resolved: its ledger reads done and the newest pull request from its
+    """Close the topic of every run whose work is resolved: its run card reads done and the newest pull request from its
     branch merged, none open. Nothing about its worktree holds this. The merge's activation handoff comes first (also
     for a merge made outside the Merge button), then its open build, feedback and design requests end, so no saved
     approval outlives the work. True on a failure."""
     failed = False
     for ref in conversation.every():
-        ledger = ref["ledger"]
+        run_card = ref["run_card"]
         try:
             if ref.get("resolved_at"):
                 if ref.get("state") == "open" and not ref.get("resumed") and not dry:
-                    conversation.finish(ledger)  # reopened for a late request, or remade: closed again
-                    say(f"{ledger}: work resolved earlier; its topic closes again")
+                    conversation.finish(run_card)  # reopened for a late request, or remade: closed again
+                    say(f"{run_card}: work resolved earlier; its topic closes again")
                 continue
             if ref.get("state") not in ("open", "closing", "closed", "fallback"):
                 continue
-            if ledger_status(ledger) != "done":
+            if run_card_status(run_card) != "done":
                 continue  # running, archived (the gateway retires it) or unknown
-            link = provenance(ledger)
+            link = provenance(run_card)
             if link is None:
                 continue
             prs = pull_requests(link["repo"], link["branch"])
@@ -950,36 +950,36 @@ def resolve(dry):
             if not newest or not newest.get("merged_at") or any(pr.get("state") == "open" for pr in prs):
                 continue  # in review, or closed unmerged: the human's call
             if dry:
-                say(f"{ledger}: would resolve: PR #{newest['number']} merged; would close its topic")
+                say(f"{run_card}: would resolve: PR #{newest['number']} merged; would close its topic")
                 continue
             try:  # before its requests end: a merge outside the Merge button gets the same handoff, read from them
-                kind = decisions.handoff(ledger, link["repo"], newest["number"], newest["head"]["sha"])
+                kind = decisions.handoff(run_card, link["repo"], newest["number"], newest["head"]["sha"])
             except Exception as error:  # noqa: BLE001 - unresolved, retried next pass
-                say(f"{ledger}: not resolved yet, activation handoff failed: {error}")
+                say(f"{run_card}: not resolved yet, activation handoff failed: {error}")
                 trace(error)
                 failed = True
                 continue
-            for req in decisions.for_ledger(ledger):
+            for req in decisions.for_run_card(run_card):
                 if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
                     decisions.transition(req["id"], ("open",), "stale",
                                          outcome=f"The work is resolved: PR #{newest['number']} merged")
-            if release.owns(ledger) or release.awaited(ledger, link["repo"]):
-                say(f"{ledger}: PR #{newest['number']} merged; its topic stays open until its release is settled")
+            if release.owns(run_card) or release.awaited(run_card, link["repo"]):
+                say(f"{run_card}: PR #{newest['number']} merged; its topic stays open until its release is settled")
                 continue
-            conversation.update(ledger, resolved_at=clock())
-            conversation.finish(ledger)
-            say(f"{ledger}: work resolved, PR #{newest['number']} merged; activation {kind}; its topic closes, its "
+            conversation.update(run_card, resolved_at=clock())
+            conversation.finish(run_card)
+            say(f"{run_card}: work resolved, PR #{newest['number']} merged; activation {kind}; its topic closes, its "
                 f"worktree is cleaned up separately")
         except NotReady as why:
-            say(f"{ledger}: not resolved yet, {why}")
+            say(f"{run_card}: not resolved yet, {why}")
         except FAILURES as error:
-            say(f"{ledger}: resolve check failed: {error}")
+            say(f"{run_card}: resolve check failed: {error}")
             trace(error)
             failed = True
     return failed
 
 
-def coding_target(name, repo, clone, path, link=None, record=None, ledger=None, *, multiplexer):
+def coding_target(name, repo, clone, path, link=None, record=None, run_card=None, *, multiplexer):
     """A worktree whose link is known up front (run, coding) or read from its card each check (intake)."""
     held, copies, retire, keep = dict(link or {}), [], [], [False]
 
@@ -988,7 +988,7 @@ def coding_target(name, repo, clone, path, link=None, record=None, ledger=None, 
         if link is None:
             held.clear()
             held.update(intake_link(repo, wt, multiplexer))
-        fingerprint, warning, gate, copies[:], why, keep[0] = coding(held, wt, now, clone, ledger or card_of(held),
+        fingerprint, warning, gate, copies[:], why, keep[0] = coding(held, wt, now, clone, run_card or card_of(held),
                                                                      multiplexer=multiplexer)
         retire[:] = [why] if why else []
         return fingerprint, warning, gate
@@ -1001,7 +1001,7 @@ def coding_target(name, repo, clone, path, link=None, record=None, ledger=None, 
         return (multiplexer.remove_argv(held["workspace"], path, False),
                 f"remove worktree {path} and workspace {held['workspace']}{also}")
     return {"name": name, "key": path, "link": held, "check": check, "remove": remove, "record": record,
-            "ledger": ledger, "retire": retire,
+            "run_card": run_card, "retire": retire,
             "clear": lambda: preserve(held) if keep[0] else copies and clear(held, clone, list(copies))}
 
 

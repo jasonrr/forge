@@ -114,7 +114,7 @@ def test_decision_cards(cards):
     for kept in ("recommends sending it back", "> In README.md", "Merge triggers", "[ Send back with this feedback ]*",
                  "[ Merge PR #9 ]", "[ Leave PR open ]"):
         assert kept in off, kept
-    for text in cards.shown.values():  # no hash, ledger id or "(recommended)" in what the human decides from
+    for text in cards.shown.values():  # no hash, run card id or "(recommended)" in what the human decides from
         assert not re.search(r"\b[0-9a-f]{12,40}\b|\bt_\w+|\(recommended\)", text), text
         assert text.count("]*") <= 1  # only the recommended button is primary
 
@@ -150,18 +150,18 @@ def test_settled_cards(cards):
 
 
 def test_status_lines(cards, monkeypatch):
-    ledger = "t_1"
-    progress.touch(ledger, "launched", '{"dir": "/nowhere", "sha256": "x"}')
+    run_card = "t_1"
+    progress.touch(run_card, "launched", '{"dir": "/nowhere", "sha256": "x"}')
     lines = [progress.opened("https://github.com/acme/app/pull/57")]
-    progress.touch(ledger, "proposal", "v1")
-    lines.append(progress.state(ledger, 0, [], None, False)[1])
-    lines.append(progress.state(ledger, 0, [(0, "PR #57")], None, False)[1])
-    progress.touch(ledger, "recommended")
-    progress.touch(ledger, "review", "https://github.com/acme/app/pull/57")
-    lines.append(progress.state(ledger, 0, [], None, False)[1])
-    progress.touch(ledger, "revision")
-    lines.append(progress.state(ledger, 0, [], None, False)[1])
-    lines.append(progress.state(ledger, 0, [], {"resolved_at": 1}, False)[1])
+    progress.touch(run_card, "proposal", "v1")
+    lines.append(progress.state(run_card, 0, [], None, False)[1])
+    lines.append(progress.state(run_card, 0, [(0, "PR #57")], None, False)[1])
+    progress.touch(run_card, "recommended")
+    progress.touch(run_card, "review", "https://github.com/acme/app/pull/57")
+    lines.append(progress.state(run_card, 0, [], None, False)[1])
+    progress.touch(run_card, "revision")
+    lines.append(progress.state(run_card, 0, [], None, False)[1])
+    lines.append(progress.state(run_card, 0, [], {"resolved_at": 1}, False)[1])
     cards.shown["status-lines"] = "\n".join(re.sub(r"\d\d:\d\d", "HH:MM", line) for line in lines) + "\n"
     compare(cards.shown)
     assert not any("done" in line.lower() or "no action needed" in line.lower() for line in lines)

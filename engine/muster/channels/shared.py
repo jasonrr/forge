@@ -14,12 +14,12 @@ from .. import config, conversation, core, decisions, events, progress
 CTX = None  # the Hermes plugin context; set by gateway.setup
 configured = False
 SCAN_EVERY = 2  # s between scans
-CHECK_EVERY = 30  # s between board reads of an open run's ledger
-CLOSED_EVERY = 300  # s between board reads of a closed run's ledger
+CHECK_EVERY = 30  # s between board reads of an open run's run card
+CLOSED_EVERY = 300  # s between board reads of a closed run's run card
 RETRY_MAX = 3600  # s, the longest wait between retries of a conversation close or delete the platform did not confirm
 LIVE = ("pending", "creating", "open", "closing", "closed", "fallback")  # every state a run can retire from
 now, clock = time.time, time.monotonic  # conversation timing only; tests patch these
-checked = {}  # ledger -> clock() of the last board read of its ledger card
+checked = {}  # run card -> clock() of the last board read of its run card
 
 answer = permission = start_scan = None  # the hub: set by muster.gateway
 
@@ -57,7 +57,7 @@ def soon(loop, coro):
 def title(req):
     """The run's short title (progress.identity): what people call the task, no repo or card id."""
     run = req.get("run") or {}
-    return progress.identity(req["ledger"], run.get("title") or (
+    return progress.identity(req["run_card"], run.get("title") or (
         f"Issue #{run['issue']}" if run.get("issue") else run.get("branch")))[0]
 
 
@@ -98,7 +98,7 @@ def documents(req):
         return [(name, req["review"])] if req.get("summary") else []
     n, sha = req["proposal"]["version"], req["proposal"]["sha"]
     try:
-        plan = (events.proposals(req["ledger"]) / f"v{n}.md").read_text()
+        plan = (events.proposals(req["run_card"]) / f"v{n}.md").read_text()
     except OSError:  # the reason names no local path: it is shown on the card
         raise ValueError(f"Design v{n} is not saved") from None
     if hashlib.sha256(plan.encode()).hexdigest()[:12] != sha:
@@ -164,7 +164,7 @@ def reviewing(req, n):
     coordinator's review: answering it skips that review."""
     if decisions.approval_slot(req) != n:
         return False
-    m = progress.mtimes(req["ledger"])
+    m = progress.mtimes(req["run_card"])
     return m.get("proposal", 0) > m.get("recommended", 0)
 
 
@@ -246,27 +246,27 @@ def slack_text(s):
 
 # -- conversation lifecycle guards ----------------------------------------------------------------
 
-async def archived(ledger):
-    """True when the run's ledger card reads archived on the board, False for any other status, None when the
+async def archived(run_card):
+    """True when its run card reads archived on the board, False for any other status, None when the
     board cannot be read. Only an explicit "archived" retires a run: a card missing from the board (or a gateway
     pointed at another board) must never delete a topic."""
-    checked[ledger] = clock()
+    checked[run_card] = clock()
     try:
-        return await asyncio.to_thread(events.status, ledger) == "archived"
+        return await asyncio.to_thread(events.status, run_card) == "archived"
     except Exception as caught:  # noqa: BLE001
-        log(f"{ledger}: board status unreadable: {caught}")
+        log(f"{run_card}: board status unreadable: {caught}")
         return None
 
 
-async def retire(ledger):
-    _, ok = await asyncio.to_thread(conversation.swap, ledger, LIVE, state="retiring", retry_at=0, retry_delay=0)
+async def retire(run_card):
+    _, ok = await asyncio.to_thread(conversation.swap, run_card, LIVE, state="retiring", retry_at=0, retry_delay=0)
     if ok:
-        log(f"{ledger}: ledger archived; its topic is deleted and never made again")
+        log(f"{run_card}: run card archived; its topic is deleted and never made again")
 
 
-def stale_requests(ledger):
+def stale_requests(run_card):
     """An archived run's open requests end here, so no stale prompt brings its topic back."""
-    for req in decisions.for_ledger(ledger):
+    for req in decisions.for_run_card(run_card):
         if req["status"] == "open":
             decisions.transition(req["id"], ("open",), "stale", outcome="The run is archived")
 
@@ -274,8 +274,8 @@ def stale_requests(ledger):
 async def backoff(ref, why):
     """A conversation step the platform did not confirm: the state stays, tried again later."""
     delay = min(max(ref.get("retry_delay", 0) * 2, SCAN_EVERY), RETRY_MAX)
-    log(f"{ref['ledger']}: {why}; retry in {delay} s")
-    await asyncio.to_thread(conversation.update, ref["ledger"], why=why, retry_delay=delay, retry_at=now() + delay)
+    log(f"{ref['run_card']}: {why}; retry in {delay} s")
+    await asyncio.to_thread(conversation.update, ref["run_card"], why=why, retry_delay=delay, retry_at=now() + delay)
 
 
 def unsubscribe_cards(ref):
@@ -288,7 +288,7 @@ def unsubscribe_cards(ref):
                         str(ref["chat_id"]), *(["--thread-id", str(thread)] if thread else []))
         except core.CommandError as caught:
             if "no such" not in str(caught):
-                log(f"{ref['ledger']}: unsubscribing {card}: {caught}")
+                log(f"{ref['run_card']}: unsubscribing {card}: {caught}")
                 left.append(card)
     return not left
 
@@ -297,6 +297,6 @@ async def unsubscribe(ref):
     if now() < ref.get("retry_at", 0):
         return
     if await asyncio.to_thread(unsubscribe_cards, ref):
-        await asyncio.to_thread(conversation.update, ref["ledger"], unsubscribed=True, retry_at=0, retry_delay=0)
+        await asyncio.to_thread(conversation.update, ref["run_card"], unsubscribed=True, retry_at=0, retry_delay=0)
     else:
         await backoff(ref, "card subscriptions not removed")

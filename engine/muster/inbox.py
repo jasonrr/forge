@@ -1,4 +1,4 @@
-"""`muster decisions` and `muster ledger`: the human's side of muster's requests, from a command line.
+"""`muster decisions` and `muster card`: the human's side of muster's requests, from a command line.
 
 Standalone has no chat channel, so the person (or the coordinator for them) lists the open requests and answers them
 here, through the same request files and the same gateway.shape/compose the channels use."""
@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, events, gateway, ledger
+from . import config, core, decisions, events, gateway, files_backend
 
 ID = re.compile(r"[0-9a-f]{16}")
 STALE = gateway.STALE
@@ -28,7 +28,7 @@ def covered(req):
     slot = decisions.approval_slot(req)
     if slot is None or str(slot) in (req.get("partial") or {}):
         return None
-    return next(((slot, r["id"]) for r in decisions.for_ledger(req["ledger"], "design")
+    return next(((slot, r["id"]) for r in decisions.for_run_card(req["run_card"], "design")
                  if r["status"] in decisions.OPEN and r.get("proposal") == req["proposal"]
                  and (r.get("intent") or {}).get("question") in (None, req["id"])), None)
 
@@ -51,7 +51,7 @@ def requests():
         if r["status"] != "open" or r.get("questions") and not keep:
             continue
         choices = r.get("choices") or []
-        out.append({"id": r["id"], "kind": r["kind"], "ledger": r["ledger"], "run": r.get("run"),
+        out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
                     "questions": [r["questions"][n] for n in keep],
                     "choices": [choices[n] for n in keep] if r.get("questions") else choices,
                     "actions": r.get("actions"), "recommended": r.get("recommended"), "card": r.get("card"),
@@ -78,7 +78,7 @@ def reviewed_run(card):
 
 def with_run(entry):
     try:
-        return {**entry, "run": decisions.run_of(entry["ledger"])}
+        return {**entry, "run": decisions.run_of(entry["run_card"])}
     except (OSError, ValueError, KeyError, core.CommandError):
         return entry
 
@@ -99,26 +99,26 @@ def reviews(cards):
                 continue  # a malformed key is skipped, not a reason to hide every other card
             pin = {"version": int(v[1:]), "sha": sha}
             if (pin["version"] == (events.versions(led) or [0])[-1]
-                    and not any(r.get("kind") == "design" and r.get("ledger") == led and r.get("proposal") == pin
+                    and not any(r.get("kind") == "design" and r.get("run_card") == led and r.get("proposal") == pin
                                 for r in every)
                     and not any(r.get("proposal") == pin and r["status"] != "open"
-                                for r in decisions.for_ledger(led, "question"))):
-                found.append({"kind": "design", "ledger": led, "proposal": f"{v}:{sha}", "card": card["id"]})
+                                for r in decisions.for_run_card(led, "question"))):
+                found.append({"kind": "design", "run_card": led, "proposal": f"{v}:{sha}", "card": card["id"]})
         elif key.startswith("review:"):
             parts = key.split(":", 2)
             if len(parts) < 3:
                 continue  # a malformed key is skipped, as for design:
             _, led, head = parts
-            if not any(r.get("ledger") == led and r.get("head") == head for r in builds):
-                found.append(with_run({"kind": "build", "ledger": led, "head": head, "card": card["id"]}))
+            if not any(r.get("run_card") == led and r.get("head") == head for r in builds):
+                found.append(with_run({"kind": "build", "run_card": led, "head": head, "card": card["id"]}))
         elif key.startswith("design-needed:"):
             led = key.split(":", 1)[1]
             rec = intake.needed(led)
             if rec and not (config.data_dir() / "runs" / led / "run.json").is_file():
-                found.append({"kind": "design-needed", "ledger": led, "card": card["id"], "repo": rec["repo"],
+                found.append({"kind": "design-needed", "run_card": led, "card": card["id"], "repo": rec["repo"],
                               "issue": rec["issue"], "title": rec["title"]})
-        elif status == "done" and reviewed_run(card["id"]) and not any(r.get("ledger") == card["id"] for r in builds):
-            found.append(with_run({"kind": "build", "ledger": card["id"], "card": card["id"]}))
+        elif status == "done" and reviewed_run(card["id"]) and not any(r.get("run_card") == card["id"] for r in builds):
+            found.append(with_run({"kind": "build", "run_card": card["id"], "card": card["id"]}))
     return found
 
 
@@ -130,7 +130,7 @@ def blocked(cards):
 def list_(args):
     out = {"api": core.API, "requests": requests()}
     if config.standalone:
-        cards = [c for c in ledger.cards(config.settings["board"]) if c["status"] != "archived"]
+        cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
         out.update(reviews=reviews(cards), blocked=blocked(cards))
     if args.json:
         print(json.dumps(out))
@@ -138,15 +138,15 @@ def list_(args):
     for r in out["requests"]:
         asked = " | ".join(q["text"] for q in r["questions"]) or (r["tool"] or {}).get("name", "")
         first = " (the run's orchestrator answers it first unless you do)" if r.get("with") else ""
-        print(f"{r['id']} {r['kind']} {r['ledger']} {json.dumps(asked)}{first}")
+        print(f"{r['id']} {r['kind']} {r['run_card']} {json.dumps(asked)}{first}")
     for r in out.get("reviews", []):
-        print(f"review {r['kind']} {r['ledger']} {r.get('proposal') or r.get('head') or '-'} card {r['card']}")
+        print(f"review {r['kind']} {r['run_card']} {r.get('proposal') or r.get('head') or '-'} card {r['card']}")
     for b in out.get("blocked", []):
         print(f"blocked {b['card']} {json.dumps(b['title'])} {b['block_kind']} {json.dumps(b['reason'])}")
     if any(r["kind"] == "design" for r in out.get("reviews", [])):
-        print("Next: muster recommend-design <ledger> --proposal v<n>:<sha> --choice approve|revise|judgment --review FILE")
+        print("Next: muster recommend-design <run card> --proposal v<n>:<sha> --choice approve|revise|judgment --review FILE")
     if any(r["kind"] == "build" for r in out.get("reviews", [])):
-        print("Next: muster recommend <ledger> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
+        print("Next: muster recommend <run card> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
               "--activation FILE")
     if any(r["kind"] == "design-needed" for r in out.get("reviews", [])):
         print("Next: write the design with the human, then muster launch --cwd CLONE --title TITLE --design FILE --issue N")
@@ -298,12 +298,12 @@ def main(args):
     return {"list": list_, "show": show, "answer": answer}[args.decisions_command](args)
 
 
-def ledger_cmd(args):
-    """`muster ledger <hermes kanban args>`: any kanban verb (the coordinator mostly needs show, comment, complete)."""
+def card_cmd(args):
+    """`muster card <hermes kanban args>`: any kanban verb (the coordinator mostly needs show, comment, complete)."""
     if not config.standalone:
         return fail("use hermes kanban")
     if os.environ.get("MUSTER_PANE"):
-        return fail("an agent pane cannot use the ledger")
+        return fail("an agent pane cannot use the cards")
     try:
         print(core.kanban(*args.args))
     except core.CommandError as error:

@@ -70,7 +70,7 @@ class World:
         self.shells = {}  # pane -> its shell's pid
         self.extra_ps = []  # more (pid, ppid, command) rows for ps
         self.dead = set()  # panes whose shell ps does not list
-        self.cards, self.keys, self.blocks, self.subscribed, self.ledgers = {}, {}, {}, [], []
+        self.cards, self.keys, self.blocks, self.subscribed, self.run_cards = {}, {}, {}, [], []
         self.fail_on = set()  # argv prefix tuples that raise CommandError
         self.calls = []
         self.pane_reads = 0
@@ -234,8 +234,8 @@ def main(argv):
 def world(tmp_path, monkeypatch):
     w = World(tmp_path)
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: (w.subscribed.append(card),
-                                                                      w.ledgers.append(ledger)))
+    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: (w.subscribed.append(card),
+                                                                      w.run_cards.append(run_card)))
     t = [BASE]
     w.t = t
     monkeypatch.setattr(cleanup, "clock", lambda: t[0])
@@ -458,9 +458,9 @@ def test_unsaved_unfinished_work_is_kept_and_warns_the_human_once(world, dirty, 
     tick(world, 5)  # minute 30
     assert removes(world) == []
     [(card, data)] = world.cards.items()
-    assert data["status"] == "blocked" and world.subscribed == [card] and world.ledgers == ["t_1"]  # its run's topic
+    assert data["status"] == "blocked" and world.subscribed == [card] and world.run_cards == ["t_1"]  # its run's topic
     assert reason in data["reason"] and data["reason"].endswith("\nHerdr workspace: wR.")
-    assert "Archive the run's ledger card t_1: cleanup then backs up the unsaved work" in data["reason"]
+    assert "Archive its run card t_1: cleanup then backs up the unsaved work" in data["reason"]
     assert "Nothing is removed." in data["reason"]  # committing and pushing unfinished work removes nothing
     assert "muster/15" in data["body"] and "muster/15" not in data["reason"]  # provenance stays on the card
     assert "Decision for the human" in data["body"] and world.path in data["body"]
@@ -524,7 +524,7 @@ def test_a_failed_warning_is_retried_and_pages_once(world):
     assert sum(world.blocks.values()) == 1
 
 
-def unread(card, ledger=None):
+def unread(card, run_card=None):
     raise core.LaunchError("the notify+wake subscription did not read back")
 
 
@@ -1136,10 +1136,10 @@ def test_removing_a_runs_worktree_closes_its_topic_and_a_dry_run_does_not(world)
 
 # retire (#34): an archived run, or one whose issue was closed as not planned or a duplicate --------------------
 
-def closed_unmerged(world, ledger="done"):
-    """#496's shape: the run's only PR closed unmerged; its ledger card t_1 on the board."""
+def closed_unmerged(world, run_card="done"):
+    """#496's shape: the run's only PR closed unmerged; its run card t_1 on the board."""
     world.pulls[0].update(state="closed", merged_at=None)
-    world.cards["t_1"] = {"status": ledger, "comments": []}
+    world.cards["t_1"] = {"status": run_card, "comments": []}
 
 
 def test_an_archived_run_whose_pr_closed_unmerged_is_removed_and_its_topic_finished(world):
@@ -1156,7 +1156,7 @@ def test_an_untapped_design_review_or_a_retrying_wake_does_not_hold_an_archived_
     closed_unmerged(world, "archived")
     (core.config.data_dir() / "decisions").mkdir(parents=True)
     (core.config.data_dir() / "decisions" / "r1.json").write_text(
-        json.dumps({"ledger": "t_1", "kind": "design", "status": "open"}))  # advisory: nothing waits on it
+        json.dumps({"run_card": "t_1", "kind": "design", "status": "open"}))  # advisory: nothing waits on it
     (runs.run_dir("t_1") / "outbox").mkdir(parents=True)  # nor a design wake still retrying
     (runs.run_dir("t_1") / "outbox" / "1-design.json").write_text("{}")
     window(world)
@@ -1166,7 +1166,7 @@ def test_an_untapped_design_review_or_a_retrying_wake_does_not_hold_an_archived_
 def test_another_runs_open_request_does_not_hold_an_archived_run(world):
     closed_unmerged(world, "archived")
     (core.config.data_dir() / "decisions").mkdir(parents=True)
-    (core.config.data_dir() / "decisions" / "r1.json").write_text(json.dumps({"ledger": "t_other", "status": "open"}))
+    (core.config.data_dir() / "decisions" / "r1.json").write_text(json.dumps({"run_card": "t_other", "status": "open"}))
     window(world)
     assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wR"]]
 
@@ -1183,7 +1183,7 @@ def test_an_archived_run_is_kept_on_any_owner_or_unknown_evidence(world, capsys,
         world.pulls[0]["state"] = "open"
     elif case == "decision":
         (core.config.data_dir() / "decisions").mkdir(parents=True)
-        (core.config.data_dir() / "decisions" / "r1.json").write_text(json.dumps({"ledger": "t_1", "status": "answered"}))
+        (core.config.data_dir() / "decisions" / "r1.json").write_text(json.dumps({"run_card": "t_1", "status": "answered"}))
     elif case == "unreadable-decision":
         (core.config.data_dir() / "decisions").mkdir(parents=True)
         (core.config.data_dir() / "decisions" / "r1.json").write_text("{not json")
@@ -1228,7 +1228,7 @@ def test_an_archived_run_with_work_it_cannot_preserve_warns_and_is_never_removed
     assert "Resolve that in the workspace" in warning and "Commit and push" not in warning
 
 
-def test_unarchiving_the_ledger_during_the_window_keeps_the_worktree(world):
+def test_unarchiving_the_run_card_during_the_window_keeps_the_worktree(world):
     closed_unmerged(world, "archived")
     window(world, runs=5)
     world.cards["t_1"]["status"] = "done"
@@ -1281,14 +1281,14 @@ def test_a_failing_retire_archive_is_retried_and_comments_once(world):
     assert world.cards["t_1"]["status"] == "archived" and len(world.cards["t_1"]["comments"]) == 1
 
 
-def test_a_stranded_run_gets_one_notice_to_archive_its_ledger(world):
+def test_a_stranded_run_gets_one_notice_to_archive_its_run_card(world):
     """#493's shape: its PR #496 closed unmerged, its issue still open (closed later by another branch's PR)."""
     closed_unmerged(world)
     window(world)
     window(world)
     notices = [c for k, c in world.cards.items() if k != "t_1"]
     assert len(notices) == 1 and notices[0]["title"] == "Workspace kept · pull request closed in r"
-    assert "PR #16 closed unmerged" in notices[0]["body"] and "archive ledger t_1" in notices[0]["body"]
+    assert "PR #16 closed unmerged" in notices[0]["body"] and "archive run card t_1" in notices[0]["body"]
     assert removes(world) == [] and world.cards["t_1"]["status"] == "done"
     world.cards["t_1"]["status"] = "archived"  # the human retires it
     window(world)
@@ -1305,52 +1305,52 @@ def test_a_dry_run_retires_nothing(world):
 # vanished (#33): a done run whose worktree is already gone, removed by anyone, is retired too -------------------
 
 def vanished(world, adhoc=False, state="open"):
-    """#480's shape: ledger done, no pull request, the checkout gone from herdr and disk, its topic still open."""
+    """#480's shape: run card done, no pull request, the checkout gone from herdr and disk, its topic still open."""
     from muster import conversation
-    ledger = "t_1"
+    run_card = "t_1"
     if adhoc:
         as_run(world)
-        ledger = "t_run1"
+        run_card = "t_run1"
     else:
         core.save_json(core.intake_dir() / "t_1" / "launch.json", {
             "card": "t_1", "repo": REPO, "issue": 15, "event": 7, "launch": {
                 "clone": str(world.clone), "branch": world.branch, "base": "main", "path": world.path,
                 "workspace": "wR", "pane": "wR:p2", "step": "done"}})
     world.removed, world.pulls = True, []
-    world.cards[ledger] = {"status": "done", "comments": []}
+    world.cards[run_card] = {"status": "done", "comments": []}
     if state is not None:  # None: no chat channel, so the run has no conversation reference at all
-        conversation.update(ledger, state=state, chat_id="c", thread_id="624", cards=[])
-    return ledger
+        conversation.update(run_card, state=state, chat_id="c", thread_id="624", cards=[])
+    return run_card
 
 
 @pytest.mark.parametrize("adhoc,state", [(False, "open"), (False, "closed"), (True, "open"), (False, None), (True, None)])
 def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc, state):
-    ledger = vanished(world, adhoc, state)
+    run_card = vanished(world, adhoc, state)
     assert main([]) == 0
-    assert world.cards[ledger]["status"] == "archived" and removes(world) == []
-    [comment] = world.cards[ledger]["comments"]
-    assert comment.startswith(f"retired {ledger}:") and world.path in comment and "branch kept" in comment
-    assert tick(world, 5) == 0 and len(world.cards[ledger]["comments"]) == 1
+    assert world.cards[run_card]["status"] == "archived" and removes(world) == []
+    [comment] = world.cards[run_card]["comments"]
+    assert comment.startswith(f"retired {run_card}:") and world.path in comment and "branch kept" in comment
+    assert tick(world, 5) == 0 and len(world.cards[run_card]["comments"]) == 1
     if not adhoc:
         from muster import hold
         assert hold.resolved(REPO, 15, 7)  # a reopen with the same approval never relaunches
 
 
 def test_a_never_launched_run_with_no_reference_is_kept_silently(world, capsys):
-    ledger = vanished(world, False, None)
-    core.save_json(core.intake_dir() / ledger / "launch.json", {"card": ledger, "repo": REPO, "issue": 15, "launch": {
+    run_card = vanished(world, False, None)
+    core.save_json(core.intake_dir() / run_card / "launch.json", {"card": run_card, "repo": REPO, "issue": 15, "launch": {
         "clone": str(world.clone), "branch": world.branch, "path": world.path, "workspace": None}})
     assert main([]) == 0
-    assert "no record names its worktree" not in capsys.readouterr().out and world.cards[ledger]["status"] == "done"
+    assert "no record names its worktree" not in capsys.readouterr().out and world.cards[run_card]["status"] == "done"
 
 
 @pytest.mark.parametrize("adhoc", [False, True])
 @pytest.mark.parametrize("archived", [False, True])
 @pytest.mark.parametrize("state", [None, "open", "closed"])
 def test_settle_stops_probing_historical_runs(world, adhoc, archived, state):
-    ledger = vanished(world, adhoc, state)
+    run_card = vanished(world, adhoc, state)
     if archived:
-        world.cards[ledger]["status"] = "archived"  # an older run, or archived by the human
+        world.cards[run_card]["status"] = "archived"  # an older run, or archived by the human
     assert cleanup.settle(False) is False
     world.calls.clear()
     world.fail_on = {("herdr", "worktree", "list")}
@@ -1360,40 +1360,40 @@ def test_settle_stops_probing_historical_runs(world, adhoc, archived, state):
 
 @pytest.mark.parametrize("adhoc", [False, True])
 def test_settle_dry_run_does_not_mark_an_archived_run(world, adhoc):
-    ledger = vanished(world, adhoc, None)
-    world.cards[ledger]["status"] = "archived"
+    run_card = vanished(world, adhoc, None)
+    world.cards[run_card]["status"] = "archived"
     assert cleanup.settle(True) is False
-    assert cleanup.retirement_complete(ledger) is False
+    assert cleanup.retirement_complete(run_card) is False
 
 
 def test_settle_retries_an_old_intake_retirement_marker(world):
-    ledger = vanished(world, False, None)
-    record = core.intake_dir() / ledger / "launch.json"
+    run_card = vanished(world, False, None)
+    record = core.intake_dir() / run_card / "launch.json"
     rec = json.loads(record.read_text())
     rec["retired"] = {"reason": "worktree gone", "at": BASE - 300}
     core.save_json(record, rec)
     assert cleanup.settle(False) is False
-    assert world.cards[ledger]["status"] == "archived"
+    assert world.cards[run_card]["status"] == "archived"
     assert json.loads(record.read_text())["retired"] == {**rec["retired"], "archived": True}
 
 
 @pytest.mark.parametrize("adhoc", [False, True])
 def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
-    ledger = vanished(world, adhoc, None)
+    run_card = vanished(world, adhoc, None)
     world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
     assert cleanup.settle(False) is True
-    assert world.cards[ledger]["status"] == "done"
+    assert world.cards[run_card]["status"] == "done"
     world.fail_on.clear()
     assert cleanup.settle(False) is False
-    assert world.cards[ledger]["status"] == "archived"
-    assert len(world.cards[ledger]["comments"]) == 1
+    assert world.cards[run_card]["status"] == "archived"
+    assert len(world.cards[run_card]["comments"]) == 1
 
 
 def test_a_dry_run_retires_no_vanished_run(world, capsys):
     vanished(world)
     assert main(["--dry-run"]) == 0
     assert world.cards["t_1"] == {"status": "done", "comments": []}
-    assert "would retire ledger t_1" in capsys.readouterr().out
+    assert "would retire run card t_1" in capsys.readouterr().out
 
 
 @pytest.mark.parametrize("case", ["blocked", "ready", "missing", "listed", "on-disk", "list-fails", "open-pr",
@@ -1418,7 +1418,7 @@ def test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence(world, case):
         world.pulls_out = "<html>rate limited</html>"
     elif case == "decision":
         (config.data_dir() / "decisions").mkdir(parents=True)
-        (config.data_dir() / "decisions" / "r1.json").write_text(json.dumps({"ledger": "t_1", "status": "open"}))
+        (config.data_dir() / "decisions" / "r1.json").write_text(json.dumps({"run_card": "t_1", "status": "open"}))
     elif case == "outbox":
         (runs.run_dir("t_1") / "outbox").mkdir(parents=True)
         (runs.run_dir("t_1") / "outbox" / "1.json").write_text("{}")
@@ -1450,14 +1450,14 @@ def test_an_unreadable_record_keeps_the_run_and_the_pass_goes_on(world, bad):
 def test_a_run_that_changes_before_the_lock_is_checked_again_under_it(world, monkeypatch):
     import contextlib
     vanished(world)
-    real = cleanup.ledger_lock
+    real = cleanup.run_card_lock
 
     @contextlib.contextmanager
-    def flip(ledger):
-        world.cards[ledger]["status"] = "blocked"  # the human reopened it between the check and the lock
-        with real(ledger):
+    def flip(run_card):
+        world.cards[run_card]["status"] = "blocked"  # the human reopened it between the check and the lock
+        with real(run_card):
             yield
-    monkeypatch.setattr(cleanup, "ledger_lock", flip)
+    monkeypatch.setattr(cleanup, "run_card_lock", flip)
     assert main([]) == 0
     assert world.cards["t_1"] == {"status": "blocked", "comments": []}
 
@@ -1465,7 +1465,7 @@ def test_a_run_that_changes_before_the_lock_is_checked_again_under_it(world, mon
 # resolved work (lifecycles): the topic closes on the merge, whatever keeps the worktree ---------------------------
 
 def resolvable(world, state="open"):
-    """Issue 15's run, its ledger done, its PR merged, its worktree still checked out, its topic in `state`."""
+    """Issue 15's run, its run card done, its PR merged, its worktree still checked out, its topic in `state`."""
     from muster import conversation
     core.save_json(core.intake_dir() / "t_1" / "launch.json", {
         "card": "t_1", "repo": REPO, "issue": 15, "event": 7, "launch": {
@@ -1475,9 +1475,9 @@ def resolvable(world, state="open"):
     conversation.update("t_1", state=state, chat_id="c", thread_id="790", cards=[])
 
 
-def topic(ledger="t_1"):
+def topic(run_card="t_1"):
     from muster import conversation
-    return conversation.load(ledger)
+    return conversation.load(run_card)
 
 
 @pytest.mark.parametrize("blocker", ["unpreservable", "agent-working", "child", "ownership", "reused-id"])
@@ -1523,7 +1523,7 @@ def test_a_newer_pull_request_closed_unmerged_does_not_resolve(world):
 
 
 @pytest.mark.parametrize("status", ["ready", "blocked", "archived"])
-def test_only_a_done_ledger_resolves_here(world, status):
+def test_only_a_done_run_card_resolves_here(world, status):
     resolvable(world)
     world.cards["t_1"]["status"] = status
     assert main([]) == 0
@@ -1547,7 +1547,7 @@ def activate_cards(world):
 
 def warned(world):
     """(where each cleanup card was subscribed, its blocks): resolving also opens an Activate card, asserted apart."""
-    return ([ledger for card, ledger in zip(world.subscribed, world.ledgers) if not card.startswith("t_act")],
+    return ([run_card for card, run_card in zip(world.subscribed, world.run_cards) if not card.startswith("t_act")],
             {card: n for card, n in world.blocks.items() if not card.startswith("t_act")})
 
 
@@ -1653,7 +1653,7 @@ def test_a_blocked_worktree_is_escalated_once_a_day_after_resolution(world):
     tick(world, 61)
     [(card, rec)] = overdue_cards(world).items()
     assert "Cleanup overdue" in rec["body"] and "pane wR:p2: claude is working" in rec["body"]
-    assert "ledger t_1" in rec["body"] and world.path in rec["body"] and warned(world) == ([None], {card: 1})
+    assert "run card t_1" in rec["body"] and world.path in rec["body"] and warned(world) == ([None], {card: 1})
     for _ in range(5):
         tick(world, 5)
     assert list(overdue_cards(world)) == [card] and warned(world)[1] == {card: 1}  # deduplicated
@@ -1696,7 +1696,7 @@ def test_an_overdue_card_for_an_ownership_mismatch_names_the_run_by_path(world):
     assert main([]) == 0
     tick(world, 60 * 25)
     [rec] = overdue_cards(world).values()
-    assert "ledger t_1" in rec["body"] and "card names" in rec["body"]
+    assert "run card t_1" in rec["body"] and "card names" in rec["body"]
 
 
 def test_an_unresolved_runs_blocker_is_never_escalated_and_a_dry_run_warns_nobody(world, capsys):
@@ -1957,7 +1957,7 @@ def test_an_unfinished_approval_or_event_keeps_finished_work(world, owner):
     finished_with_work(world)
     if owner == "question":
         decisions.root().mkdir(parents=True, exist_ok=True)
-        (decisions.root() / "q1.json").write_text(json.dumps({"id": "q1", "kind": "question", "ledger": "t_run1",
+        (decisions.root() / "q1.json").write_text(json.dumps({"id": "q1", "kind": "question", "run_card": "t_run1",
                                                                 "status": "open"}))
     else:
         (runs.run_dir("t_run1") / "outbox").mkdir(parents=True)
@@ -2052,7 +2052,7 @@ def test_a_run_whose_release_is_not_settled_keeps_its_card_and_topic(world, monk
     from muster import release
     resolvable(world)
     handed = []
-    monkeypatch.setattr(release, "owns", lambda ledger: True)
+    monkeypatch.setattr(release, "owns", lambda run_card: True)
     monkeypatch.setattr(decisions, "handoff", lambda *a: handed.append(a) or "none")
     with pytest.raises(cleanup.NotReady, match="its release is not settled"):
         cleanup.owner_free("t_1")
@@ -2063,7 +2063,7 @@ def test_a_run_whose_release_is_not_settled_keeps_its_card_and_topic(world, monk
 def test_a_merged_run_its_release_pass_has_not_enrolled_keeps_its_topic(world, monkeypatch):
     from muster import release
     resolvable(world)
-    monkeypatch.setattr(release, "awaited", lambda ledger, repo: True)
+    monkeypatch.setattr(release, "awaited", lambda run_card, repo: True)
     monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
     assert cleanup.resolve(False) is False
     assert "resolved_at" not in topic()
@@ -2072,7 +2072,7 @@ def test_a_merged_run_its_release_pass_has_not_enrolled_keeps_its_topic(world, m
 def test_a_vanished_run_its_release_pass_has_not_enrolled_is_kept(world, monkeypatch):
     from muster import release
     vanished(world)
-    monkeypatch.setattr(release, "awaited", lambda ledger, repo: True)
+    monkeypatch.setattr(release, "awaited", lambda run_card, repo: True)
     main([])
     assert world.cards["t_1"]["status"] == "done"
     with pytest.raises(cleanup.NotReady, match="its release is not settled"):

@@ -90,7 +90,7 @@ def start(run, pr, name):
 def left_open(card, head):
     """Whether the human's last answer about this head was Leave PR open. Not decisions.held_back: a send-back of a
     conflict the coder cannot fix (issue 222) is no reason to leave it."""
-    given = next((r["answer"] for r in decisions.for_ledger(card, "build") if r.get("head") == head and r.get("answer")), {})
+    given = next((r["answer"] for r in decisions.for_run_card(card, "build") if r.get("head") == head and r.get("answer")), {})
     return given.get("action") == "nothing" and "text" not in given
 
 
@@ -106,7 +106,7 @@ def unrest(run, *known):
         if agent is not None and agent.get("agent_status") not in launcher.READY:
             return ""
         if any(r["kind"] in ("build", "feedback") and r["status"] in ("answered", "executing")
-               for r in decisions.for_ledger(run["card"])):
+               for r in decisions.for_run_card(run["card"])):
             return "a send-back or a merge of the pull request has not finished"
         if run.get("role"):
             publish.guard(run)
@@ -188,14 +188,14 @@ def land(run, state):
             return pipeline.stop(run, state, f"publishing failed: {adhoc.last_line(error)}", "publish")
     except core.LaunchError as error:
         return pipeline.stop(run, state, adhoc.said(error))
-    cycle = 1 + len(sendback.delivered(decisions.for_ledger(lands["card"], "feedback")))
+    cycle = 1 + len(sendback.delivered(decisions.for_run_card(lands["card"], "feedback")))
     decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle, "Its merge conflicts are resolved.")
     # The review card only wakes an agent. This one only pings the human, who may have no agent there.
     pr = progress.pr_name(lands["pr"])
     cards.post(
         cards.TELL, lands["card"], f"landed:{lands['card']}:{state['merge']}",
         f"{decisions.short(finished)}: {pr} can merge again",
-        f"Merge conflicts resolved. ledger {lands['card']} | {lands['pr']}\n{core.PROVENANCE}",
+        f"Merge conflicts resolved. run card {lands['card']} | {lands['pr']}\n{core.PROVENANCE}",
         f"✅ {pr} can merge again: its conflicts with {run['base']} are resolved. Read the new version before you merge "
         f"it. {lands['pr']}")
     end(run, state, landed=True)
@@ -205,7 +205,7 @@ def end(run, state, landed=False):
     """Archived, not done: no pull request of its own waits for a review, and a head that conflicts again gets a new
     run. cleanup removes what remove could not."""
     pipeline.close_sessions(run, state)
-    for req in decisions.for_ledger(run["card"], "question"):
+    for req in decisions.for_run_card(run["card"], "question"):
         decisions.transition(req["id"], ("open", "answered"), "stale", outcome=GONE)
     pipeline.answered(run, state)
     core.kanban("archive", run["card"])

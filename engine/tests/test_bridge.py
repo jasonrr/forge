@@ -53,7 +53,7 @@ def answer_when_open(**fields):
 
 
 def only():
-    return decisions.for_ledger("t_led")[0]
+    return decisions.for_run_card("t_led")[0]
 
 
 def test_question_request_is_created_with_everything_the_plan_lists(tmp_path):
@@ -63,7 +63,7 @@ def test_question_request_is_created_with_everything_the_plan_lists(tmp_path):
     bridge.wait(tmp_path, LINK, ASK)
     thread.join()
     req = only()
-    assert req["kind"] == "question" and req["ledger"] == "t_led" and req["wait"] == "t_wait"
+    assert req["kind"] == "question" and req["run_card"] == "t_led" and req["wait"] == "t_wait"
     assert req["questions"] == [{"text": "Which db?", "header": "DB", "multi": False, "options": [
         {"label": "pg", "description": "Postgres"}, {"label": "pg", "description": "again"}]}]
     assert req["choices"] == [["pg", "pg (2)"]]
@@ -207,7 +207,7 @@ def test_a_missing_record_ends_the_loop(tmp_path, capsys):
     thread = when_open(lambda req: ((decisions.root() / f"{req['id']}.json").unlink(), removed.append(req["id"])))
     bridge.wait(tmp_path, LINK, ASK)
     thread.join()
-    assert out(capsys) is None and removed and decisions.for_ledger("t_led") == []
+    assert out(capsys) is None and removed and decisions.for_run_card("t_led") == []
 
 
 def test_a_changed_parent_ends_the_loop_silently(tmp_path, capsys, monkeypatch):
@@ -248,7 +248,7 @@ def test_a_subagent_prompt_is_sent_when_the_gateway_is_up(tmp_path, capsys, monk
 def test_a_subagent_prompt_with_the_gateway_down_goes_straight_to_the_pane(tmp_path, capsys, monkeypatch):
     monkeypatch.setattr(decisions, "gateway_up", lambda: False)
     assert bridge.wait(tmp_path, LINK, {**BASH, "agent_id": "a1", "agent_type": "Explore"}) == 0
-    assert out(capsys) is None and decisions.for_ledger("t_led") == []
+    assert out(capsys) is None and decisions.for_run_card("t_led") == []
     assert "gateway down" in core.log_path("bridge").read_text()
 
 
@@ -300,9 +300,9 @@ TWO = [{"question": "Approve v1?", "header": "Approval", "multiSelect": False,
         "options": [{"label": "Yes", "description": ""}, {"label": "No", "description": ""}]}]
 
 
-def asked(questions=TWO, ledger="t_led", **fields):
+def asked(questions=TWO, run_card="t_led", **fields):
     qs = [bridge.normalize(q) for q in questions]
-    return decisions.create("question", ledger, questions=qs, choices=[bridge.labels(q["options"]) for q in qs],
+    return decisions.create("question", run_card, questions=qs, choices=[bridge.labels(q["options"]) for q in qs],
                             alive=time.time(), **fields)
 
 
@@ -349,7 +349,7 @@ def test_another_question_or_an_answered_one_is_left_alone(tmp_path):
 
 def test_every_open_copy_of_the_question_settles_and_a_later_one_is_open(tmp_path):
     orphan, live = asked()["id"], asked()["id"]  # only one main-agent dialog is up at a time: the older is dead
-    other = asked(ledger="t_other")["id"]
+    other = asked(run_card="t_other")["id"]
     sub = asked(subagent="worker")["id"]
     bridge.settle("t_led", used("PostToolUse"))
     assert [decisions.load(r)["status"] for r in (orphan, live, other, sub)] == ["done", "done", "open", "open"]
@@ -377,7 +377,7 @@ def test_a_new_prompt_ends_every_main_agent_dialog_of_the_run(tmp_path):
     question = asked()["id"]
     permission = decisions.create("permission", "t_led", card={"command": "ls", "why": "x"}, alive=time.time())["id"]
     sub = asked(subagent="worker")["id"]
-    other = asked(ledger="t_other")["id"]
+    other = asked(run_card="t_other")["id"]
     bridge.settle("t_led", {"hook_event_name": "UserPromptSubmit", "prompt": "carry on"})
     assert [decisions.load(r)["status"] for r in (question, permission, sub, other)] == ["stale", "stale", "open", "open"]
     assert decisions.load(question)["outcome"] == "Ended: the builder moved on in the pane. Nothing was sent."
@@ -389,7 +389,7 @@ def test_any_other_tool_use_reads_no_request(tmp_path, monkeypatch):
 
 
 def test_a_request_file_without_a_kind_does_not_stop_the_others_settling(tmp_path):
-    core.save_json(decisions.root() / "0bad.json", {"id": "0bad", "ledger": "t_led", "status": "open", "created_at": 0})
+    core.save_json(decisions.root() / "0bad.json", {"id": "0bad", "run_card": "t_led", "status": "open", "created_at": 0})
     rid = asked()["id"]
     bridge.settle("t_led", {"hook_event_name": "UserPromptSubmit", "prompt": "carry on"})
     assert decisions.load(rid)["status"] == "stale"

@@ -5,7 +5,7 @@ docs/plans/2026-10-08-actionable-decisions.md). Every status change goes through
 which holds a per-request flock and refuses a move from the wrong status: that refusal is the
 guard against a double click or a replayed callback. `held`: a question asked by the flush (muster.pipeline),
 which writes no alive heartbeat and is never staled for one. A request that reaches done, failed or
-stale moves to decisions/archive/, where load and for_ledger still find it.
+stale moves to decisions/archive/, where load and for_run_card still find it.
 """
 
 import contextlib
@@ -61,11 +61,11 @@ def gateway_up():
             and platform.get("state") == "connected")
 
 
-def create(kind, ledger, **fields):
+def create(kind, run_card, **fields):
     """Save a new request (`open` unless `status` says, e.g. a send-back already authorized on its card) and return it."""
     now, rid, status = time.time(), secrets.token_hex(8), fields.pop("status", "open")
     path = root() / f"{rid}.json"
-    req = {**fields, "id": rid, "kind": kind, "ledger": ledger, "status": status, "created_at": now,
+    req = {**fields, "id": rid, "kind": kind, "run_card": run_card, "status": status, "created_at": now,
            "audit": [{"at": now, "step": status, "result": "created"}]}
     core.save_json(path, req)
     return req
@@ -169,10 +169,10 @@ def open_requests(orchestrated=False):
                   key=lambda r: r.get("created_at", 0))
 
 
-def for_ledger(ledger, kind=None):
-    """Every request of a ledger card, archived ones too, newest first."""
+def for_run_card(run_card, kind=None):
+    """Every request of a run card, archived ones too, newest first."""
     found = [r for r in read_all(False) + read_all(True)
-             if r.get("ledger") == ledger and kind in (None, r.get("kind"))]
+             if r.get("run_card") == run_card and kind in (None, r.get("kind"))]
     return sorted(found, key=lambda r: r.get("created_at", 0), reverse=True)
 
 
@@ -186,49 +186,49 @@ def approval_slot(req):
     return next((n for n, q in enumerate(req["questions"]) if q.get("header") == claude.APPROVAL), None)
 
 
-def stale_others(ledger, kinds, keep, why):
-    """Stale the ledger's other `open` requests of these kinds; `keep` is the one that stays."""
-    for req in for_ledger(ledger):
+def stale_others(run_card, kinds, keep, why):
+    """Stale the run card's other `open` requests of these kinds; `keep` is the one that stays."""
+    for req in for_run_card(run_card):
         if req["kind"] in kinds and req["id"] != keep and req["status"] == "open":
             transition(req["id"], ("open",), "stale", outcome=why)
 
 
-def skipped_pipeline(ledger):
-    """What a finished pipeline's human skipped ("task 3"), else None: the run of `ledger` is not a pipeline, it has no
+def skipped_pipeline(run_card):
+    """What a finished pipeline's human skipped ("task 3"), else None: the run of `run_card` is not a pipeline, it has no
     state yet, or it did not finish with skipped work."""
     from . import pipeline, runs  # pipeline imports decisions
 
     try:
-        if not runs.load(ledger).get("pipeline"):
+        if not runs.load(run_card).get("pipeline"):
             return None
-        state = pipeline.load(ledger)
+        state = pipeline.load(run_card)
     except (OSError, ValueError, KeyError):
         return None
     return (pipeline.skipped(state) or None) if state.get("step") == "finished" else None
 
 
-def skipper(ledger):
+def skipper(run_card):
     """Who skipped the finished pipeline's work: the run's orchestrator when it chose a Skip, else the human."""
     from . import pipeline  # pipeline imports decisions
 
     try:
-        return pipeline.load(ledger).get("skipped_by") or "the human"
+        return pipeline.load(run_card).get("skipped_by") or "the human"
     except (OSError, ValueError, KeyError):
         return "the human"
 
 
-def run_of(ledger):
-    """The run a ledger card stands for: an ad-hoc run's run.json, else its newest `muster links:` comment."""
+def run_of(run_card):
+    """The run a run card stands for: an ad-hoc run's run.json, else its newest `muster links:` comment."""
     from . import runs  # runs imports events, which imports core
 
-    run_dir = runs.run_dir(ledger)
+    run_dir = runs.run_dir(run_card)
     if (run_dir / "run.json").is_file():
-        run = runs.load(ledger)
+        run = runs.load(run_card)
         return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["launch"]["path"],
                 "pane": run["launch"]["pane"], "title": run["title"], "evidence_dir": str(run_dir),
-                "kind": "adhoc", "card": ledger, "multiplexer": run["launch"].get("multiplexer"),
+                "kind": "adhoc", "card": run_card, "multiplexer": run["launch"].get("multiplexer"),
                 "agent_kind": core.kind_of(run["launch"])}
-    comments = json.loads(core.kanban("show", ledger, "--json"))["comments"]
+    comments = json.loads(core.kanban("show", run_card, "--json"))["comments"]
     for comment in reversed(comments):
         if comment["body"].startswith(core.LINKS_PREFIX):
             link = json.loads(comment["body"][len(core.LINKS_PREFIX):])
@@ -236,25 +236,25 @@ def run_of(ledger):
                     "branch": link.get("branch") or config.settings["branch_prefix"] + str(link["issue"]),
                     "base": link.get("base"), "worktree": link.get("worktree"), "pane": link.get("pane"),
                     "title": link.get("title"), "evidence_dir": link.get("launch_dir"),
-                    "kind": "issue", "card": ledger, "multiplexer": link.get("multiplexer"),
+                    "kind": "issue", "card": run_card, "multiplexer": link.get("multiplexer"),
                     "agent_kind": link.get("agent_kind") or "claude"}
-    raise core.CommandError(f"no run found for card {ledger}")
+    raise core.CommandError(f"no run found for card {run_card}")
 
 
-def rereview(ledger, run=None):
+def rereview(run_card, run=None):
     """(review card, None) once a verified revision follows a delivered send-back, else (None, why or None).
 
-    The ledger stays `done`. The cheap local check comes first: no delivered send-back, no git or gh call.
+    The run card stays `done`. The cheap local check comes first: no delivered send-back, no git or gh call.
     The review card's idempotency key holds the head, so a repeated call, retry or replay finds it.
     """
     from . import adhoc  # adhoc imports events, which imports decisions
 
-    sent = sendback.delivered(for_ledger(ledger, "feedback"))
+    sent = sendback.delivered(for_run_card(run_card, "feedback"))
     if not sent:
         return None, None
-    run = run or run_of(ledger)
+    run = run or run_of(run_card)
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
-        core.log("decisions", f"rereview {ledger}: worktree gone")
+        core.log("decisions", f"rereview {run_card}: worktree gone")
         return None, "worktree gone"
     pr, why = adhoc.verify(run)
     if why:
@@ -262,20 +262,20 @@ def rereview(ledger, run=None):
     head = pr["headRefOid"]
     if head == sent[0].get("head"):
         return None, f"no new commits since the reviewed head {head[:7]}"
-    return review_card(ledger, run, pr["url"], head, 1 + len(sent), "Revised after a send-back."), None
+    return review_card(run_card, run, pr["url"], head, 1 + len(sent), "Revised after a send-back."), None
 
 
-def review_card(ledger, run, url, head, cycle, why):
+def review_card(run_card, run, url, head, cycle, why):
     """The card that wakes the coordinator to review a finished run's new head; the build requests for older ones end.
     Its idempotency key holds the head, so a repeat makes nothing new."""
     card, ended = cards.post(
-        cards.WAKE, ledger, f"review:{ledger}:{head}", f"{short(run)}: {progress.pr_name(url)} revised",
-        f"{why} ledger {ledger} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
+        cards.WAKE, run_card, f"review:{run_card}:{head}", f"{short(run)}: {progress.pr_name(url)} revised",
+        f"{why} run card {run_card} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
         f"🔍 {progress.pr_name(url)} updated · {who()} is re-reviewing it. Nothing to decide yet; nothing is merged or "
         f"deployed. {url}")
     if ended:
-        progress.touch(ledger, "review", url)  # only when the card is made: a replay keeps "since"
-    for old in for_ledger(ledger, "build"):  # a recommendation for this head is the current one: keep it
+        progress.touch(run_card, "review", url)  # only when the card is made: a replay keeps "since"
+    for old in for_run_card(run_card, "build"):  # a recommendation for this head is the current one: keep it
         if old["status"] == "open" and old.get("head") != head:
             transition(old["id"], ("open",), "stale", outcome="Superseded: the pull request has new commits; "
                                                                f"{who()} reviews them next.")
@@ -332,7 +332,7 @@ def obsolete(req):
         core.log("decisions", f"{req['id']}: pull request unreadable, shown anyway: {caught}")
         return None
     if req["kind"] == "build":
-        return refusal(req["run"], req["pr"], pr, req["head"], draft_ok=bool(skipped_pipeline(req["ledger"])))
+        return refusal(req["run"], req["pr"], pr, req["head"], draft_ok=bool(skipped_pipeline(req["run_card"])))
     return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
 
 
@@ -410,7 +410,7 @@ def recommend(args):
         if NONE.match(activation) and not none_reason(activation):
             raise ValueError("the activation says 'none:' with no reason: say why there is nothing to activate")
         withdrawn = []
-        for req in for_ledger(args.ledger, "build"):
+        for req in for_run_card(args.run_card, "build"):
             live = OPEN if req.get("rule") else ("open",)  # a request with no rule matches as it always did
             if req["status"] in live and req.get("head") == args.head and withdrawable(req, args.choice):
                 withdrawn.append(req)
@@ -418,8 +418,8 @@ def recommend(args):
                 print("an open build request already exists for this head; the new text was ignored", file=sys.stderr)
                 print(req["id"])
                 return 0
-        run = run_of(args.ledger)
-        skipped = skipped_pipeline(args.ledger)
+        run = run_of(args.run_card)
+        skipped = skipped_pipeline(args.run_card)
         if skipped and args.choice == "send-back":
             raise ValueError("no agent is left to send it back to: the pipeline finished with skipped work")
         why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
@@ -436,10 +436,10 @@ def recommend(args):
             word, why = release.merge_rule(run, args.pr, args.head)
         except (OSError, ValueError, KeyError, core.CommandError) as caught:  # unknown is never yes
             word, why = "ask", f"the rule could not be checked ({redact(' '.join(str(caught).split()))[:200]})"
-        if word and held_back(args.ledger, args.head):
+        if word and held_back(args.run_card, args.head):
             word, why = "ask", "you already left it open or sent it back at this commit"
     order = [args.choice] + [a for a in LABELS if a != args.choice and not (skipped and a == "send-back")]
-    sent = len(sendback.delivered(for_ledger(args.ledger, "feedback")))
+    sent = len(sendback.delivered(for_run_card(args.run_card, "feedback")))
     pr = progress.pr_name(args.pr)
     labels = {**LABELS, "merge": LABELS["merge"].format(pr=pr), **({"send-back": SEND_BACK} if feedback else {})}
     after, branch = release.after_merge(run), config.repo_value("deploy_branch", run["repo"])
@@ -453,7 +453,7 @@ def recommend(args):
     # the feedback a tap sends comes first, whole (FEEDBACK_MAX); then the reason, the one part a long card may cut
     shown = summary or review
     if skipped:
-        shown = (f"Skipped by {skipper(args.ledger)}: {skipped}. The pull request is a draft, and its plan file is still on the "
+        shown = (f"Skipped by {skipper(args.run_card)}: {skipped}. The pull request is a draft, and its plan file is still on the "
                  f"branch.\n\n{shown}")
     text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, shown,
                 sending=args.choice == "send-back")
@@ -464,7 +464,7 @@ def recommend(args):
             print("this head's merge was already answered; the new text was ignored", file=sys.stderr)
             print(old["id"])
             return 0
-    req = create("build", args.ledger, run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
+    req = create("build", args.run_card, run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
                  summary=summary, feedback=feedback,
                  activation=activation, cycle=1 + sent, proposal=None, wait=None, actions=order,
                  choices=[[labels[a] for a in order]], recommended=args.choice,
@@ -475,8 +475,8 @@ def recommend(args):
                  **({"release": {"ask": "merge", "repo": run["repo"], "branch": branch, "sha": None, "changes": []}}
                     if after else {}),
                  **({"status": "answered", "answer": {"action": "merge", "by": "rule"}} if word == "merge" else {}))
-    stale_others(args.ledger, ("build",), req["id"], "superseded by a newer recommendation")
-    progress.touch(args.ledger, "recommended")
+    stale_others(args.run_card, ("build",), req["id"], "superseded by a newer recommendation")
+    progress.touch(args.run_card, "recommended")
     print(req["id"])
     return 0
 
@@ -490,10 +490,10 @@ def withdrawable(req, choice):
         req["status"] == "open" or (req["status"] == "answered" and by_rule))
 
 
-def held_back(ledger, head):
+def held_back(run_card, head):
     """True when the human answered a build request for this head with anything but a merge (Leave PR open, a send-back,
     typed words): no later recommendation lets the rule override that."""
-    answers = (r.get("answer") or {} for r in for_ledger(ledger, "build") if r.get("head") == head)
+    answers = (r.get("answer") or {} for r in for_run_card(run_card, "build") if r.get("head") == head)
     return any(a.get("by") != "rule" and ("text" in a or a.get("action") in ("nothing", "send-back")) for a in answers)
 
 
@@ -546,7 +546,7 @@ def design_card(run, n, choice, feedback, reason):
 def recommend_design(args):
     """`hermes muster recommend-design`: print the id of the open `design` request, or the refusal on stderr and 1.
 
-    Bound to the reviewed version: refused unless it is the ledger's newest and its saved text has that hash."""
+    Bound to the reviewed version: refused unless it is the run card's newest and its saved text has that hash."""
     core.prepare_env()
     config.require()
     try:
@@ -556,12 +556,12 @@ def recommend_design(args):
         if args.choice == "revise" and not args.feedback:
             raise ValueError("--choice revise needs --feedback FILE")
         pin = {"version": int(match[1]), "sha": match[2]}
-        saved = events.versions(args.ledger)
+        saved = events.versions(args.run_card)
         if pin["version"] not in saved:
-            raise ValueError(f"ledger {args.ledger} has no Proposal v{pin['version']}")
+            raise ValueError(f"run card {args.run_card} has no Proposal v{pin['version']}")
         if saved[-1] != pin["version"]:
             raise ValueError(f"Proposal v{saved[-1]} is newer: review that one")
-        text = (events.proposals(args.ledger) / f"v{pin['version']}.md").read_text()
+        text = (events.proposals(args.run_card) / f"v{pin['version']}.md").read_text()
         if hashlib.sha256(text.encode()).hexdigest()[:12] != pin["sha"]:
             raise ValueError(f"Proposal v{pin['version']} does not have hash {pin['sha']}")
         review = read_text(args.review, "review")
@@ -570,27 +570,27 @@ def recommend_design(args):
         if feedback and len(feedback) > FEEDBACK_MAX:
             raise ValueError(f"the revisions are {len(feedback)} characters, over {FEEDBACK_MAX}: the human must "
                              f"see all of them on the message, so shorten them")
-        for req in for_ledger(args.ledger, "design"):
+        for req in for_run_card(args.run_card, "design"):
             if req["status"] == "open" and req.get("proposal") == pin:
                 print("an open design request already exists for this version; the new text was ignored",
                       file=sys.stderr)
                 print(req["id"])
                 return 0
-        given = next((approval_part(r) or r.get("outcome") or "answered" for r in for_ledger(args.ledger, "question")
+        given = next((approval_part(r) or r.get("outcome") or "answered" for r in for_run_card(args.run_card, "question")
                       if r.get("proposal") == pin and (answered(r) or (r["status"] == "open" and approval_part(r)))),
                      None)
         if given:  # the human answered first: their answer stands, and nothing asks them again
-            progress.touch(args.ledger, "recommended")
+            progress.touch(args.run_card, "recommended")
             raise ValueError(f"the builder's approval question for Proposal v{pin['version']} was already answered "
                              f"({given}): nothing is left to decide. Post your review as a short note, no buttons")
-        run = run_of(args.ledger)
+        run = run_of(args.run_card)
     except (ValueError, OSError, core.CommandError) as caught:
         print(f"recommend-design: {caught}", file=sys.stderr)
         return 1
-    req = create("design", args.ledger, run=run, proposal=pin, review=review, summary=summary, feedback=feedback,
+    req = create("design", args.run_card, run=run, proposal=pin, review=review, summary=summary, feedback=feedback,
                  wait=None, **design_card(run, pin["version"], args.choice, feedback, summary or review))
-    stale_others(args.ledger, ("design",), req["id"], "superseded by a newer design review")
-    progress.touch(args.ledger, "recommended")
+    stale_others(args.run_card, ("design",), req["id"], "superseded by a newer design review")
+    progress.touch(args.run_card, "recommended")
     print(req["id"])
     return 0
 
@@ -652,7 +652,7 @@ def make_feedback(req, text, **extra):
     """The confirmation of a send-back: the whole text it authorizes, shown once, word for word."""
     shown = (f"**Send this to the agent? · {progress.pr_name(req['pr'])} · {short(req['run'])}**\n\n{text}\n\n"
              "Typed words are added to it; start with replace: to send only yours.")
-    return create("feedback", req["ledger"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
+    return create("feedback", req["run_card"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
                   review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None,
                   actions=["send", "cancel"], choices=[[SEND, DONT]],
                   questions=[{"text": shown, "header": "Feedback", "multi": False,
@@ -763,7 +763,7 @@ def _answer_approval(req):
         _give(req, ask)
         return
     tapped = next((a["at"] for a in req["audit"] if a["step"] == "executing"), req["created_at"])
-    asks = [r for r in for_ledger(req["ledger"], "question") if r.get("proposal") == pin]
+    asks = [r for r in for_run_card(req["run_card"], "question") if r.get("proposal") == pin]
     for ended in (r for r in asks if r["status"] != "open"):
         given = approval_part(ended)
         if answered(ended) and given != intent["reply"]:  # the human answered first: that answer stands
@@ -844,7 +844,7 @@ DESIGN_FIELDS = ("run", "proposal", "review", "summary", "feedback", "wait", "ac
 
 def _stale(req):
     """True, with the request failed, when a newer proposal version replaced its own: nothing is sent for it."""
-    newest = (events.versions(req["ledger"]) or [0])[-1]
+    newest = (events.versions(req["run_card"]) or [0])[-1]
     if newest > req["proposal"]["version"]:
         fail(req["id"], f"Design v{newest} replaced v{req['proposal']['version']} before the builder asked. "
                         f"{words(req)[1]}")
@@ -857,7 +857,7 @@ def _type_design(req, recovering=False):
     the reply is typed into its pane as its next prompt (type_prompt, as a send-back), and that prompt's hook closes
     the wait card the notification opened. A busy or gone agent is not the end: as _retry, an open copy of the request
     is offered once, so the human taps again; a reply the hook already saw is never typed again."""
-    run = run_of(req["ledger"])
+    run = run_of(req["run_card"])
     if not run.get("evidence_dir"):
         fail(req["id"], f"This run predates delivery evidence; answer in the pane. {words(req)[1]}")
         return
@@ -867,7 +867,7 @@ def _type_design(req, recovering=False):
         return
     if _stale(req):
         return
-    saved = events.proposals(req["ledger"]) / f"v{req['proposal']['version']}.md"
+    saved = events.proposals(req["run_card"]) / f"v{req['proposal']['version']}.md"
     since = int(saved.stat().st_mtime) if saved.is_file() else int(req["created_at"])
     if launcher.other_prompt_since(run["evidence_dir"], since, sha):
         # the builder was answered in the pane since it proposed this version (even before the review made this
@@ -879,13 +879,13 @@ def _type_design(req, recovering=False):
     if not why:
         _design_done(req)
         return
-    if not [r for r in for_ledger(req["ledger"], "design") if r.get("retry_of") == req["id"]]:
+    if not [r for r in for_run_card(req["run_card"], "design") if r.get("retry_of") == req["id"]]:
         # the retry carries the revisions as the human amended them (resolved), as _retry does for a build send-back
         fields = {k: req[k] for k in DESIGN_FIELDS if k in req}
         if req.get("resolved"):  # the card shows, and the retry sends, the revisions as amended
             fields.update(feedback=req["resolved"], **design_card(
                 req["run"], req["proposal"]["version"], "revise", req["resolved"], req.get("summary") or req.get("review")))
-        create("design", req["ledger"], retry_of=req["id"], **fields)
+        create("design", req["run_card"], retry_of=req["id"], **fields)
     transition(req["id"], ("executing",), "done",
                outcome=f"⚠️ Needs attention\n{why}; a retry is available below. {words(req)[1]}")
 
@@ -898,7 +898,7 @@ def _design_done(req):
         if revise else f"✅ Approved\nThe builder received your approval of design v{n}. Next: implementation, "
                        "then a pull request for you to review here. Nothing is merged or deployed."))
     if revise:
-        progress.touch(req["ledger"], "revision")
+        progress.touch(req["run_card"], "revision")
 
 
 def _feedback_from_build(req, boot=""):
@@ -906,7 +906,7 @@ def _feedback_from_build(req, boot=""):
     feedback request (`_send`: delivery evidence, a retry offered on failure). The card ends with that send's outcome.
     Idempotent per build request: a recovery finds the feedback request, whose own recovery settles it."""
     answer, base = req["answer"], req.get("feedback")
-    if skipped_pipeline(req["ledger"]):  # its card offers no send-back, but a typed reply reads as one
+    if skipped_pipeline(req["run_card"]):  # its card offers no send-back, but a typed reply reads as one
         fresh(req)
         fail(req["id"], "no agent is left to send it back to: the pipeline finished with skipped work. Nothing was "
                         "sent; a fresh card follows below")
@@ -918,7 +918,7 @@ def _feedback_from_build(req, boot=""):
     else:
         fail(req["id"], "no feedback was proposed; reply to the message with your instructions")
         return
-    made = [r for r in for_ledger(req["ledger"], "feedback") if r.get("source") == req["id"]]
+    made = [r for r in for_run_card(req["run_card"], "feedback") if r.get("source") == req["id"]]
     if not made and "hints" not in req:  # a card from before #58 never showed its feedback: confirm it first
         make_feedback(req, text, source=req["id"])
         transition(req["id"], ("executing",), "done", outcome="Feedback ready below: confirm it to send it")
@@ -968,18 +968,18 @@ def _merge(req, boot):
     fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
               "autoMergeRequest")
     try:
-        run = run_of(req["ledger"])  # an issue run reads the board: it can fail as GitHub can
+        run = run_of(req["run_card"])  # an issue run reads the board: it can fail as GitHub can
         pr = view(req["pr"], fields, env)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
         stop(caught)
         return
-    draft_ok = bool(skipped_pipeline(req["ledger"]))
+    draft_ok = bool(skipped_pipeline(req["run_card"]))
     why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
     if not why and draft_ok and pr.get("isDraft"):  # a pipeline with skipped work left its pull request a draft
         from . import publish, runs
 
         try:
-            publish.ready(runs.load(req["ledger"]))
+            publish.ready(runs.load(req["run_card"]))
         except (core.CommandError, core.LaunchError) as caught:
             stop((str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1])
             return
@@ -1052,7 +1052,7 @@ def _merge(req, boot):
                 from . import adhoc, runs
 
                 try:
-                    adhoc.complete(runs.load(req["ledger"]), {"url": req["pr"], "state": "MERGED"})
+                    adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
                 except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
                     core.log("decisions", f"{rid}: merged, but the run's card was not completed: {caught}")
             if by_rule:
@@ -1083,8 +1083,8 @@ def fresh(req, why=None, waits=None):
     if fields.get("questions"):
         fields["questions"] = reruled(req, rule)
     if not waits:
-        return create("build", req["ledger"], **fields)
-    card = create("build", req["ledger"], rule=rule, **fields)
+        return create("build", req["run_card"], **fields)
+    card = create("build", req["run_card"], rule=rule, **fields)
     return update(card["id"], created_at=req.get("created_at", card["created_at"]))
 
 
@@ -1137,7 +1137,7 @@ def ruled_notice(req, head):
            if (req.get("answer") or {}).get("by") == "orchestrator" else
            f"the reviewer found nothing to fix, checks passed, {who()} recommended merging and the change stays "
            "inside the listed paths")
-    release.tell(req["ledger"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
+    release.tell(req["run_card"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
                  f"✅ Merged by itself · {progress.pr_name(req['pr'])} · {why}")
 
 
@@ -1175,12 +1175,12 @@ def pr_number(url):
     return int(found[1]) if found else None
 
 
-def activation_for(ledger, repo, number, head):
+def activation_for(run_card, repo, number, head):
     """(kind, text, url) for the pull request `number` merged at `head`: the coordinator's checked handoff from a build
     request for that head ("steps", or "none" with its reason), else "unknown". A merge recommendation wins; another
     one's handoff is used but says what was recommended."""
     url = f"https://github.com/{repo}/pull/{number}"
-    found = [r for r in for_ledger(ledger, "build")
+    found = [r for r in for_run_card(run_card, "build")
              if pr_number(r.get("pr")) == number and r.get("head") == head and r.get("activation")]
     match = next((r for r in found if r.get("recommended") == "merge"), found[0] if found else None)
     if match is None:
@@ -1198,24 +1198,24 @@ def activation_for(ledger, repo, number, head):
     return "steps", f"Merged; activation not verified.\n{text}", url
 
 
-def handoff(ledger, repo, number, head):
+def handoff(run_card, repo, number, head):
     """Every merge Muster learns of (the Merge tap, its recovery, cleanup.resolve): open the Activate card for that head
     unless there is nothing to activate, and record the kind for the status line. Safe to repeat, from either process:
     the card's idempotency key is the head, and the lock keeps the gateway and cron from both blocking it. Returns the
     kind."""
-    kind, text, url = activation_for(ledger, repo, number, head)
+    kind, text, url = activation_for(run_card, repo, number, head)
     if kind == "none":
-        progress.touch(ledger, "activation", "none")
+        progress.touch(run_card, "activation", "none")
         return kind
-    builds = for_ledger(ledger, "build")
-    run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": ledger}
-    with locked(f"activate-{ledger}"):
+    builds = for_run_card(run_card, "build")
+    run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": run_card}
+    with locked(f"activate-{run_card}"):
         card, _ = cards.post(
-            cards.ASK, ledger, f"muster-activate:{ledger}:{head}", f"Activate · {short(run)} ({progress.pr_name(url)})",
-            f"Activation handoff. ledger {ledger} | {url} | head {head}\n{text}\n{core.PROVENANCE}",
+            cards.ASK, run_card, f"muster-activate:{run_card}:{head}", f"Activate · {short(run)} ({progress.pr_name(url)})",
+            f"Activation handoff. run card {run_card} | {url} | head {head}\n{text}\n{core.PROVENANCE}",
             # the alert shows only this reason, so "steps" carries the link on its own line ("unknown" names it already)
             text.replace("\n", f"\n{url}\n", 1) if kind == "steps" else text)
-    progress.touch(ledger, "activation", f"{kind} {card}")
+    progress.touch(run_card, "activation", f"{kind} {card}")
     return kind
 
 
@@ -1226,10 +1226,10 @@ def activate(req, head, repo=None):
     try:
         if not head:  # nothing to match a handoff to; cleanup.resolve reads the merged head and opens the card
             raise ValueError("GitHub's read-back named no merged head")
-        repo = repo or (req.get("run") or run_of(req["ledger"]))["repo"]
+        repo = repo or (req.get("run") or run_of(req["run_card"]))["repo"]
         number = pr_number(req["pr"])
-        kind, text, _ = activation_for(req["ledger"], repo, number, head)
-        handoff(req["ledger"], repo, number, head)
+        kind, text, _ = activation_for(req["run_card"], repo, number, head)
+        handoff(req["run_card"], repo, number, head)
         return kind, text
     except Exception as caught:  # noqa: BLE001 - a side step after an irreversible merge must not fail it
         with contextlib.suppress(OSError):  # nor may an unwritable log
@@ -1246,7 +1246,7 @@ def wire_text(req, run, text):
 
 def _retry(req, why):
     """Fail a send and offer it again as a new feedback request (the `seen` check stops a double send)."""
-    if not [r for r in for_ledger(req["ledger"], "feedback") if r.get("retry_of") == req["id"]]:
+    if not [r for r in for_run_card(req["run_card"], "feedback") if r.get("retry_of") == req["id"]]:
         make_feedback(req, req.get("resolved") or req["feedback"], origin=req.get("origin") or req["id"],
                       retry_of=req["id"], prompt_sha=(req.get("intent") or {}).get("prompt_sha"))
     fail(req["id"], f"{why}; a retry is available below.")
@@ -1264,7 +1264,7 @@ def delivered(moved):
     """A transition's (request, ok): on ok, the run's status message learns the revision is pending. Returns ok."""
     req, ok = moved
     if ok:
-        progress.touch(req["ledger"], "revision")
+        progress.touch(req["run_card"], "revision")
     return ok
 
 
@@ -1301,7 +1301,7 @@ def type_prompt(rid, run, text):
 
 def _send(req, boot):
     rid = req["id"]
-    run = run_of(req["ledger"])
+    run = run_of(req["run_card"])
     answer = req.get("answer") or {}
     final = amend(req["feedback"], answer["text"]) if "text" in answer else req["feedback"]
     wire = wire_text(req, run, final)
@@ -1316,7 +1316,7 @@ def _send(req, boot):
     if run["kind"] == "adhoc":
         from . import adhoc  # adhoc imports events, which imports decisions
 
-        adhoc.catch_up(req["ledger"])
+        adhoc.catch_up(req["run_card"])
     why = type_prompt(rid, run, wire)
     if why:
         _retry(req, why)
@@ -1359,7 +1359,7 @@ def _recover(req):
         fail(rid, "interrupted; not merged")
     else:
         sha = (req.get("intent") or {}).get("prompt_sha")
-        evidence = run_of(req["ledger"]).get("evidence_dir")
+        evidence = run_of(req["run_card"]).get("evidence_dir")
         if not sha or not evidence:
             fail(rid, "interrupted; cannot confirm delivery")
         elif launcher.seen(evidence, sha):

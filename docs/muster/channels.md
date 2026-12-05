@@ -79,7 +79,7 @@ What to expect:
   request from the run, such as a reviewer's question, reopens it.
 - **Closing or reopening a topic by hand** is respected: nothing reopens it except a new request, and a
   topic you reopen stays open until you close it.
-- **When you archive the run's ledger card,** its open prompts end with "The run is archived" and its
+- **When you archive the run's run card,** its open prompts end with "The run is archived" and its
   topic is deleted within about 30 seconds (5 minutes for a closed topic). The archived card keeps the
   pull request, proposals and comments.
 
@@ -165,5 +165,5 @@ edited when the state changes, and at most every 5 minutes while only its times 
 - A question asked in plain text, instead of with the question tool, reads as "Turn ended".
 - An MCP elicitation dialog does not read as waiting.
 - Without `notify_topics`, nothing records the merge, so the line stays on the pull request until the
-  ledger is archived.
+  run card is archived.
 - Times use the gateway host's clock.

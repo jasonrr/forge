@@ -26,7 +26,7 @@ def kinds(world):
 
 
 def others(rid):
-    return [r for r in decisions.for_ledger("t_1", "build") if r["id"] != rid]
+    return [r for r in decisions.for_run_card("t_1", "build") if r["id"] != rid]
 
 
 def test_a_tap_waits_for_github_to_work_the_merge_state_out(world, monkeypatch):
