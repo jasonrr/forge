@@ -652,3 +652,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan's "For the pull request body" line → build makes the body from the task checklist only, so the note was missing until review; add it when the draft PR is opened.
 - A guard pattern that spares one API's `tier:` key → it also spares the retired `model_tiers:` in YAML; retire the whole old setting name as its own entry.
 - A one-time key rename script → check whether the new key is already there, or a person who set it by hand gets a file that no longer loads.
+
+## glossary-start-a-run (PR #317, 2026-12-05)
+- A rename that brings in a new project word (Sandboxed) can collide with an older banned-word test (`engine/tests/test_prompts.py` banned "sandboxed") → grep the tests for ban lists of the new word when planning a rename.

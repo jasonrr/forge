@@ -56,3 +56,4 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - review commit 735571e — deviation: scripts/renames/parked.sh also rewrites named Hermes profiles' runs, skips a pipeline.json it cannot read, and skips a show record whose new name is taken — not fixed: https://github.com/jasonrr/forge/issues/311 https://github.com/jasonrr/forge/issues/312
 - step 4 T1 commit 5efeb5a, 60524b2 — deviation: the "same name twice" error now says the plan's words (the first commit said "names a name twice") — not fixed: none
 - step 4 T2 commit 47b5411 — deviation: none — not fixed: none
+- T1 commit d001c69 — deviation: engine/tests/test_prompts.py no longer bans the word "sandboxed" in standards and role prompts, since GLOSSARY.md makes Sandboxed a project word and the plan puts "in a sandboxed run" in plan-format.md — parked: none
