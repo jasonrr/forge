@@ -41,3 +41,10 @@ Inside the sandbox there is no network and no Hermes. Every Verify must pass in 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 526fa69 — deviation: 4 fix rounds after a failed check or a review finding; the review's open findings were parked at the round limit, none of them a p1 — parked: https://github.com/jasonrr/forge/issues/304 and p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 1822a47 — deviation: 1 fix round after a failed check or a review finding — parked: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
+- T3 commit 5b409d0 — deviation: none — parked: none
+- T4 commit 60d2543 — deviation: none — parked: p3 notes in the pull request comment "Task 4: notes from the review, not fixed"
