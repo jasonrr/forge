@@ -18,7 +18,7 @@ chat behavior see [channels](channels.md).
 ## Commands
 
 You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Hermes agent runs `launch`,
-`open`, `recommend` and `recommend-design`; the builder and its hooks run `hook`. `recover` is yours.
+`open`, `recommend` and `recommend-design`; the agent and its hooks run `hook`. `recover` is yours.
 
 | Command | Run by | What it does |
 |---|---|---|
@@ -30,7 +30,7 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | `hermes muster flush` | cron, every minute | Delivers hook events a pane could not deliver itself. |
 | `hermes muster recommend <ledger> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the build review you decide on, with its checked activation handoff. |
 | `hermes muster recommend-design <ledger> --proposal v<n>:<sha> --choice approve\|revise\|judgment --review <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the design review you decide on. |
-| `hermes muster hook <event> [--card <card>]` | builder and its hooks | Events: `notification`, `prompt`, `stop`, `session-end`, `permission` (hooks); `done <PR url>`, `propose <file>`, `duplicate <n> same\|different` (builder). |
+| `hermes muster hook <event> [--card <card>]` | agent and its hooks | Events: `notification`, `prompt`, `stop`, `session-end`, `permission` (hooks); `done <PR url>`, `propose <file>`, `duplicate <n> same\|different` (builder). |
 
 To read any card: `hermes kanban --board <board> show <card> --json`.
 
@@ -257,8 +257,8 @@ repository's live issue runs. The model can only name one of those runs, or none
 - **No duplicate, or any failure** (no model, timeout, unusable answer): the issue launches normally. A
   failure is noted on its card ("dedupe check failed").
 - **Possible duplicate:** the issue's card is blocked with "Possible duplicate of …; not dispatched" and
-  gets no worktree. Once the live run's builder is idle with no question open, Muster hands it the
-  question. The builder decides:
+  gets no worktree. Once the live run's agent is idle with no question open, Muster hands it the
+  question. The agent decides:
   - **Same incident:** it comments on the report, adds `Closes #<n>` to its own pull request, and runs
     `hermes muster hook duplicate <n> same`. When that pull request merges, GitHub closes the report and
     the held card is archived.
@@ -266,7 +266,7 @@ repository's live issue runs. The model can only name one of those runs, or none
     launches the report after checking its approval again.
 - **You can decide instead:** `hermes muster recover <held card>` launches the report; closing the issue
   drops it. A reopened issue is not dispatched again on its old approval.
-- **Notices:** the block pings you once, and at most one more card follows if the live builder is gone or
+- **Notices:** the block pings you once, and at most one more card follows if the live agent is gone or
   nothing was answered within 24 hours.
 
 Issues you labeled yourself are never checked.
@@ -330,7 +330,7 @@ Your Hermes agent cannot answer the builder's question itself.
 ### Build review and merge
 
 When the pull request is ready, the run's status message says "<coordinator> is reviewing PR #<n> · nothing
-to decide yet" (no separate ping). Your Hermes agent reads the diff, the surrounding code, the checks, the builder's review log and
+to decide yet" (no separate ping). Your Hermes agent reads the diff, the surrounding code, the checks, the agent's review log and
 the production note, and records one recommendation: merge, send back, or nothing. It also checks the
 pull request's `## Activation` section against the diff and records the checked handoff. You get its full
 review, then a decision card whose summary (at most 900 characters) says what a merge triggers ("Merge
@@ -347,19 +347,19 @@ triggers: …") and what is left after it ("After merge: …").
   GitHub merged: if a newer commit was pushed and merged elsewhere meanwhile, the message says it was not the
   reviewed commit, and activation follows that head (usually "Activation unknown").
 - **Review feedback…** shows the proposed revision instructions. Send them, add your own words, or start
-  your words with `replace:` to replace them. They go to the same builder in the same pane and count as
-  sent only once the pane confirms they arrived; a busy or absent builder gets nothing, and you get
+  your words with `replace:` to replace them. They go to the same agent in the same pane and count as
+  sent only once the pane confirms they arrived; a busy or absent agent gets nothing, and you get
   **Retry**.
 
-**Re-review.** After a send-back, the builder pushes a revision (an issue builder runs `hook done` again).
+**Re-review.** After a send-back, the agent pushes a revision (an issue builder runs `hook done` again).
 Once the pull request is clean and non-draft at a new head, the status message says your agent is
 reviewing it again, and you get a new recommendation. Buttons on older recommendations answer "stale".
 A revision whose own turn end missed this (GitHub can show the old head for a moment after a push) is picked up by a
-later flush, once the builder's turn has ended.
+later flush, once the agent's turn has ended.
 So is a push to an ad-hoc run's branch from another checkout: once the agent is not at work, muster moves the run's
 worktree forward to the pushed commit. It does not follow a branch whose history was rewritten (a force push), and it
 does not overwrite an uncommitted change or an ignored file: it logs the reason and leaves the worktree as it is.
-A builder of an ad-hoc run that stays stopped for 10 minutes before its revision is finished is prompted once, with the
+An agent of an ad-hoc run that stays stopped for 10 minutes before its revision is finished is prompted once, with the
 reason. If it stops for another 10 minutes, a wait card tells you.
 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
@@ -372,7 +372,7 @@ left; a run with no check command gets only the marker check. After the review, 
 request, tells you that it can merge again, and has it reviewed as after any revision. It never merges the pull request
 into its base.
 
-The finished run's own worktree is not touched. Muster waits while its builder works, while a send-back is under way, and
+The finished run's own worktree is not touched. Muster waits while its agent works, while a send-back is under way, and
 while that worktree has changes or commits that are not on the pull request. When anything but a working agent has held a
 conflict up for an hour, a wait card on the finished run says what. A run that is refused (no `srt`, no push permission)
 says so at once. A draft is left alone, and so is a pull request that you chose to leave open at that commit.
@@ -402,7 +402,7 @@ pull request (a Hermes setting, a cron script, a gateway restart). So the work c
    missing or wrong section is a reason to send the build back.
 3. **Every merge Muster learns of gets it:** your Merge tap, a merge found after a restart, and a merge made on
    GitHub or by hand, which cleanup finds. If a reviewed handoff matches the merged commit, an **Activate card**
-   carries it; if none matches, the card says "Activation unknown" and points to the builder's unreviewed
+   carries it; if none matches, the card says "Activation unknown" and points to the agent's unreviewed
    section. A matching `none` makes no card. One card per merged commit, however often Muster sees the merge.
 4. **The card is the current record.** It pings you with the steps (in the run's thread while that is open,
    else the main chat) and stays blocked on the board, so `hermes kanban list --board muster` shows everything
@@ -444,7 +444,7 @@ Each run is tracked on Muster's Hermes kanban board.
 - **Ledger card:** the record of one approval or ad-hoc run. Blocked when the launch fails or the session
   ends without a pull request; completed when the pull request is done. An issue run's
   `muster links: {...}` comment names the issue, pane and worktree.
-- **Wait card:** opened each time the builder waits for you, archived once you answer.
+- **Wait card:** opened each time the agent waits for you, archived once you answer.
 - **Review cards:** wake your Hermes agent, one per design version and one per revised pull request head.
 - **Cleanup warnings:** see [cleanup](#cleanup).
 - **Activate cards:** one per merged commit with something left to activate; see
@@ -453,7 +453,7 @@ Each run is tracked on Muster's Hermes kanban board.
 Cards that should reach you are subscribed `notify+wake`: the gateway pings you, then gives your Hermes
 agent a turn. Review starts are subscribed `wake` (a turn, no ping), since the status message already says the
 review started: the review cards, and the ledger once it completes with an open pull request. A ledger that
-blocks is switched back to `notify+wake` first, so a block always pings. Your Hermes agent never types into a pane on its own, answers the builder, moves a card or
+blocks is switched back to `notify+wake` first, so a block always pings. Your Hermes agent never types into a pane on its own, answers the agent, moves a card or
 merges; it tells you what happened and recommends. The exceptions are a message you ask it to send to a
 running agent, which it delivers through the run's host (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and completing an Activate card when you say the
 activation is done or ask it to carry it out. Its instructions are the skills `muster:coordinate`
@@ -466,7 +466,7 @@ have arrived", "The launch was refused"), fix the cause and run `hermes muster r
 
 - **"May not have arrived":** look at the pane first. Add `--resend` only if the pane shows no brief.
 - **A branch with commits ahead of the base, or a worktree Muster did not make:** add `--adopt` to let the
-  builder work on it as it is. A reused checkout's existing work is kept.
+  agent work on it as it is. A reused checkout's existing work is kept.
 - **Never relaunch the same work on a new branch.**
 
 Your Hermes agent never runs `recover`; it tells you when the retry is yours.
@@ -554,7 +554,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
 ## Decisions (standalone)
 
 The `muster` command (no Hermes) shows and answers requests from the command line. Under `hermes muster` these
-commands refuse: answer in your chat channel. A builder pane cannot run `answer` or `ledger`.
+commands refuse: answer in your chat channel. An agent pane cannot run `answer` or `ledger`.
 
 - `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked cards.
   A question the run's orchestrator holds is not sent to any channel or page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.

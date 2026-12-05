@@ -41,7 +41,7 @@ def test_launch_without_confirmed_receipt_says_so():
     launched(NOW - 120)
     key, text, final = state()
     assert key == "launched" and not final
-    assert text == f"Dispatched {hm(NOW - 120)} · waiting for the builder to start"
+    assert text == f"Dispatched {hm(NOW - 120)} · waiting for the agent to start"
 
 
 def test_a_verified_review_outranks_a_missing_receipt():
@@ -161,7 +161,7 @@ def test_a_turn_end_with_nothing_open_says_the_agent_waits_at_its_prompt():
     received(directory, NOW - 3000)
     at("tool", NOW - 400)
     at("stop", NOW - 300)
-    assert state() == ("turn", f"Turn ended {hm(NOW - 300)} · the builder is waiting at its prompt, no question open",
+    assert state() == ("turn", f"Turn ended {hm(NOW - 300)} · the agent is waiting at its prompt, no question open",
                        False)
 
 
@@ -170,7 +170,7 @@ def test_session_end():
     received(directory, NOW - 3000)
     at("tool", NOW - 400)
     at("end", NOW - 300)
-    assert state() == ("ended", f"Session ended {hm(NOW - 300)} · the builder is not running", False)
+    assert state() == ("ended", f"Session ended {hm(NOW - 300)} · the agent is not running", False)
 
 
 def test_finished_only_once_the_work_resolved():

@@ -9,7 +9,7 @@
 │ • Release now: Moves production to main as of PR #231. The deploy starts.
 │ • Hold for later: Nothing is released. It waits with the other held changes.
 │
-│ Pick one, or type your own answer below. Typing here answers the builder; a thread reply goes to the
+│ Pick one, or type your own answer below. Typing here answers the agent; a thread reply goes to the
 │ coordinator.
 │
 │ [ Release now ]  [ Hold for later ]

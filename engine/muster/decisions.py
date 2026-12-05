@@ -24,7 +24,7 @@ from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
 # An outcome's first line is the settled card's headline, the rest what follows (channels.shared.settled). Each claims
-# only its evidence: delivered is not done, so nothing says the builder "is revising".
+# only its evidence: delivered is not done, so nothing says the agent "is revising".
 ANSWER_SENT = "Answer sent to the builder"  # a question the pane's hook answered (bridge.deliver)
 TERMINAL = ("done", "failed", "stale")
 
@@ -447,8 +447,8 @@ def recommend(args):
               "release": f"It is then released to {branch} by itself.",
               "ask": f"You are then asked whether to release it to {branch}."}[after]
     hints = {"merge": f"puts it into {run['base']} now, as it stands. {starts}",
-             "send-back": f"sends the text above to the builder, asking it to revise {pr}. Nothing is merged."
-             if feedback else "type what to change below; your words go to the builder. Nothing is merged.",
+             "send-back": f"sends the text above to the agent, asking it to revise {pr}. Nothing is merged."
+             if feedback else "type what to change below; your words go to the agent. Nothing is merged.",
              "nothing": "nothing changes."}
     # the feedback a tap sends comes first, whole (FEEDBACK_MAX); then the reason, the one part a long card may cut
     shown = summary or review
@@ -650,7 +650,7 @@ def amend(base, text):
 
 def make_feedback(req, text, **extra):
     """The confirmation of a send-back: the whole text it authorizes, shown once, word for word."""
-    shown = (f"**Send this to the builder? · {progress.pr_name(req['pr'])} · {short(req['run'])}**\n\n{text}\n\n"
+    shown = (f"**Send this to the agent? · {progress.pr_name(req['pr'])} · {short(req['run'])}**\n\n{text}\n\n"
              "Typed words are added to it; start with replace: to send only yours.")
     return create("feedback", req["ledger"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
                   review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None,
@@ -1184,13 +1184,13 @@ def activation_for(ledger, repo, number, head):
              if pr_number(r.get("pr")) == number and r.get("head") == head and r.get("activation")]
     match = next((r for r in found if r.get("recommended") == "merge"), found[0] if found else None)
     if match is None:
-        return "unknown", (f"Activation unknown: no reviewed handoff matches the merged commit. The builder's "
+        return "unknown", (f"Activation unknown: no reviewed handoff matches the merged commit. The agent's "
                            f"unreviewed Activation section is in {url}. Ask {who()} to check it."), url
     text = match["activation"]
     if NONE.match(text):
         if none_reason(text):
             return "none", none_reason(text), url
-        return "unknown", (f"Activation unknown: the reviewed handoff said 'none:' without a reason. The builder's "
+        return "unknown", (f"Activation unknown: the reviewed handoff said 'none:' without a reason. The agent's "
                            f"Activation section is in {url}. Ask {who()} to check it."), url
     if match.get("recommended") not in (None, "merge"):
         text = (f"{who()} recommended {match.get('recommended')}, not merge, for this commit; check before "
@@ -1282,11 +1282,11 @@ def type_prompt(rid, run, text):
             agent = host.agent(run["pane"]) if run.get("pane") else None
         except core.CommandError as caught:  # unknown, not gone: an Orca terminal detached by a restart
             core.log("decisions", f"{rid}: {host.NAME} agent: {caught}")
-            return "Not sent: the host cannot show the builder's session right now, so Muster did not send it"
+            return "Not sent: the host cannot show the agent's session right now, so Muster did not send it"
         if agent is None:
-            return "Not sent: the builder's session is gone, so Muster did not send it"
+            return "Not sent: the agent's session is gone, so Muster did not send it"
         if agent.get("agent_status") in BUSY:
-            return "Not sent: the builder was busy, so Muster did not send it"
+            return "Not sent: the agent was busy, so Muster did not send it"
         try:
             host.prompt(run["pane"], text)
         except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides

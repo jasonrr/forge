@@ -200,7 +200,7 @@ Set `operating_profile` in the Hermes desktop app: Settings, pick the profile, P
 - **A profile name** confirms it. Any other name, or an unknown one, stops Muster before it does anything, and
   the error names both profiles. That covers every `hermes muster` command and hook, and in the gateway the
   connect hook, every tap and every typed reply.
-  - Hook events a running builder fires while the setting is wrong are lost, not queued. Its `done`,
+  - Hook events a running agent fires while the setting is wrong are lost, not queued. Its `done`,
     `propose` and `duplicate` commands fail visibly.
   - Fix the setting promptly. Clearing it brings nothing back.
 
@@ -228,7 +228,7 @@ separately. Enabling it in a second profile is not such a move: each profile has
 
 | Key | Default | Meaning |
 |---|---|---|
-| `project_owner` | `""` | With `project_number`, names a GitHub Project (v2) whose status moves when an issue's builder gets its brief. Empty turns this off. |
+| `project_owner` | `""` | With `project_number`, names a GitHub Project (v2) whose status moves when an issue's agent gets its brief. Empty turns this off. |
 | `project_number` | `0` | That Project's number. Set both keys or neither. |
 | `project_status_field` | `Status` | The single-select field to set. |
 | `project_status_value` | `In Progress` | The option to set it to. |

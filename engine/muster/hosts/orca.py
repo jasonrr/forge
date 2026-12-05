@@ -81,7 +81,7 @@ def worktrees(clone):
 def create_worktree(clone, branch, base, path, label):
     """Orca's own create for a new branch. An existing branch gets git's checkout at the same place, since Orca
     renames a branch with commits of its own (muster/3 -> muster/3-2); open_tab makes such a checkout visible in
-    Orca. label: unused (Orca names the worktree by its directory). Setup hooks are skipped: builders own
+    Orca. label: unused (Orca names the worktree by its directory). Setup hooks are skipped: agents own
     dependency setup (#69)."""
     rid = repo_id(clone)
     try:

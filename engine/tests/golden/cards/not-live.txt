@@ -22,7 +22,7 @@
 │ pass, released the same way and checked live.
 │ • Leave it: Nothing is changed. It stays not live.
 │
-│ Pick one, or type your own answer below. Typing here answers the builder; a thread reply goes to the
+│ Pick one, or type your own answer below. Typing here answers the agent; a thread reply goes to the
 │ coordinator.
 │
 │ [ Roll back ]  [ Leave it ]

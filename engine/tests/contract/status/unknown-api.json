@@ -34,7 +34,7 @@
       "locked_in": false,
       "role": null,
       "state": "launched",
-      "text": "Dispatched 14:00 · waiting for the builder to start",
+      "text": "Dispatched 14:00 · waiting for the agent to start",
       "step": null,
       "tasks": null,
       "pr": null,

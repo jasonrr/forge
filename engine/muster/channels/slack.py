@@ -33,7 +33,7 @@ MULTI_MAX = 10  # options in a checkboxes element (Slack's limit)
 COMMAND_MAX = 2900  # characters of a command shown whole on a card with buttons; a longer one is answered in the pane
 SHOWN_MAX = 500  # characters of a too-long command, and of a card's why, shown
 GONE = ("message_not_found", "channel_not_found", "is_archived", "thread_not_found")  # the parent cannot change
-PARENT = {"running": "Dispatched · waiting for the builder to start", "reopened": "Reopened for a new request",
+PARENT = {"running": "Dispatched · waiting for the agent to start", "reopened": "Reopened for a new request",
           "done": "Closed", "archived": "Archived"}
 ACTIONS = re.compile(r"^muster_(choice_\d+|text|multi|submit|allow|deny|deny_text)$")
 
@@ -139,7 +139,7 @@ def body(req, n):
     tail = ("Tick any, then Submit, or type your own answer below." if q.get("multi")
             else "Pick one, or type your own answer below." if req["choices"][n] else "Type your answer below.")
     if req["kind"] == "question":
-        tail += " Typing here answers the builder; a thread reply goes to the coordinator."
+        tail += " Typing here answers the agent; a thread reply goes to the coordinator."
     tails = [] if req["kind"] in ("build", "design") or not shared.hints(req) else [tail]  # their hints say it
     out = sections(shared.render(req, n, cap=TEXT_MAX, label_max=LABEL_MAX, tail=tails, number_multi=False))
     return out + link(req)
@@ -167,7 +167,7 @@ def typed(req):
     if not what:
         return "Your own words", None
     if not req.get("feedback"):
-        return f"Your {what}", f"Enter sends it back to the builder with these words as the {what}."
+        return f"Your {what}", f"Enter sends it back to the agent with these words as the {what}."
     return f"Add to the {what}", f"Enter sends it back with your words added to the {what}; start with replace: to " \
                                  "send only yours."
 

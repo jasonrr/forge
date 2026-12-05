@@ -384,7 +384,7 @@ def revised(run):
         except runs.ERRORS as error:
             runs.log(f"{card} flush: {error}")
             own = core.run([*git, "rev-list", "--boundary", f"{sent.get('head')}..{head}"]).replace("-", "").split()
-            if tip not in own:  # someone else moved the branch: nothing here is the builder's to finish or push
+            if tip not in own:  # someone else moved the branch: nothing here is the agent's to finish or push
                 return
     if sendback.covered(requests, sent, head):
         return
@@ -422,7 +422,7 @@ def stall(run, sent, agent):
 
 
 def catch_up(card):
-    """Before a send-back is typed: the builder starts from its branch's newest commit on GitHub, or its push is
+    """Before a send-back is typed: the agent starts from its branch's newest commit on GitHub, or its push is
     refused. It skips only the agents the send does not type to: gone, or busy. Never raises: the send goes on, and the
     log says why the worktree stayed."""
     try:

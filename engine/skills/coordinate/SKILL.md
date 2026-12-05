@@ -252,7 +252,7 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
    recommend. The ping already told the human you are reviewing; say nothing until you recommend.
    - Read the pull request: `gh pr view <url> --json state,headRefOid,baseRefName,isDraft,mergeStateStatus,body`,
      `gh pr diff <url>`, `gh pr checks <url>`, and the code around the change in the worktree. The body
-     carries the builder's own review log (findings, verdicts, what was not fixed and why, the probe log, the
+     carries the agent's own review log (findings, verdicts, what was not fixed and why, the probe log, the
      test and lint results): start there and decide where to look deeper; verify what you rely on.
    - Read the repository's production note (`<notes_dir>/<owner>__<repo>.md`) for what a merge deploys.
    - Check the pull request body's `## Activation` section against the diff, that note and the repository's own
@@ -261,7 +261,7 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
      there. A missing or wrong section is a send-back, unless you correct a small gap in your own handoff and say so
      in the review.
    - Write the activation handoff to a file (at most 1500 characters): Merge triggers, Steps, Who, Verify live and
-     Rollback, as checked, marking what you verified yourself apart from what the builder claims; or `none: <why>`
+     Rollback, as checked, marking what you verified yourself apart from what the agent claims; or `none: <why>`
      only when there is nothing to run or check. Muster puts it on an Activate card when the change merges.
    - Write the full review to a file:
      - your recommendation and the reasons;
@@ -356,7 +356,7 @@ Findings in a pull request use the severities and verdicts of the review standar
 - For non-trivial code, obtain independent review when available, then verify findings yourself. A reviewer suggestion or keyword match is not proof of a defect.
 - Keep independently executed evidence separate from author claims, baseline failures, interrupted runs and unperformed live checks. No reported CI is neither failing CI nor passing CI.
 - Keep merge, installation and live activation separate. GitHub proves merge state, not what is installed or executing locally. Use installed revision/runtime evidence for deployment claims. Missing production notes mean uncertainty, not proof of no deployment.
-- Check the builder's Activation section against the diff and the repository's install or deploy docs. A change that needs a step outside the pull request (a setting, a script copy, a restart, a migration) with no step in the handoff is incomplete. A merge-triggered deploy is still "activation not verified" until someone checks it live.
+- Check the agent's Activation section against the diff and the repository's install or deploy docs. A change that needs a step outside the pull request (a setting, a script copy, a restart, a migration) with no step in the handoff is incomplete. A merge-triggered deploy is still "activation not verified" until someone checks it live.
 
 ### Human decision summary
 
@@ -383,7 +383,7 @@ Every text the human reads (the summary, the feedback or revisions, the full rev
 
 Example, documentation conflict:
 
-> The fix passed review, but two documentation additions conflict. Keep both and verify no code changed; no test rerun is needed for that resolution. Recommended: send those instructions to the builder, then check the resolved revision before merging.
+> The fix passed review, but two documentation additions conflict. Keep both and verify no code changed; no test rerun is needed for that resolution. Recommended: send those instructions to the agent, then check the resolved revision before merging.
 
 Example, actual code blocker:
 

@@ -10,7 +10,7 @@
 │
 │ • Release now: Moves production to main as of PR #231.
 │
-│ Pick one, or type your own answer below. Typing here answers the builder; a thread reply goes to the
+│ Pick one, or type your own answer below. Typing here answers the agent; a thread reply goes to the
 │ coordinator.
 │
 │ [ Release now ]

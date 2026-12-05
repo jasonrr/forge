@@ -32,7 +32,7 @@ are in [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
 3. **The builder asks you:** questions and permission prompts arrive in your chat. For a feature, it
    proposes a design and waits for your approval before writing code.
 4. **It opens one pull request.** Your Hermes agent reviews it and recommends merge or send-back.
-5. **You decide:** Merge, send feedback to the builder, or leave it open.
+5. **You decide:** Merge, send feedback to the agent, or leave it open.
 6. **You activate it:** a merge is not activation. An Activate card gives you the checked steps to install or
    deploy the change (including any change outside the pull request), how to check it is live, and how to roll
    it back. Run them, or ask your Hermes agent to.
@@ -101,7 +101,7 @@ Every decision is a message with buttons in your chat; you can also answer in th
 - **Designs:** your Hermes agent reviews each version first. Approve it, send revisions, or leave it
   pending. No code is written for a feature before you approve.
 - **Pull requests:** your Hermes agent reviews the build and says what a merge triggers and what is left
-  after it. Merge, send feedback to the same builder, or leave it open. A merge is a squash of exactly the
+  after it. Merge, send feedback to the same agent, or leave it open. A merge is a squash of exactly the
   reviewed commit, made with your own `gh` login.
 - **Activation:** after a merge, the Activate card holds the steps. Merging authorizes none of them; your
   agent runs them only when you ask, and records the result as verified or as reported by you. See
@@ -133,7 +133,7 @@ If a launch fails, the run's card says why; fix the cause and run `hermes muster
 - **GitHub access is configurable.** The builder uses your `gh` login by default; `gh_config_dir` can
   give it a restricted identity. GitHub permissions constrain that identity's repository operations,
   not the agent's local access. Merges use your own login, on your explicit decision or by a rule you set.
-- **Issue text is data.** It never enters the builder's instructions.
+- **Issue text is data.** It never enters the agent's instructions.
 - **Only your listed approvers** can answer Muster's prompts, and only in the configured chat.
 - **On error, nothing is allowed.** A permission prompt Muster cannot handle falls back to the pane's own
   dialog.
@@ -167,7 +167,7 @@ touches private Hermes names lives only in `muster/hermes_private.py`; see [`AGE
 
 - [`docs/muster/architecture.md`](../docs/muster/architecture.md): the module map, the three processes, where state lives,
   and how to trace a launch or a hook.
-- [`docs/learnings.md`](../docs/learnings.md): lessons from past work. Builders read it before planning.
+- [`docs/learnings.md`](../docs/learnings.md): lessons from past work. Agents read it before planning.
 - [`docs/review-lenses.md`](../docs/review-lenses.md): the lenses this repository's reviewers use.
 - [`docs/plans/`](docs/plans/README.md) and [`docs/decisions/`](../docs/decisions/): historical
   designs and decisions, not descriptions of current behavior.

@@ -89,7 +89,7 @@ def start(run, pr, name):
 
 def left_open(card, head):
     """Whether the human's last answer about this head was Leave PR open. Not decisions.held_back: a send-back of a
-    conflict the builder cannot fix (issue 222) is no reason to leave it."""
+    conflict the coder cannot fix (issue 222) is no reason to leave it."""
     given = next((r["answer"] for r in decisions.for_ledger(card, "build") if r.get("head") == head and r.get("answer")), {})
     return given.get("action") == "nothing" and "text" not in given
 
