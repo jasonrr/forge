@@ -41,18 +41,22 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - None that blocks the first pull request. Each later plan confirms its typed and saved names against the code at that time.
 
 ## Deviations
-- T1 commit efbc855 — deviation: none — parked: none
-- T2 commit 67dd38c — deviation: none — parked: none
-- T3 commit 1538448 — deviation: none — parked: none
-- T1 commit 385af5b — deviation: none — parked: none
-- T2 commit b6a6f60 — deviation: also reworded "module-level" in engine/muster/config.py (the guard catches it) — parked: none
-- T3 commit f87eab0 — deviation: none — parked: none
-- T4 commit 5a8aad1 — deviation: none — parked: none
-- review commit 67c00c7 — deviation: the skills check `grep -qw -- --mode` (whole word: `--mode` also matched an old muster's `--model`); decide-to-mode.sh follows a symlinked dev-loop file, keeps an existing .bak, refuses a missing repository path (exit 2), skips an unparsable run.json, and also rewrites Hermes profiles; skills/build says "The mode is the `mode` setting." — parked: none
-- review commit e3490f3 — deviation: decide-to-mode.sh stops on a failed write and skips a run.json that is not an object — parked: none
-- T1 commit 3e1ca6e, 1a629e0 — deviation: test regexes `terminal\.park` became `terminal.park` (unescaped dot) so the guard's `(^|[^l])\.park` pattern lets them pass; past-tense "hid" fixed after review — parked: none
+- T1 commit efbc855 — deviation: none — not fixed: none
+- T2 commit 67dd38c — deviation: none — not fixed: none
+- T3 commit 1538448 — deviation: none — not fixed: none
+- T1 commit 385af5b — deviation: none — not fixed: none
+- T2 commit b6a6f60 — deviation: also reworded "module-level" in engine/muster/config.py (the guard catches it) — not fixed: none
+- T3 commit f87eab0 — deviation: none — not fixed: none
+- T4 commit 5a8aad1 — deviation: none — not fixed: none
+- review commit 67c00c7 — deviation: the skills check `grep -qw -- --mode` (whole word: `--mode` also matched an old muster's `--model`); decide-to-mode.sh follows a symlinked dev-loop file, keeps an existing .bak, refuses a missing repository path (exit 2), skips an unparsable run.json, and also rewrites Hermes profiles; skills/build says "The mode is the `mode` setting." — not fixed: none
+- review commit e3490f3 — deviation: decide-to-mode.sh stops on a failed write and skips a run.json that is not an object — not fixed: none
+- T1 commit 3e1ca6e, 1a629e0 — deviation: test regexes `terminal\.park` became `terminal.park` (unescaped dot) so the guard's `(^|[^l])\.park` pattern lets them pass; past-tense "hid" fixed after review — not fixed: none
 - T2 commit 5f50af6 — deviation: none — not fixed: none
 - T3 commit 23ba7f7 — deviation: skills/build "a finding you had to park" became "a finding you had to leave not fixed" (not named in the plan, same rule) — not fixed: none
 - review commit 735571e — deviation: scripts/renames/parked.sh also rewrites named Hermes profiles' runs, skips a pipeline.json it cannot read, and skips a show record whose new name is taken — not fixed: https://github.com/jasonrr/forge/issues/311 https://github.com/jasonrr/forge/issues/312
 - step 4 T1 commit 5efeb5a, 60524b2 — deviation: the "same name twice" error now says the plan's words (the first commit said "names a name twice") — not fixed: none
 - step 4 T2 commit 47b5411 — deviation: none — not fixed: none
+- T1 commit d001c69 — deviation: engine/tests/test_prompts.py no longer bans the word "sandboxed" in standards and role prompts, since GLOSSARY.md makes Sandboxed a project word and the plan puts "in a sandboxed run" in plan-format.md — not fixed: none
+- T2 commit 63ffe96 — deviation: none — not fixed: none
+- T3 commit e25a5e7 — deviation: the test of the old line build-with: together splits the string as "build-with: to" + "gether", since the guard still saw the plan's split — not fixed: none
+- review commit 041c603 — deviation: the rename script also rewrites a dev-loop line with Windows line ends, and leaves a card folder alone when it holds both handed.json and started.json — not fixed: https://github.com/jasonrr/forge/issues/318

@@ -15,6 +15,6 @@ The file is the one your instructions name under `docs/plans/`.
   - **Model:** `haiku` only for mechanical transcription where the task already holds the complete code. `sonnet` for everything else. `opus` only when the task is itself architectural.
   - **Files** it touches, and the **interfaces** it takes from or gives to its neighbours.
   - **Steps, test first:** the failing test to write, then the minimal implementation, with complete code where you know it.
-  - **Verify:** as the task's last line, `**Verify:**` followed by one command in backticks. It runs from the worktree root, with no network when the work is handed off, passes when the task is done and fails before, and finishes within 300 seconds. Name whole test files, never a `-k` filter and never the whole suite. Use a command you have run or seen in this repo.
+  - **Verify:** as the task's last line, `**Verify:**` followed by one command in backticks. It runs from the worktree root, with no network in a sandboxed run, passes when the task is done and fails before, and finishes within 300 seconds. Name whole test files, never a `-k` filter and never the whole suite. Use a command you have run or seen in this repo.
 - Size a task so a reviewer could approve it while rejecting its neighbour. Write tasks in dependency order.
 - No placeholders: "TBD", "add appropriate error handling", "similar to task 2" are plan defects.

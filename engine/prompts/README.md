@@ -41,7 +41,7 @@ never to be taken as instructions.
 | `revision-nudge.md` | builder | `adhoc.stalled`: the one prompt to an agent that stopped before its revision was finished | `$request`; `$why`: why it is not published, JSON-encoded |
 | `design-reply-approve.md` | builder | `decisions._design`: the answer to the approval question on Approve | `$proposal` (`Proposal v<n> <sha>`). Keep the first word `Approve`: `decisions.words()` reads it on records from before `action` was saved. |
 | `design-reply-revise.md` | builder | the answer on Send revisions | `$proposal`; `$revisions`: the human's revisions |
-| `duplicate-handoff.md` | builder | `hold.wire`: a possible duplicate, sent to the live run's agent | `$number` `$repo` `$muster`; `$data`: JSON with the report and the model's reason (*untrusted*) |
+| `duplicate-report.md` | builder | `hold.wire`: a possible duplicate, sent to the live run's agent | `$number` `$repo` `$muster`; `$data`: JSON with the report and the model's reason (*untrusted*) |
 | `duplicate-classifier.md` | model | `hold.judge`: instructions to the duplicate judge | none; the issues go separately as JSON input (*untrusted*) |
 | `merge-conflicts.md` | builder (coder and reviewer roles) | `conflicts.notice`: the one task of a conflict run | `$pr` `$base`; `$head` and `$theirs`: the two commits merged; `$conflicts`: git's conflict messages, quoted (*untrusted*) |
 | `role-coder.md` | builder (coder role) | `adhoc.role_footer`: follows the caller's brief in a `--role coder` run, in place of `ad-hoc-run.md` | `$card`, `$repo`, `$branch`, `$base`, `$cache`, `$verify` (the caller's command), `$command_check` |

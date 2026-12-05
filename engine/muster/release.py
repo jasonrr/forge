@@ -74,7 +74,7 @@ def merge_rule(run, pr_url, head, by="rule"):
     all conditions hold now. ("wait", why): only GitHub's checks are missing. ("ask", why): the human's tap decides.
     Called when the recommendation is recorded, on every pass while it waits, and again right before the merge.
 
-    by: "rule", the repo's merge_rule, or "orchestrator", the run's orchestrator in a run handed off with --mode
+    by: "rule", the repo's merge_rule, or "orchestrator", the run's orchestrator in a run started with --mode
     yolo. The orchestrator needs no merge_rule; it respects merge_paths only when the repo lists some, and needs at
     least one check, every one green. Its mode is read from the run's own run.json: decisions.run_of's run has none."""
     repo = run["repo"]

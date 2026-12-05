@@ -26,8 +26,8 @@ OTHER = {"login": "someone", "id": 1}
 
 @pytest.fixture(autouse=True)
 def old_route(monkeypatch):
-    """The file's tests predate the handed-off route: pinned to the old builder. A new test sets it to True."""
-    monkeypatch.setattr(intake, "handed_off", lambda: False)
+    """The file's tests predate the sandboxed route: pinned to the old builder. A new test sets it to True."""
+    monkeypatch.setattr(intake, "sandboxed", lambda: False)
 
 
 def tick(dry_run=False):
@@ -1157,11 +1157,11 @@ SUB = {"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profil
 WAKE_SUBS = [SUB, {**SUB, "delivery_mode": "wake"}]
 
 
-def handed_off(tmp_path, monkeypatch, calls, launch=None, **world):
-    """The handed-off route over fake_world; adhoc.launch_run is a recorder that appends to calls."""
+def start_run(tmp_path, monkeypatch, calls, launch=None, **world):
+    """The sandboxed route over fake_world; adhoc.launch_run is a recorder that appends to calls."""
     from muster import adhoc
 
-    monkeypatch.setattr(intake, "handed_off", lambda: True)
+    monkeypatch.setattr(intake, "sandboxed", lambda: True)
     fake, _, _ = fake_world(tmp_path, calls, **world)
     monkeypatch.setattr(core, "run", fake)
 
@@ -1178,11 +1178,11 @@ def kanban_calls(calls, verb):
     return [c for c in calls if isinstance(c, list) and c[:2] == ["hermes", "kanban"] and c[4] == verb]
 
 
-def test_a_labelled_bug_is_handed_off_with_the_issue_as_data(tmp_path, monkeypatch):
+def test_a_labelled_bug_is_started_with_the_issue_as_data(tmp_path, monkeypatch):
     from muster import pipeline
 
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, labels=("bug",))
+    start_run(tmp_path, monkeypatch, calls, labels=("bug",))
     assert tick() == 0
     [run] = [c for c in calls if c[0] == "launch_run"]
     _, args, kwargs = run
@@ -1195,7 +1195,7 @@ def test_a_labelled_bug_is_handed_off_with_the_issue_as_data(tmp_path, monkeypat
 
 def test_a_labelled_feature_opens_a_design_needed_card_and_starts_nothing(tmp_path, monkeypatch):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
     assert tick() == 0
     assert not any(c[0] == "launch_run" for c in calls)
     record = json.loads((core.intake_dir() / "t_abc123" / "needed.json").read_text())
@@ -1213,7 +1213,7 @@ def test_a_labelled_feature_opens_a_design_needed_card_and_starts_nothing(tmp_pa
 
 def test_a_second_tick_leaves_a_waiting_design_needed_card_alone(tmp_path, monkeypatch, capsys):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60, done=("t_cue",))
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60, done=("t_cue",))
     core.save_json(core.intake_dir() / "t_abc123" / "needed.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
                     "cue": "t_cue"})
@@ -1224,7 +1224,7 @@ def test_a_second_tick_leaves_a_waiting_design_needed_card_alone(tmp_path, monke
 
 def test_an_issue_a_live_run_names_gets_no_card(tmp_path, monkeypatch, capsys):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
     core.save_json(config.data_dir() / "runs" / "t_run" / "run.json", {"repo": REPO, "issue": 397})
     assert tick() == 0
     assert not kanban_calls(calls, "create")
@@ -1233,7 +1233,7 @@ def test_an_issue_a_live_run_names_gets_no_card(tmp_path, monkeypatch, capsys):
 
 def test_a_design_needed_record_is_closed_when_its_issue_leaves_the_list(tmp_path, monkeypatch, capsys):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
     old = core.intake_dir() / "t_old" / "needed.json"
     core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 900, "title": "Gone", "event": 1, "cue": "t_cue900"})
     assert tick() == 0
@@ -1242,9 +1242,9 @@ def test_a_design_needed_record_is_closed_when_its_issue_leaves_the_list(tmp_pat
     assert f"{REPO}#900: design-needed card closed, the issue left the list" in capsys.readouterr().out
 
 
-def test_a_failed_hand_off_blocks_the_card(tmp_path, monkeypatch):
+def test_a_failed_run_start_blocks_the_card(tmp_path, monkeypatch):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, launch=core.LaunchError("--role needs the sandbox runtime"),
+    start_run(tmp_path, monkeypatch, calls, launch=core.LaunchError("--role needs the sandbox runtime"),
                labels=("bug",))
     assert tick() == 1
     [block] = blocks([c for c in calls if isinstance(c, list)])
@@ -1256,17 +1256,17 @@ def test_dry_run_names_the_route(tmp_path, monkeypatch, capsys):
     calls = []
     (tmp_path / "bug").mkdir()
     (tmp_path / "feature").mkdir()
-    handed_off(tmp_path / "bug", monkeypatch, calls, labels=("bug",))
+    start_run(tmp_path / "bug", monkeypatch, calls, labels=("bug",))
     assert tick(dry_run=True) == 0
-    assert "would hand off as a bug" in capsys.readouterr().out
-    handed_off(tmp_path / "feature", monkeypatch, calls)
+    assert "would start a bug run" in capsys.readouterr().out
+    start_run(tmp_path / "feature", monkeypatch, calls)
     assert tick(dry_run=True) == 0
     assert "would ask for a design" in capsys.readouterr().out
 
 
 def test_a_relabelled_bug_whose_earlier_run_is_done_gets_a_branch_of_its_own(tmp_path, monkeypatch):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_old",))
+    start_run(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_old",))
     core.save_json(config.data_dir() / "runs" / "t_old" / "run.json",
                    {"card": "t_old", "repo": REPO, "issue": 397, "branch": "muster/397"})
     assert tick() == 0
@@ -1276,7 +1276,7 @@ def test_a_relabelled_bug_whose_earlier_run_is_done_gets_a_branch_of_its_own(tmp
 
 def test_a_design_needed_card_whose_cue_was_never_sent_is_sent_on_the_next_tick(tmp_path, monkeypatch, capsys):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60)
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60)
     core.save_json(core.intake_dir() / "t_abc123" / "needed.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
                     "cue": None})
@@ -1289,7 +1289,7 @@ def test_a_design_needed_card_whose_cue_was_never_sent_is_sent_on_the_next_tick(
 
 def test_a_failed_design_needed_card_blocks_a_watched_card(tmp_path, monkeypatch):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS,
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS,
                fail_on=lambda argv: argv[:2] == ["hermes", "kanban"] and argv[4] == "create"
                and "design-needed:t_abc123" in argv)
     assert tick() == 1
@@ -1302,7 +1302,7 @@ def test_a_failed_design_needed_card_blocks_a_watched_card(tmp_path, monkeypatch
 
 def test_a_newer_design_needed_record_for_the_same_issue_closes_the_older_one(tmp_path, monkeypatch, capsys):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
     old = core.intake_dir() / "t_old" / "needed.json"
     core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 1,
                          "cue": "t_cueold"})
@@ -1312,34 +1312,34 @@ def test_a_newer_design_needed_record_for_the_same_issue_closes_the_older_one(tm
     assert f"{REPO}#397: design-needed card t_old closed, replaced by t_abc123" in capsys.readouterr().out
 
 
-def test_a_handed_off_bug_run_is_not_dispatched_again_under_the_same_label_event(tmp_path, monkeypatch, capsys):
+def test_a_started_bug_run_is_not_dispatched_again_under_the_same_label_event(tmp_path, monkeypatch, capsys):
     # Its card done, then retired or archived: create would make a new card for the same event.
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_abc123",))
+    start_run(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_abc123",))
     assert tick() == 0
     core.save_json(config.data_dir() / "runs" / "t_abc123" / "run.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "branch": "muster/397"})
     assert tick() == 0
     assert len([c for c in calls if c[0] == "launch_run"]) == 1
-    assert "already handed off to run t_abc123; a new label event is needed" in capsys.readouterr().out
+    assert "already started run t_abc123; a new label event is needed" in capsys.readouterr().out
 
 
 def test_a_design_run_is_not_asked_for_again_under_the_same_label_event(tmp_path, monkeypatch, capsys):
     # launch --design --issue took the record's card; that run's card done, then archived: create makes a new card.
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, done=("t_abc123",))
+    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, done=("t_abc123",))
     assert tick() == 0
     core.save_json(config.data_dir() / "runs" / "t_abc123" / "run.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "branch": "muster/397"})
     calls.clear()
     assert tick() == 0
     assert not [c for c in kanban_calls(calls, "create")]
-    assert "already handed off to run t_abc123; a new label event is needed" in capsys.readouterr().out
+    assert "already started run t_abc123; a new label event is needed" in capsys.readouterr().out
 
 
 def test_a_relabel_that_takes_the_bug_route_closes_the_older_design_needed_record(tmp_path, monkeypatch, capsys):
     calls = []
-    handed_off(tmp_path, monkeypatch, calls, labels=("bug",))
+    start_run(tmp_path, monkeypatch, calls, labels=("bug",))
     old = core.intake_dir() / "t_old" / "needed.json"
     core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 1,
                          "cue": "t_cueold"})

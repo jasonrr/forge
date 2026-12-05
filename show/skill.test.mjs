@@ -101,13 +101,13 @@ test('--into links into the folder named', () => {
   assert.notEqual(pack(HOME, '--into').status, 0)
 })
 
-test('the bot skill states the answer rule, the wake and the hand-off', () => {
+test('the bot skill states the answer rule, the wake and the run start', () => {
   const skill = readFileSync(join(ROOT, 'openmausbot/forge-muster/SKILL.md'), 'utf8')
   assert.match(skill, /^---\nname: forge-muster\ndescription: .+\n---\n/)
-  for (const words of ['their own request', 'muster status --json', 'hermes muster status --json', 'muster decisions answer', 'forge-coordinate', '--role', 'every 5 minutes', '"Sandboxed", "handed off"']) {
+  for (const words of ['their own request', 'muster status --json', 'hermes muster status --json', 'muster decisions answer', 'forge-coordinate', '--role', 'every 5 minutes', '"Sandboxed", "sandboxed run"']) {
     assert.ok(skill.includes(words), `the bot skill lacks ${words}`)
   }
-  for (const words of ['gh pr merge', 'forge-start', 'forge-plan', 'forge-debug', 'prompts/standards', 'muster wait', '"hand it off"']) {
+  for (const words of ['gh pr merge', 'forge-start', 'forge-plan', 'forge-debug', 'prompts/standards', 'muster wait']) {
     assert.ok(!skill.includes(words), `the bot skill must not say ${words}`)
   }
   assert.doesNotMatch(skill, /^WAKE$/m)
@@ -121,7 +121,7 @@ test('the bot skill keeps watching when a status command fails', () => {
   assert.ok(!skill.includes('missing or fails is a backend this machine does not use'))
   assert.match(skill, /failing, not unused/)
   assert.match(skill, /keep the schedule/)
-  assert.match(skill, /Delete it only when every backend you handed work off on has answered/)
+  assert.match(skill, /Delete it only when every backend you started a run on has answered/)
 })
 
 test("the bot skill's watching rules win over coordinate's", () => {

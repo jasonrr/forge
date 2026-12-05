@@ -80,19 +80,19 @@ export function runFor(list, { root, nwo }, branch) {
   const same = (list ?? []).filter((r) => r.branch === branch).sort((a, b) => b.at - a.at); // a re-launch leaves the older run listed
   return same.find((r) => root && r.clone === root) ?? same.find((r) => sameRepo(r.repo, nwo)) ?? null;
 }
-// What a row says about a run, as the segments of one line, in the merge design's words (point 7): "handed off", or "not locked in" for a run
+// What a row says about a run, as the segments of one line, in the merge design's words (point 7): "sandboxed run", or "not locked in" for a run
 // of the old builder; blocked: the engine's reason when the launch or setup failed; task n of m (the PR checklist first, else the pipeline's
 // count); the step or role while nothing waits on the human and nothing is blocked; the engine's own state text; then the coordinator's recommendation.
 export function runLine(t) {
   const r = t.run, p = t.progress?.total ? t.progress : r.tasks, ask = t.requests?.length || r.state === "waiting";
   const rec = (t.requests ?? []).find((q) => q.recommended)?.recommended;
-  return [r.lockedIn ? "handed off" : "not locked in", r.blocked ? `blocked: ${r.blocked}` : null, p?.total ? `task ${Math.min(p.done + 1, p.total)} of ${p.total}` : null,
+  return [r.lockedIn ? "sandboxed run" : "not locked in", r.blocked ? `blocked: ${r.blocked}` : null, p?.total ? `task ${Math.min(p.done + 1, p.total)} of ${p.total}` : null,
     ask || r.blocked ? null : r.step ?? r.role, r.text, rec ? `reviewed: ${rec}` : null].filter(Boolean);
 }
 function group(t) {
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
-  if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // handed off: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
+  if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // a run: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
   if (merged && t.requests?.some(releaseAsk)) return "needs"; // a release request on merged work (task 4)
   if (t.pr?.state === "OPEN" && !t.pr.isDraft) return "needs";
   if (st.includes("working")) return "flight";
@@ -139,7 +139,7 @@ export function pickAgent(list, agents = []) {
   return ok[0] ?? null;
 }
 
-// --- the hand-off engine (muster). Surface API v1: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
+// --- the run engine (muster). Surface API v1: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
 export const MUSTER_API = 1;
 const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
 // One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
@@ -199,7 +199,7 @@ export function musterView(entry) {
   return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
 // Each configured backend whose last read failed, for the health indicator. A person reads these, so they name what failed, not the product.
-export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `${b === "hermes" ? "hand-off through Hermes" : "hand-off"}: ${entry[b].error}`);
+export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `${b === "hermes" ? "run start through Hermes" : "run start"}: ${entry[b].error}`);
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
@@ -241,35 +241,35 @@ export function confirmOf(req, j, run) {
   return null;
 }
 
-// Kinds that have locked-in roles (engine/muster/roles.py ROLE_KINDS). On the herdr TUI and Orca the engine refuses a pi or omp hand-off before any card, and Home shows that line.
+// Kinds that have locked-in roles (engine/muster/roles.py ROLE_KINDS). On the herdr TUI and Orca the engine refuses a pi or omp run start before any card, and Home shows that line.
 const ROLE_KINDS = new Set(["claude", "codex", "pi", "omp"]);
 // Whether "Sandboxed" is drawn: an engine answers on that machine and the agent's kind has roles. False: Start offers only Full access.
-export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
+export const canStartRun = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind);
 // Start's two questions (docs/decisions/2026-12-01-decide-together.md), in the order drawn, each answer as [key, label, what happens].
 // Full access and Sandboxed are the skills' answers too (docs/decisions/2026-12-01-full-access-sandboxed.md); build-with: keeps its values.
 export const WHERE = "Where does it work?";
-export const WAYS = [["together", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
-  ["handed-off", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]];
+export const WAYS = [["full-access", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
+  ["sandboxed", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]];
 export const MODE_Q = "How much may it decide without you?";
 export const MODES = [["ask", "Ask", "It asks you each question."],
   ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
   ["yolo", "Yolo", "It also merges when the tests and the review pass."]];
 // The first `<name>: ` line of a dev-loop file decides, as in the skills and the hook; a value not in the list is null.
 const setting = (text, name, values) => { const v = new RegExp(`^${name}: (.*)$`, "m").exec(text ?? "")?.[1]; return values.includes(v) ? v : null; };
-// The answer a repo preselects: the exact line `build-with: together|handed-off` of its dev-loop file (the setup skill writes it); null when absent.
-export const buildWith = (text) => setting(text, "build-with", ["together", "handed-off"]);
-// The mode a repo hands off at: the exact line `mode: ask|auto|yolo` of its dev-loop file; null when absent.
+// The answer a repo preselects: the exact line `build-with: full-access|sandboxed` of its dev-loop file (the setup skill writes it); null when absent.
+export const buildWith = (text) => setting(text, "build-with", ["full-access", "sandboxed"]);
+// The mode a repo starts runs at: the exact line `mode: ask|auto|yolo` of its dev-loop file; null when absent.
 export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
-// The answers Start runs with: the person's pick, else the repo's line (build-with: handed-off picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
-export const wayOf = (pick, line) => pick ?? (line === "handed-off" ? "handed-off" : "together");
-export const REFUSED = "That agent cannot take a hand-off yet. Pick another, or choose Full access.";
-// The Start dialog's whole choice. offer: "Sandboxed" is drawn for `kind`. key: what Start runs (handed-off only while offered and wanted).
+// The answers Start runs with: the person's pick, else the repo's line (build-with: sandboxed picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
+export const wayOf = (pick, line) => pick ?? (line === "sandboxed" ? "sandboxed" : "full-access");
+export const REFUSED = "That agent cannot start a run yet. Pick another, or choose Full access.";
+// The Start dialog's whole choice. offer: "Sandboxed" is drawn for `kind`. key: what Start runs (sandboxed only while offered and wanted).
 // refused: the question was drawn for the Start button's agent (startKind) with Sandboxed wanted, and `kind`, picked from the menu, has no roles.
 export function startWay({ muster, startKind, kind, pick = null, line = null }) {
-  const shown = canHandOff({ muster, kind: startKind });
-  const want = shown ? wayOf(pick, line) : "together"; // no question drawn for the Start button's agent: always together
-  const offer = canHandOff({ muster, kind });
-  return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && shown };
+  const shown = canStartRun({ muster, kind: startKind });
+  const want = shown ? wayOf(pick, line) : "full-access"; // no question drawn for the Start button's agent: always full-access
+  const offer = canStartRun({ muster, kind });
+  return { offer, key: offer && want === "sandboxed" ? "sandboxed" : "full-access", refused: !offer && want === "sandboxed" && shown };
 }
 export const modeFor = (pick, fileMode) => pick ?? fileMode ?? "ask";
 // The line under "Sandboxed": what the agent will do, from what the window can see. The agent reads the text and may route another way.
@@ -279,16 +279,16 @@ export function sandboxedLine({ issue = null, draft = null } = {}) {
   return "It writes the design with you in a tab first. After your yes, it builds sandboxed.";
 }
 // What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes
-// (kindFor), given only for Sandboxed, which adds --hand-off; null for Full access, which sends --build-with together (a repo with build-with: handed-off must not undo the pick). alsoIssue: the brief asks for an issue too.
+// (kindFor), given only for Sandboxed, which adds --sandboxed; null for Full access, which sends --build-with full-access (a repo with build-with: sandboxed must not undo the pick). alsoIssue: the brief asks for an issue too.
 export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null }) {
-  const flags = `--mode ${mode}${agent ? ` --hand-off --agent ${agent}` : " --build-with together"}`;
+  const flags = `--mode ${mode}${agent ? ` --sandboxed --agent ${agent}` : " --build-with full-access"}`;
   if (issue) return `#${issue.number} ${flags}`;
   const extra = brief.trim();
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
 }
-// `launch` arguments of a hand-off (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
+// `launch` arguments of a run start (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
 // file's absolute path. `=` keeps a title or a test command that starts with "-". issue: its number, only when that engine's launch takes --issue.
-export function handOffArgv({ root, branch, title, from, file, verify = "", kind, issue = null, mode = null }) {
+export function runArgv({ root, branch, title, from, file, verify = "", kind, issue = null, mode = null }) {
   const start = { design: ["--design", file], plan: ["--plan", file], job: ["--brief", file, "--role", "coder", `--verify=${verify.trim()}`], bug: ["--bug", file] }[from];
   return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : []), ...(mode && mode !== "ask" && from !== "job" ? ["--mode", mode] : [])];
 }
@@ -432,7 +432,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
       if (!t.merged && r.nwo) for (const n of t.closes ?? []) built.add(`${r.nwo}#${n}`.toLowerCase());
     }
     for (const d of r.drafts ?? []) {
-      if (r.tracks.some((t) => t.run && t.run.state !== "finished" && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // handed off: the engine removes the draft when the launch ends, and the plan's header may name another branch
+      if (r.tracks.some((t) => t.run && t.run.state !== "finished" && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // a run started: the engine removes the draft when the launch ends, and the plan's header may name another branch
       items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
     }
   }
