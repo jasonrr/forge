@@ -655,3 +655,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## glossary-start-a-run (PR #317, 2026-12-05)
 - A rename that brings in a new project word (Sandboxed) can collide with an older banned-word test (`engine/tests/test_prompts.py` banned "sandboxed") → grep the tests for ban lists of the new word when planning a rename.
+- A clean-break rename of saved file names and keys leaves a window between merge and the migration script where timers read the new names only (duplicate run, wrong hold state) → a plan for such a rename names stopping the muster timers before the pull, in its PR note.
