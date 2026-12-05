@@ -23,9 +23,12 @@ END = r"""(?:[\x60'"\s;]|\\[nr]|$)"""
 CARD_ENDS = (r"(?!\w)", r"(?![\w+/])")
 # An approval card must show each command it asks about. So each `[redacted]` hides one word, and a hidden part stops
 # where a shell could start a command: at an operator or an expansion. A `|` before 32 letters and digits is in a key.
-# A whole private key block is the exception: `found` hides all of it.
+# A private key block is the exception: `found` hides all of it when only key text stands between its markers.
 RUNS = re.compile(r"[;&()<`]|>(?![-+]?[ \t]*\n)|\|(?![-+]?[ \t]*\n|\w{32})|\$[({]|\$IFS")
 WORDS = re.compile(r"\S+")
+BLOCK = re.compile(r"-----BEGIN[ A-Z0-9_-]*?-----(.*)-----END[ A-Z0-9_-]*-----", re.I | re.S)
+# One line of key text: base64, its checksum, nothing, or a header. A header holds no shell operator.
+KEY_LINE = re.compile(r"=?[A-Za-z0-9+/]*={0,2}|[A-Za-z][\w-]*:(?: [^;&|`$<>]*)?")
 TOKEN = re.compile(r"\\.|\[\^?\]?(?:\\.|\[:\w+:\]|[^\]\\])*\]|\(\?i\)|[()|]", re.S)
 # Characters that show nothing and are in no class `hidden` reads: fillers, joiners and variation selectors.
 BLANK = re.compile("[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0000-\U000e0fff]")
@@ -76,6 +79,13 @@ def hidden(character):
                                         or bool(BLANK.match(character)))
 
 
+def key_block(text):
+    """True for a private key block with nothing but key text between its markers."""
+    block = BLOCK.fullmatch(text)
+    # a line ends with a line break, or with a written `\\n` or `\\r`
+    return bool(block) and all(KEY_LINE.fullmatch(line.strip()) for line in re.split(r"\n|\\[nr]", block[1]))
+
+
 def found(text):
     """The (start, end) of each secret in the text."""
     text = text.replace("\r", " ")  # many `\r` keep the curl rules busy for minutes
@@ -89,8 +99,9 @@ def found(text):
             if match[at] and entropy(match[at]) >= least:
                 matches.append(match.span(at))
     for start, end in matches:
-        if text[start:start + 10].upper() == "-----BEGIN":  # a private key block, hidden whole: a header such as
-            yield start, end  # `(GNU/Linux)` would stop `RUNS` before the key data
+        if text[start:start + 10].upper() == "-----BEGIN":  # a private key block, hidden whole or not at all: a
+            if key_block(text[start:end]):  # header such as `(GNU/Linux)` would stop `RUNS` before the key data
+                yield start, end
             continue
         stop = RUNS.search(text, start, end)
         yield from (word.span() for word in WORDS.finditer(text, start, stop.start() if stop else end))

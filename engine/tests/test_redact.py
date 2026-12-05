@@ -106,6 +106,17 @@ def test_a_key_block_is_hidden_whole(header, end):
     assert redact.secrets(f"echo '{block}' > k") == "echo '[redacted]' > k"
 
 
+@pytest.mark.parametrize("text", [
+    f"echo '{BEGIN}'; rm -rf ~/work; echo {MIX[:40]}; echo '{FINISH}'",
+    f"echo '{BEGIN}'; rm -rf ~/work; echo {MIX[:40]}; echo '{BEGIN}'",
+    f"echo '{BEGIN}'\nrm -rf ~/work\necho {MIX[:40]}\necho '{FINISH}'",
+    f"echo '{BEGIN}'\nrm -rf ~/work\necho {MIX[:40]}\necho '{BEGIN}'",
+    f"{BEGIN}\nNote: x; rm -rf ~/work\n{MIX[:64]}\n{FINISH}",
+], ids=["one-line", "two-begins", "lines", "two-begins-lines", "after-a-header-name"])
+def test_a_command_between_key_markers_is_shown(text):
+    assert "rm -rf ~/work" in redact.secrets(text)
+
+
 @pytest.mark.parametrize("after", ["-" * 5000, "\n" * 3000, "a" * 20000], ids=["dashes", "empty-lines", "letters"])
 def test_a_long_input_after_a_marker_does_not_stop_muster(after):
     redact.rules()  # reading the rule file once is not what this times
