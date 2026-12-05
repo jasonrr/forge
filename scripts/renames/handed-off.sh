@@ -11,7 +11,10 @@
 # A JSON file it cannot read or parse is reported on stderr and skipped. A repository that is not a directory stops the
 # script (exit 2) before anything changes.
 # Run it while no muster run works: it takes no lock. A dev-loop file is tracked: commit the change in that
-# repository yourself. Safe to run twice.
+# repository yourself. The dev-loop file the skills and Home read is main's copy (hooks/dev-loop.sh), so after the
+# script changes a dev-loop file, commit that change and get it onto main. A line with Windows line ends (\r) is
+# rewritten too and keeps its \r. When an intake/<card> folder holds both handed.json and started.json, both are left
+# untouched and the folder is named on stderr (the newer started.json came from the new engine). Safe to run twice.
 set -euo pipefail
 for repo in "$@"; do
   [ -d "$repo" ] || { echo "handed-off.sh: no such repository: $repo" >&2; exit 2; }
@@ -21,6 +24,10 @@ for root in "${MUSTER_HOME:-$HOME/.muster}/data" "$hh/plugin-data/muster" "$hh"/
   [ -d "$root/intake" ] || continue
   for f in "$root"/intake/*/handed.json; do
     [ -f "$f" ] || continue
+    if [ -e "${f%handed.json}started.json" ]; then
+      echo "skipped $(dirname "$f"): holds both handed.json and started.json" >&2
+      continue
+    fi
     mv "$f" "${f%handed.json}started.json"
     echo "renamed $f"
   done
@@ -51,9 +58,10 @@ done
 for repo in "$@"; do
   for f in "$repo/.claude/dev-loop.md" "$repo/.claude/tally-dev-loop.md"; do
     [ -f "$f" ] || continue
-    if grep -q -E '^build-with: (together|handed-off)$' "$f"; then
+    cr=$(printf '\r')
+    if grep -q -E "^build-with: (together|handed-off)${cr}?\$" "$f"; then
       tmp=$(mktemp)
-      sed -e 's/^build-with: together$/build-with: full-access/' -e 's/^build-with: handed-off$/build-with: sandboxed/' "$f" > "$tmp"
+      sed -E -e "s/^build-with: together(${cr}?)\$/build-with: full-access\1/" -e "s/^build-with: handed-off(${cr}?)\$/build-with: sandboxed\1/" "$f" > "$tmp"
       cat "$tmp" > "$f"
       rm -f "$tmp"
       echo "renamed the line in $f"
