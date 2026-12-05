@@ -43,7 +43,8 @@ if os.path.isdir(old):
 for pattern in ("decisions/*.json", "decisions/archive/*.json", "runs/*/conversation.json", "release/untold/*.json"):
     for p in sorted(glob.glob(os.path.join(root, pattern))):
         try:
-            data = json.load(open(p))
+            with open(p) as f:
+                data = json.load(f)
         except (OSError, ValueError) as e:
             print("skipped %s: %s" % (p, e), file=sys.stderr)
             continue
@@ -51,6 +52,8 @@ for pattern in ("decisions/*.json", "decisions/archive/*.json", "runs/*/conversa
             data = {("run_card" if k == "ledger" else k): v for k, v in data.items()}
             with open(p + ".tmp", "w") as out:
                 out.write(json.dumps(data))
+                out.flush()
+                os.fsync(out.fileno())
             os.replace(p + ".tmp", p)
             print("renamed the key in", p)
 PY

@@ -1199,7 +1199,7 @@ def test_an_unreported_failure_does_not_hold_a_later_wait(board, monkeypatch, tm
     assert board["cards"]["t_wait1"] == "blocked" and runs.pending("t_abc123") == []
 
 
-# -- run topics (#24): every card of a run is subscribed in its run_card's conversation ----------------
+# -- run topics (#24): every card of a run is subscribed in its run card's conversation ----------------
 
 def test_a_wait_card_and_a_review_card_subscribe_in_the_run_cards_conversation(board, monkeypatch, tmp_path):
     seen = []

@@ -181,7 +181,7 @@ def deliver(run, entry):
     """One saved event's kanban moves, each read back. Returns the card whose notifier event must be
     acked, or None when the move raised none. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
-    if event == "ended":  # before the archived check: an archived run_card's wait card closes too
+    if event == "ended":  # before the archived check: an archived run card's wait card closes too
         events.close_wait(directory, event)
         if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
             (directory / "idle.json").unlink(missing_ok=True)

@@ -95,7 +95,7 @@ For a GUI. It reads `status --json` and calls the CLI. It polls on its own refre
 
 For chat with buttons. It is a Python module meeting the channel contract, run by a channel host. It lives in `engine/muster/channels/`. Members: Slack and Telegram, hosted by the Hermes gateway.
 
-The contract is the docstring of `engine/muster/channels/__init__.py`, and its host interface is the section "The host" there. The engine also reaches Hermes outside that interface for the run card, the notifier, profiles and redaction, as that section's last paragraph lists.
+The contract is the docstring of `engine/muster/channels/__init__.py`, and its host interface is the section "The host" there. The engine also reaches Hermes outside that interface for the backend, the notifier, profiles and redaction, as that section's last paragraph lists.
 
 ## Checklist for a new surface
 

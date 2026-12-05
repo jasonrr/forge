@@ -1436,7 +1436,7 @@ def test_a_card_whose_subscription_does_not_move_is_retried_before_the_repair_is
     found_gone(forum)
     tick(forum, 0)  # a new topic
     new = conversation.load("led1")["thread_id"]
-    tick(forum, 0)  # the repair: w1 moves, the run_card's subscribe fails
+    tick(forum, 0)  # the repair: w1 moves, the run card's subscribe fails
     ref = conversation.load("led1")
     assert ref["moved"] == new and ref["migrating"] == ["led1"] and ref.get("repaired") is None
     assert forum.subs.deliver("w1") == [new] and forum.subs.deliver("led1") == [old]  # not claimed as moved
@@ -1493,7 +1493,7 @@ def test_topic_notices_bind_to_the_run_not_its_readable_title(forum):
 def test_a_notice_whose_name_matches_two_runs_is_ignored(forum):
     forum.adapter.creates = ["lost", "lost"]
     requested("ledA", "same")
-    requested("ledB", "same")  # cannot happen with run_card-tagged names; refused if it ever does
+    requested("ledB", "same")  # cannot happen with run-card-tagged names; refused if it ever does
     tick(forum, 0)
     run(telegram.topic_created(fh.topic_notice(GROUP_CHAT, 41, "same"), None))
     assert conversation.load("ledA")["state"] == conversation.load("ledB")["state"] == "creating"

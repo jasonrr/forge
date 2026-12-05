@@ -187,7 +187,7 @@ def approval_slot(req):
 
 
 def stale_others(run_card, kinds, keep, why):
-    """Stale the run_card's other `open` requests of these kinds; `keep` is the one that stays."""
+    """Stale the run card's other `open` requests of these kinds; `keep` is the one that stays."""
     for req in for_run_card(run_card):
         if req["kind"] in kinds and req["id"] != keep and req["status"] == "open":
             transition(req["id"], ("open",), "stale", outcome=why)
@@ -546,7 +546,7 @@ def design_card(run, n, choice, feedback, reason):
 def recommend_design(args):
     """`hermes muster recommend-design`: print the id of the open `design` request, or the refusal on stderr and 1.
 
-    Bound to the reviewed version: refused unless it is the run_card's newest and its saved text has that hash."""
+    Bound to the reviewed version: refused unless it is the run card's newest and its saved text has that hash."""
     core.prepare_env()
     config.require()
     try:

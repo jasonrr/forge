@@ -193,13 +193,13 @@ def close_wait(git_dir, event):
 
 
 def proposals(card):
-    """A run_card's proposal versions, v<n>.md, and `armed`: the version the next question carries.
+    """A run card's proposal versions, v<n>.md, and `armed`: the version the next question carries.
     In the data dir, not the git dir: a version must still resolve after cleanup removes the worktree."""
     return config.data_dir() / "runs" / card / "proposals"
 
 
 def versions(card):
-    """The run_card's saved proposal version numbers, oldest first."""
+    """The run card's saved proposal version numbers, oldest first."""
     return sorted(int(p.stem[1:]) for p in proposals(card).glob("v*.md") if p.stem[1:].isdigit())
 
 
@@ -569,7 +569,7 @@ def hook(args):
         if not path.exists():
             if event != "done":
                 return 0
-            now = status(card)  # an archived run_card's entry is dropped, not completed
+            now = status(card)  # an archived run card's entry is dropped, not completed
             if now != "done":
                 raise core.CommandError(f"done: card {card} is {now}; complete it by hand")
             print(f"done: card {card} -> done")

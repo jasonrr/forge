@@ -144,9 +144,9 @@ def list_(args):
     for b in out.get("blocked", []):
         print(f"blocked {b['card']} {json.dumps(b['title'])} {b['block_kind']} {json.dumps(b['reason'])}")
     if any(r["kind"] == "design" for r in out.get("reviews", [])):
-        print("Next: muster recommend-design <run_card> --proposal v<n>:<sha> --choice approve|revise|judgment --review FILE")
+        print("Next: muster recommend-design <run card> --proposal v<n>:<sha> --choice approve|revise|judgment --review FILE")
     if any(r["kind"] == "build" for r in out.get("reviews", [])):
-        print("Next: muster recommend <run_card> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
+        print("Next: muster recommend <run card> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
               "--activation FILE")
     if any(r["kind"] == "design-needed" for r in out.get("reviews", [])):
         print("Next: write the design with the human, then muster launch --cwd CLONE --title TITLE --design FILE --issue N")
