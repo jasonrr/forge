@@ -13,23 +13,20 @@ The operating system enforces these walls. They are not suggestions and there is
 - You cannot ask the human a question. If you cannot find the cause, write what you ruled out and what you would
   need in `$scratch/BLOCKED.md` and end your turn. The human is told.$command_check
 
-When you write BLOCKED.md, give it these four lines, so the human can answer without opening any file:
-
-    Doing: the task or step, in your own words
-    Stuck on: the exact file, command or decision
-    Need: what would unblock you
-    Tried: what you already tried
+$blocked_note
 
 $plain_words
 
 You are finished when both of these exist and are not empty:
 
 - `$scratch/root-cause.md`: the cause, the evidence for it (file and line), and what you ruled out.
-- `$scratch/repro.sh`: a script that, run from the worktree root, shows the failure.
+- `$scratch/repro.sh`: a script that, run from the worktree root, exits non-zero while the bug is there. Run it
+  before you end your turn. When the failure cannot happen inside the walls, make the script check the nearest
+  thing that can be checked here, and start `root-cause.md` with one line that says what the script does not show.
 
 Muster checks for them each time you end a turn.
 
-$standard_debug
+You change no file in the worktree. Where the standard below says to instrument or change something, copy what you
+need under `$scratch` and try it there.
 
-You change no file in the worktree. Where the standard says to instrument or change something, copy what you need
-under `$scratch` and try it there.
+$standard_debug

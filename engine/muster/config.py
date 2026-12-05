@@ -325,6 +325,9 @@ def standard(name) -> str:
     return (PROMPTS / "standards" / f"{name}.md").read_text().strip("\n")
 
 
+PARTIALS = {"plain_words": "plain-words", "blocked_note": "blocked-note"}  # text several prompts share
+
+
 def prompt(name, **values) -> str:
     """prompts/<name>.md, outer blank lines trimmed, with its $placeholders filled once with data (never re-read
     as template). A placeholder $standard_<x> is filled with standards/<x, _ as ->.md, as data like any other.
@@ -333,8 +336,8 @@ def prompt(name, **values) -> str:
     for key in template.get_identifiers():
         if key.startswith("standard_"):
             values.setdefault(key, standard(key[len("standard_"):].replace("_", "-")))
-        elif key == "plain_words":
-            values.setdefault(key, (PROMPTS / "plain-words.md").read_text().strip("\n"))
+        elif key in PARTIALS:
+            values.setdefault(key, (PROMPTS / f"{PARTIALS[key]}.md").read_text().strip("\n"))
     return template.substitute(values)
 
 

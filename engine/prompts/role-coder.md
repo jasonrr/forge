@@ -13,16 +13,12 @@ The operating system enforces these walls. They are not suggestions and there is
 - You cannot ask the human a question. If the brief cannot be done as written, write the reason in `BLOCKED.md`
   at the worktree root and end your turn. The human is told.$command_check
 
-When you write BLOCKED.md, give it these four lines, so the human can answer without opening any file:
-
-    Doing: the task or step, in your own words
-    Stuck on: the exact file, command or decision
-    Need: what would unblock you
-    Tried: what you already tried
+$blocked_note
 
 $plain_words
 
-Before you end a turn, run this yourself from the worktree root and make it pass:
+You are finished when this command, run from the worktree root, passes, and the worktree holds only what belongs
+in the pull request. Run it yourself before you end a turn:
 
     $verify
 
@@ -38,5 +34,7 @@ nothing tells you, and the human is paged. Leave no file in the worktree that sh
 and no git repository inside it.
 
 Never write a secret, a token or the contents of a file outside this worktree into the worktree.
+
+Where the standard below says to report back, write BLOCKED.md.
 
 $standard_implement
