@@ -1,7 +1,7 @@
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, statSync, utimesSync, renameSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, chmodSync, readdirSync, statSync, utimesSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import fs from 'node:fs'
@@ -10,7 +10,9 @@ import { stemOf, plan, diffCommand, buildPage, due, pickerRows, pickedFrom, pick
 
 const SHOW = new URL('./show.mjs', import.meta.url).pathname
 const VERSION = String(Math.floor(statSync(SHOW).mtimeMs / 1000))
-const tmp = () => mkdtempSync(join(tmpdir(), 'forge-show-'))
+const made = []
+const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'forge-show-')); made.push(d); return d }
+after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }) })
 
 test('stemOf', () => assert.equal(stemOf('mbp-dev/T2', 'chart'), 'mbp-dev-t2-chart'))
 
