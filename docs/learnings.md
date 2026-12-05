@@ -677,3 +677,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## paused-needs-branch (PR #330, 2026-12-05)
 
 - A test fixture that adds only a body to an issue meant to read as paused → it does not count, because the paused test needs the label or a `Paused:` title as well; give fixtures every field the predicate reads.
+- A skill that restates a predicate from code in its own words (here `pausedBranch`) → it drops a clause (the branch-name check) and the two disagree; when a plan copies a predicate into a skill, copy every clause or point at the code.
