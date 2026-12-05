@@ -669,3 +669,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## glossary-run-card (PR #324, 2026-12-05)
 - A surface API number is also pinned in prose skills (openmausbot/forge-muster/SKILL.md said 1 while the engine said 2) → the plan's API-number grep must cover openmausbot/, or the bot refuses every status after a bump.
 - A rename script run after the new engine started finds files in both the old and new folder (a fresh .lock) → it must say what it leaves instead of removing the old folder silently.
+
+## glossary-last-sweep (PR #328, 2026-12-05)
+
+- A review diff written into the worktree (`.review.diff`) holds the retired words it removes → `bash hooks/glossary.test.sh` fails on it for every reviewer; write the diff outside the tree (the scratchpad) or delete it before a reviewer runs the guard.

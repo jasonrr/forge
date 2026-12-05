@@ -221,7 +221,7 @@ def test_a_question_card_shows_agent_text_as_hermes_shows_its_own_clarify(world)
     assert decisions.load(req["id"])["choices"] == [[label, "No"]]
 
 
-def test_release_cards(cards, monkeypatch):
+def test_release_requests(cards, monkeypatch):
     """The release requests as a human reads them: the one for a change just merged, the standing one for what waits,
     the fallback for a release that is not live, a merge the rule made, and the status line of each state."""
     def commit(n, title):
