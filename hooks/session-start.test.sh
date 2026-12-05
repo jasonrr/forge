@@ -40,80 +40,80 @@ printf 'routing: on\n' > "$t/nested/sub/.claude/dev-loop.md"
 mkdir -p "$t/sp /.claude" "$t/sp /a"; git -C "$t/sp " init -q
 printf 'routing: on\n' > "$t/sp /.claude/dev-loop.md"
 (cd "$t/sp /a" && env -u CLAUDE_PROJECT_DIR bash "$here/session-start.sh") | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
-# The level line (docs/decisions/2026-12-01-decide-together.md): after the block, only for decide: auto or yolo, only while routing is on.
+# The mode line (docs/decisions/2026-12-01-decide-together.md): after the block, only for mode: auto or yolo, only while routing is on.
 mkdir -p "$t/auto/.claude" "$t/yolo/.claude" "$t/bad/.claude" "$t/offauto/.claude"
-printf 'routing: on\ndecide: auto\n' > "$t/auto/.claude/dev-loop.md"
-printf 'routing: on\ndecide: yolo\n' > "$t/yolo/.claude/dev-loop.md"
-printf 'routing: on\ndecide: always\n' > "$t/bad/.claude/dev-loop.md"
-printf 'routing: off\ndecide: auto\n' > "$t/offauto/.claude/dev-loop.md"
-run "$t/auto" | jq -e '.hookSpecificOutput.additionalContext | test("</dev-loop>\nThis repository.s level is auto[.]\n$")' >/dev/null
-run "$t/yolo" | jq -e '.hookSpecificOutput.additionalContext | test("</dev-loop>\nThis repository.s level is yolo[.]\n$")' >/dev/null
-run "$t/bad" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>") and (test("This repository.s level") | not)' >/dev/null
-run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("This repository.s level") | not' >/dev/null
+printf 'routing: on\nmode: auto\n' > "$t/auto/.claude/dev-loop.md"
+printf 'routing: on\nmode: yolo\n' > "$t/yolo/.claude/dev-loop.md"
+printf 'routing: on\nmode: always\n' > "$t/bad/.claude/dev-loop.md"
+printf 'routing: off\nmode: auto\n' > "$t/offauto/.claude/dev-loop.md"
+run "$t/auto" | jq -e '.hookSpecificOutput.additionalContext | test("</dev-loop>\nThis repository.s mode is auto[.]\n$")' >/dev/null
+run "$t/yolo" | jq -e '.hookSpecificOutput.additionalContext | test("</dev-loop>\nThis repository.s mode is yolo[.]\n$")' >/dev/null
+run "$t/bad" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>") and (test("This repository.s mode") | not)' >/dev/null
+run "$t/new" | jq -e '.hookSpecificOutput.additionalContext | test("This repository.s mode") | not' >/dev/null
 [ -z "$(run "$t/offauto")" ]
-# The level is main's, never the branch's own (issue 191): a tracked file's line as origin/main has it, else the main checkout's untracked file.
+# The mode is main's, never the branch's own (issue 191): a tracked file's line as origin/main has it, else the main checkout's untracked file.
 g="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"; o="$t/own"; mkdir -p "$o/.claude"; git -C "$o" init -q -b main
-lv() { (cd "$1" && bash "$here/dev-loop.sh" | sed -n 's/^decide: //p'); }
-printf 'routing: on\ndecide: auto\n' > "$o/.claude/dev-loop.md"
+lv() { (cd "$1" && bash "$here/dev-loop.sh" | sed -n 's/^mode: //p'); }
+printf 'routing: on\nmode: auto\n' > "$o/.claude/dev-loop.md"
 $g -C "$o" add -f .claude; $g -C "$o" commit -qm a; git -C "$o" update-ref refs/remotes/origin/main HEAD
-git -C "$o" worktree add -q -b raise "$t/raise"; printf 'routing: on\ndecide: yolo\n' > "$t/raise/.claude/dev-loop.md"
+git -C "$o" worktree add -q -b raise "$t/raise"; printf 'routing: on\nmode: yolo\n' > "$t/raise/.claude/dev-loop.md"
 $g -C "$t/raise" commit -qam b
 [ "$(lv "$t/raise")" = auto ]; [ "$(lv "$t/raise/.claude")" = auto ]
-run "$t/raise" | jq -e '.hookSpecificOutput.additionalContext | test("level is auto[.]")' >/dev/null
+run "$t/raise" | jq -e '.hookSpecificOutput.additionalContext | test("mode is auto[.]")' >/dev/null
 $g -C "$o" rm -q --cached .claude/dev-loop.md; $g -C "$o" commit -qm c; git -C "$o" update-ref refs/remotes/origin/main HEAD
-printf 'decide: ask\n' > "$o/.claude/dev-loop.md"
+printf 'mode: ask\n' > "$o/.claude/dev-loop.md"
 [ "$(lv "$t/raise")" = ask ]   # main has no tracked file: the main checkout's own
 rm "$o/.claude/dev-loop.md"; [ -z "$(lv "$t/raise")" ]
 git -C "$t/raise" checkout -q --detach; git -C "$o" checkout -q raise
 [ -z "$(lv "$o")" ]   # the branch is checked out in the main checkout: its tracked file still does not count
 # No remote: the local main decides, and a branch open in the main checkout still does not.
-n="$t/noremote"; mkdir -p "$n/.claude" "$n/sub/.claude"; git -C "$n" init -q -b main; printf 'decide: ask\n' > "$n/.claude/dev-loop.md"
-printf 'decide: auto\n' > "$n/sub/.claude/dev-loop.md"; $g -C "$n" add -f .; $g -C "$n" commit -qm a
-git -C "$n" checkout -q -b up; printf 'decide: yolo\n' > "$n/.claude/dev-loop.md"; $g -C "$n" commit -qam b
+n="$t/noremote"; mkdir -p "$n/.claude" "$n/sub/.claude"; git -C "$n" init -q -b main; printf 'mode: ask\n' > "$n/.claude/dev-loop.md"
+printf 'mode: auto\n' > "$n/sub/.claude/dev-loop.md"; $g -C "$n" add -f .; $g -C "$n" commit -qm a
+git -C "$n" checkout -q -b up; printf 'mode: yolo\n' > "$n/.claude/dev-loop.md"; $g -C "$n" commit -qam b
 [ "$(lv "$n")" = ask ]; [ "$(lv "$n/sub")" = auto ]
 c="$t/case"; git init -q -b main "$c"; $g -C "$c" commit -q --allow-empty -m a; git -C "$c" checkout -q -b up
-mkdir "$c/.Claude"; printf 'decide: yolo\n' > "$c/.Claude/dev-loop.md"; $g -C "$c" add -f .Claude; $g -C "$c" commit -qm b
+mkdir "$c/.Claude"; printf 'mode: yolo\n' > "$c/.Claude/dev-loop.md"; $g -C "$c" add -f .Claude; $g -C "$c" commit -qm b
 [ -z "$(lv "$c")" ]   # macOS opens .Claude as .claude
 # A link on main that stays inside the repository is followed (issue 224); CRLF reads as LF everywhere (issue 192).
-k="$t/link"; git init -q -b main "$k"; mkdir "$k/.claude" "$k/shared"; printf 'routing: on\r\ndecide: auto\r\n' > "$k/shared/d.md"
+k="$t/link"; git init -q -b main "$k"; mkdir "$k/.claude" "$k/shared"; printf 'routing: on\r\nmode: auto\r\n' > "$k/shared/d.md"
 ln -s ../shared/d.md "$k/.claude/dev-loop.md"; $g -C "$k" add -f .; $g -C "$k" commit -qm a
 [ "$(lv "$k")" = auto ]
-run "$k" | jq -e '.hookSpecificOutput.additionalContext | test("level is auto[.]")' >/dev/null
+run "$k" | jq -e '.hookSpecificOutput.additionalContext | test("mode is auto[.]")' >/dev/null
 # Every setting is main's: a branch can switch routing neither on nor off, and a linked worktree gets the main checkout's untracked file.
 w="$t/wt"; git init -q -b main "$w"; $g -C "$w" commit -q --allow-empty -m a; mkdir "$w/.claude"; printf 'routing: on\n' > "$w/.claude/dev-loop.md"
 git -C "$w" worktree add -q -b side "$t/side"
 run "$t/side" | jq -e '.hookSpecificOutput.additionalContext | test("<dev-loop>")' >/dev/null
 # A byte that is not UTF-8 cuts nothing off.
-b="$t/bytes"; mkdir -p "$b/.claude"; printf 'note: caf\351\ndecide: auto\n' > "$b/.claude/dev-loop.md"
-[ "$(cd "$b" && LC_ALL=en_US.UTF-8 bash "$here/dev-loop.sh" | LC_ALL=C sed -n 's/^decide: //p')" = auto ]
+b="$t/bytes"; mkdir -p "$b/.claude"; printf 'note: caf\351\nmode: auto\n' > "$b/.claude/dev-loop.md"
+[ "$(cd "$b" && LC_ALL=en_US.UTF-8 bash "$here/dev-loop.sh" | LC_ALL=C sed -n 's/^mode: //p')" = auto ]
 # Home sends the script's text to another machine.
-[ "$(cd "$k" && bash -c "$(cat "$here/dev-loop.sh")" | sed -n 's/^decide: //p')" = auto ]
+[ "$(cd "$k" && bash -c "$(cat "$here/dev-loop.sh")" | sed -n 's/^mode: //p')" = auto ]
 # A remote nothing was fetched from yet: the local main still decides.
 git -C "$k" remote add origin /nowhere; [ "$(lv "$k")" = auto ]
 # The main remote is named upstream (issue 266): its main decides. A remote with any other name never does: it can be a contributor's fork, or a place the branch was pushed to.
-u="$t/upstream"; git init -q -b main "$u"; mkdir "$u/.claude"; printf 'decide: auto\n' > "$u/.claude/dev-loop.md"; $g -C "$u" add -f .; $g -C "$u" commit -qm a
+u="$t/upstream"; git init -q -b main "$u"; mkdir "$u/.claude"; printf 'mode: auto\n' > "$u/.claude/dev-loop.md"; $g -C "$u" add -f .; $g -C "$u" commit -qm a
 git -C "$u" remote add upstream /nowhere; git -C "$u" update-ref refs/remotes/upstream/main HEAD; git -C "$u" checkout -q -b up
-printf 'decide: yolo\n' > "$u/.claude/dev-loop.md"; $g -C "$u" commit -qam b
+printf 'mode: yolo\n' > "$u/.claude/dev-loop.md"; $g -C "$u" commit -qam b
 [ "$(lv "$u")" = auto ]
 git -C "$u" remote rename upstream contrib; for x in $(git -C "$u" for-each-ref --format='%(refname)' refs/remotes/upstream); do git -C "$u" update-ref -d "$x"; done
 git -C "$u" update-ref refs/remotes/contrib/main HEAD; [ -z "$(lv "$u")" ]
 # No remote and a main branch with another name: init.defaultBranch names it.
-r="$t/trunk"; git init -q -b trunk "$r"; mkdir "$r/.claude"; printf 'decide: auto\n' > "$r/.claude/dev-loop.md"; $g -C "$r" add -f .; $g -C "$r" commit -qm a
-git -C "$r" config init.defaultBranch trunk; git -C "$r" checkout -q -b up; printf 'decide: yolo\n' > "$r/.claude/dev-loop.md"; $g -C "$r" commit -qam b
+r="$t/trunk"; git init -q -b trunk "$r"; mkdir "$r/.claude"; printf 'mode: auto\n' > "$r/.claude/dev-loop.md"; $g -C "$r" add -f .; $g -C "$r" commit -qm a
+git -C "$r" config init.defaultBranch trunk; git -C "$r" checkout -q -b up; printf 'mode: yolo\n' > "$r/.claude/dev-loop.md"; $g -C "$r" commit -qam b
 [ "$(lv "$r")" = auto ]
 # Only "no repository here" reads the folder's own file (issue 268): not a checkout git refuses, nor a worktree whose repository is gone.
 [ -z "$(export GIT_TEST_ASSUME_DIFFERENT_OWNER=1 GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1; lv "$t/raise")" ]
-gone="$t/gone"; mkdir -p "$gone/.claude"; echo "gitdir: $t/nowhere" > "$gone/.git"; printf 'decide: yolo\n' > "$gone/.claude/dev-loop.md"
+gone="$t/gone"; mkdir -p "$gone/.claude"; echo "gitdir: $t/nowhere" > "$gone/.git"; printf 'mode: yolo\n' > "$gone/.claude/dev-loop.md"
 [ -z "$(lv "$gone")" ]
 # A submodule's git folder is elsewhere: its own untracked file still counts.
-sm="$t/super"; git init -q -b main "$sm"; $g -C "$sm" -c protocol.file.allow=always submodule --quiet add "$w" sub; mkdir -p "$sm/sub/.claude"; printf 'decide: auto\n' > "$sm/sub/.claude/dev-loop.md"
+sm="$t/super"; git init -q -b main "$sm"; $g -C "$sm" -c protocol.file.allow=always submodule --quiet add "$w" sub; mkdir -p "$sm/sub/.claude"; printf 'mode: auto\n' > "$sm/sub/.claude/dev-loop.md"
 [ "$(lv "$sm/sub")" = auto ]
 node --experimental-strip-types --no-warnings --input-type=module -e '
-const { devLoop, routingOn, levelLine } = await import(process.argv[1]);
+const { devLoop, routingOn, modeLine } = await import(process.argv[1]);
 const at = (d) => devLoop(`${process.argv[2]}/${d}`);
-if (levelLine(at("own")) !== "") throw new Error("routing.ts takes the branch level");
-const lv = ["auto", "yolo", "bad", "new"].map((d) => levelLine(at(d)));
-if (lv.join("|") !== "This repository\x27s level is auto.|This repository\x27s level is yolo.||") throw new Error(`routing.ts level line disagrees with hook: ${lv}`);
+if (modeLine(at("own")) !== "") throw new Error("routing.ts takes the branch mode");
+const lv = ["auto", "yolo", "bad", "new"].map((d) => modeLine(at(d)));
+if (lv.join("|") !== "This repository\x27s mode is auto.|This repository\x27s mode is yolo.||") throw new Error(`routing.ts mode line disagrees with hook: ${lv}`);
 const got = ["new", "old", "off", "none", "locked", "gitrepo/a/b", "nested/sub", "nested", "blocked", "blk2/s", "sp /a"].map((d) => routingOn(at(d)));
 if (got.join() !== "true,true,false,false,false,true,true,false,false,true,true") throw new Error(`routing.ts disagrees with hook: ${got}`);
 ' "file://$here/../pi/extensions/routing.ts" "$t"

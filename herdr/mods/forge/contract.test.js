@@ -134,10 +134,10 @@ test("hand-off: the four skills hold one identical Handing off section, in the d
     "Where does it work?",
     "**Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.",
     "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--decide <level>",
+    "muster status --json", "hermes muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--mode <mode>",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
-    // decide-together: the level and the flags /forge:start passes on
-    "**The level.**", "after the arguments of the forge skill you were started with", "a line `<name>: <value>` in your brief", "Ask nothing when you were started with `--hand-off`",
+    // mode: the mode and the flags /forge:start passes on
+    "**The mode.**", "after the arguments of the forge skill you were started with", "a line `<name>: <value>` in your brief", "Ask nothing when you were started with `--hand-off`",
     "At `auto` or `yolo`, ask nothing either", "Add `--agent <kind>` when you were started with `--agent <kind>`", "nothing on this machine can take a hand-off now",
   ]) assert.ok(first.includes(words), words);
   // Brainstorm, plan and debug hand off from a track's worktree too: only start's small job needs the main checkout.
@@ -169,39 +169,39 @@ test("hand-off: each skill starts from its own written thing, and none sends a b
   assert.ok(skill("start").includes('--brief "$BRIEF" --role coder --verify "$VERIFY"'));
   for (const name of HAND) for (const line of skill(name).split("\n")) if (line.includes("--brief")) assert.ok(line.includes("--role"), `${name}: ${line}`);
   assert.ok(skill("setup").includes("`build-with: together` or `build-with: handed-off`"));
-  assert.ok(skill("coordinate").includes("--decide <level>"));
+  assert.ok(skill("coordinate").includes("--mode <mode>"));
   // A shell variable does not outlast one tool call, so it is set in the call that launches.
   assert.ok(skill("debug").includes("`REPORT=<that path>`") && skill("start").includes("`BRIEF=<that path>`"));
   for (const name of ["debug", "start"]) assert.doesNotMatch(skill(name), /(REPORT|BRIEF)=\$\(mktemp\)/, name);
 });
 
-test("decide-together: the ask points of plan, build, review-branch and debug read the level, in one order written once", () => {
+test("mode: the ask points of plan, build, review-branch and debug read the mode, in one order written once", () => {
   assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default builder model"));
-  assert.equal(skill("plan").split("the line `decide: <level>` (always, `decide: ask` too: main's dev-loop file must not win over the level you were given)").length, 2); // the one Dispatch brief, ask too
+  assert.equal(skill("plan").split("the line `mode: <mode>` (always, `mode: ask` too: main's dev-loop file must not win over the mode you were given)").length, 2); // the one Dispatch brief, ask too
   assert.ok(skill("build").includes("when exactly one plan was found, take it"));
   const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
   for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
     "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
   assert.ok(skill("debug").includes("or you were started with `--hand-off`"));
-  const order = "The level is the `decide` setting. A setting (`decide`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A level that is anything else, or nothing, is `ask`.";
+  const order = "It is the `mode` setting. A setting (`mode`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`.";
   for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) assert.ok(skill(name).includes(order), name);
-  assert.ok(routing.includes(order.slice(order.indexOf("A setting ("), order.indexOf("the first line")) + "the line `<name>: <value>` of the dev-loop file on main (`.claude/dev-loop.md`), never this branch's own, whose level the line after this block names. A level that is anything else, or nothing, is `ask`. When the human says `routing: off`, ignore this block for this session."), "hooks/routing.md");
+  assert.ok(routing.includes(order.slice(order.indexOf("A setting ("), order.indexOf("the first line")) + "the line `<name>: <value>` of the dev-loop file on main (`.claude/dev-loop.md`), never this branch's own, whose mode the line after this block names. A mode that is anything else, or nothing, is `ask`. When the human says `routing: off`, ignore this block for this session."), "hooks/routing.md");
   assert.ok(routing.includes("the merge follows /forge:review-branch's gate") && !routing.includes("no p1 open"), "routing.md points to the gate");
 });
 
-test("decide-together: /forge:start takes the level and the hand-off flags, and hands off from the main checkout", () => {
+test("mode: /forge:start takes the mode and the hand-off flags, and hands off from the main checkout", () => {
   const text = skill("start");
-  for (const w of ["## Flags", "`--decide ask|auto|yolo`, `--hand-off` and `--agent <kind>`", "the brief always carries the line `decide: <level>`, `ask` too", "never a dropped `--hand-off`", "drop `--hand-off` (see **Flags**)", "A small job takes no level",
+  for (const w of ["## Flags", "`--mode ask|auto|yolo`, `--hand-off` and `--agent <kind>`", "the brief always carries the line `mode: <mode>`, `ask` too", "never a dropped `--hand-off`", "drop `--hand-off` (see **Flags**)", "A small job takes no mode",
     "verbatim, less any flag you dropped",
     "**Started with `--hand-off`** (check this before you make any worktree)", "with no worktree and no new space", "The flags you were given hold for that skill too."]) assert.ok(text.includes(w), w);
   assert.ok(text.indexOf("**Started with `--hand-off`**") < text.indexOf("**A small job can be handed off instead**"));
 });
 
-test("decide-together: setup asks the level and writes the exact line", () => {
+test("mode: setup asks the mode and writes the exact line", () => {
   const text = skill("setup");
   for (const w of ["How much may an agent decide without you?", "**Ask** (default). It asks you each question.",
     "**Auto.** It takes the usual answer for small questions. The design and the merge stay yours.", "**Yolo.** It also merges when the tests and the review pass.",
-    "`decide: ask`, `decide: auto` or `decide: yolo`", "    decide: ask\n"]) assert.ok(text.includes(w), w);
+    "`mode: ask`, `mode: auto` or `mode: yolo`", "    mode: ask\n"]) assert.ok(text.includes(w), w);
 });
 
 test("words: no skill uses a word the design bans", () => {
@@ -232,7 +232,7 @@ test("agent-models: plan reads builder settings through the one reader", () => {
 
 test("one reader: no skill searches for the dev-loop file itself, and none copies it", () => {
   for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) {
-    assert.doesNotMatch(skill(name), /level\.sh|for f in dev-loop\.md|for name in dev-loop\.md|grep '\^build-with:'` in/, name);
+    assert.doesNotMatch(skill(name), /for f in dev-loop\.md|for name in dev-loop\.md|grep '\^build-with:'` in/, name);
     assert.doesNotMatch(skill(name), /\$[0-9]/, `${name}: Claude Code replaces $1 in skill text with an argument`);
   }
 });

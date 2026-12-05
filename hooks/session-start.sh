@@ -22,7 +22,7 @@ grep -q '^routing: on$' <<< "$settings" || exit 0
 
 # routing.md is the single copy of the block; JSON-escape it for additionalContext.
 ctx="$(awk '{ gsub(/\r/, ""); gsub(/\\/, "\\\\"); gsub(/"/, "\\\""); gsub(/\t/, "\\t"); printf "%s\\n", $0 }' "$here/routing.md")"
-# The repo's level (docs/decisions/2026-12-01-decide-together.md): one line after the block, only for auto or yolo.
-level="$(grep -m1 '^decide: ' <<< "$settings" || true)"
-case "$level" in "decide: auto"|"decide: yolo") ctx="${ctx}This repository's level is ${level#decide: }.\\n" ;; esac
+# The repo's mode (docs/decisions/2026-12-01-decide-together.md): one line after the block, only for auto or yolo.
+mode="$(grep -m1 '^mode: ' <<< "$settings" || true)"
+case "$mode" in "mode: auto"|"mode: yolo") ctx="${ctx}This repository's mode is ${mode#mode: }.\\n" ;; esac
 printf '{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"%s"}}\n' "$ctx"

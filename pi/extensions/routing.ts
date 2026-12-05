@@ -22,9 +22,9 @@ export function devLoop(cwd: string): string {
 export const routingOn = (text: string): boolean => text.split("\n").includes("routing: on");
 
 // The line the hook adds after the block, only for auto or yolo; "" otherwise.
-export function levelLine(text: string): string {
-  const level = text.split("\n").find((l) => l.startsWith("decide: "))?.slice("decide: ".length);
-  return level === "auto" || level === "yolo" ? `This repository's level is ${level}.` : "";
+export function modeLine(text: string): string {
+  const mode = text.split("\n").find((l) => l.startsWith("mode: "))?.slice("mode: ".length);
+  return mode === "auto" || mode === "yolo" ? `This repository's mode is ${mode}.` : "";
 }
 
 export default function (pi: ExtensionAPI) {
@@ -35,7 +35,7 @@ export default function (pi: ExtensionAPI) {
     // ever starts accumulating systemPrompt across turns.
     const text = devLoop(ctx.cwd);
     if (!routingOn(text)) return;
-    const line = levelLine(text), block = line ? `${DEV_LOOP_BLOCK}\n${line}` : DEV_LOOP_BLOCK;
+    const line = modeLine(text), block = line ? `${DEV_LOOP_BLOCK}\n${line}` : DEV_LOOP_BLOCK;
     // omp passes systemPrompt as string[] blocks, plain pi as a string: append a block, don't join them.
     const blocks: string[] | undefined = Array.isArray(event.systemPrompt) ? (event.systemPrompt as string[]) : undefined;
     if (blocks ? blocks.some((b) => b.includes(DEV_LOOP_BLOCK)) : event.systemPrompt.includes(DEV_LOOP_BLOCK)) return;
