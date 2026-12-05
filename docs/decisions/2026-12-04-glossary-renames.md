@@ -62,3 +62,4 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - review commit 041c603 — deviation: the rename script also rewrites a dev-loop line with Windows line ends, and leaves a card folder alone when it holds both handed.json and started.json — not fixed: https://github.com/jasonrr/forge/issues/318
 - T1 commit 8e259eb (fix c05f8d6) — deviation: none — not fixed: none
 - T2 commit 96affc4 — deviation: gateway.py is unchanged (every hit is old-builder-only); sendback.DELIVERED keeps "builder" because it is a saved outcome compared through SENT; docs/muster/architecture.md says "The old builder also runs" — not fixed: https://github.com/jasonrr/forge/issues/320
+- step 7 T1 commit ec5dd31 (fix f55ba5a) — deviation: test_gateway's "gateway host" (a channel's host) was renamed by mistake and put back; leftover "host" words in test names and comments of test_runs.py, runs.py, launcher.py and decisions.py go to T2 — not fixed: none

@@ -660,3 +660,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## glossary-coder (PR #319, 2026-12-05)
 
 - A rename plan that lists the saved texts to keep (ANSWER_SENT, the choice label) missed sendback.DELIVERED, which is compared through SENT → before planning a rename of user text, grep every tuple or set that saved outcomes are compared against, and list each member.
+
+## glossary-multiplexer (PR #321, 2026-12-05)
+
+- A bulk rename of "host" in tests also caught "the gateway host", a channel's host → only the full engine suite (test_gateway.py is outside the task's Verify list) found it; run the whole suite after a word rename.
