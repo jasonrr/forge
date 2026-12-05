@@ -714,7 +714,7 @@ export default class Forge extends View {
     const tags = labelCounts(listed).map(([n]) => [n, rows.filter((i) => labelNames(i).includes(n)).length]); // every label of the listed issues, in an order the filter does not change; the count is the rows that stay when that label is picked too
     const chips = [["all", "All"], ["agent", "Created by agents"], ["yours", "Yours"]];
     const toggle = (n) => (cx) => { const at = this.labels.indexOf(n); if (at < 0) this.labels.push(n); else this.labels.splice(at, 1); this.shown = 50; cx.notify(); };
-    const tone = (n) => (n === "bug" ? t.blocked : n === "enhancement" || n === "feature" ? t.ansi5 : t.muted);
+    const tone = (n) => (n === "bug" ? t.blocked : n === "enhancement" || n === "feature" ? t.ansi5 : n === "ready-for-agent" ? (t.ansi2 ?? t.done) : n === "ready-for-human" ? t.ansi12 : n.startsWith("needs-") ? (t.ansi3 ?? t.working) : t.muted); // the triage labels keep one colour each; any other label is neutral
     const tag = (n) => div().flex_none().px(6).rounded(9).text_size(10.5).bg(tone(n) === t.muted ? t.border : alpha(tone(n), "22")).text_color(tone(n)).child(n); // the neutral pair is the BY cell's: t.border under t.muted
     const cell = (w, el) => div().w(w).flex_none().child(el);
     const wide = !this.narrow(640), roomy = !this.narrow(900); // below 640 the LABELS and BY columns go, below 900 the FROM column, header and rows together
@@ -738,7 +738,7 @@ export default class Forge extends View {
       ]))
       .when(tags.length, (el) => el.child(h_flex().px(12).py(6).gap(6).items_center().flex_wrap().border_b(1).border_color(t.border)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("LABELS"))
-        .children(tags.map(([n, c]) => this.button(t, `lbl:${n}`, `${n} ${c}`, toggle(n)).when(this.labels.includes(n), (e) => e.bg(t.selection))))
+        .children(tags.map(([n, c]) => { const on = this.labels.includes(n), col = tone(n), plain = col === t.muted; return this.button(t, `lbl:${n}`, `${n} ${c}`, toggle(n)).text_color(plain ? t.foreground : col).bg(plain ? (on ? t.selection : t.raised) : alpha(col, on ? "55" : "1c")).border(1).border_color(on ? (plain ? t.foreground : col) : NONE); }))
         .when(this.labels.length, (e) => e.child(this.button(t, "lb-clear", "Clear", (cx) => { this.labels = []; this.shown = 50; cx.notify(); }).bg(NONE).text_color(t.ansi12)))))
       .when(this.error, (el) => el.child(this.empty(t, this.error)))
       .when(paused.length, (el) => el.child(v_flex().mx(12).mt(10).p(10).gap(6).rounded(8).bg(t.surface).border(1).border_color(alpha(t.ansi5, "66"))
