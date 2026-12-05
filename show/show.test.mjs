@@ -695,7 +695,7 @@ test('mirror gives a hidden page its pane back when the browser fails', () => {
   assert.ok(!existsSync(m.record))
 })
 
-test('mirror leaves a page it never hidden alone when the browser goes', () => {
+test('mirror leaves a page it never hid alone when the browser goes', () => {
   const m = mirrorRig({ browser: 'exit 0' })
   m.run()
   assert.doesNotMatch(m.calls(), /hc kill|terminal\.keep/)
@@ -855,7 +855,7 @@ test('watch does not open a second window when the same serve is announced again
   assert.equal(w.calls().match(/hc run /g).length, 1)
 })
 
-test('watch reopens a window for a page it hidden whose mirror is gone, without hiding again', () => {
+test('watch reopens a window for a page it hid whose mirror is gone, without hiding again', () => {
   const w = watchRig([snapshot([])], acks)
   w.seed()
   w.run()

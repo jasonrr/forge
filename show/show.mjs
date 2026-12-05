@@ -230,8 +230,8 @@ async function mirror(machine, stem, serve) {
     for (const f of readdirSync(dir)) if (f.startsWith(stem + '-pic-') && !html.includes(f)) rmSync(join(dir, f), { force: true })
   }
   // Every way out. ended: the serve finished. quit: the person quit the browser, or the mirror was killed; a page this
-  // window hidden is ended too, like Close. failed: the window cannot show the page; a hidden page gets its pane back.
-  // A page this window never hidden (no record, or a stale one for another serve) still has its pane: leave it be,
+  // window hid is ended too, like Close. failed: the window cannot show the page; a hidden page gets its pane back.
+  // A page this window never hid (no record, or a stale one for another serve) still has its pane: leave it be,
   // and leave another serve's record to recover().
   const mine = () => { try { return read(record).serve === serve } catch { return false } }
   const finish = (how, code = 0) => {
@@ -382,7 +382,7 @@ function listed(t) {
   try { return terminalsOf(JSON.parse(sh(['herdr-app', 'ls'], { stdio: ['ignore', 'pipe', 'pipe'] }))).some((x) => x.terminal === t) } catch { return null }
 }
 
-// Pages this watcher hidden whose window is gone (the mirror was killed hard, or could not settle them). Their serve
+// Pages this watcher hid whose window is gone (the mirror was killed hard, or could not settle them). Their serve
 // runs with no pane anywhere, so nothing else would show them again. Returns how many are still unshown (their
 // machine unreachable, or their window failed to open), to try again later.
 function recover() {
@@ -414,7 +414,7 @@ function recover() {
 }
 
 // The Mac side of remote pages: follows every terminal change, local and remote, and mirrors each new remote page.
-// Panes already open when it starts are left alone; pages it hidden earlier are recovered, retrying while their
+// Panes already open when it starts are left alone; pages it hid earlier are recovered, retrying while their
 // machine is unreachable. Ends when hc events ends (only when the core ends, which also ends this terminal);
 // session start and show calls start it again.
 async function watch() {
