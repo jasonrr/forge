@@ -38,8 +38,10 @@ if os.path.isdir(old):
                     print("moved", os.path.join(src, name), "to", dst)
             with contextlib.suppress(OSError):
                 os.rmdir(src)
-        with contextlib.suppress(OSError):
+        try:
             os.rmdir(old)
+        except OSError:
+            print("left %s: its files are already in %s; compare and remove it by hand" % (old, new), file=sys.stderr)
 for pattern in ("decisions/*.json", "decisions/archive/*.json", "runs/*/conversation.json", "release/untold/*.json"):
     for p in sorted(glob.glob(os.path.join(root, pattern))):
         try:
