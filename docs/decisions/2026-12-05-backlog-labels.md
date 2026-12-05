@@ -37,3 +37,8 @@ showing 9 of 31 · filter: bug + ready-for-agent
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit af03e68 — deviation: none — not fixed: none
+- T2 commit ee47096 — deviation: none — not fixed: none
