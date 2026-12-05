@@ -607,7 +607,7 @@ test("tracks with a run: a request or `waiting` needs you, a working run is in f
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }], prs: [{ ...input().prs[0], state: "MERGED" }] }).group, "done");
   assert.equal(tr({ runs: [{ ...RUN, state: "turn" }] }).group, "hold");
 });
-test("runLive: a run whose builder is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
+test("runLive: a run whose agent is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
   for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
   for (const state of ["ended", "turn", "reviewed", "finished"]) assert.equal(runLive({ state, blocked: null }), false, state);
   assert.equal(runLive({ state: "ended", blocked: "launch failed" }), true); assert.equal(runLive(null), false);

@@ -62,7 +62,7 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
     assert.notEqual(taskFor(row.herdr_key, "start"), plain, `${kind} is a kind key in model.js`);
     assert.equal(pickAgent([{ key: "zz", installed: true }, { key: row.herdr_key, installed: true }], [{ key: row.herdr_key, status: "idle" }]).key, row.herdr_key);
   }
-  const shown = (argv) => JSON.stringify(argv).replace("{model}", (argv[0] === "pi" ? "<PI_MODEL>" : "<chosen-builder-model>")).replace("{provider}", "<PI_PROVIDER>");
+  const shown = (argv) => JSON.stringify(argv).replace("{model}", (argv[0] === "pi" ? "<PI_MODEL>" : "<chosen-build-model>")).replace("{provider}", "<PI_PROVIDER>");
   for (const kind of ["claude", "pi", "codex"]) assert.ok(adapter("herdr-app").includes(shown(table.kinds[kind].argv)), kind);
   // #166: an interactive Codex session is unconfined on every launch path (start skill, plan skill, Home's buttons), as the engine's plain run is.
   assert.ok(table.kinds.codex.argv.includes("--dangerously-bypass-approvals-and-sandbox"));
@@ -176,14 +176,14 @@ test("run start: each skill starts from its own written thing, and none sends a 
 });
 
 test("mode: the ask points of plan, build, review-branch and debug read the mode, in one order written once", () => {
-  assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default builder model"));
+  assert.ok(skill("plan").includes("ask neither question: take Dispatch with the default build model"));
   assert.equal(skill("plan").split("the line `mode: <mode>` (always, `mode: ask` too: main's dev-loop file must not win over the mode you were given)").length, 2); // the one Dispatch brief, ask too
   assert.ok(skill("build").includes("when exactly one plan was found, take it"));
   const rb = skill("review-branch"), routing = readFileSync(new URL("../../../hooks/routing.md", import.meta.url), "utf8");
   for (const w of ["run `gh pr ready <n>`, then `gh pr merge <n> --squash --match-head-commit \"$(git rev-parse HEAD)\"`", "statusCheckRollup",
     "or the merge does not happen for any reason", "do not try another way: do as `auto`"]) assert.ok(rb.includes(w), w);
   assert.ok(skill("debug").includes("or you were started with `--sandboxed`"));
-  const order = "A setting (`mode`, `build-with`, `builder-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`.";
+  const order = "A setting (`mode`, `build-with`, `build-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`.";
   for (const name of ["start", "brainstorm", "plan", "debug", "build", "review-branch"]) assert.ok(skill(name).includes(order), name);
   assert.ok(skill("build").includes("The mode is the `mode` setting. " + order));
   assert.ok(routing.includes(order.slice(order.indexOf("A setting ("), order.indexOf("the first line")) + "the line `<name>: <value>` of the dev-loop file on main (`.claude/dev-loop.md`), never this branch's own, whose mode the line after this block names. A mode that is anything else, or nothing, is `ask`. When the human says `routing: off`, ignore this block for this session."), "hooks/routing.md");
@@ -216,19 +216,19 @@ test("agent-models: plan, build and review-branch map a model name through the a
   const rb = adapter("herdr-app");
   for (const w of ["`-m <sonnet's model>`", "`pi --model <sonnet's model>`", "`omp --model <sonnet's model>`"]) assert.ok(rb.includes(w), w);
   const plan = adapter("herdr-app");
-  for (const w of ["`\"-m\",\"<builder model>\"`", "`[\"pi\",\"--model\",\"<builder model>\"]`", "`[\"omp\",\"--model\",\"<builder model>\"]`"]) assert.ok(plan.includes(w), w);
+  for (const w of ["`\"-m\",\"<build model>\"`", "`[\"pi\",\"--model\",\"<build model>\"]`", "`[\"omp\",\"--model\",\"<build model>\"]`"]) assert.ok(plan.includes(w), w);
 });
 
-test("agent-models: plan reads builder settings through the one reader", () => {
+test("agent-models: plan reads build settings through the one reader", () => {
   const plan = skill("plan");
-  assert.ok(plan.includes("bash ../../hooks/dev-loop.sh | grep -E '^(builder-model|codex-models|pi-models|omp-models): '"));
-  assert.ok(plan.indexOf("bash ../../hooks/dev-loop.sh | grep -E '^(builder-model|codex-models|pi-models|omp-models): '") < plan.indexOf(MODELS));
+  assert.ok(plan.includes("bash ../../hooks/dev-loop.sh | grep -E '^(build-model|codex-models|pi-models|omp-models): '"));
+  assert.ok(plan.indexOf("bash ../../hooks/dev-loop.sh | grep -E '^(build-model|codex-models|pi-models|omp-models): '") < plan.indexOf(MODELS));
   assert.ok(!plan.includes("find_model_config"));
   const prompt = plan.slice(plan.indexOf("- **In a multiplexer with a window:**"), plan.indexOf("  - **Dispatch:**"));
-  assert.ok(prompt.includes("Use the printed `builder-model:` value as the default."));
+  assert.ok(prompt.includes("Use the printed `build-model:` value as the default."));
   const dispatch = plan.slice(plan.indexOf("  - **Dispatch:**"), plan.indexOf("  - **Inline:**"));
-  for (const phrase of ["the printed `builder-model:` value at `auto` or `yolo`", "where the file reads a `<kind>-models:` line, use the printed one"]) assert.ok(dispatch.includes(phrase), phrase);
-  for (const name of ["herdr-app", "herdr"]) for (const phrase of ["pi line maps the builder-model answer", "codex line maps the builder-model answer", "`<kind>-models:` line, as the skill says"]) assert.ok(adapter(name).includes(phrase), `${name}: ${phrase}`);
+  for (const phrase of ["the printed `build-model:` value at `auto` or `yolo`", "where the file reads a `<kind>-models:` line, use the printed one"]) assert.ok(dispatch.includes(phrase), phrase);
+  for (const name of ["herdr-app", "herdr"]) for (const phrase of ["pi line maps the build-model answer", "codex line maps the build-model answer", "`<kind>-models:` line, as the skill says"]) assert.ok(adapter(name).includes(phrase), `${name}: ${phrase}`);
 });
 
 test("one reader: no skill searches for the dev-loop file itself, and none copies it", () => {

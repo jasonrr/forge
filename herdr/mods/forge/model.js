@@ -67,7 +67,7 @@ const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewi
 const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held"]); // nothing is going on and nothing is asked: the Done row says it
 // The word a Done row adds for a release (merge design, point 11). null: say nothing.
 export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release" })[state] ?? null;
-// Whether a run owns its worktree now (a builder is or may be at work, or the human must decide): Home then offers no next step, no pause, no second agent there.
+// Whether a run owns its worktree now (an agent is or may be at work, or the human must decide): Home then offers no next step, no pause, no second agent there.
 export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
 export const ownsTree = (r, merged) => runLive(r) && (!merged || r.state === "deploying");

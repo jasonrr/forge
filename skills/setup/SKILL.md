@@ -11,7 +11,7 @@ You are configuring, never assuming. This skill writes one file in the repo — 
 
 Look for both files in the main checkout, as every path in these steps is: a linked worktree has no copy of an ignored one, and a file you do not see is one you would overwrite.
 
-If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, builder model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work starts (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `builder-model` or `mode` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
+If `.claude/tally-dev-loop.md` exists and `.claude/dev-loop.md` does not, offer to rename it to the new name (the loop reads both; the new name is just clearer) — `git mv` if the file is tracked, plain `mv` otherwise; if `.gitignore` or `$(git rev-parse --git-path info/exclude)` lists the old name, add `.claude/dev-loop.md` beside it so the renamed file stays ignored — and then continue with the existing-file flow. If `.claude/dev-loop.md` already exists, show it and ask what to change — routing on/off, build model, the models of Codex, pi and omp (section 3a), lens edits, which answer is offered first when work starts (section 3b), how much an agent may decide without them (section 3c) — then apply just that and stop. A file written before the `build-model` or `mode` key existed simply lacks it; offer to add it. The full flow below is for first-time setup.
 
 ## 1b. GitHub — required
 
@@ -23,17 +23,17 @@ Show the user the exact block the hook injects: read `hooks/routing.md` in this 
 
 And the mechanism in one sentence: the forge plugin's SessionStart hook emits this into every session in this repo, only while this file says `routing: on`; deleting the file or setting `routing: off` disarms it. Then ask: enable routing? Decline → the file gets `routing: off`; they can still want lenses.
 
-## 3. Builder model — set the default
+## 3. Build model — set the default
 
-`/forge:plan` dispatches a build controller into its own pane. Launched bare, a Claude-kind
-agent takes its model from the user's global `~/.claude/settings.json`, so the controller lands
-on whatever model that names — usually the most expensive one. The controller only dispatches,
-verifies and adjudicates; the plan already pins a model per task for the implementers who do
+`/forge:plan` dispatches a build session into its own pane. Launched bare, a Claude-kind
+agent takes its model from the user's global `~/.claude/settings.json`, so the build session lands
+on whatever model that names — usually the most expensive one. The build session only dispatches,
+verifies and adjudicates; the plan already pins a model per task for the coders who do
 the work.
 
-Ask (use AskUserQuestion when available) which model build controllers should default to: `opus` (recommended
+Ask (use AskUserQuestion when available) which model build sessions should default to: `opus` (recommended
 default), `sonnet` (right when plans pin every task to sonnet or haiku), or `fable`. Write the
-answer as `builder-model: <value>`.
+answer as `build-model: <value>`.
 
 Say what the key is, in one line: it is the **default offered at dispatch, not a lock** —
 `/forge:plan` shows it prefilled and the human can override it per build. Claude uses the name as its model. Codex, pi and omp use the model their line from section 3a gives the name, and start with their own default model when there is none.
@@ -46,7 +46,7 @@ Ask (use AskUserQuestion when available, multiSelect) which other agents you run
 
 The lines are `codex-models:`, `pi-models:` and `omp-models:`. No agent picked writes no line.
 
-Say what the lines are, in one line: in that agent, reviewers use the `sonnet` model and builders the model that the `builder-model` name gives; a missing line or name keeps the agent's own default.
+Say what the lines are, in one line: in that agent, reviewers use the `sonnet` model and the build session the model that the `build-model` name gives; a missing line or name keeps the agent's own default.
 
 ## 3b. Handing work over (only when it can be)
 
@@ -85,7 +85,7 @@ Show the complete file content, get one final yes, then write `.claude/dev-loop.
 
     # dev loop
     routing: on
-    builder-model: opus
+    build-model: opus
     codex-models: sonnet=gpt-5.4 opus=gpt-6.2-sol
     build-with: full-access
     mode: ask

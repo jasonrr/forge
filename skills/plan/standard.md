@@ -1,6 +1,6 @@
 # Plan format
 
-Write a plan a fresh agent with no other context can execute. Each task is later given, alone, to an implementer
+Write a plan a fresh agent with no other context can execute. Each task is later given, alone, to an coder
 that sees nothing else of the plan, so every task must stand on its own. Read the code the design touches before
 you write a task about it, and name the existing in-repo pattern each task follows. Read `docs/learnings.md` and the
 files in `docs/decisions/` that touch the same code too, when the repository has them, and name in the plan the ones
@@ -9,7 +9,7 @@ you followed.
 The file is the one your instructions name under `docs/plans/`.
 
 - **Header:** the goal. The design as one line of exactly this shape, ``**Design:** `docs/decisions/<file>.md` ``, above the first `##` heading (muster finds the design by this line). The branch name (`<type>/<slug>`, type ∈ feat|fix|chore|deps). The command that verifies the whole feature.
-- **Task headings:** every task is a heading that is exactly `## Task N` (N = 1, 2, 3 in order, nothing else on the line, never inside a code fence), with `**<title>**` on the next line. A task ends at the next `## ` heading outside a code fence. So put no other `## ` heading inside a task. Sections after the last task (a `## Not in this plan`, for example) are legal and reach no implementer.
+- **Task headings:** every task is a heading that is exactly `## Task N` (N = 1, 2, 3 in order, nothing else on the line, never inside a code fence), with `**<title>**` on the next line. A task ends at the next `## ` heading outside a code fence. So put no other `## ` heading inside a task. Sections after the last task (a `## Not in this plan`, for example) are legal and reach no coder.
 - **Each task states:**
   - **Exists because:** one line naming what breaks without it, or why the dumb alternative fails. If you cannot write that line, cut the task.
   - **Model:** `haiku` only for mechanical transcription where the task already holds the complete code. `sonnet` for everything else. `opus` only when the task is itself architectural.

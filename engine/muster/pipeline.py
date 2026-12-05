@@ -62,7 +62,7 @@ FINDINGS_MAX = 64 * 1024  # bytes of a findings file muster will read
 FINDINGS_KEPT = 50  # findings kept from one file
 PLAN_MAX = 256 * 1024  # bytes of a plan file muster will read
 PLAN_LENSES = [
-    ["ambiguity", "You are an implementer with no other context. List every place you would have to guess: a missing "
+    ["ambiguity", "You are a coder with no other context. List every place you would have to guess: a missing "
                   "file path, an undefined interface, a placeholder step, a decision the plan assumes you know, a "
                   "Verify command that cannot run as written. p1 = a task that cannot be built without guessing."],
     ["adversary", "This plan is confident and may be confidently wrong. For each task, name every documented rule of "
