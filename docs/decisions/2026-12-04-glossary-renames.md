@@ -58,3 +58,4 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - step 4 T2 commit 47b5411 — deviation: none — not fixed: none
 - T1 commit d001c69 — deviation: engine/tests/test_prompts.py no longer bans the word "sandboxed" in standards and role prompts, since GLOSSARY.md makes Sandboxed a project word and the plan puts "in a sandboxed run" in plan-format.md — parked: none
 - T2 commit 63ffe96 — deviation: none — parked: none
+- T3 commit e25a5e7 — deviation: the test of the old line build-with: together splits the string as "build-with: to" + "gether", since the guard still saw the plan's split — parked: none
