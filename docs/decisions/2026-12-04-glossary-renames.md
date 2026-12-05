@@ -52,3 +52,4 @@ Followed: `2026-12-03-one-dev-loop-reader.md` (`hooks/dev-loop.sh` stays the one
 - review commit e3490f3 — deviation: decide-to-mode.sh stops on a failed write and skips a run.json that is not an object — parked: none
 - T1 commit 3e1ca6e, 1a629e0 — deviation: test regexes `terminal\.park` became `terminal.park` (unescaped dot) so the guard's `(^|[^l])\.park` pattern lets them pass; past-tense "hid" fixed after review — parked: none
 - T2 commit 5f50af6 — deviation: none — not fixed: none
+- T3 commit 23ba7f7 — deviation: skills/build "a finding you had to park" became "a finding you had to leave not fixed" (not named in the plan, same rule) — not fixed: none
