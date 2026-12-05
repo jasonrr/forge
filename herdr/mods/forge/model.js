@@ -143,10 +143,10 @@ export function pickAgent(list, agents = []) {
 export const MUSTER_API = 1;
 const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
 // One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
-// line for each of --bug, --issue and --decide that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
+// line for each of --bug, --issue and --mode that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
 // Configured: the command plus its settings file (files), the command plus the installed plugin's folder (hermes). Always exits 0.
 export const MUSTER_SCRIPT = `one() { n=$1; shift; out=$("$@" status --json 2>&1); printf '@@%s %s\\n%s\\n' "$n" "$?" "$out"
-  h=$("$@" launch --help 2>/dev/null); for f in bug issue decide; do case $h in *"--$f "*|*"--$f]"*|*"--$f="*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
+  h=$("$@" launch --help 2>/dev/null); for f in bug issue mode; do case $h in *"--$f "*|*"--$f]"*|*"--$f="*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
 command -v muster >/dev/null 2>&1 && [ -f "\${MUSTER_HOME:-$HOME/.muster}/config.toml" ] && one files muster
 command -v hermes >/dev/null 2>&1 && [ -d "\${HERMES_HOME:-$HOME/.hermes}/plugins/muster" ] && one hermes hermes muster
 exit 0`;
@@ -250,17 +250,17 @@ export const canHandOff = ({ muster, kind }) => !!muster && ROLE_KINDS.has(kind)
 export const WHERE = "Where does it work?";
 export const WAYS = [["together", "Full access", "It has your tools and your logins. It works in a tab here. If you stop, it stops."],
   ["handed-off", "Sandboxed", "It has a copy of the code and nothing else. It cannot go online. It carries on when you leave, and messages you."]];
-export const LEVEL_Q = "How much may it decide without you?";
-export const LEVELS = [["ask", "Ask", "It asks you each question."],
+export const MODE_Q = "How much may it decide without you?";
+export const MODES = [["ask", "Ask", "It asks you each question."],
   ["auto", "Auto", "It takes the usual answer for small questions. The design and the merge stay yours."],
   ["yolo", "Yolo", "It also merges when the tests and the review pass."]];
 // The first `<name>: ` line of a dev-loop file decides, as in the skills and the hook; a value not in the list is null.
 const setting = (text, name, values) => { const v = new RegExp(`^${name}: (.*)$`, "m").exec(text ?? "")?.[1]; return values.includes(v) ? v : null; };
 // The answer a repo preselects: the exact line `build-with: together|handed-off` of its dev-loop file (the setup skill writes it); null when absent.
 export const buildWith = (text) => setting(text, "build-with", ["together", "handed-off"]);
-// The level a repo hands off at: the exact line `decide: ask|auto|yolo` of its dev-loop file; null when absent.
-export const decideOf = (text) => setting(text, "decide", ["ask", "auto", "yolo"]);
-// The answers Start runs with: the person's pick, else the repo's line (build-with: handed-off picks Sandboxed, anything else Full access; decide:), else Full access and Ask.
+// The mode a repo hands off at: the exact line `mode: ask|auto|yolo` of its dev-loop file; null when absent.
+export const modeOf = (text) => setting(text, "mode", ["ask", "auto", "yolo"]);
+// The answers Start runs with: the person's pick, else the repo's line (build-with: handed-off picks Sandboxed, anything else Full access; mode:), else Full access and Ask.
 export const wayOf = (pick, line) => pick ?? (line === "handed-off" ? "handed-off" : "together");
 export const REFUSED = "That agent cannot take a hand-off yet. Pick another, or choose Full access.";
 // The Start dialog's whole choice. offer: "Sandboxed" is drawn for `kind`. key: what Start runs (handed-off only while offered and wanted).
@@ -271,7 +271,7 @@ export function startWay({ muster, startKind, kind, pick = null, line = null }) 
   const offer = canHandOff({ muster, kind });
   return { offer, key: offer && want === "handed-off" ? "handed-off" : "together", refused: !offer && want === "handed-off" && shown };
 }
-export const levelOf = (pick, decide) => pick ?? decide ?? "ask";
+export const modeFor = (pick, fileMode) => pick ?? fileMode ?? "ask";
 // The line under "Sandboxed": what the agent will do, from what the window can see. The agent reads the text and may route another way.
 export function sandboxedLine({ issue = null, draft = null } = {}) {
   if (draft) return draft.plan ? `It starts from the plan ${draft.plan}.` : `It starts from the approved design ${draft.design}.`;
@@ -280,17 +280,17 @@ export function sandboxedLine({ issue = null, draft = null } = {}) {
 }
 // What Start sends to /forge:start (taskFor's args): the issue or the brief, then the flags as the last line. agent: the kind a launch takes
 // (kindFor), given only for Sandboxed, which adds --hand-off; null for Full access, which sends --build-with together (a repo with build-with: handed-off must not undo the pick). alsoIssue: the brief asks for an issue too.
-export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, level = "ask", agent = null }) {
-  const flags = `--decide ${level}${agent ? ` --hand-off --agent ${agent}` : " --build-with together"}`;
+export function startArgs({ issue = null, title = "", brief = "", alsoIssue = false, mode = "ask", agent = null }) {
+  const flags = `--mode ${mode}${agent ? ` --hand-off --agent ${agent}` : " --build-with together"}`;
   if (issue) return `#${issue.number} ${flags}`;
   const extra = brief.trim();
   return `${title}${extra ? `\n\n${extra}` : ""}${alsoIssue ? "\n\nAlso open a GitHub issue for this so it shows in the backlog if it stalls." : ""}\n\n${flags}`;
 }
 // `launch` arguments of a hand-off (merge design, point 5), one shape per start. file: the design or plan relative to the clone, or the brief
 // file's absolute path. `=` keeps a title or a test command that starts with "-". issue: its number, only when that engine's launch takes --issue.
-export function handOffArgv({ root, branch, title, from, file, verify = "", kind, issue = null, decide = null }) {
+export function handOffArgv({ root, branch, title, from, file, verify = "", kind, issue = null, mode = null }) {
   const start = { design: ["--design", file], plan: ["--plan", file], job: ["--brief", file, "--role", "coder", `--verify=${verify.trim()}`], bug: ["--bug", file] }[from];
-  return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : []), ...(decide && decide !== "ask" && from !== "job" ? ["--decide", decide] : [])];
+  return ["launch", "--cwd", root, "--branch", branch, `--title=${title}`, ...start, "--agent", kind, ...(issue ? ["--issue", String(issue)] : []), ...(mode && mode !== "ask" && from !== "job" ? ["--mode", mode] : [])];
 }
 
 // The branch a draft's run takes: the one its plan's header names (the engine's branch rule, engine/muster/adhoc.py BRANCH), else feat/<slug>.
