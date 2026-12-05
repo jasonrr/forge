@@ -631,3 +631,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan with a blank line between `## Task N` and its bold title → the checklist command in /forge:build reads the title from the next line and writes empty titles. Put the title directly under the heading.
 - A caller that saves a card's id only after the post returns loses the card when a later step fails → save the id when the card is made, with a mark that it is not sent yet.
+
+## glossary-renames (PR #306, 2026-12-05)
+
+- A guard script that runs `git grep` inside `if` reads exit 128 (bad regex, bad path) as "no match" → it prints OK having checked nothing; a guard test must fail on an exit above 1 (#307).
