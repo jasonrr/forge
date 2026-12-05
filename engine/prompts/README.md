@@ -7,7 +7,8 @@ Edit the file to change the prompt; nothing else holds a copy.
   as template text, so braces, backticks or `$` inside issue text, feedback or paths stay literal. To write a literal
   `$` in a prompt, type `$$`. If a placeholder has no value, or a file is missing, assembly raises an error before
   anything is sent: a launch fails before its agent starts. `$standard_<name>` is filled from `standards/<name>.md`
-  (`_` for `-`), as data.
+  (`_` for `-`), as data. `$plain_words` and `$blocked_note` are filled from `plain-words.md` and `blocked-note.md`
+  (`PARTIALS` in `muster/config.py`): text that several role prompts share.
 - **Framing.** Blank lines at the start and end of a file are trimmed. The code adds the newlines that join one prompt
   to another, so an editor that trims trailing whitespace changes nothing that is sent.
 - **Skills.** `engine/skills/coordinate/SKILL.md`, `standards/review.md` and `standards/design.md` are registered as
