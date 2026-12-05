@@ -205,7 +205,7 @@ test("decide-together: setup asks the level and writes the exact line", () => {
 });
 
 test("words: no skill uses a word the design bans", () => {
-  for (const name of [...HAND, "build", "review-branch", "setup", "shelve", "coordinate"])
+  for (const name of [...HAND, "build", "review-branch", "setup", "pause", "coordinate"])
     assert.doesNotMatch(skill(name), /\b(supervised|walled|grade|ad[ -]hoc)\b/i, name); // "sandboxed" is no longer retired (decide-together design); the skills still say "shut in"
 });
 
