@@ -1,6 +1,6 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
 // Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed (shared()); everything else is derived
-// from git worktrees, the docs on each branch, gh PRs/issues and the host's agents.
+// from git worktrees, the docs on each branch, gh PRs/issues and the multiplexer's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
@@ -938,7 +938,7 @@ export default class Forge extends View {
     return startWay({ muster: this.musterOf(this.on)?.starts, startKind: kindFor(this.startAgent().key), kind: kindFor(agent.key), pick: this.wayPick, line: this.buildWith });
   }
   modeNow() { return modeFor(this.modePick, this.fileMode); } // the mode Start runs with: the person's pick, else the repo's mode: line, else ask
-  // A draft's run start: the engine makes the worktree (through its host), the card and the pane, so Home makes none. Home opens the track pane
+  // A draft's run start: the engine makes the worktree (through its multiplexer), the card and the pane, so Home makes none. Home opens the track pane
   // on the worktree the launch names. It passes the mode picked in the dialog. The engine removes the draft it took.
   // It always runs on files, where Home can answer: with only Hermes answering, no run start is offered.
   async startRun(cx, { from, file, branch, title, agent }) {
@@ -956,7 +956,7 @@ export default class Forge extends View {
     if (wt) this.openTrack(wt, branch);
     this.dismiss();
   }
-  // The track pane beside the pane the run start opened. With no Herdr space on that worktree (another host), a tab of its own.
+  // The track pane beside the pane the run start opened. With no Herdr space on that worktree (another multiplexer), a tab of its own.
   openTrack(wt, name) {
     const p = { view: "track", track: wt, root: this.root, on: this.on }, sp = this.spaceAt(wt, this.on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
     const pane = sp ? panes().find((x) => tabs.has(x.tab) && x.terminal && x.cwd === wt)?.pane : null;

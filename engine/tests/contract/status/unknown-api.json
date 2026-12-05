@@ -1,5 +1,5 @@
 {
-  "api": 2,
+  "api": 3,
   "backend": "files",
   "runs": [
     {
@@ -9,7 +9,7 @@
       "branch": "feat/status-json",
       "base": "main",
       "worktree": "/Users/j/.herdr/worktrees/forge/feat-status-json",
-      "host": "herdr-core",
+      "multiplexer": "herdr-core",
       "agent": "claude",
       "locked_in": true,
       "role": null,
@@ -29,7 +29,7 @@
       "branch": "fix/lens-cap",
       "base": "main",
       "worktree": "/Users/j/.herdr/worktrees/forge/fix-lens-cap",
-      "host": "herdr-core",
+      "multiplexer": "herdr-core",
       "agent": "claude",
       "locked_in": false,
       "role": null,

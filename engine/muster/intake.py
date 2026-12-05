@@ -209,7 +209,7 @@ def intake_known(repo, number):
 def links(record, rec):
     return {"card": record["card"], "repo": record["repo"], "issue": record["issue"], "title": record["title"],
             "pane": rec["pane"], "workspace": rec["workspace"], "worktree": rec["path"], "base": rec["base"], "branch": rec["branch"],
-            "host": rec.get("host") or "herdr", "agent_kind": core.kind_of(rec), "launch_dir": str(core.intake_dir() / record["card"])}
+            "multiplexer": rec.get("multiplexer") or "herdr", "agent_kind": core.kind_of(rec), "launch_dir": str(core.intake_dir() / record["card"])}
 
 
 def relaunch(record, directory, at):
@@ -220,7 +220,7 @@ def relaunch(record, directory, at):
         record["launch"] = rec
         with contextlib.suppress(OSError, ValueError):  # the flush's multiplexer check (runs.multiplexer_block) owns this key
             record.update((k, v) for k, v in json.loads((directory / "launch.json").read_text()).items()
-                          if k == "host_blocked")
+                          if k == "multiplexer_blocked")
         core.save_json(directory / "launch.json", record)
 
     at["step"] = "pull requests"

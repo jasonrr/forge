@@ -59,7 +59,7 @@ If `command -v muster` succeeds, `muster status --json` fails and `${MUSTER_HOME
     repos = ["<owner>/<name>=<ROOT>"]
     approver_login = "<gh api user -q .login>"
     approver_id = <gh api user -q .id>
-    host = "<herdr-core when $HC_TERMINAL_ID is set, herdr when HERDR_ENV=1, else ask: herdr, orca or herdr-core>"
+    multiplexer = "<herdr-core when $HC_TERMINAL_ID is set, herdr when HERDR_ENV=1, else ask: herdr, orca or herdr-core>"
 
 ## 3c. How much an agent decides
 

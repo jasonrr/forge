@@ -14,22 +14,22 @@ def test_a_record_without_a_multiplexer_is_herdrs():
 
 
 def test_a_record_names_its_multiplexer_itself_or_through_its_launch():
-    assert multiplexers.of({"host": "orca"}).NAME == "orca"
-    assert multiplexers.of({"launch": {"host": "orca"}}).NAME == "orca"
+    assert multiplexers.of({"multiplexer": "orca"}).NAME == "orca"
+    assert multiplexers.of({"launch": {"multiplexer": "orca"}}).NAME == "orca"
 
 
 def test_an_unknown_multiplexer_is_a_config_error():
-    with pytest.raises(config.ConfigError, match="host 'tmux' is not one of herdr, orca, herdr-core"):
+    with pytest.raises(config.ConfigError, match="multiplexer 'tmux' is not one of herdr, orca, herdr-core"):
         multiplexers.get("tmux")
 
 
 def test_herdr_core_is_a_multiplexer():
     assert multiplexers.get("herdr-core").NAME == "herdr-core"
-    assert multiplexers.of({"host": "herdr-core"}).NAME == "herdr-core"
+    assert multiplexers.of({"multiplexer": "herdr-core"}).NAME == "herdr-core"
 
 
 def test_configured_follows_the_setting(monkeypatch):
-    monkeypatch.setitem(config.settings, "host", "orca")
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
     assert multiplexers.configured().NAME == "orca"
 
 

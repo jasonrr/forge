@@ -121,11 +121,11 @@ muster open --cwd <dir> --label "<short label>"
 ```
 
 It prints the record as JSON (`workspace`, `pane`, `terminal`). Start the agent in that `pane`. On herdr, start it the way you always
-have. On Orca the record has `"host": "orca"`. Its `pane` is `orca:<workspace>#<title>#<tab id>:<leaf id>`.
+have. On Orca the record has `"multiplexer": "orca"`. Its `pane` is `orca:<workspace>#<title>#<tab id>:<leaf id>`.
 Find the terminal in `orca terminal list --worktree id:<workspace> --json`: the row whose `<tabId>:<leafId>` (or
 `recordedPaneKey`) is the last part, or whose `paneTitle` is `<title>`. Then type the agent's command line into it
 with `orca terminal send --terminal <handle> --text "claude" --enter --json`. On herdr-core the record has
-`"host": "herdr-core"`. Its `pane` is the hc terminal's name. Type the agent's command line into it with
+`"multiplexer": "herdr-core"`. Its `pane` is the hc terminal's name. Type the agent's command line into it with
 `hc send --json -- <pane> "claude"`. The record
 lets cleanup close the workspace after 30 minutes with every pane quiet; no file is deleted. Never open
 one with `herdr workspace create` or `orca terminal create` yourself: without the record it stays open forever.
@@ -134,10 +134,10 @@ one with `herdr workspace create` or `orca terminal create` yourself: without th
 
 When the human explicitly asks you to send a clarification, a scope addition or an instruction to an agent
 that is already running, their request authorizes delivery: no approval card, second confirmation or new run is
-needed. Muster has no mid-run command because the host already delivers; a saved note or card comment is not
+needed. Muster has no mid-run command because the multiplexer already delivers; a saved note or card comment is not
 delivery.
 
-On a herdr run (`host` absent or `herdr` in the links):
+On a herdr run (`multiplexer` absent or `herdr` in the links):
 
 1. Find the target: the run's ledger (`muster links` comment) or wait card names the pane and worktree. Check it
    with `herdr agent get <pane>`: the pane must still hold an agent session (`agent_session` is set) whose `cwd`
@@ -156,7 +156,7 @@ On a herdr run (`host` absent or `herdr` in the links):
    question; the human answers that question's own message). Never interrupt, restart, send keys or launch a
    duplicate run to force delivery.
 
-On an Orca run (`"host": "orca"` in the links):
+On an Orca run (`"multiplexer": "orca"` in the links):
 
 1. The links' `pane` is `orca:<worktree id>#<title>#<tab id>:<leaf id>`. Find the terminal as in the analysis
    workspace steps above. `orca worktree ps --json` must show an agent for that worktree whose `paneKey` is
@@ -173,7 +173,7 @@ On an Orca run (`"host": "orca"` in the links):
 4. `agent_prompt_blocked` is the blocker: the agent waits on a question. Report any other result as Orca gave it.
    Never send keys, interrupt or relaunch.
 
-On a herdr-core run (`"host": "herdr-core"` in the links):
+On a herdr-core run (`"multiplexer": "herdr-core"` in the links):
 
 1. The links' `pane` is the terminal name. `hc get <pane> --json` must show `state: live`, a `status.app` (the
    agent), a `foreground`, and `labels["muster.path"]` equal to the run's worktree. Otherwise tell the human what

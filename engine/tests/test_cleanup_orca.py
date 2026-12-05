@@ -24,7 +24,7 @@ class OrcaCleanupWorld(World):
         self.handle = self.orca.terminal(self.wid, self.path, "run-15")
         self.orca.claude(self.handle, "done")
         self.orca.terminal(self.wid, self.path, None)  # the shell Orca opened with the worktree
-        self.card.update(host="orca", workspace=self.wid)
+        self.card.update(multiplexer="orca", workspace=self.wid)
         self._write_card()
 
     def run(self, argv, env=None):
@@ -48,7 +48,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "run", w.run)
     monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: (w.subscribed.append(card),
                                                                       w.ledgers.append(ledger)))
-    monkeypatch.setitem(config.settings, "host", "orca")
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
     t = [BASE]
     w.t = t
     monkeypatch.setattr(cleanup, "clock", lambda: t[0])
@@ -76,7 +76,7 @@ def test_a_restarted_orca_keeps_the_worktree(world, capsys):
 
 def test_a_herdr_worktree_is_still_cleaned_after_switching_to_orca(world):
     world.herdr = True
-    world.card.pop("host")
+    world.card.pop("multiplexer")
     world.card["workspace"] = "wR"
     world._write_card()
     window(world)
@@ -92,7 +92,7 @@ def test_an_orca_analysis_workspace_closes_only_its_terminal(world, tmp_path):
     folder.mkdir()
     assert main(["open", "--cwd", str(folder), "--label", "notes"]) == 0
     rec = json.loads(next((config.data_dir() / "workspaces").glob("*.json")).read_text())
-    assert rec["host"] == "orca"
+    assert rec["multiplexer"] == "orca"
     world.orca.restart()
     world.orca.adopt()
     new = next(h for h, t in world.orca.terminals.items() if t["paneTitle"] is None and t["worktreePath"] == str(folder))
@@ -102,7 +102,7 @@ def test_an_orca_analysis_workspace_closes_only_its_terminal(world, tmp_path):
 
 def test_a_herdr_worktree_is_still_cleaned_when_orca_is_down(world, monkeypatch):
     world.herdr = True
-    world.card.pop("host")
+    world.card.pop("multiplexer")
     world.card["workspace"] = "wR"
     world._write_card()
     run = world.run

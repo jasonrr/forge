@@ -276,7 +276,7 @@ def reconcile(run):
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched") or runs.owned(card):
         return
-    if (directory / core.WAIT_KIND).exists() and not run.get("host_blocked"):  # a hook's wait: the hook closes it
+    if (directory / core.WAIT_KIND).exists() and not run.get("multiplexer_blocked"):  # a hook's wait: the hook closes it
         return
     if events.status(card) != "ready":
         return
@@ -290,13 +290,13 @@ def reconcile(run):
                      else f"the pane runs {agent.get('agent')}, not {kind}")
         return
     state, idle_file = agent.get("agent_status"), directory / "idle.json"
-    if state == "blocked" or run.get("host_blocked"):
+    if state == "blocked" or run.get("multiplexer_blocked"):
         idle_file.unlink(missing_ok=True)
 
         def flag(on):
             with launcher.launch_lock(directory):  # a recover saves run.json under it
-                core.save_json(directory / "run.json", {**runs.load(card), "host_blocked": on})
-        runs.multiplexer_block(card, directory, agent, run.get("host_blocked"), flag)
+                core.save_json(directory / "run.json", {**runs.load(card), "multiplexer_blocked": on})
+        runs.multiplexer_block(card, directory, agent, run.get("multiplexer_blocked"), flag)
         return
     if state not in launcher.READY:
         idle_file.unlink(missing_ok=True)
@@ -620,7 +620,7 @@ def relaunch(run, prepare_text):
     try:
         core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
             {**{k: run[k] for k in ("card", "repo", "branch", "pane", "workspace", "worktree")},
-             "host": run["launch"].get("host") or "herdr"}))
+             "multiplexer": run["launch"].get("multiplexer") or "herdr"}))
     except runs.ERRORS as error:
         runs.log(f"{card} launch: links comment failed: {error}")
     return run
@@ -1003,7 +1003,7 @@ def recover(card, resend=False, adopt=False):
                 plan = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40],
                                  launcher.agent_name("run", run["branch"].split("/", 1)[1]), config.model_for("claude"),
                                  directory / "settings.json", "run", launcher.pane_env(), kind="claude")
-                plan["host"] = "herdr"  # a run from before launch records lives in herdr, whatever the setting says now
+                plan["multiplexer"] = "herdr"  # a run from before launch records lives in herdr, whatever the setting says now
                 plan["path"] = plan["planned"] = multiplexers.get("herdr").worktree_path(run["clone"], run["branch"])
                 live = multiplexers.of(plan).agent(run["pane"]) if run.get("pane") else None
                 plan.update(workspace=run.get("workspace"), pane=run.get("pane") if live else None,

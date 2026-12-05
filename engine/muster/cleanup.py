@@ -203,7 +203,7 @@ def intake_link(repo, wt, multiplexer):
     return {"repo": repo, "branch": f"{config.settings['branch_prefix']}{number}",
             "base": card.get("base", "main"),  # cards from before the base was recorded
             "worktree": path, "workspace": workspace, "issue": number,
-            "card": {k: v for k, v in card.items() if k != "host"}}
+            "card": {k: v for k, v in card.items() if k != "multiplexer"}}
 
 
 def regular(root, rel):
@@ -1134,7 +1134,7 @@ def open_one(cwd, label):
     cwd = str(Path(cwd).expanduser().resolve())
     multiplexer = multiplexers.configured()
     made = multiplexer.open_workspace(cwd, label)
-    rec = {"kind": "analysis", "host": multiplexer.NAME, "workspace": made["workspace"], "label": label, "cwd": cwd,
+    rec = {"kind": "analysis", "multiplexer": multiplexer.NAME, "workspace": made["workspace"], "label": label, "cwd": cwd,
            "terminal": made["terminal"], "pane": made["pane"], "created": int(clock())}
     owned_dir().mkdir(parents=True, exist_ok=True)
     tmp = owned_dir() / f".{rec['terminal']}.tmp"

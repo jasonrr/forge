@@ -23,7 +23,7 @@ class HcCleanupWorld(World):
         self.address = self.inner.term("run-15", self.path, {"muster.path": self.path,
                                                              "herdr.space": made["space"]})
         self.inner.hc_claude(self.address, "done")
-        self.card.update(host="herdr-core", workspace=self.path)
+        self.card.update(multiplexer="herdr-core", workspace=self.path)
         self._write_card()
 
     def run(self, argv, env=None):
@@ -49,7 +49,7 @@ def world(tmp_path, monkeypatch):
     monkeypatch.setattr(core, "run", w.run)
     monkeypatch.setattr(core, "subscribe", lambda card, ledger=None: (w.subscribed.append(card),
                                                                       w.ledgers.append(ledger)))
-    monkeypatch.setitem(config.settings, "host", "herdr-core")
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr-core")
     t = [BASE]
     w.t = t
     monkeypatch.setattr(cleanup, "clock", lambda: t[0])
@@ -73,7 +73,7 @@ def test_a_working_agent_keeps_the_worktree(world):
 
 def test_a_herdr_worktree_is_still_cleaned_after_switching_to_herdr_core(world):
     world.herdr = True
-    world.card.pop("host")
+    world.card.pop("multiplexer")
     world.card["workspace"] = "wR"
     world._write_card()
     window(world)
@@ -87,7 +87,7 @@ def test_an_analysis_workspace_closes_only_its_terminal(world, tmp_path):
     folder.mkdir()
     assert main(["open", "--cwd", str(folder), "--label", "notes"]) == 0
     rec = json.loads(next((config.data_dir() / "workspaces").glob("*.json")).read_text())
-    assert rec["host"] == "herdr-core"
+    assert rec["multiplexer"] == "herdr-core"
     window(world)
     assert rec["pane"] in removes(world)[-1][2]
     assert rec["pane"] not in [t["name"] for t in world.inner.hc.values() if t["state"] == "live"]

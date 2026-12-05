@@ -2,7 +2,7 @@
 
 A surface is anything a human uses to start, watch and decide. All surfaces use the engine through the commands below. A surface never reads the data folder's files.
 
-## Surface API v1
+## Surface API v2
 
 | Need | Command |
 |---|---|
@@ -22,10 +22,10 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 `status --json` is read-only:
 
 ```json
-{"api": 1, "backend": "files",
+{"api": 2, "backend": "files",
  "runs": [{"card": "t_ad4cb79d", "repo": "jasonrr/forge", "clone": "/Users/j/Code/forge",
            "branch": "feat/status-json", "base": "main", "worktree": "/Users/j/.herdr/worktrees/forge/feat-status-json",
-           "host": "herdr-core", "agent": "claude", "locked_in": true, "role": null,
+           "multiplexer": "herdr-core", "agent": "claude", "locked_in": true, "role": null,
            "state": "waiting", "text": "Your decision: question · since 14:02",
            "step": "review", "tasks": {"done": 2, "total": 5},
            "pr": "https://github.com/jasonrr/forge/pull/212", "title": "Status JSON", "updated_at": 1764424920}],
@@ -51,15 +51,15 @@ muster wait: nothing breaks at a one-minute poll, and OpenMausBot has its own sc
 
 Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standalone). This page does not restate it differently.
 
-**Version.** Every `--json` output carries `"api": 1`. A surface that sees another number shows "update forge" and reads nothing.
+**Version.** Every `--json` output carries `"api": 2`. A surface that sees another number shows "update forge" and reads nothing. Version 2 renamed the run field `host` to `multiplexer`.
 
 **Backends.** `muster` is always the files backend and `hermes muster` is always the Hermes backend, and one machine can have both. A surface reads both `muster status --json` and `hermes muster status --json`, shows the union, and uses each run's own prefix for every later command on that run. A backend that is not set up shows nothing and no warning: the files backend is set up when `muster` is a command and `config.toml` exists in `$MUSTER_HOME` (default `~/.muster`), the Hermes backend when `hermes` is a command and `plugins/muster` exists in `$HERMES_HOME` (default `~/.hermes`). A set-up backend fails when its status command fails or prints no JSON. The surface then keeps that backend's last runs and shows the error. A Hermes backend that has never answered stays silent, since its plugin may be switched off. On the Hermes backend a surface cannot answer and says "answer in your chat channel".
 
 **Joins.** A request belongs to the run whose `card` equals the request's `ledger`, and a run joins a forge track by `(repo, branch)`.
 
-**Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. These keys were added in phase 9 and `"api"` is still `1`: a surface that does not know them shows the run by its `text` and the request by its `questions` and `choices`.
+**Release.** A run's `release` is `null`, or `branch`, `sha`, `state`, `deploy` (the deploy run's address) and `live_at`. A request's `release` is `null`, or `ask` (`merge`, `release`, `waiting` or `not-live`), `repo`, `branch`, `sha` and `changes`. These keys were added in phase 9 without a new number, as keys that are only added keep it (it is `2` now, since a rename): a surface that does not know them shows the run by its `text` and the request by its `questions` and `choices`.
 
-**Kinds.** `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`). A pi or omp one runs only on host herdr-core; on the herdr TUI and Orca the launch is refused before any card with a one-line reason, which a surface shows as it is. A surface passes `--agent` only for a kind it knows.
+**Kinds.** `--role`, `--plan`, `--design` and `--bug` run on `claude`, `codex`, `pi` and `omp` (`ROLE_KINDS` in `engine/muster/roles.py`). A pi or omp one runs only on the multiplexer herdr-core; on the herdr TUI and Orca the launch is refused before any card with a one-line reason, which a surface shows as it is. A surface passes `--agent` only for a kind it knows.
 
 **What a run starts from.** Something written, which is one of the rows above. A skill with nothing written yet writes the design with the human first. Home's Start work window needs nothing written: it sends the issue or the brief to `/forge:start` with `--sandboxed`, and the skill reads it and picks the start.
 
@@ -104,7 +104,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | Step | Command | A surface's test proves |
 |---|---|---|
 | Start | `muster launch` with one start row above | The argv it builds for each thing a run starts from, that it never sends a brief without `--role`, that it reads the worktree from `worktree` in the JSON (or `launch.path` when `worktree` is absent) instead of making one, that it deletes a `plan` or `design` path the JSON names only when git neither tracks nor ignores it, and that what a person reads uses the words above |
-| Watch | `muster status --json` | It reads both prefixes, refuses `"api": 2`, shows nothing and no warning for a backend that is not set up, and when a set-up backend fails keeps its last runs and shows the error |
+| Watch | `muster status --json` | It reads both prefixes, refuses `"api": 3`, shows nothing and no warning for a backend that is not set up, and when a set-up backend fails keeps its last runs and shows the error |
 | List | `muster decisions list --json` | It shows each request's `questions` and `choices` unchanged |
 | Answer | `muster decisions answer` | It sends the label exactly as listed, it obeys its row in "Who may answer", and for a Hermes-backend request it says "answer in your chat channel" |
 | Review | `muster recommend`, `muster recommend-design` | Only a coordinator surface calls these, never for its own answer |

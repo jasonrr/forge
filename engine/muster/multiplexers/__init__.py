@@ -1,9 +1,9 @@
-"""multiplexers: the terminal multiplexer a run lives in, one module per multiplexer, picked by name (`host` setting).
+"""multiplexers: the terminal multiplexer a run lives in, one module per multiplexer, picked by name (`multiplexer` setting).
 
 herdr is the default; orca and herdr-core are options (docs/decisions/2026-11-12-orca-host.md,
 docs/decisions/2026-11-19-herdr-core-host.md). A multiplexer module is a peer of the
 others; the contract is this docstring, no base class (the muster/channels pattern). Every multiplexer speaks herdr's dict
-shapes and fills only the fields it really has. A record made before this seam names no host: it is herdr's.
+shapes and fills only the fields it really has. A record made before this seam names no multiplexer: it is herdr's.
 
 - `NAME`: the module's name, as records store it.
 - `worktree_path(clone, branch) -> str`: where a new checkout of branch goes.
@@ -83,7 +83,7 @@ def clean_env(env):
 
 def get(name):
     if name not in NAMES:
-        raise ConfigError(f"muster: host {name!r} is not one of {', '.join(NAMES)}")
+        raise ConfigError(f"muster: multiplexer {name!r} is not one of {', '.join(NAMES)}")
     return importlib.import_module(f"{__name__}.{name.replace('-', '_')}")
 
 
@@ -105,14 +105,14 @@ def git_worktrees(clone):
 
 
 def of(record):
-    """The multiplexer a record names: its own "host", else its launch's; neither (made before this seam) is herdr."""
+    """The multiplexer a record names: its own "multiplexer", else its launch's; neither (made before this seam) is herdr."""
     record = record or {}
     launch = record.get("launch") if isinstance(record.get("launch"), dict) else {}
-    return get(record.get("host") or launch.get("host") or "herdr")
+    return get(record.get("multiplexer") or launch.get("multiplexer") or "herdr")
 
 
 def configured():
-    return get(config.settings["host"])
+    return get(config.settings["multiplexer"])
 
 
 def processes():

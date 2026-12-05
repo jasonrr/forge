@@ -22,7 +22,7 @@ def w(tmp_path, monkeypatch):
         return out
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(orca, "sleep", lambda s: None)
-    monkeypatch.setitem(config.settings, "host", "orca")
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
     world.clone = tmp_path / "clone"
     world.clone.mkdir()
     world.dir = tmp_path / "launch"
@@ -49,7 +49,7 @@ def test_each_kind_is_typed_after_its_exported_env(w, kind):
 def test_a_fresh_orca_launch_types_claude_then_delivers_the_brief(w):
     rec = new_rec(w)
     assert ensure(w, rec) == "working"
-    assert rec["host"] == "orca"
+    assert rec["multiplexer"] == "orca"
     assert rec["pane"].startswith("orca:")
     assert rec["workspace"] == f"{w.repos[str(w.clone)]}::{rec['path']}"
     assert "--permission-mode auto --settings" in w.typed[0]

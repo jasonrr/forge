@@ -176,7 +176,7 @@ def ask_all(ask, current):
                                              validate=lambda s: (s.isascii() and s.isdigit()) or "a number"))
     repos = ask.text("repos: one owner/name (or owner/name=/path) per line; Esc then Enter to finish", "\n".join(get("repos")), multiline=True)
     values["repos"] = [line.strip() for line in repos.splitlines() if line.strip()]
-    values["host"] = ask.select("host: where runs open", MULTIPLEXERS, get("host"))
+    values["multiplexer"] = ask.select("multiplexer: where runs open", MULTIPLEXERS, get("multiplexer"))
     values["agent_kind"] = ask.select("agent_kind: the agent a run uses", config.KINDS, get("agent_kind"))
     values["agent_model"] = ask.text("agent_model: blank for the agent's own default", get("agent_model"))
     saved = list(get("model_names"))

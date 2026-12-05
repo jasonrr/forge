@@ -32,7 +32,7 @@ def test_plan_check_exit_codes(standalone_home, capsys, tmp_path):
         "Task 1: Add the parser [haiku] verify: pytest -q tests/test_parser.py",
         "Task 2: Wire the flag [opus] verify: make test", "ok: 2 tasks"]
     assert cli.standalone(["plan", "check", "--json", valid]) == 0
-    assert json.loads(capsys.readouterr().out) == {"api": 1, "tasks": want}
+    assert json.loads(capsys.readouterr().out) == {"api": 2, "tasks": want}
     assert cli.standalone(["plan", "check", str(CONTRACT / "plan" / "invalid-no-verify.md")]) == 1
     assert "muster plan check: Task 2 has no Verify command" in capsys.readouterr().err
     assert cli.standalone(["plan", "check", str(tmp_path / "missing.md")]) == 2

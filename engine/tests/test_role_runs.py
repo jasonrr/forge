@@ -421,7 +421,7 @@ def test_a_clean_start_types_nothing_into_a_pane_whose_claude_is_already_booting
 
 def test_herdr_starts_the_kind_itself_and_refuses_a_wrapper(monkeypatch):
     ran = herdr_with(monkeypatch, {})
-    with pytest.raises(core.CommandError, match="herdr host starts pi itself.*wrapper"):
+    with pytest.raises(core.CommandError, match="herdr multiplexer starts pi itself.*wrapper"):
         herdr.start_agent("run-x", "pi", "w1:p1", ["srt", "--settings", "x.json", "--", "pi"], [])
     assert ran == []
 
@@ -580,7 +580,7 @@ def hc_clone(board, clone, monkeypatch, tmp_path):
     monkeypatch.setattr(pi, "open", lambda file, *args, **kwargs: io.BytesIO(b"\xcf\xfa") if str(file) == os.path.realpath("/bin/omp")
                         else open(file, *args, **kwargs), raising=False)
     monkeypatch.setattr(herdr_core, "sleep", lambda s: None)
-    monkeypatch.setitem(config.settings, "host", "herdr-core")
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr-core")
     monkeypatch.setitem(config.settings, "role_agent_domains", ["api.openai.com", "openrouter.ai", "api.anthropic.com"])
     store = tmp_path / "pi-store"
     store.mkdir()

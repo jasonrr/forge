@@ -1,5 +1,5 @@
 {
-  "api": 1,
+  "api": 2,
   "backend": "hermes",
   "runs": [
     {
@@ -9,7 +9,7 @@
       "branch": "muster/12",
       "base": "main",
       "worktree": "/Users/j/.herdr/worktrees/forge/muster-12",
-      "host": "herdr",
+      "multiplexer": "herdr",
       "agent": "claude",
       "locked_in": false,
       "role": null,

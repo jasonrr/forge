@@ -226,7 +226,7 @@ def run_of(ledger):
         run = runs.load(ledger)
         return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["launch"]["path"],
                 "pane": run["launch"]["pane"], "title": run["title"], "evidence_dir": str(run_dir),
-                "kind": "adhoc", "card": ledger, "host": run["launch"].get("host"),
+                "kind": "adhoc", "card": ledger, "multiplexer": run["launch"].get("multiplexer"),
                 "agent_kind": core.kind_of(run["launch"])}
     comments = json.loads(core.kanban("show", ledger, "--json"))["comments"]
     for comment in reversed(comments):
@@ -236,7 +236,7 @@ def run_of(ledger):
                     "branch": link.get("branch") or config.settings["branch_prefix"] + str(link["issue"]),
                     "base": link.get("base"), "worktree": link.get("worktree"), "pane": link.get("pane"),
                     "title": link.get("title"), "evidence_dir": link.get("launch_dir"),
-                    "kind": "issue", "card": ledger, "host": link.get("host"),
+                    "kind": "issue", "card": ledger, "multiplexer": link.get("multiplexer"),
                     "agent_kind": link.get("agent_kind") or "claude"}
     raise core.CommandError(f"no run found for card {ledger}")
 
@@ -1282,7 +1282,7 @@ def type_prompt(rid, run, text):
             agent = multiplexer.agent(run["pane"]) if run.get("pane") else None
         except core.CommandError as caught:  # unknown, not gone: an Orca terminal detached by a restart
             core.log("decisions", f"{rid}: {multiplexer.NAME} agent: {caught}")
-            return "Not sent: the host cannot show the agent's session right now, so Muster did not send it"
+            return "Not sent: the multiplexer cannot show the agent's session right now, so Muster did not send it"
         if agent is None:
             return "Not sent: the agent's session is gone, so Muster did not send it"
         if agent.get("agent_status") in BUSY:

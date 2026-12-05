@@ -701,7 +701,7 @@ def ensure_sessions(run, state):
             try:
                 core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
                     {**{k: run[k] for k in ("card", "repo", "branch", "pane", "workspace", "worktree")},
-                     "host": rec.get("host") or "herdr"}))
+                     "multiplexer": rec.get("multiplexer") or "herdr"}))
             except runs.ERRORS as error:
                 runs.log(f"{card} launch: links comment failed: {error}")
 
@@ -2084,7 +2084,7 @@ def ask_orchestrator(run, state, question=None):
             rec["open"] = True
             save(card, state)
             why = decisions.type_prompt(asking.get("request") or card, {
-                "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "host": rec.get("host")}, text)
+                "evidence_dir": str(runs.run_dir(card)), "pane": rec["pane"], "multiplexer": rec.get("multiplexer")}, text)
     except runs.ERRORS as error:
         why = adhoc.said(error)
     return orchestrator_failed(run, state, f"the question did not reach it: {why}") if why else ("wait", None)

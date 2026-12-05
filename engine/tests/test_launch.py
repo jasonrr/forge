@@ -93,21 +93,21 @@ def test_the_launch_runs_no_setup_command_before_the_brief(world):
 
 
 def test_a_launch_record_names_the_configured_multiplexer(world, monkeypatch):
-    assert new_rec(world)["host"] == "herdr"
-    monkeypatch.setitem(config.settings, "host", "orca")
-    assert new_rec(world)["host"] == "orca"
+    assert new_rec(world)["multiplexer"] == "herdr"
+    monkeypatch.setitem(config.settings, "multiplexer", "orca")
+    assert new_rec(world)["multiplexer"] == "orca"
 
 
 def test_a_record_from_before_multiplexers_launches_on_herdr(world):
     rec = new_rec(world)
-    del rec["host"]
+    del rec["multiplexer"]
     assert ensure(world, rec) == "working"
     assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh"} == {"herdr"}
 
 
 def test_intake_links_carry_the_multiplexer(world):
     record = {"card": "t_1", "repo": "o/r", "issue": 3, "title": "x", "launch": {}}
-    assert intake.links(record, new_rec(world))["host"] == "herdr"
+    assert intake.links(record, new_rec(world))["multiplexer"] == "herdr"
 
 
 def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_working(world):

@@ -30,7 +30,7 @@ def w(tmp_path, monkeypatch):
         return out
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(herdr_core, "sleep", lambda s: None)
-    monkeypatch.setitem(config.settings, "host", "herdr-core")
+    monkeypatch.setitem(config.settings, "multiplexer", "herdr-core")
     world.clone = tmp_path / "clone"
     world.clone.mkdir()
     world.dir = tmp_path / "launch"
@@ -42,7 +42,7 @@ def w(tmp_path, monkeypatch):
 def test_a_fresh_launch_types_claude_then_delivers_the_brief(w):
     rec = new_rec(w)
     assert ensure(w, rec) == "working"
-    assert rec["host"] == "herdr-core"
+    assert rec["multiplexer"] == "herdr-core"
     assert rec["pane"] == rec["name"]
     assert rec["workspace"] == rec["path"]
     assert "--permission-mode auto --settings" in w.typed[0]

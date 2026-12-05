@@ -135,7 +135,7 @@ def plan(owner, repo, clone, branch, base, label, name, model, settings, tab, en
     return {"owner": owner, "repo": repo, "clone": str(clone), "branch": branch,
             "base": base, "path": worktree_path(clone, branch), "planned": worktree_path(clone, branch), "label": label, "name": name, "model": model,
             "settings": str(settings), "tab": tab, "env": list(env), "step": None, "workspace": None,
-            "pane": None, "prompt": None, "evidence": [], "host": config.settings["host"],
+            "pane": None, "prompt": None, "evidence": [], "multiplexer": config.settings["multiplexer"],
             "kind": kind}
 
 
@@ -280,7 +280,7 @@ def take_worktree(rec, save, known):
         rec["workspace"] = made["workspace"]
         if made["path"] != rec["path"]:
             # ponytail: a crash before the save below leaves planned at the old path, so recovery asks for --adopt.
-            note(rec, f"the host put the checkout at {made['path']}")
+            note(rec, f"the multiplexer put the checkout at {made['path']}")
             rec["path"] = rec["planned"] = made["path"]
         git_dir, _ = owner_of(made["path"])
         core.save_json(git_dir / OWNER_FILE, {"owner": rec["owner"], "branch": branch})

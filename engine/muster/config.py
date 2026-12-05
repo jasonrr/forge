@@ -17,7 +17,7 @@ DEFAULTS = {
     "board": "muster",  # hermes kanban board slug; give muster its own board (idempotency keys are per board)
     "operating_profile": "",  # "" → the profile Hermes resolves; else it must name that profile (core.operating_profile)
     "agent_kind": "claude",  # claude, codex, pi or omp (KINDS); a run keeps the kind it was planned with
-    "host": "herdr",  # terminal multiplexer for new runs: herdr, orca or herdr-core (muster.multiplexers)
+    "multiplexer": "herdr",  # terminal multiplexer for new runs: herdr, orca or herdr-core (muster.multiplexers)
     "agent_model": "",  # passed to the agent CLI; "" → its own default (Claude Code: opus)
     "branch_prefix": "muster/",  # issue branch = f"{branch_prefix}{number}"
     "notify_platform": "telegram",
@@ -131,7 +131,7 @@ def require():
         raise ConfigError(f"muster: agent_kind {settings['agent_kind']!r} is not one of {', '.join(KINDS)}")
     from . import multiplexers
 
-    multiplexers.get(settings["host"])  # raises ConfigError: fail before any worktree or card exists
+    multiplexers.get(settings["multiplexer"])  # raises ConfigError: fail before any worktree or card exists
     try:
         valid = subprocess.run(["git", "check-ref-format", "--branch", f"{settings['branch_prefix']}1"],
                                capture_output=True).returncode == 0

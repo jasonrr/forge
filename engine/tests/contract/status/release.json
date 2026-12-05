@@ -1,5 +1,5 @@
 {
-  "api": 1,
+  "api": 2,
   "backend": "files",
   "runs": [
     {
@@ -9,7 +9,7 @@
       "branch": "feat/export",
       "base": "main",
       "worktree": "/Users/j/.herdr/worktrees/forge/feat-export",
-      "host": "herdr-core",
+      "multiplexer": "herdr-core",
       "agent": "claude",
       "locked_in": false,
       "role": null,
@@ -35,7 +35,7 @@
       "branch": "feat/fast",
       "base": "main",
       "worktree": "/Users/j/.herdr/worktrees/forge/feat-fast",
-      "host": "herdr-core",
+      "multiplexer": "herdr-core",
       "agent": "claude",
       "locked_in": false,
       "role": null,
@@ -61,7 +61,7 @@
       "branch": "feat/list",
       "base": "main",
       "worktree": "/Users/j/.herdr/worktrees/forge/feat-list",
-      "host": "herdr-core",
+      "multiplexer": "herdr-core",
       "agent": "claude",
       "locked_in": false,
       "role": null,

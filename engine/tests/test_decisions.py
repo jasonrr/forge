@@ -113,7 +113,7 @@ def test_run_of_adhoc_run():
     (runs.run_dir("t_9") / "run.json").write_text(json.dumps(run))
     assert decisions.run_of("t_9") == {
         "repo": "acme/app", "branch": "muster/x", "base": "main", "worktree": "/wt", "pane": "p_1",
-        "title": "T", "evidence_dir": str(runs.run_dir("t_9")), "kind": "adhoc", "card": "t_9", "host": None,
+        "title": "T", "evidence_dir": str(runs.run_dir("t_9")), "kind": "adhoc", "card": "t_9", "multiplexer": None,
         "agent_kind": "claude"}
 
 
@@ -130,7 +130,7 @@ def test_run_of_issue_run_takes_the_newest_links_comment(monkeypatch):
          f"{core.LINKS_PREFIX} {json.dumps(new)}", "later chatter")
     assert decisions.run_of("t_5") == {
         "repo": "acme/app", "issue": 3, "branch": "muster/3", "base": "main", "worktree": "/wt",
-        "pane": "p_new", "title": "T", "evidence_dir": "/launch", "kind": "issue", "card": "t_5", "host": None,
+        "pane": "p_new", "title": "T", "evidence_dir": "/launch", "kind": "issue", "card": "t_5", "multiplexer": None,
         "agent_kind": "claude"}
 
 
@@ -925,7 +925,7 @@ def test_an_agent_the_multiplexer_cannot_show_fails_with_a_retry(world):
     world.agent = "down"
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
-    assert state(rid)[0] == "failed" and "host cannot show the agent's session right now" in state(rid)[1]
+    assert state(rid)[0] == "failed" and "multiplexer cannot show the agent's session right now" in state(rid)[1]
     assert world.prompts == []
     assert len(decisions.for_ledger("t_1", "feedback")) == 2  # a retry request
 

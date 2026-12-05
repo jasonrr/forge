@@ -1,5 +1,5 @@
 // Pure derivation: the panel is a function of git worktrees, the docs on each branch, gh
-// PRs/issues and the host's agents. No herdr import, so `node --test` runs it.
+// PRs/issues and the multiplexer's agents. No herdr import, so `node --test` runs it.
 export const DONE_WINDOW_MS = 7 * 86400 * 1000; // merged PRs stay under Done this long after their worktree is gone — gh is the memory, nothing is stored
 
 // `git worktree list --porcelain`: blocks of "worktree <path>\nHEAD <sha>\n(branch refs/heads/x|detached)"; the first block is the main checkout.
@@ -139,8 +139,8 @@ export function pickAgent(list, agents = []) {
   return ok[0] ?? null;
 }
 
-// --- the run engine (muster). Surface API v1: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
-export const MUSTER_API = 1;
+// --- the run engine (muster). Surface API v2: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
+export const MUSTER_API = 2;
 const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
 // One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
 // line for each of --bug, --issue and --mode that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
