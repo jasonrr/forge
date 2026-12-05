@@ -664,3 +664,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## glossary-multiplexer (PR #321, 2026-12-05)
 
 - A bulk rename of "host" in tests also caught "the gateway host", a channel's host → only the full engine suite (test_gateway.py is outside the task's Verify list) found it; run the whole suite after a word rename.
+- A rename script listed only the record files the plan named (run.json, launch.json, workspaces) → the branch review found pipeline.json sessions and decision requests also carry the key; before writing a migration, grep every writer of the key into saved data.
