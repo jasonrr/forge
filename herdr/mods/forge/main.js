@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
+import { chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
@@ -28,11 +28,13 @@ function location() {
   // while every terminal of the space sits in the repo (seen live). So ask the terminals: the focused one, one beside it, any in this space.
   const tabs = new Set((space.tabs ?? []).map((tb) => tb.id)), inSpace = all.find((p) => tabs.has(p.tab) && p.cwd);
   const term = pane ? (pane.terminal ? pane.cwd : null) : f?.cwd; // no pane: a focused layout terminal block, which focused().cwd describes
-  return { cwd: term || sibling?.cwd || inSpace?.cwd || f?.cwd || space.folder, machine: space.machine ?? null };
+  const src = pane?.terminal ? pane : sibling ?? inSpace ?? null; // the pane the folder came from
+  const ags = agents(), near = ags.find((a) => src && a.pane === src.pane) ?? ags.find((a) => f?.tab && a.tab === f.tab) ?? ags.find((a) => a.space === space.id);
+  return { cwd: term || sibling?.cwd || inSpace?.cwd || f?.cwd || space.folder, machine: space.machine ?? null, agent: near?.address ?? null };
 }
 
 // One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
-const agentRows = (on) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null })); };
+const agentRows = (on, labels = {}) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null, track: labels[a.address] ?? null })); };
 
 // The call object load.js takes (load.js never keeps a cx: Herdr forbids it).
 const callOf = (cx) => ({ changed: () => cx.notify(), spawn: (fn) => { cx.spawn((cx) => fn(callOf(cx))); }, cx });
@@ -48,7 +50,7 @@ const herdrAdapter = (view) => ({
     groups.push(...await localFolders({ readText: (p) => readTextFile(p), readdir }, home(), `${appHome()}/forge-repos`));
     return { groups, machines: ss.map((s) => s.machine ?? null), ready: ss.length > 0 };
   },
-  agents: (on) => agentRows(on),
+  agents: (on) => agentRows(on, view.trackLabels),
   agentKinds: (on, call) => (call?.cx ? Promise.race([knownAgents({ on }), call.cx.sleep(30000).then(() => null)]) : knownAgents({ on })),
   openAgent: ({ folder, on, argv, task }) => { const space = view.spaceAt(folder, on); if (space) run("tab.new", { space: space.id, argv, task }); else run("space.new", { folder, machine: on ?? "", argv, task }); },
 });
@@ -56,6 +58,7 @@ const herdrAdapter = (view) => ({
 export default class Forge extends View {
   init(_p, cx) {
     this.core = createLoader(herdrAdapter(this));
+    this.trackLabels = {}; // terminal address -> its forge.track label, local terminals only (loadTrackLabels)
     this.root = props()?.root ?? null; this.on = props()?.on ?? null; this.issuesAt = 0; this.refreshing = false; this.base = "origin/main";
     this.data = emptyData(); this.seq = 0; this.watchGen = 0; this.watched = "";
     this.w = 0; this.onSize = (size, cx) => { if (Math.abs((this.w ?? 0) - size.width) >= 1) { this.w = size.width; cx.notify(); } }; // container width: the views branch on narrow()
@@ -149,6 +152,7 @@ export default class Forge extends View {
           const pn = this.tab === "pr" ? this.track()?.pr?.number : null; if (pn) this.fetchPrBody(cx, pn); // the shown PR body follows the gh cache (60 s): a failed load retries here, not only on a tab re-click (#35)
         }
         cx.notify();
+        await this.loadTrackLabels(on); cx.notify();
         await this.core.loadAgentKinds(on, callOf(cx)); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
         await this.core.loadMuster(on, callOf(cx));
         if (this.route() === "start") await this.loadBuildWith(root, on, cx);
@@ -162,7 +166,8 @@ export default class Forge extends View {
       if (!running) this.archiveErr = null; // a stale failure line goes away on the next refresh
       let r = null;
       try { r = await this.core.refreshHome(callOf(cx), () => this.hereRepo()); }
-      finally { if (!running) { this.syncBadge(null, true); cx.notify(); if (this.core.force) this.refreshHome(cx); } } // on every exit, a throw too: a Refresh pressed during this run is honoured now, not at the next tick (the button is a spinner until then)
+      finally { if (!running) { this.syncBadge(null, true); cx.notify(); if (this.core.force) this.refreshHome(cx); } }
+      await this.loadTrackLabels(null); cx.notify(); // on every exit, a throw too: a Refresh pressed during this run is honoured now, not at the next tick (the button is a spinner until then)
       if (r && spaces().length && !r.unreachable.size) this.prune(r.repos); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
     });
   }
@@ -203,9 +208,23 @@ export default class Forge extends View {
     for (const p of paths) cx.spawn(async (cx) => { while (gen === this.watchGen) { try { await watchFolder(p); if (gen === this.watchGen) this.refresh(cx); } catch { await cx.sleep(5000); } } });
   }
   // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
+  // forge.track: the worktree a session moved into while Herdr still reports its first folder (multiplexers/herdr-app.md, Track).
+  // ponytail: local terminals only, one hc get per agent, in turn; a remote session's label is not read (web Home is one machine too). If it gets slow, ask hc for a listing with labels.
+  async loadTrackLabels(on) {
+    if (on || this.labelsBusy) return; // one pass at a time: refresh() and refreshHome() both call this
+    this.labelsBusy = true;
+    try {
+      const next = {};
+      for (const a of agentsOn(agents(), spaces(), null)) {
+        try { const r = await exec("hc", ["get", a.address, "--json"], { timeout: 10000 }); next[a.address] = r.code === 0 ? JSON.parse(r.stdout).labels?.["forge.track"] ?? null : this.trackLabels[a.address] ?? null; }
+        catch { next[a.address] = this.trackLabels[a.address] ?? null; } // hc could not run, or bad JSON: keep the last answer
+      }
+      this.trackLabels = next;
+    } finally { this.labelsBusy = false; }
+  }
   live() {
     const mu = this.core.musterOf(this.on);
-    return tracks({ ...this.data, agents: agentRows(this.on), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
+    return tracks({ ...this.data, agents: agentRows(this.on, this.trackLabels), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
   }
   // Start passes props.track. A key-opened pane (props {view:"track"}) resolves once from where the person was (this.here) and keeps that for its life (this.pinned).
   // Nothing is stored: localStorage is shared by every copy opened with the same props (one store file per mod + props, seen live 2026-11-20), so a stored pin
@@ -213,7 +232,7 @@ export default class Forge extends View {
   trackPath() {
     if (props()?.track) return props().track;
     if (this.pinned) return this.pinned;
-    this.pinned = trackFor(this.data.worktrees, this.here?.cwd) ?? null;
+    this.pinned = trackFor(this.data.worktrees, this.here?.cwd) ?? labelTrack(this.data.worktrees, this.trackLabels[this.here?.agent]) ?? null;
     return this.pinned;
   }
   track() { const p = this.trackPath(); return p ? this.live().find((t) => t.path === p) ?? null : null; } // tracks() also holds PR-only Done items with path null: never match those

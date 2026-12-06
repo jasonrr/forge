@@ -990,3 +990,13 @@ test("nextStep: pr, focus, remove, agent", () => {
   assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m));
   s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
 });
+
+test("main.js reads each local agent terminal's forge.track label and uses it for rows and for the key-opened track pane", () => {
+  const main = readFileSync(new URL("./main.js", import.meta.url), "utf8");
+  assert.match(main, /exec\("hc", \["get", a\.address, "--json"\]/);
+  assert.match(main, /labels\?\.\["forge\.track"\]/);
+  assert.match(main, /agentRows\(on, view\.trackLabels\)/);
+  assert.match(main, /agentRows\(this\.on, this\.trackLabels\)/);
+  assert.match(main, /trackFor\(this\.data\.worktrees, this\.here\?\.cwd\) \?\? labelTrack\(this\.data\.worktrees, this\.trackLabels\[this\.here\?\.agent\]\)/);
+  assert.equal((main.match(/await this\.loadTrackLabels\(/g) ?? []).length, 2); // refresh() and refreshHome()
+});
