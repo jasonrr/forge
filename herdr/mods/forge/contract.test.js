@@ -18,9 +18,9 @@ test("plan: planTasks reads the valid fixture as the engine does", () => {
 test("plan: the plan skill checks the plan with muster when muster is installed", () => {
   const text = skill("plan");
   assert.match(text, /command -v muster/);
-  assert.match(text, /muster plan check "\$ROOT\/docs\/plans\/<plan-file>"/);
-  // The step is a paragraph, not a bullet, so it sets ROOT in its own command: unset, the check exits 2 and is skipped.
-  assert.match(text, /`ROOT=\$\(dirname [^`]*; muster plan check "\$ROOT/);
+  assert.match(text, /muster plan check "\$HERE\/docs\/plans\/<plan-file>"/);
+  // The step is a paragraph, not a bullet, so it sets HERE in its own command: unset, the check reads a wrong path and is skipped.
+  assert.match(text, /`HERE=\$\(git rev-parse --show-toplevel\); muster plan check "\$HERE/);
 });
 
 test("checklist: progress and planTasks read every writer's body", () => {
@@ -242,4 +242,47 @@ test("agent-models: setup asks the other agents' models and writes one line each
   const s = skill("setup");
   for (const w of ["## 3a. Models for Codex, pi and omp", "`codex-models:`", "`pi-models:`", "`omp-models:`", "`<name>=<model>`", "provider/model"]) assert.ok(s.includes(w), w);
   assert.ok(!s.includes("other agent kinds launch bare"));
+});
+
+test("worktree from the start: brainstorm makes the track's worktree first, in this conversation", () => {
+  const text = skill("brainstorm");
+  assert.ok(text.indexOf("\n## Where you are\n") > 0 && text.indexOf("\n## Where you are\n") < text.indexOf("\n## Process\n"));
+  const where = text.slice(text.indexOf("\n## Where you are\n"), text.indexOf("\n## Process\n"));
+  for (const phrase of [
+    'git -C "$ROOT" worktree add --no-track -b <branch> "$WT" origin/main',
+    "call it with `path` set to the value of `$WT`, never with `name`",
+    "open no space and start no agent",
+    "When that file has a `## Track` heading, do it",
+    "**Started with `--sandboxed`, or the `build-with` setting is `sandboxed`:** make no worktree",
+  ]) assert.ok(where.includes(phrase), phrase);
+  assert.doesNotMatch(text, /in the main checkout \(today's date/); // the design goes where the session is
+  assert.match(text, /mv -n docs\/decisions\/<design-file> "\$ROOT\/docs\/decisions\/"/); // a Sandboxed launch reads the main checkout
+  assert.match(text, /Only when the answer to "Where does it work\?" is \*\*Sandboxed\*\*, and immediately before the launch command/);
+});
+
+test("worktree from the start: plan makes the track's worktree first, writes the plan there and makes no second one", () => {
+  const text = skill("plan");
+  const at = text.indexOf("\n## Where you are\n");
+  assert.ok(at > 0 && at < text.indexOf("\n## The plan (file)\n"));
+  const where = text.slice(at, text.indexOf("\n## The plan (file)\n"));
+  for (const phrase of [
+    'git -C "$ROOT" worktree add --no-track -b <branch> "$WT" origin/main',
+    "call it with `path` set to the value of `$WT`, never with `name`",
+    "open no space and start no agent",
+    "When that file has a `## Track` heading, do it",
+    "**Started with `--sandboxed`, or the `build-with` setting is `sandboxed`:** make no worktree",
+    '[ ! -f "$ROOT/docs/decisions/<design-file>" ] || mv -n "$ROOT/docs/decisions/<design-file>" docs/decisions/',
+    "**The design is in another linked worktree:** that worktree is the track's. Make none",
+    "**Bring the drafts in.**",
+    "**Back in the worktree.**",
+  ]) assert.ok(where.includes(phrase), phrase);
+  assert.doesNotMatch(text, /Author the plan as `\$ROOT/);
+  const dispatch = text.slice(text.indexOf("  - **Dispatch:**"), text.indexOf("  - **Inline:**"));
+  assert.ok(dispatch.includes("From a skill that is already in the track's worktree:"));
+  assert.doesNotMatch(dispatch, /mv "\$ROOT\/docs\/plans/); // the files are already in the worktree
+  const inline = text.slice(text.indexOf("  - **Inline:**"), text.indexOf("  - **Defer:**"));
+  assert.doesNotMatch(inline, /EnterWorktree|worktree add/);
+  assert.match(text, /mv -n docs\/plans\/<plan-file> "\$ROOT\/docs\/plans\/"/); // a Sandboxed launch reads the main checkout
+  assert.match(text, /Only when the answer to "Where does it work\?" is \*\*Sandboxed\*\*, and immediately before the launch command/);
+  assert.doesNotMatch(text.slice(0, text.indexOf("\n---\n", 4)), /moved into the build's worktree|into its own worktree/); // the front matter says what plan does now
 });

@@ -700,3 +700,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A `<select>` with `appearance:none` and a drawn arrow → some browsers keep their own arrow too, and headless Chrome does not show it. A menu that must look the same everywhere is radios in a `<details>`, with the picked name shown through `:has()`.
 - A page shown in a frame behind a window still runs its GET → it used up the one-time `said` line that the person never saw. A frame asks for `/?frame=1`, and that request shows and clears nothing.
 - The terminal browser needs a terminal that draws pictures → it cannot open in a Herdr app pane ("Unsupported terminal"). Screenshots for a look check came from headless Chrome with `--force-dark-mode`; its smallest window is 500px wide.
+
+## worktree-from-the-start (PR #355, 2026-12-06)
+
+- A skill step that moves a draft between the main checkout and a worktree with a plain `mv` → it can overwrite a newer copy at the destination; use `mv -n` and check the source is gone (macOS `mv -n` exits 0 on a collision).

@@ -21,6 +21,20 @@ test("look reads agents, folders, spaces", async () => {
   assert.deepEqual(r.spaces, [{ id: "sp1", folder: "/space" }]);
 });
 
+test("look gives an agent its terminal's forge.track label", async () => {
+  const f = fx(base({ "hc get t2f --json": { stdout: '{"address":"t2f","cwd":"/path","labels":{"forge.track":"/path/.claude/worktrees/a","where":"a / b"}}' } }));
+  const r = await herdrApp(f.exec).look();
+  assert.deepEqual(r.agents, [{ address: "t2f", status: "working", key: "claude", cwd: "/path", track: "/path/.claude/worktrees/a" }]);
+  assert.deepEqual(f.calls.filter((c) => c[0] === "hc" && c[1] === "get"), [["hc", "get", "t2f", "--json"]]); // only live local agent terminals are asked: not the shell, the remote one or the finished one
+});
+
+test("look: no label, an empty label or a failed hc get leaves the row as it was", async () => {
+  for (const v of [{ stdout: '{"labels":{}}' }, { stdout: '{"labels":{"forge.track":""}}' }, { code: 3 }, new Error("no hc"), { stdout: "not json" }]) {
+    const r = await herdrApp(fx(base({ "hc get": v })).exec).look();
+    assert.deepEqual(r.agents, [{ address: "t2f", status: "working", key: "claude", cwd: "/path" }]);
+  }
+});
+
 test("look survives failures", async () => {
   assert.equal((await herdrApp(fx(base({ "herdr-app status": { code: 1 } })).exec).look()).up, false);
   assert.deepEqual((await herdrApp(fx(base({ "hc ls": new Error("x") })).exec).look()).agents, []);

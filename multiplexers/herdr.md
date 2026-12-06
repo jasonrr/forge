@@ -14,6 +14,8 @@ Run `herdr worktree create --cwd <repo-root> --branch <type>/<slug> --label "<ti
 
 From /forge:start: `herdr worktree create --cwd "$ROOT" --branch <branch> --no-focus`; the pane id is `.result.root_pane.pane_id` of its output. If `herdr worktree create` refuses because the branch already exists: do not dispatch; the skill makes the checkout with its own **Create** step and continues in this session.
 
+From a skill that is already in the track's worktree: the checkout exists, so make none. Open it as a workspace: `herdr worktree open --cwd "$ROOT" --path "<worktree path>" --no-focus` (flags checked against `herdr worktree open --help`, herdr 0.9.5, on 2026-12-06; not proven live). The pane id is `.result.root_pane.pane_id` of its output and the workspace id is `.result.workspace.workspace_id`. If it fails, or its output has no pane id, do not dispatch: tell the skill what it printed, and the skill builds in this session.
+
 ### Agent
 
 Read the current kind from `herdr agent get "$HERDR_PANE_ID"` at `.result.agent.agent`; for Pi also retain `PI_PROVIDER` + `PI_MODEL`.
