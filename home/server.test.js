@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import net from "node:net";
 import { createApp, gate, serve } from "./server.js";
 import { esc, link, post, matchQ, homePage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
@@ -123,5 +124,18 @@ test("serve: a tailnet port that needs a login from the allow list", async () =>
     const p = s.servers[1].address().port;
     assert.equal((await fetch(`http://127.0.0.1:${p}/`)).status, 403);
     assert.equal((await fetch(`http://127.0.0.1:${p}/`, { headers: { "Tailscale-User-Login": "me@example.com" } })).status, 200);
+  } finally { await s.close(); }
+});
+
+test("serve: a target that is not a URL answers 400 and the server stays up", async () => {
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  try {
+    const p = s.servers[0].address().port;
+    const answer = await new Promise((resolve, reject) => {
+      const c = net.connect(p, "127.0.0.1", () => c.end("GET //[ HTTP/1.1\r\nHost: 127.0.0.1:" + p + "\r\nConnection: close\r\n\r\n"));
+      let text = ""; c.on("data", (b) => { text += b; }); c.on("end", () => resolve(text)); c.on("error", reject);
+    });
+    assert.match(answer, /^HTTP\/1\.1 400 /);
+    assert.equal((await fetch(`http://127.0.0.1:${p}/nope`)).status, 404);
   } finally { await s.close(); }
 });
