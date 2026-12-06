@@ -160,7 +160,7 @@ export default class Forge extends View {
       const running = this.core.refreshing; // a call while a refresh runs only asks for the backlog (the core returns null): no badge, no redraw, no re-run, as before
       if (!running) this.archiveErr = null; // a stale failure line goes away on the next refresh
       let r = null;
-      try { r = await this.core.refreshHome(callOf(cx), this.hereRepo()); }
+      try { r = await this.core.refreshHome(callOf(cx), () => this.hereRepo()); }
       finally { if (!running) { this.syncBadge(null, true); cx.notify(); if (this.core.force) this.refreshHome(cx); } } // on every exit, a throw too: a Refresh pressed during this run is honoured now, not at the next tick (the button is a spinner until then)
       if (r && spaces().length && !r.unreachable.size) this.prune(r.repos); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
     });
