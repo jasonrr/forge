@@ -48,3 +48,4 @@ Test: `bash hooks/standards.test.sh`, `bash hooks/glossary.test.sh`, `bash hooks
 
 ## Deviations
 - T1 commit 89874ea — deviation: none — not fixed: none
+- T2 commit 2b50154 — deviation: none — not fixed: none
