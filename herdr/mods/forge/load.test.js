@@ -381,3 +381,11 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(rd("../../../AGENTS.md"), /need not be looking at/);
   assert.match(rd("../../../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);
 });
+
+test("openAgent gives back the adapter's result, and its failure", async () => {
+  const agent = { key: "claude", name: "Claude Code", run: ["claude"], installed: true };
+  const good = fake(undefined, { openAgent: async (o) => ({ opened: o.folder }) });
+  assert.deepEqual(await createLoader(good.A).openAgent("/w", "hello", { agent }), { opened: "/w" });
+  const bad = fake(undefined, { openAgent: async () => { throw new Error("no window"); } });
+  await assert.rejects(createLoader(bad.A).openAgent("/w", "hello", { agent }), /no window/);
+});
