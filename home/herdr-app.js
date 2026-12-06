@@ -1,0 +1,55 @@
+// Web Home's adapter for the Herdr desktop app: every command line of that multiplexer that home/ uses is in this file. Another multiplexer is another file with the same three functions (look, kinds, open).
+const KEYS = { "claude-code": "claude", claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
+
+const json = async (p) => {
+  try {
+    const r = await p;
+    return r.code === 0 ? JSON.parse(r.stdout) : null;
+  } catch { return null; }
+};
+
+export function herdrApp(exec, env = {}) {
+  const spacesOf = (ls) => (ls?.spaces ?? []).filter((s) => !s.machine && typeof s.folder === "string");
+  return {
+    async look() {
+      const [st, hc, ls] = await Promise.all([
+        exec("herdr-app", ["status"]).catch(() => null),
+        json(exec("hc", ["ls", "--json"])),
+        json(exec("herdr-app", ["ls"])),
+      ]);
+      const here = (hc?.terminals ?? []).filter((t) => t.state === "live" && typeof t.cwd === "string" && t.cwd && !String(t.address).includes("/") && !t.machine);
+      const spaces = spacesOf(ls).map((s) => ({ id: s.id, folder: s.folder }));
+      return {
+        up: st?.code === 0,
+        agents: here.filter((t) => KEYS[t.agent]).map((t) => ({ address: t.address, status: t.status ?? "idle", key: KEYS[t.agent], cwd: t.cwd })),
+        folders: [...new Set([...here.map((t) => t.cwd), ...spaces.map((s) => s.folder)])],
+        spaces,
+      };
+    },
+    async kinds() {
+      let r;
+      try {
+        r = await exec("sh", ["-c", 'for k in claude codex omp pi; do command -v "$k" >/dev/null 2>&1 && echo "$k"; done; true']);
+      } catch { return null; }
+      if (r.code !== 0) return null;
+      const have = new Set(r.stdout.split("\n").map((l) => l.trim()));
+      return [
+        { key: "claude", name: "Claude Code", run: ["claude"], installed: have.has("claude") },
+        { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: have.has("codex") },
+        { key: "omp", name: "omp", run: ["omp"], installed: have.has("omp") },
+        { key: "pi", name: "pi", run: ["pi", "--provider", env.PI_PROVIDER, "--model", env.PI_MODEL], installed: have.has("pi") && !!env.PI_PROVIDER && !!env.PI_MODEL },
+      ];
+    },
+    async open({ folder, argv, task }) {
+      const ls = await json(exec("herdr-app", ["ls"]));
+      // ponytail: a space is matched by its folder only; native Home also matches by its terminals (model.js spaceFor). Upgrade when a second space for one folder shows up.
+      const space = spacesOf(ls).find((s) => s.folder === folder);
+      const tail = ["--argv", JSON.stringify(argv), "--task", task, "--focus", "false"];
+      const r = await exec("herdr-app", space
+        ? ["do", "tab.new", "--space", space.id, "--folder", folder, ...tail]
+        : ["do", "space.new", "--folder", folder, ...tail]);
+      if (r.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
+      return { folder };
+    },
+  };
+}

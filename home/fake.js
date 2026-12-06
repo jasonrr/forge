@@ -1,0 +1,41 @@
+// Test helper: a real loader core over a fake adapter. The pattern of fake() in herdr/mods/forge/load.test.js, copied here: importing a test file would run its tests.
+import { createLoader, emptyData } from "../herdr/mods/forge/load.js";
+
+// run(cmd, args, opts) gives a part of { code, stdout, stderr }, or an Error to reject with. The default command exits 1: a failed command changes nothing in the core.
+export function fakeCore(over = {}, run = () => ({})) {
+  const store = new Map(), calls = [], opened = [];
+  const A = {
+    exec: async (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); const v = await run(cmd, args, opts); if (v instanceof Error) throw v; return { code: 1, stdout: "", stderr: "", ...v }; },
+    cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
+    home: () => "/home/u",
+    readText: async (path) => { throw new Error("no file " + path); },
+    folders: async () => ({ groups: [], machines: [], ready: true }),
+    agents: () => [],
+    agentKinds: async () => null,
+    openAgent: async (o) => { opened.push(o); return { folder: o.folder }; },
+    up: () => true,
+    look: async () => {},
+    ...over,
+  };
+  return { core: createLoader(A), A, store, calls, opened };
+}
+
+// One repository /r/forge with: a linked worktree /w/feat-x (a track with no agent: its next step is "Start"), a draft "web-home", one run that waits on a
+// review request (rq1, card c1), one run the engine marked blocked (card c2, it can be archived), the engine's files backend answering, two agent kinds,
+// and one open issue #7. Checked against load.js and model.js on 2026-12-06: homeLanes({ root: "/r/forge", on: null }) gives the lanes needs (2 run rows,
+// keys "run::c1" and "run::c2"), flight (the draft "draft::/r/forge:web-home" and the track "t::/w/feat-x") and backlog ("backlog:#7").
+export function seed({ core, store }) {
+  const now = Math.floor(Date.now() / 1000);
+  core.repos = [{ root: "/r/forge", on: null, error: null, data: { ...emptyData(), nwo: "o/forge",
+    worktrees: [{ path: "/r/forge", branch: "main", main: true }, { path: "/w/feat-x", branch: "feat/x", main: false }],
+    docs: { "/w/feat-x": { design: null, plan: null, designText: null } }, ages: { "/w/feat-x": now - 3600 }, ahead: { "/w/feat-x": 1 }, prs: [],
+    drafts: [{ slug: "web-home", design: "docs/decisions/2026-12-06-web-home.md", plan: null }] } }];
+  core.loaded = true;
+  const req = { id: "rq1", kind: "build", backend: "files", run_card: "c1", questions: [{ text: "Merge <b>it</b>?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], recommended: "merge" };
+  const run = { card: "c1", backend: "files", state: "reviewed", title: "Backlog shows every label", repo: "o/forge", clone: "/r/forge", branch: "feat/labels", base: "main", pr: "https://github.com/o/forge/pull/9" };
+  const stuck = { card: "c2", backend: "files", state: "blocked", blocked: true, title: "Stuck run", repo: "o/forge", clone: "/r/forge", branch: "feat/stuck", base: "main" };
+  store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: ["mode"], runs: [run, stuck], requests: [req] } });
+  store.set("forge.agents", { "": [{ key: "claude", name: "Claude Code", run: ["claude"], installed: true }, { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: true }] });
+  store.set(core.issuesKey(null, "/r/forge"), { at: Date.now(), data: [{ number: 7, title: "Seven", url: "https://github.com/o/forge/issues/7", createdAt: "2026-12-01T00:00:00Z", labels: [], author: null, body: "" }] });
+  return { req, run, stuck };
+}

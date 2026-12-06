@@ -1,0 +1,116 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./server.js";
+import { requestBlock } from "./page.js";
+import { fakeCore, seed } from "./fake.js";
+
+const setup = (run) => {
+  const f = fakeCore({}, run ?? ((cmd) => (cmd === "muster" ? { code: 0, stdout: "Merged." } : {})));
+  const s = seed(f);
+  return { f, ...s, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x" }) };
+};
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParams(body) });
+const musters = (f) => f.calls.filter((c) => c.cmd === "muster");
+const setReq = (f, other) => { f.store.get("forge.muster.").files.requests = [other]; };
+
+test("requestBlock draws a recommended button and a note form", () => {
+  const { req } = setup();
+  const h = requestBlock(req);
+  assert.ok(h.includes('value="Merge"'));
+  assert.ok(h.includes('class="rec"'));
+  assert.ok(h.includes('name="text"'));
+  assert.ok(h.includes("Send note"));
+});
+
+test("GET / draws the request escaped, with its form", async () => {
+  const { app } = setup();
+  const b = (await app(rq())).body;
+  assert.ok(b.includes("Merge &lt;b&gt;it&lt;/b&gt;?"));
+  assert.ok(b.includes('action="/answer"'));
+});
+
+test("a merge asks first, then runs once", async () => {
+  const { f, app } = setup();
+  const r = await app(POST("/answer", "id=rq1&pick=Merge"));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("Merge now, as it stands? Nothing is deployed."));
+  assert.equal(musters(f).length, 0);
+  const r2 = await app(POST("/answer", "id=rq1&pick=Merge&confirmed=1"));
+  assert.equal(r2.status, 303);
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", "--choice=Merge"]]);
+  assert.ok((await app(rq())).body.includes("Merged."));
+});
+
+test("two answers at once run one", async () => {
+  let release;
+  const gate = new Promise((r) => { release = r; });
+  const { f, app } = setup(async (cmd) => { if (cmd === "muster") { await gate; return { code: 0, stdout: "ok" }; } return {}; });
+  const p1 = app(POST("/answer", "id=rq1&pick=Send back"));
+  while (!musters(f).length) await new Promise((r) => setTimeout(r, 1));
+  const r2 = await app(POST("/answer", "id=rq1&pick=Send back"));
+  assert.equal(r2.status, 303);
+  release();
+  await p1;
+  assert.equal(musters(f).length, 1);
+});
+
+test("a choice with no confirm text runs at once", async () => {
+  const { f, app } = setup();
+  assert.equal((await app(POST("/answer", "id=rq1&pick=Send back"))).status, 303);
+  assert.equal(musters(f).length, 1);
+});
+
+test("a pick that is not a choice runs nothing", async () => {
+  const { f, app } = setup();
+  await app(POST("/answer", "id=rq1&pick=Nope"));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("That choice is not one of this request&#39;s."));
+});
+
+test("an unknown id runs nothing", async () => {
+  const { f, app } = setup();
+  await app(POST("/answer", "id=zz"));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("That request is gone"));
+});
+
+test("a permission is allowed or denied", async () => {
+  const { f, app } = setup();
+  setReq(f, { id: "rq2", kind: "permission", backend: "files", questions: [{ text: "Run it?" }], choices: [[]], card: { command: "rm x", why: "cleanup" } });
+  const h = requestBlock(f.core.musterOf(null).requests[0]);
+  assert.ok(h.includes('<button name="act" value="allow">Allow</button>') && h.includes("<code>rm x</code>"));
+  await app(POST("/answer", "id=rq2&act=deny&message=no"));
+  await app(POST("/answer", "id=rq2&act=allow"));
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq2", "--deny", "--message=no"], ["decisions", "answer", "rq2", "--allow"]]);
+});
+
+test("an empty note runs nothing", async () => {
+  const { f, app } = setup();
+  await app(POST("/answer", "id=rq1&text="));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("Type a note first."));
+});
+
+test("a hermes request has no form and runs nothing", async () => {
+  const { f, req, app } = setup();
+  const other = { ...req, backend: "hermes" };
+  assert.ok(!requestBlock(other).includes("<form"));
+  setReq(f, other);
+  await app(POST("/answer", "id=rq1&pick=Merge&confirmed=1"));
+  assert.equal(musters(f).length, 0);
+});
+
+test("Archive: only the blocked run without a request, confirmed first", async () => {
+  const { f, app } = setup();
+  const b = (await app(rq())).body;
+  assert.equal(b.split('action="/archive"').length - 1, 1);
+  const r = await app(POST("/archive", "card=c2"));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("Archive this run?"));
+  assert.equal(musters(f).length, 0);
+  await app(POST("/archive", "card=c2&confirmed=1"));
+  assert.deepEqual(musters(f).map((c) => c.args), [["card", "archive", "c2"]]);
+  for (const card of ["c1", "nope"]) await app(POST("/archive", `card=${card}&confirmed=1`));
+  assert.equal(musters(f).length, 1);
+});

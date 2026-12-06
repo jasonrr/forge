@@ -1,0 +1,58 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { herdrApp } from "./herdr-app.js";
+
+const fx = (table) => { const calls = []; return { calls, exec: async (cmd, args) => { calls.push([cmd, ...args]); const v = table([cmd, ...args].join(" ")); if (v instanceof Error) throw v; return { code: 0, stdout: "", stderr: "", ...v }; } }; };
+
+const HC = '{"hidden_finished":0,"terminals":[{"address":"t2f","agent":"claude-code","cwd":"/path","state":"live","status":"working","turn":1,"where":"a / b"},{"address":"t7s","agent":"zsh","cwd":"/shell","state":"live","turn":0,"where":"a / 1"},{"address":"mini/t9","agent":"claude-code","cwd":"/far","state":"live","status":"idle","turn":1,"where":"x / y"},{"address":"t8","agent":"codex","cwd":"/gone","state":"finished","turn":1,"where":"x / z"}]}';
+const LS = '{"spaces":[{"id":"sp1","name":"a","folder":"/space","machine":null,"tabs":[]},{"id":"sp2","name":"b","folder":"/far2","machine":"mini","tabs":[]}]}';
+const base = (over = {}) => (line) => {
+  for (const [p, v] of Object.entries(over)) if (line.startsWith(p)) return v;
+  if (line.startsWith("hc ls")) return { stdout: HC };
+  if (line.startsWith("herdr-app ls")) return { stdout: LS };
+  return {};
+};
+
+test("look reads agents, folders, spaces", async () => {
+  const r = await herdrApp(fx(base()).exec).look();
+  assert.equal(r.up, true);
+  assert.deepEqual(r.agents, [{ address: "t2f", status: "working", key: "claude", cwd: "/path" }]);
+  assert.deepEqual([...r.folders].sort(), ["/path", "/shell", "/space"]);
+  assert.deepEqual(r.spaces, [{ id: "sp1", folder: "/space" }]);
+});
+
+test("look survives failures", async () => {
+  assert.equal((await herdrApp(fx(base({ "herdr-app status": { code: 1 } })).exec).look()).up, false);
+  assert.deepEqual((await herdrApp(fx(base({ "hc ls": new Error("x") })).exec).look()).agents, []);
+  assert.deepEqual((await herdrApp(fx(base({ "hc ls": { stdout: "not json" } })).exec).look()).agents, []);
+});
+
+test("kinds", async () => {
+  const t = (env, v) => herdrApp(fx(base({ "sh -c": v })).exec, env).kinds();
+  const a = await t({}, { stdout: "claude\ncodex\npi\n" });
+  assert.deepEqual(a.map((k) => [k.key, k.installed]), [["claude", true], ["codex", true], ["omp", false], ["pi", false]]);
+  assert.deepEqual(a[1].run, ["codex", "--no-daemon"]);
+  const b = await t({ PI_PROVIDER: "x", PI_MODEL: "y" }, { stdout: "pi\n" });
+  const pi = b.find((k) => k.key === "pi");
+  assert.equal(pi.installed, true);
+  assert.deepEqual(pi.run, ["pi", "--provider", "x", "--model", "y"]);
+  assert.equal(await t({}, { code: 1 }), null);
+});
+
+test("open", async () => {
+  let f = fx(base());
+  assert.deepEqual(await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "/forge:start #1" }), { folder: "/w" });
+  assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "space.new", "--folder", "/w", "--argv", '["claude"]', "--task", "/forge:start #1", "--focus", "false"]);
+
+  f = fx(base({ "herdr-app ls": { stdout: '{"spaces":[{"id":"sp1","folder":"/w","machine":null}]}' } }));
+  await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "t" });
+  assert.deepEqual(f.calls.at(-1).slice(0, 7), ["herdr-app", "do", "tab.new", "--space", "sp1", "--folder", "/w"]);
+
+  f = fx(base({ "herdr-app do": { code: 1, stderr: "no window" } }));
+  await assert.rejects(herdrApp(f.exec).open({ folder: "/w", argv: [], task: "t" }), /no window/);
+
+  const task = 'a "q" $(x)\nb';
+  f = fx(base());
+  await herdrApp(f.exec).open({ folder: "/w", argv: [], task });
+  assert.equal(f.calls.at(-1)[f.calls.at(-1).indexOf("--task") + 1], task);
+});

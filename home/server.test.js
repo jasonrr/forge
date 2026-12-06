@@ -1,0 +1,141 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import net from "node:net";
+import { createApp, gate, serve } from "./server.js";
+import { esc, link, post, matchQ, homePage } from "./page.js";
+import { fakeCore, seed } from "./fake.js";
+
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
+
+test("esc escapes the five characters", () => {
+  assert.equal(esc('<a href="x">&\''), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
+});
+
+test("link and post escape every value", () => {
+  const l = link('/a?b="c"&d', "<x>");
+  assert.ok(l.includes('href="/a?b=&quot;c&quot;&amp;d"'));
+  assert.ok(l.includes("&lt;x&gt;"));
+  const p = post("/p", { k: '"><i>' }, "<go>");
+  assert.ok(p.includes('value="&quot;&gt;&lt;i&gt;"'));
+  assert.ok(p.includes("&lt;go&gt;"));
+  assert.ok(!p.includes("<i>"));
+});
+
+test("matchQ", () => {
+  const i = { number: 12, title: "Alpha" };
+  assert.equal(matchQ(i, ""), true);
+  assert.equal(matchQ(i, "alp"), true);
+  assert.equal(matchQ(i, "#12"), true);
+  assert.equal(matchQ(i, "beta"), false);
+});
+
+test("gate on the local port", () => {
+  const o = { tailnet: false, allow: [], names: ["127.0.0.1:8801", "localhost:8801"], origins: ["http://127.0.0.1:8801", "http://localhost:8801"] };
+  const good = "127.0.0.1:8801";
+  assert.equal(gate({ method: "GET", headers: { host: good } }, o), null);
+  assert.equal(gate({ method: "GET", headers: { host: "evil.example:8801" } }, o).status, 403);
+  assert.equal(gate({ method: "POST", headers: { host: good } }, o).status, 403);
+  assert.equal(gate({ method: "POST", headers: { host: good, origin: "https://evil.example" } }, o).status, 403);
+  assert.equal(gate({ method: "POST", headers: { host: good, origin: "http://127.0.0.1:8801" } }, o), null);
+  assert.equal(gate({ method: "PUT", headers: { host: good } }, o).status, 405);
+  assert.equal(gate({ method: "HEAD", headers: { host: good } }, o).status, 405);
+});
+
+test("gate on the tailnet port", () => {
+  const o = { tailnet: true, allow: ["me@example.com"], names: [], origins: ["https://m.example.ts.net:8802"] };
+  const origin = "https://m.example.ts.net:8802";
+  assert.equal(gate({ method: "GET", headers: {} }, o).status, 403);
+  assert.equal(gate({ method: "GET", headers: { "tailscale-user-login": "other@example.com" } }, o).status, 403);
+  assert.equal(gate({ method: "GET", headers: { "tailscale-user-login": "Me@Example.com" } }, o), null);
+  assert.equal(gate({ method: "POST", headers: { "tailscale-user-login": "me@example.com", origin } }, o), null);
+  assert.equal(gate({ method: "POST", headers: { origin } }, o).status, 403);
+  assert.equal(gate({ method: "POST", headers: { "tailscale-user-login": "me@example.com", origin: "http://127.0.0.1:8802" } }, o).status, 403);
+});
+
+test("the page draws the lanes and escapes their text", async () => {
+  const f = fakeCore(); seed(f);
+  f.core.found = { assigned: [{ repository: { name: "forge", nameWithOwner: "o/forge" }, number: 8, title: "<script>alert(1)</script>", url: "https://github.com/o/forge/issues/8", labels: [], createdAt: "2026-12-01T00:00:00Z" }], paused: [], merged: [] };
+  const r = await mk(f)(rq());
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("&lt;script&gt;alert(1)&lt;/script&gt;"));
+  assert.ok(!r.body.includes("<script"));
+  for (const s of ["Backlog shows every label", "Stuck run", "Web home", "Seven", 'action="/refresh"']) assert.ok(r.body.includes(s), s);
+});
+
+test("an empty loaded Home is all clear", async () => {
+  const f = fakeCore(); f.core.loaded = true;
+  const r = await mk(f)(rq());
+  assert.ok(r.body.includes("All clear. Nothing is waiting on you."));
+});
+
+test("a link that is not https is not drawn", () => {
+  const html = homePage({ lanes: [{ key: "flight", title: "In progress", count: 1, rows: [{ key: "k", lane: "flight", dense: false, tone: "idle", title: "T", meta: "m", url: "javascript:alert(1)" }] }],
+    errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
+  assert.ok(!html.includes("javascript:"));
+});
+
+test("a failed refresh is said once", async () => {
+  const f = fakeCore({ folders: async () => { throw new Error("<b>boom</b>"); } });
+  const app = mk(f);
+  await app(rq({ method: "POST", path: "/refresh" }));
+  assert.ok((await app(rq())).body.includes("Refresh failed: &lt;b&gt;boom&lt;/b&gt;"));
+  assert.ok(!(await app(rq())).body.includes("Refresh failed"));
+});
+
+test("an unknown path is 404", async () => {
+  assert.equal((await mk(fakeCore())(rq({ path: "/nope" }))).status, 404);
+});
+
+test("POST /refresh runs a refresh and goes back to the repository", async () => {
+  const f = fakeCore(); seed(f);
+  const r = await mk(f)(rq({ method: "POST", path: "/refresh", form: new URLSearchParams("repo=/r/forge") }));
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge");
+  assert.ok(f.calls.length > 0);
+});
+
+test("no multiplexer: the page says so", async () => {
+  const f = fakeCore({ up: () => false });
+  assert.ok((await mk(f)(rq())).body.includes("No multiplexer answers on this machine."));
+});
+
+const app = async (req) => (req.path === "/nope" ? { status: 404, body: "no" } : { status: 200, body: "ok" });
+
+test("serve: one server on 127.0.0.1 behind the lock", async () => {
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  try {
+    assert.equal(s.servers.length, 1);
+    assert.equal(s.servers[0].address().address, "127.0.0.1");
+    const p = s.servers[0].address().port;
+    assert.equal((await fetch(`http://127.0.0.1:${p}/nope`)).status, 404);
+    assert.equal((await fetch(`http://127.0.0.1:${p}/x`, { method: "POST" })).status, 403);
+    const ok = await fetch(`http://127.0.0.1:${p}/x`, { method: "POST", headers: { origin: `http://127.0.0.1:${p}` } });
+    assert.equal(ok.status, 200);
+    assert.equal(ok.headers.get("cache-control"), "no-store");
+  } finally { await s.close(); }
+});
+
+test("serve: a tailnet port that needs a login from the allow list", async () => {
+  const s = await serve({ port: 0, allow: ["Me@Example.com"], origin: "https://m.example.ts.net:8802", app });
+  try {
+    assert.equal(s.servers.length, 2);
+    for (const x of s.servers) assert.equal(x.address().address, "127.0.0.1");
+    const p = s.servers[1].address().port;
+    assert.equal((await fetch(`http://127.0.0.1:${p}/`)).status, 403);
+    assert.equal((await fetch(`http://127.0.0.1:${p}/`, { headers: { "Tailscale-User-Login": "me@example.com" } })).status, 200);
+  } finally { await s.close(); }
+});
+
+test("serve: a target that is not a URL answers 400 and the server stays up", async () => {
+  const s = await serve({ port: 0, allow: [], origin: "", app });
+  try {
+    const p = s.servers[0].address().port;
+    const answer = await new Promise((resolve, reject) => {
+      const c = net.connect(p, "127.0.0.1", () => c.end("GET //[ HTTP/1.1\r\nHost: 127.0.0.1:" + p + "\r\nConnection: close\r\n\r\n"));
+      let text = ""; c.on("data", (b) => { text += b; }); c.on("end", () => resolve(text)); c.on("error", reject);
+    });
+    assert.match(answer, /^HTTP\/1\.1 400 /);
+    assert.equal((await fetch(`http://127.0.0.1:${p}/nope`)).status, 404);
+  } finally { await s.close(); }
+});

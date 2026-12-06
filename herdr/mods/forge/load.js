@@ -267,7 +267,7 @@ export function createLoader(A) {
     async openAgent(path, task, { agent = null, on = null, track = null } = {}) {
       agent ??= pickAgent(this.agentList(on) ?? await A.agentKinds(on).catch(() => null), track?.agents) ?? CLAUDE;
       const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
-      A.openAgent({ folder: path, on, argv: launchArgv(agent), task: text });
+      return A.openAgent({ folder: path, on, argv: launchArgv(agent), task: text });
     },
     // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent
     // reads the work, then starts a run. Gives { ok, path, task } for the caller to open, or { ok: false, message }; errors are thrown.

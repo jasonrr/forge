@@ -688,3 +688,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - An import guard whose lookbehind skips names after "." also skips a spread call (`...name(`) → a removed import passed every test and would have thrown at render; check spread uses by hand until #343 is fixed.
 - A text-match test ("main.js calls this.core.refreshHome(") passed while the call gave a value where the loader wanted a function → Home would crash on every refresh; a step that hands main.js a call shape needs a reviewer who reads the callee, since no test runs main.js.
+
+## web-home (PR #347, 2026-12-06)
+
+- In Code Mode the Agent tool returns at once with async_launched, so a script that awaits it does not wait for the coder → a build's coder and reviewer ran side by side; wait on a report file that the subagent writes last, with a shell loop (a file-exists poll in the script counts as script time and ran into the 600 s limit).
+- The plan's home/AGENTS.md text names three lock controls, but server.js also checks the Host on the local port (against DNS rebinding) → a later agent that trusts the list could remove that check; the next change to home/AGENTS.md should name it.
+- A POST that sends only an id and works out the action again at tap time can act on another state than the button showed (#349) → send the action kind too, and refuse when it changed.

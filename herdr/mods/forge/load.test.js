@@ -273,10 +273,19 @@ test("load.js holds no Herdr name", () => {
 const imported = (text, from) => new Set([...text.matchAll(/import \{([^}]*)\} from "([^"]+)"/g)].filter((m) => m[2] === from).flatMap((m) => m[1].split(",").map((s) => s.trim()).filter(Boolean)));
 // Export names that a file also uses as a local word (a variable, a word in a string). Checked by hand; keep it short.
 const LOCAL = { "./main.js": ["linked"], "./load.js": [] };
+// The names of `names` that `body` uses as a bare word. A member access (a.name) and a quoted word do not count; a spread (...name) counts (#343).
+const missing = (body, names) => names.filter((n) => new RegExp("(?<![\\w$\"'`])(?<!(?<!\\.\\.)\\.)" + n + "\\b(?![\"'`:])").test(body));
 function unimported(file, mod, from) {
   const text = src(file), have = imported(text, from), body = text.replace(/^import .*$/gm, "").replace(/\/\/.*$/gm, "");
-  return Object.keys(mod).filter((n) => !have.has(n) && !LOCAL[file].includes(n) && new RegExp("(?<![.\\w$\"'`])" + n + "\\b(?![\"'`:])").test(body));
+  return missing(body, Object.keys(mod).filter((n) => !have.has(n) && !LOCAL[file].includes(n)));
 }
+test("the import guard sees a name after a spread, and still skips a member access", () => {
+  assert.deepEqual(missing("x = [...backlogRow(i)]", ["backlogRow"]), ["backlogRow"]);
+  assert.deepEqual(missing("backlogRow(i)", ["backlogRow"]), ["backlogRow"]);
+  assert.deepEqual(missing("a.backlogRow(i)", ["backlogRow"]), []);
+  assert.deepEqual(missing('say("linked")', ["linked"]), []);
+  assert.deepEqual(missing("{ run: 1 }", ["run"]), []);
+});
 test("main.js keeps no copy of the loader's base", () => {
   const text = src("./main.js");
   for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
@@ -371,4 +380,12 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(mod, /herdrAdapter/);
   assert.match(rd("../../../AGENTS.md"), /need not be looking at/);
   assert.match(rd("../../../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);
+});
+
+test("openAgent gives back the adapter's result, and its failure", async () => {
+  const agent = { key: "claude", name: "Claude Code", run: ["claude"], installed: true };
+  const good = fake(undefined, { openAgent: async (o) => ({ opened: o.folder }) });
+  assert.deepEqual(await createLoader(good.A).openAgent("/w", "hello", { agent }), { opened: "/w" });
+  const bad = fake(undefined, { openAgent: async () => { throw new Error("no window"); } });
+  await assert.rejects(createLoader(bad.A).openAgent("/w", "hello", { agent }), /no window/);
 });
