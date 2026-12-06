@@ -19,7 +19,7 @@ def register(ctx):
     ctx.register_skill("review", root / "prompts" / "standards" / "review.md",
                        description="Severities, verdicts, the finding shape and the probe-log rule every review uses.")
     ctx.register_skill("design", root / "prompts" / "standards" / "design.md",
-                       description="How to write a design with the human: one question at a time, the cut test, the file's four sections, who approves.")
+                       description="How to write a design with the human: questions in rounds with a recommended answer, the cut test, the file's four sections, who approves.")
     hold.CTX = ctx  # ctx.llm: the duplicate check before an automatic approval launches
     if hasattr(ctx, "register_auxiliary_task"):
         try:
