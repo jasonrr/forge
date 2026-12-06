@@ -229,7 +229,7 @@ const MAX_BODY = 65536;
 
 function handler(app, opts) {
   return async (request, response) => {
-    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store" }); response.end(body); };
+    const send = (status, headers, body) => { response.writeHead(status, { "content-type": "text/html; charset=utf-8", ...headers, "cache-control": "no-store", "content-security-policy": "frame-ancestors 'self'" }); response.end(body); };
     let url;
     try { url = new URL(request.url, "http://x"); } catch { return send(400, { "content-type": "text/plain; charset=utf-8" }, "Bad address."); }
     const req = { method: request.method, path: url.pathname, query: url.searchParams, form: new URLSearchParams(""), headers: request.headers };

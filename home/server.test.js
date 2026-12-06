@@ -136,6 +136,8 @@ test("serve: a target that is not a URL answers 400 and the server stays up", as
       let text = ""; c.on("data", (b) => { text += b; }); c.on("end", () => resolve(text)); c.on("error", reject);
     });
     assert.match(answer, /^HTTP\/1\.1 400 /);
-    assert.equal((await fetch(`http://127.0.0.1:${p}/nope`)).status, 404);
+    const nope = await fetch(`http://127.0.0.1:${p}/nope`);
+    assert.equal(nope.status, 404);
+    assert.equal(nope.headers.get("content-security-policy"), "frame-ancestors 'self'"); // no other site frames Home
   } finally { await s.close(); }
 });

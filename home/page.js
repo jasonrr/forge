@@ -21,8 +21,8 @@ export const matchQ = (issue, q) => {
 };
 
 // The kit's rhythm (ui.js): 13px body, 12px secondary, 11px captions, radius 6, 28px controls, color only for state. A touch screen gets bigger controls.
-const CSS = `:root{color-scheme:light dark;--bg:#fff;--fg:#18181b;--muted:#71717a;--dim:#a1a1aa;--border:#e4e4e7;--input:#d4d4d8;--raised:#f4f4f5;--hover:#f4f4f5;--sel:#e4e4e7;--primary:#18181b;--primary-fg:#fafafa;--blocked:#dc2626;--working:#b45309;--done:#16a34a;--link:#2563eb}
-@media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#e4e4e7;--muted:#a1a1aa;--dim:#71717a;--border:#2a2a2e;--input:#3f3f46;--raised:#27272a;--hover:#222226;--sel:#303036;--primary:#fafafa;--primary-fg:#18181b;--blocked:#f87171;--working:#e5c07b;--done:#86d38a;--link:#7ab7ff}}
+const CSS = `:root{color-scheme:light dark;--bg:#fff;--fg:#18181b;--muted:#71717a;--dim:#a1a1aa;--border:#e4e4e7;--input:#d4d4d8;--raised:#f4f4f5;--hover:#f4f4f5;--sel:#e4e4e7;--primary:#18181b;--primary-fg:#fafafa;--blocked:#dc2626;--working:#b45309;--done:#16a34a;--link:#2563eb;--surface:#fafafa}
+@media(prefers-color-scheme:dark){:root{--bg:#161618;--fg:#e4e4e7;--muted:#a1a1aa;--dim:#71717a;--border:#2a2a2e;--input:#3f3f46;--raised:#27272a;--hover:#222226;--sel:#303036;--primary:#fafafa;--primary-fg:#18181b;--blocked:#f87171;--working:#e5c07b;--done:#86d38a;--link:#7ab7ff;--surface:#1e1e21}}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--fg);font:13px/1.4 system-ui,-apple-system,sans-serif}
 a{color:inherit}.grow{flex:1;min-width:0}.i{width:14px;height:14px;flex:none}.spin{animation:spin .9s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
 .bar{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 20px;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg);z-index:1}
@@ -34,7 +34,8 @@ button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:6p
 button:hover,.btn:hover{background:var(--hover)}.icon{width:28px;padding:0}
 .primary,.rec{background:var(--primary);color:var(--primary-fg)}.primary:hover,.rec:hover{background:var(--primary);opacity:.9}
 .outline{border-color:var(--input)}.secondary,.bl .btn{background:var(--raised)}.danger{background:var(--blocked);color:var(--bg)}.danger:hover{background:var(--blocked);opacity:.9}
-input[type=text],textarea,select{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
+select{appearance:none;-webkit-appearance:none;height:28px;padding:0 26px 0 10px;border:1px solid transparent;border-radius:6px;background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1aa' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 8px center/14px;color:inherit;font:500 12px/26px system-ui,-apple-system,sans-serif;cursor:pointer}select:hover{background-color:var(--hover)}
+input[type=text],textarea{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
 input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8px}input[type=radio],input[type=checkbox]{accent-color:var(--link);margin:0;flex:none}
 .sec{display:flex;align-items:center;gap:6px;height:28px;margin-top:10px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);list-style:none}.sec::-webkit-details-marker{display:none}
 .sec .n{color:var(--dim)}summary.sec{cursor:pointer}details[open]>summary .chev{transform:rotate(90deg)}details.done>.row,details.done>.note{margin-top:2px}
@@ -49,12 +50,19 @@ input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8p
 .foot{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:10px;padding:0 8px;font-size:12px;color:var(--muted)}.foot span{margin-right:4px}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
 .chip{padding:3px 8px;border:1px solid transparent;border-radius:6px;background:var(--raised);font-size:11.5px;text-decoration:none}.chip.on{background:var(--sel);border-color:var(--fg)}
-.sect{display:flex;flex-direction:column;gap:6px;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.list{gap:2px;padding:8px}
+.sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
+.back{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}.shade{position:fixed;inset:0;background:#0008}
+.dlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(720px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 20px 60px #0008}
+.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg textarea{background:var(--bg)}
+.fill{display:flex;flex-direction:column;flex:1;min-height:0}.list{gap:2px;padding:0 8px 8px;overflow-y:auto}.pad2{flex:none;padding:10px 16px}
+.tabr{position:absolute;opacity:0;pointer-events:none}.tabs{display:flex;flex:none;padding:0 16px;border-bottom:1px solid var(--border)}.tabs label{padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer}
+#from-issue:checked~.tabs label[for=from-issue],#from-scratch:checked~.tabs label[for=from-scratch]{border-bottom-color:var(--link);color:var(--fg);font-weight:600}.tabr:focus-visible~.tabs{outline:1px solid var(--link)}
+#from-issue:checked~.p-scratch,#from-scratch:checked~.p-issue{display:none}
 .opt{display:flex;align-items:baseline;gap:8px;min-width:0;cursor:pointer}.opt .lb{width:140px;flex:none}.opt .hint{flex:1;min-width:0;font-size:12px;color:var(--muted)}.opt b{font-weight:500}
-.list .opt{align-items:center;padding:7px 10px;border-radius:6px}.list .opt:hover{background:var(--hover)}.list .opt:has(:checked){background:var(--sel)}.list .ref{width:auto}
-form.start{display:block}.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pad{padding:12px 20px}.pad p{margin:0 0 10px}
-@media(max-width:520px){.dense>.meta{display:none}.row.dense{padding:6px 8px}.t{white-space:normal}.bar{padding:10px 12px}.opt{flex-wrap:wrap}.opt .hint{flex-basis:100%;padding-left:21px}}
-@media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.sec,.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],textarea,select{height:36px;font-size:16px}textarea{height:auto}.chip{padding:6px 10px;font-size:13px}}`;
+.list .opt{align-items:center;flex:none;padding:7px 10px;border-radius:6px;text-decoration:none}.list .opt .meta{flex:none}.list .opt:hover{background:var(--hover)}.list .opt:has(:checked){background:var(--sel)}.list .ref{width:auto}
+form.start{display:flex;flex-direction:column;align-items:stretch;gap:0;flex:1;min-height:0}.line{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.pad{padding:12px 20px}.pad p{margin:0 0 10px}
+@media(max-width:520px){.dlg{inset:0;transform:none;width:auto;height:auto;border:0;border-radius:0;overflow-y:auto}.dlg .fill{flex:none}.dlg .list{max-height:45dvh}.list .opt .meta{display:none}.dense>.meta{display:none}.row.dense{padding:6px 8px}.t{white-space:normal}.bar{padding:10px 12px}.opt{flex-wrap:wrap}.opt .hint{flex-basis:100%;padding-left:21px}}
+@media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.sec,.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],textarea{height:36px;font-size:16px}textarea{height:auto}select{height:36px;font-size:14px}.chip{padding:6px 10px;font-size:13px}}`;
 
 export const layout = (title, body) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
@@ -124,27 +132,31 @@ const radio = (name, value, checked, label) => `<label class="opt"><input type="
 const saidLine = (said) => (said ? `<p class="said${said.bad ? " bad" : ""}">${esc(said.text)}</p>` : "");
 const pick = ([k, label, text], name, on) => radio(name, k, k === on, `<span class="lb">${esc(label)}</span><span class="hint">${esc(text)}</span>`);
 
+// A window over Home, as native Home's Start dialog is: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
+const dialog = (title, sub, back, inner) => layout(title, `<iframe class="back" src="${esc(back)}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg"><header class="bar"><h1>Start work</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${link(back, "✕", "btn secondary")}</header>${inner}</div>`);
+
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
 export function startPage(view) {
   const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [] } = view;
-  const home = link("/", "Cancel", "btn secondary");
-  if (!repo) return layout("Start work", `${bar("Start work", "pick a repo", home)}${saidLine(said)}<div class="sect list" style="border:0"><p class="note">Which repository?</p>${repos.map((r) => `<a class="row" style="text-decoration:none" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><span class="t"><b>${esc(r.root.split("/").pop())}</b></span><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
-  const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
+  if (!repo) return dialog("Start work", "pick a repo", "/", `${saidLine(said)}<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
+  const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
-  if (draft) what = `<div class="sect" style="border:0"><h2>${esc(humanize(draft.slug))}</h2><p class="note" style="padding:0">${esc(sandboxedLine({ draft }))}</p>${hid("draft", draft.slug)}</div>`;
+  if (draft) what = `<div class="sect fill" style="border:0"><h2>${esc(humanize(draft.slug))}</h2><span class="hint">${esc(sandboxedLine({ draft }))}</span>${hid("draft", draft.slug)}</div>`;
   else {
-    search = `<form method="get" action="/start" class="sect" style="border:0;flex-direction:row">${hid("repo", repo.root)}<input type="text" name="q" value="${esc(q)}" placeholder="search issues"><button class="secondary">Search</button></form>`;
-    const fromIssue = !!picked || !!issues?.length;
-    const list = issues === null ? note("gh unavailable — the backlog may be stale") : issues.map((i) => radio("issue", i.number, i.number === picked, `<span class="ref">#${esc(i.number)}</span><span class="t"><b>${esc(i.title)}</b></span>`)).join("");
-    what = `<div class="sect">${radio("from", "issue", fromIssue, "<b>From an issue</b>")}</div><div class="sect list" style="border:0;padding-top:0">${list}</div>
-<div class="sect">${radio("from", "scratch", !fromIssue, "<b>From scratch</b>")}<span class="hint note" style="padding:0">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" placeholder="title"></div><span class="hint note" style="padding:0">Anything the agent should know (optional)</span><textarea name="brief" rows="4" placeholder="brief"></textarea>
-<label class="opt"><input type="checkbox" name="also"> Also open a GitHub issue</label></div>`;
+    // The search is its own GET form: its field and button sit inside the POST form and name it with form="sf".
+    search = `<form id="sf" method="get" action="/start">${hid("repo", repo.root)}</form>`;
+    const fromIssue = !!picked || !!issues?.length, now = Date.now();
+    const tab = (v, on) => `<input class="tabr" type="radio" name="from" id="from-${v}" value="${v}"${on ? " checked" : ""}>`;
+    const list = issues === null ? note("gh unavailable — the backlog may be stale") : !issues.length ? note("no open issues") : issues.map((i) => radio("issue", i.number, i.number === picked, `<span class="ref">#${esc(i.number)}</span><span class="t"><b>${esc(i.title)}</b></span><span class="meta">${esc(backlogRow(i, now).meta)}</span>`)).join("");
+    what = `${tab("issue", fromIssue)}${tab("scratch", !fromIssue)}<div class="tabs"><label for="from-issue">From an issue</label><label for="from-scratch">From scratch</label></div>
+<div class="p-issue fill"><div class="line pad2"><input type="text" name="q" form="sf" value="${esc(q)}" placeholder="search issues"><button class="secondary" form="sf">Search</button></div><div class="list fill">${list}</div></div>
+<div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5"></textarea>
+<label class="opt"><input type="checkbox" name="also"> Also open an issue so it shows in the backlog if this stalls</label></div>`;
   }
   const ways = WAYS.filter(([k]) => k !== "sandboxed" || offer).map((w) => pick(w, "way", way)).join("");
   const modes = MODES.map((m) => pick(m, "mode", mode)).join("");
   const agents = `<select name="agent" title="Run with another agent">${kinds.map((a) => `<option value="${esc(a.key)}"${a.key === def.key ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
-  return layout(`Start work · ${name}`, `${bar("Start work", name)}${saidLine(said)}${search}
-<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line" style="flex-direction:row"><span class="grow"></span>${home}${agents}<button class="primary">Start</button></div></form>`);
+  return dialog(`Start work · ${name}`, name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button>${agents}</div></form>`);
 }
 
 // The Backlog view: every open issue of one repository, with search, label chips and Start.

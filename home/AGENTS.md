@@ -9,6 +9,7 @@ The lock, each control with the threat it stops. Do not remove one without a new
 - Both ports listen on `127.0.0.1` only. Threat: anyone on the local network taps Release now.
 - The tailnet port (the local port plus one) is the only one `tailscale serve` points at, and every request on it must carry a `Tailscale-User-Login` from the `--allow` list. Threat: the tailnet's second user, or a tagged device.
 - Every POST must have an `Origin` that is one of that port's own addresses. Threat: a web page open in the person's browser posts to this server.
+- Every answer carries `content-security-policy: frame-ancestors 'self'`. Threat: a web page puts Home in a frame and gets the person to click a button in it; that click has Home's own `Origin`. Start work shows Home in a frame behind its window, so `'self'` stays allowed.
 
 A POST never trusts a path, a command or an argument list from a form: it sends an id, and the server finds the object again in its own data. Every value in the HTML passes through `esc`. Before a change to a command line in `herdr-app.js`, check it against `herdr-app commands` and `hc --help`.
 

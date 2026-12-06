@@ -81,7 +81,7 @@ test("GET /start asks which repository", async () => {
   const { f, app } = setup();
   f.core.repos.push({ ...f.core.repos[0], root: "/r/other" });
   const b = (await app(GET("/start", { repo: "/not/known" }))).body;
-  assert.ok(b.includes("Which repository?"));
+  assert.ok(b.includes("Start work in…"));
   assert.ok(b.includes('href="/start?repo=%2Fr%2Fother"'));
 });
 
