@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -17,9 +17,23 @@ export const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents
 export const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files?, hermes? } (model.js musterEntry)
 export const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 
+// The local part of discovery: the paths listed in the forge-repos file (one per line, # comments, ~ allowed), then each entry of ~/.herdr/worktrees with its sub-directories.
+// fs: { readText(path), readdir(path, { withFileTypes: true }) }, both Promises. Unreadable is no lines or no entries.
+export async function localFolders(fs, home, listFile) {
+  const groups = [], listed = (await fs.readText(listFile).catch(() => null)) ?? "";
+  for (const line of listed.split("\n")) { const p = line.replace(/#.*/, "").trim(); if (p) groups.push({ on: null, paths: [p.replace(/^~(?=\/|$)/, home)] }); }
+  const base = `${home}/.herdr/worktrees`;
+  for (const e of await fs.readdir(base, { withFileTypes: true }).catch(() => [])) {
+    const p = `${base}/${e.name}`;
+    groups.push({ on: null, paths: [p, ...(await fs.readdir(p, { withFileTypes: true }).catch(() => [])).filter((k) => k.isDirectory()).map((k) => `${p}/${k.name}`)] });
+  }
+  return groups;
+}
+
 export function createLoader(A) {
   return {
     force: false, warming: false,
+    repos: [], found: { assigned: [], paused: [], merged: [] }, homeErr: null, hereErr: null, meBy: {}, loaded: false, refreshing: false, issuesFor: {},
     // --- data ---
     // failed: exec REJECTED (no cwd, no program, machine unreachable) — not the same as git exiting non-zero ("not a repo").
     async git(args, cwd, on) { try { const r = await A.exec("git", [...GIT, ...args], { cwd, on }); return { ok: r.code === 0, out: (r.stdout ?? "").replace(/\n+$/, "") }; } catch { return { ok: false, out: "", failed: true }; } },
@@ -108,6 +122,124 @@ export function createLoader(A) {
         const v = await A.agentKinds(on, call), all = A.cache.get(AGENTS) ?? {};
         if (v && JSON.stringify(all[on ?? ""]) !== JSON.stringify(v)) A.cache.set(AGENTS, { ...all, [on ?? ""]: v });
       } catch {}
+    },
+    // Repos = the git roots behind the folders A.folders() names, deduped by machine + git common dir.
+    // A rejected exec (unreachable machine, missing folder) is "unknown", not "not a repo": refreshHome keeps that machine's previous repos.
+    async discoverRepos() {
+      const { groups, machines, ready } = await A.folders();
+      const seen = new Map(), unreachable = new Set(), tried = new Set();
+      const add = async (cwd, on) => {
+        const k = `${on ?? ""}\n${cwd}`; if (tried.has(k)) return false; tried.add(k);
+        const r = await this.git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, on);
+        if (r.failed && on && !unreachable.has(on) && !(await A.exec("true", [], { on }).then(() => true, () => false))) unreachable.add(on); // a rejected exec is also a deleted folder: only a machine that answers nothing is unreachable (else its other repos would sit on stale data)
+        if (!r.ok) return false;
+        const root = r.out.replace(/\/\.git$/, ""); seen.set(`${on ?? ""}\n${root}`, { root, on: on ?? null }); return true;
+      };
+      const first = async (g) => { for (const p of g.paths) if (await add(p, g.on)) return; }; // the first path that is a repository names it
+      const remote = {};
+      for (const g of groups.filter((g) => g.on !== null)) (remote[g.on] ??= []).push(g);
+      await Promise.all([ // this computer all at once; each remote machine one exec at a time (it caps concurrent execs)
+        ...groups.filter((g) => g.on === null).map(first),
+        ...Object.values(remote).map((gs) => oneByOne(gs.map((g) => () => first(g)))),
+      ]);
+      const name = (r) => `${r.root.split("/").pop()}\n${r.root}\n${r.on ?? ""}`; // a stable order, whatever answered first
+      return { repos: [...seen.values()].sort((a, b) => (name(a) < name(b) ? -1 : 1)), unreachable, machines, ready };
+    },
+    async refreshHome(call, here) {
+      this.homeIssues(call, here); // from the snapshot's repos: the shown repo's backlog does not wait for discovery
+      if (this.refreshing) return null; this.refreshing = true;
+      const forced = this.force; // a click during a running refresh is honoured by a forced run right after it (finally)
+      const out = []; let unreachable, ready;
+      try {
+        const found = await this.discoverRepos(), { repos, machines } = found, slots = [];
+        unreachable = found.unreachable; ready = found.ready;
+        const noSpaces = !ready; // the layout has not loaded yet (a restored Home tab at app start): a local repo known only through its space would vanish for one tick
+        for (const r of this.repos) if (!repos.some((x) => x.root === r.root && x.on === r.on)) {
+          if (r.on && (unreachable.has(r.on) || !machines.includes(r.on))) repos.push({ root: r.root, on: r.on, stale: true });
+          else if (!r.on && noSpaces) repos.push({ root: r.root, on: null }); // loads normally: the path is on this computer
+        }
+        const load = async (repo) => { // PR lists come from the shared cache
+          const { root, on, stale } = repo, i = repos.indexOf(repo), put = (v) => { slots[i] = v; out.length = 0; out.push(...slots.filter(Boolean)); }; // out keeps discovery's order, whatever finishes first
+          const prev = this.repos.find((r) => r.root === root && r.on === on)?.data ?? emptyData();
+          if (stale) { put({ root, on, data: prev, error: `can't reach ${on} — showing the last data` }); return; }
+          const r = await this.loadRepo(root, on, prev);
+          put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? (r.prs ? null : "gh unavailable — PRs may be stale") : r.error });
+          if (r.ok) this.saveRepo(root, on, r, r.base);
+          if (!this.loaded) { this.repos = [...out]; call.changed(); } // very first load (no snapshot): show each repo as it arrives
+        };
+        const sinceDay = new Date(Date.now() - DONE_WINDOW_MS).toISOString().slice(0, 10);
+        const search = (key, args, map) => this.cachedGh(key, ["search", ...args], A.home(), null, undefined, map);
+        const issueFields = "repository,number,title,url,labels,createdAt"; // no body (the cache persists) except the paused search, which keeps only its Branch line
+        const [[assigned, paused, merged]] = await Promise.all([ // this computer in parallel; each remote machine one exec at a time
+          Promise.all([search("s:assigned", ["issues", "--assignee", "@me", "--state", "open", "--limit", "100", "--json", issueFields]),
+            // key s:paused2: a row saved under s:paused has no body and would read as not paused
+            search("s:paused2", ["issues", "--author", "@me", "--label", "paused", "--state", "open", "--limit", "100", "--json", issueFields + ",body"], (rows) => rows.map((row) => ({ ...row, body: /^Branch: `[^`\s]+`.*$/m.exec(row.body ?? "")?.[0] ?? "" }))),
+            search("s:merged", ["prs", "--author", "@me", "--merged-at", `>=${sinceDay}`, "--limit", "100", "--json", "repository,number,title,url,closedAt"])]),
+          ...repos.filter((r) => !r.on).map(load),
+          ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
+        ]);
+        this.repos = out;
+        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged };
+        this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
+        const meBy = {};
+        for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
+        this.meBy = meBy; this.loaded = true;
+        this.saveHome();
+        call.changed();
+        const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
+        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgentKinds(m, call); await this.loadMuster(m, call); }
+        this.homeIssues(call, here); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
+        call.changed();
+        this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
+      } finally { this.refreshing = false; if (forced) this.force = false; call.changed(); }
+      return { repos: out, unreachable, ready };
+    },
+    // Home's last result in shared.json, so a new Home tab paints at once and refreshes behind it: the repo list here, each repo's data
+    // under its own key (saveRepo), PR lists read back from their gh cache entries, whatever their age.
+    // ponytail: one snapshot for all Home copies; the last refresh to finish wins, which is fine — they read the same sources.
+    saveHome() {
+      const v = { repos: this.repos.map(({ root, on, error }) => ({ root, on, error })), found: this.found, meBy: this.meBy };
+      if (JSON.stringify(A.cache.get("forge.home")) !== JSON.stringify(v)) A.cache.set("forge.home", v);
+    },
+    seedHome() {
+      const h = A.cache.get("forge.home"); if (!h?.repos) return;
+      this.repos = h.repos.map((r) => ({ root: r.root, on: r.on ?? null, error: r.error ?? null, data: this.snap(r.root, r.on)?.data ?? { ...emptyData(), ...r.data } })); // r.data: a snapshot written before repos had their own keys
+      this.found = h.found ?? this.found; this.meBy = h.meBy ?? {}; this.loaded = true;
+    },
+    // Its open issues, refetched at most once per GH_TTL; Home renders them from the shared copy (loadIssues writes it).
+    // ponytail: a Home tab left open in the background keeps the active space's repo warm (one gh call a minute), which also makes Backlog and Start open fresh there.
+    homeIssues(call, here) {
+      const h = here(); if (!h) return;
+      const k = this.issuesKey(h.on, h.root); if (Date.now() - (this.issuesFor[k] ?? 0) < GH_TTL - 1000) return;
+      this.issuesFor[k] = Date.now();
+      call.spawn(async (call) => { const got = await this.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr = got ? null : "gh unavailable — the backlog may be stale"; call.changed(); });
+    },
+    homeModel() { // live: A.agents() changes re-render the view by themselves
+      const repos = this.repos.map(({ root, on, data }) => {
+        const ag = A.agents(on), mu = this.musterOf(on);
+        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
+      });
+      const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
+      return homeGroups({ repos, muster, ...this.found });
+    },
+    // Home's data as lanes of rows (model.js homeRow / backlogRow). here: the shown repository { root, on } or null. A row holds no action: a surface adds its own.
+    homeLanes(here, now = Date.now()) {
+      const groups = this.homeModel(), BACKLOG_ROWS = 8;
+      const lanes = groups.filter((g) => this.loaded || g.key !== "done") // Done needs this.meBy: hidden until the first load ends
+        .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => ({ ...homeRow(g.key, it, now), on: it.on ?? null, run: it.run ?? null, item: it })) }));
+      if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
+        const cached = A.cache.get(this.issuesKey(here.on, here.root))?.data;
+        const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
+        const open = (cached ?? []).filter((i) => !skip.has(i.number) && pausedBranch(i) === null);
+        const name = here.root.split("/").pop(), lane = { key: "backlog", title: `Backlog · ${here.on ? `${name} @ ${here.on}` : name}`, here, loading: !cached, count: open.length,
+          rows: open.slice(0, BACKLOG_ROWS).map((i) => ({ ...backlogRow(i, now), issue: i })) };
+        const p = lanes.findIndex((l) => l.key === "planned");
+        lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
+      }
+      const errs = [this.homeErr, here ? this.hereErr : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
+      const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(A.cache.get(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
+      const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
+      return { lanes: shown, errs, musterErrs };
     },
     musterOf(on) { return musterView(A.cache.get(MUSTER + (on ?? ""))); },
     agentList(on) { return A.cache.get(AGENTS)?.[on ?? ""] ?? null; }

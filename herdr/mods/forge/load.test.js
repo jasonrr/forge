@@ -134,6 +134,134 @@ test("snap: null without a snapshot; prs only when both lists exist", () => {
   assert.deepEqual(L.snap("/r", null).data.prs, [{ n: 1 }, { n: 2 }]);
 });
 
+// --- Task 3: finding repositories and refreshing Home ---
+const entry = (name) => ({ name, isDirectory: () => true });
+test("localFolders: the list file, then each worktrees entry with its sub-directories", async () => {
+  const dirs = { "/home/u/.herdr/worktrees": [entry("forge"), entry("other")], "/home/u/.herdr/worktrees/forge": [entry("feat-x"), entry("fix-y")], "/home/u/.herdr/worktrees/other": [] };
+  const fs = { readText: async () => "# c\n~/a\n\n/b # x\n", readdir: async (p) => dirs[p] };
+  const w = "/home/u/.herdr/worktrees";
+  assert.deepEqual(await load.localFolders(fs, "/home/u", "/list"), [{ on: null, paths: ["/home/u/a"] }, { on: null, paths: ["/b"] },
+    { on: null, paths: [w + "/forge", w + "/forge/feat-x", w + "/forge/fix-y"] }, { on: null, paths: [w + "/other"] }]);
+  const no = async () => { throw new Error("x"); };
+  assert.deepEqual(await load.localFolders({ readText: no, readdir: no }, "/home/u", "/list"), []);
+});
+
+const gitAt = (roots) => (cmd, args, opts) => {
+  if (cmd === "git") { const r = roots[opts.cwd]; if (r === undefined) return bad; if (r === null) throw new Error("gone"); return ok(r + "/.git"); }
+  if (cmd === "true") { if (opts.on === "dead") throw new Error("down"); return ok(""); }
+  return bad;
+};
+test("discoverRepos: dedupes by root, tries a group's paths in order, sorts by folder name", async () => {
+  const f = fake(gitAt({ "/z/b": "/z/b", "/y/b": "/z/b", "/a/c": "/a/c", "/q": "/q" }), {
+    folders: async () => ({ groups: [{ on: null, paths: ["/z/b"] }, { on: null, paths: ["/y/b"] }, { on: null, paths: ["/nope", "/a/c", "/q"] }], machines: [], ready: true }) });
+  const d = await createLoader(f.A).discoverRepos();
+  assert.deepEqual(d.repos, [{ root: "/z/b", on: null }, { root: "/a/c", on: null }]);
+  assert.equal(d.repos.length, 2);
+  assert.ok(!f.calls.some((c) => c.opts.cwd === "/q"));
+  assert.equal(d.ready, true);
+});
+test("discoverRepos: a machine is unreachable only when git and 'true' both reject", async () => {
+  const mk = (on) => fake(gitAt({ "/r": null }), { folders: async () => ({ groups: [{ on, paths: ["/r"] }], machines: [on], ready: true }) });
+  assert.deepEqual([...(await createLoader(mk("dead").A).discoverRepos()).unreachable], ["dead"]);
+  assert.deepEqual([...(await createLoader(mk("box").A).discoverRepos()).unreachable], []);
+});
+
+// One local repo that really is a git repo; run answers git, sh and gh like the real programs.
+function repoFixture(over = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "load-"));
+  const git = (...a) => execFileSync("git", a, { cwd: dir, stdio: "pipe" });
+  git("init", "-q"); writeFileSync(join(dir, "f"), "x"); git("add", "f");
+  git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "-m", "one");
+  const sh = execFileSync("sh", ["-c", model.REPO_SCRIPT], { cwd: dir }).toString();
+  const st = { sh: true, search: true, issues: true };
+  const run = (cmd, args, opts) => {
+    if (cmd === "git") return ok(dir + "/.git");
+    if (cmd === "sh") { if (args[1] !== model.REPO_SCRIPT) return bad; if (!st.sh) throw new Error("no"); return ok(sh); }
+    if (cmd === "gh") { if (args[0] === "search" && !st.search) return bad; if (args[0] === "issue" && !st.issues) return bad; return ok(args[0] === "repo" ? { url: "u", nameWithOwner: "o/r" } : args[0] === "api" ? "" : []); }
+    return bad;
+  };
+  const f = fake(run, { folders: async () => ({ groups: [{ on: null, paths: [dir] }], machines: [], ready: true }), ...over });
+  return { dir, st, f, L: createLoader(f.A), here: () => null };
+}
+
+test("refreshHome keeps the last data when git cannot run", async () => {
+  const { f, L, st, here, dir } = repoFixture();
+  await L.refreshHome(f.call, here);
+  assert.equal(L.repos.length, 1); assert.equal(L.repos[0].root, dir);
+  const before = L.repos[0].data.worktrees; assert.ok(before.length > 0);
+  st.sh = false; L.force = true;
+  await L.refreshHome(f.call, here);
+  assert.deepEqual(L.repos[0].data.worktrees, before);
+  assert.ok(L.repos[0].error.startsWith("can't run git"));
+});
+test("refreshHome keeps remote repos that are unreachable or whose machine closed; a local one only while the layout loads", async () => {
+  const seed = (L, on) => { L.repos = [{ root: "/r", on, data: load.emptyData() }, { root: "/l", on: null, data: load.emptyData() }]; };
+  const go = async (on, folders) => { const f = fake(gitAt({ "/x": null }), { folders: async () => folders }), L = createLoader(f.A); seed(L, on); await L.refreshHome(f.call, () => null); return L.repos; };
+  const down = await go("dead", { groups: [{ on: "dead", paths: ["/x"] }], machines: ["dead"], ready: false });
+  assert.equal(down.find((r) => r.root === "/r").error, "can't reach dead — showing the last data");
+  assert.ok(down.some((r) => r.root === "/l")); // ready false: kept
+  const closed = await go("box", { groups: [], machines: [], ready: true });
+  assert.equal(closed.find((r) => r.root === "/r").error, "can't reach box — showing the last data");
+  assert.ok(!closed.some((r) => r.root === "/l")); // ready: dropped
+});
+test("refreshHome: a failing gh search says so and keeps the previous found", async () => {
+  const { f, L, st, here } = repoFixture();
+  const row = { repository: { nameWithOwner: "o/r" }, number: 1, title: "t", url: "u", labels: [], createdAt: "2026-01-01T00:00:00Z" };
+  L.found = { assigned: [row], paused: [], merged: [] };
+  st.search = false;
+  await L.refreshHome(f.call, here);
+  assert.equal(L.homeErr, "gh search unavailable — Up next/Done may be stale");
+  assert.deepEqual(L.found, { assigned: [row], paused: [], merged: [] });
+});
+test("refreshHome: one at a time, the force flag is cleared, the flag drops when discovery throws", async () => {
+  let release; const gate = new Promise((r) => { release = r; });
+  let asked = 0;
+  const f = fake(undefined, { folders: async () => { asked++; await gate; return { groups: [], machines: [], ready: true }; } });
+  const L = createLoader(f.A); L.force = true;
+  const p1 = L.refreshHome(f.call, () => null);
+  assert.equal(await L.refreshHome(f.call, () => null), null); assert.equal(asked, 1);
+  release(); await p1; assert.equal(L.force, false); assert.equal(L.refreshing, false);
+  const g = fake(undefined, { folders: async () => { throw new Error("x"); } }), M = createLoader(g.A);
+  await assert.rejects(M.refreshHome(g.call, () => null)); assert.equal(M.refreshing, false);
+});
+test("refreshHome returns its result and saves Home; a new loader seeds from it", async () => {
+  const { f, L, here, dir } = repoFixture();
+  const r = await L.refreshHome(f.call, here);
+  assert.equal(r.repos.length, 1); assert.ok(r.unreachable instanceof Set); assert.equal(r.ready, true);
+  const h = f.store.get("forge.home");
+  assert.deepEqual(h.repos, [{ root: dir, on: null, error: null }]); assert.ok("found" in h && "meBy" in h);
+  const N = createLoader(f.A); N.seedHome();
+  assert.equal(N.loaded, true); assert.deepEqual(N.repos.map((x) => x.root), [dir]);
+});
+test("homeIssues: nothing without a repo, one gh call per GH_TTL, an error line on failure", async () => {
+  const f = fake(() => ok([])), L = createLoader(f.A), here = () => ({ root: "/r", on: null });
+  L.homeIssues(f.call, () => null); await f.settle(); assert.equal(f.calls.length, 0);
+  L.homeIssues(f.call, here); await f.settle(); assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 1);
+  L.homeIssues(f.call, here); await f.settle(); assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 1);
+  const g = fake(() => bad), M = createLoader(g.A);
+  M.homeIssues(g.call, here); await g.settle();
+  assert.equal(M.hereErr, "gh unavailable — the backlog may be stale");
+});
+test("homeLanes: rows carry the item and no act; the backlog sits after planned; an error keeps empty lanes", () => {
+  const f = fake(), L = createLoader(f.A);
+  const row = { repository: { nameWithOwner: "o/r" }, number: 1, title: "t", url: "u", labels: [], createdAt: "2026-01-01T00:00:00Z" };
+  L.found = { assigned: [row], paused: [], merged: [{ repository: { nameWithOwner: "o/r" }, number: 2, title: "m", url: "v", closedAt: new Date().toISOString() }] };
+  let v = L.homeLanes(null);
+  assert.ok(!v.lanes.some((l) => l.key === "done"));
+  const planned = v.lanes.find((l) => l.key === "planned");
+  assert.ok(planned && planned.rows.length === 1); assert.ok("item" in planned.rows[0]); assert.ok(!("act" in planned.rows[0]));
+  const here = { root: "/r", on: null };
+  const issues = Array.from({ length: 10 }, (_, i) => ({ number: 100 + i, title: "i" + i, url: "u", labels: [], author: "a", createdAt: "2026-01-01T00:00:00Z" }));
+  f.A.cache.set(L.issuesKey(here.on, here.root), { at: Date.now(), data: issues });
+  v = L.homeLanes(here);
+  const keys = v.lanes.map((l) => l.key), b = v.lanes.find((l) => l.key === "backlog");
+  assert.equal(keys.indexOf("backlog"), keys.indexOf("planned") + 1);
+  assert.equal(b.count, 10); assert.equal(b.rows.length, 8);
+  assert.ok(!v.lanes.some((l) => l.key === "flight")); // empty lane hidden
+  L.homeErr = "boom"; v = L.homeLanes(here);
+  assert.deepEqual(v.errs, ["boom"]); assert.ok(v.lanes.some((l) => l.key === "flight"));
+});
+
 const src = (f) => readFileSync(new URL(f, import.meta.url), "utf8");
 test("load.js holds no Herdr name", () => {
   const t = src("./load.js").replace(/\/\/.*$/gm, "");
