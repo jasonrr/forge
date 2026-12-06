@@ -35,7 +35,7 @@ button:hover,.btn:hover{background:var(--hover)}.icon{width:28px;padding:0}
 .primary,.rec{background:var(--primary);color:var(--primary-fg)}.primary:hover,.rec:hover{background:var(--primary);opacity:.9}
 .outline{border-color:var(--input)}.secondary,.bl .btn{background:var(--raised)}.danger{background:var(--blocked);color:var(--bg)}.danger:hover{background:var(--blocked);opacity:.9}
 .menu{position:relative}.menu summary{list-style:none}.menu summary::-webkit-details-marker{display:none}.menu summary span{display:none}
-.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}
+.pop{position:absolute;right:0;bottom:calc(100% + 4px);z-index:2;display:flex;flex-direction:column;min-width:160px;padding:4px;border:1px solid var(--border);border-radius:6px;background:var(--surface);box-shadow:0 8px 24px #0006}.pop .opt{align-items:center;padding:5px 8px;border-radius:4px;font-size:12px}.pop .opt:hover{background:var(--hover)}.pop.down{top:calc(100% + 4px);bottom:auto;left:0;right:auto}.pop a.opt{color:var(--fg);text-decoration:none}.pop .on{font-weight:600}.sec .menu .btn{margin-left:-6px;padding:0 6px;color:inherit}
 input[type=text],textarea{height:28px;min-width:0;padding:0 8px;border:1px solid var(--input);border-radius:6px;background:var(--bg);color:inherit;font:12px system-ui,-apple-system,sans-serif}
 input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8px}input[type=radio],input[type=checkbox]{accent-color:var(--link);margin:0;flex:none}
 .sec{display:flex;align-items:center;gap:6px;height:28px;margin-top:10px;padding:0 8px;font-size:12px;font-weight:500;color:var(--muted);list-style:none}.sec::-webkit-details-marker{display:none}
@@ -48,7 +48,6 @@ input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8p
 .note{margin:0;padding:4px 8px;font-size:12px;color:var(--dim)}.said{margin:0;padding:6px 8px;font-size:12px;color:var(--muted)}.bad{color:var(--blocked)}
 .ask,.rq{display:flex;flex-direction:column;gap:6px;min-width:0}.ask{padding:6px 8px 6px 32px}.rq form{flex-wrap:wrap}.rq .note{padding:0;color:var(--muted)}
 .cap{display:flex;gap:6px;align-items:center;font-size:11px;color:var(--muted)}.cap b{font-weight:500}code{font:11px ui-monospace,SFMono-Regular,Menlo,monospace;color:var(--muted)}.q{white-space:pre-wrap}
-.foot{display:flex;align-items:center;gap:4px;flex-wrap:wrap;margin-top:10px;padding:0 8px;font-size:12px;color:var(--muted)}.foot span{margin-right:4px}
 .chips{display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:6px 12px;border-bottom:1px solid var(--border)}.caps{font-size:10.5px;font-weight:600;color:var(--muted)}
 .chip{padding:3px 8px;border:1px solid transparent;border-radius:6px;background:var(--raised);font-size:11.5px;text-decoration:none}.chip.on{background:var(--sel);border-color:var(--fg)}
 .sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
@@ -120,7 +119,12 @@ function laneHtml(view, lane) {
   const backlog = lane.key === "backlog", done = lane.key === "done";
   const count = backlog && lane.loading ? "" : `<span class="n">${esc(lane.count)}</span>`;
   const right = backlog && view.here ? `<span class="grow"></span>${link("/backlog?repo=" + encodeURIComponent(view.here.root), "Open backlog", "btn")}` : done ? `<span class="grow"></span>${icon("chevron-right", "chev")}` : "";
-  const head = `<${done ? "summary" : "div"} class="sec"><span>${esc(lane.title)}</span>${count}${right}</${done ? "summary" : "div"}>`, rows = [];
+  // The backlog's line names its repository as a menu: picking another one shows that repository's backlog on Home.
+  const others = backlog && view.here ? (view.repos ?? []) : [], short = (r) => r.root.split("/").pop();
+  const title = others.length > 1
+    ? `<span>Backlog ·</span><details class="menu"><summary class="btn" title="Show another repository's backlog">${esc(short(view.here))}${icon("chevron-down")}</summary><div class="pop down">${others.map((r) => link("/?repo=" + encodeURIComponent(r.root), short(r), r.root === view.here.root ? "opt on" : "opt")).join("")}</div></details>`
+    : `<span>${esc(lane.title)}</span>`;
+  const head = `<${done ? "summary" : "div"} class="sec">${title}${count}${right}</${done ? "summary" : "div"}>`, rows = [];
   if (!lane.rows.length) {
     if (lane.key === "needs") rows.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : "All clear. Nothing is waiting on you."));
     else if (!backlog) rows.push(note("Nothing loaded. A source failed, see the warning above."));
@@ -182,7 +186,6 @@ export function homePage(view) {
   const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];
   const warn = !warns.length ? "" : `<span class="warn" title="${esc(warns.join(" · "))}">${icon("triangle-alert")}<span class="t">${esc(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`)}</span></span>`;
   const start = view.up ? `<a href="${esc("/start" + (here ? "?repo=" + encodeURIComponent(here.root) : ""))}" class="btn primary">${icon("plus")}Start work</a>` : "";
-  const names = (to) => repos.map((r) => link(to + encodeURIComponent(r.root), r.root.split("/").pop(), "btn")).join("");
   const body = [
     bar("Forge", "", warn + post("/refresh", { repo: here?.root ?? "" }, "Refresh", "icon", icon("refresh-cw")) + start),
     "<main>",
@@ -190,8 +193,6 @@ export function homePage(view) {
     view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
     ...view.lanes.map((lane) => laneHtml(view, lane)),
-    repos.length ? `<div class="foot"><span>Backlogs</span>${names("/backlog?repo=")}</div>` : "",
-    repos.length > 1 ? `<div class="foot" style="margin-top:0"><span>Home shows</span>${names("/?repo=")}</div>` : "",
     "</main>",
   ];
   return layout("Forge", body.join(""));
