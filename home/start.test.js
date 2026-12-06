@@ -38,7 +38,7 @@ test("GET / draws the steps and Start work", async () => {
   const b = await page(app);
   assert.ok(b.includes("/start?repo=%2Fr%2Fforge&amp;issue=7"));
   assert.ok(b.includes('action="/next"'));
-  assert.ok(b.includes('href="/start?repo=%2Fr%2Fforge" class="btn">Start work'));
+  assert.ok(b.includes('href="/start?repo=%2Fr%2Fforge" class="btn primary">'));
 });
 
 test("POST /next starts the track's agent once", async () => {
