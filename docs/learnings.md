@@ -687,3 +687,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-core (PR #342, 2026-12-06)
 
 - An import guard whose lookbehind skips names after "." also skips a spread call (`...name(`) → a removed import passed every test and would have thrown at render; check spread uses by hand until #343 is fixed.
+- A text-match test ("main.js calls this.core.refreshHome(") passed while the call gave a value where the loader wanted a function → Home would crash on every refresh; a step that hands main.js a call shape needs a reviewer who reads the callee, since no test runs main.js.
