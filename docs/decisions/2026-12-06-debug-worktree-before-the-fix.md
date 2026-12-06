@@ -21,3 +21,7 @@ Debug finds the cause where it is, and makes the track's worktree only **before 
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit b94b598 — deviation: none — not fixed: none
