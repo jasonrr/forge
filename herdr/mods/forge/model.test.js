@@ -514,7 +514,7 @@ test("launchArgv: Codex gets full access once; every other agent's command is pa
   assert.deepEqual(launchArgv({ key: "codex", run: ["codex", BYPASS] }), ["codex", BYPASS]);
   for (const own of [["--yolo"], ["-a", "on-request"], ["--approve-for-me"], ["--sandbox", "read-only"], ["-s", "workspace-write"], ["--sandbox=read-only"], ["-p", "mine"]]) // the person's own programs.json choice; Codex exits on the first three beside the bypass
     assert.deepEqual(launchArgv({ key: "codex", run: ["codex", ...own] }), ["codex", ...own]);
-  assert.doesNotMatch(readFileSync(new URL("./main.js", import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
+  for (const f of ["main.js", "load.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /argv: agent\.run/); // every launch goes through launchArgv
   assert.deepEqual(launchArgv({ key: "claude", run: ["claude"] }), ["claude"]);
   assert.deepEqual(launchArgv({ key: "codex-alt", run: ["codex"] }), ["codex"]); // a custom programs.json entry is the person's own command
 });
@@ -666,7 +666,7 @@ test("tracks: a finished run, or a run of another PR, does not claim a new track
   assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }], prs: [] }).run.card, "t_1"); // no PR on the track: nothing to compare
 });
 test("words a person reads: the mod never says ad hoc, supervised, walled or grade", () => {
-  for (const f of ["model.js", "main.js", "ui.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
+  for (const f of ["model.js", "main.js", "ui.js", "load.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
 });
 
 test("answerArgv: the exact `decisions answer` arguments per kind", () => {
@@ -697,7 +697,8 @@ test("Start dialog: no file fields, and a start from an issue or a brief always 
   const main = readFileSync(new URL("./main.js", import.meta.url), "utf8"), model = readFileSync(new URL("./model.js", import.meta.url), "utf8");
   assert.doesNotMatch(main, /\b(startsFrom|handOffGap|docFor|HAND_OVER|designDoc|planDoc|writeBrief|handOffInput|fromNow|fillDocs)\b/);
   assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
-  assert.equal((main.match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
+  assert.equal((main.match(/startArgs\(/g) ?? []).length, 0);
+  assert.equal((readFileSync(new URL("./load.js", import.meta.url), "utf8").match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
   assert.match(main, /MODES\.map\(/); assert.match(main, /WAYS\.map\(/);
   assert.doesNotMatch(main, /\bwayOf\(/); assert.doesNotMatch(main, /cannot start a run/); assert.match(main, /startWay\(/);
   assert.doesNotMatch(main, /tally-dev-loop/); assert.match(main, /hooks\/dev-loop\.sh/);
@@ -951,4 +952,26 @@ test("the Backlog tab shows every label and filters by label", () => {
   for (const name of ["labelNames", "withLabels", "labelCounts"]) { assert.match(imports, new RegExp(`\\b${name}\\b`), `${name} is imported`); assert.ok(src.includes(`${name}(`), `${name} is called`); }
   assert.match(src, /this\.labels = \[\]/);
   assert.doesNotMatch(src, /"Bugs"|"Features"|"KIND"/);
+});
+
+import { draftArgs, removeTask, nextStep, draftStep, designStep, designArgs as designArgs5, nextLabel as nextLabel5 } from "./model.js";
+test("draftArgs, draftStep, designStep", () => {
+  assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: null }), "docs/decisions/a.md");
+  const p = "docs/decisions/a.md — the plan docs/plans/a.md is already written: skip authoring and go straight to the build";
+  assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: "docs/plans/a.md" }), p);
+  assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: null }, "auto"), "docs/decisions/a.md --mode auto --build-with full-access");
+  assert.ok(draftArgs({ design: null, plan: "docs/plans/a.md" }).startsWith("docs/plans/a.md"));
+  assert.equal(draftStep({ plan: "p", design: "d" }).label, "Dispatch");
+  assert.equal(draftStep({ plan: null, design: "d" }).label, "Plan");
+  assert.deepEqual(designStep({ needed: { issue: 7 } }).task, { skill: "brainstorm", args: designArgs5(7) });
+});
+test("nextStep: pr, focus, remove, agent", () => {
+  assert.deepEqual(nextStep({ path: null, pr: { url: "u" } }), { kind: "pr", label: "Open PR", url: "u" });
+  const t = (o) => ({ path: "/w", branch: "feat/x", agents: [], merged: false, pr: null, design: null, plan: null, ...o });
+  let s = nextStep(t({ agents: [{ status: "blocked", address: "t1" }] }));
+  assert.equal(s.kind, "focus"); assert.equal(s.label, "Answer"); assert.equal(s.address, "t1");
+  assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open tab");
+  const m = t({ merged: true }); s = nextStep(m);
+  assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m));
+  s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
 });

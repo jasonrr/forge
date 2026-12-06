@@ -135,6 +135,9 @@ A surface that is a chat with buttons.
 A terminal program that holds the terminals of many agents, such as Herdr or Orca.
 _Avoid_: host
 
+**Adapter**:
+What connects forge to one multiplexer: its file under `multiplexers/`, which the skills read, and the object that Home's loader core is given.
+
 **Backend**:
 Where the engine keeps its runs and cards. There are two: the files backend and the Hermes backend.
 _Avoid_: store, activity store, ledger
