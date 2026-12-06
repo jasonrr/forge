@@ -5,13 +5,10 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, parseWorktrees, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, slimPr, trackFor, homeGroups, drafts, DONE_WINDOW_MS, cacheLife, newest, REPO_SCRIPT, parseRepo, MUSTER_SCRIPT, musterEntry, musterView, musterErrors, slimIssue, repoFor, spaceFor, homeRow, backlogRow, labelNames, withLabels, labelCounts, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, runArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
+import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
-const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
-const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
-const GH_TTL = 60000; // gh results are cached across all forge views for this long (shared()); GraphQL budget: 5000 pts/h per user
-const DAY = 86400000, WARM = 30 * 60000;
 const OVERLAY = 720; // the Start dialog, px square; mod.json "overlay" (the mod.open path) must say the same — JSON, so it cannot import this
 const MONO = (el) => el.font_family(settings().font_family); // the terminal's mono font (AGENTS.md: settings().font_family)
 const ago = (sec) => { const d = Math.max(0, Date.now() / 1000 - sec); return d < 3600 ? `${Math.floor(d / 60)}m` : d < 86400 ? `${Math.floor(d / 3600)}h` : `${Math.floor(d / 86400)}d`; };
@@ -33,42 +30,51 @@ function location() {
   return { cwd: term || sibling?.cwd || inSpace?.cwd || f?.cwd || space.folder, machine: space.machine ?? null };
 }
 
-const oneByOne = async (fs) => { const out = []; for (const f of fs) out.push(await f()); return out; }; // run thunks one at a time
-const emptyData = () => ({ worktrees: [], docs: {}, prs: [], issues: [], ages: {}, ahead: {}, me: null, repoUrl: null, nwo: null, drafts: [] });
-// shared.json keys, per machine + repo root: the last loadRepo result, and the slim open-issue list. Every view paints from these first.
-// Issues belong to the GitHub repo, not the checkout: once the snapshot knows its name, every checkout of it (any machine, any clone) shares one list.
-const repoKey = (on, root) => `forge.repo.${on ?? ""}:${root}`, issuesKey = (on, root) => `forge.issues.${shared(repoKey(on, root))?.nwo ?? `${on ?? ""}:${root}`}`;
-const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,labels,author,createdAt"];
-const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
-const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files?, hermes? } (model.js musterEntry)
-const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 // One machine's agents as the track model joins them (by cwd); key: the Herdr program each runs, for model.js pickAgent.
 const agentRows = (on) => { const ps = panes(); return agentsOn(agents(), spaces(), on).map((a) => ({ address: a.address, status: a.status, key: a.program?.key ?? null, cwd: ps.find((p) => p.pane === a.pane)?.cwd ?? null })); };
 
+// The call object load.js takes (load.js never keeps a cx: Herdr forbids it).
+const callOf = (cx) => ({ changed: () => cx.notify(), spawn: (fn) => { cx.spawn((cx) => fn(callOf(cx))); }, cx });
+// The Herdr adapter: everything load.js needs from the multiplexer. view: the mod copy (for spaceAt).
+const herdrAdapter = (view) => ({
+  exec,
+  cache: { get: shared, set: setShared },
+  home,
+  readText: (path, on = null) => readTextFile(path, { on }),
+  folders: async () => {
+    const groups = [], ps = panes(), ss = spaces(); // a space's folder is often the home folder; where its terminals sit names the repo
+    for (const s of ss) { const tabs = new Set((s.tabs ?? []).map((tb) => tb.id)); for (const f of new Set([s.folder, ...ps.filter((p) => tabs.has(p.tab)).map((p) => p.cwd)])) if (f) groups.push({ on: s.machine || null, paths: [f] }); }
+    groups.push(...await localFolders({ readText: (p) => readTextFile(p), readdir }, home(), `${appHome()}/forge-repos`));
+    return { groups, machines: ss.map((s) => s.machine ?? null), ready: ss.length > 0 };
+  },
+  agents: (on) => agentRows(on),
+  agentKinds: (on, call) => (call?.cx ? Promise.race([knownAgents({ on }), call.cx.sleep(30000).then(() => null)]) : knownAgents({ on })),
+  openAgent: ({ folder, on, argv, task }) => { const space = view.spaceAt(folder, on); if (space) run("tab.new", { space: space.id, argv, task }); else run("space.new", { folder, machine: on ?? "", argv, task }); },
+});
+
 export default class Forge extends View {
   init(_p, cx) {
+    this.core = createLoader(herdrAdapter(this));
     this.root = props()?.root ?? null; this.on = props()?.on ?? null; this.issuesAt = 0; this.refreshing = false; this.base = "origin/main";
     this.data = emptyData(); this.seq = 0; this.watchGen = 0; this.watched = "";
     this.w = 0; this.onSize = (size, cx) => { if (Math.abs((this.w ?? 0) - size.width) >= 1) { this.w = size.width; cx.notify(); } }; // container width: the views branch on narrow()
     this.filter = "all"; this.labels = []; this.shown = 50; this.error = null; this.menu = null; // each view is its own copy of the mod, so these never collide; menu: the launch menu open in this copy (an agentMenu id), one at a time
     this.search = InputState.new({ placeholder: "Search" });
     this.search.on("change", (_e, cx) => cx.notify());
-    this.repos = []; this.found = { assigned: [], paused: [], merged: [] }; this.homeErr = null; this.meBy = {}; this.loaded = false; // Home: every repo; meBy: gh login per machine
-    this.issuesFor = {}; this.hereErr = null; // Home: when the shown repo's backlog was last fetched, per repo
     const r = this.route();
     if (r === "moved") return; // an old docked copy: no git or gh work
     if (r === "home") { // Home spans every repo: no this.root, no this.here
       this.initAsk(); this.cur = null; this.order = []; this.doneOpen = false; this.scroll = ScrollHandle.new(); // Home's selection (a row key), the rows in screen order, the Done fold, the list's scroll
       this.keys = cx.focus_handle(); this.reveal = false;
       cx.spawn(async (cx) => { await cx.sleep(100); if (focused()?.terminal) return; try { this.keys.focus(); } catch {} }); // Home takes the keyboard once its first render has attached the handle (track_focus), unless a terminal has it (a Home restored in a background tab must not take the keys from the terminal in front); otherwise the first click does (root on_mouse_down)
-      this.seedHome();
+      this.core.seedHome();
       this.refreshHome(cx);
-      cx.timer.every(GH_TTL, (cx) => { if (!this.refreshing) this.refreshHome(cx); });
+      cx.timer.every(GH_TTL, (cx) => { if (!this.core.refreshing) this.refreshHome(cx); });
       return;
     }
     if (!props()?.root) {
       this.here = location();
-      const k = repoFor(this.knownRepos(), this.here.cwd, this.here.machine); // a guess from the last snapshot; refresh() asks git and corrects it
+      const k = repoFor(this.core.knownRepos(), this.here.cwd, this.here.machine); // a guess from the last snapshot; refresh() asks git and corrects it
       if (k) { this.root = k.root; this.on = k.on; }
     }
     this.seed(); // before initStart/initDetail: the track pane's first loadDoc needs the worktrees
@@ -80,45 +86,9 @@ export default class Forge extends View {
 
   // --- data ---
   // failed: exec REJECTED (no cwd, no program, machine unreachable) — not the same as git exiting non-zero ("not a repo").
-  async git(args, cwd = this.root, on = this.on) { try { const r = await exec("git", [...GIT, ...args], { cwd, on }); return { ok: r.code === 0, out: (r.stdout ?? "").replace(/\n+$/, "") }; } catch { return { ok: false, out: "", failed: true }; } }
-  async gh(args, cwd = this.root, on = this.on) { try { const r = await exec("gh", args, { cwd, on }); return r.code === 0 ? JSON.parse(r.stdout || "[]") : null; } catch { return null; } }
-  // One cache for every forge view (shared(): persisted in shared.json; setShared re-renders every mod copy). Fresh → no call.
-  // The 1 s slack keeps a timer that fires every ttl from always landing just inside the window (it would double the real interval).
-  // Stores map(data) so big payloads are slimmed first. A failed call returns the last good data (stale beats empty), else null.
-  // ponytail: two views expiring together both fetch once; harmless at this rate.
-  // `since`: when the data last changed (an entry without one yet: its newest item). Data quiet for long stays fresh longer (cacheLife); quiet = false keeps the base ttl.
-  async cachedGh(key, args, cwd, on, ttl = GH_TTL, map = (x) => x, quiet = true) {
-    const k = `forge.gh.${key}`, hit = shared(k), now = Date.now();
-    if (hit && !this.force && now - hit.at < cacheLife(ttl, quiet ? hit.since : null, now) - 1000) return hit.data; // force: Home's Refresh button (#36 option 1)
-    const data = await this.gh(args, cwd, on);
-    if (data === null) return hit?.data ?? null;
-    const v = map(data), same = hit && JSON.stringify(hit.data) === JSON.stringify(v);
-    setShared(k, { at: now, data: v, since: hit?.since != null && same ? hit.since : hit?.since != null ? now : newest(v) ?? now }); // no since yet (new or pre-quiet entry): seed from the newest item
-    return v;
-  }
-
-  // --- snapshots: paint the last known state at once, refresh behind it (stale-while-revalidate, every view) ---
-  // A repo's last loadRepo result. Written only when it changed: setShared re-renders every mod and rewrites shared.json.
-  saveRepo(root, on, d, base) {
-    const v = { base, worktrees: d.worktrees, docs: d.docs, ages: d.ages, ahead: d.ahead, repoUrl: d.repoUrl, nwo: d.nwo, drafts: d.drafts }, k = repoKey(on, root);
-    if (JSON.stringify(shared(k)) !== JSON.stringify(v)) setShared(k, v);
-  }
-  // That snapshot as view data, joined with the cached PR lists, issue list and gh login (whatever their age), or null.
-  snap(root, on) {
-    const s = shared(repoKey(on, root)); if (!Array.isArray(s?.worktrees)) return null;
-    const { base, ...d } = s, k = `${on ?? ""}:${root}`, o = shared(`forge.gh.pr-open:${k}`)?.data, m = shared(`forge.gh.pr-merged:${k}`)?.data;
-    return { base: base ?? "origin/main", data: { ...emptyData(), ...d, prs: o && m ? [...o, ...m] : [], issues: shared(issuesKey(on, root))?.data ?? [], me: shared(`forge.gh.me:${on ?? ""}`)?.data ?? null } };
-  }
-  knownRepos() { return (shared("forge.home")?.repos ?? []).map((r) => ({ root: r.root, on: r.on ?? null, worktrees: shared(repoKey(r.on, r.root))?.worktrees ?? r.data?.worktrees ?? [] })); }
-  seed() { const s = this.root ? this.snap(this.root, this.on) : null; if (s) { this.data = s.data; this.base = s.base; } }
-  // The open issues, whole (the views search bodies); a slim copy goes to shared.json for the next open. null: gh failed.
-  async loadIssues(root, on) {
-    const got = await this.gh(ISSUE_ARGS, root, on); if (!got) return null;
-    const slim = got.map(slimIssue), k = issuesKey(on, root);
-    const hit = shared(k);
-    if (JSON.stringify(hit?.data) !== JSON.stringify(slim) || Date.now() - (hit?.at ?? 0) > 5 * 60000) setShared(k, { at: Date.now(), data: slim }); // unchanged: `at` moves at most every 5 min (each write re-renders every mod)
-    return got;
-  }
+  git(args, cwd = this.root, on = this.on) { return this.core.git(args, cwd, on); }
+  gh(args, cwd = this.root, on = this.on) { return this.core.gh(args, cwd, on); }
+  seed() { const s = this.root ? this.core.snap(this.root, this.on) : null; if (s) { this.data = s.data; this.base = s.base; } }
   // shared.json only grows: entries for repos Home no longer lists (a removed worktree's root, a dropped machine) and issue copies
   // under a superseded key stay forever, and every setShared rewrites the whole file. Once per Home copy, after a full load, null them
   // (verified live with a probe mod: shared() then reads as absent; read with fs readFile — readTextFile did not return this file). ponytail: the "key": null stubs stay in the file; Herdr has no delete.
@@ -131,12 +101,6 @@ export default class Forge extends View {
       const m = /^forge\.(gh\.pr-open:|gh\.pr-merged:|gh\.repo:|repo\.|issues\.)(.*)$/.exec(k); if (!m) continue;
       if (m[1] === "issues." ? !nwos.has(m[2]) && !(live.has(m[2]) && !repos.find((r) => `${r.on ?? ""}:${r.root}` === m[2])?.data.nwo) : !live.has(m[2])) setShared(k, null);
     }
-  }
-  // Home keeps every repo's issue copy from going cold, so a backlog or Start opened anywhere paints at once, first open included:
-  // a copy that is missing or older than WARM is refetched, one repo at a time. ponytail: ~2 gh calls an hour per repo while a Home tab exists.
-  async warmIssues(repos) {
-    if (this.warming) return; this.warming = true;
-    try { for (const { root, on } of repos) if (Date.now() - (shared(issuesKey(on, root))?.at ?? 0) > WARM) await this.loadIssues(root, on); } finally { this.warming = false; }
   }
 
   // Every data reset also forgets the issues cache: an emptied list must never pass for a fresh fetch.
@@ -166,169 +130,48 @@ export default class Forge extends View {
         }
         const root = this.root, on = this.on; // captured: after the first await below, never read this.root / this.on again (only refresh() writes these and each refresh bumps seq)
         const wantIssues = this.needIssues() && Date.now() - this.issuesAt >= GH_TTL - 1000; // only where the list is shown
-        const [r, got] = await Promise.all([this.loadRepo(root, on, this.data), wantIssues ? this.loadIssues(root, on) : null]); // side by side: the list never waits on git
+        const [r, got] = await Promise.all([this.core.loadRepo(root, on, this.data), wantIssues ? this.core.loadIssues(root, on) : null]); // side by side: the list never waits on git
         if (seq !== this.seq || root !== this.root || on !== this.on) return;
         if (got) { this.data = { ...this.data, issues: got }; this.issuesAt = Date.now(); } // kept even when git failed below
         if (!r.ok) { this.error = r.error; cx.notify(); return; } // never replace tracks with an empty list
         this.watch([`${root}/docs`, ...r.worktrees.filter((w) => !w.main).map((w) => `${w.path}/docs`)], cx, on);
         const issues = this.data.issues;
-        const me = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.data.me; // a failed lookup keeps a known login
+        const me = (await this.core.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.data.me; // a failed lookup keeps a known login
         if (seq !== this.seq) return;
         this.base = r.base;
         this.data = { worktrees: r.worktrees, docs: r.docs, prs: r.prs ?? this.data.prs, issues, ages: r.ages, ahead: r.ahead, me, repoUrl: r.repoUrl, nwo: r.nwo, drafts: r.drafts };
         this.error = !r.prs ? "gh unavailable — PRs may be stale" : wantIssues && !got ? "gh unavailable — issues may be stale" : null;
         this.fetched = Date.now();
-        this.saveRepo(root, on, this.data, r.base);
+        this.core.saveRepo(root, on, this.data, r.base);
         if (this.route() === "track") { // the detail pane's first load: track() is null until this data exists; remote: re-read every tick (no folder watch)
           this.loadDoc(cx, !!this.on); if (this.tab === "issues") this.fetchIssues(cx);
           const pn = this.tab === "pr" ? this.track()?.pr?.number : null; if (pn) this.fetchPrBody(cx, pn); // the shown PR body follows the gh cache (60 s): a failed load retries here, not only on a tab re-click (#35)
         }
         cx.notify();
-        await this.loadAgents(on, cx); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
-        await this.loadMuster(on, cx);
+        await this.core.loadAgentKinds(on, callOf(cx)); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
+        await this.core.loadMuster(on, callOf(cx));
         if (this.route() === "start") await this.loadBuildWith(root, on, cx);
         cx.notify();
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag
     });
   }
-  // One repo's data, no this.* writes and no seq: the caller (refresh, Home) checks staleness. `prev` supplies keep-what-we-had values; always pass `on` (this.git's defaults are wrong for Home).
-  async loadRepo(root, on, prev = emptyData()) {
-    // One exec for all of git (model.js REPO_SCRIPT): the base ref (the clone's default branch, verified — origin/HEAD may dangle after a rename; "main" when nothing verifies), the worktrees, the drafts, and each linked worktree's new docs, HEAD time and commits ahead.
-    const sh = await exec("sh", ["-c", REPO_SCRIPT], { cwd: root, on, timeout: 120000 }).catch(() => null); // one budget for every worktree, where each git call had 30 s; null: could not run (no folder, machine unreachable)
-    if (!sh || sh.code !== 0) return { ok: false, error: (!sh ? (on ? `can't reach ${on}` : "can't run git") : "git worktree list failed") + (prev.worktrees.length ? " — showing the last data" : "") }; // never replace tracks with an empty list
-    const p = parseRepo(sh.stdout), base = p.base, wt = parseWorktrees(p.porcelain);
-    const docs = {}, ages = {}, ahead = {};
-    for (const w of wt.filter((w) => !w.main)) {
-      const x = p.per[w.path];
-      if (!x) { if (prev.docs[w.path]) { docs[w.path] = prev.docs[w.path]; ages[w.path] = prev.ages[w.path] ?? 0; ahead[w.path] = prev.ahead[w.path] ?? null; } continue; } // its folder could not be read: not "no docs", keep what we had (a pruned worktree never gets here: parseWorktrees drops `prunable` blocks)
-      docs[w.path] = { design: x.files.find((f) => f.startsWith("docs/decisions/")) ?? null, plan: x.files.find((f) => f.startsWith("docs/plans/")) ?? null, designText: x.designText };
-      ages[w.path] = x.age ?? prev.ages[w.path] ?? 0; // a failed read keeps what we had, never 0 (#25)
-      ahead[w.path] = x.ahead ?? prev.ahead[w.path] ?? null; // null: unknown (no base ref) — reason() drops the segment (#19)
-    }
-    const dr = p.status !== null ? drafts(p.status) : (prev.drafts ?? []); // could not run ≠ no drafts
-    const key = `${on ?? ""}:${root}`, pl = (state, limit) => ["pr", "list", "--state", state, "--limit", String(limit), "--json", PR_FIELDS];
-    const busy = Object.values(ages).some((t) => Date.now() / 1000 - t < 86400); // a commit in a linked worktree today: PRs may open or merge any minute, so no quiet stretch
-    const calls = [() => this.cachedGh(`pr-open:${key}`, pl("open", 100), root, on, GH_TTL, (ps) => ps.map(slimPr), !busy),
-      () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy),
-      () => this.cachedGh(`repo:${key}`, ["repo", "view", "--json", "url,nameWithOwner"], root, on, DAY)];
-    const [open, done, id] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
-    const prs = open && done ? [...open, ...done] : null; // tracks() ignores CLOSED; an OPEN PR on a reused branch still wins (model.js)
-    return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, repoUrl: id?.url ?? prev.repoUrl ?? null, nwo: id?.nameWithOwner ?? prev.nwo ?? null, drafts: dr }; // a failed lookup keeps the previous identity
-  }
-  // Repos = git roots behind open spaces (any machine) ∪ ~/.herdr/worktrees/* ∪ the paths listed in ~/.config/herdr-app/forge-repos
-  // (one per line, # comments, ~ allowed; this computer only), deduped by machine + git common dir. The list keeps a repo on Home with no space or worktree open.
-  // A rejected exec (unreachable machine, missing folder) is "unknown", not "not a repo": refreshHome keeps that machine's previous repos.
-  async discoverRepos() {
-    const seen = new Map(), unreachable = new Set(), tried = new Set();
-    const add = async (cwd, on) => {
-      const k = `${on ?? ""}\n${cwd}`; if (tried.has(k)) return false; tried.add(k);
-      const r = await this.git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, on);
-      if (r.failed && on && !unreachable.has(on) && !(await exec("true", [], { on }).then(() => true, () => false))) unreachable.add(on); // a rejected exec is also a deleted folder: only a machine that answers nothing is unreachable (else its other repos would sit on stale data)
-      if (!r.ok) return false;
-      const root = r.out.replace(/\/\.git$/, ""); seen.set(`${on ?? ""}\n${root}`, { root, on: on ?? null }); return true;
-    };
-    const base = `${home()}/.herdr/worktrees`, local = [], remote = {};
-    const ps = panes(); // a space's folder is often the home folder; where its terminals sit names the repo (add() skips a folder already tried)
-    for (const s of spaces()) { const tabs = new Set((s.tabs ?? []).map((tb) => tb.id)); for (const f of new Set([s.folder, ...ps.filter((p) => tabs.has(p.tab)).map((p) => p.cwd)])) if (f) (s.machine ? (remote[s.machine] ??= []) : local).push(f); }
-    const listed = (await readTextFile(`${appHome()}/forge-repos`).catch(() => null)) ?? "";
-    for (const line of listed.split("\n")) { const p = line.replace(/#.*/, "").trim(); if (p) local.push(p.replace(/^~(?=\/|$)/, home())); }
-    const wtDir = async (e) => {
-      const p = `${base}/${e.name}`;
-      if (await add(p, null)) return; // a symlink to a repo, or a repo itself
-      for (const k of await readdir(p, { withFileTypes: true }).catch(() => [])) if (k.isDirectory() && await add(`${p}/${k.name}`, null)) break; // a folder of worktrees: any one names the repo
-    };
-    await Promise.all([ // this computer all at once; each remote machine one exec at a time (it caps concurrent execs)
-      ...local.map((p) => add(p, null)), ...(await readdir(base, { withFileTypes: true }).catch(() => [])).map(wtDir),
-      ...Object.entries(remote).map(([m, fs]) => oneByOne(fs.map((f) => () => add(f, m)))),
-    ]);
-    const name = (r) => `${r.root.split("/").pop()}\n${r.root}\n${r.on ?? ""}`; // a stable order, whatever answered first
-    return { repos: [...seen.values()].sort((a, b) => (name(a) < name(b) ? -1 : 1)), unreachable };
-  }
   refreshHome(cx) {
     cx.spawn(async (cx) => {
-      this.homeIssues(cx); // from the snapshot's repos: the shown repo's backlog does not wait for discovery
-      if (this.refreshing) return; this.refreshing = true;
-      this.archiveErr = null; // a stale failure line goes away on the next refresh
-      const forced = this.force; // a click during a running refresh is honoured by a forced run right after it (finally)
-      try {
-        const { repos, unreachable } = await this.discoverRepos(), slots = [], out = [];
-        const noSpaces = !spaces().length; // the layout has not loaded yet (a restored Home tab at app start): a local repo known only through its space would vanish for one tick
-        for (const r of this.repos) if (!repos.some((x) => x.root === r.root && x.on === r.on)) {
-          if (r.on && (unreachable.has(r.on) || !spaces().some((s) => (s.machine ?? null) === r.on))) repos.push({ root: r.root, on: r.on, stale: true });
-          else if (!r.on && noSpaces) repos.push({ root: r.root, on: null }); // loads normally: the path is on this computer
-        }
-        const load = async (repo) => { // PR lists come from the shared cache
-          const { root, on, stale } = repo, i = repos.indexOf(repo), put = (v) => { slots[i] = v; out.length = 0; out.push(...slots.filter(Boolean)); }; // out keeps discovery's order, whatever finishes first
-          const prev = this.repos.find((r) => r.root === root && r.on === on)?.data ?? emptyData();
-          if (stale) { put({ root, on, data: prev, error: `can't reach ${on} — showing the last data` }); return; }
-          const r = await this.loadRepo(root, on, prev);
-          put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? (r.prs ? null : "gh unavailable — PRs may be stale") : r.error });
-          if (r.ok) this.saveRepo(root, on, r, r.base);
-          if (!this.loaded) { this.repos = [...out]; cx.notify(); } // very first load (no snapshot): show each repo as it arrives
-        };
-        const sinceDay = new Date(Date.now() - DONE_WINDOW_MS).toISOString().slice(0, 10);
-        const search = (key, args, map) => this.cachedGh(key, ["search", ...args], home(), null, undefined, map);
-        const issueFields = "repository,number,title,url,labels,createdAt"; // no body (the cache persists) except the paused search, which keeps only its Branch line
-        const [[assigned, paused, merged]] = await Promise.all([ // this computer in parallel; each remote machine one exec at a time
-          Promise.all([search("s:assigned", ["issues", "--assignee", "@me", "--state", "open", "--limit", "100", "--json", issueFields]),
-            // key s:paused2: a row saved under s:paused has no body and would read as not paused
-            search("s:paused2", ["issues", "--author", "@me", "--label", "paused", "--state", "open", "--limit", "100", "--json", issueFields + ",body"], (rows) => rows.map((row) => ({ ...row, body: /^Branch: `[^`\s]+`.*$/m.exec(row.body ?? "")?.[0] ?? "" }))),
-            search("s:merged", ["prs", "--author", "@me", "--merged-at", `>=${sinceDay}`, "--limit", "100", "--json", "repository,number,title,url,closedAt"])]),
-          ...repos.filter((r) => !r.on).map(load),
-          ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
-        ]);
-        this.repos = out;
-        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged };
-        this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
-        const meBy = {};
-        for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
-        this.meBy = meBy; this.loaded = true;
-        this.saveHome();
-        cx.notify();
-        const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
-        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.loadAgents(m, cx); await this.loadMuster(m, cx); }
-        this.homeIssues(cx); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
-        cx.notify();
-        this.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
-        if (spaces().length && !unreachable.size) this.prune(out); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
-      } finally { this.refreshing = false; if (forced) this.force = false; this.syncBadge(null, true); cx.notify(); if (this.force) this.refreshHome(cx); } // a Refresh pressed during this run: honour it now, not at the next tick (the button is a spinner until then)
+      const running = this.core.refreshing; // a call while a refresh runs only asks for the backlog (the core returns null): no badge, no redraw, no re-run, as before
+      if (!running) this.archiveErr = null; // a stale failure line goes away on the next refresh
+      let r = null;
+      try { r = await this.core.refreshHome(callOf(cx), () => this.hereRepo()); }
+      finally { if (!running) { this.syncBadge(null, true); cx.notify(); if (this.core.force) this.refreshHome(cx); } } // on every exit, a throw too: a Refresh pressed during this run is honoured now, not at the next tick (the button is a spinner until then)
+      if (r && spaces().length && !r.unreachable.size) this.prune(r.repos); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
     });
-  }
-  // Home's last result in shared.json, so a new Home tab paints at once and refreshes behind it: the repo list here, each repo's data
-  // under its own key (saveRepo), PR lists read back from their gh cache entries, whatever their age.
-  // ponytail: one snapshot for all Home copies; the last refresh to finish wins, which is fine — they read the same sources.
-  saveHome() {
-    const v = { repos: this.repos.map(({ root, on, error }) => ({ root, on, error })), found: this.found, meBy: this.meBy };
-    if (JSON.stringify(shared("forge.home")) !== JSON.stringify(v)) setShared("forge.home", v);
-  }
-  seedHome() {
-    const h = shared("forge.home"); if (!h?.repos) return;
-    this.repos = h.repos.map((r) => ({ root: r.root, on: r.on ?? null, error: r.error ?? null, data: this.snap(r.root, r.on)?.data ?? { ...emptyData(), ...r.data } })); // r.data: a snapshot written before repos had their own keys
-    this.found = h.found ?? this.found; this.meBy = h.meBy ?? {}; this.loaded = true;
   }
   // The repo Home is shown in: the one behind the space it was opened in (it is the active space whenever Home is on screen).
   // A space with terminals in several repos: the repo most of them sit in (ties: the first), so one `cd` elsewhere does not flip the backlog.
   hereRepo() {
-    const known = this.repos.map((r) => ({ root: r.root, on: r.on, worktrees: r.data.worktrees })), { cwd, machine } = location(), sp = spaces().find((s) => s.active);
+    const known = this.core.repos.map((r) => ({ root: r.root, on: r.on, worktrees: r.data.worktrees })), { cwd, machine } = location(), sp = spaces().find((s) => s.active);
     const tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id)), tally = new Map();
     for (const p of panes()) if (tabs.has(p.tab) && p.cwd) { const r = repoFor(known, p.cwd, machine); if (r) tally.set(r, (tally.get(r) ?? 0) + 1); }
     return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? repoFor(known, cwd, machine);
-  }
-  // Its open issues, refetched at most once per GH_TTL; Home renders them from the shared copy (loadIssues writes it).
-  // ponytail: a Home tab left open in the background keeps the active space's repo warm (one gh call a minute), which also makes Backlog and Start open fresh there.
-  homeIssues(cx) {
-    const h = this.hereRepo(); if (!h) return;
-    const k = issuesKey(h.on, h.root); if (Date.now() - (this.issuesFor[k] ?? 0) < GH_TTL - 1000) return;
-    this.issuesFor[k] = Date.now();
-    cx.spawn(async (cx) => { const got = await this.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr = got ? null : "gh unavailable — the backlog may be stale"; cx.notify(); });
-  }
-  homeModel() { // live: agents() changes re-render this view by themselves
-    const repos = this.repos.map(({ root, on, data }) => {
-      const ag = agentRows(on), mu = this.musterOf(on);
-      return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
-    });
-    const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
-    return homeGroups({ repos, muster, ...this.found });
   }
   needIssues() { const r = this.route(); return r === "backlog" || r === "start"; }
   // One loop per docs/ dir (main root + each linked worktree); the set restarts only when the path list changes. A missing dir rejects: wait and retry while the set is current.
@@ -341,7 +184,7 @@ export default class Forge extends View {
   }
   // Live: agents() and panes() change on their own and re-render this view; join them to tracks by cwd, on this view's machine only.
   live() {
-    const mu = this.musterOf(this.on);
+    const mu = this.core.musterOf(this.on);
     return tracks({ ...this.data, agents: agentRows(this.on), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
   }
   // Start passes props.track. A key-opened pane (props {view:"track"}) resolves once from where the person was (this.here) and keeps that for its life (this.pinned).
@@ -354,46 +197,20 @@ export default class Forge extends View {
     return this.pinned;
   }
   track() { const p = this.trackPath(); return p ? this.live().find((t) => t.path === p) ?? null : null; } // tracks() also holds PR-only Done items with path null: never match those
-  fetchPrBody(cx, n) { cx.spawn(async (cx) => { const r = await this.cachedGh(`prbody:${this.on ?? ""}:${this.root}:${n}`, ["pr", "view", String(n), "--json", "body"], this.root, this.on); this.prBody = r ? { n, body: r.body } : { n, body: null, failed: true }; cx.notify(); }); }
+  fetchPrBody(cx, n) { cx.spawn(async (cx) => { const r = await this.core.cachedGh(`prbody:${this.on ?? ""}:${this.root}:${n}`, ["pr", "view", String(n), "--json", "body"], this.root, this.on); this.prBody = r ? { n, body: r.body } : { n, body: null, failed: true }; cx.notify(); }); }
   async fetchIssues(cx) {
     const tr = this.track(); if (!tr) return;
     for (const n of tr.issues) { // sequential: remote exec rule
-      const i = await this.cachedGh(`issue:${this.on ?? ""}:${this.root}:${n}`, ["issue", "view", String(n), "--json", "number,title,url,state"], this.root, this.on);
+      const i = await this.core.cachedGh(`issue:${this.on ?? ""}:${this.root}:${n}`, ["issue", "view", String(n), "--json", "number,title,url,state"], this.root, this.on);
       this.issueInfo[n] = i === null ? { failed: true } : i.url?.includes("/issues/") ? i : { pr: true }; // gh issue view resolves PR numbers too
     }
     cx.notify();
   }
   narrow(px) { return this.w > 0 && this.w < px; } // false until the first layout reports a width
   repoName() { return (this.root ?? "").split("/").pop(); }
-  // That machine's home: Herdr's worktree path rule is ~/.herdr/worktrees/<repo>/<branch-with-dashes> on the space's machine. Pattern: mods/worktree/main.js:136.
-  async homeOn() {
-    if (!this.on) return home();
-    const r = await exec("sh", ["-c", 'printf %s "$HOME"'], { on: this.on }); // rejects if unreachable: start()'s catch shows it
-    if (r.code !== 0 || !r.stdout.trim()) throw new Error(`can't read the home folder on ${this.on}`);
-    return r.stdout.trim();
-  }
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
-  // Each machine's knownAgents() list (most picked first) in shared(), so every view and copy draws its launch menus at once. Written only on a change; a failed
-  // or unanswered check keeps the last list. knownAgents documents no timeout: the race keeps a machine that stops answering from holding this.refreshing for good.
-  async loadAgents(on, cx) {
-    try {
-      const v = await Promise.race([knownAgents({ on }), cx.sleep(30000).then(() => null)]), all = shared(AGENTS) ?? {};
-      if (v && JSON.stringify(all[on ?? ""]) !== JSON.stringify(v)) setShared(AGENTS, { ...all, [on ?? ""]: v });
-    } catch {}
-  }
-  // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
-  // a timeout or any other code is "unknown" and changes nothing. No section at all: no engine here, and a stored entry is cleared.
-  async loadMuster(on, cx, force = false) {
-    const k = MUSTER + (on ?? ""), hit = shared(k), now = Date.now();
-    if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return;
-    const r = await exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null);
-    if (r?.code !== 0) return;
-    const next = musterEntry(r.stdout, hit);
-    if (next) setShared(k, { ...next, at: now }); else if (hit) setShared(k, null); else return;
-    cx.notify();
-  }
   initAsk() { this.ask = { open: null, on: null, notes: {}, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
   // Opens or closes the request blocks under `key` (a Home row's key, or "rail" in a track pane).
   toggleAsk(key, reqs, on, cx) {
@@ -417,7 +234,7 @@ export default class Forge extends View {
       const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 120000 }); // a Merge runs `gh pr merge` inside this call
       say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, r.code !== 0);
     } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
-    finally { this.ask.typing = false; this.keys?.focus(); try { await this.loadMuster(on, cx, true); } finally { this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
+    finally { this.ask.typing = false; this.keys?.focus(); try { await this.core.loadMuster(on, callOf(cx), true); } finally { this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
   }
   // Archive button: the first tap arms that run (10 s), the second runs `muster card archive <card>` and rereads status. A failure shows in Home's warnings.
   async archive(run, on, cx) {
@@ -427,7 +244,7 @@ export default class Forge extends View {
       const [cmd, args] = musterCmd("files", archiveArgv(run)), r = await exec(cmd, args, { on, timeout: 30000 });
       if (r.code !== 0) this.archiveErr = `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`;
     } catch (e) { this.archiveErr = `Archive failed: ${e?.message ?? e}`; }
-    await this.loadMuster(on, cx, true); cx.notify();
+    await this.core.loadMuster(on, callOf(cx), true); cx.notify();
   }
   // The last answer's line, drawn under the open blocks: in tokens().blocked when `bad`, else muted. null: nothing was sent yet.
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
@@ -479,18 +296,11 @@ export default class Forge extends View {
     if (note) box.child(h_flex().gap(6).items_center().child(Field(note)).child(Button(id("note"), { label: "Send note", size: "sm", variant: "ghost", onClick: send(() => ({ text: note.value() })) })));
     return box;
   }
-  musterOf(on) { return musterView(shared(MUSTER + (on ?? ""))); }
-  agentList(on) { return shared(AGENTS)?.[on ?? ""] ?? null; }
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
   // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
-  async openAgent(path, task, { agent = null, on = this.on, track = null } = {}) {
-    agent ??= pickAgent(this.agentList(on) ?? await knownAgents({ on }).catch(() => null), track?.agents) ?? CLAUDE;
-    const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
-    const space = this.spaceAt(path, on), argv = launchArgv(agent);
-    if (space) run("tab.new", { space: space.id, argv, task: text }); else run("space.new", { folder: path, machine: on ?? "", argv, task: text });
-  }
+  openAgent(path, task, { agent = null, on = this.on, track = null } = {}) { return this.core.openAgent(path, task, { agent, on, track }); }
   // The open space of a checkout or worktree (model.js spaceFor): by its terminals, not only its folder, so a row or button never opens a second space for a track that has one.
-  spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
+  spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.core.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
   openGitHub(url) { exec("open", [url]); }
   openHome() { // one Home: select the open one (by the name openHome gives it, on any space) before making another
     const open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === "Forge");
@@ -507,28 +317,26 @@ export default class Forge extends View {
   }
   // The next verb for a track, run by an agent in that worktree.
   next(t, ctx = { root: this.root, on: this.on }) {
-    if (!t.path) return { label: "Open PR", go: () => this.openGitHub(t.pr.url) };
-    const a = lead(t); // blocked first, then working: the same pick as the row's chip and reason
-    if (a?.status === "blocked") return { label: "Answer", go: () => run("agent.focus", { terminal: a.address }) };
-    if (a?.status === "working") return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
-    if (t.merged) { // Herdr's own Remove worktree dialog closes the space it is given — only when this track has one (mods/worktree/main.js:2 documents {space, folder?, action}); otherwise an agent removes it
+    const s = nextStep(t);
+    if (s.kind === "pr") return { label: s.label, go: () => this.openGitHub(s.url) };
+    if (s.kind === "focus") return { label: s.label, go: () => run("agent.focus", { terminal: s.address }) };
+    if (s.kind === "remove") { // Herdr's own Remove worktree dialog closes the space it is given — only when this track has one (mods/worktree/main.js:2 documents {space, folder?, action}); otherwise an agent removes it
       const sp = this.spaceAt(t.path, ctx.on);
       // that dialog can --force, so offer it only for a clean worktree; a dirty one goes to the agent, which never forces
-      return { label: "Remove worktree", go: async () => { const st = sp ? await this.git(["status", "--porcelain"], t.path, ctx.on) : null; return st?.ok && !st.out ? openOverlay({ mod: "worktree", props: { action: "remove", space: sp.id, folder: t.path }, kind: "dialog" })
-        : this.openAgent(ctx.root, `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`, { on: ctx.on, track: t }); } };
+      return { label: s.label, go: async () => { const st = sp ? await this.git(["status", "--porcelain"], t.path, ctx.on) : null; return st?.ok && !st.out ? openOverlay({ mod: "worktree", props: { action: "remove", space: sp.id, folder: t.path }, kind: "dialog" })
+        : this.openAgent(ctx.root, s.task, { on: ctx.on, track: t }); } };
     }
-    // /forge:start is the only begin verb: it reads the branch and routes (debug / brainstorm / plan / build / review); the label is for the human.
-    return { label: nextLabel(t), pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(t.path, { skill: "start" }, { agent, on: ctx.on, track: t }) };
+    return { label: s.label, pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(s.path, s.task, { agent, on: ctx.on, track: t }) };
   }
   draftStart(d, root, on, mode = null) { // /forge:plan moves the uncommitted draft into a fresh worktree; /forge:start would not see it there. mode: the Start dialog's pick
-    const args = `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
-    return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
+    const s = draftStep(d, mode);
+    return { label: s.label, pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, s.task, { agent, on }) };
   }
-  designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: designArgs(it.needed.issue) }, { agent, on: it.on }) }; } // Full access, in the main checkout: the skill starts a run for the approved design with --issue
+  designStart(it) { const s = designStep(it); return { label: s.label, pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, s.task, { agent, on: it.on }) }; } // Full access, in the main checkout: the skill starts a run for the approved design with --issue
   // A draft's button asks "Where does it work?" (in the Start dialog) only where a run can be started; elsewhere it starts as before.
   draftAct(d, root, on) {
-    const ds = this.draftStart(d, root, on), agent = pickAgent(this.agentList(on)) ?? CLAUDE;
-    if (!canStartRun({ muster: !!this.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
+    const ds = this.draftStart(d, root, on), agent = pickAgent(this.core.agentList(on)) ?? CLAUDE;
+    if (!canStartRun({ muster: !!this.core.musterOf(on)?.starts, kind: kindFor(agent.key) })) return ds;
     return { label: ds.label, pick: null, go: () => this.openStart(null, root, on, { slug: d.slug, design: d.design, plan: d.plan }) };
   }
   pause(t, agent = null) { this.openAgent(t.path, { skill: "pause" }, { agent, track: t }); }
@@ -544,7 +352,7 @@ export default class Forge extends View {
   // machine's installed agents, and picking one launches with it: go(cx, agent). [] for a button that launches nothing (no pick) or while the
   // machine's list is still loading: the button alone then launches as before (openAgent picks the default itself).
   agentMenu(id, pick, go) {
-    const list = pick ? (this.agentList(pick.on) ?? []).filter((a) => a.installed) : [], def = pickAgent(list, pick?.track?.agents);
+    const list = pick ? (this.core.agentList(pick.on) ?? []).filter((a) => a.installed) : [], def = pickAgent(list, pick?.track?.agents);
     if (!def) return [];
     this.drawn.add(id); // render() closes an open menu that no longer draws
     const k = tokens();
@@ -584,7 +392,7 @@ export default class Forge extends View {
       case "end": move(order.length - 1); break;
       case "enter": if (r?.act && r.lane !== "done") r.act.go(cx); break; // never "Remove worktree" from the keyboard
       case "o": if (r?.url) this.openGitHub(r.url); break;
-      case "r": if (!this.force) { this.force = true; this.refreshHome(cx); } break;
+      case "r": if (!this.core.force) { this.core.force = true; this.refreshHome(cx); } break;
       default: return false;
     }
     cx.notify(); return true;
@@ -594,7 +402,7 @@ export default class Forge extends View {
   // forced every GH_TTL: the badge is global, so another Home copy that closed (close() clears it) is repaired within a minute.
   // A failed source means the count is unknown, not zero: keep the last badge.
   syncBadge(n = null, force = false) {
-    if (!this.loaded) return;
+    if (!this.core.loaded) return;
     if (n === null) { const v = this.homeView(); if (v.errs.length) return; n = v.lanes.find((l) => l.key === "needs")?.rows.length ?? 0; }
     if (!force && n === this.badge) return;
     this.badge = n; setBadge(n ? String(n) : null);
@@ -602,7 +410,7 @@ export default class Forge extends View {
 
   // Home as lanes of rows (model.js homeRow / backlogRow), each with its one action. order: the rows top to bottom, as j/k walk them.
   homeView() {
-    const groups = this.homeModel(), now = Date.now(), here = this.hereRepo(), BACKLOG_ROWS = 8;
+    const here = this.hereRepo(), v = this.core.homeLanes(here), now = Date.now();
     const act = (g, it) => {
       if (it.needed) return it.root ? this.designStart(it) : null;
       if (g.key === "planned") return it.root ? { label: it.paused ? "Resume" : "Start", go: () => this.openStart(it.issue.number, it.root, it.on) } : null;
@@ -610,28 +418,15 @@ export default class Forge extends View {
       return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
     };
     const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
-    const lanes = groups.filter((g) => this.loaded || g.key !== "done") // Done needs this.meBy: hidden until the first load ends
-      .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => {
-        const row = homeRow(g.key, it, now); // a run row never runs next(): that would start a second agent in the engine's worktree
-        const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
-        const drop = archivable(it.run, it.requests ?? []) ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
-        return { ...row, on: it.on ?? null, run: it.run ?? null, act: ask ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
-      }) }));
-    if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
-      const cached = shared(issuesKey(here.on, here.root))?.data;
-      const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
-      const open = (cached ?? []).filter((i) => !skip.has(i.number) && pausedBranch(i) === null);
-      const name = here.root.split("/").pop(), lane = { key: "backlog", title: `Backlog · ${here.on ? `${name} @ ${here.on}` : name}`, here, loading: !cached, count: open.length,
-        rows: open.slice(0, BACKLOG_ROWS).map((i) => ({ ...backlogRow(i, now), act: { label: "Start", go: () => this.openStart(i.number, here.root, here.on) }, jump: null })) };
-      const p = lanes.findIndex((l) => l.key === "planned");
-      lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
-    }
-    const errs = [this.homeErr, here ? this.hereErr : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
-    const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(shared(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
-    const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
-    return { lanes: shown, errs, musterErrs, order: shown.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
+    const lanes = v.lanes.map((lane) => ({ ...lane, rows: lane.rows.map((row) => {
+      if (lane.key === "backlog") return { ...row, act: { label: "Start", go: () => this.openStart(row.issue.number, here.root, here.on) }, jump: null };
+      const it = row.item, g = { key: lane.key }; // a run row never runs next(): that would start a second agent in the engine's worktree
+      const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
+      const drop = archivable(it.run, it.requests ?? []) ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
+      return { ...row, act: ask ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
+    }) }));
+    return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
-
 
   renderHome(cx) {
     const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs, ...(this.archiveErr ? [this.archiveErr] : [])];
@@ -675,19 +470,19 @@ export default class Forge extends View {
       const title = div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
       if (l.key === "done") kids.push(SectionHeader(title, { count: l.count, id: "lane-done", action: Icon(folded ? "chevron-right" : "chevron-down", { size: 14, color: k.dim }) }).mt(10).min_w(0).flex_none().cursor_pointer().on_click((_e, cx) => { this.doneOpen = !this.doneOpen; cx.notify(); }));
       else kids.push(SectionHeader(title, { count: l.key === "backlog" && l.loading ? undefined : l.count, action: l.key === "backlog" ? Button("h-bo", { label: "Open backlog", size: "sm", variant: "ghost", onClick: () => openBacklog(l.here) }) : undefined }).mt(10).min_w(0).flex_none());
-      if (l.key === "needs" && !l.rows.length) kids.push(note(!this.loaded ? "Loading…" : errs.length ? `Can't tell: ${errs[0]}` : "All clear. Nothing is waiting on you.")); // a failed fetch is never "all clear"
+      if (l.key === "needs" && !l.rows.length) kids.push(note(!this.core.loaded ? "Loading…" : errs.length ? `Can't tell: ${errs[0]}` : "All clear. Nothing is waiting on you.")); // a failed fetch is never "all clear"
       if (l.key !== "needs" && l.key !== "backlog" && !l.rows.length) kids.push(note("Nothing loaded. A source failed, see the warning above.")); // only drawn when errs is non-empty (homeView)
-      if (l.key === "backlog" && l.loading) kids.push(this.hereErr ? note(this.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
+      if (l.key === "backlog" && l.loading) kids.push(this.core.hereErr ? note(this.core.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
       if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
         if (this.ask.open === r.key) { for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
-    if (this.repos.length) kids.push(h_flex().mt(10).px(8).gap(4).items_center().flex_wrap().flex_none().text_size(TEXT.sm).text_color(k.mutedFg)
+    if (this.core.repos.length) kids.push(h_flex().mt(10).px(8).gap(4).items_center().flex_wrap().flex_none().text_size(TEXT.sm).text_color(k.mutedFg)
       .child(div().mr(4).child("Backlogs"))
-      .children(this.repos.map((r) => Button(`h-bk-${r.on ?? ""}-${r.root}`, { label: label(r), size: "sm", variant: "ghost", onClick: () => openBacklog(r) }))));
-    const first = !this.loaded && !this.repos.length; // no snapshot yet: the very first open
+      .children(this.core.repos.map((r) => Button(`h-bk-${r.on ?? ""}-${r.root}`, { label: label(r), size: "sm", variant: "ghost", onClick: () => openBacklog(r) }))));
+    const first = !this.core.loaded && !this.core.repos.length; // no snapshot yet: the very first open
     return v_flex().id("root").size_full().bg(k.canvas).text_size(TEXT.base).text_color(k.foreground).on_size_change(this.onSize)
       .track_focus(this.keys).on_mouse_down("left", () => this.keys.focus()).on_key_down((e, cx) => { if (this.homeKey(e, cx)) cx.stop_propagation(); })
       .child(h_flex().px(20).py(10).gap(10).items_center().flex_none().border_b(1).border_color(k.border)
@@ -696,8 +491,8 @@ export default class Forge extends View {
         .when(warns.length, (e) => e.child(h_flex().id("health").min_w(0).flex_shrink(1).gap(6).items_center().text_size(TEXT.xs).text_color(k.warning).tooltip(warns.join(" · "))
           .child(Icon("triangle-alert", { size: 14, color: k.warning }))
           .child(div().truncate().min_w(0).child(warns.length === 1 ? warns[0] : `${warns.length} sources are stale`))))
-        .child(this.force ? h_flex().w(28).h(28).flex_none().items_center().justify_center().child(Spinner({ size: 14, color: k.mutedFg }))
-          : Button("refresh", { icon: "refresh-cw", size: "icon-sm", variant: "ghost", tooltip: "Refresh", onClick: (_e, cx) => { this.force = true; cx.notify(); this.refreshHome(cx); } }))
+        .child(this.core.force ? h_flex().w(28).h(28).flex_none().items_center().justify_center().child(Spinner({ size: 14, color: k.mutedFg }))
+          : Button("refresh", { icon: "refresh-cw", size: "icon-sm", variant: "ghost", tooltip: "Refresh", onClick: (_e, cx) => { this.core.force = true; cx.notify(); this.refreshHome(cx); } }))
         .child(Button("start", { label: "Start work", icon: "plus", size: "sm", onClick: () => this.openStart(null, null, null) })))
       .when(first, (el) => el.child(v_flex().px(20).py(16).gap(10).child(Skeleton({ h: 14, w: 120 })).child(Skeleton({ h: 30 })).child(Skeleton({ h: 30 })).child(Skeleton({ h: 30 }))))
       .when(!first, (el) => el.child(v_flex().id("home-body").flex_1().min_h(0).overflow_y_scroll().track_scroll(this.scroll).px(12).pb(12).gap(2).children(kids)))
@@ -935,37 +730,18 @@ export default class Forge extends View {
   // where the repo is, so a connected machine needs no forge. It cannot run: nothing is preselected (Full access, Ask).
   async loadBuildWith(root, on, cx) {
     const key = `${on ?? ""}:${root}`; if (this.bwFor === key) return; this.bwFor = key; this.buildWith = null; this.fileMode = null;
-    const script = await exec("cat", [`${appHome()}/mods/forge/../../../hooks/dev-loop.sh`]).catch(() => null); // mods/forge is a link into the forge checkout
-    const r = script?.code === 0 ? await exec("bash", ["-c", script.stdout], { cwd: root, on, timeout: 20000 }).catch(() => null) : null;
+    const r = await this.core.devLoop(root, on, `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`); // mods/forge is a link into the forge checkout
     if (this.bwFor !== key) return; // another repo was picked meanwhile
     if (this.launching) { this.bwFor = null; return; } // Start runs with the answers that were on the screen; a failed start reads again
-    if (r?.code === 0) { this.buildWith = buildWith(r.stdout); this.fileMode = modeOf(r.stdout); }
+    if (r) { this.buildWith = r.buildWith; this.fileMode = r.fileMode; }
     cx.notify();
   }
-  startAgent() { return pickAgent(this.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
+  startAgent() { return pickAgent(this.core.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
   // The answer Start runs with `agent`: offer, key and refused, as startWay in model.js says.
   wayNow(agent = this.startAgent()) {
-    return startWay({ muster: this.musterOf(this.on)?.starts, startKind: kindFor(this.startAgent().key), kind: kindFor(agent.key), pick: this.wayPick, line: this.buildWith });
+    return startWay({ muster: this.core.musterOf(this.on)?.starts, startKind: kindFor(this.startAgent().key), kind: kindFor(agent.key), pick: this.wayPick, line: this.buildWith });
   }
   modeNow() { return modeFor(this.modePick, this.fileMode); } // the mode Start runs with: the person's pick, else the repo's mode: line, else ask
-  // A draft's run start: the engine makes the worktree (through its multiplexer), the card and the pane, so Home makes none. Home opens the track pane
-  // on the worktree the launch names. It passes the mode picked in the dialog. The engine removes the draft it took.
-  // It always runs on files, where Home can answer: with only Hermes answering, no run start is offered.
-  async startRun(cx, { from, file, branch, title, agent }) {
-    const m = this.musterOf(this.on), say = (s) => { this.busy = s; cx.notify(); };
-    if (!m?.starts) return say("Nothing on this machine can start a run now. Choose Full access.");
-    say("Starting the run…");
-    const [cmd, args] = musterCmd("files", runArgv({ root: this.root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? this.modeNow() : null }));
-    const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
-    if (r.code !== 0) return say((r.stderr || r.stdout || "The run did not start.").trim().split("\n").pop().replace(/^muster launch: /, ""));
-    let run; try { run = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate
-      await this.loadMuster(this.on, cx, true); this.runStarted = true; return say("The run started, but its output could not be read: open Home to find the run.");
-    }
-    const wt = run.worktree ?? run.launch?.path;
-    await this.loadMuster(this.on, cx, true);
-    if (wt) this.openTrack(wt, branch);
-    this.dismiss();
-  }
   // The track pane beside the pane the run start opened. With no Herdr space on that worktree (another multiplexer), a tab of its own.
   openTrack(wt, name) {
     const p = { view: "track", track: wt, root: this.root, on: this.on }, sp = this.spaceAt(wt, this.on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
@@ -975,9 +751,9 @@ export default class Forge extends View {
   }
   findRepos(cx) { // once per open: discovery can take ~20 s with a connected machine
     if (this.route() !== "start" || this.discovered || this.finding) return;
-    const known = this.knownRepos(); if (known.length) this.pickRepos ??= known.map(({ root, on }) => ({ root, on })); // Home's last list at once; discovery replaces it
+    const known = this.core.knownRepos(); if (known.length) this.pickRepos ??= known.map(({ root, on }) => ({ root, on })); // Home's last list at once; discovery replaces it
     this.finding = true; cx.notify();
-    cx.spawn(async (cx) => { try { this.pickRepos = (await this.discoverRepos()).repos; } finally { this.finding = false; this.discovered = true; cx.notify(); } });
+    cx.spawn(async (cx) => { try { this.pickRepos = (await this.core.discoverRepos()).repos; } finally { this.finding = false; this.discovered = true; cx.notify(); } });
   }
   // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo.
   // Then one agent tab there with /forge:start — the agent decides debug / brainstorm / plan / build by reading.
@@ -994,48 +770,19 @@ export default class Forge extends View {
     if (!title) { this.busy = "Pick an issue or type a title."; cx.notify(); return; }
     if (!this.root) { this.busy = "No git repo here."; cx.notify(); return; }
     try {
-      let branch = branchFor(issue, title);
       this.busy = "Checking the branch…"; cx.notify();
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
-      const agent = picked ?? pickAgent(this.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
-      const way = this.wayNow(agent), fromPaused = pausedBranch(issue) !== null, mode = this.modeNow(), extra = this.startFrom === "issue" ? "" : this.brief.value().trim();
+      const agent = picked ?? pickAgent(this.core.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
+      const way = this.wayNow(agent), mode = this.modeNow(), extra = this.startFrom === "issue" ? "" : this.brief.value().trim();
       if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
-      if (way.key === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
-        if (fromPaused) { this.busy = "This issue was paused with work on its branch. Choose Full access to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base
-        this.busy = "Opening the agent…"; cx.notify();
-        await this.openAgent(this.root, { skill: "start", args: startArgs({ issue, title, brief: extra, mode, agent: kindFor(agent.key) }) }, { agent });
-        this.dismiss(); return;
-      }
-      await this.git(["fetch", "-q", "origin", "main"]);
-      const has = (b) => this.hasBranch(b), onOrigin = (b) => this.onOrigin(b);
-      if (!fromPaused && await has(branch)) { // never silently reuse a branch that isn't this paused issue's: first free -2, -3, …
-        const base = branch; let n = 2;
-        for (; n <= 9; n++) { branch = `${base}-${n}`; if (!(await has(branch)) && !(await onOrigin(branch))) break; }
-        if (n > 9) throw new Error(`${base} and ${base}-2…-9 are all taken — pick another title.`);
-      }
-      this.busy = "Creating worktree…"; cx.notify();
-      let exists = await has(branch);
-      if (fromPaused && !exists && await onOrigin(branch)) { // a paused issue from another machine: resume its work, not a fresh branch from main
-        const f = await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]);
-        if (!f.ok) throw new Error(`could not fetch ${branch} from origin`);
-        exists = true;
-      } else if (fromPaused && exists && await onOrigin(branch)) await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]); // fast-forward a stale local paused branch; a non-ff or checked-out branch is left as is
-      const path = `${await this.homeOn()}/.herdr/worktrees/${this.repoName()}/${branch.replace(/\//g, "-")}`; // Herdr's worktree path rule: branch with / as -
-      const r = await exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, this.base])], { cwd: this.root, on: this.on });
-      if (r.code !== 0) { this.busy = (r.stderr || "git worktree add failed").trim(); cx.notify(); return; }
-      const task = { skill: "start", args: startArgs({ issue, title, brief: extra, alsoIssue: this.alsoIssue, mode }) };
-      const hadSpace = !!this.spaceAt(path, this.on); // only a fresh space.new focuses the new space; an existing one goes through tab.new, whose focus is undocumented
-      await this.openAgent(path, task, { agent });
-      if (!hadSpace) run("pane.split", { direction: "right", mod: "forge", props: { view: "track", track: path, root: this.root, on: this.on } }); // run() returns no ids: this splits the focused pane, which openAgent's space.new/tab.new just made
+      const say = (s) => { this.busy = s; cx.notify(); };
+      const p = await this.core.prepareStart({ root: this.root, on: this.on, base: this.base, repoName: this.repoName(), issue, title, brief: extra, alsoIssue: this.alsoIssue, mode, agent, way: way.key, say });
+      if (!p.ok) { say(p.message); return; }
+      const hadSpace = way.key === "sandboxed" || !!this.spaceAt(p.path, this.on); // only a fresh space.new focuses the new space; an existing one goes through tab.new, whose focus is undocumented. Sandboxed never splits a track pane
+      await this.openAgent(p.path, p.task, { agent });
+      if (!hadSpace) run("pane.split", { direction: "right", mod: "forge", props: { view: "track", track: p.path, root: this.root, on: this.on } }); // run() returns no ids: this splits the focused pane, which openAgent's space.new/tab.new just made
       this.dismiss();
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
-  }
-  async hasBranch(b) { return (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok; }
-  async onOrigin(b) { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
-    const r = await exec("git", [...GIT, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${b}`], { cwd: this.root, on: this.on });
-    if (r.code === 2) return false;
-    if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
-    return true;
   }
   // A draft's start: Full access runs what the row's button ran before; Sandboxed starts from the draft's plan, else its design.
   async startDraft(cx, picked) {
@@ -1043,10 +790,11 @@ export default class Forge extends View {
     if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
     try {
       if (way.key === "full-access") { this.busy = "Opening the agent…"; cx.notify(); await this.draftStart(d, this.root, this.on, this.modeNow()).go(cx, agent); this.dismiss(); return; }
-      this.busy = "Reading the draft…"; cx.notify();
-      const branch = draftBranch(d.plan ? await readTextFile(`${this.root}/${d.plan}`, { on: this.on }) : null, d.slug);
-      if (await this.hasBranch(branch) || await this.onOrigin(branch)) { this.busy = `The branch ${branch} already exists. Name another in the plan's header.`; cx.notify(); return; } // the engine's worktree code would reuse its work or refuse after making a card
-      await this.startRun(cx, { from: d.plan ? "plan" : "design", file: d.plan ?? d.design, branch, title: humanize(d.slug), agent });
+      const say = (s) => { this.busy = s; cx.notify(); };
+      const r = await this.core.draftRun({ root: this.root, on: this.on, draft: d, agent, mode: this.modeNow(), say, call: callOf(cx) });
+      if (r.message) { if (r.started) this.runStarted = true; say(r.message); return; } // a refusal, or a run that started with output that could not be read: a second Start would launch a duplicate
+      if (r.worktree) this.openTrack(r.worktree, r.branch);
+      this.dismiss();
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
   }
   dismiss() { if (props().overlay) closeOverlay(props().overlay); } // only the overlay closes; the tab-mounted view (scriptable check) never runs tab.close. NOT named close(): close(cx) is Herdr's lifecycle hook, called when this tab or pane goes
