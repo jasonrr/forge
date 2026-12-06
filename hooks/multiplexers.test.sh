@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 ADAPTERS=(herdr-app herdr orca)
-SKILLS=(plan start pause review-branch brainstorm)
+SKILLS=(plan start pause review-branch brainstorm debug)
 CLEAN=(build)
 HEADINGS=("## Detect" "## Open work" "## Return address" "## Close" "## One check")
 SUBS=("### Checkout" "### Agent" "### A space you opened" "### The space you are in")

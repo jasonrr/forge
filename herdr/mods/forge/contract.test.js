@@ -286,3 +286,23 @@ test("worktree from the start: plan makes the track's worktree first, writes the
   assert.match(text, /Only when the answer to "Where does it work\?" is \*\*Sandboxed\*\*, and immediately before the launch command/);
   assert.doesNotMatch(text.slice(0, text.indexOf("\n---\n", 4)), /moved into the build's worktree|into its own worktree/); // the front matter says what plan does now
 });
+
+test("worktree from the start: debug makes the track's worktree before its first change, not at the start", () => {
+  const text = skill("debug");
+  const at = text.indexOf("\n## Before the first change\n");
+  assert.ok(at > text.indexOf("\n## Find the cause\n") && at < text.indexOf("\n## Fix and exit\n"));
+  const section = text.slice(at, text.indexOf("\n## Fix and exit\n"));
+  for (const phrase of [
+    "Find the cause where you are",
+    "before the first change you mean to keep",
+    "**`HERE` ≠ `ROOT`:** you are in the track's worktree. Work in place",
+    'git -C "$ROOT" worktree add --no-track -b fix/<slug> "$WT" origin/main',
+    "call it with `path` set to the value of `$WT`, never with `name`",
+    "open no space and start no agent",
+    "When that file has a `## Track` heading, do it",
+    "Take out only what you added, by hand",
+    "never restore a whole file",
+    "If they say to go no further, the worktree has nothing in it",
+  ]) assert.ok(section.includes(phrase), phrase);
+  assert.doesNotMatch(text, /on a branch that is not the default branch/); // the fix is always on fix/<slug> now
+});
