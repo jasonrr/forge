@@ -22,15 +22,29 @@ Read `standard.md` beside this file and follow it: reproduce, trace to the sourc
 
 **Circuit breaker:** three failed fixes means the architecture is in question, not your luck — stop and take it to the user before attempt four. Each fix revealing a new problem somewhere else is the signature.
 
+## Before the first change
+
+Find the cause where you are: read, run and reproduce there. Then, before the first change you mean to keep (the failing test, the fix, added handling, a learnings bullet), do this once. A debug that ends with no change skips it. `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")`; `HERE=$(git rev-parse --show-toplevel)`.
+
+- **`HERE` ≠ `ROOT`:** you are in the track's worktree. Work in place, whatever the branch is called. Never make another.
+- **Otherwise** make the track's worktree and move this session into it. The conversation stays here: open no space and start no agent. Each command below sets its own `ROOT`.
+  - First take out of the main checkout what you put there while you looked (temporary logging, a scratch file). Take out only what you added, by hand: a change that was there before you began is the human's, so never restore a whole file (no `git checkout` or `git restore` on it) and never `git stash`.
+  - `<slug>` is a short kebab-case name for the bug, at most 40 characters, and the branch is `fix/<slug>`. The branch must be new. It is free when `git -C "$ROOT" show-ref --verify --quiet refs/heads/fix/<slug>` exits 1 and `git -C "$ROOT" ls-remote --exit-code --heads origin refs/heads/fix/<slug>` exits 2. Exit 0 from either means it is taken: use the first free `<slug>-2` to `<slug>-9`, and if all are taken, ask the human for another name. Any other exit: say so and go no further.
+  - Make it, in one command (a shell variable is gone by your next tool call): `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); WT="$ROOT/.claude/worktrees/<slug>"; git -C "$ROOT" fetch origin main && git -C "$ROOT" worktree add --no-track -b fix/<slug> "$WT" origin/main && echo "$WT"`. It prints the worktree path: keep it, as text, for the steps below. If it fails, say why and go no further.
+  - **Move in.** With `EnterWorktree`: call it with `path` set to the value of `$WT`, never with `name` (a name makes a second worktree on a branch of its own). Without it (Codex, pi, omp): `cd` to that path, and pass it as the working directory where `cd` doesn't persist between commands.
+  - **Multiplexer.** Read `multiplexers/README.md` in this plugin (`../../multiplexers/README.md` relative to the directory this SKILL.md is in) and do its Detect: it names the multiplexer this session is in, or none, and that multiplexer's file. When that file has a `## Track` heading, do it with the worktree path. No multiplexer, or a file with no `## Track`: there is nothing to do.
+  - Tell the human in one line: the worktree path and the branch.
+  - The worktree is made from `origin/main`. If the bug does not reproduce there (the main checkout was ahead or had other changes), say so and ask the human before you go on. If they say to go no further, the worktree has nothing in it: move this session back to the main checkout (`ExitWorktree` with `keep`, or `cd` to it), do the clearing line of your multiplexer file's `## Track` when it has that heading, then `ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)"); git -C "$ROOT" worktree remove "<that path>" && git -C "$ROOT" branch -d fix/<slug>` (never `--force`, never `-D`); if either refuses, leave it and say so.
+
 ## Fix and exit
 
 - Small fix: failing test reproducing the bug first (watch it fail), then the fix, then the full suite. Fresh output before claiming fixed.
-- Fix too big for inline (architectural, multi-file): take the diagnosis to /forge:plan — the root-cause writeup is the design input.
+- Fix too big for inline (architectural, multi-file): take the diagnosis to /forge:plan — the root-cause writeup is the design input. Put the failing test's code in that writeup when you wrote one: a Sandboxed run that starts later does not see this worktree. /forge:plan makes the track's worktree itself, or works in place when you already moved into one.
 - Genuinely environmental/external (rare — most "no root cause" is incomplete investigation): list what you ruled out in the learnings bullet below, add handling (retry, timeout, clear error) and logging for next time.
 
 Follow-ups the investigation turns up become GitHub issues, not part of this fix — `gh issue create --title '[p2] <one line>' --body-file -` with a quoted `<<'EOF'` heredoc (finding text carries backticks and `$`; the title stays in single quotes with no quote characters inside) body saying what you saw and the symptom you were debugging. When the root cause would surprise the next session, append one `pattern → consequence` bullet to `docs/learnings.md`, under a dated heading — `## <slug or short label> (YYYY-MM-DD)`, blank line before the heading, one bullet per line. If a heading with that `## <slug or short label> ` prefix already exists, append under it rather than opening a second one. If the file is missing, create it with a `# Learnings` H1. Commit it with the fix, or on its own when there is no fix commit.
 
-After a small fix on a branch that is not the default branch: push it, open a pull request when it has none (`gh pr create --fill`), then run /forge:review-branch on it. Review-branch checks the fix, and the mode decides what happens next, up to the merge at `yolo`. Do not stop at the open pull request.
+After a small fix, or any other change you keep (added handling, a learnings bullet): it is on the worktree's branch, never on the default branch. Commit it, push it, open a pull request when it has none (`gh pr create --fill`), then run /forge:review-branch on it. Review-branch checks the fix, and the mode decides what happens next, up to the merge at `yolo`. Do not stop at the open pull request.
 
 ## Starting a run
 
