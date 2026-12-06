@@ -363,3 +363,12 @@ test("draftRun", async () => {
   f = mk(free(ok("")));
   await assert.rejects(dr(createLoader(f.A), { draft: { slug: "ring", design: "d", plan: "docs/plans/ring.md" } }));
 });
+
+test("the agent files and the glossary say how Home is built", () => {
+  const rd = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
+  const mod = rd("./AGENTS.md");
+  assert.match(mod, /load\.js/);
+  assert.match(mod, /herdrAdapter/);
+  assert.match(rd("../../../AGENTS.md"), /need not be looking at/);
+  assert.match(rd("../../../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);
+});
