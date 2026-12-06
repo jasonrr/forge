@@ -98,7 +98,7 @@ export function requestBlock(q) {
 }
 
 // A window over Home, as native Home's Start dialog is: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
-const dialog = (title, head, sub, back, inner, right = "", cls = "") => layout(title, `<iframe class="back" src="${esc(back)}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`);
+const dialog = (title, head, sub, back, inner, right = "", cls = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`);
 
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
 export const confirmPage = ({ text, action, fields, label, back }) =>
@@ -150,7 +150,7 @@ export function startPage(view) {
   else {
     // The search is its own GET form: its field and button sit inside the POST form and name it with form="sf".
     search = `<form id="sf" method="get" action="/start">${hid("repo", repo.root)}</form>`;
-    const fromIssue = !!picked || !!issues?.length, now = Date.now();
+    const fromIssue = !!picked || !!issues?.length || !!q, now = Date.now(); // a search with no match stays on its tab
     const tab = (v, on) => `<input class="tabr" type="radio" name="from" id="from-${v}" value="${v}"${on ? " checked" : ""}>`;
     const list = issues === null ? note("gh unavailable — the backlog may be stale") : !issues.length ? note("no open issues") : issues.map((i) => radio("issue", i.number, i.number === picked, `<span class="ref">#${esc(i.number)}</span><span class="t"><b>${esc(i.title)}</b></span><span class="meta">${esc(backlogRow(i, now).meta)}</span>`)).join("");
     what = `${tab("issue", fromIssue)}${tab("scratch", !fromIssue)}<div class="tabs"><label for="from-issue">From an issue</label><label for="from-scratch">From scratch</label></div>

@@ -79,6 +79,7 @@ test("a failed refresh is said once", async () => {
   const f = fakeCore({ folders: async () => { throw new Error("<b>boom</b>"); } });
   const app = mk(f);
   await app(rq({ method: "POST", path: "/refresh" }));
+  assert.ok(!(await app(rq({ query: new URLSearchParams("frame=1") }))).body.includes("Refresh failed")); // Home behind a window does not use the line up
   assert.ok((await app(rq())).body.includes("Refresh failed: &lt;b&gt;boom&lt;/b&gt;"));
   assert.ok(!(await app(rq())).body.includes("Refresh failed"));
 });

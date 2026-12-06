@@ -77,11 +77,12 @@ export function createApp({ core, A, auto = true, script }) {
     if (method === "GET" && path === "/") {
       await A.look();
       let here = hereOf(query);
+      const framed = query.get("frame") === "1"; // Home behind a window (page.js dialog): nobody reads it, so it must not use up the one-time line
       if (auto && Date.now() - last > GH_TTL) refresh(here);
       if (auto && !core.loaded) { await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]); here = hereOf(query); }
       core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: askUnder, here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said });
-      said = null;
+      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: askUnder, here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: framed ? null : said });
+      if (!framed) said = null;
       return { status: 200, body };
     }
     if (method === "POST" && path === "/refresh") {
