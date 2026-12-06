@@ -44,4 +44,16 @@ for name in "${SKILLS[@]+"${SKILLS[@]}"}" "${CLEAN[@]+"${CLEAN[@]}"}"; do
   f="skills/$name/SKILL.md"
   if grep -nE -- "$FORBIDDEN" "$f"; then fail "$f names a multiplexer command or variable (above): move it to multiplexers/"; fi
 done
+# Track is optional (as Reviewers is): at most once in a file, and the Herdr desktop app has it, with the paragraph a skill needs to dispatch into a worktree that exists.
+for name in "${ADAPTERS[@]}"; do
+  n=$(grep -cxF -- "## Track" "multiplexers/$name.md" || true)
+  [ "$n" -le 1 ] || fail "multiplexers/$name.md: heading '## Track' appears $n times, want 0 or 1"
+done
+[ "$(grep -cxF -- "## Track" multiplexers/herdr-app.md || true)" = 1 ] || fail "multiplexers/herdr-app.md lacks '## Track'"
+grep -qF -- 'forge.track=' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not set the forge.track label"
+grep -qF -- 'forge.track=`' multiplexers/herdr-app.md || fail "multiplexers/herdr-app.md: Track does not say how to clear the label"
+for name in "${ADAPTERS[@]}"; do
+  [ "$(grep -cF -- "From a skill that is already in the track's worktree:" "multiplexers/$name.md" || true)" = 1 ] || fail "multiplexers/$name.md: Checkout needs one paragraph for a worktree that exists"
+done
+grep -qF -- '**Track**, optional,' multiplexers/README.md || fail "multiplexers/README.md does not describe Track"
 echo "multiplexers.test.sh: OK"

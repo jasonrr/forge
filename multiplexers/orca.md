@@ -20,6 +20,8 @@ The checkout is `.result.worktree.path`. Start no agent here: the skill may have
 
 From /forge:start: when the skill's `<branch>` is not free (a paused track, or a taken name), do not dispatch: the skill makes the checkout with its own **Create** step and continues in this session. Otherwise the command above with the skill's `<branch>`.
 
+From a skill that is already in the track's worktree: the checkout exists, so make none; `<checkout>` under **Agent** is that worktree. Not proven live for a worktree that git made and Orca did not: if the launch under **Agent** is refused, do not launch again: tell the skill what Orca said, and the skill builds in this session.
+
 ### Agent
 
 Your kind is the agent you are: `claude`, `codex`, `pi` or `omp`. It must be an `id` in `orca agent installed --json` (`.result.agents[].id`); any other kind: do not dispatch, say why and offer to work in this session. Write the first prompt (the brief) to `<checkout>/.forge-brief.md`, then:
