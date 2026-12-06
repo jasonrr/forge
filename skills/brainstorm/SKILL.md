@@ -9,7 +9,7 @@ Goal: an approved design the size of the problem. No code, scaffolding, or file 
 
 ## Process
 
-Read `standard.md` beside this file and follow it: the questions, the approaches, the cut test, the mockups, the file's sections and who approves. Two things are this harness's own. Delegate broad scans of the code to an Explore subagent and keep the judgment here. Ask with AskUserQuestion when available.
+Read `standard.md` beside this file and follow it: the questions, the approaches, the cut test, the mockups, the file's sections and who approves. Two things are this harness's own. Delegate broad scans of the code to an Explore subagent and keep the judgment here. Ask a round with AskUserQuestion when available: it takes four questions in a call, so a longer round takes more calls, and the answer you recommend is the first option.
 
 ## Output
 
