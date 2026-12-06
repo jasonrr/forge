@@ -33,3 +33,6 @@ Followed: `docs/decisions/2026-12-02-multiplexer-adapters.md` (one file per mult
 ## Open questions
 
 - A Sandboxed run (`muster launch --cwd "$ROOT" --design <file>`) reads the draft from the main checkout, and `take_drafts` removes it from there. With the design in a worktree, the launch does not find it. Answered in the plan (issue #354): a session that knows at the start that the work is Sandboxed (`--sandboxed`, or `build-with: sandboxed`) makes no worktree; one that learns it later moves the drafts back to the main checkout before the launch, and removes the worktree it made when that worktree is clean.
+
+## Deviations
+- T1 commit 7f6cb66 — deviation: none — not fixed: none
