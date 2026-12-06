@@ -19,13 +19,44 @@ form{display:inline}button,.btn{min-height:40px;padding:0 14px;font:inherit;bord
 h2{font-size:.8em;letter-spacing:.06em;text-transform:uppercase;opacity:.7;margin:20px 0 6px}
 .row{padding:8px 0;border-bottom:1px solid #8883}.meta{opacity:.7;font-size:.9em}.ref{font-family:ui-monospace,monospace;opacity:.7}
 .note,.said{opacity:.8;margin:6px 0}.bad,.warn{color:#c33}a{color:inherit}
-.tone-blocked{color:#c33}.tone-working{color:#c80}.tone-done{color:#393}summary{cursor:pointer}summary h2{display:inline}`;
+.q{white-space:pre-wrap;margin:6px 0}.rec{font-weight:700}.tone-blocked{color:#c33}.tone-working{color:#c80}.tone-done{color:#393}summary{cursor:pointer}summary h2{display:inline}`;
 
 export const layout = (title, body) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 
 const MARK = { blocked: "●", working: "◐", done: "✓" };
 const note = (text) => `<p class="note">${esc(text)}</p>`;
+
+const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back" };
+const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
+
+// One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
+export function requestBlock(q) {
+  const head = `<div class="meta"><b>${esc(CAPTION[q.kind] ?? q.kind)}</b>${q.tool ? ` <code>${esc(q.tool)}</code>` : ""}${q.note ? ` ${esc(q.note)}` : ""}</div>`;
+  if (q.backend === "hermes") return `${head}${q.questions.map((x) => `<div class="q">${esc(x.text)}</div>`).join("")}${note("Answer in your chat channel. A question or a permission prompt can also be answered in the agent's tab.")}`;
+  const form = (inner) => `<form method="post" action="/answer">${hid(q.id)}${inner}</form>`;
+  const one = q.questions.length === 1;
+  let main;
+  if (q.kind === "permission") {
+    main = `${q.card?.command ? `<div><code>${esc(q.card.command)}</code></div>` : ""}${q.card?.why ? `<div>${esc(q.card.why)}</div>` : ""}${form(`<input type="text" name="message" placeholder="reason, if you deny"><button name="act" value="allow">Allow</button><button name="act" value="deny">Deny</button>`)}`;
+  } else if (one && !q.questions[0].multi) {
+    const x = q.questions[0];
+    main = `<div class="q">${esc(x.text)}</div>${form((q.choices[0] ?? []).map((label, j) => {
+      const rec = q.recommended && q.actions?.[j] === q.recommended, hint = x.hints?.[j];
+      return `<button${rec ? ' class="rec"' : ""} name="pick" value="${esc(label)}"${hint ? ` title="${esc(hint)}"` : ""}>${esc(label)}${rec ? " *" : ""}</button>`;
+    }).join(""))}`;
+  } else {
+    main = form(`${q.questions.map((x, i) => `<div class="q">${esc(x.text)}</div>${(q.choices[i] ?? []).map((label) => `<label><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"> ${esc(label)}</label> `).join("")}`).join("")}<button>Answer</button>`);
+  }
+  const typed = q.kind !== "permission" && one ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
+  return `${head}${main}${typed}`;
+}
+
+// The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
+export const confirmPage = ({ text, action, fields, label, back }) =>
+  layout("Confirm", `<p>${esc(text)}</p>${post(action, fields, label)} ${link(back, "Cancel")}`);
+
+export const askUnder = (lane, row) => (row.requests?.length ? `<details open><summary>Answer</summary>${row.requests.map((q) => requestBlock(q)).join("")}</details>` : "");
 
 function rowHtml(view, lane, row) {
   const url = typeof row.url === "string" && row.url.startsWith("https://") ? ` <a href="${esc(row.url)}" target="_blank" rel="noreferrer">${esc(row.urlLabel ?? "GitHub")}</a>` : "";

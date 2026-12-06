@@ -3,7 +3,8 @@ import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
-import { esc, link, homePage } from "./page.js";
+import { esc, link, post, homePage, confirmPage, askUnder } from "./page.js";
+import { answerArgv, confirmOf, musterCmd, archivable, archiveArgv } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -41,6 +42,9 @@ export function createApp({ core, A, auto = true, script }) {
     if (busy) { said = { text: "Another action is running. Wait, then try again.", bad: true }; return go(to); }
     busy = true; try { return await fn(); } finally { busy = false; }
   };
+  const actions = (lane, row) => (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card }, "Archive") : "");
+  const gone = (text) => { said = { text, bad: true }; return go("/"); };
+  const reload = () => core.loadMuster(null, call, true);
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   return async function app(req) {
     const { method, path, query, form } = req;
@@ -50,7 +54,7 @@ export function createApp({ core, A, auto = true, script }) {
       if (auto && Date.now() - last > GH_TTL) refresh(here);
       if (auto && !core.loaded) { await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]); here = hereOf(query); }
       core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said });
+      const body = homePage({ ...core.homeLanes(here), actions, under: askUnder, here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said });
       said = null;
       return { status: 200, body };
     }
@@ -61,6 +65,43 @@ export function createApp({ core, A, auto = true, script }) {
       if (core.force) await refresh(here);
       return go("/", { repo: form.get("repo") });
     }
+    if (method === "POST" && path === "/answer") return act(async () => {
+      const q = (core.musterOf(null)?.requests ?? []).find((x) => x.id === form.get("id"));
+      if (!q) return gone("That request is gone: it was answered or it ended.");
+      if (q.backend !== "files") return gone("Answer in your chat channel.");
+      const what = form.get("act");
+      const input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
+        : form.has("text") ? { text: form.get("text") } : form.has("pick") ? { picks: [form.get("pick")] }
+        : { picks: q.questions.map((x, i) => (x.multi ? form.getAll("q" + i) : form.get("q" + i))) };
+      if (form.has("pick") && !what && !form.has("text")) {
+        const j = (q.choices[0] ?? []).indexOf(form.get("pick"));
+        if (j < 0) return gone("That choice is not one of this request's.");
+        const rows = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows);
+        const run = rows.find((r) => (r.requests ?? []).some((x) => x.id === q.id))?.run ?? null;
+        const ask = confirmOf(q, j, run);
+        if (ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: ask, action: "/answer", fields: { id: q.id, pick: form.get("pick"), confirmed: "1" }, label: form.get("pick"), back: "/" }) };
+      }
+      const a = answerArgv(q, input);
+      if (a.error) return gone(a.error);
+      const [cmd, args] = musterCmd("files", a.argv);
+      try {
+        const r = await A.exec(cmd, args, { on: null, timeout: 120000 });
+        said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, bad: r.code !== 0 };
+      } catch (e) { said = { text: `The answer could not be sent: ${e?.message ?? e}`, bad: true }; } finally { await reload(); }
+      return go("/");
+    });
+    if (method === "POST" && path === "/archive") return act(async () => {
+      const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
+      if (!row) return gone("That run cannot be archived now.");
+      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, confirmed: "1" }, label: "Archive", back: "/" }) };
+      const [cmd, args] = musterCmd("files", archiveArgv(row.item.run));
+      try {
+        const r = await A.exec(cmd, args, { on: null, timeout: 30000 });
+        if (r.code !== 0) said = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true };
+      } catch (e) { said = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
+      await reload();
+      return go("/");
+    });
     return { status: 404, body: link("/", "Home") };
   };
 }
