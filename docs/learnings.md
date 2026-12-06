@@ -683,3 +683,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A sharper end condition in a role prompt that names a way out (a section for parts left out) → it contradicts the brief the engine puts above it ("cut none"), and nothing in the engine reads that section; check each new prompt sentence against every brief the engine sends that role (`planner_brief`, the release brief of the debugger).
 - A demand in a role prompt that the engine does not check (a script that must fail) → a role that cannot meet it inside its sandbox fakes it or blocks; say in the same sentence what to do when it cannot be met.
+
+## home-core (PR #342, 2026-12-06)
+
+- An import guard whose lookbehind skips names after "." also skips a spread call (`...name(`) → a removed import passed every test and would have thrown at render; check spread uses by hand until #343 is fixed.
