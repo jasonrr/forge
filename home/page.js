@@ -1,0 +1,65 @@
+// Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. No script: every button is a form.
+const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
+
+export const link = (href, label, cls = "") => `<a href="${esc(href)}"${cls ? ` class="${esc(cls)}"` : ""}>${esc(label)}</a>`;
+
+export const post = (action, fields, label, cls = "") =>
+  `<form method="post" action="${esc(action)}">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("")}<button${cls ? ` class="${esc(cls)}"` : ""}>${esc(label)}</button></form>`;
+
+export const matchQ = (issue, q) => {
+  const n = String(q ?? "").toLowerCase();
+  return !n || String(issue.title ?? "").toLowerCase().includes(n) || `#${issue.number}`.includes(n);
+};
+
+const CSS = `:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
+body{margin:0 auto;max-width:720px;padding:12px;line-height:1.4}
+header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header h1{font-size:1.2em;margin:0;flex:1}
+form{display:inline}button,.btn{min-height:40px;padding:0 14px;font:inherit;border-radius:8px;border:1px solid #8886;background:transparent;color:inherit;cursor:pointer}
+h2{font-size:.8em;letter-spacing:.06em;text-transform:uppercase;opacity:.7;margin:20px 0 6px}
+.row{padding:8px 0;border-bottom:1px solid #8883}.meta{opacity:.7;font-size:.9em}.ref{font-family:ui-monospace,monospace;opacity:.7}
+.note,.said{opacity:.8;margin:6px 0}.bad,.warn{color:#c33}a{color:inherit}
+.tone-blocked{color:#c33}.tone-working{color:#c80}.tone-done{color:#393}summary{cursor:pointer}summary h2{display:inline}`;
+
+export const layout = (title, body) =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
+
+const MARK = { blocked: "●", working: "◐", done: "✓" };
+const note = (text) => `<p class="note">${esc(text)}</p>`;
+
+function rowHtml(view, lane, row) {
+  const url = typeof row.url === "string" && row.url.startsWith("https://") ? ` <a href="${esc(row.url)}" target="_blank" rel="noreferrer">${esc(row.urlLabel ?? "GitHub")}</a>` : "";
+  const actions = view.actions ? view.actions(lane, row) : "", under = view.under ? view.under(lane, row) : "";
+  const text = row.dense
+    ? `${row.ref ? `<span class="ref">${esc(row.ref)}</span> ` : ""}${esc(row.title)} <span class="meta">${esc(row.meta)}</span>`
+    : `<span class="tone-${esc(row.tone)}">${MARK[row.tone] ?? "○"}</span> ${esc(row.title)}<div class="meta">${esc(row.meta)}</div>`;
+  return `<div class="row">${text}${url}${actions}${under}</div>`;
+}
+
+function laneHtml(view, lane) {
+  const count = lane.key === "backlog" && lane.loading ? "" : ` (${esc(lane.count)})`;
+  const head = `<h2>${esc(lane.title)}${count}</h2>`, out = [];
+  if (!lane.rows.length) {
+    if (lane.key === "needs") out.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : "All clear. Nothing is waiting on you."));
+    else if (lane.key !== "backlog") out.push(note("Nothing loaded. A source failed, see the warning above."));
+  }
+  if (lane.key === "backlog" && lane.loading) out.push(note("Loading…"));
+  if (lane.key === "backlog" && !lane.loading && !lane.rows.length) out.push(note("No open issues."));
+  out.unshift(...lane.rows.map((row) => rowHtml(view, lane, row)));
+  if (lane.key === "backlog" && lane.count > lane.rows.length) out.push(note(`${lane.count - lane.rows.length} more in the backlog`));
+  return lane.key === "done" ? `<details><summary>${head}</summary>${out.join("")}</details>` : `<section>${head}${out.join("")}</section>`;
+}
+
+export function homePage(view) {
+  const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];
+  const warn = !warns.length ? "" : warns.length === 1 ? `<span class="warn">⚠ ${esc(warns[0])}</span>` : `<span class="warn" title="${esc(warns.join(" · "))}">⚠ ${warns.length} sources are stale</span>`;
+  const body = [
+    `<header><h1>Forge</h1>${warn}${post("/refresh", { repo: here?.root ?? "" }, "↻ Refresh")}</header>`,
+    said ? `<p class="said${said.bad ? " bad" : ""}">${esc(said.text)}</p>` : "",
+    view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
+    view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
+    ...view.lanes.map((lane) => laneHtml(view, lane)),
+    repos.length > 1 ? `<p class="note">Repositories ${repos.map((r) => link("/?repo=" + encodeURIComponent(r.root), r.root.split("/").pop())).join(" ")}</p>` : "",
+  ];
+  return layout("Forge", body.join(""));
+}
