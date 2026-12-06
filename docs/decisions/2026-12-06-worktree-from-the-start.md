@@ -41,3 +41,4 @@ Followed: `docs/decisions/2026-12-02-multiplexer-adapters.md` (one file per mult
 - T4 commit bc8d68d — deviation: none — not fixed: none
 - T5 commit b7bcfcd — deviation: none — not fixed: none
 - T6 commit 70757aa — deviation: none — not fixed: none
+- review commit 3faf0ff — deviation: drafts move with `mv -n` and the skills stop when a copy is in both places; track labels load after muster in `refresh()` — not fixed: https://github.com/jasonrr/forge/issues/356 https://github.com/jasonrr/forge/issues/357
