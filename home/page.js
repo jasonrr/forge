@@ -53,7 +53,7 @@ input[type=text]{flex:1}textarea{display:block;width:100%;height:auto;padding:8p
 .sect{display:flex;flex-direction:column;gap:6px;flex:none;padding:10px 16px;border-top:1px solid var(--border)}.sect h2{margin:0;font-size:13px;font-weight:500}.sect.line{flex-direction:row;padding:12px 16px}.hint{font-size:12px;color:var(--muted)}
 .back{position:fixed;inset:0;width:100%;height:100%;border:0;pointer-events:none}.shade{position:fixed;inset:0;background:#0008}
 .dlg{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);display:flex;flex-direction:column;width:min(720px,calc(100vw - 24px));height:min(680px,calc(100dvh - 24px));overflow:hidden;border:1px solid var(--border);border-radius:10px;background:var(--surface);box-shadow:0 20px 60px #0008}
-.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg textarea{background:var(--bg)}
+.dlg.wide{width:min(980px,calc(100vw - 24px));height:min(820px,calc(100dvh - 24px))}.dlg.small{width:min(440px,calc(100vw - 24px));height:auto}.dlg .chips{flex:none}.dlg .bar{position:static;flex:none;padding:8px 12px;background:none}.dlg .bar h1{font-size:14px}.dlg input[type=text],.dlg textarea{background:var(--bg)}
 .fill{display:flex;flex-direction:column;flex:1;min-height:0}.list{gap:2px;padding:0 8px 8px;overflow-y:auto}.pad2{flex:none;padding:10px 16px}
 .tabr{position:absolute;opacity:0;pointer-events:none}.tabs{display:flex;flex:none;padding:0 16px;border-bottom:1px solid var(--border)}.tabs label{padding:8px 12px;border-bottom:2px solid transparent;color:var(--muted);cursor:pointer}
 #from-issue:checked~.tabs label[for=from-issue],#from-scratch:checked~.tabs label[for=from-scratch]{border-bottom-color:var(--link);color:var(--fg);font-weight:600}.tabr:focus-visible~.tabs{outline:1px solid var(--link)}
@@ -97,9 +97,12 @@ export function requestBlock(q) {
   return box(`${main}${typed}`);
 }
 
+// A window over Home, as native Home's Start dialog is: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
+const dialog = (title, head, sub, back, inner, right = "", cls = "") => layout(title, `<iframe class="back" src="${esc(back)}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`);
+
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
 export const confirmPage = ({ text, action, fields, label, back }) =>
-  layout("Confirm", `${bar("Confirm")}<div class="pad"><p>${esc(text)}</p><div class="line">${post(action, fields, label, "danger")}${link(back, "Cancel", "btn")}</div></div>`);
+  dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${post(action, fields, label, "danger")}</div></div>`, "", "small");
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
 export const askUnder = (lane, row) => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q)).join("")}</div>` : "");
@@ -132,13 +135,10 @@ const radio = (name, value, checked, label) => `<label class="opt"><input type="
 const saidLine = (said) => (said ? `<p class="said${said.bad ? " bad" : ""}">${esc(said.text)}</p>` : "");
 const pick = ([k, label, text], name, on) => radio(name, k, k === on, `<span class="lb">${esc(label)}</span><span class="hint">${esc(text)}</span>`);
 
-// A window over Home, as native Home's Start dialog is: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
-const dialog = (title, sub, back, inner) => layout(title, `<iframe class="back" src="${esc(back)}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg"><header class="bar"><h1>Start work</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${link(back, "✕", "btn secondary")}</header>${inner}</div>`);
-
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
 export function startPage(view) {
   const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [] } = view;
-  if (!repo) return dialog("Start work", "pick a repo", "/", `${saidLine(said)}<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
+  if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `${saidLine(said)}<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
   const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
   if (draft) what = `<div class="sect fill" style="border:0"><h2>${esc(humanize(draft.slug))}</h2><span class="hint">${esc(sandboxedLine({ draft }))}</span>${hid("draft", draft.slug)}</div>`;
@@ -156,7 +156,7 @@ export function startPage(view) {
   const ways = WAYS.filter(([k]) => k !== "sandboxed" || offer).map((w) => pick(w, "way", way)).join("");
   const modes = MODES.map((m) => pick(m, "mode", mode)).join("");
   const agents = `<select name="agent" title="Run with another agent">${kinds.map((a) => `<option value="${esc(a.key)}"${a.key === def.key ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
-  return dialog(`Start work · ${name}`, name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button>${agents}</div></form>`);
+  return dialog(`Start work · ${name}`, "Start work", name, back, `${search}<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<div class="sect"><h2>${esc(WHERE)}</h2>${ways}</div><div class="sect"><h2>${esc(MODE_Q)}</h2>${modes}</div><div class="sect line"><span class="grow said${said?.bad ? " bad" : ""}" style="padding:0">${esc(said?.text ?? "")}</span>${link(back, "Cancel", "btn secondary")}<button class="primary">Start</button>${agents}</div></form>`);
 }
 
 // The Backlog view: every open issue of one repository, with search, label chips and Start.
@@ -172,8 +172,8 @@ export function backlogPage({ here, issues, shown, picked, q, up, now, stale = f
   }).join("");
   const empty = !issues.length ? note("No open issues.") : !shown.length ? note("No issue matches.") : "";
   const search = `<form method="get" action="/backlog" style="flex:0 1 300px;min-width:140px">${hid("repo", here.root)}${picked.map((l) => hid("label", l)).join("")}<input type="text" name="q" value="${esc(q)}" placeholder="search issues"><button class="secondary">Search</button></form>`;
-  return layout(`Backlog · ${name}`, `${bar("Backlog", name, search + link("/", "Home", "btn secondary"))}
-${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main class="bl" style="padding-top:10px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${rows}${empty}</main>`);
+  return dialog(`Backlog · ${name}`, "Backlog", name, "/?repo=" + encodeURIComponent(here.root), `
+${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${rows}${empty}</main>`, search, "wide");
 }
 
 export function homePage(view) {
