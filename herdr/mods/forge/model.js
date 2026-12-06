@@ -339,6 +339,10 @@ export const designStep = (it) => ({ label: "Write the design", task: { skill: "
 
 const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : path + "/");
 
+// A terminal's forge.track label (docs/decisions/2026-12-06-worktree-from-the-start.md): the worktree a session moved into while Herdr still
+// reports its first folder. It counts only when it names a linked worktree of this repository; a label left on a removed worktree counts for nothing.
+export const labelTrack = (worktrees, track) => (track && (worktrees ?? []).some((w) => !w.main && w.path === track) ? track : null);
+
 export function tracks(input) {
   const now = input.now ?? Date.now();
   const ts = input.worktrees.filter((w) => !w.main).map((w) => {
@@ -351,7 +355,7 @@ export function tracks(input) {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
       run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && r.state !== "finished" && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
-      agents: (input.agents ?? []).filter((a) => a.cwd && under(a.cwd, w.path)),
+      agents: (input.agents ?? []).filter((a) => { const f = labelTrack(input.worktrees, a.track) ?? a.cwd; return f && under(f, w.path); }),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
       at,

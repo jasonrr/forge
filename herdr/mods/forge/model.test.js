@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -82,6 +82,21 @@ test("a detached worktree is still a track, named by its folder, with no PR", ()
 
 test("tracks tolerates missing prs and agents", () => {
   assert.equal(tracks({ worktrees: parseWorktrees(WT), docs: {} }).length, 2);
+});
+
+test("tracks: a terminal's forge.track label wins over its folder, when it names a linked worktree", () => {
+  const worktrees = [{ path: "/r", branch: "main", main: true }, { path: "/r/.claude/worktrees/a", branch: "feat/a", main: false }];
+  const moved = { address: "t1", status: "working", key: "claude", cwd: "/r", track: "/r/.claude/worktrees/a" };
+  const stale = { address: "t2", status: "idle", key: "claude", cwd: "/r", track: "/r/.claude/worktrees/gone" };
+  const mainLabel = { address: "t3", status: "idle", key: "claude", cwd: "/r/.claude/worktrees/a", track: "/r" };
+  const plain = { address: "t4", status: "idle", key: "claude", cwd: "/r/.claude/worktrees/a/src" };
+  const [t] = tracks({ worktrees, agents: [moved, stale, mainLabel, plain] });
+  assert.deepEqual(t.agents.map((a) => a.address), ["t1", "t3", "t4"]); // t2: its label names no worktree, so its folder (the main checkout) decides
+  assert.equal(labelTrack(worktrees, "/r/.claude/worktrees/a"), "/r/.claude/worktrees/a");
+  assert.equal(labelTrack(worktrees, "/r"), null); // the main checkout is not a track
+  assert.equal(labelTrack(worktrees, "/r/.claude/worktrees/gone"), null);
+  assert.equal(labelTrack(worktrees, null), null);
+  assert.equal(labelTrack(undefined, "/x"), null);
 });
 
 test("uppercase [X] counts as ticked", () => {
