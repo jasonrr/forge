@@ -36,3 +36,4 @@ Followed: `docs/decisions/2026-12-02-multiplexer-adapters.md` (one file per mult
 
 ## Deviations
 - T1 commit 7f6cb66 — deviation: none — not fixed: none
+- T2 commit 3dcf167 — deviation: none — not fixed: none
