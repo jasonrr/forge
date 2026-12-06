@@ -152,9 +152,9 @@ export default class Forge extends View {
           const pn = this.tab === "pr" ? this.track()?.pr?.number : null; if (pn) this.fetchPrBody(cx, pn); // the shown PR body follows the gh cache (60 s): a failed load retries here, not only on a tab re-click (#35)
         }
         cx.notify();
-        await this.loadTrackLabels(on); cx.notify();
         await this.core.loadAgentKinds(on, callOf(cx)); // after the data is drawn, and after gh, never beside it: one exec at a time on a remote
         await this.core.loadMuster(on, callOf(cx));
+        await this.loadTrackLabels(on); cx.notify(); // after muster: a slow hc must not hold back requests
         if (this.route() === "start") await this.loadBuildWith(root, on, cx);
         cx.notify();
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag

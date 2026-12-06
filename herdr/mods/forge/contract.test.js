@@ -256,7 +256,7 @@ test("worktree from the start: brainstorm makes the track's worktree first, in t
     "**Started with `--sandboxed`, or the `build-with` setting is `sandboxed`:** make no worktree",
   ]) assert.ok(where.includes(phrase), phrase);
   assert.doesNotMatch(text, /in the main checkout \(today's date/); // the design goes where the session is
-  assert.match(text, /mv docs\/decisions\/<design-file> "\$ROOT\/docs\/decisions\/"/); // a Sandboxed launch reads the main checkout
+  assert.match(text, /mv -n docs\/decisions\/<design-file> "\$ROOT\/docs\/decisions\/"/); // a Sandboxed launch reads the main checkout
   assert.match(text, /Only when the answer to "Where does it work\?" is \*\*Sandboxed\*\*, and immediately before the launch command/);
 });
 
@@ -271,7 +271,7 @@ test("worktree from the start: plan makes the track's worktree first, writes the
     "open no space and start no agent",
     "When that file has a `## Track` heading, do it",
     "**Started with `--sandboxed`, or the `build-with` setting is `sandboxed`:** make no worktree",
-    '[ ! -f "$ROOT/docs/decisions/<design-file>" ] || mv "$ROOT/docs/decisions/<design-file>" docs/decisions/',
+    '[ ! -f "$ROOT/docs/decisions/<design-file>" ] || mv -n "$ROOT/docs/decisions/<design-file>" docs/decisions/',
     "**The design is in another linked worktree:** that worktree is the track's. Make none",
     "**Bring the drafts in.**",
     "**Back in the worktree.**",
@@ -282,7 +282,7 @@ test("worktree from the start: plan makes the track's worktree first, writes the
   assert.doesNotMatch(dispatch, /mv "\$ROOT\/docs\/plans/); // the files are already in the worktree
   const inline = text.slice(text.indexOf("  - **Inline:**"), text.indexOf("  - **Defer:**"));
   assert.doesNotMatch(inline, /EnterWorktree|worktree add/);
-  assert.match(text, /mv docs\/plans\/<plan-file> "\$ROOT\/docs\/plans\/"/); // a Sandboxed launch reads the main checkout
+  assert.match(text, /mv -n docs\/plans\/<plan-file> "\$ROOT\/docs\/plans\/"/); // a Sandboxed launch reads the main checkout
   assert.match(text, /Only when the answer to "Where does it work\?" is \*\*Sandboxed\*\*, and immediately before the launch command/);
   assert.doesNotMatch(text.slice(0, text.indexOf("\n---\n", 4)), /moved into the build's worktree|into its own worktree/); // the front matter says what plan does now
 });
