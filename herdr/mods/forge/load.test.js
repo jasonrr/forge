@@ -149,6 +149,14 @@ function unimported(file, mod, from) {
   const text = src(file), have = imported(text, from), body = text.replace(/^import .*$/gm, "").replace(/\/\/.*$/gm, "");
   return Object.keys(mod).filter((n) => !have.has(n) && !LOCAL[file].includes(n) && new RegExp("(?<![.\\w$\"'`])" + n + "\\b(?![\"'`:])").test(body));
 }
+test("main.js keeps no copy of the loader's base", () => {
+  const text = src("./main.js");
+  for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
+  assert.match(text, /from "\.\/load\.js"/);
+  assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
+  assert.deepEqual(unimported("./main.js", model, "./model.js"), []);
+  for (const n of imported(text, "./load.js")) assert.ok(n in load, n);
+});
 test("load.js imports every model.js name it uses, and only names model.js exports", () => {
   assert.deepEqual(unimported("./load.js", model, "./model.js"), []);
   for (const n of imported(src("./load.js"), "./model.js")) assert.ok(n in model, n);
