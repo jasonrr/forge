@@ -694,3 +694,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - In Code Mode the Agent tool returns at once with async_launched, so a script that awaits it does not wait for the coder → a build's coder and reviewer ran side by side; wait on a report file that the subagent writes last, with a shell loop (a file-exists poll in the script counts as script time and ran into the 600 s limit).
 - The plan's home/AGENTS.md text names three lock controls, but server.js also checks the Host on the local port (against DNS rebinding) → a later agent that trusts the list could remove that check; the next change to home/AGENTS.md should name it.
 - A POST that sends only an id and works out the action again at tap time can act on another state than the button showed (#349) → send the action kind too, and refuse when it changed.
+
+## web-home-look (PR #352, 2026-12-06)
+
+- A `<select>` with `appearance:none` and a drawn arrow → some browsers keep their own arrow too, and headless Chrome does not show it. A menu that must look the same everywhere is radios in a `<details>`, with the picked name shown through `:has()`.
+- A page shown in a frame behind a window still runs its GET → it used up the one-time `said` line that the person never saw. A frame asks for `/?frame=1`, and that request shows and clears nothing.
+- The terminal browser needs a terminal that draws pictures → it cannot open in a Herdr app pane ("Unsupported terminal"). Screenshots for a look check came from headless Chrome with `--force-dark-mode`; its smallest window is 500px wide.

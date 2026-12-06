@@ -9,6 +9,7 @@ import { chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssu
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
+const BACKLOG = [980, 720]; // the Backlog window, px wide and high
 const OVERLAY = 720; // the Start dialog, px square; mod.json "overlay" (the mod.open path) must say the same — JSON, so it cannot import this
 const MONO = (el) => el.font_family(settings().font_family); // the terminal's mono font (AGENTS.md: settings().font_family)
 const ago = (sec) => { const d = Math.max(0, Date.now() / 1000 - sec); return d < 3600 ? `${Math.floor(d / 60)}m` : d < 86400 ? `${Math.floor(d / 3600)}h` : `${Math.floor(d / 86400)}d`; };
@@ -171,7 +172,26 @@ export default class Forge extends View {
     const known = this.core.repos.map((r) => ({ root: r.root, on: r.on, worktrees: r.data.worktrees })), { cwd, machine } = location(), sp = spaces().find((s) => s.active);
     const tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id)), tally = new Map();
     for (const p of panes()) if (tabs.has(p.tab) && p.cwd) { const r = repoFor(known, p.cwd, machine); if (r) tally.set(r, (tally.get(r) ?? 0) + 1); }
-    return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? repoFor(known, cwd, machine);
+    const auto = [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? repoFor(known, cwd, machine), p = this.herePick;
+    this.autoKey = auto ? `${auto.on ?? ""}:${auto.root}` : "";
+    // A repository picked in the backlog line (repoMenu) wins until the active space's own repository changes: Home then follows the space again.
+    if (p && p.auto === this.autoKey) { const hit = known.find((r) => r.root === p.root && (r.on ?? null) === p.on); if (hit) return hit; }
+    else if (p) this.herePick = null;
+    return auto;
+  }
+  // The repository name in Home's backlog line, as a menu of every repository Home knows: picking one shows its backlog (the same control as web Home, home/page.js laneHtml).
+  repoMenu(here) {
+    const id = "h-repo", k = tokens(), label = (r) => { const n = r.root.split("/").pop(); return r.on ? `${n} @ ${r.on}` : n; };
+    this.drawn.add(id); // render() closes an open menu that no longer draws
+    const item = (r, i) => h_flex().id(`${id}-i-${i}`).px(8).py(5).gap(8).items_center().rounded(RADIUS.sm).cursor_pointer().hover((s) => s.bg(k.accent))
+      .child(div().w(12).text_color(k.mutedFg).child(r.root === here.root && (r.on ?? null) === (here.on ?? null) ? "✓" : ""))
+      .child(div().whitespace_nowrap().child(label(r)))
+      .on_click((_e, cx) => { cx.stop_propagation(); this.menu = null; this.herePick = { root: r.root, on: r.on ?? null, auto: this.autoKey }; this.keys?.focus(); cx.notify(); this.refreshHome(cx); }); // refreshHome: the picked repository's issues load now
+    const menu = v_flex().p(4).min_w(160).rounded(RADIUS.md).border_1().border_color(k.border).bg(k.popover).text_size(TEXT.sm).text_color(k.foreground).children(this.core.repos.map(item));
+    return div().id(`${id}-w`).flex_none()
+      .child(Popover.new(id).anchor("top_left").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : this.menu === id ? null : this.menu; if (!open) this.keys?.focus(); cx.notify(); }) // the same open and close rules as agentMenu
+        .trigger(Button(`${id}-t`, { label: label(here), iconRight: "chevron-down", size: "sm", variant: "ghost", tooltip: "Show another repository's backlog" }))
+        .content(menu));
   }
   needIssues() { const r = this.route(); return r === "backlog" || r === "start"; }
   // One loop per docs/ dir (main root + each linked worktree); the set restarts only when the path list changes. A missing dir rejects: wait and retry while the set is current.
@@ -434,7 +454,6 @@ export default class Forge extends View {
     if (this.ask.typing) { const open = order.find((r) => r.key === this.ask.open); if (!(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
-    const label = (r) => { const n = r.root.split("/").pop(); return r.on ? `${n} @ ${r.on}` : n; };
     const note = (text) => div().px(8).py(4).text_size(TEXT.sm).text_color(k.dim).child(text);
     const glyph = (r) => (r.tone === "working" ? Spinner({ size: 14, color: k.working }) : Icon(r.icon, { size: 14, color: { blocked: k.blocked, done: k.success }[r.tone] ?? k.dim }));
     const rowEl = (r) => {
@@ -461,13 +480,13 @@ export default class Forge extends View {
             .child(div().truncate().text_size(TEXT.xs).text_color(k.mutedFg).child(r.meta)))
           .child(actions);
     };
-    const openBacklog = (r) => run("tab.new", { name: "Backlog", mod: "forge", props: { view: "backlog", root: r.root, on: r.on } });
+    const openBacklog = (r) => openOverlay({ mod: "forge", props: { view: "backlog", root: r.root, on: r.on }, kind: "dialog", width: BACKLOG[0], height: BACKLOG[1] }); // a window over Home, as Start work is
     const kids = [], at = {}; // the scroll area's direct children, and each row's index among them (scroll_to_item counts direct children)
     const drawn = new Set(lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows.map((r) => r.key))));
     if (this.ask.open && this.ask.open !== "rail" && !drawn.has(this.ask.open)) { const said = this.askSaid(); if (said) kids.push(said); } // the answered row left the lists: its result line still shows (Escape closes it)
     for (const l of lanes) {
       const folded = l.key === "done" && !this.doneOpen;
-      const title = div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
+      const title = l.key === "backlog" && this.core.repos.length > 1 ? h_flex().min_w(0).gap(2).items_center().child(div().flex_none().child("Backlog ·")).child(this.repoMenu(l.here)) : div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
       if (l.key === "done") kids.push(SectionHeader(title, { count: l.count, id: "lane-done", action: Icon(folded ? "chevron-right" : "chevron-down", { size: 14, color: k.dim }) }).mt(10).min_w(0).flex_none().cursor_pointer().on_click((_e, cx) => { this.doneOpen = !this.doneOpen; cx.notify(); }));
       else kids.push(SectionHeader(title, { count: l.key === "backlog" && l.loading ? undefined : l.count, action: l.key === "backlog" ? Button("h-bo", { label: "Open backlog", size: "sm", variant: "ghost", onClick: () => openBacklog(l.here) }) : undefined }).mt(10).min_w(0).flex_none());
       if (l.key === "needs" && !l.rows.length) kids.push(note(!this.core.loaded ? "Loading…" : errs.length ? `Can't tell: ${errs[0]}` : "All clear. Nothing is waiting on you.")); // a failed fetch is never "all clear"
@@ -479,9 +498,6 @@ export default class Forge extends View {
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
-    if (this.core.repos.length) kids.push(h_flex().mt(10).px(8).gap(4).items_center().flex_wrap().flex_none().text_size(TEXT.sm).text_color(k.mutedFg)
-      .child(div().mr(4).child("Backlogs"))
-      .children(this.core.repos.map((r) => Button(`h-bk-${r.on ?? ""}-${r.root}`, { label: label(r), size: "sm", variant: "ghost", onClick: () => openBacklog(r) }))));
     const first = !this.core.loaded && !this.core.repos.length; // no snapshot yet: the very first open
     return v_flex().id("root").size_full().bg(k.canvas).text_size(TEXT.base).text_color(k.foreground).on_size_change(this.onSize)
       .track_focus(this.keys).on_mouse_down("left", () => this.keys.focus()).on_key_down((e, cx) => { if (this.homeKey(e, cx)) cx.stop_propagation(); })
@@ -525,11 +541,11 @@ export default class Forge extends View {
         .child(cell(32, MONO(div()).text_size(11).text_color(t.muted).child(since(i.createdAt))))
         .child(cell(56, tk ? div() : this.button(t, `st-${i.number}`, "Start", () => this.openStart(i.number))));
     };
-    return v_flex().id("root").size_full().bg(t.canvas).text_size(13).text_color(t.foreground).on_size_change(this.onSize)
+    return v_flex().id("root").size_full().bg(props()?.overlay ? t.surface : t.canvas).when(props()?.overlay, (e) => e.rounded(10)).text_size(13).text_color(t.foreground).on_size_change(this.onSize)
       .child(this.header(t, "Backlog", [
         div().w(240).min_w(140).flex_shrink(1).h(28).px(8).flex().items_center().rounded(6).border(1).border_color(t.input).bg(t.surface).on_mouse_down("left", (_e, cx) => cx.stop_propagation()).child(Input.new(this.search).h_full().w_full().text_size(12)),
         ...chips.map(([k, l]) => this.button(t, `f-${k}`, l, (cx) => { this.filter = k; this.shown = 50; cx.notify(); }).when(this.filter === k, (e) => e.bg(t.selection))),
-        this.button(t, "home", "Home", () => this.openHome()),
+        props()?.overlay ? this.button(t, "close", "✕", () => this.dismiss()) : this.button(t, "home", "Home", () => this.openHome()), // a window closes; a Backlog tab from before this change still goes to Home
       ]))
       .when(tags.length, (el) => el.child(h_flex().px(12).py(6).gap(6).items_center().flex_wrap().border_b(1).border_color(t.border)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("LABELS"))

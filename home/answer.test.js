@@ -79,7 +79,7 @@ test("a permission is allowed or denied", async () => {
   const { f, app } = setup();
   setReq(f, { id: "rq2", kind: "permission", backend: "files", questions: [{ text: "Run it?" }], choices: [[]], card: { command: "rm x", why: "cleanup" } });
   const h = requestBlock(f.core.musterOf(null).requests[0]);
-  assert.ok(h.includes('<button name="act" value="allow">Allow</button>') && h.includes("<code>rm x</code>"));
+  assert.ok(h.includes('<button class="primary" name="act" value="allow">Allow</button>') && h.includes("<code>rm x</code>"));
   await app(POST("/answer", "id=rq2&act=deny&message=no"));
   await app(POST("/answer", "id=rq2&act=allow"));
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq2", "--deny", "--message=no"], ["decisions", "answer", "rq2", "--allow"]]);

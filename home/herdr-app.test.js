@@ -30,7 +30,8 @@ test("look survives failures", async () => {
 test("kinds", async () => {
   const t = (env, v) => herdrApp(fx(base({ "sh -c": v })).exec, env).kinds();
   const a = await t({}, { stdout: "claude\ncodex\npi\n" });
-  assert.deepEqual(a.map((k) => [k.key, k.installed]), [["claude", true], ["codex", true], ["omp", false], ["pi", false]]);
+  assert.deepEqual(a.map((k) => [k.key, k.installed]), [["claude", true], ["codex", true], ["omp", false], ["pi", true]]);
+  assert.deepEqual(a[3].run, ["pi"]); // Herdr's own command for pi: no values needed
   assert.deepEqual(a[1].run, ["codex", "--no-daemon"]);
   const b = await t({ PI_PROVIDER: "x", PI_MODEL: "y" }, { stdout: "pi\n" });
   const pi = b.find((k) => k.key === "pi");

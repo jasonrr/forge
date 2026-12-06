@@ -37,7 +37,7 @@ export function herdrApp(exec, env = {}) {
         { key: "claude", name: "Claude Code", run: ["claude"], installed: have.has("claude") },
         { key: "codex", name: "Codex", run: ["codex", "--no-daemon"], installed: have.has("codex") },
         { key: "omp", name: "omp", run: ["omp"], installed: have.has("omp") },
-        { key: "pi", name: "pi", run: ["pi", "--provider", env.PI_PROVIDER, "--model", env.PI_MODEL], installed: have.has("pi") && !!env.PI_PROVIDER && !!env.PI_MODEL },
+        { key: "pi", name: "Pi", run: ["pi", ...(env.PI_PROVIDER && env.PI_MODEL ? ["--provider", env.PI_PROVIDER, "--model", env.PI_MODEL] : [])], installed: have.has("pi") }, // Herdr runs plain pi (knownAgents); the two values pick a model when the server has them
       ];
     },
     async open({ folder, argv, task }) {

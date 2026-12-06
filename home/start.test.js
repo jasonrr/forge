@@ -38,7 +38,7 @@ test("GET / draws the steps and Start work", async () => {
   const b = await page(app);
   assert.ok(b.includes("/start?repo=%2Fr%2Fforge&amp;issue=7"));
   assert.ok(b.includes('action="/next"'));
-  assert.ok(b.includes('href="/start?repo=%2Fr%2Fforge" class="btn">Start work'));
+  assert.ok(b.includes('href="/start?repo=%2Fr%2Fforge" class="btn primary">'));
 });
 
 test("POST /next starts the track's agent once", async () => {
@@ -81,7 +81,7 @@ test("GET /start asks which repository", async () => {
   const { f, app } = setup();
   f.core.repos.push({ ...f.core.repos[0], root: "/r/other" });
   const b = (await app(GET("/start", { repo: "/not/known" }))).body;
-  assert.ok(b.includes("Which repository?"));
+  assert.ok(b.includes("Start work in…"));
   assert.ok(b.includes('href="/start?repo=%2Fr%2Fother"'));
 });
 
