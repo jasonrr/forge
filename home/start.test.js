@@ -1,0 +1,155 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createApp, actOf } from "./server.js";
+import { fakeCore, seed } from "./fake.js";
+import { REFUSED } from "../herdr/mods/forge/model.js";
+
+const here = { root: "/r/forge", on: null };
+const setup = (over = {}, run) => {
+  const f = fakeCore(over, run);
+  seed(f);
+  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" }) };
+};
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const GET = (path, q = {}) => rq({ path, query: new URLSearchParams(q) });
+const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParams(body) });
+const rowsOf = (f) => f.core.homeLanes(here).lanes.flatMap((lane) => lane.rows.map((row) => ({ lane, row })));
+const find = (f, key) => rowsOf(f).find((x) => x.row.key === key);
+const act = (f, key, opts = {}) => { const { lane, row } = find(f, key); return actOf(lane, row, { here, up: true, ...opts }); };
+const page = async (app) => (await app(rq())).body;
+const scratch = { repo: "/r/forge", from: "scratch", title: "Fix the thing", way: "full-access", mode: "auto", agent: "codex" };
+const gitOk = (cmd, args) => (cmd === "git" ? { code: args.includes("show-ref") ? 1 : args.includes("ls-remote") ? 2 : 0 } : {});
+
+test("actOf gives each row its step", () => {
+  const { f } = setup();
+  assert.deepEqual(act(f, "backlog:#7"), { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" });
+  assert.equal(act(f, "backlog:#7", { up: false }), null);
+  assert.equal(act(f, "run::c1"), null);
+  assert.equal(act(f, "run::c2"), null);
+  assert.deepEqual(act(f, "t::/w/feat-x"), { label: "Start", post: "/next", fields: { key: "t::/w/feat-x", repo: "/r/forge" } });
+  assert.deepEqual(act(f, "draft::/r/forge:web-home"), { label: "Plan", href: "/start?repo=%2Fr%2Fforge&draft=web-home" });
+  assert.deepEqual(act(f, "t::/w/feat-x", { started: (k) => k === "t::/w/feat-x" }), { label: "Started", done: true });
+  const g = setup({ agents: () => [{ address: "t1", status: "working", key: "claude", cwd: "/w/feat-x" }] }).f;
+  assert.equal(act(g, "t::/w/feat-x"), null);
+});
+
+test("GET / draws the steps and Start work", async () => {
+  const { app } = setup();
+  const b = await page(app);
+  assert.ok(b.includes("/start?repo=%2Fr%2Fforge&amp;issue=7"));
+  assert.ok(b.includes('action="/next"'));
+  assert.ok(b.includes('href="/start?repo=%2Fr%2Fforge" class="btn">Start work'));
+});
+
+test("POST /next starts the track's agent once", async () => {
+  const { f, app } = setup();
+  const r = await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge" }));
+  assert.equal(r.status, 303);
+  assert.equal(f.opened.length, 1);
+  assert.equal(f.opened[0].folder, "/w/feat-x");
+  assert.deepEqual(f.opened[0].argv, ["claude"]);
+  assert.equal(f.opened[0].task, "/forge:start");
+  assert.ok((await page(app)).includes("Agent started in /w/feat-x"));
+  seed(f);
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge" }));
+  assert.equal(f.opened.length, 1);
+});
+
+test("POST /next with an unknown key starts nothing", async () => {
+  const { f, app } = setup();
+  await app(POST("/next", { key: "t::/nope", repo: "/r/forge" }));
+  assert.equal(f.opened.length, 0);
+  assert.ok((await page(app)).includes("That row has no step to start now."));
+});
+
+test("POST /next says why an agent did not start", async () => {
+  const { app } = setup({ openAgent: async () => { throw new Error("no window"); } });
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge" }));
+  assert.ok((await page(app)).includes("The agent did not start: no window"));
+});
+
+test("GET /start asks both questions", async () => {
+  const { f, app } = setup();
+  const r = await app(GET("/start", { repo: "/r/forge" }));
+  assert.equal(r.status, 200);
+  for (const s of ["Where does it work?", "How much may it decide without you?", 'value="sandboxed"', "Seven", 'value="codex"']) assert.ok(r.body.includes(s), s);
+  f.store.delete("forge.muster.");
+  assert.ok(!(await app(GET("/start", { repo: "/r/forge" }))).body.includes('value="sandboxed"'));
+});
+
+test("GET /start asks which repository", async () => {
+  const { f, app } = setup();
+  f.core.repos.push({ ...f.core.repos[0], root: "/r/other" });
+  const b = (await app(GET("/start", { repo: "/not/known" }))).body;
+  assert.ok(b.includes("Which repository?"));
+  assert.ok(b.includes('href="/start?repo=%2Fr%2Fother"'));
+});
+
+test("POST /start from scratch makes a worktree and opens the agent", async () => {
+  const { f, app } = setup({}, gitOk);
+  const r = await app(POST("/start", scratch));
+  assert.equal(r.status, 303);
+  assert.ok(f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("add")));
+  assert.equal(f.opened.length, 1);
+  assert.equal(f.opened[0].folder, "/home/u/.herdr/worktrees/forge/feat-fix-the-thing");
+  assert.deepEqual(f.opened[0].argv, ["codex", "--no-daemon", "--dangerously-bypass-approvals-and-sandbox"]);
+  assert.equal(f.opened[0].task, "$forge:start Fix the thing\n\n--mode auto --build-with full-access");
+  assert.ok((await page(app)).includes("Agent started in /home/u/.herdr/worktrees/forge/feat-fix-the-thing"));
+});
+
+test("POST /start with no title starts nothing", async () => {
+  const { f, app } = setup();
+  await app(POST("/start", { ...scratch, title: "" }));
+  assert.equal(f.opened.length, 0);
+  assert.ok((await page(app)).includes("Pick an issue or type a title."));
+});
+
+test("POST /start refuses Sandboxed where no run can start", async () => {
+  const { f, app } = setup();
+  f.store.delete("forge.muster.");
+  await app(POST("/start", { ...scratch, way: "sandboxed" }));
+  assert.equal(f.opened.length, 0);
+  assert.ok((await page(app)).includes(REFUSED));
+});
+
+test("POST /start Sandboxed opens the agent in the main checkout", async () => {
+  const { f, app } = setup();
+  await app(POST("/start", { ...scratch, way: "sandboxed", agent: "claude" }));
+  assert.ok(!f.calls.some((c) => c.cmd === "git" && c.args.includes("worktree")));
+  assert.equal(f.opened[0].folder, "/r/forge");
+  assert.ok(f.opened[0].task.includes("--sandboxed --agent claude"));
+});
+
+test("a draft: GET /start names it, POST /start plans it", async () => {
+  const { f, app } = setup();
+  const b = (await app(GET("/start", { repo: "/r/forge", draft: "web-home" }))).body;
+  assert.ok(b.includes("Web home"));
+  assert.ok(b.includes("It starts from the approved design docs/decisions/2026-12-06-web-home.md."));
+  await app(POST("/start", { repo: "/r/forge", draft: "web-home", way: "full-access", mode: "ask", agent: "claude" }));
+  assert.equal(f.opened[0].folder, "/r/forge");
+  assert.equal(f.opened[0].task, "/forge:plan docs/decisions/2026-12-06-web-home.md --mode ask --build-with full-access");
+});
+
+test("an issue: POST /start reads it from GitHub", async () => {
+  const issues = [{ number: 7, title: "Seven", body: "", url: "https://github.com/o/forge/issues/7", labels: [], author: { login: "u" }, createdAt: "2026-12-01T00:00:00Z" }];
+  const { f, app } = setup({}, (cmd) => (cmd === "gh" ? { code: 0, stdout: JSON.stringify(issues) } : {}));
+  const form = { repo: "/r/forge", from: "issue", issue: "7", way: "sandboxed", mode: "ask", agent: "claude" };
+  await app(POST("/start", form));
+  assert.equal(f.opened[0].task, "/forge:start #7 --mode ask --sandboxed --agent claude");
+  const g = setup();
+  await g.app(POST("/start", form));
+  assert.equal(g.f.opened.length, 0);
+  assert.ok((await page(g.app)).includes("gh unavailable"));
+});
+
+test("two starts at once open one agent", async () => {
+  let open; const gate = new Promise((r) => { open = r; });
+  const { f, app } = setup({}, async (cmd, args) => { if (cmd === "git" && args.includes("fetch")) await gate; return gitOk(cmd, args); });
+  const first = app(POST("/start", scratch));
+  await new Promise((r) => setImmediate(r));
+  const second = await app(POST("/start", scratch));
+  assert.equal(second.status, 303);
+  open();
+  await first;
+  assert.equal(f.opened.length, 1);
+});

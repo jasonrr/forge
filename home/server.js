@@ -1,10 +1,11 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createLoader, GH_TTL } from "../herdr/mods/forge/load.js";
+import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
-import { esc, link, post, homePage, confirmPage, askUnder } from "./page.js";
-import { answerArgv, confirmOf, musterCmd, archivable, archiveArgv } from "../herdr/mods/forge/model.js";
+import { esc, link, post, homePage, confirmPage, askUnder, startPage, matchQ } from "./page.js";
+import { answerArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+  MODES, REFUSED, pausedBranch } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -21,6 +22,23 @@ export function gate(req, { tailnet, allow, origins, names }) {
   if (req.method === "GET") return null;
   if (req.method !== "POST") return { status: 405, body: "Method not allowed." };
   return origins.includes(String(req.headers.origin ?? "")) ? null : { status: 403, body: "Wrong origin." };
+}
+
+// A row's step on the page (native Home's homeView act, without what only shows a Herdr window): null, a link, a post to /next, or "Started".
+// A run that owns its worktree gets none: a second agent must never start in the engine's worktree.
+export function actOf(lane, row, { here, up, started = () => false }) {
+  const it = row.item;
+  const once = (key, v) => (started(key) ? { label: "Started", done: true } : v);
+  const step = (label) => once(row.key, { label, post: "/next", fields: { key: row.key, repo: here?.root ?? "" } });
+  if (lane.key === "backlog") return up ? once(`issue:${here.root}#${row.issue.number}`, { label: pausedBranch(row.issue) !== null ? "Resume" : "Start", href: `/start?repo=${encodeURIComponent(here.root)}&issue=${row.issue.number}` }) : null;
+  if (row.requests?.length) return null;
+  if (it.needed) return up && it.root ? step(designStep(it).label) : null;
+  if (lane.key === "planned") return up && it.root ? once(`issue:${it.root}#${it.issue.number}`, { label: it.paused ? "Resume" : "Start", href: `/start?repo=${encodeURIComponent(it.root)}&issue=${it.issue.number}` }) : null;
+  if (it.draft) return up ? once(`draft:${it.root}:${it.slug}`, { label: draftStep(it).label, href: `/start?repo=${encodeURIComponent(it.root)}&draft=${encodeURIComponent(it.slug)}` }) : null;
+  if (it.run && (!it.path || ownsTree(it.run, it.merged))) return null;
+  if (!it.path) return null;
+  const s = nextStep(it);
+  return (s.kind === "remove" || s.kind === "agent") && up ? step(s.label) : null;
 }
 
 export function createApp({ core, A, auto = true, script }) {
@@ -42,7 +60,15 @@ export function createApp({ core, A, auto = true, script }) {
     if (busy) { said = { text: "Another action is running. Wait, then try again.", bad: true }; return go(to); }
     busy = true; try { return await fn(); } finally { busy = false; }
   };
-  const actions = (lane, row) => (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card }, "Archive") : "");
+  const actions = (here) => (lane, row) => {
+    const a = actOf(lane, row, { here, up: A.up(), started });
+    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, a.fields, a.label);
+    return step + (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card }, "Archive") : "");
+  };
+  const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it from your chat channel, or at the multiplexer.`, bad: false });
+  const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
+  const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
+  const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   const gone = (text) => { said = { text, bad: true }; return go("/"); };
   const reload = () => core.loadMuster(null, call, true);
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
@@ -54,7 +80,7 @@ export function createApp({ core, A, auto = true, script }) {
       if (auto && Date.now() - last > GH_TTL) refresh(here);
       if (auto && !core.loaded) { await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]); here = hereOf(query); }
       core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), actions, under: askUnder, here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said });
+      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: askUnder, here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said });
       said = null;
       return { status: 200, body };
     }
@@ -101,6 +127,89 @@ export function createApp({ core, A, auto = true, script }) {
       } catch (e) { said = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
       await reload();
       return go("/");
+    });
+    if (method === "POST" && path === "/next") return act(async () => {
+      await A.look();
+      const here = hereOf(form), lanes = core.homeLanes(here).lanes;
+      const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
+      if (!row || !actOf(lane, row, { here, up: A.up(), started })?.post) return gone("That row has no step to start now.");
+      const it = row.item;
+      let folder, p;
+      if (it.needed) { folder = it.root; p = core.openAgent(it.root, designStep(it).task, { on: null }); }
+      else {
+        const s = nextStep(it);
+        if (s.kind === "remove") { folder = it.root; p = core.openAgent(it.root, s.task, { on: null, track: it }); }
+        else { folder = s.path; p = core.openAgent(s.path, s.task, { on: null, track: it }); }
+      }
+      try {
+        await p;
+        said = startedText(folder);
+        recent.set(row.key, Date.now());
+        await fresh(here);
+      } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
+      return go("/", { repo: form.get("repo") });
+    });
+    if (method === "GET" && path === "/start") {
+      const repo = repoOf(query);
+      if (!repo) { const body = startPage({ repos: core.repos, said }); said = null; return { status: 200, body }; }
+      const kinds = kindsNow(), def = pickAgent(kinds) ?? CLAUDE;
+      const dl = await core.devLoop(repo.root, null, script);
+      const muster = !!core.musterOf(null)?.starts, offer = kinds.some((a) => canStartRun({ muster, kind: kindFor(a.key) }));
+      let draft = null, issues = null;
+      const q = query.get("q") ?? "";
+      if (query.get("draft")) { draft = draftOf(repo, query.get("draft")); if (!draft) return gone("That draft is gone."); }
+      else {
+        let all = A.cache.get(core.issuesKey(null, repo.root))?.data;
+        if (all === undefined) all = await core.loadIssues(repo.root, null);
+        issues = all ? all.filter((i) => matchQ(i, q)).slice(0, 50) : null;
+      }
+      const body = startPage({ repo, draft, issues, q, picked: Number(query.get("issue")) || null, kinds, def, offer,
+        way: offer ? wayOf(null, dl?.buildWith ?? null) : "full-access", mode: modeFor(null, dl?.fileMode ?? null), said });
+      said = null;
+      return { status: 200, body };
+    }
+    if (method === "POST" && path === "/start") return act(async () => {
+      const back = (text) => { said = { text, bad: true }; return go("/start", { repo: form.get("repo"), issue: form.get("issue"), draft: form.get("draft") }); };
+      try {
+        await A.look();
+        const repo = repoOf(form);
+        if (!repo) return go("/start");
+        const slug = form.get("draft"), from = form.get("from");
+        const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : null;
+        if (key && started(key)) return gone("That was started a moment ago.");
+        const kinds = kindsNow(), agent = kinds.find((a) => a.key === form.get("agent")) ?? pickAgent(kinds) ?? CLAUDE;
+        const dl = await core.devLoop(repo.root, null, script);
+        const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
+        const sandboxed = form.get("way") === "sandboxed";
+        if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
+        const done = async (text) => {
+          said = { text, bad: false };
+          if (key) recent.set(key, Date.now());
+          await fresh({ root: repo.root, on: null });
+          return go("/", { repo: repo.root });
+        };
+        if (slug) {
+          const draft = draftOf(repo, slug);
+          if (!draft) return gone("That draft is gone.");
+          if (!sandboxed) { await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null }); return done(startedText(repo.root).text); }
+          const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
+          if (r.ok === false) return back(r.message);
+          return done(r.message ?? `The run started on the branch ${r.branch}. It works by itself now, and messages you when it has a question.`);
+        }
+        let issue = null;
+        if (from === "issue") {
+          const all = await core.loadIssues(repo.root, null);
+          if (!all) return back("gh unavailable — try again.");
+          issue = all.find((i) => i.number === Number(form.get("issue"))) ?? null;
+        }
+        const title = issue ? issue.title : (form.get("title") ?? "").trim();
+        if (!title) return back("Pick an issue or type a title.");
+        const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
+          brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say() {} });
+        if (!p.ok) return back(p.message);
+        await core.openAgent(p.path, p.task, { agent, on: null });
+        return done(startedText(p.path).text);
+      } catch (e) { return back(String(e?.message ?? e)); }
     });
     return { status: 404, body: link("/", "Home") };
   };

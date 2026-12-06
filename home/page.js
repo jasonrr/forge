@@ -1,4 +1,5 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. No script: every button is a form.
+import { WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize } from "../herdr/mods/forge/model.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -15,7 +16,7 @@ export const matchQ = (issue, q) => {
 const CSS = `:root{color-scheme:light dark;font-family:system-ui,-apple-system,sans-serif}
 body{margin:0 auto;max-width:720px;padding:12px;line-height:1.4}
 header{display:flex;align-items:center;gap:12px;flex-wrap:wrap}header h1{font-size:1.2em;margin:0;flex:1}
-form{display:inline}button,.btn{min-height:40px;padding:0 14px;font:inherit;border-radius:8px;border:1px solid #8886;background:transparent;color:inherit;cursor:pointer}
+form{display:inline}form.start{display:block}button,.btn{min-height:40px;padding:0 14px;font:inherit;border-radius:8px;border:1px solid #8886;background:transparent;color:inherit;cursor:pointer}
 h2{font-size:.8em;letter-spacing:.06em;text-transform:uppercase;opacity:.7;margin:20px 0 6px}
 .row{padding:8px 0;border-bottom:1px solid #8883}.meta{opacity:.7;font-size:.9em}.ref{font-family:ui-monospace,monospace;opacity:.7}
 .note,.said{opacity:.8;margin:6px 0}.bad,.warn{color:#c33}a{color:inherit}
@@ -81,12 +82,38 @@ function laneHtml(view, lane) {
   return lane.key === "done" ? `<details><summary>${head}</summary>${out.join("")}</details>` : `<section>${head}${out.join("")}</section>`;
 }
 
+const radio = (name, value, checked, label) => `<label><input type="radio" name="${esc(name)}" value="${esc(value)}"${checked ? " checked" : ""}> ${label}</label>`;
+const saidLine = (said) => (said ? `<p class="said${said.bad ? " bad" : ""}">${esc(said.text)}</p>` : "");
+
+// Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
+export function startPage(view) {
+  const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [] } = view;
+  const back = link("/", "← Home");
+  if (!repo) return layout("Start work", `${back}${saidLine(said)}<p>Which repository?</p>${repos.map((r) => `<p>${link("/start?repo=" + encodeURIComponent(r.root), r.root)}</p>`).join("")}`);
+  const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
+  let what, search = "";
+  if (draft) what = `<p><b>${esc(humanize(draft.slug))}</b></p><p class="note">${esc(sandboxedLine({ draft }))}</p>${hid("draft", draft.slug)}`;
+  else {
+    search = `<form method="get" action="/start">${hid("repo", repo.root)}<input type="text" name="q" value="${esc(q)}" placeholder="search issues"><button>Search</button></form>`;
+    const fromIssue = !!picked || !!issues?.length;
+    const list = issues === null ? note("gh unavailable — the backlog may be stale") : issues.map((i) => `<div>${radio("issue", i.number, i.number === picked, `#${esc(i.number)} ${esc(i.title)}`)}</div>`).join("");
+    what = `<p>${radio("from", "issue", fromIssue, "<b>From an issue</b>")}</p>${list}
+<p>${radio("from", "scratch", !fromIssue, "<b>From scratch</b>")}</p><p><input type="text" name="title" placeholder="title"></p><p><textarea name="brief" rows="4" placeholder="brief"></textarea></p>
+<p><label><input type="checkbox" name="also"> Also open a GitHub issue</label></p>`;
+  }
+  const ways = WAYS.filter(([k]) => k !== "sandboxed" || offer).map(([k, label, text]) => `<div>${radio("way", k, k === way, `<b>${esc(label)}</b> ${esc(text)}`)}</div>`).join("");
+  const modes = MODES.map(([k, label, text]) => `<div>${radio("mode", k, k === mode, `<b>${esc(label)}</b> ${esc(text)}`)}</div>`).join("");
+  const agents = `<select name="agent">${kinds.map((a) => `<option value="${esc(a.key)}"${a.key === def.key ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select>`;
+  return layout(`Start work · ${name}`, `${back}<h1>Start work · ${esc(name)}</h1>${saidLine(said)}${search}
+<form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<h2>${esc(WHERE)}</h2>${ways}<h2>${esc(MODE_Q)}</h2>${modes}<p>${agents} <button>Start</button></p></form>`);
+}
+
 export function homePage(view) {
   const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];
   const warn = !warns.length ? "" : warns.length === 1 ? `<span class="warn">⚠ ${esc(warns[0])}</span>` : `<span class="warn" title="${esc(warns.join(" · "))}">⚠ ${warns.length} sources are stale</span>`;
   const body = [
-    `<header><h1>Forge</h1>${warn}${post("/refresh", { repo: here?.root ?? "" }, "↻ Refresh")}</header>`,
-    said ? `<p class="said${said.bad ? " bad" : ""}">${esc(said.text)}</p>` : "",
+    `<header><h1>Forge</h1>${warn}${view.up ? link("/start" + (here ? "?repo=" + encodeURIComponent(here.root) : ""), "Start work", "btn") : ""}${post("/refresh", { repo: here?.root ?? "" }, "↻ Refresh")}</header>`,
+    saidLine(said),
     view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
     ...view.lanes.map((lane) => laneHtml(view, lane)),
