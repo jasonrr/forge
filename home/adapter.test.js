@@ -1,0 +1,61 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { run, nodeAdapter } from "./adapter.js";
+import { createLoader } from "../herdr/mods/forge/load.js";
+
+const agent = { address: "t1", status: "idle", key: "claude", cwd: "/a" };
+const mkMux = () => {
+  const m = { opened: [], look: async () => ({ up: true, agents: [agent], folders: ["/a"], spaces: [] }), kinds: async () => [], open: async (x) => { m.opened.push(x); return x; } };
+  return m;
+};
+const fakeFs = { readText: async () => "~/code/x # mine\n", readdir: async () => { throw new Error("no"); } };
+const env = { HOME: "/home/u" };
+
+test("run: exit codes, rejections, timeout, closed stdin", async () => {
+  assert.deepEqual(await run("sh", ["-c", "printf hi; exit 3"]), { code: 3, stdout: "hi", stderr: "" });
+  assert.equal((await run("sh", ["-c", "printf ok"])).code, 0);
+  await assert.rejects(run("no-such-program-forge", []));
+  await assert.rejects(run("true", [], { on: "mini" }), /own machine/);
+  const t = Date.now();
+  await assert.rejects(run("sleep", ["5"], { timeout: 200 }));
+  assert.ok(Date.now() - t < 2000);
+  const c = await run("cat", []);
+  assert.equal(c.code, 0);
+  assert.equal(c.stdout, "");
+});
+
+test("folders, agents, up", async () => {
+  const A = nodeAdapter({ exec: async () => ({ code: 1, stdout: "", stderr: "" }), mux: mkMux(), fs: fakeFs, env });
+  assert.deepEqual(A.agents(null), []);
+  assert.equal(A.up(), false);
+  assert.deepEqual(await A.folders(), { groups: [{ on: null, paths: ["/a"] }, { on: null, paths: ["/home/u/code/x"] }], machines: [], ready: true });
+  assert.equal(A.agents(null).length, 1);
+  assert.deepEqual(A.agents("mini"), []);
+  assert.equal(A.up(), true);
+  assert.equal(A.home(), "/home/u");
+  await assert.rejects(A.readText("/x", "mini"), /own machine/);
+  const B = nodeAdapter({ mux: mkMux(), fs: fakeFs, env });
+  await B.look();
+  assert.equal(B.up(), true);
+  assert.equal(B.agents(null).length, 1);
+});
+
+test("cache and openAgent", async () => {
+  const mux = mkMux();
+  const A = nodeAdapter({ mux, fs: fakeFs, env });
+  A.cache.set("k", 1);
+  assert.equal(A.cache.get("k"), 1);
+  A.cache.set("k", null);
+  assert.equal(A.cache.get("k"), undefined);
+  await assert.rejects(A.openAgent({ folder: "/w", on: "mini", argv: [], task: "" }));
+  await A.openAgent({ folder: "/w", on: null, argv: [], task: "" });
+  assert.deepEqual(mux.opened, [{ folder: "/w", argv: [], task: "" }]);
+  assert.equal(await A.agentKinds("mini"), null);
+});
+
+test("the core takes it", async () => {
+  const L = createLoader(nodeAdapter({ exec: async () => ({ code: 1, stdout: "", stderr: "" }), mux: mkMux(), fs: fakeFs, env }));
+  const r = await L.discoverRepos();
+  assert.deepEqual(r.repos, []);
+  assert.equal(r.ready, true);
+});
