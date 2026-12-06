@@ -1,7 +1,7 @@
-import { test } from 'node:test'
+import { test, after } from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync, lstatSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, existsSync, readlinkSync, readdirSync, lstatSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,7 +12,10 @@ const INSTALL = join(ROOT, 'scripts/install-openmausbot-skill.sh')
 const SKILL = readFileSync(join(ROOT, 'openmausbot/forge-show/SKILL.md'), 'utf8')
 const COMMAND = 'node "$HOME/.claude/skills/forge-show/page.mjs"'
 // A home with a space in it: the commands a skill ships must survive one.
-const home = () => { const h = join(mkdtempSync(join(tmpdir(), 'forge-skill-')), 'my home'); mkdirSync(h); return h }
+const made = []
+after(() => { for (const d of made) rmSync(d, { recursive: true, force: true }) })
+const scratch = () => { const d = mkdtempSync(join(tmpdir(), 'forge-skill-')); made.push(d); return d }
+const home = () => { const h = join(scratch(), 'my home'); mkdirSync(h); return h }
 const install = (HOME) => spawnSync('bash', [INSTALL], { encoding: 'utf8', env: { ...process.env, HOME } })
 
 test('the skill names the command, show_html and every page block type', () => {
@@ -47,7 +50,7 @@ test('install links the skill, is idempotent, and moves a real folder aside', ()
 test("the skill's command, run through the link, writes the page folder", () => {
   const HOME = home()
   assert.equal(install(HOME).status, 0)
-  const work = join(mkdtempSync(join(tmpdir(), 'forge-skill-')), 'work folder')
+  const work = join(scratch(), 'work folder')
   mkdirSync(join(work, '.forge-show'), { recursive: true })
   writeFileSync(join(work, '.forge-show/sales.json'), JSON.stringify({ pane: 'sales', title: 'Sales', blocks: [{ type: 'stats', items: [{ label: 'A', value: 1 }] }] }))
   const r = spawnSync('sh', ['-c', COMMAND + ' .forge-show/sales.json'], { cwd: work, encoding: 'utf8', env: { ...process.env, HOME } })
