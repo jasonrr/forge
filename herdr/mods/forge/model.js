@@ -321,6 +321,21 @@ export function nextLabel(t) {
   if (!t.plan) return "Plan";
   return "Build";
 }
+// The args /forge:plan gets for a draft on main. mode: the Start dialog's pick, or null.
+export const draftArgs = (d, mode = null) => `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
+// What an agent is told to do with a merged track's worktree.
+export const removeTask = (t) => `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`;
+// A track's next step, as data: every surface draws its own button from it. blocked first, then working: the same pick as the row's chip and reason.
+export function nextStep(t) {
+  if (!t.path) return { kind: "pr", label: "Open PR", url: t.pr.url };
+  const a = lead(t);
+  if (a?.status === "blocked") return { kind: "focus", label: "Answer", address: a.address };
+  if (a?.status === "working") return { kind: "focus", label: "Open tab", address: a.address };
+  if (t.merged) return { kind: "remove", label: "Remove worktree", task: removeTask(t) };
+  return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start" } }; // /forge:start is the only begin verb: it reads the branch and routes
+}
+export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });
+export const designStep = (it) => ({ label: "Write the design", task: { skill: "brainstorm", args: designArgs(it.needed.issue) } });
 
 const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : path + "/");
 

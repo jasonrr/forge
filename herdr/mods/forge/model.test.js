@@ -952,3 +952,25 @@ test("the Backlog tab shows every label and filters by label", () => {
   assert.match(src, /this\.labels = \[\]/);
   assert.doesNotMatch(src, /"Bugs"|"Features"|"KIND"/);
 });
+
+import { draftArgs, removeTask, nextStep, draftStep, designStep, designArgs as designArgs5, nextLabel as nextLabel5 } from "./model.js";
+test("draftArgs, draftStep, designStep", () => {
+  assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: null }), "docs/decisions/a.md");
+  const p = "docs/decisions/a.md — the plan docs/plans/a.md is already written: skip authoring and go straight to the build";
+  assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: "docs/plans/a.md" }), p);
+  assert.equal(draftArgs({ design: "docs/decisions/a.md", plan: null }, "auto"), "docs/decisions/a.md --mode auto --build-with full-access");
+  assert.ok(draftArgs({ design: null, plan: "docs/plans/a.md" }).startsWith("docs/plans/a.md"));
+  assert.equal(draftStep({ plan: "p", design: "d" }).label, "Dispatch");
+  assert.equal(draftStep({ plan: null, design: "d" }).label, "Plan");
+  assert.deepEqual(designStep({ needed: { issue: 7 } }).task, { skill: "brainstorm", args: designArgs5(7) });
+});
+test("nextStep: pr, focus, remove, agent", () => {
+  assert.deepEqual(nextStep({ path: null, pr: { url: "u" } }), { kind: "pr", label: "Open PR", url: "u" });
+  const t = (o) => ({ path: "/w", branch: "feat/x", agents: [], merged: false, pr: null, design: null, plan: null, ...o });
+  let s = nextStep(t({ agents: [{ status: "blocked", address: "t1" }] }));
+  assert.equal(s.kind, "focus"); assert.equal(s.label, "Answer"); assert.equal(s.address, "t1");
+  assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open tab");
+  const m = t({ merged: true }); s = nextStep(m);
+  assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m));
+  s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
+});

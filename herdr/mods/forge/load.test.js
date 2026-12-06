@@ -291,3 +291,74 @@ test("load.js imports every model.js name it uses, and only names model.js expor
   assert.deepEqual(unimported("./load.js", model, "./model.js"), []);
   for (const n of imported(src("./load.js"), "./model.js")) assert.ok(n in model, n);
 });
+
+const SS = (f) => f.calls.filter((c) => c.cmd === "git").map((c) => c.args.slice(3).join(" "));
+test("onOrigin: 0 true, 2 false, other throws", async () => {
+  const mk = (code) => createLoader(fake(() => ({ code, stdout: "", stderr: "x" })).A);
+  assert.equal(await mk(0).onOrigin("/r", null, "b"), true);
+  assert.equal(await mk(2).onOrigin("/r", null, "b"), false);
+  await assert.rejects(mk(128).onOrigin("/r", null, "b"), (e) => e.message.startsWith("can't check origin for b"));
+});
+test("devLoop: reads through cat then bash; a failed cat runs no bash", async () => {
+  const text = "mode: auto\nbuild-with: sandboxed\n";
+  const f = fake((cmd) => (cmd === "cat" ? ok("echo") : ok(text)));
+  assert.deepEqual(await createLoader(f.A).devLoop("/r", null, "/s.sh"), { buildWith: model.buildWith(text), fileMode: model.modeOf(text) });
+  const g = fake((cmd) => (cmd === "cat" ? bad : ok(text)));
+  assert.equal(await createLoader(g.A).devLoop("/r", null, "/s.sh"), null);
+  assert.ok(!g.calls.some((c) => c.cmd === "bash"));
+});
+test("openAgent: Claude when no kinds, string task as is, a rejected check still opens", async () => {
+  let f = fake(); await createLoader(f.A).openAgent("/p", { skill: "start", args: "#7" });
+  assert.deepEqual(f.opened[0].argv, model.launchArgv(load.CLAUDE));
+  assert.equal(f.opened[0].task, model.taskFor("claude", "start", "#7")); assert.equal(f.opened[0].folder, "/p");
+  f = fake(); await createLoader(f.A).openAgent("/p", "do it"); assert.equal(f.opened[0].task, "do it");
+  f = fake(undefined, { agentKinds: async () => { throw new Error("x"); } }); await createLoader(f.A).openAgent("/p", "t");
+  assert.deepEqual(f.opened[0].argv, model.launchArgv(load.CLAUDE));
+});
+const issue5 = { number: 5, title: "Add ring", labels: [], body: "" }, claude = { key: "claude" };
+const ps = (L, o = {}) => L.prepareStart({ root: "/r", on: null, base: "origin/main", repoName: "forge", issue: issue5, title: "Add ring", brief: "", alsoIssue: false, mode: "ask", agent: claude, way: "full-access", say: () => {}, ...o });
+test("prepareStart Sandboxed: no command; a paused issue is refused", async () => {
+  const f = fake(), L = createLoader(f.A), r = await ps(L, { way: "sandboxed" });
+  assert.equal(f.calls.length, 0); assert.equal(r.path, "/r");
+  assert.equal(r.task.args, model.startArgs({ issue: issue5, title: "Add ring", brief: "", mode: "ask", agent: "claude" }));
+  const paused = { number: 6, title: "Paused: x", labels: [], body: "Branch: `feat/x`" }; assert.notEqual(model.pausedBranch(paused), null);
+  assert.deepEqual(await ps(L, { way: "sandboxed", issue: paused }), { ok: false, message: "This issue was paused with work on its branch. Choose Full access to resume it." });
+});
+test("prepareStart Full access: free branch", async () => {
+  const f = fake((cmd, args) => (args.includes("show-ref") ? bad : ok(""))), L = createLoader(f.A), b = model.branchFor(issue5, "Add ring");
+  const r = await ps(L), path = "/home/u/.herdr/worktrees/forge/" + b.replace(/\//g, "-");
+  assert.deepEqual(SS(f), ["fetch -q origin main", `show-ref --verify --quiet refs/heads/${b}`, `show-ref --verify --quiet refs/heads/${b}`, `worktree add --no-track -b ${b} ${path} origin/main`]);
+  assert.equal(r.ok, true); assert.equal(r.path, path);
+});
+test("prepareStart Full access: taken branches", async () => {
+  const b = model.branchFor(issue5, "Add ring");
+  const f = fake((cmd, args) => (args.includes("show-ref") ? (args.at(-1) === `refs/heads/${b}-3` ? bad : ok("")) : args.includes("ls-remote") ? { code: 2, stdout: "", stderr: "" } : ok(""))), L = createLoader(f.A);
+  const r = await ps(L); assert.ok(r.path.endsWith(b.replace(/\//g, "-") + "-3"));
+  assert.ok(SS(f).at(-1).startsWith(`worktree add --no-track -b ${b}-3 `));
+  await assert.rejects(ps(createLoader(fake((cmd, args) => (args.includes("show-ref") ? ok("") : { code: 2, stdout: "", stderr: "" })).A)), (e) => e.message.endsWith("pick another title."));
+});
+test("prepareStart: a failed worktree add is a message", async () => {
+  const L = createLoader(fake((cmd, args) => (args.includes("show-ref") ? bad : args.includes("worktree") ? { code: 1, stdout: "", stderr: "fatal: x\n" } : ok(""))).A);
+  assert.deepEqual(await ps(L), { ok: false, message: "fatal: x" });
+});
+const fxs = JSON.parse(readFileSync(new URL("../../../engine/tests/contract/status/files.json", import.meta.url), "utf8"));
+const dr = (L, o = {}) => L.draftRun({ root: "/r", on: null, draft: { slug: "ring", design: "docs/decisions/ring.md", plan: null }, agent: claude, mode: "ask", say: () => {}, call: { changed() {} }, ...o });
+test("draftRun", async () => {
+  const mk = (run, over, engine = true) => { const f = fake(run, over); if (engine) f.store.set("forge.muster.", { ...model.musterEntry("@@files 0\n" + JSON.stringify(fxs) + "\n"), at: Date.now() }); return f; };
+  const launchCalls = (f) => f.calls.filter((c) => c.cmd === "muster");
+  const free = (extra) => (cmd, args) => (args.includes("show-ref") ? bad : args.includes("ls-remote") ? { code: 2, stdout: "", stderr: "" } : cmd === "muster" ? extra : ok(""));
+  let f = mk((cmd, args) => (args.includes("show-ref") ? ok("") : ok("")));
+  assert.ok(createLoader(f.A).musterOf(null).starts);
+  assert.match((await dr(createLoader(f.A))).message, /^The branch .* already exists/); assert.equal(launchCalls(f).length, 0);
+  f = mk(free(ok("")), undefined, false);
+  assert.match((await dr(createLoader(f.A))).message, /^Nothing on this machine/);
+  f = mk(free({ code: 1, stdout: "", stderr: "muster launch: no" }));
+  assert.equal((await dr(createLoader(f.A))).message, "no");
+  f = mk(free(ok('{"worktree": "/w"}')));
+  const before = () => f.calls.filter((c) => c.cmd === "sh" && c.args[1] === model.MUSTER_SCRIPT).length;
+  const r = await dr(createLoader(f.A)); assert.equal(r.worktree, "/w"); assert.equal(r.started, true); assert.equal(before(), 1);
+  f = mk(free(ok("not json")));
+  const r2 = await dr(createLoader(f.A)); assert.equal(r2.started, true); assert.match(r2.message, /could not be read/);
+  f = mk(free(ok("")));
+  await assert.rejects(dr(createLoader(f.A), { draft: { slug: "ring", design: "d", plan: "docs/plans/ring.md" } }));
+});

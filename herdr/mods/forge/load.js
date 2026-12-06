@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -240,6 +240,80 @@ export function createLoader(A) {
       const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(A.cache.get(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
       const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
       return { lanes: shown, errs, musterErrs };
+    },
+    async hasBranch(root, on, b) { return (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`], root, on)).ok; },
+    async onOrigin(root, on, b) { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
+      const r = await A.exec("git", [...GIT, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${b}`], { cwd: root, on });
+      if (r.code === 2) return false;
+      if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
+      return true;
+    },
+    // That machine's home: Herdr's worktree path rule is ~/.herdr/worktrees/<repo>/<branch-with-dashes> on the space's machine. Pattern: mods/worktree/main.js:136.
+    async homeOf(on) {
+      if (!on) return A.home();
+      const r = await A.exec("sh", ["-c", 'printf %s "$HOME"'], { on }); // rejects if unreachable: start()'s catch shows it
+      if (r.code !== 0 || !r.stdout.trim()) throw new Error(`can't read the home folder on ${on}`);
+      return r.stdout.trim();
+    },
+    // The answers a repo preselects, read once per repo through hooks/dev-loop.sh, the one reader of the dev-loop file. Its text is read here and run
+    // where the repo is, so a connected machine needs no forge. It cannot run: null (nothing is preselected).
+    async devLoop(root, on, scriptPath) {
+      const script = await A.exec("cat", [scriptPath]).catch(() => null);
+      const r = script?.code === 0 ? await A.exec("bash", ["-c", script.stdout], { cwd: root, on, timeout: 20000 }).catch(() => null) : null;
+      return r?.code === 0 ? { buildWith: buildWith(r.stdout), fileMode: modeOf(r.stdout) } : null;
+    },
+    // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
+    // agent: the entry the person picked; else the one on track, else the most-picked installed one (model.js pickAgent), else claude (also when the check fails).
+    async openAgent(path, task, { agent = null, on = null, track = null } = {}) {
+      agent ??= pickAgent(this.agentList(on) ?? await A.agentKinds(on).catch(() => null), track?.agents) ?? CLAUDE;
+      const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
+      A.openAgent({ folder: path, on, argv: launchArgv(agent), task: text });
+    },
+    // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent
+    // reads the work, then starts a run. Gives { ok, path, task } for the caller to open, or { ok: false, message }; errors are thrown.
+    async prepareStart({ root, on, base, repoName, issue, title, brief, alsoIssue, mode, agent, way, say }) {
+      const fromPaused = pausedBranch(issue) !== null; let branch = branchFor(issue, title);
+      if (way === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
+        if (fromPaused) return { ok: false, message: "This issue was paused with work on its branch. Choose Full access to resume it." }; // the engine would start a fresh branch from the base
+        say("Opening the agent…");
+        return { ok: true, path: root, task: { skill: "start", args: startArgs({ issue, title, brief, mode, agent: kindFor(agent.key) }) } };
+      }
+      await this.git(["fetch", "-q", "origin", "main"], root, on);
+      const has = (b) => this.hasBranch(root, on, b), onOrigin = (b) => this.onOrigin(root, on, b);
+      if (!fromPaused && await has(branch)) { // never silently reuse a branch that isn't this paused issue's: first free -2, -3, …
+        const base = branch; let n = 2;
+        for (; n <= 9; n++) { branch = `${base}-${n}`; if (!(await has(branch)) && !(await onOrigin(branch))) break; }
+        if (n > 9) throw new Error(`${base} and ${base}-2…-9 are all taken — pick another title.`);
+      }
+      say("Creating worktree…");
+      let exists = await has(branch);
+      if (fromPaused && !exists && await onOrigin(branch)) { // a paused issue from another machine: resume its work, not a fresh branch from main
+        const f = await this.git(["fetch", "-q", "origin", `${branch}:${branch}`], root, on);
+        if (!f.ok) throw new Error(`could not fetch ${branch} from origin`);
+        exists = true;
+      } else if (fromPaused && exists && await onOrigin(branch)) await this.git(["fetch", "-q", "origin", `${branch}:${branch}`], root, on); // fast-forward a stale local paused branch; a non-ff or checked-out branch is left as is
+      const path = `${await this.homeOf(on)}/.herdr/worktrees/${repoName}/${branch.replace(/\//g, "-")}`; // Herdr's worktree path rule: branch with / as -
+      const r = await A.exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, base])], { cwd: root, on });
+      if (r.code !== 0) return { ok: false, message: (r.stderr || "git worktree add failed").trim() };
+      return { ok: true, path, task: { skill: "start", args: startArgs({ issue, title, brief, alsoIssue, mode }) } };
+    },
+    // A draft's Sandboxed start: the engine makes the worktree (through its multiplexer), the card and the pane. It always runs on files, where Home can answer.
+    // The engine removes the draft it took.
+    async draftRun({ root, on, draft, agent, mode, say, call }) {
+      say("Reading the draft…");
+      const branch = draftBranch(draft.plan ? await A.readText(`${root}/${draft.plan}`, on) : null, draft.slug);
+      if (await this.hasBranch(root, on, branch) || await this.onOrigin(root, on, branch)) return { ok: false, message: `The branch ${branch} already exists. Name another in the plan's header.` }; // the engine's worktree code would reuse its work or refuse after making a card
+      const m = this.musterOf(on), from = draft.plan ? "plan" : "design", file = draft.plan ?? draft.design, title = humanize(draft.slug);
+      if (!m?.starts) return { ok: false, message: "Nothing on this machine can start a run now. Choose Full access." };
+      say("Starting the run…");
+      const [cmd, args] = musterCmd("files", runArgv({ root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? mode : null }));
+      const r = await A.exec(cmd, args, { cwd: root, on, timeout: 600000 }); // it returns once the first role has its brief
+      if (r.code !== 0) return { ok: false, message: (r.stderr || r.stdout || "The run did not start.").trim().split("\n").pop().replace(/^muster launch: /, "") };
+      let launched; try { launched = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate
+        await this.loadMuster(on, call, true); return { ok: true, started: true, worktree: null, branch, message: "The run started, but its output could not be read: open Home to find the run." };
+      }
+      await this.loadMuster(on, call, true);
+      return { ok: true, started: true, worktree: launched.worktree ?? launched.launch?.path ?? null, branch };
     },
     musterOf(on) { return musterView(A.cache.get(MUSTER + (on ?? ""))); },
     agentList(on) { return A.cache.get(AGENTS)?.[on ?? ""] ?? null; }
