@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, runArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
@@ -208,13 +208,6 @@ export default class Forge extends View {
   }
   narrow(px) { return this.w > 0 && this.w < px; } // false until the first layout reports a width
   repoName() { return (this.root ?? "").split("/").pop(); }
-  // That machine's home: Herdr's worktree path rule is ~/.herdr/worktrees/<repo>/<branch-with-dashes> on the space's machine. Pattern: mods/worktree/main.js:136.
-  async homeOn() {
-    if (!this.on) return home();
-    const r = await exec("sh", ["-c", 'printf %s "$HOME"'], { on: this.on }); // rejects if unreachable: start()'s catch shows it
-    if (r.code !== 0 || !r.stdout.trim()) throw new Error(`can't read the home folder on ${this.on}`);
-    return r.stdout.trim();
-  }
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
@@ -305,12 +298,7 @@ export default class Forge extends View {
   }
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
   // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
-  async openAgent(path, task, { agent = null, on = this.on, track = null } = {}) {
-    agent ??= pickAgent(this.core.agentList(on) ?? await knownAgents({ on }).catch(() => null), track?.agents) ?? CLAUDE;
-    const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
-    const space = this.spaceAt(path, on), argv = launchArgv(agent);
-    if (space) run("tab.new", { space: space.id, argv, task: text }); else run("space.new", { folder: path, machine: on ?? "", argv, task: text });
-  }
+  openAgent(path, task, { agent = null, on = this.on, track = null } = {}) { return this.core.openAgent(path, task, { agent, on, track }); }
   // The open space of a checkout or worktree (model.js spaceFor): by its terminals, not only its folder, so a row or button never opens a second space for a track that has one.
   spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.core.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
   openGitHub(url) { exec("open", [url]); }
@@ -329,24 +317,22 @@ export default class Forge extends View {
   }
   // The next verb for a track, run by an agent in that worktree.
   next(t, ctx = { root: this.root, on: this.on }) {
-    if (!t.path) return { label: "Open PR", go: () => this.openGitHub(t.pr.url) };
-    const a = lead(t); // blocked first, then working: the same pick as the row's chip and reason
-    if (a?.status === "blocked") return { label: "Answer", go: () => run("agent.focus", { terminal: a.address }) };
-    if (a?.status === "working") return { label: "Open tab", go: () => run("agent.focus", { terminal: a.address }) };
-    if (t.merged) { // Herdr's own Remove worktree dialog closes the space it is given — only when this track has one (mods/worktree/main.js:2 documents {space, folder?, action}); otherwise an agent removes it
+    const s = nextStep(t);
+    if (s.kind === "pr") return { label: s.label, go: () => this.openGitHub(s.url) };
+    if (s.kind === "focus") return { label: s.label, go: () => run("agent.focus", { terminal: s.address }) };
+    if (s.kind === "remove") { // Herdr's own Remove worktree dialog closes the space it is given — only when this track has one (mods/worktree/main.js:2 documents {space, folder?, action}); otherwise an agent removes it
       const sp = this.spaceAt(t.path, ctx.on);
       // that dialog can --force, so offer it only for a clean worktree; a dirty one goes to the agent, which never forces
-      return { label: "Remove worktree", go: async () => { const st = sp ? await this.git(["status", "--porcelain"], t.path, ctx.on) : null; return st?.ok && !st.out ? openOverlay({ mod: "worktree", props: { action: "remove", space: sp.id, folder: t.path }, kind: "dialog" })
-        : this.openAgent(ctx.root, `This branch is merged. Run: git worktree remove "${t.path}" (never --force; if it refuses, say why and stop), then git branch -d ${t.branch} (never -D). Then stop.`, { on: ctx.on, track: t }); } };
+      return { label: s.label, go: async () => { const st = sp ? await this.git(["status", "--porcelain"], t.path, ctx.on) : null; return st?.ok && !st.out ? openOverlay({ mod: "worktree", props: { action: "remove", space: sp.id, folder: t.path }, kind: "dialog" })
+        : this.openAgent(ctx.root, s.task, { on: ctx.on, track: t }); } };
     }
-    // /forge:start is the only begin verb: it reads the branch and routes (debug / brainstorm / plan / build / review); the label is for the human.
-    return { label: nextLabel(t), pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(t.path, { skill: "start" }, { agent, on: ctx.on, track: t }) };
+    return { label: s.label, pick: { on: ctx.on, track: t }, go: (_cx, agent) => this.openAgent(s.path, s.task, { agent, on: ctx.on, track: t }) };
   }
   draftStart(d, root, on, mode = null) { // /forge:plan moves the uncommitted draft into a fresh worktree; /forge:start would not see it there. mode: the Start dialog's pick
-    const args = `${d.plan ? `${d.design ?? d.plan} — the plan ${d.plan} is already written: skip authoring and go straight to the build` : d.design}${mode ? ` --mode ${mode} --build-with full-access` : ""}`;
-    return { label: d.plan ? "Dispatch" : "Plan", pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, { skill: "plan", args }, { agent, on }) };
+    const s = draftStep(d, mode);
+    return { label: s.label, pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, s.task, { agent, on }) };
   }
-  designStart(it) { return { label: "Write the design", pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, { skill: "brainstorm", args: designArgs(it.needed.issue) }, { agent, on: it.on }) }; } // Full access, in the main checkout: the skill starts a run for the approved design with --issue
+  designStart(it) { const s = designStep(it); return { label: s.label, pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, s.task, { agent, on: it.on }) }; } // Full access, in the main checkout: the skill starts a run for the approved design with --issue
   // A draft's button asks "Where does it work?" (in the Start dialog) only where a run can be started; elsewhere it starts as before.
   draftAct(d, root, on) {
     const ds = this.draftStart(d, root, on), agent = pickAgent(this.core.agentList(on)) ?? CLAUDE;
@@ -744,11 +730,10 @@ export default class Forge extends View {
   // where the repo is, so a connected machine needs no forge. It cannot run: nothing is preselected (Full access, Ask).
   async loadBuildWith(root, on, cx) {
     const key = `${on ?? ""}:${root}`; if (this.bwFor === key) return; this.bwFor = key; this.buildWith = null; this.fileMode = null;
-    const script = await exec("cat", [`${appHome()}/mods/forge/../../../hooks/dev-loop.sh`]).catch(() => null); // mods/forge is a link into the forge checkout
-    const r = script?.code === 0 ? await exec("bash", ["-c", script.stdout], { cwd: root, on, timeout: 20000 }).catch(() => null) : null;
+    const r = await this.core.devLoop(root, on, `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`); // mods/forge is a link into the forge checkout
     if (this.bwFor !== key) return; // another repo was picked meanwhile
     if (this.launching) { this.bwFor = null; return; } // Start runs with the answers that were on the screen; a failed start reads again
-    if (r?.code === 0) { this.buildWith = buildWith(r.stdout); this.fileMode = modeOf(r.stdout); }
+    if (r) { this.buildWith = r.buildWith; this.fileMode = r.fileMode; }
     cx.notify();
   }
   startAgent() { return pickAgent(this.core.agentList(this.on)) ?? CLAUDE; } // the agent the Start button names
@@ -757,24 +742,6 @@ export default class Forge extends View {
     return startWay({ muster: this.core.musterOf(this.on)?.starts, startKind: kindFor(this.startAgent().key), kind: kindFor(agent.key), pick: this.wayPick, line: this.buildWith });
   }
   modeNow() { return modeFor(this.modePick, this.fileMode); } // the mode Start runs with: the person's pick, else the repo's mode: line, else ask
-  // A draft's run start: the engine makes the worktree (through its multiplexer), the card and the pane, so Home makes none. Home opens the track pane
-  // on the worktree the launch names. It passes the mode picked in the dialog. The engine removes the draft it took.
-  // It always runs on files, where Home can answer: with only Hermes answering, no run start is offered.
-  async startRun(cx, { from, file, branch, title, agent }) {
-    const m = this.core.musterOf(this.on), say = (s) => { this.busy = s; cx.notify(); };
-    if (!m?.starts) return say("Nothing on this machine can start a run now. Choose Full access.");
-    say("Starting the run…");
-    const [cmd, args] = musterCmd("files", runArgv({ root: this.root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? this.modeNow() : null }));
-    const r = await exec(cmd, args, { cwd: this.root, on: this.on, timeout: 600000 }); // it returns once the first role has its brief
-    if (r.code !== 0) return say((r.stderr || r.stdout || "The run did not start.").trim().split("\n").pop().replace(/^muster launch: /, ""));
-    let run; try { run = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate
-      await this.core.loadMuster(this.on, callOf(cx), true); this.runStarted = true; return say("The run started, but its output could not be read: open Home to find the run.");
-    }
-    const wt = run.worktree ?? run.launch?.path;
-    await this.core.loadMuster(this.on, callOf(cx), true);
-    if (wt) this.openTrack(wt, branch);
-    this.dismiss();
-  }
   // The track pane beside the pane the run start opened. With no Herdr space on that worktree (another multiplexer), a tab of its own.
   openTrack(wt, name) {
     const p = { view: "track", track: wt, root: this.root, on: this.on }, sp = this.spaceAt(wt, this.on), tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id));
@@ -803,48 +770,19 @@ export default class Forge extends View {
     if (!title) { this.busy = "Pick an issue or type a title."; cx.notify(); return; }
     if (!this.root) { this.busy = "No git repo here."; cx.notify(); return; }
     try {
-      let branch = branchFor(issue, title);
       this.busy = "Checking the branch…"; cx.notify();
       const list = await knownAgents({ on: this.on }); // before worktree add: an unreachable machine fails here, not after the worktree exists (a cached answer may pass; worktree add then fails with nothing made)
       const agent = picked ?? pickAgent(this.core.agentList(this.on)) ?? pickAgent(list) ?? CLAUDE; // picked: from the Start button's menu; else the list its ▾ label came from (the button launches the agent it names), else this fresh one
-      const way = this.wayNow(agent), fromPaused = pausedBranch(issue) !== null, mode = this.modeNow(), extra = this.startFrom === "issue" ? "" : this.brief.value().trim();
+      const way = this.wayNow(agent), mode = this.modeNow(), extra = this.startFrom === "issue" ? "" : this.brief.value().trim();
       if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
-      if (way.key === "sandboxed") { // Sandboxed: an agent tab in the main checkout reads the work, then starts a run for it. /forge:start makes no worktree first, so a run start leaves none behind
-        if (fromPaused) { this.busy = "This issue was paused with work on its branch. Choose Full access to resume it."; cx.notify(); return; } // the engine would start a fresh branch from the base
-        this.busy = "Opening the agent…"; cx.notify();
-        await this.openAgent(this.root, { skill: "start", args: startArgs({ issue, title, brief: extra, mode, agent: kindFor(agent.key) }) }, { agent });
-        this.dismiss(); return;
-      }
-      await this.git(["fetch", "-q", "origin", "main"]);
-      const has = (b) => this.hasBranch(b), onOrigin = (b) => this.onOrigin(b);
-      if (!fromPaused && await has(branch)) { // never silently reuse a branch that isn't this paused issue's: first free -2, -3, …
-        const base = branch; let n = 2;
-        for (; n <= 9; n++) { branch = `${base}-${n}`; if (!(await has(branch)) && !(await onOrigin(branch))) break; }
-        if (n > 9) throw new Error(`${base} and ${base}-2…-9 are all taken — pick another title.`);
-      }
-      this.busy = "Creating worktree…"; cx.notify();
-      let exists = await has(branch);
-      if (fromPaused && !exists && await onOrigin(branch)) { // a paused issue from another machine: resume its work, not a fresh branch from main
-        const f = await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]);
-        if (!f.ok) throw new Error(`could not fetch ${branch} from origin`);
-        exists = true;
-      } else if (fromPaused && exists && await onOrigin(branch)) await this.git(["fetch", "-q", "origin", `${branch}:${branch}`]); // fast-forward a stale local paused branch; a non-ff or checked-out branch is left as is
-      const path = `${await this.homeOn()}/.herdr/worktrees/${this.repoName()}/${branch.replace(/\//g, "-")}`; // Herdr's worktree path rule: branch with / as -
-      const r = await exec("git", [...GIT, "worktree", "add", ...(exists ? [path, branch] : ["--no-track", "-b", branch, path, this.base])], { cwd: this.root, on: this.on });
-      if (r.code !== 0) { this.busy = (r.stderr || "git worktree add failed").trim(); cx.notify(); return; }
-      const task = { skill: "start", args: startArgs({ issue, title, brief: extra, alsoIssue: this.alsoIssue, mode }) };
-      const hadSpace = !!this.spaceAt(path, this.on); // only a fresh space.new focuses the new space; an existing one goes through tab.new, whose focus is undocumented
-      await this.openAgent(path, task, { agent });
-      if (!hadSpace) run("pane.split", { direction: "right", mod: "forge", props: { view: "track", track: path, root: this.root, on: this.on } }); // run() returns no ids: this splits the focused pane, which openAgent's space.new/tab.new just made
+      const say = (s) => { this.busy = s; cx.notify(); };
+      const p = await this.core.prepareStart({ root: this.root, on: this.on, base: this.base, repoName: this.repoName(), issue, title, brief: extra, alsoIssue: this.alsoIssue, mode, agent, way: way.key, say });
+      if (!p.ok) { say(p.message); return; }
+      const hadSpace = way.key === "sandboxed" || !!this.spaceAt(p.path, this.on); // only a fresh space.new focuses the new space; an existing one goes through tab.new, whose focus is undocumented. Sandboxed never splits a track pane
+      await this.openAgent(p.path, p.task, { agent });
+      if (!hadSpace) run("pane.split", { direction: "right", mod: "forge", props: { view: "track", track: p.path, root: this.root, on: this.on } }); // run() returns no ids: this splits the focused pane, which openAgent's space.new/tab.new just made
       this.dismiss();
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
-  }
-  async hasBranch(b) { return (await this.git(["show-ref", "--verify", "--quiet", `refs/heads/${b}`])).ok; }
-  async onOrigin(b) { // exit 2 = no such branch; anything else non-zero (network, auth) must not pass for "absent"
-    const r = await exec("git", [...GIT, "ls-remote", "--exit-code", "--heads", "origin", `refs/heads/${b}`], { cwd: this.root, on: this.on });
-    if (r.code === 2) return false;
-    if (r.code !== 0) throw new Error(`can't check origin for ${b}: ${(r.stderr || "git ls-remote failed").trim()}`);
-    return true;
   }
   // A draft's start: Full access runs what the row's button ran before; Sandboxed starts from the draft's plan, else its design.
   async startDraft(cx, picked) {
@@ -852,10 +790,11 @@ export default class Forge extends View {
     if (way.refused) { this.busy = REFUSED; cx.notify(); return; }
     try {
       if (way.key === "full-access") { this.busy = "Opening the agent…"; cx.notify(); await this.draftStart(d, this.root, this.on, this.modeNow()).go(cx, agent); this.dismiss(); return; }
-      this.busy = "Reading the draft…"; cx.notify();
-      const branch = draftBranch(d.plan ? await readTextFile(`${this.root}/${d.plan}`, { on: this.on }) : null, d.slug);
-      if (await this.hasBranch(branch) || await this.onOrigin(branch)) { this.busy = `The branch ${branch} already exists. Name another in the plan's header.`; cx.notify(); return; } // the engine's worktree code would reuse its work or refuse after making a card
-      await this.startRun(cx, { from: d.plan ? "plan" : "design", file: d.plan ?? d.design, branch, title: humanize(d.slug), agent });
+      const say = (s) => { this.busy = s; cx.notify(); };
+      const r = await this.core.draftRun({ root: this.root, on: this.on, draft: d, agent, mode: this.modeNow(), say, call: callOf(cx) });
+      if (r.message) { if (r.started) this.runStarted = true; say(r.message); return; } // a refusal, or a run that started with output that could not be read: a second Start would launch a duplicate
+      if (r.worktree) this.openTrack(r.worktree, r.branch);
+      this.dismiss();
     } catch (e) { this.busy = String(e?.message ?? e); cx.notify(); }
   }
   dismiss() { if (props().overlay) closeOverlay(props().overlay); } // only the overlay closes; the tab-mounted view (scriptable check) never runs tab.close. NOT named close(): close(cx) is Herdr's lifecycle hook, called when this tab or pane goes

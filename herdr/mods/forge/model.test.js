@@ -697,7 +697,8 @@ test("Start dialog: no file fields, and a start from an issue or a brief always 
   const main = readFileSync(new URL("./main.js", import.meta.url), "utf8"), model = readFileSync(new URL("./model.js", import.meta.url), "utf8");
   assert.doesNotMatch(main, /\b(startsFrom|handOffGap|docFor|HAND_OVER|designDoc|planDoc|writeBrief|handOffInput|fromNow|fillDocs)\b/);
   assert.doesNotMatch(model, /export (const|function) (startsFrom|handOffGap|docFor|HAND_OVER)\b/);
-  assert.equal((main.match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
+  assert.equal((main.match(/startArgs\(/g) ?? []).length, 0);
+  assert.equal((readFileSync(new URL("./load.js", import.meta.url), "utf8").match(/startArgs\(/g) ?? []).length, 2); // Full access and Sandboxed
   assert.match(main, /MODES\.map\(/); assert.match(main, /WAYS\.map\(/);
   assert.doesNotMatch(main, /\bwayOf\(/); assert.doesNotMatch(main, /cannot start a run/); assert.match(main, /startWay\(/);
   assert.doesNotMatch(main, /tally-dev-loop/); assert.match(main, /hooks\/dev-loop\.sh/);

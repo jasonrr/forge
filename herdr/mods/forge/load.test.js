@@ -281,7 +281,8 @@ test("main.js keeps no copy of the loader's base", () => {
   const text = src("./main.js");
   for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
   for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
-  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/]) assert.match(text, re);
+  for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
+  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /nextStep\(/, /draftStep\(/, /designStep\(/]) assert.match(text, re);
   assert.match(text, /from "\.\/load\.js"/);
   assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
   assert.deepEqual(unimported("./main.js", model, "./model.js"), []);
