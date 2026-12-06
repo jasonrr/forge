@@ -280,6 +280,8 @@ function unimported(file, mod, from) {
 test("main.js keeps no copy of the loader's base", () => {
   const text = src("./main.js");
   for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
+  for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
+  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/]) assert.match(text, re);
   assert.match(text, /from "\.\/load\.js"/);
   assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
   assert.deepEqual(unimported("./main.js", model, "./model.js"), []);

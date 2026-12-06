@@ -5,8 +5,8 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { nextLabel, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, homeGroups, DONE_WINDOW_MS, musterErrors, repoFor, spaceFor, homeRow, backlogRow, labelNames, withLabels, labelCounts, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, runArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
-import { createLoader, GH_TTL, DAY, oneByOne, emptyData, MUSTER, CLAUDE } from "./load.js";
+import { nextLabel, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, taskFor, launchArgv, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, startWay, REFUSED, modeFor, sandboxedLine, startArgs, runArgv, humanize, draftBranch, ownsTree, designArgs } from "./model.js";
+import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
 const OVERLAY = 720; // the Start dialog, px square; mod.json "overlay" (the mod.open path) must say the same — JSON, so it cannot import this
@@ -41,7 +41,12 @@ const herdrAdapter = (view) => ({
   cache: { get: shared, set: setShared },
   home,
   readText: (path, on = null) => readTextFile(path, { on }),
-  folders: async () => ({ groups: [], machines: [], ready: true }), // Task 4 fills this
+  folders: async () => {
+    const groups = [], ps = panes(), ss = spaces(); // a space's folder is often the home folder; where its terminals sit names the repo
+    for (const s of ss) { const tabs = new Set((s.tabs ?? []).map((tb) => tb.id)); for (const f of new Set([s.folder, ...ps.filter((p) => tabs.has(p.tab)).map((p) => p.cwd)])) if (f) groups.push({ on: s.machine || null, paths: [f] }); }
+    groups.push(...await localFolders({ readText: (p) => readTextFile(p), readdir }, home(), `${appHome()}/forge-repos`));
+    return { groups, machines: ss.map((s) => s.machine ?? null), ready: ss.length > 0 };
+  },
   agents: (on) => agentRows(on),
   agentKinds: (on, call) => (call?.cx ? Promise.race([knownAgents({ on }), call.cx.sleep(30000).then(() => null)]) : knownAgents({ on })),
   openAgent: ({ folder, on, argv, task }) => { const space = view.spaceAt(folder, on); if (space) run("tab.new", { space: space.id, argv, task }); else run("space.new", { folder, machine: on ?? "", argv, task }); },
@@ -56,17 +61,15 @@ export default class Forge extends View {
     this.filter = "all"; this.labels = []; this.shown = 50; this.error = null; this.menu = null; // each view is its own copy of the mod, so these never collide; menu: the launch menu open in this copy (an agentMenu id), one at a time
     this.search = InputState.new({ placeholder: "Search" });
     this.search.on("change", (_e, cx) => cx.notify());
-    this.repos = []; this.found = { assigned: [], paused: [], merged: [] }; this.homeErr = null; this.meBy = {}; this.loaded = false; // Home: every repo; meBy: gh login per machine
-    this.issuesFor = {}; this.hereErr = null; // Home: when the shown repo's backlog was last fetched, per repo
     const r = this.route();
     if (r === "moved") return; // an old docked copy: no git or gh work
     if (r === "home") { // Home spans every repo: no this.root, no this.here
       this.initAsk(); this.cur = null; this.order = []; this.doneOpen = false; this.scroll = ScrollHandle.new(); // Home's selection (a row key), the rows in screen order, the Done fold, the list's scroll
       this.keys = cx.focus_handle(); this.reveal = false;
       cx.spawn(async (cx) => { await cx.sleep(100); if (focused()?.terminal) return; try { this.keys.focus(); } catch {} }); // Home takes the keyboard once its first render has attached the handle (track_focus), unless a terminal has it (a Home restored in a background tab must not take the keys from the terminal in front); otherwise the first click does (root on_mouse_down)
-      this.seedHome();
+      this.core.seedHome();
       this.refreshHome(cx);
-      cx.timer.every(GH_TTL, (cx) => { if (!this.refreshing) this.refreshHome(cx); });
+      cx.timer.every(GH_TTL, (cx) => { if (!this.core.refreshing) this.refreshHome(cx); });
       return;
     }
     if (!props()?.root) {
@@ -152,120 +155,23 @@ export default class Forge extends View {
       } finally { if (seq === this.seq) this.refreshing = false; } // a superseded refresh must not clear the newer one's flag
     });
   }
-  // Repos = git roots behind open spaces (any machine) ∪ ~/.herdr/worktrees/* ∪ the paths listed in ~/.config/herdr-app/forge-repos
-  // (one per line, # comments, ~ allowed; this computer only), deduped by machine + git common dir. The list keeps a repo on Home with no space or worktree open.
-  // A rejected exec (unreachable machine, missing folder) is "unknown", not "not a repo": refreshHome keeps that machine's previous repos.
-  async discoverRepos() {
-    const seen = new Map(), unreachable = new Set(), tried = new Set();
-    const add = async (cwd, on) => {
-      const k = `${on ?? ""}\n${cwd}`; if (tried.has(k)) return false; tried.add(k);
-      const r = await this.git(["rev-parse", "--path-format=absolute", "--git-common-dir"], cwd, on);
-      if (r.failed && on && !unreachable.has(on) && !(await exec("true", [], { on }).then(() => true, () => false))) unreachable.add(on); // a rejected exec is also a deleted folder: only a machine that answers nothing is unreachable (else its other repos would sit on stale data)
-      if (!r.ok) return false;
-      const root = r.out.replace(/\/\.git$/, ""); seen.set(`${on ?? ""}\n${root}`, { root, on: on ?? null }); return true;
-    };
-    const base = `${home()}/.herdr/worktrees`, local = [], remote = {};
-    const ps = panes(); // a space's folder is often the home folder; where its terminals sit names the repo (add() skips a folder already tried)
-    for (const s of spaces()) { const tabs = new Set((s.tabs ?? []).map((tb) => tb.id)); for (const f of new Set([s.folder, ...ps.filter((p) => tabs.has(p.tab)).map((p) => p.cwd)])) if (f) (s.machine ? (remote[s.machine] ??= []) : local).push(f); }
-    const listed = (await readTextFile(`${appHome()}/forge-repos`).catch(() => null)) ?? "";
-    for (const line of listed.split("\n")) { const p = line.replace(/#.*/, "").trim(); if (p) local.push(p.replace(/^~(?=\/|$)/, home())); }
-    const wtDir = async (e) => {
-      const p = `${base}/${e.name}`;
-      if (await add(p, null)) return; // a symlink to a repo, or a repo itself
-      for (const k of await readdir(p, { withFileTypes: true }).catch(() => [])) if (k.isDirectory() && await add(`${p}/${k.name}`, null)) break; // a folder of worktrees: any one names the repo
-    };
-    await Promise.all([ // this computer all at once; each remote machine one exec at a time (it caps concurrent execs)
-      ...local.map((p) => add(p, null)), ...(await readdir(base, { withFileTypes: true }).catch(() => [])).map(wtDir),
-      ...Object.entries(remote).map(([m, fs]) => oneByOne(fs.map((f) => () => add(f, m)))),
-    ]);
-    const name = (r) => `${r.root.split("/").pop()}\n${r.root}\n${r.on ?? ""}`; // a stable order, whatever answered first
-    return { repos: [...seen.values()].sort((a, b) => (name(a) < name(b) ? -1 : 1)), unreachable };
-  }
   refreshHome(cx) {
     cx.spawn(async (cx) => {
-      this.homeIssues(cx); // from the snapshot's repos: the shown repo's backlog does not wait for discovery
-      if (this.refreshing) return; this.refreshing = true;
-      this.archiveErr = null; // a stale failure line goes away on the next refresh
-      const forced = this.core.force; // a click during a running refresh is honoured by a forced run right after it (finally)
-      try {
-        const { repos, unreachable } = await this.discoverRepos(), slots = [], out = [];
-        const noSpaces = !spaces().length; // the layout has not loaded yet (a restored Home tab at app start): a local repo known only through its space would vanish for one tick
-        for (const r of this.repos) if (!repos.some((x) => x.root === r.root && x.on === r.on)) {
-          if (r.on && (unreachable.has(r.on) || !spaces().some((s) => (s.machine ?? null) === r.on))) repos.push({ root: r.root, on: r.on, stale: true });
-          else if (!r.on && noSpaces) repos.push({ root: r.root, on: null }); // loads normally: the path is on this computer
-        }
-        const load = async (repo) => { // PR lists come from the shared cache
-          const { root, on, stale } = repo, i = repos.indexOf(repo), put = (v) => { slots[i] = v; out.length = 0; out.push(...slots.filter(Boolean)); }; // out keeps discovery's order, whatever finishes first
-          const prev = this.repos.find((r) => r.root === root && r.on === on)?.data ?? emptyData();
-          if (stale) { put({ root, on, data: prev, error: `can't reach ${on} — showing the last data` }); return; }
-          const r = await this.core.loadRepo(root, on, prev);
-          put({ root, on, data: r.ok ? { ...r, prs: r.prs ?? prev.prs } : prev, error: r.ok ? (r.prs ? null : "gh unavailable — PRs may be stale") : r.error });
-          if (r.ok) this.core.saveRepo(root, on, r, r.base);
-          if (!this.loaded) { this.repos = [...out]; cx.notify(); } // very first load (no snapshot): show each repo as it arrives
-        };
-        const sinceDay = new Date(Date.now() - DONE_WINDOW_MS).toISOString().slice(0, 10);
-        const search = (key, args, map) => this.core.cachedGh(key, ["search", ...args], home(), null, undefined, map);
-        const issueFields = "repository,number,title,url,labels,createdAt"; // no body (the cache persists) except the paused search, which keeps only its Branch line
-        const [[assigned, paused, merged]] = await Promise.all([ // this computer in parallel; each remote machine one exec at a time
-          Promise.all([search("s:assigned", ["issues", "--assignee", "@me", "--state", "open", "--limit", "100", "--json", issueFields]),
-            // key s:paused2: a row saved under s:paused has no body and would read as not paused
-            search("s:paused2", ["issues", "--author", "@me", "--label", "paused", "--state", "open", "--limit", "100", "--json", issueFields + ",body"], (rows) => rows.map((row) => ({ ...row, body: /^Branch: `[^`\s]+`.*$/m.exec(row.body ?? "")?.[0] ?? "" }))),
-            search("s:merged", ["prs", "--author", "@me", "--merged-at", `>=${sinceDay}`, "--limit", "100", "--json", "repository,number,title,url,closedAt"])]),
-          ...repos.filter((r) => !r.on).map(load),
-          ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
-        ]);
-        this.repos = out;
-        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged };
-        this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
-        const meBy = {};
-        for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.core.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
-        this.meBy = meBy; this.loaded = true;
-        this.saveHome();
-        cx.notify();
-        const asked = new Set(); // each machine's agent list, one machine at a time and after Home's data is drawn; a machine that did not answer is not asked
-        for (const r of out) { const m = r.on ?? null; if (asked.has(m) || (m && unreachable.has(m)) || r.error?.startsWith("can't reach")) continue; asked.add(m); await this.core.loadAgentKinds(m, callOf(cx)); await this.core.loadMuster(m, callOf(cx)); }
-        this.homeIssues(cx); // a repo the snapshot did not know yet; after the agent checks, so its gh call never overlaps one on a remote
-        cx.notify();
-        this.core.warmIssues(out.filter((r) => !r.error)); // not awaited: the refresh is done, this trickles behind it
-        if (spaces().length && !unreachable.size) this.prune(out); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
-      } finally { this.refreshing = false; if (forced) this.core.force = false; this.syncBadge(null, true); cx.notify(); if (this.core.force) this.refreshHome(cx); } // a Refresh pressed during this run: honour it now, not at the next tick (the button is a spinner until then)
+      const running = this.core.refreshing; // a call while a refresh runs only asks for the backlog (the core returns null): no badge, no redraw, no re-run, as before
+      if (!running) this.archiveErr = null; // a stale failure line goes away on the next refresh
+      let r = null;
+      try { r = await this.core.refreshHome(callOf(cx), this.hereRepo()); }
+      finally { if (!running) { this.syncBadge(null, true); cx.notify(); if (this.core.force) this.refreshHome(cx); } } // on every exit, a throw too: a Refresh pressed during this run is honoured now, not at the next tick (the button is a spinner until then)
+      if (r && spaces().length && !r.unreachable.size) this.prune(r.repos); // only on a full picture: a loading layout or an unreachable machine hides repos that are still there
     });
-  }
-  // Home's last result in shared.json, so a new Home tab paints at once and refreshes behind it: the repo list here, each repo's data
-  // under its own key (saveRepo), PR lists read back from their gh cache entries, whatever their age.
-  // ponytail: one snapshot for all Home copies; the last refresh to finish wins, which is fine — they read the same sources.
-  saveHome() {
-    const v = { repos: this.repos.map(({ root, on, error }) => ({ root, on, error })), found: this.found, meBy: this.meBy };
-    if (JSON.stringify(shared("forge.home")) !== JSON.stringify(v)) setShared("forge.home", v);
-  }
-  seedHome() {
-    const h = shared("forge.home"); if (!h?.repos) return;
-    this.repos = h.repos.map((r) => ({ root: r.root, on: r.on ?? null, error: r.error ?? null, data: this.core.snap(r.root, r.on)?.data ?? { ...emptyData(), ...r.data } })); // r.data: a snapshot written before repos had their own keys
-    this.found = h.found ?? this.found; this.meBy = h.meBy ?? {}; this.loaded = true;
   }
   // The repo Home is shown in: the one behind the space it was opened in (it is the active space whenever Home is on screen).
   // A space with terminals in several repos: the repo most of them sit in (ties: the first), so one `cd` elsewhere does not flip the backlog.
   hereRepo() {
-    const known = this.repos.map((r) => ({ root: r.root, on: r.on, worktrees: r.data.worktrees })), { cwd, machine } = location(), sp = spaces().find((s) => s.active);
+    const known = this.core.repos.map((r) => ({ root: r.root, on: r.on, worktrees: r.data.worktrees })), { cwd, machine } = location(), sp = spaces().find((s) => s.active);
     const tabs = new Set((sp?.tabs ?? []).map((tb) => tb.id)), tally = new Map();
     for (const p of panes()) if (tabs.has(p.tab) && p.cwd) { const r = repoFor(known, p.cwd, machine); if (r) tally.set(r, (tally.get(r) ?? 0) + 1); }
     return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0] ?? repoFor(known, cwd, machine);
-  }
-  // Its open issues, refetched at most once per GH_TTL; Home renders them from the shared copy (loadIssues writes it).
-  // ponytail: a Home tab left open in the background keeps the active space's repo warm (one gh call a minute), which also makes Backlog and Start open fresh there.
-  homeIssues(cx) {
-    const h = this.hereRepo(); if (!h) return;
-    const k = this.core.issuesKey(h.on, h.root); if (Date.now() - (this.issuesFor[k] ?? 0) < GH_TTL - 1000) return;
-    this.issuesFor[k] = Date.now();
-    cx.spawn(async (cx) => { const got = await this.core.loadIssues(h.root, h.on); if (!got) this.issuesFor[k] = 0; this.hereErr = got ? null : "gh unavailable — the backlog may be stale"; cx.notify(); });
-  }
-  homeModel() { // live: agents() changes re-render this view by themselves
-    const repos = this.repos.map(({ root, on, data }) => {
-      const ag = agentRows(on), mu = this.core.musterOf(on);
-      return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs ?? [], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
-    });
-    const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.core.musterOf(m || null)]).filter(([, v]) => v));
-    return homeGroups({ repos, muster, ...this.found });
   }
   needIssues() { const r = this.route(); return r === "backlog" || r === "start"; }
   // One loop per docs/ dir (main root + each linked worktree); the set restarts only when the path list changes. A missing dir rejects: wait and retry while the set is current.
@@ -406,7 +312,7 @@ export default class Forge extends View {
     if (space) run("tab.new", { space: space.id, argv, task: text }); else run("space.new", { folder: path, machine: on ?? "", argv, task: text });
   }
   // The open space of a checkout or worktree (model.js spaceFor): by its terminals, not only its folder, so a row or button never opens a second space for a track that has one.
-  spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
+  spaceAt(path, on) { return spaceFor(spaces(), panes(), [...this.data.worktrees, ...this.core.repos.flatMap((r) => r.data.worktrees)].map((w) => w.path), path, on); }
   openGitHub(url) { exec("open", [url]); }
   openHome() { // one Home: select the open one (by the name openHome gives it, on any space) before making another
     const open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === "Forge");
@@ -510,7 +416,7 @@ export default class Forge extends View {
   // forced every GH_TTL: the badge is global, so another Home copy that closed (close() clears it) is repaired within a minute.
   // A failed source means the count is unknown, not zero: keep the last badge.
   syncBadge(n = null, force = false) {
-    if (!this.loaded) return;
+    if (!this.core.loaded) return;
     if (n === null) { const v = this.homeView(); if (v.errs.length) return; n = v.lanes.find((l) => l.key === "needs")?.rows.length ?? 0; }
     if (!force && n === this.badge) return;
     this.badge = n; setBadge(n ? String(n) : null);
@@ -518,7 +424,7 @@ export default class Forge extends View {
 
   // Home as lanes of rows (model.js homeRow / backlogRow), each with its one action. order: the rows top to bottom, as j/k walk them.
   homeView() {
-    const groups = this.homeModel(), now = Date.now(), here = this.hereRepo(), BACKLOG_ROWS = 8;
+    const here = this.hereRepo(), v = this.core.homeLanes(here), now = Date.now();
     const act = (g, it) => {
       if (it.needed) return it.root ? this.designStart(it) : null;
       if (g.key === "planned") return it.root ? { label: it.paused ? "Resume" : "Start", go: () => this.openStart(it.issue.number, it.root, it.on) } : null;
@@ -526,28 +432,15 @@ export default class Forge extends View {
       return it.path ? this.next(it, { root: it.root, on: it.on }) : null;
     };
     const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
-    const lanes = groups.filter((g) => this.loaded || g.key !== "done") // Done needs this.meBy: hidden until the first load ends
-      .map((g) => ({ key: g.key, title: g.title, count: g.items.length, rows: g.items.map((it) => {
-        const row = homeRow(g.key, it, now); // a run row never runs next(): that would start a second agent in the engine's worktree
-        const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
-        const drop = archivable(it.run, it.requests ?? []) ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
-        return { ...row, on: it.on ?? null, run: it.run ?? null, act: ask ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
-      }) }));
-    if (here) { // the shown repo's backlog, minus what is already a track or listed under Up next
-      const cached = shared(this.core.issuesKey(here.on, here.root))?.data;
-      const skip = new Set(groups.flatMap((g) => g.items).filter((it) => it.root === here.root && (it.on ?? null) === here.on).flatMap((it) => (it.issue ? [it.issue.number] : it.merged ? [] : it.issues ?? [])));
-      const open = (cached ?? []).filter((i) => !skip.has(i.number) && pausedBranch(i) === null);
-      const name = here.root.split("/").pop(), lane = { key: "backlog", title: `Backlog · ${here.on ? `${name} @ ${here.on}` : name}`, here, loading: !cached, count: open.length,
-        rows: open.slice(0, BACKLOG_ROWS).map((i) => ({ ...backlogRow(i, now), act: { label: "Start", go: () => this.openStart(i.number, here.root, here.on) }, jump: null })) };
-      const p = lanes.findIndex((l) => l.key === "planned");
-      lanes.splice(p < 0 ? lanes.length : p + 1, 0, lane);
-    }
-    const errs = [this.homeErr, here ? this.hereErr : null, ...this.repos.filter((r) => r.error).map((r) => { const n = r.root.split("/").pop(); return `${r.on ? `${n} @ ${r.on}` : n}: ${r.error}`; })].filter(Boolean); // every source that failed, for the one header indicator (hereErr only while its backlog is shown: a stale one would also freeze the badge)
-    const musterErrs = [...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => musterErrors(shared(MUSTER + m)).map((e) => (m ? `${e} @ ${m}` : e)));
-    const shown = lanes.filter((l) => l.key === "needs" || l.key === "backlog" || l.rows.length || errs.length); // an empty lane is not drawn, unless a source failed: then empty may only mean "could not load", and the lane says so
-    return { lanes: shown, errs, musterErrs, order: shown.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
+    const lanes = v.lanes.map((lane) => ({ ...lane, rows: lane.rows.map((row) => {
+      if (lane.key === "backlog") return { ...row, act: { label: "Start", go: () => this.openStart(row.issue.number, here.root, here.on) }, jump: null };
+      const it = row.item, g = { key: lane.key }; // a run row never runs next(): that would start a second agent in the engine's worktree
+      const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
+      const drop = archivable(it.run, it.requests ?? []) ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
+      return { ...row, act: ask ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
+    }) }));
+    return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
-
 
   renderHome(cx) {
     const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs, ...(this.archiveErr ? [this.archiveErr] : [])];
@@ -591,19 +484,19 @@ export default class Forge extends View {
       const title = div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
       if (l.key === "done") kids.push(SectionHeader(title, { count: l.count, id: "lane-done", action: Icon(folded ? "chevron-right" : "chevron-down", { size: 14, color: k.dim }) }).mt(10).min_w(0).flex_none().cursor_pointer().on_click((_e, cx) => { this.doneOpen = !this.doneOpen; cx.notify(); }));
       else kids.push(SectionHeader(title, { count: l.key === "backlog" && l.loading ? undefined : l.count, action: l.key === "backlog" ? Button("h-bo", { label: "Open backlog", size: "sm", variant: "ghost", onClick: () => openBacklog(l.here) }) : undefined }).mt(10).min_w(0).flex_none());
-      if (l.key === "needs" && !l.rows.length) kids.push(note(!this.loaded ? "Loading…" : errs.length ? `Can't tell: ${errs[0]}` : "All clear. Nothing is waiting on you.")); // a failed fetch is never "all clear"
+      if (l.key === "needs" && !l.rows.length) kids.push(note(!this.core.loaded ? "Loading…" : errs.length ? `Can't tell: ${errs[0]}` : "All clear. Nothing is waiting on you.")); // a failed fetch is never "all clear"
       if (l.key !== "needs" && l.key !== "backlog" && !l.rows.length) kids.push(note("Nothing loaded. A source failed, see the warning above.")); // only drawn when errs is non-empty (homeView)
-      if (l.key === "backlog" && l.loading) kids.push(this.hereErr ? note(this.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
+      if (l.key === "backlog" && l.loading) kids.push(this.core.hereErr ? note(this.core.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
       if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
         if (this.ask.open === r.key) { for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
-    if (this.repos.length) kids.push(h_flex().mt(10).px(8).gap(4).items_center().flex_wrap().flex_none().text_size(TEXT.sm).text_color(k.mutedFg)
+    if (this.core.repos.length) kids.push(h_flex().mt(10).px(8).gap(4).items_center().flex_wrap().flex_none().text_size(TEXT.sm).text_color(k.mutedFg)
       .child(div().mr(4).child("Backlogs"))
-      .children(this.repos.map((r) => Button(`h-bk-${r.on ?? ""}-${r.root}`, { label: label(r), size: "sm", variant: "ghost", onClick: () => openBacklog(r) }))));
-    const first = !this.loaded && !this.repos.length; // no snapshot yet: the very first open
+      .children(this.core.repos.map((r) => Button(`h-bk-${r.on ?? ""}-${r.root}`, { label: label(r), size: "sm", variant: "ghost", onClick: () => openBacklog(r) }))));
+    const first = !this.core.loaded && !this.core.repos.length; // no snapshot yet: the very first open
     return v_flex().id("root").size_full().bg(k.canvas).text_size(TEXT.base).text_color(k.foreground).on_size_change(this.onSize)
       .track_focus(this.keys).on_mouse_down("left", () => this.keys.focus()).on_key_down((e, cx) => { if (this.homeKey(e, cx)) cx.stop_propagation(); })
       .child(h_flex().px(20).py(10).gap(10).items_center().flex_none().border_b(1).border_color(k.border)
@@ -893,7 +786,7 @@ export default class Forge extends View {
     if (this.route() !== "start" || this.discovered || this.finding) return;
     const known = this.core.knownRepos(); if (known.length) this.pickRepos ??= known.map(({ root, on }) => ({ root, on })); // Home's last list at once; discovery replaces it
     this.finding = true; cx.notify();
-    cx.spawn(async (cx) => { try { this.pickRepos = (await this.discoverRepos()).repos; } finally { this.finding = false; this.discovered = true; cx.notify(); } });
+    cx.spawn(async (cx) => { try { this.pickRepos = (await this.core.discoverRepos()).repos; } finally { this.finding = false; this.discovered = true; cx.notify(); } });
   }
   // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo.
   // Then one agent tab there with /forge:start — the agent decides debug / brainstorm / plan / build by reading.
