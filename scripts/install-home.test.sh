@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Runs install-home.sh with fake launchctl and tailscale in a temp HOME: the plist it writes, the flags it refuses.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"; checkout="$here/.."
+t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; trap 'rm -rf "$t"' EXIT
+fail() { echo "install-home.test.sh: $*" >&2; exit 1; }
+mkdir -p "$t/bin" "$t/a&b" "$t/empty"; export TS_FAIL=
+printf '#!/bin/sh\necho "$*" >> "%s/launchctl.log"\n[ "$1" != print ]\n' "$t" > "$t/bin/launchctl"
+printf '#!/bin/sh\n[ -z "$TS_FAIL" ] || exit 1\necho "{\\"Self\\":{\\"DNSName\\":\\"m.example.ts.net.\\"}}"\n' > "$t/bin/tailscale"
+chmod +x "$t/bin/"*
+plist="$t/home/Library/LaunchAgents/com.forge.home.plist"
+
+run() { HOME="$t/home" PATH="$t/bin:$PATH" FORGE_HOME_ROOT="${ROOT:-$(cd "$checkout" && pwd)}" bash "$here/install-home.sh" "$@" >"$t/out" 2>"$t/err"; }
+has() { grep -qF -- "$2" "$1" || fail "$1 lacks: $2"; }
+
+run || fail "no flags: exit $?"
+[ -f "$plist" ] || fail "no plist"
+has "$plist" home/server.js; has "$plist" '<string>--port</string>'; has "$plist" '<string>8801</string>'
+! grep -q -- --allow "$plist" || fail "plist has --allow"
+if command -v plutil >/dev/null; then plutil -lint "$plist" >/dev/null || fail "plutil"; fi
+has "$t/launchctl.log" bootstrap; has "$t/out" http://127.0.0.1:8801
+! grep -q 'tailscale serve' "$t/out" || fail "no-flag run printed tailscale serve"
+
+run --allow me@example.com --port 9000 || fail "allow: exit $?"
+has "$plist" '<string>9000</string>'; has "$plist" '<string>me@example.com</string>'; has "$plist" '<string>https://m.example.ts.net:9001</string>'
+has "$t/out" 'tailscale serve --bg --https=9001 http://127.0.0.1:9001'
+
+run --allow a@example.com,b@example.com --name other.ts.net || fail "name: exit $?"
+has "$plist" '<string>a@example.com,b@example.com</string>'; has "$plist" https://other.ts.net:8802
+
+rm -f "$plist"
+if TS_FAIL=1 run --allow me@example.com; then fail "bad tailscale should fail"; fi
+[ ! -e "$plist" ] || fail "plist written on failure"
+has "$t/err" 'give --name'
+
+ROOT="$t/empty" run && fail "empty root should fail"
+has "$t/err" 'is not there yet'
+
+for bad in "--port 65535" "--port abc" "--bogus"; do
+  set +e; run $bad; rc=$?; set -e
+  [ "$rc" = 2 ] || fail "$bad: exit $rc, want 2"
+done
+
+PATH="$t/a&b:$PATH" run || fail "amp path: exit $?"
+has "$plist" 'a&amp;b'
+
+run --remove || fail "remove: exit $?"
+[ ! -e "$plist" ] || fail "plist left after --remove"
+has "$t/launchctl.log" bootout
+
+echo "install-home.test.sh: OK"

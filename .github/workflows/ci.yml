@@ -34,6 +34,7 @@ jobs:
       - run: bash scripts/test-engine.test.sh
       - run: bash scripts/ci-passed.test.sh
       - run: bash scripts/publish.test.sh
+      - run: bash scripts/install-home.test.sh
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
