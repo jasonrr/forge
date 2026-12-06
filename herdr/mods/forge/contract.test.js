@@ -243,3 +243,19 @@ test("agent-models: setup asks the other agents' models and writes one line each
   for (const w of ["## 3a. Models for Codex, pi and omp", "`codex-models:`", "`pi-models:`", "`omp-models:`", "`<name>=<model>`", "provider/model"]) assert.ok(s.includes(w), w);
   assert.ok(!s.includes("other agent kinds launch bare"));
 });
+
+test("worktree from the start: brainstorm makes the track's worktree first, in this conversation", () => {
+  const text = skill("brainstorm");
+  assert.ok(text.indexOf("\n## Where you are\n") > 0 && text.indexOf("\n## Where you are\n") < text.indexOf("\n## Process\n"));
+  const where = text.slice(text.indexOf("\n## Where you are\n"), text.indexOf("\n## Process\n"));
+  for (const phrase of [
+    'git -C "$ROOT" worktree add --no-track -b <branch> "$WT" origin/main',
+    "call it with `path` set to the value of `$WT`, never with `name`",
+    "open no space and start no agent",
+    "When that file has a `## Track` heading, do it",
+    "**Started with `--sandboxed`, or the `build-with` setting is `sandboxed`:** make no worktree",
+  ]) assert.ok(where.includes(phrase), phrase);
+  assert.doesNotMatch(text, /in the main checkout \(today's date/); // the design goes where the session is
+  assert.match(text, /mv docs\/decisions\/<design-file> "\$ROOT\/docs\/decisions\/"/); // a Sandboxed launch reads the main checkout
+  assert.match(text, /Only when the answer to "Where does it work\?" is \*\*Sandboxed\*\*, and immediately before the launch command/);
+});
