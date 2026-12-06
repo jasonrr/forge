@@ -2,7 +2,7 @@
 
 > All important facts go in this file. `CLAUDE.md` and any other agent's context file only point here.
 
-Forge is skills, one hook, two pi extensions (routing and show), a Herdr mod and a show tool, packaged for Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`, `.agents/plugins/`) and pi (`package.json`). No binary, no build step, no store.
+Forge is skills, one hook, two pi extensions (routing and show), a Herdr mod, web Home and a show tool, packaged for Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`, `.agents/plugins/`) and pi (`package.json`). No binary, no build step, no store.
 
 `engine/` is muster, the Python engine: runs, a files backend, decisions, multiplexers, sandboxed roles, a pipeline and cleanup. It is a whole Hermes plugin (`engine/plugin.yaml`, installed with `hermes plugins install jasonrr/forge#engine`) and a standalone command (`uv tool install --editable engine`). Three layers: surfaces (the Herdr mods, skills in any harness), the engine (`engine/`), and the loop rules (`skills/`). The forge side and the engine never import each other, and the forge side works with no engine installed.
 
@@ -15,6 +15,7 @@ Forge is skills, one hook, two pi extensions (routing and show), a Herdr mod and
 - `engine/` is edited here like any other folder. Its history came in through `git subtree`, and the old repository `jasonrr/hermes-muster` is archived.
 - Show tool: before a change under `show/`, to `hooks/show.js`, `pi/extensions/show.ts`, `herdr/mods/forge-show`, `openmausbot/`, `scripts/install-openmausbot-skill.sh` or the `--watch` part of `scripts/install-herdr-mod.sh`, read `show/AGENTS.md`. Test: `node --test show/*.test.mjs` (not `show/`: Node 22 reads that as a file).
 - Home: before a change under `herdr/mods/forge/`, read `herdr/mods/forge/AGENTS.md` (the design kit in `ui.js`, how Home reads the engine, what Start work asks and starts).
+- Web Home: before a change under `home/` or to `scripts/install-home.sh`, read `home/AGENTS.md` (the server, its adapter, the lock and its three controls, always on). It imports `load.js` and `model.js` from `herdr/mods/forge/`, so a change to either can break it: run `node --test home/*.test.js` too.
 - A multiplexer must run on the machine for forge to work, but the human need not be looking at it: an agent that starts there can be talked to from elsewhere, and the multiplexer's commands answer from any process on the machine. So a surface outside the multiplexer can still start work. Do not cut an action from a surface because it opens an agent.
 - Release: see **Shipping** below. Claude Code, Codex and omp installs follow the `production` branch, so a change that is not on it never reaches them. pi, Hermes and an editable `muster` follow `main`. Claude Code's version is the commit id, so `.claude-plugin/plugin.json` has no `version`, and the numbers left in the other manifests do not change. Codex runs the same `hooks/hooks.json`; it sets `CLAUDE_PLUGIN_ROOT` but not `CLAUDE_PROJECT_DIR`, so the hook falls back to the cwd and its git toplevel.
 

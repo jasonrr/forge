@@ -123,7 +123,10 @@ _Avoid_: tally file
 Anything a person uses to start work, watch it and decide.
 
 **Home**:
-The surface in Herdr that shows the work of every repository.
+The surface that shows the work of every repository. It is drawn in Herdr, and in a browser by web Home.
+
+**Web Home**:
+Home in a browser, served by one machine.
 
 **Lane**:
 One group of work on Home: Needs you, In progress, Up next or Done this week.
@@ -136,7 +139,7 @@ A terminal program that holds the terminals of many agents, such as Herdr or Orc
 _Avoid_: host
 
 **Adapter**:
-What connects forge to one multiplexer: its file under `multiplexers/`, which the skills read, and the object that Home's loader core is given.
+What connects forge to one multiplexer: its file under `multiplexers/`, which the skills read, the object that Home's loader core is given, and web Home's file for that multiplexer in `home/`.
 
 **Backend**:
 Where the engine keeps its runs and cards. There are two: the files backend and the Hermes backend.
