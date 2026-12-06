@@ -45,3 +45,6 @@ Test: `bash hooks/standards.test.sh`, `bash hooks/glossary.test.sh`, `bash hooks
 ## Open questions
 
 - None.
+
+## Deviations
+- T1 commit 89874ea — deviation: none — not fixed: none
