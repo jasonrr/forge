@@ -1,5 +1,5 @@
 // Web Home's HTML: the loader core's lanes as one server-made page that fits a phone. No script: every button is a form.
-import { WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize } from "../herdr/mods/forge/model.js";
+import { WHERE, WAYS, MODE_Q, MODES, sandboxedLine, humanize, backlogRow, labelCounts, pausedBranch } from "../herdr/mods/forge/model.js";
 const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" };
 export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ESC[c]);
 
@@ -20,7 +20,7 @@ form{display:inline}form.start{display:block}button,.btn{min-height:40px;padding
 h2{font-size:.8em;letter-spacing:.06em;text-transform:uppercase;opacity:.7;margin:20px 0 6px}
 .row{padding:8px 0;border-bottom:1px solid #8883}.meta{opacity:.7;font-size:.9em}.ref{font-family:ui-monospace,monospace;opacity:.7}
 .note,.said{opacity:.8;margin:6px 0}.bad,.warn{color:#c33}a{color:inherit}
-.q{white-space:pre-wrap;margin:6px 0}.rec{font-weight:700}.tone-blocked{color:#c33}.tone-working{color:#c80}.tone-done{color:#393}summary{cursor:pointer}summary h2{display:inline}`;
+.chip{display:inline-block;padding:2px 10px;margin:2px;border:1px solid #8886;border-radius:12px;text-decoration:none}.chip.on{font-weight:700;border-color:currentColor}.q{white-space:pre-wrap;margin:6px 0}.rec{font-weight:700}.tone-blocked{color:#c33}.tone-working{color:#c80}.tone-done{color:#393}summary{cursor:pointer}summary h2{display:inline}`;
 
 export const layout = (title, body) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
@@ -70,7 +70,7 @@ function rowHtml(view, lane, row) {
 
 function laneHtml(view, lane) {
   const count = lane.key === "backlog" && lane.loading ? "" : ` (${esc(lane.count)})`;
-  const head = `<h2>${esc(lane.title)}${count}</h2>`, out = [];
+  const head = `<h2>${esc(lane.title)}${count}${lane.key === "backlog" && view.here ? " " + link("/backlog?repo=" + encodeURIComponent(view.here.root), "Open backlog →") : ""}</h2>`, out = [];
   if (!lane.rows.length) {
     if (lane.key === "needs") out.push(note(!view.loaded ? "Loading…" : view.errs.length ? `Can't tell: ${view.errs[0]}` : "All clear. Nothing is waiting on you."));
     else if (lane.key !== "backlog") out.push(note("Nothing loaded. A source failed, see the warning above."));
@@ -108,6 +108,22 @@ export function startPage(view) {
 <form method="post" action="/start" class="start">${hid("repo", repo.root)}${what}<h2>${esc(WHERE)}</h2>${ways}<h2>${esc(MODE_Q)}</h2>${modes}<p>${agents} <button>Start</button></p></form>`);
 }
 
+// The Backlog view: every open issue of one repository, with search, label chips and Start.
+export function backlogPage({ here, issues, shown, picked, q, up, now, stale = false }) {
+  const name = here.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
+  const href = (labels) => "/backlog?" + [["repo", here.root], ...(q ? [["q", q]] : []), ...labels.map((l) => ["label", l])].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
+  const chips = labelCounts(issues).map(([n, c]) => link(href(picked.includes(n) ? picked.filter((p) => p !== n) : [...picked, n]), `${n} ${c}`, picked.includes(n) ? "chip on" : "chip")).join(" ");
+  const rows = shown.map((i) => {
+    const r = backlogRow(i, now), url = typeof r.url === "string" && r.url.startsWith("https://") ? ` <a href="${esc(r.url)}" target="_blank" rel="noreferrer">GitHub</a>` : "";
+    const start = up ? " " + link(`/start?repo=${encodeURIComponent(here.root)}&issue=${i.number}`, pausedBranch(i) !== null ? "Resume" : "Start", "btn") : "";
+    return `<div class="row"><span class="ref">${esc(r.ref)}</span> ${esc(r.title)} <span class="meta">${esc(r.meta)}</span>${url}${start}</div>`;
+  }).join("");
+  const empty = !issues.length ? note("No open issues.") : !shown.length ? note("No issue matches.") : "";
+  return layout(`Backlog · ${name}`, `${link("/", "← Home")}<h1>Backlog · ${esc(name)}</h1>
+<form method="get" action="/backlog">${hid("repo", here.root)}${picked.map((l) => hid("label", l)).join("")}<input type="text" name="q" value="${esc(q)}" placeholder="search issues"><button>Search</button></form>
+${stale ? note("gh unavailable — the backlog may be stale") : ""}<p>${chips}</p>${rows}${empty}`);
+}
+
 export function homePage(view) {
   const { here, repos = [], said } = view, warns = [...view.errs, ...view.musterErrs];
   const warn = !warns.length ? "" : warns.length === 1 ? `<span class="warn">⚠ ${esc(warns[0])}</span>` : `<span class="warn" title="${esc(warns.join(" · "))}">⚠ ${warns.length} sources are stale</span>`;
@@ -117,7 +133,7 @@ export function homePage(view) {
     view.refreshing ? `<p class="note">Showing the last data. New data is loading. ${link(here ? "/?repo=" + encodeURIComponent(here.root) : "/", "Reload")}</p>` : "",
     view.up ? "" : note("No multiplexer answers on this machine. Buttons that start an agent are hidden."),
     ...view.lanes.map((lane) => laneHtml(view, lane)),
-    repos.length > 1 ? `<p class="note">Repositories ${repos.map((r) => link("/?repo=" + encodeURIComponent(r.root), r.root.split("/").pop())).join(" ")}</p>` : "",
+    repos.length > 1 ? `<p class="note">Repositories ${repos.map((r) => link("/?repo=" + encodeURIComponent(r.root), r.root.split("/").pop()) + " " + link("/backlog?repo=" + encodeURIComponent(r.root), "backlog")).join(" ")}</p>` : "",
   ];
   return layout("Forge", body.join(""));
 }

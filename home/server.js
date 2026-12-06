@@ -3,9 +3,9 @@ import http from "node:http";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
-import { esc, link, post, homePage, confirmPage, askUnder, startPage, matchQ } from "./page.js";
+import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ } from "./page.js";
 import { answerArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, REFUSED, pausedBranch } from "../herdr/mods/forge/model.js";
+  MODES, REFUSED, pausedBranch, withLabels } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -149,6 +149,16 @@ export function createApp({ core, A, auto = true, script }) {
       } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
       return go("/", { repo: form.get("repo") });
     });
+    if (method === "GET" && path === "/backlog") {
+      await A.look();
+      const here = hereOf(query);
+      if (!here) return go("/");
+      let all = A.cache.get(core.issuesKey(null, here.root))?.data;
+      if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
+      const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
+      const body = backlogPage({ here, issues, shown: withLabels(issues, picked).filter((i) => matchQ(i, q)), picked, q, up: A.up(), now: Date.now(), stale: !all });
+      return { status: 200, body };
+    }
     if (method === "GET" && path === "/start") {
       const repo = repoOf(query);
       if (!repo) { const body = startPage({ repos: core.repos, said }); said = null; return { status: 200, body }; }
