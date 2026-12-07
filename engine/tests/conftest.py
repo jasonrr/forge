@@ -90,6 +90,13 @@ NO_SWEEP = {  # test modules whose own counts a flush's sweep would change
 }
 
 
+NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's core.kanban "show" would change
+    # asserts len(board["calls"]) is unchanged by an advance; the look's "show" is one more call. Its hand-moved card
+    # (ready at step stopped) is issue #381, so it is not looked at
+    "tests/test_pipeline_loop.py::test_stop_the_pipeline_blocks_the_card_and_ends_the_run",
+}
+
+
 @pytest.fixture(autouse=True)
 def state_problems(monkeypatch, request):
     """No test gets a notice card from the state sweep: what it would tell lands in the list this yields."""
@@ -132,7 +139,35 @@ def state_problems(monkeypatch, request):
                 raise
 
         monkeypatch.setattr(states, "sweep", sweep)
+    looks = []  # (card, None, "look-error", {"error": ...}): the look itself raised
+
+    if request.module.__name__ not in NO_LOOK and request.node.nodeid not in NO_LOOK:
+        import time
+
+        from muster import adhoc, pipeline
+
+        def look(real):
+            def wrapped(run, *a, **k):
+                try:
+                    return real(run, *a, **k)
+                finally:
+                    try:
+                        got = states.check(run["card"], states.board(), time.time(), None, confirm=False)
+                        # name() directly: SETTLE and check's suppression must not hide a mix; C and D are issue #387
+                        if got is not None and got[3] and got[3].get("kind") not in ("C", "D") \
+                                and states.name(got[3], 0)[2] == "illegal":
+                            told.append((run["card"], None, "illegal", got[3]))
+                    except Exception as e:
+                        looks.append((run.get("card") if isinstance(run, dict) else None, None, "look-error",
+                                      {"error": repr(e)}))
+            return wrapped
+
+        monkeypatch.setattr(pipeline, "advance", look(pipeline.advance))
+        monkeypatch.setattr(adhoc, "reconcile", look(adhoc.reconcile))
     yield told
+    if looks:
+        pytest.fail(f"the state look raised in this test: {looks[0][3]['error']}; add the test to NO_LOOK in "
+                    "conftest.py with the count it protects")
     if errors:
         pytest.fail(f"the state sweep raised in this test: {errors[0]!r}; fix the test's board setup or add the module "
                     "to NO_SWEEP in conftest.py with the reason")
@@ -140,7 +175,8 @@ def state_problems(monkeypatch, request):
 
     illegal = [t for t in told if t[2] in ("illegal", "orphan")]
     nodeid = request.node.nodeid
-    listed = nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL
+    listed = (nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL
+              or nodeid in state_known.UNSORTED)
     if illegal and not listed:
         pytest.fail(f"{nodeid} ends in an illegal mix: card {illegal[0][0]}, facts {illegal[0][3]}. add this test to "
                     "KNOWN with its issue, or to ARTIFICIAL with the reason (tests/state_known.py); if the mix is "

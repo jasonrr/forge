@@ -8,5 +8,14 @@ until its line is gone.
 ARTIFICIAL maps a node id to one sentence: the test writes records no run can have (a half-built fixture, a
 monkeypatched step), so the mix says nothing about the table.
 """
-KNOWN = {}
-ARTIFICIAL = {}
+KNOWN = {
+    # the test moves the run card to blocked by hand while the pipeline is at step work: a run card blocked by
+    # something that is not a pipeline step
+    "tests/test_pipeline_runs.py::test_advance_keeps_the_sessions_of_a_ready_run_started": 381,
+}
+ARTIFICIAL = {
+    "tests/test_orchestrator_build.py::test_a_stop_after_complete_still_opens_the_wait_card":
+        "events.open_wait is monkeypatched to raise once, so the records stop with the card done and step build, "
+        "after pipeline's complete and before its step write",
+}
+UNSORTED = {}  # node id: why it is neither; the fixture treats it like KNOWN, the human decides
