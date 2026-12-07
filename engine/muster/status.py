@@ -71,8 +71,7 @@ def entry(card, rec, file, now, waits, board, requests):
         if got:
             run_state = got[0]
             if got[2] and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
-                problem = {"orphan": "a pipeline.json with no run.json",
-                           "open-agent": "archived, but an agent is still open"}.get(got[2]) or states.said(got[0], got[2], got[3], got[4])
+                problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
                 text += f" · {problem}"
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
