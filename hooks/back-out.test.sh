@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# The back-out of brainstorm, plan and debug, and /forge:pause: the session reaches the main checkout even when
+# ExitWorktree does nothing, pause clears the Track label, and the back-out line deletes an empty track branch
+# when local main is behind origin/main but keeps a branch with its own commits. Run from anywhere.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+REPO=$PWD
+BACKOUT=(brainstorm plan debug)
+FALLBACK='(`ExitWorktree` with `keep`; with no such tool, or when it reports that no worktree session is active, `cd` to the main checkout)'
+CLEAR='do the clearing line of your multiplexer file'"'"'s `## Track` when it has that heading'
+fail() { echo "back-out.test.sh: $*" >&2; exit 1; }
+
+for name in "${BACKOUT[@]}" pause; do
+  f="skills/$name/SKILL.md"
+  ! grep -nF -- '`ExitWorktree` with `keep`, or `cd` to it' "$f" || fail "$f: a back-out lacks the fallback for an ExitWorktree that does nothing"
+done
+for f in skills/pause/SKILL.md skills/plan/SKILL.md; do
+  grep -qF -- "$FALLBACK" "$f" || fail "$f does not move back to the main checkout with the fallback"
+  grep -qF -- "$CLEAR" "$f" || fail "$f does not clear the Track label"
+done
+
+# The delete line: one form in all three skills, proved in a scratch repo.
+line=""
+for name in "${BACKOUT[@]}"; do
+  f="skills/$name/SKILL.md"
+  grep -qF -- "$FALLBACK, $CLEAR" "$f" || fail "$f: the back-out does not move back with the fallback, then clear the Track label"
+  got=$(grep -oE -- '`ROOT=[^`]*worktree remove "<that path>"[^`]*`' "$f" | head -1)
+  [ -n "$got" ] || fail "$f has no back-out delete line"
+  got=${got//fix\/<slug>/<that branch>}
+  [ -z "$line" ] || [ "$got" = "$line" ] || fail "$f: the back-out delete line differs from skills/${BACKOUT[0]}/SKILL.md"
+  line=$got
+done
+case "$line" in *" -D "*|*--force*) fail "the back-out delete line uses -D or --force" ;; esac
+line=${line#\`}; line=${line%\`}
+
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/back-out.XXXXXX"); trap 'rm -rf "$tmp"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_NOSYSTEM=1 GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
+git init -q --bare -b main "$tmp/origin.git"
+git clone -q "$tmp/origin.git" "$tmp/main" 2>/dev/null
+git -C "$tmp/main" commit -q --allow-empty -m A && git -C "$tmp/main" push -q origin main
+git clone -q "$tmp/origin.git" "$tmp/other"
+git -C "$tmp/other" commit -q --allow-empty -m B && git -C "$tmp/other" push -q origin main
+git -C "$tmp/main" fetch -q origin main
+[ "$(git -C "$tmp/main" rev-list --count main..origin/main)" = 1 ] || fail "scratch: local main is not behind origin/main"
+
+backout() { # <branch> <worktree>: run the skills' delete line from the main checkout
+  local cmd=${line//<that path>/$2}
+  cmd=${cmd//<that branch>/$1}
+  (cd "$tmp/main" && bash -c "$cmd") >/dev/null 2>&1 || true
+}
+git -C "$tmp/main" worktree add -q --no-track -b fix/empty "$tmp/wt-empty" origin/main
+backout fix/empty "$tmp/wt-empty"
+[ ! -d "$tmp/wt-empty" ] || fail "scratch: the empty worktree was not removed"
+! git -C "$tmp/main" rev-parse -q --verify refs/heads/fix/empty >/dev/null || fail "scratch: the empty track branch was kept while local main is behind origin/main"
+
+git -C "$tmp/main" worktree add -q --no-track -b fix/work "$tmp/wt-work" origin/main
+git -C "$tmp/wt-work" commit -q --allow-empty -m own
+backout fix/work "$tmp/wt-work"
+git -C "$tmp/main" rev-parse -q --verify refs/heads/fix/work >/dev/null || fail "scratch: a branch with its own commit was deleted"
+[ -z "$(git -C "$tmp/main" config --get branch.fix/work.merge || true)" ] || fail "scratch: the kept branch got an upstream"
+echo "back-out.test.sh: OK"
