@@ -268,7 +268,7 @@ def told(card):
     stops the same problem posting a new card each minute. It is the only thing this feature stores."""
     try:
         return set(told_path(card).read_text().split("\n")) - {""}
-    except FileNotFoundError:
+    except (OSError, ValueError):  # missing, a directory, or not UTF-8: one bad file must not fail every check
         return set()
 
 
@@ -315,8 +315,9 @@ def check(card, board, now, requests=None, confirm=True):
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
-    elif state == "gone" and confirm and age >= SETTLE and live(rec["run"], rec["pipeline"], False):
-        problem = "open-agent"
+    elif state == "gone" and confirm and age >= SETTLE and (
+            key(card, state, "open-agent") in told(card) or live(rec["run"], rec["pipeline"], False)):
+        problem = "open-agent"  # once told it stays, without another read of the multiplexer
     return state, actor, problem, found, age
 
 

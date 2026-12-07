@@ -87,6 +87,13 @@ def flush_once(monkeypatch):
 
 NO_SWEEP = {  # test modules whose own counts a flush's sweep would change
     "tests.test_outside_push",  # asserts runs.log gets no line; the sweep logs its board read failing with no Hermes board
+    "tests.test_conflicts",  # sweep raises OperationalError('unable to open database file'): a test world with no board
+    "tests.test_events",  # sweep raises OperationalError('unable to open database file'): a test world with no board
+    "tests.test_inbox",  # sweep raises OperationalError('unable to open database file'): a test world with no board
+    "tests.test_orchestrator_build",  # sweep raises OperationalError('unable to open database file'): a test world with no board
+    "tests.test_pipeline_runs",  # sweep raises OperationalError('unable to open database file'): a test world with no board
+    "tests.test_revision_retry",  # sweep raises OperationalError('unable to open database file'): a test world with no board
+    "tests.test_runs",  # sweep raises OperationalError('unable to open database file'): a test world with no board
 }
 
 
@@ -98,9 +105,24 @@ def state_problems(monkeypatch, request):
     told = []
     monkeypatch.setattr(states, "notify", lambda card, run, state, problem, facts, age: told.append(
         (card, state, problem, facts)))
+    errors = []
     if request.module.__name__ in NO_SWEEP:
         monkeypatch.setattr(states, "sweep", lambda now=None: None)
+    else:
+        real = states.sweep
+
+        def sweep(*a, **k):
+            try:
+                return real(*a, **k)
+            except Exception as e:
+                errors.append(e)
+                raise
+
+        monkeypatch.setattr(states, "sweep", sweep)
     yield told
+    if errors:
+        pytest.fail(f"the state sweep raised in this test: {errors[0]!r}; fix the test's board setup or add the module "
+                    "to NO_SWEEP in conftest.py with the reason")
 
 
 @pytest.fixture

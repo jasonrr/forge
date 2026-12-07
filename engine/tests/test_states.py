@@ -321,6 +321,23 @@ def test_a_told_stuck_run_is_not_asked_again(home, monkeypatch):
     assert states.check(cid, board(), now)[2] == "stuck"
 
 
+def test_a_told_open_agent_is_not_read_again(home, monkeypatch):
+    cid = gone()
+    (runs.run_dir(cid) / "state-told").write_text(f"state:{cid}:open-agent\n")
+
+    def boom(*a):
+        raise AssertionError("live was called")
+
+    monkeypatch.setattr(states, "live", boom)
+    assert states.check(cid, board(), changed(cid) + 121)[2] == "open-agent"
+
+
+def test_an_unreadable_told_file_is_an_empty_set(home):
+    cid = piped()
+    (runs.run_dir(cid) / "state-told").mkdir()
+    assert states.told(cid) == set()
+
+
 def test_confirm_false_reads_no_multiplexer(home, monkeypatch):
     cid = piped()
     monkeypatch.setattr(states, "live", lambda *a: pytest.fail("live was called"))
