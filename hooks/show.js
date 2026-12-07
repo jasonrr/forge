@@ -45,7 +45,10 @@ const inApp = async ($) => Boolean(await $.env.get('HC_TERMINAL_ID').catch(() =>
 export const commandsOf = (blocks) => blocks.filter((b) => typeof b?.command === 'string' && b.command.trim() !== '')
 // Table and chart commands always repeat (default 60 s); a log block repeats only with every.
 const repeats = (b) => { const every = typeof b.every === 'number' ? b.every : undefined; return ['table', 'chart'].includes(b.type) ? every ?? 60 : every }
-export const described = (b) => JSON.stringify(b.command).slice(0, 300) + (repeats(b) === undefined ? '' : ` (repeats every ${repeats(b)} s)`)
+// Never cut a command silently: a long one ends with a marker that says how much the prompt leaves out.
+const SHOWN = 300
+const whole = (text) => text.length <= SHOWN ? text : `${text.slice(0, SHOWN)} … (${text.length - SHOWN} more characters)`
+export const described = (b) => whole(JSON.stringify(b.command)) + (repeats(b) === undefined ? '' : ` (repeats every ${repeats(b)} s)`)
 export const UNREAD = 'forge show could not read this call’s blocks to check for commands.'
 export const asking = (commands) => `The pane will run ${commands.length} command(s): ${commands.map(described).join(' ; ')}`
 

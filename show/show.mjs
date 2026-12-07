@@ -496,9 +496,18 @@ export function pageFolder(view, cwd = process.cwd()) {
     } catch (e) { return { deny: `at blocks[${n}]: could not copy the picture: ${first200(e)}` } }
   }
   let rendered
+  // The bot cannot see the card, so a diff whose git command fails is a deny, not an error card. Herdr's writePage keeps the card.
+  const diffs = view.blocks.flatMap((b, n) => (b.type === 'diff' && b.repo ? [n] : []))
+  let ran = 0
+  let failed
+  const run = (command, at) => {
+    const n = diffs[ran++]
+    try { return runShell(command, at) } catch (e) { failed ??= `at blocks[${n}]: the diff failed: ${first200(e)}`; throw e }
+  }
   try {
-    rendered = buildPage({ ...view, blocks, cwd: view.cwd ?? resolve(cwd) }, undefined, { run: runShell, data: {}, stem: 'index' })
+    rendered = buildPage({ ...view, blocks, cwd: view.cwd ?? resolve(cwd) }, undefined, { run, data: {}, stem: 'index' })
   } catch (e) { return { deny: `cannot render ${rel}: ${first200(e)}` } }
+  if (failed) return { deny: failed }
   try {
     mkdirSync(dir, { recursive: true })
     if (!existsSync(join(root, '.gitignore'))) put(join(root, '.gitignore'), '*\n')
