@@ -175,8 +175,12 @@ def state_problems(monkeypatch, request):
 
     illegal = [t for t in told if t[2] in ("illegal", "orphan")]
     nodeid = request.node.nodeid
-    listed = (nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL
-              or nodeid in state_known.UNSORTED)
+    listed = nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL
+    if nodeid in state_known.KNOWN:  # only the mix it is listed for: another illegal mix in the same test still fails
+        want = state_known.KNOWN[nodeid][1]
+        other = [t for t in illegal if any(t[3].get(k) != v for k, v in want.items())]
+        if other:
+            pytest.fail(f"{nodeid} is listed for {want} and also ends in another illegal mix: {other[0][3]}")
     if illegal and not listed:
         pytest.fail(f"{nodeid} ends in an illegal mix: card {illegal[0][0]}, facts {illegal[0][3]}. add this test to "
                     "KNOWN with its issue, or to ARTIFICIAL with the reason (tests/state_known.py); if the mix is "
