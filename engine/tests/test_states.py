@@ -409,6 +409,14 @@ def test_sweep_lists_the_folders_before_it_reads_the_board(home, state_problems,
     assert state_problems == []
 
 
+def test_sweep_reads_the_board_through_states_board(home, state_problems, monkeypatch):
+    cid = mixed("t_b0000003")
+    seen = []
+    monkeypatch.setattr(states, "board", lambda: seen.append(1) or {})
+    states.sweep(changed(cid) + 121)
+    assert seen == [1]
+
+
 def test_one_runs_failing_check_does_not_hide_the_next(home, state_problems, monkeypatch):
     bad, good = mixed("t_b0000001"), mixed("t_b0000002")
     real = states.read

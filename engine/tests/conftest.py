@@ -86,14 +86,7 @@ def flush_once(monkeypatch):
 
 
 NO_SWEEP = {  # test modules whose own counts a flush's sweep would change
-    "tests.test_outside_push",  # asserts runs.log gets no line; the sweep logs its board read failing with no Hermes board
-    "tests.test_conflicts",  # sweep raises OperationalError('unable to open database file'): a test world with no board
-    "tests.test_events",  # sweep raises OperationalError('unable to open database file'): a test world with no board
-    "tests.test_inbox",  # sweep raises OperationalError('unable to open database file'): a test world with no board
-    "tests.test_orchestrator_build",  # sweep raises OperationalError('unable to open database file'): a test world with no board
-    "tests.test_pipeline_runs",  # sweep raises OperationalError('unable to open database file'): a test world with no board
-    "tests.test_revision_retry",  # sweep raises OperationalError('unable to open database file'): a test world with no board
-    "tests.test_runs",  # sweep raises OperationalError('unable to open database file'): a test world with no board
+    "tests.test_outside_push",  # asserts the board saw no core.kanban call at all in a flush; the shim's "show" for run card t_run1 is one
 }
 
 
@@ -105,6 +98,25 @@ def state_problems(monkeypatch, request):
     told = []
     monkeypatch.setattr(states, "notify", lambda card, run, state, problem, facts, age: told.append(
         (card, state, problem, facts)))
+
+    class FakeBoard:
+        """What states.board() reads from Hermes's database, read through the fake core.kanban the tests use."""
+
+        def get(self, card_id):
+            from muster import cards, launcher
+
+            try:
+                status = cards.status(card_id)
+                if status == "archived":
+                    return None
+                kind = launcher.block_kind(card_id) if status == "blocked" else None
+            except core.CommandError:
+                return None
+            return {"id": card_id, "status": status, "block_kind": kind}
+
+    real_board = states.board
+    # The test world has no Hermes board database: standalone is read at call time (load_file turns it on later).
+    monkeypatch.setattr(states, "board", lambda: real_board() if config.standalone else FakeBoard())
     errors = []
     if request.module.__name__ in NO_SWEEP:
         monkeypatch.setattr(states, "sweep", lambda now=None: None)

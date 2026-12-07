@@ -351,17 +351,23 @@ def notify(card, run, state, problem, facts, age):
             core.log("states", f"{card} {problem}: {error}")
 
 
+def board():
+    from . import status  # lazy: see told_path
+
+    return {c["id"]: c for c in status.cards()}  # leaves out archived cards: a missing card reads as archived
+
+
 def sweep(now=None):
     """Check every run folder once and tell the human of each problem found."""
-    from . import runs, status  # lazy: see told_path
+    from . import runs  # lazy: see told_path
 
     now = time.time() if now is None else now
     folders = sorted(p for p in runs.runs_dir().iterdir() if p.is_dir())  # first: a run launched later waits a sweep
-    board = {c["id"]: c for c in status.cards()}  # leaves out archived cards: a missing card reads as archived
+    cards = board()
     requests = grouped()
     for directory in folders:
         try:
-            got = check(directory.name, board, now, requests)
+            got = check(directory.name, cards, now, requests)
             if got and got[2]:
                 try:
                     run = json.loads((directory / "run.json").read_text())
