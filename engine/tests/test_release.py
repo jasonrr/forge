@@ -51,6 +51,7 @@ class FakeGh:
         self.messages, self.merged, self.refuse_patch = {}, 0, False
         self.runs, self.check = {}, 0  # deploy runs by commit; the live check's exit status, or what it raises
         self.runs_error = None  # what `gh run list` fails with
+        self.untested = set()  # commits a push to main started no run for (a [skip ci] commit)
         self.log = ""  # what `gh run view --log-failed` prints
         self.revert_fails = False  # `git revert` raises CommandError
         self.merge_fails = False  # `gh pr merge` raises CommandError
@@ -134,6 +135,10 @@ class FakeGh:
             return ""
         if argv[:3] == ["gh", "run", "list"]:
             sha, branch = argv[argv.index("--commit") + 1], argv[argv.index("--branch") + 1]
+            if argv[-1] == "databaseId":  # release.tested: did any run test this commit of main
+                assert argv == ["gh", "run", "list", "-R", "o/r", "--commit", sha, "--branch", "main", "--event",
+                                "push", "--json", "databaseId"], argv
+                return "[]" if sha in self.untested else '[{"databaseId": 99}]'
             assert argv == ["gh", "run", "list", "-R", "o/r", "--commit", sha, "--branch", branch, "--event", "push",
                             "--json", "databaseId,status,conclusion,url,workflowName"], argv
             if self.runs_error:
@@ -919,6 +924,16 @@ def test_a_refused_move_holds_the_changes_and_says_why(shipped):
     assert len(patches(shipped)) == 2 and changes()[9]["state"] == "held"
 
 
+def test_a_commit_no_ci_run_tested_is_never_released(shipped):
+    held(shipped, "t_1", 7)
+    shipped.untested.add("c7")  # its message held [skip ci]: the push to main started no run
+    answer(release.load("o/r")["standing"], release.NOW)
+    release.releases()
+    assert patches(shipped) == [] and changes()[7]["state"] == "held"
+    assert ("The last release was refused: no CI run tested c7 on main (a commit with [skip ci] in its message starts "
+            "none). production is unchanged." in standing_text())
+
+
 def test_a_change_already_on_the_deploy_branch_is_not_moved_again(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
     shipped.branches["production"] = ["c0", "c7", "c9"]
@@ -1520,7 +1535,8 @@ def test_a_deploy_is_followed_on_the_branch_it_was_released_to(deploying, releas
     assert release.load("o/r")["branch"] == "staging" and deploy()["branch"] == "production"
     deploying.runs["c7"] = [deploy_run()]
     release.deploys()
-    [branch] = [argv[argv.index("--branch") + 1] for argv, _ in deploying.calls if argv[:3] == ["gh", "run", "list"]]
+    [branch] = [argv[argv.index("--branch") + 1] for argv, _ in deploying.calls
+                if argv[:3] == ["gh", "run", "list"] and argv[-1] != "databaseId"]  # the deploy runs, not the CI run
     [(_, env)] = live_checks(deploying)
     assert (branch, env["LIVE_BRANCH"]) == ("production", "production")
     [(_, _, line)] = deploying.told
