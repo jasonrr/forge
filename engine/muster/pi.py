@@ -63,7 +63,8 @@ def role_env(cache, settings, codex_home=None):
     """A pi role pane's own pairs (adhoc.role_env): TMPDIR inside the run's cache, MUSTER_EVENTS, where the extension
     writes each hook event (events.drain), the session's own agent directory (agent_dir of its settings file), and no
     update check or start-up download."""
-    return [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+    # srt, which runs this pane, replaces TMPDIR with $CLAUDE_CODE_TMPDIR, else /tmp/claude (see sandbox.env)
+    return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
             f"PI_CODING_AGENT_DIR={agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
 
 

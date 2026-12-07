@@ -44,14 +44,17 @@ def profile(contract):
 def env(directory, cwd):
     """A sandboxed command's whole environment. Nothing is inherited: what muster can see, a coder could commit.
     PATH: the worktree's own tools first (role_prepare installs them there), then srt's and node's folders (srt is a
-    node script), then the system's. Everything on it runs inside the wall."""
+    node script), then the system's. Everything on it runs inside the wall. srt replaces TMPDIR with
+    $CLAUDE_CODE_TMPDIR, else /tmp/claude, which nothing creates (sandbox-utils.js in @anthropic-ai/sandbox-runtime
+    0.0.83), so it is named here too: the same folder, inside the wall's writes."""
     cache = Path(directory) / "cache"
     for sub in ("home", "tmp"):
         (cache / sub).mkdir(parents=True, exist_ok=True)
     tools = [str(Path(found).parent) for found in (srt(), shutil.which("node")) if found]
     path = ":".join(dict.fromkeys([*(f"{cwd}/{tool}" for tool in TOOLS), *tools, *SYSTEM]))
     return {"PATH": path, "HOME": str(cache / "home"), "XDG_CACHE_HOME": str(cache),
-            "npm_config_cache": str(cache / "npm"), "TMPDIR": str(cache / "tmp"), "LANG": "en_US.UTF-8",
+            "npm_config_cache": str(cache / "npm"), "TMPDIR": str(cache / "tmp"),
+            "CLAUDE_CODE_TMPDIR": str(cache / "tmp"), "LANG": "en_US.UTF-8",
             "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GH_TOKEN": "", "GITHUB_TOKEN": ""}
 
 

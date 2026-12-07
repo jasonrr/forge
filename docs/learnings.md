@@ -704,3 +704,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## worktree-from-the-start (PR #355, 2026-12-06)
 
 - A skill step that moves a draft between the main checkout and a worktree with a plain `mv` → it can overwrite a newer copy at the destination; use `mv -n` and check the source is gone (macOS `mv -n` exits 0 on a collision).
+
+## muster: srt-tmpdir (2026-12-06)
+
+- srt sets the walled command's TMPDIR to $CLAUDE_CODE_TMPDIR, else /tmp/claude, and nothing creates /tmp/claude (Claude Code now uses /tmp/claude-<uid>) → every verify command that makes a temp file fails inside the wall with "mkdtemp ... No such file or directory" while it passes outside; muster/sandbox.py env() and the pi and omp role_env name CLAUDE_CODE_TMPDIR.
+- Inside the srt wall on macOS a bare `mktemp -d` (or `-t x`) ignores TMPDIR and writes to /var/folders/.../T, which the wall does not allow → a verify command must write temp files with `mktemp -d "$TMPDIR/x.XXXXXX"`, Python tempfile or Node mkdtemp.
