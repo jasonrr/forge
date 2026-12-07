@@ -713,3 +713,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## muster: srt-start-folder (2026-12-06)
 
 - srt denies writes to `.git/hooks` (and its other built-in paths) under the folder srt itself starts in, not under the walled command's folder, and muster started srt in its own folder: the home folder under cron → a verify command that makes a git repository in its temp folder (`~/.muster/data/runs/<card>/cache/tmp`) failed in every flush with "cannot copy ... .git/hooks/...: Operation not permitted" (pytest prints that on stdout, so the card said only "srt: exit 1"), and passed by hand from any folder that is not above the run folder; `muster/sandbox.py` run() now starts srt in the worktree, as the pane does. To reproduce a flush failure by hand, `cd ~` first.
+
+## one-run-state (PR #390, 2026-12-07)
+
+- A plan had new flush code read the whole board with `status.cards()` → in the tests that drive real flushes (not standalone, a fake `core.kanban`, no Hermes database) that read raises, and the first fix put those eight test modules on a skip list, which turned the new check off exactly where it mattered. Before a plan adds a board read to the flush, name how the flush tests' fake board answers it.
