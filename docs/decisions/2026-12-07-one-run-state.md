@@ -155,3 +155,4 @@ None.
 
 ## Deviations
 - T1 commit 8d8cff2 — deviation: none — not fixed: none
+- T2 commit d4f32d6 — deviation: the build fact is its own function build_fact with a BUILD map; an unknown request status passes through as itself (review p3) — not fixed: none
