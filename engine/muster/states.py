@@ -2,6 +2,7 @@
 STATES and MOVES say what should be legal, not what the code does today: where the code differs there is an issue, named
 in a comment on the line that differs. A run's state is worked out from its records each time and stored nowhere.
 name() is pure. Nothing here repairs or stops a run."""
+import contextlib
 import json
 import time
 
@@ -246,3 +247,125 @@ def said(state, problem, facts, age):
     if problem == "stuck":
         return f"{state} for {int(age // 60)} min with nobody to act"
     return "No run state fits: " + ", ".join(f"{WORDS[k]} {facts.get(k)}" for k in FACTS)
+
+
+SETTLE = 120  # s the records must be unchanged before an illegal mix is told: taps and hooks write between a flush's reads
+
+
+def key(card, state, problem):
+    """The notice card's idempotency key."""
+    return f"state:{card}:{problem}" + (f":{state}" if problem == "stuck" else "")
+
+
+def told_path(card):
+    from . import runs  # lazy: runs.flush calls this module
+
+    return runs.run_dir(card) / "state-told"
+
+
+def told(card):
+    """The keys already told for this run. A notice card the human archives is not found again by its key, so this file
+    stops the same problem posting a new card each minute. It is the only thing this feature stores."""
+    try:
+        return set(told_path(card).read_text().split("\n")) - {""}
+    except FileNotFoundError:
+        return set()
+
+
+def live(run, pj, unknown):
+    """Whether an agent of the run is working; unknown when the multiplexer cannot say."""
+    from . import core, multiplexers  # lazy: see told_path
+
+    try:
+        if pj is not None:
+            recs = [*pj.get("sessions", ()), *([pj["orchestrator"]] if pj.get("orchestrator") else [])]
+            agents = [multiplexers.of(rec).agent(rec["pane"]) for rec in recs if rec.get("pane")]
+        else:
+            agents = [multiplexers.of(run.get("launch")).agent(run["pane"])] if run.get("pane") else []
+    except core.CommandError:
+        return unknown
+    return any(a and a.get("agent_status") == "working" for a in agents)
+
+
+def check(card, board, now, requests=None, confirm=True):
+    """(state, who acts next, problem, facts, age) for one Sandboxed run, or None for a run this check does not cover:
+    one with full access, or one cleanup retired. problem: None, "illegal", "stuck", "orphan" (a pipeline.json with no
+    run.json) or "open-agent" (the run card is archived and an agent still works). confirm=False reads no multiplexer:
+    a stuck session is then not confirmed, and an open agent is not looked for."""
+    from . import runs  # lazy: runs.flush calls this module
+
+    try:
+        run = json.loads((runs.run_dir(card) / "run.json").read_text())
+    except FileNotFoundError:
+        run = None
+    if run is not None and (not (run.get("pipeline") or run.get("role")) or (run.get("retired") or {}).get("archived")):
+        return None
+    rec = read(card, board, requests)
+    age = now - rec["changed"]
+    if rec["run"] is None:
+        if rec["pipeline"] is None:
+            return None
+        return None, None, "orphan" if age >= SETTLE else None, {}, age
+    found = facts(rec)
+    state, actor, problem = name(found, age)
+    if found["kind"] in ("C", "D"):  # their rows are in the table; their check is issue #387
+        problem = None
+    elif problem == "illegal" and age < SETTLE:
+        problem = None
+    elif problem == "stuck" and actor == "session":
+        if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
+            problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
+    elif state == "gone" and confirm and age >= SETTLE and live(rec["run"], rec["pipeline"], False):
+        problem = "open-agent"
+    return state, actor, problem, found, age
+
+
+def notify(card, run, state, problem, facts, age):
+    """Post the notice card for a problem, once: the key is kept in told(). Never raises."""
+    try:
+        from . import cards, core  # lazy: see told_path
+
+        who = f"{run['repo'].split('/')[-1]} · {run.get('branch') or card}" if run and run.get("repo") else card
+        title, line = {
+            "illegal": (f"{who}: the run's records disagree",
+                        said(state, problem, facts, age) + ". Nothing will move this run."),
+            "stuck": (f"{who}: nothing is moving this run", said(state, problem, facts, age) + "."),
+            "orphan": (f"{who}: a run with no run record",
+                       "There is a pipeline.json with no run.json. No flush reads this run."),
+            "open-agent": (f"{who}: archived, but an agent is still open",
+                           "The run card is archived and an agent of this run still works. Close its terminal."),
+        }[problem]
+        k = key(card, state, problem)
+        if k in told(card):
+            return
+        worktree = (run or {}).get("worktree") or "none"
+        cards.post(cards.TELL, card, k, title, f"{line}\nrun card {card}\nworktree {worktree}\n{core.PROVENANCE}",
+                   line[:200])
+        with open(told_path(card), "a") as out:
+            out.write(k + "\n")
+    except Exception as error:  # noqa: BLE001 - telling never stops a flush
+        with contextlib.suppress(Exception):
+            from . import core
+
+            core.log("states", f"{card} {problem}: {error}")
+
+
+def sweep(now=None):
+    """Check every run folder once and tell the human of each problem found."""
+    from . import runs, status  # lazy: see told_path
+
+    now = time.time() if now is None else now
+    folders = sorted(p for p in runs.runs_dir().iterdir() if p.is_dir())  # first: a run launched later waits a sweep
+    board = {c["id"]: c for c in status.cards()}  # leaves out archived cards: a missing card reads as archived
+    requests = grouped()
+    for directory in folders:
+        try:
+            got = check(directory.name, board, now, requests)
+            if got and got[2]:
+                try:
+                    run = json.loads((directory / "run.json").read_text())
+                except FileNotFoundError:
+                    run = None
+                notify(directory.name, run, got[0], got[2], got[3], got[4])
+        except Exception as error:  # noqa: BLE001 - one run's check never hides another's
+            runs.log(f"{directory.name} state check: {error}")

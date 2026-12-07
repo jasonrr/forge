@@ -85,6 +85,24 @@ def flush_once(monkeypatch):
     monkeypatch.setattr(runs, "AGAIN", 0)
 
 
+NO_SWEEP = {  # test modules whose own counts a flush's sweep would change
+    "tests.test_outside_push",  # asserts runs.log gets no line; the sweep logs its board read failing with no Hermes board
+}
+
+
+@pytest.fixture(autouse=True)
+def state_problems(monkeypatch, request):
+    """No test gets a notice card from the state sweep: what it would tell lands in the list this yields."""
+    from muster import states
+
+    told = []
+    monkeypatch.setattr(states, "notify", lambda card, run, state, problem, facts, age: told.append(
+        (card, state, problem, facts)))
+    if request.module.__name__ in NO_SWEEP:
+        monkeypatch.setattr(states, "sweep", lambda now=None: None)
+    yield told
+
+
 @pytest.fixture
 def standalone_home(sandbox, monkeypatch):
     """A MUSTER_HOME whose config.toml holds the sandbox settings; the flag is off until load_file or standalone()

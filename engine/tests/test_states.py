@@ -1,12 +1,14 @@
 """states: the table has one state per mix, and name() reads it."""
 import itertools
+import json
 import os
 
 import pytest
 
-from muster import core, decisions, pipeline, progress, release, runs, states, status
+from muster import config, core, decisions, files_backend, pipeline, progress, release, runs, states, status
 from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
 
+REAL = states.notify
 WORKING = {"kind": "P", "card": "ready", "launched": "yes", "step": "work", "ask": "no", "build": "none",
            "revising": "no", "change": "none"}
 FINISHED = {**WORKING, "card": "done", "step": "finished"}
@@ -240,3 +242,178 @@ def test_grouped_matches_for_run_card(home):
     request(b, "stale", created=3)
     got = states.grouped()
     assert got[a] == decisions.for_run_card(a) and got[b] == decisions.for_run_card(b)
+
+
+@pytest.fixture
+def real_notify(monkeypatch, state_problems):
+    monkeypatch.setattr(states, "notify", REAL)
+
+
+def changed(cid):
+    return states.read(cid, board())["changed"]
+
+
+def notices():
+    return [c for c in files_backend.cards(config.settings["board"]) if (c["key"] or "").startswith("state:")]
+
+
+def mixed(cid="t_p1"):
+    """A pipeline run whose run card is done while its step is still work: no state fits."""
+    piped(cid)
+    card(cid, "done")
+    return cid
+
+
+def test_a_working_run_tells_nothing(home, state_problems):
+    cid = piped()
+    states.sweep(changed(cid) + 1)
+    assert state_problems == []
+
+
+def test_an_illegal_mix_is_told_once_even_after_the_card_is_archived(home, real_notify):
+    cid = mixed()
+    now = changed(cid) + 121
+    states.sweep(now)
+    [one] = notices()
+    assert one["key"] == f"state:{cid}:illegal" and one["status"] == "done"
+    assert "run card done" in one["body"] and "pipeline step work" in one["body"] and core.PROVENANCE in one["body"]
+    states.sweep(now)
+    assert len(notices()) == 1
+    core.kanban("archive", one["id"])
+    states.sweep(now)
+    assert len(notices()) == 1 and states.told(cid) == {f"state:{cid}:illegal"}
+
+
+def test_an_illegal_mix_inside_the_settle_time_is_not_told(home, state_problems):
+    cid = mixed()
+    states.sweep(changed(cid) + 60)
+    assert state_problems == []
+
+
+def test_a_stuck_working_run_is_told_when_no_agent_works(home, state_problems, monkeypatch):
+    cid = piped()
+    now = changed(cid) + 901
+    monkeypatch.setattr(states, "live", lambda *a: False)
+    states.sweep(now)
+    assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "working", "stuck")]
+
+
+def test_the_stuck_card_key_holds_the_state(home, real_notify, monkeypatch):
+    cid = piped()
+    monkeypatch.setattr(states, "live", lambda *a: False)
+    states.sweep(changed(cid) + 901)
+    assert [c["key"] for c in notices()] == [f"state:{cid}:stuck:working"]
+
+
+def test_a_working_agent_is_not_stuck(home, state_problems, monkeypatch):
+    cid = piped()
+    monkeypatch.setattr(states, "live", lambda *a: True)
+    states.sweep(changed(cid) + 901)
+    assert state_problems == []
+
+
+def test_a_told_stuck_run_is_not_asked_again(home, monkeypatch):
+    cid = piped()
+    now = changed(cid) + 901
+    core.save_json(runs.run_dir(cid) / "state-told", {})  # replaced just below
+    (runs.run_dir(cid) / "state-told").write_text(f"state:{cid}:stuck:working\n")
+    monkeypatch.setattr(states, "live", lambda *a: pytest.fail("live was called"))
+    assert states.check(cid, board(), now)[2] == "stuck"
+
+
+def test_confirm_false_reads_no_multiplexer(home, monkeypatch):
+    cid = piped()
+    monkeypatch.setattr(states, "live", lambda *a: pytest.fail("live was called"))
+    assert states.check(cid, board(), changed(cid) + 901, confirm=False)[2] == "stuck"
+
+
+def test_a_finished_run_is_stuck_for_the_coordinator_without_a_live_check(home, state_problems, monkeypatch):
+    cid = piped()
+    card(cid, "done")
+    pipeline.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    monkeypatch.setattr(states, "live", lambda *a: pytest.fail("live was called"))
+    states.sweep(changed(cid) + 3601)
+    assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "finished", "stuck")]
+
+
+def test_full_access_and_conflict_runs_are_not_checked(home, state_problems):
+    full, lands = mixed("t_f0000001"), mixed("t_1a000001")
+    path = runs.run_dir(full) / "run.json"
+    core.save_json(path, {k: v for k, v in json.loads(path.read_text()).items() if k not in ("pipeline", "role")})
+    set_run(lands, lands="x")
+    states.sweep(max(changed(full), changed(lands)) + 1000)
+    assert state_problems == []
+
+
+def test_a_retired_run_is_not_read(home, monkeypatch):
+    cid = mixed()
+    set_run(cid, retired={"archived": True})
+    monkeypatch.setattr(states, "read", lambda *a: pytest.fail("read was called"))
+    assert states.check(cid, board(), 10**10) is None
+
+
+def test_a_pipeline_with_no_run_record_is_an_orphan(home, state_problems):
+    cid = "t_0b000001"
+    card(cid)
+    pipeline.save(cid, {"step": "review", "tasks": []})
+    states.sweep(changed(cid) + 1)
+    assert state_problems == []
+    states.sweep(changed(cid) + 121)
+    assert [(c, p) for c, _, p, _ in state_problems] == [(cid, "orphan")]
+
+
+def gone(cid="t_6e000001"):
+    """A run whose card is not on the board."""
+    piped(cid)
+    core.kanban("archive", cid)
+    return cid
+
+
+@pytest.mark.parametrize("working, delta, told_it", [(True, 121, True), (False, 121, False), (True, 1, False)])
+def test_an_archived_run_card_with_an_open_agent(home, state_problems, monkeypatch, working, delta, told_it):
+    cid = gone()
+    monkeypatch.setattr(states, "live", lambda *a: working)
+    states.sweep(changed(cid) + delta)
+    assert [(c, p) for c, _, p, _ in state_problems] == ([(cid, "open-agent")] if told_it else [])
+
+
+def test_sweep_lists_the_folders_before_it_reads_the_board(home, state_problems, monkeypatch):
+    first = piped("t_a0000001")
+    now = changed(first) + 10**6
+    monkeypatch.setattr(states, "live", lambda *a: True)
+    real = status.cards
+
+    def cards():
+        mixed("t_1a7e0001")
+        return real()
+
+    monkeypatch.setattr(status, "cards", cards)
+    states.sweep(now)
+    assert state_problems == []
+
+
+def test_one_runs_failing_check_does_not_hide_the_next(home, state_problems, monkeypatch):
+    bad, good = mixed("t_b0000001"), mixed("t_b0000002")
+    real = states.read
+
+    def read(cid, *a, **k):
+        if cid == bad:
+            raise ValueError("boom")
+        return real(cid, *a, **k)
+
+    monkeypatch.setattr(states, "read", read)
+    states.sweep(changed(good) + 121)
+    assert [c for c, *_ in state_problems] == [good] and bad in runs.log_path().read_text()
+
+
+def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
+    calls = []
+    monkeypatch.setattr(states, "sweep", lambda now=None: calls.append(1))
+    runs.flush()
+    assert calls == [1]
+
+    def boom(now=None):
+        raise RuntimeError("no")
+
+    monkeypatch.setattr(states, "sweep", boom)
+    assert runs.flush() == 0

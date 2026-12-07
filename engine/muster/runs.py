@@ -314,6 +314,12 @@ def flush(args=None):
                         core.save_json(directory / "run.json", {**load(card), "closed": True})
             except ERRORS as error:
                 log(f"{card} flush: {error}")
+        try:
+            from . import states  # lazy: states reads the board through status, which imports runs
+
+            states.sweep()
+        except Exception as error:  # noqa: BLE001 - the state check never stops a flush
+            log(f"state check: {error}")
     from . import release  # lazy: release imports runs
 
     release.tick()  # never raises; in a repo with no rule set it reads local files only
