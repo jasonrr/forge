@@ -2,6 +2,8 @@
 STATES and MOVES say what should be legal, not what the code does today: where the code differs there is an issue, named
 in a comment on the line that differs. A run's state is worked out from its records each time and stored nowhere.
 name() is pure. Nothing here repairs or stops a run."""
+import json
+import time
 
 # What the records are read down to (facts, below). name() takes one value of each.
 FACTS = {
@@ -118,6 +120,100 @@ MOVES = [
 
 WORDS = {"kind": "kind", "card": "run card", "launched": "launched", "step": "pipeline step", "ask": "open question",
          "build": "build request", "revising": "revision due", "change": "release change"}
+
+
+STEP = {**dict.fromkeys(("debug", "plan", "plan-review", "coder", "review", "branch-review", "branch-fix",
+                         "branch-rereview", "conclude", "root-cause", "land"), "work"),
+        "build": "build", "finished": "finished", "stopped": "stopped", "left": "left"}
+CHANGE = {"merged": "waiting", "asked": "waiting", "held": "waiting", "deploying": "deploying", "live": "live",
+          "released": "live", "not-live": "not-live", "rolled-back": "rolled-back", "never": "none", "closed": "none"}
+BUILD = {"open": "open", "answered": "open", "failed": "ended", "stale": "ended"}
+
+
+def build_fact(pj, requests):
+    """The build fact: its newest build request, or waiting when the run's own agent chose to merge."""
+    if pj is not None and pj.get("merging"):
+        return "waiting"  # at yolo pipeline.build_merge waits for GitHub's checks
+    r = next((r for r in requests if r.get("kind") == "build"), None)
+    if r is None:
+        return "none"
+    if r["status"] == "executing":
+        return "executing" if (r.get("intent") or {}).get("action") == "merge" else "open"
+    if r["status"] != "done":
+        return BUILD[r["status"]]
+    outcome = r.get("outcome") or ""
+    # ponytail: a request keeps no field for "merged"; the outcome's first words are the only record (issue #388)
+    if outcome.startswith("✅ Merged"):
+        return "merged"
+    if outcome.startswith("⏳ Merge queued"):
+        return "queued"
+    a = r.get("answer") or {}
+    return "left-open" if a.get("action") == "nothing" and "text" not in a else "sent-back"
+
+
+def facts(rec):
+    """The eight facts of FACTS, read down from the records read() returns."""
+    from . import sendback  # lazy: keeps states free of other muster modules at import
+
+    run, pj, card = rec["run"] or {}, rec["pipeline"], rec["card"]
+    revision = sendback.state(rec["times"])
+    if pj is not None and pj.get("request"):
+        mine = next((r for r in rec["requests"] if r.get("id") == pj["request"]), {})
+        ask = "agent" if mine.get("holder") else "human"
+    else:
+        ask = "human" if rec["wait"] or revision == "blocked" else "no"
+    if card is None:
+        card_fact = "archived"
+    elif card.get("status") == "blocked" and card.get("block_kind") == "capability":
+        card_fact = "blocked-capability"
+    else:
+        card_fact = card.get("status")
+    change = rec["change"]
+    return {
+        "kind": "C" if run.get("lands") else "D" if run.get("deploy") else "P" if pj is not None else "R",
+        "card": card_fact,
+        "launched": "yes" if run.get("launched") else "no",
+        "step": "none" if pj is None else STEP.get(pj["step"], pj["step"]),
+        "ask": ask,
+        "build": build_fact(pj, rec["requests"]),
+        "revising": "no" if revision is None else "yes",
+        "change": "none" if change is None else CHANGE.get(change["state"], change["state"]),
+    }
+
+
+def grouped():
+    """Every run card -> its requests (open and archived, newest first): one read for all runs."""
+    from . import decisions  # lazy: see facts
+
+    out = {}
+    for r in sorted(decisions.read_all(False) + decisions.read_all(True), key=lambda r: r.get("created_at", 0),
+                    reverse=True):
+        if r.get("run_card"):
+            out.setdefault(r["run_card"], []).append(r)
+    return out
+
+
+def read(card, board, requests=None):
+    """One run's records: the run card from board, run.json, pipeline.json, its requests, release change, activity
+    times, whether a wait card is open and when any of them last changed."""
+    from . import decisions, pipeline, progress, release, runs  # lazy: these import this module's neighbours
+
+    directory = runs.run_dir(card)
+    try:
+        run = json.loads((directory / "run.json").read_text())
+    except FileNotFoundError:
+        run = None
+    pj = pipeline.load(card) if pipeline.path(card).is_file() else None
+    reqs = decisions.for_run_card(card) if requests is None else requests.get(card, [])
+    times = progress.mtimes(card)
+    files = [directory / "run.json", pipeline.path(card)]
+    for r in reqs:
+        live = decisions.root() / f"{r['id']}.json"
+        files.append(live if live.is_file() else decisions.root() / "archive" / f"{r['id']}.json")
+    stamps = [f.stat().st_mtime for f in files if f.is_file()] + list(times.values())
+    return {"card": board.get(card), "run": run, "pipeline": pj, "requests": reqs, "change": release.of(card),
+            "times": times, "wait": run is not None and bool(runs.wait_card(directory)),
+            "changed": max(stamps, default=0.0)}
 
 
 def limit(state, facts):
