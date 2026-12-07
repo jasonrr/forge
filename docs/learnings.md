@@ -729,3 +729,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## engine-ruff-in-ci (PR #399, 2026-12-07)
 
 - A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`.
+- A step a plan marks "after the merge (not a task)" lives only in the plan, and review-branch removes the plan before the merge → open its GitHub issue at plan time, not at review (#400).
