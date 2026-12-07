@@ -4,8 +4,18 @@
 import pytest
 
 from muster import core, pipeline, publish
-from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import PR, advance, answer, brief, findings, requests, settle, state, to_review
+from tests.test_pipeline_loop import (
+    PR,
+    advance,
+    answer,
+    brief,
+    findings,
+    pipe,  # noqa: F401 - fixture
+    requests,
+    settle,
+    state,
+    to_review,
+)
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 

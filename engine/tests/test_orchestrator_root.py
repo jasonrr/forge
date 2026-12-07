@@ -5,13 +5,13 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.decisions as decisions
+import muster.release as release
 from tests.test_orchestrator_hold import answers, logged, orch  # noqa: F401
 from tests.test_pipeline_bug import CAUSE, asked, headed, report  # noqa: F401
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
-from tests.test_pipeline_loop import advance, closed, requests, run, state
+from tests.test_pipeline_loop import advance, closed, state
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
-import muster.release as release
 
 
 def bug_at(env, monkeypatch, mode):

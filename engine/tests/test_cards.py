@@ -11,7 +11,6 @@ import pytest
 
 from muster import config, decisions, progress, release
 from muster.channels import shared, slack
-
 from tests.test_decisions import design_args, rec_args, save_versions, world  # noqa: F401
 from tests.test_slack import channel  # noqa: F401
 

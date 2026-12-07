@@ -7,7 +7,21 @@ import time
 
 import pytest
 
-from muster import adhoc, cli, config, core, decisions, launcher, files_backend, pipeline, progress, release, runs, states, status
+from muster import (
+    adhoc,
+    cli,
+    config,
+    core,
+    decisions,
+    files_backend,
+    launcher,
+    pipeline,
+    progress,
+    release,
+    runs,
+    states,
+    status,
+)
 
 REAL = states.notify  # the fixture state_problems replaces it per test
 

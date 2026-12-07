@@ -9,8 +9,7 @@ import muster.orchestrator as orchestrator
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.runs as runs
-from tests.test_orchestrator_hold import (CHOICES, STUCK, answers, ask, auto, logged, orch, stopped,  # noqa: F401
-                                          text)
+from tests.test_orchestrator_hold import CHOICES, STUCK, answers, ask, auto, logged, orch, stopped, text  # noqa: F401
 from tests.test_pipeline_loop import PR, advance, answer, closed, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
@@ -271,7 +270,7 @@ def test_the_cap_cuts_at_any_whitespace_and_redaction_never_cuts_silently(tmp_pa
     assert pipeline._words("one\ttwo three", 9) == "one\ttwo…"
     f = tmp_path / "a.json"
     note = "see gho_" + "x" * 36 + " then do not merge"
-    for text in ("see gho_x then do not merge", note):
-        f.write_text(json.dumps({"choice": "ask", "note": text}))
+    for note_text in ("see gho_x then do not merge", note):
+        f.write_text(json.dumps({"choice": "ask", "note": note_text}))
         got = pipeline.read_answer(f, ["Retry"])[0]["note"]
         assert got.endswith("then do not merge")

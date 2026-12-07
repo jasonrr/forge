@@ -26,11 +26,24 @@ import muster.sendback as sendback
 import muster.states as states
 from tests.test_orchestrator_build import asked, builds, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
-from tests.test_pipeline_bug import asked as root_asked, bug  # noqa: F401 - bug is a fixture
 from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
+from tests.test_pipeline_bug import asked as root_asked
+from tests.test_pipeline_bug import bug  # noqa: F401 - fixture
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
-from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import PLAN, PR, advance, answer, closed, fakes, requests, run, settle, state, stuck
+from tests.test_pipeline_loop import (
+    PLAN,
+    PR,
+    advance,
+    answer,
+    closed,
+    fakes,
+    pipe,  # noqa: F401 - fixture
+    requests,
+    run,
+    settle,
+    state,
+    stuck,
+)
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
@@ -280,13 +293,14 @@ def test_asking_to_dismissed(bug):
 
 # -- a finished run: review, merge, release ------------------------------------------------------------------------
 
-from tests.test_release import FakeGh  # noqa: E402
 import argparse  # noqa: E402
+
 import muster.config as config  # noqa: E402
 import muster.launcher as launcher  # noqa: E402
 import muster.release as release  # noqa: E402
 import muster.status as status  # noqa: E402
 from tests.test_decisions import LINES  # noqa: E402
+from tests.test_release import FakeGh  # noqa: E402
 
 
 def github(br, monkeypatch):
@@ -570,8 +584,9 @@ def test_asking_to_revising(ship, tmp_path, monkeypatch):
 def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkeypatch):
     """The other exit of that asking mix: the human answers, and the agent finishes its revision before the flush
     delivers the prompt. One drain delivers the prompt, then the stop: the looks see asking, then finished."""
-    import muster.publish as publish
     from pathlib import Path
+
+    import muster.publish as publish
 
     blocked_revision(ship, tmp_path, monkeypatch)
     assert state_of(ship["card"]) == "asking"

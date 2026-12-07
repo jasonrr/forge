@@ -4,8 +4,8 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.multiplexers.orca as orca
 import muster.launcher as launcher
+import muster.multiplexers.orca as orca
 from tests.fake_orca import OrcaWorld
 from tests.test_launch import HOOK, ensure, last, new_rec
 

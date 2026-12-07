@@ -8,8 +8,23 @@ import contextlib
 import time
 from pathlib import Path
 
-from . import (adhoc, cards, config, core, decisions, events, multiplexers, launcher, pipeline, progress, publish, pulls, runs,
-               sendback, status)
+from . import (
+    adhoc,
+    cards,
+    config,
+    core,
+    decisions,
+    events,
+    launcher,
+    multiplexers,
+    pipeline,
+    progress,
+    publish,
+    pulls,
+    runs,
+    sendback,
+    status,
+)
 
 LOOK = 300  # s between two looks at one run's pull request
 PATIENCE = 3600  # s a conflict waits for a cause that is not a running agent before the human is told (tell)

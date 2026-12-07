@@ -4,8 +4,8 @@ import pytest
 
 import muster.config as config
 import muster.core as core
-import muster.multiplexers.herdr_core as herdr_core
 import muster.launcher as launcher
+import muster.multiplexers.herdr_core as herdr_core
 from tests.fake_herdr_core import HcWorld
 from tests.test_herdr_core import calls, jump
 from tests.test_launch import HOOK, ensure, last, new_rec

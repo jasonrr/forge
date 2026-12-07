@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import claude, config
+from muster import claude
 
 
 def test_eight_hooks():

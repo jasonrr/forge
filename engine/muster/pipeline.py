@@ -15,8 +15,24 @@ import sys
 import time
 from pathlib import Path
 
-from . import (adhoc, config, core, decisions, events, multiplexers, lands, launcher, orchestrator, pi, progress, publish, roles,
-               runs, sandbox, sendback)
+from . import (
+    adhoc,
+    config,
+    core,
+    decisions,
+    events,
+    lands,
+    launcher,
+    multiplexers,
+    orchestrator,
+    pi,
+    progress,
+    publish,
+    roles,
+    runs,
+    sandbox,
+    sendback,
+)
 
 # The models the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
 FIX_MODEL, PLANNER_MODEL = "sonnet", "opus"
@@ -242,7 +258,7 @@ def blocked_note(contract):
     found = {}
     for line in text.splitlines():
         if (m := _LABELLED.match(line)) and m.group(2).strip():
-            found.setdefault(next(l for l in BLOCKED_LABELS if l.lower() == m.group(1).lower()),
+            found.setdefault(next(b for b in BLOCKED_LABELS if b.lower() == m.group(1).lower()),
                              adhoc.said(m.group(2), 500))
     if found:
         return "\n".join(f"{label}: {found[label]}" for label in BLOCKED_LABELS if label in found)

@@ -2,8 +2,14 @@
 earlier findings on the fix's diff (docs/decisions/2026-11-30-fewer-stops.md, change 1)."""
 
 from muster import pipeline, publish
-from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import brief, findings, settle, state, to_review
+from tests.test_pipeline_loop import (
+    brief,
+    findings,
+    pipe,  # noqa: F401 - fixture
+    settle,
+    state,
+    to_review,
+)
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 

@@ -25,7 +25,7 @@ import shlex
 import time
 from pathlib import Path
 
-from . import cards, config, conversation, core, events, multiplexers, intake, launcher
+from . import cards, config, conversation, core, events, intake, launcher, multiplexers
 
 TASK = "muster_dedupe"
 LIVE = 10  # newest live runs a new issue is compared with

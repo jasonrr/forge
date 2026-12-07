@@ -6,8 +6,17 @@ from pathlib import Path
 import pytest
 
 from muster import core, orchestrator, pipeline, progress, publish
-from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import advance, agents, checks, requests, run, settle, state, to_review
+from tests.test_pipeline_loop import (
+    advance,
+    agents,
+    checks,
+    pipe,  # noqa: F401 - fixture
+    requests,
+    run,
+    settle,
+    state,
+    to_review,
+)
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 

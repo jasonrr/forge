@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from .. import core
-from . import READY, SHELLS, Blocked, NotReady, QUIET, clean_env, helper, processes, program, under
+from . import QUIET, READY, SHELLS, Blocked, NotReady, clean_env, helper, processes, program, under
 
 NAME = "herdr"
 CLEAN_SHELL = ["/bin/zsh", "-f"]  # a role pane's shell: built from nothing, and -f reads no rc file to export again
