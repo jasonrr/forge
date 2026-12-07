@@ -53,3 +53,4 @@ None.
 
 - T1 commit b0de232 — deviation: none — not fixed: none
 - T2 commit 81d48ed — deviation: full suite run without `-n auto` (pytest-xdist is not in the interpreter `scripts/test-engine.sh` picks here); the plan counted seven removed imports, ruff removed the six names the plan lists — not fixed: none
+- T3 commit ea63ac6 — deviation: review p3 fixed in 06bd357: "It runs pytest" after the new lint sentence read as the lint command, now "The suite runs pytest" — not fixed: none
