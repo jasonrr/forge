@@ -140,7 +140,7 @@ def build_fact(pj, requests):
     if r["status"] == "executing":
         return "executing" if (r.get("intent") or {}).get("action") == "merge" else "open"
     if r["status"] != "done":
-        return BUILD[r["status"]]
+        return BUILD.get(r["status"], r["status"])  # a status nobody knows: name() calls it illegal
     outcome = r.get("outcome") or ""
     # ponytail: a request keeps no field for "merged"; the outcome's first words are the only record (issue #388)
     if outcome.startswith("✅ Merged"):
