@@ -48,3 +48,7 @@ code is written to about 120 characters, but 541 lines are longer.
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit b0de232 — deviation: none — not fixed: none
