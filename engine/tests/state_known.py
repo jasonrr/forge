@@ -19,3 +19,16 @@ KNOWN = {
         (391, {"card": "done", "step": "build"}),
 }
 ARTIFICIAL = {}
+
+# A test whose run makes a move the table (states.MOVES) does not list: node id -> the issue. Empty today.
+MOVES_KNOWN = {}
+
+
+def legal_move(a, b, moves):
+    """Whether a run may go from state a to state b between two looks. moves is states.MOVES."""
+    pairs = {(m[0], m[1]) for m in moves}
+    if (a, b) in pairs or b == "gone":  # any -> gone is the table's own row
+        return True
+    # One state passed between two looks: one advance can answer a question and run the next step, and a merge happens
+    # inside one call, so the look after it never sees working or merging.
+    return any((a, x) in pairs and (x, b) in pairs for x in ("working", "merging"))

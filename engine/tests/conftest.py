@@ -139,12 +139,15 @@ def state_problems(monkeypatch, request):
                 raise
 
         monkeypatch.setattr(states, "sweep", sweep)
+    last = {}  # card -> the state of its last look in this test
+    bad_moves = []  # (card, from, to): a move states.MOVES does not list
     looks = []  # (card, None, "look-error", {"error": ...}): the look itself raised
 
     if request.module.__name__ not in NO_LOOK and request.node.nodeid not in NO_LOOK:
         import time
 
         from muster import adhoc, pipeline
+        from tests import state_known
 
         def look(real):
             def wrapped(run, *a, **k):
@@ -154,9 +157,22 @@ def state_problems(monkeypatch, request):
                     try:
                         got = states.check(run["card"], states.board(), time.time(), None, confirm=False)
                         # name() directly: SETTLE and check's suppression must not hide a mix; C and D are issue #387
-                        if got is not None and got[3] and got[3].get("kind") not in ("C", "D") \
-                                and states.name(got[3], 0)[2] == "illegal":
+                        if got is None or not got[3]:
+                            now = "gone" if got is None else None
+                        elif got[3].get("kind") in ("C", "D"):
+                            now = last.get(run["card"])
+                        elif states.name(got[3], 0)[2] == "illegal":
                             told.append((run["card"], None, "illegal", got[3]))
+                            now = None
+                        else:
+                            now = states.name(got[3], 0)[0]
+                        before = last.get(run["card"])
+                        if now is None:
+                            last.pop(run["card"], None)  # an illegal mix or an orphan: no state to compare
+                        else:
+                            if before and before != now and not state_known.legal_move(before, now, states.MOVES):
+                                bad_moves.append((run["card"], before, now))
+                            last[run["card"]] = now
                     except Exception as e:
                         looks.append((run.get("card") if isinstance(run, dict) else None, None, "look-error",
                                       {"error": repr(e)}))
@@ -173,6 +189,10 @@ def state_problems(monkeypatch, request):
                     "to NO_SWEEP in conftest.py with the reason")
     from tests import state_known
 
+    if bad_moves and request.node.nodeid not in state_known.MOVES_KNOWN:
+        card, a, b = bad_moves[0]
+        pytest.fail(f"{request.node.nodeid} makes a move the table does not list: {a} -> {b}, card {card}. add the move "
+                    "to MOVES only with the human's yes; else list the test in state_known.MOVES_KNOWN with its issue")
     illegal = [t for t in told if t[2] in ("illegal", "orphan")]
     nodeid = request.node.nodeid
     listed = nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL

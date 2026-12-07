@@ -134,6 +134,17 @@ def test_every_release_change_state_is_read():
     assert found - set(deploy) <= set(states.CHANGE), found - set(deploy) - set(states.CHANGE)
 
 
+def test_legal_move():
+    from tests.state_known import legal_move
+
+    m = states.MOVES
+    assert legal_move("working", "asking", m)  # direct
+    assert legal_move("asking", "finished-skipped", m)  # through working
+    assert legal_move("deciding-merge", "merged", m)  # through merging
+    assert not legal_move("working", "merged", m)
+    assert legal_move("merged", "gone", m) and legal_move("launching", "gone", m)  # anything -> gone
+
+
 def test_said():
     line = states.said(None, "illegal", {**WORKING, "card": "done"}, 0)
     assert "No run state fits" in line and "run card done" in line
