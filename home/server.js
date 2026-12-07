@@ -5,7 +5,7 @@ import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ } from "./page.js";
 import { answerArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, REFUSED, pausedBranch, withLabels } from "../herdr/mods/forge/model.js";
+  MODES, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -29,7 +29,8 @@ export function gate(req, { tailnet, allow, origins, names }) {
 export function actOf(lane, row, { here, up, started = () => false }) {
   const it = row.item;
   const once = (key, v) => (started(key) ? { label: "Started", done: true } : v);
-  const step = (label) => once(row.key, { label, post: "/next", fields: { key: row.key, repo: here?.root ?? "" } });
+  // step: the label shown, sent back only as a check (POST /next acts when the row still shows it), never as what runs.
+  const step = (label) => once(row.key, { label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", step: label } });
   if (lane.key === "backlog") return up ? once(`issue:${here.root}#${row.issue.number}`, { label: pausedBranch(row.issue) !== null ? "Resume" : "Start", href: `/start?repo=${encodeURIComponent(here.root)}&issue=${row.issue.number}` }) : null;
   if (row.requests?.length) return null;
   if (it.needed) return up && it.root ? step(designStep(it).label) : null;
@@ -85,13 +86,13 @@ export function createApp({ core, A, auto = true, script }) {
       if (!framed) said = null;
       return { status: 200, body };
     }
-    if (method === "POST" && path === "/refresh") {
+    if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
       core.force = true;
       await refresh(here);
       if (core.force) await refresh(here);
       return go("/", { repo: form.get("repo") });
-    }
+    });
     if (method === "POST" && path === "/answer") return act(async () => {
       const q = (core.musterOf(null)?.requests ?? []).find((x) => x.id === form.get("id"));
       if (!q) return gone("That request is gone: it was answered or it ended.");
@@ -100,13 +101,17 @@ export function createApp({ core, A, auto = true, script }) {
       const input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
         : form.has("text") ? { text: form.get("text") } : form.has("pick") ? { picks: [form.get("pick")] }
         : { picks: q.questions.map((x, i) => (x.multi ? form.getAll("q" + i) : form.get("q" + i))) };
-      if (form.has("pick") && !what && !form.has("text")) {
-        const j = (q.choices[0] ?? []).indexOf(form.get("pick"));
-        if (j < 0) return gone("That choice is not one of this request's.");
+      if (input.picks) {
+        // Every pick is one of its question's choices; a Merge or a Release now asks first. confirmOf reads question 0's choices and actions, so only its picks can ask.
+        const named = form.has("pick") ? [["pick", input.picks[0]]] : input.picks.map((p, i) => ["q" + i, p]);
+        if (input.picks.some((p, i) => [p ?? []].flat().some((v) => !(q.choices[i] ?? []).includes(v)))) return gone("That choice is not one of this request's.");
         const rows = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows);
         const run = rows.find((r) => (r.requests ?? []).some((x) => x.id === q.id))?.run ?? null;
-        const ask = confirmOf(q, j, run);
-        if (ask && form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: ask, action: "/answer", fields: { id: q.id, pick: form.get("pick"), confirmed: "1" }, label: form.get("pick"), back: "/" }) };
+        const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), run));
+        if (label != null && form.get("confirmed") !== "1") {
+          const fields = { id: q.id, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: "1" };
+          return { status: 200, body: confirmPage({ text: confirmOf(q, q.choices[0].indexOf(label), run), action: "/answer", fields, label, back: "/" }) };
+        }
       }
       const a = answerArgv(q, input);
       if (a.error) return gone(a.error);
@@ -133,7 +138,9 @@ export function createApp({ core, A, auto = true, script }) {
       await A.look();
       const here = hereOf(form), lanes = core.homeLanes(here).lanes;
       const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
-      if (!row || !actOf(lane, row, { here, up: A.up(), started })?.post) return gone("That row has no step to start now.");
+      const now = row && actOf(lane, row, { here, up: A.up(), started });
+      if (!now?.post) return gone("That row has no step to start now.");
+      if (now.label !== form.get("step")) return gone(`This row changed. It now shows “${now.label}”. Nothing ran.`);
       const it = row.item;
       let folder, p;
       if (it.needed) { folder = it.root; p = core.openAgent(it.root, designStep(it).task, { on: null }); }
@@ -186,7 +193,7 @@ export function createApp({ core, A, auto = true, script }) {
         const repo = repoOf(form);
         if (!repo) return go("/start");
         const slug = form.get("draft"), from = form.get("from");
-        const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : null;
+        const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
         if (key && started(key)) return gone("That was started a moment ago.");
         const kinds = kindsNow(), agent = kinds.find((a) => a.key === form.get("agent")) ?? pickAgent(kinds) ?? CLAUDE;
         const dl = await core.devLoop(repo.root, null, script);

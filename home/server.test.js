@@ -142,3 +142,18 @@ test("serve: a target that is not a URL answers 400 and the server stays up", as
     assert.equal(nope.headers.get("content-security-policy"), "frame-ancestors 'self'"); // no other site frames Home
   } finally { await s.close(); }
 });
+
+// #351: /refresh runs inside act, as the other POSTs do: a tap during another action refreshes nothing and leaves core.force alone.
+test("POST /refresh waits its turn behind another action", async () => {
+  let release; const held = new Promise((r) => { release = r; });
+  const f = fakeCore({}, async (cmd) => { if (cmd === "muster") { await held; return { code: 0 }; } return {}; }); seed(f);
+  const app = mk(f);
+  const first = app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=rq1&pick=Send back") }));
+  while (!f.calls.some((c) => c.cmd === "muster")) await new Promise((r) => setTimeout(r, 1));
+  const before = f.calls.length;
+  await app(rq({ method: "POST", path: "/refresh", form: new URLSearchParams("repo=/r/forge") }));
+  assert.equal(f.calls.length, before);
+  assert.ok(!f.core.force);
+  assert.ok((await app(rq())).body.includes("Another action is running."));
+  release(); await first;
+});

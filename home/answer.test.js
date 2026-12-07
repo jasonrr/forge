@@ -114,3 +114,37 @@ test("Archive: only the blocked run without a request, confirmed first", async (
   for (const card of ["c1", "nope"]) await app(POST("/archive", `card=${card}&confirmed=1`));
   assert.equal(musters(f).length, 1);
 });
+
+// #350: the q0… path (several questions, or one multi-select question) checks its choices and asks before a Merge or a Release now, as pick does.
+const multi = (f) => { const q = f.core.musterOf(null).requests[0]; q.questions = [{ text: "Which?", multi: true }]; return q; };
+
+test("a q0 answer that is not a choice runs nothing", async () => {
+  const { f, app } = setup();
+  multi(f);
+  await app(POST("/answer", "id=rq1&q0=Nope"));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("That choice is not one of this request&#39;s."));
+});
+
+test("a q0 Merge asks first, then runs with every choice", async () => {
+  const { f, app } = setup();
+  multi(f);
+  const r = await app(POST("/answer", "id=rq1&q0=Merge&q0=Send back"));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("Merge now, as it stands?"));
+  assert.ok(r.body.includes('name="q0" value="Merge"') && r.body.includes('name="q0" value="Send back"'));
+  assert.equal(musters(f).length, 0);
+  await app(POST("/answer", "id=rq1&q0=Merge&q0=Send back&confirmed=1"));
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", '--choice=["Merge","Send back"]']]);
+});
+
+test("a hand-made q0 Release now asks first", async () => {
+  const { f, app } = setup();
+  setReq(f, { id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Later"]], release: { branch: "production", changes: [] } });
+  const r = await app(POST("/answer", "id=rq3&q0=Release now"));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("Release now? This moves production"));
+  assert.equal(musters(f).length, 0);
+  await app(POST("/answer", "id=rq3&q0=Release now&confirmed=1"));
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq3", "--choice=Release now"]]);
+});

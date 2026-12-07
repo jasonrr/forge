@@ -11,9 +11,10 @@ const icon = (name, cls = "") => (ICONS[name] ??= readFileSync(new URL("../herdr
 
 export const link = (href, label, cls = "") => `<a href="${esc(href)}"${cls ? ` class="${esc(cls)}"` : ""}>${esc(label)}</a>`;
 
+// fields: name -> value, or name -> list of values (one hidden input each, as a multi-select sends them).
 // html: the button's content, already safe (an icon), with the label as its tooltip; else the label, escaped.
 export const post = (action, fields, label, cls = "", html = null) =>
-  `<form method="post" action="${esc(action)}">${Object.entries(fields).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("")}<button${cls ? ` class="${esc(cls)}"` : ""}${html ? ` title="${esc(label)}" aria-label="${esc(label)}"` : ""}>${html ?? esc(label)}</button></form>`;
+  `<form method="post" action="${esc(action)}">${Object.entries(fields).flatMap(([k, v]) => [v].flat().map((x) => `<input type="hidden" name="${esc(k)}" value="${esc(x)}">`)).join("")}<button${cls ? ` class="${esc(cls)}"` : ""}${html ? ` title="${esc(label)}" aria-label="${esc(label)}"` : ""}>${html ?? esc(label)}</button></form>`;
 
 export const matchQ = (issue, q) => {
   const n = String(q ?? "").toLowerCase();
