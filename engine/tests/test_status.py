@@ -268,6 +268,24 @@ def test_a_problem_shows_once_the_sweep_told_it(home, monkeypatch):
     assert after["problem"].startswith("No run state fits") and after["text"] == before["text"] + " · " + after["problem"]
 
 
+def test_a_told_stuck_session_run_shows_no_problem_but_a_finished_one_does(home, monkeypatch):
+    cid = working_run()
+    now = states.read(cid, states.board())["changed"] + 901
+    monkeypatch.setattr(states, "live", lambda *a: False)
+    monkeypatch.setattr(states, "notify", REAL)
+    states.sweep(now)
+    assert states.told(cid)
+    assert status.snapshot(now)["runs"][0]["problem"] is None
+    card(cid, "done")
+    pipeline.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    d = progress.activity(cid)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "review").write_text("")
+    now = states.read(cid, states.board())["changed"] + 3601
+    states.sweep(now)
+    assert "finished for 60 min" in status.snapshot(now)["runs"][0]["problem"]
+
+
 def test_a_full_access_run_has_no_state(home):
     card(OLD)
     adhoc_run(OLD)

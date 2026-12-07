@@ -70,7 +70,8 @@ def entry(card, rec, file, now, waits, board, requests):
         got = states.check(card, board, now, requests, confirm=False)
         if got:
             run_state = got[0]
-            if got[2] and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
+            shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
+            if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
                 problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
                 text += f" · {problem}"
     except runs.ERRORS as error:

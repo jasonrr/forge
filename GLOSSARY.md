@@ -23,7 +23,26 @@ A run that the engine moves through its steps by itself.
 One stage of a pipeline run, such as plan, review or conclude.
 
 **Run state**:
-Where a Sandboxed run is, worked out from its records by `engine/muster/states.py`. One of: launching, launch-failed, working, asking, stopped, recorded, dismissed, deciding-merge, finished, finished-skipped, recommended, revising, merging, merged, releasing, live, not-live, gone. The design `docs/decisions/2026-12-07-one-run-state.md` gives each one meaning.
+Where a Sandboxed run is, worked out from its records by `engine/muster/states.py`. One of:
+
+- launching: the run card exists and the brief has not reached the agent yet.
+- launch-failed: the launch raised and the run card is blocked.
+- working: a role works on a step, or the engine is between two steps.
+- asking: the run waits for the answer to a question it asked.
+- stopped: a person stopped the run; its sessions are closed and its work is kept.
+- recorded: a debug run ended with its root cause written on an issue and nothing built.
+- dismissed: a debug run ended with nothing built and nothing recorded.
+- deciding-merge: at mode yolo the work is clean and the run's own agent decides whether to merge.
+- finished: the pull request is ready and no recommendation is open.
+- finished-skipped: the run ended with a task or a review skipped, and the pull request stays a draft.
+- recommended: a build request is open for the pull request's head.
+- revising: a send-back reached the agent and no new head was reviewed yet.
+- merging: the engine is merging the pull request.
+- merged: GitHub merged the pull request and it is not released yet.
+- releasing: the deploy branch moved and muster follows the deploy.
+- live: the release reached the installs.
+- not-live: the deploy or the live check failed.
+- gone: the run card is archived.
 
 **Ledger**:
 The checklist in a draft pull request that records which tasks of a build are done.

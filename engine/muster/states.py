@@ -17,6 +17,7 @@ FACTS = {
     # ^ its newest build request; waiting: at yolo the merge is chosen and waits for GitHub's checks
     "revising": ("yes", "no"),  # a send-back reached the agent and no review of a new head followed
     "change": ("none", "waiting", "deploying", "live", "not-live", "rolled-back"),  # its release change
+    "review": ("due", "none"),  # due: a pull request waits for the coordinator's review
 }
 PIPE = ("P", "C", "D")
 AFTER = ("none", "finished")  # the step of a run whose work ended
@@ -52,7 +53,7 @@ STATES = [
         {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("no",), "change": ("none",)}),
     row("finished-skipped", "human", None,
         {"kind": ("P",), "card": ("blocked",), "step": ("finished",), "build": NO_BUILD, "change": ("none",)}),
-    row("recommended", "human", None, {"card": HELD, "step": AFTER, "build": ("open",), "change": ("none",)}),
+    row("recommended", "human", None, {"card": HELD, "step": AFTER, "build": ("open", "waiting"), "change": ("none",)}),
     row("revising", "session", 900,
         {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "change": ("none",)}),
     row("merging", "engine", 600,
@@ -61,7 +62,8 @@ STATES = [
     row("merged", "human", None,
         {"card": HELD, "step": AFTER, "build": ("merged",), "change": ("none",)},
         {"card": HELD, "step": AFTER, "change": ("waiting", "rolled-back")}),
-    row("releasing", "engine", None, {"card": HELD, "step": AFTER, "change": ("deploying",)}),
+    # twice release.DEPLOY_WAIT: the release pass has its own limit first, so this tells only when that pass itself is not running
+    row("releasing", "engine", 7200, {"card": HELD, "step": AFTER, "change": ("deploying",)}),
     row("live", "cleanup", None, {"card": HELD, "step": AFTER, "change": ("live",)}),
     row("not-live", "human", None, {"card": HELD, "step": AFTER, "change": ("not-live",)}),
 ]
@@ -116,11 +118,15 @@ MOVES = [
     ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
     ("live", "gone", "The cleanup pass's own rules."),
     ("finished", "gone", "The cleanup pass's own rules."),
+    ("finished-skipped", "gone", "The cleanup pass's own rules."),
+    ("stopped", "gone", "The cleanup pass's own rules."),
+    ("recorded", "gone", "The cleanup pass's own rules."),
+    ("dismissed", "gone", "The cleanup pass's own rules."),
     ("any", "gone", "The human archived the run card by hand. A live session after that is a problem."),
 ]
 
 WORDS = {"kind": "kind", "card": "run card", "launched": "launched", "step": "pipeline step", "ask": "open question",
-         "build": "build request", "revising": "revision due", "change": "release change"}
+         "build": "build request", "revising": "revision due", "change": "release change", "review": "review"}
 
 
 STEP = {**dict.fromkeys(("debug", "plan", "plan-review", "coder", "review", "branch-review", "branch-fix",
@@ -138,6 +144,8 @@ def build_fact(pj, requests):
     r = next((r for r in requests if r.get("kind") == "build"), None)
     if r is None:
         return "none"
+    if r["status"] == "answered" and (r.get("answer") or {}).get("by") in ("rule", "orchestrator"):
+        return "waiting"  # the merge rule or the run's own agent chose: it waits for GitHub's checks
     if r["status"] == "executing":
         return "executing" if (r.get("intent") or {}).get("action") == "merge" else "open"
     if r["status"] != "done":
@@ -153,7 +161,7 @@ def build_fact(pj, requests):
 
 
 def facts(rec):
-    """The eight facts of FACTS, read down from the records read() returns."""
+    """The nine facts of FACTS, read down from the records read() returns."""
     from . import sendback  # lazy: keeps states free of other muster modules at import
 
     run, pj, card = rec["run"] or {}, rec["pipeline"], rec["card"]
@@ -179,6 +187,7 @@ def facts(rec):
         "build": build_fact(pj, rec["requests"]),
         "revising": "no" if revision is None else "yes",
         "change": "none" if change is None else CHANGE.get(change["state"], change["state"]),
+        "review": "due" if "review" in rec["times"] and not rec["resolved"] else "none",
     }
 
 
@@ -206,6 +215,8 @@ def read(card, board, requests=None):
         run = None
     pj = pipeline.load(card) if pipeline.path(card).is_file() else None
     reqs = decisions.for_run_card(card) if requests is None else requests.get(card, [])
+    from . import conversation  # lazy, as above
+
     times = progress.mtimes(card)
     files = [directory / "run.json", pipeline.path(card)]
     for r in reqs:
@@ -213,7 +224,7 @@ def read(card, board, requests=None):
         files.append(live if live.is_file() else decisions.root() / "archive" / f"{r['id']}.json")
     stamps = [f.stat().st_mtime for f in files if f.is_file()] + list(times.values())
     return {"card": board.get(card), "run": run, "pipeline": pj, "requests": reqs, "change": release.of(card),
-            "times": times, "wait": run is not None and bool(runs.wait_card(directory)),
+            "times": times, "resolved": bool((conversation.load(card) or {}).get("resolved_at")), "wait": run is not None and bool(runs.wait_card(directory)),
             "changed": max(stamps, default=0.0)}
 
 
@@ -223,8 +234,10 @@ def limit(state, facts):
         return 3600  # the merge waits for GitHub's checks for as long as release.WAIT_MAX allows
     if state["name"] == "asking":
         return 600 if facts["ask"] == "agent" else None  # a human has no limit; the run's own agent does
-    if state["name"] == "finished" and facts["build"] == "left-open":
-        return None  # the human answered Leave open
+    if state["name"] == "recommended" and facts["build"] == "waiting":
+        return 7200  # twice release.WAIT_MAX: the rule gives the request back to the human first
+    if state["name"] == "finished" and (facts["build"] == "left-open" or facts["review"] == "none"):
+        return None  # the human answered Leave open, or no pull request waits for a review
     if state["name"] == "revising" and facts["ask"] != "no":
         return None  # the role is blocked and a wait card asks the human
     return state["limit"]
@@ -352,9 +365,13 @@ def notify(card, run, state, problem, facts, age):
 
 
 def board():
-    from . import status  # lazy: see told_path
+    from . import config, core, files_backend, hermes_private  # lazy: see told_path
 
-    return {c["id"]: c for c in status.cards()}  # leaves out archived cards: a missing card reads as archived
+    if config.standalone:  # leaves out archived cards: a missing card reads as archived
+        return {c["id"]: c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"}
+    # Hermes: no comments, the check never reads them (status.cards runs kanban show for each blocked card)
+    return {card: {"id": card, "status": status, "block_kind": kind}
+            for card, _, status, _, kind in hermes_private.task_rows(core.board_db())}
 
 
 def sweep(now=None):

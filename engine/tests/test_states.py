@@ -10,6 +10,7 @@ from muster import config, core, decisions, files_backend, pipeline, progress, r
 from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
 
 REAL = states.notify
+REAL_BOARD = states.board  # conftest.py replaces states.board per test
 
 
 @pytest.fixture(autouse=True)
@@ -20,8 +21,8 @@ def state_problems(monkeypatch):
         (card, state, problem, facts)))
     yield told
 WORKING = {"kind": "P", "card": "ready", "launched": "yes", "step": "work", "ask": "no", "build": "none",
-           "revising": "no", "change": "none"}
-FINISHED = {**WORKING, "card": "done", "step": "finished"}
+           "revising": "no", "change": "none", "review": "none"}
+FINISHED = {**WORKING, "card": "done", "step": "finished", "review": "due"}
 
 
 def mixes():
@@ -106,6 +107,33 @@ def test_stuck():
     assert states.name(waiting, 3600)[2] == "stuck"
 
 
+def test_releasing_and_waiting_limits():
+    releasing = {**FINISHED, "change": "deploying"}
+    assert states.name(releasing, 7199) == ("releasing", "engine", None)
+    assert states.name(releasing, 7200)[2] == "stuck"
+    recommended = {**FINISHED, "build": "waiting"}
+    assert states.name(recommended, 7199) == ("recommended", "human", None)
+    assert states.name(recommended, 7200)[2] == "stuck"
+    assert states.name({**FINISHED, "build": "open"}, 10**6)[2] is None
+
+
+def test_a_finished_run_with_no_review_has_no_limit():
+    assert states.name({**FINISHED, "review": "none"}, 10**6) == ("finished", "coordinator", None)
+    assert states.name({**FINISHED, "review": "due"}, 3600)[2] == "stuck"
+
+
+def test_every_release_change_state_is_read():
+    import re
+    text = (Path(__file__).parent.parent / "muster" / "release.py").read_text()
+    found = set(re.findall(r'\bstate="([\w-]+)"', text)) | set(re.findall(r'\["state"\] = "([\w-]+)"', text))
+    found |= set(re.findall(r'"state": "([\w-]+)"', text)) | set(re.findall(r'"state": "\w+" if \w+ else "([\w-]+)"', text))
+    found |= set(release.WAITING) | set(release.OWNED)
+    deploy = {"following": "deploy.state", "checking": "deploy.state", "failed": "deploy.state",
+              "stuck": "deploy.state", "left": "deploy.state", "fixing": "deploy.state",
+              "ask": "release rule state", "wait": "release rule state", "NONE": "a pull request's state"}
+    assert found - set(deploy) <= set(states.CHANGE), found - set(deploy) - set(states.CHANGE)
+
+
 def test_said():
     line = states.said(None, "illegal", {**WORKING, "card": "done"}, 0)
     assert "No run state fits" in line and "run card done" in line
@@ -114,6 +142,15 @@ def test_said():
 
 def board():
     return {c["id"]: c for c in status.cards()}
+
+
+def test_board_reads_no_comments_under_hermes(home, monkeypatch):
+    from muster import hermes_private
+    monkeypatch.setattr(config, "standalone", False)
+    monkeypatch.setattr(core, "board_db", lambda: "x.db")
+    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [("t_1", "T", "blocked", "k", "capability")])
+    monkeypatch.setattr(core, "kanban", lambda *a, **k: pytest.fail("kanban was called"))
+    assert REAL_BOARD() == {"t_1": {"id": "t_1", "status": "blocked", "block_kind": "capability"}}
 
 
 def facts_of(cid):
@@ -189,6 +226,8 @@ BUILD = [
     ("executing", {"intent": {"action": "merge"}}, "executing"),
     ("executing", {"intent": {"action": "send-back"}}, "open"),
     ("done", {"outcome": "✅ Merged x"}, "merged"), ("done", {"outcome": "⏳ Merge queued x"}, "queued"),
+    ("answered", {"answer": {"by": "rule"}}, "waiting"), ("answered", {"answer": {"by": "orchestrator"}}, "waiting"),
+    ("answered", {"answer": {"action": "merge"}}, "open"),
     ("done", {"answer": {"action": "nothing"}}, "left-open"), ("done", {"answer": {"action": "send-back"}}, "sent-back"),
     ("stale", {}, "ended"), ("failed", {}, "ended"),
 ]
@@ -211,6 +250,18 @@ def test_build_none_waiting_and_newest(home):
     assert facts_of(cid)["build"] == "ended"
     pipeline.save(cid, {**pipeline.load(cid), "merging": True})
     assert facts_of(cid)["build"] == "waiting"
+
+
+def test_review_is_due_with_a_review_file_unless_resolved(home):
+    from muster import conversation
+    cid = piped()
+    assert facts_of(cid)["review"] == "none"
+    d = progress.activity(cid)
+    d.mkdir(parents=True)
+    (d / "review").write_text("")
+    assert facts_of(cid)["review"] == "due"
+    conversation.update(cid, resolved_at=1)
+    assert facts_of(cid)["review"] == "none"
 
 
 def test_revising(home):
@@ -366,6 +417,9 @@ def test_a_finished_run_is_stuck_for_the_coordinator_without_a_live_check(home, 
     cid = piped()
     card(cid, "done")
     pipeline.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    d = progress.activity(cid)
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "review").write_text("")
     monkeypatch.setattr(states, "live", lambda *a: pytest.fail("live was called"))
     states.sweep(changed(cid) + 3601)
     assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "finished", "stuck")]
