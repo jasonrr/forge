@@ -42,7 +42,10 @@ STATES = [
         {"card": ("ready",), "launched": ("yes",), "step": ("none", "work"), "ask": ("no",), "revising": ("no",), **FRESH}),
     row("asking", "human", None,
         {"card": ("ready",), "launched": ("yes",), "step": ("none", "work"), "ask": ("human", "agent"), **FRESH},
-        {"kind": ("R",), "card": ("blocked",), "launched": ("yes",), "step": ("none",), **FRESH}),
+        {"kind": ("R",), "card": ("blocked",), "launched": ("yes",), "step": ("none",), **FRESH},
+        # a role that revises after a send back and ends blocked: the run card stays done and a wait card asks the human
+        {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("human", "agent"),
+         "change": ("none",)}),
     row("stopped", None, None, {"kind": PIPE, "card": ("blocked",), "step": ("stopped",)}),
     row("recorded", None, None, unbuilt=385),
     row("dismissed", None, None, {"kind": ("P", "D"), "card": ("done",), "step": ("left",)}),
@@ -55,7 +58,7 @@ STATES = [
         {"kind": ("P",), "card": ("blocked",), "step": ("finished",), "build": NO_BUILD, "change": ("none",)}),
     row("recommended", "human", None, {"card": HELD, "step": AFTER, "build": ("open", "waiting"), "change": ("none",)}),
     row("revising", "session", 900,
-        {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "change": ("none",)}),
+        {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("no",), "change": ("none",)}),
     row("merging", "engine", 600,
         {"card": HELD, "step": AFTER, "build": ("executing",), "change": ("none",)},
         {"kind": ("P",), "card": ("ready",), "step": ("build",), "build": ("executing",), "change": ("none",)}),
@@ -73,7 +76,8 @@ STATES = [
 MOVES = [
     ("launching", "working", "The brief reached the agent. After: launched is saved."),
     ("launching", "launch-failed", "The launch raised. After: the run card is blocked, kind capability."),
-    ("launch-failed", "launching", "The human ran recover."),
+    ("launch-failed", "working", "The human ran recover. After: the session started, launched is saved, and the run card "
+                                 "is unblocked. The run is never seen in launching again."),
     ("working", "working", "The step's own check passed. After: the next step's sessions are recorded before they start."),
     ("working", "asking", "A stop with its code, a blocked note, or an idle role run. After: the question, request and "
                           "wait card all exist."),
@@ -114,7 +118,8 @@ MOVES = [
     ("merged", "gone", "No deploy branch: the cleanup pass, after its quiet time."),
     ("releasing", "live", "The deploy run ended and the live check passed, or there is none."),
     ("releasing", "not-live", "The deploy run failed, or the live check failed three times over five minutes."),
-    ("not-live", "releasing", "A fix or a roll back merged, and Release moved again."),
+    ("not-live", "merged", "A roll back deployed. After: the change is rolled-back and waits to be released again."),
+    ("not-live", "live", "A fix from another run deployed, and the live check passed."),
     ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
     ("live", "gone", "The cleanup pass's own rules."),
     ("finished", "gone", "The cleanup pass's own rules."),
@@ -241,8 +246,6 @@ def limit(state, facts):
         return 7200  # twice release.WAIT_MAX: the rule gives the request back to the human first
     if state["name"] == "finished" and (facts["build"] == "left-open" or facts["review"] == "none"):
         return None  # the human answered Leave open, or no pull request waits for a review
-    if state["name"] == "revising" and facts["ask"] != "no":
-        return None  # the role is blocked and a wait card asks the human
     return state["limit"]
 
 

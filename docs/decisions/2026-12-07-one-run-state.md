@@ -29,7 +29,7 @@ Run kinds: **P** a plan, design or bug run (a pipeline run); **R** a role run (`
 | launching | all | ready | no `launched`; step is the first step | none | none | engine | 10 min |
 | launch-failed | all | blocked, kind capability | no `launched` | none | none | the human (`recover`, or archive) | no limit |
 | working | all | ready | `launched`; step is debug, root-cause, plan, plan-review, coder, review, branch-review, branch-fix, branch-rereview or conclude (C: land); no `request`, no `decision` | none open | none | a role's session, or the engine between sessions | 15 min with no live session |
-| asking | all | ready | step as in working; `request` set (P, C, D) | exactly one open held question (header Pipeline or Root cause) and one blocked wait card. R: the wait card alone | none | the human, or the run's own agent when the mode is auto or yolo | no limit for the human; 10 min for the run's own agent |
+| asking | all | ready | step as in working; `request` set (P, C, D) | exactly one open held question (header Pipeline or Root cause) and one blocked wait card. R: the wait card alone. Also (P, R): a role that revises after a send back and ends blocked: the run card stays done, step finished, a feedback request done, no build request open, and a wait card asks the human | none | the human, or the run's own agent when the mode is auto or yolo | no limit for the human; 10 min for the run's own agent |
 | stopped | P, C, D | blocked, needs_input | step stopped | none open | none | nobody | end state |
 | recorded | P, D | done | step `left` (the code's name), answer Record it; no pull request | Root cause question done; **the root cause is on the run's issue, or on a new issue when it had none** | none | nobody | end state |
 | dismissed | P, D | done | step `left` (the code's name), answer Dismiss it; no pull request | Root cause question done; nothing is recorded outside the run's folder | none | nobody | end state |
@@ -37,7 +37,7 @@ Run kinds: **P** a plan, design or bug run (a pipeline run); **R** a role run (`
 | finished | P, R | done | step finished; `verdict` set (R: none); `closed` | a ready pull request at `verdict.head`; `activity/review`; no open build request | none | the coordinator. Nobody, when a done build request says Leave open, or when there is no pull request to review (a role run that ends in a report; a pull request merged by hand that cleanup resolved) | 60 min. No limit when nobody has a review to do |
 | finished-skipped | P | blocked, needs_input | step finished | a draft pull request; no open build request | none | the human | no limit |
 | recommended | P, R | done | step finished | exactly one build request, open (or `answered` by the merge rule, waiting), whose head is the pull request's head | none | the human, or the merge rule | no limit for the human; twice `WAIT_MAX` for a request the rule answered and still waits on |
-| revising | P, R | done | step finished | a feedback request done with a sent outcome; `activity/revision` newer than `activity/review`; no open build request | none | the role's session | 15 min with no live session |
+| revising | P, R | done | step finished | a feedback request done with a sent outcome; `activity/revision` newer than `activity/review`; no open build request; no wait card (a blocked role reads asking) | none | the role's session | 15 min with no live session |
 | merging | P, R | done (at yolo from deciding-merge: ready) | step finished (or build) | one build request `executing` | none | engine | 10 min |
 | merged | P, R | done | step finished | build request done, outcome Merged; an Activate card may sit beside the run and is not part of the state | none (the repo names no deploy branch), or merged, asked or held | the human through the Release request; the cleanup pass when there is no deploy branch | no limit |
 | releasing | P, R | done | step finished | Release question done | deploying | engine | twice `DEPLOY_WAIT` (the release pass has its own limit first) |
@@ -51,7 +51,7 @@ Run kinds: **P** a plan, design or bug run (a pipeline run); **R** a role run (`
 |---|---|---|
 | launching | working | The brief reached the agent. After: `launched` is saved. |
 | launching | launch-failed | The launch raised. After: the run card is blocked, kind capability. |
-| launch-failed | launching | The human ran `recover`. |
+| launch-failed | working | The human ran `recover`. After: the session started, `launched` is saved, and the run card is unblocked. The run is never seen in launching again. |
 | working | working | The step's own check passed (the plan parses; Verify passes inside the wall; findings were read). After: the next step's sessions are recorded before they start. |
 | working | asking | A stop with its code, a blocked note, or (R) an idle agent. After: the question, `request` and the wait card all exist. |
 | working | finished | The last step passed, the pull request is ready and read back, the run card is done. After: `verdict.head` is the pull request's head. |
@@ -71,14 +71,15 @@ Run kinds: **P** a plan, design or bug run (a pipeline run); **R** a role run (`
 | recommended | revising | A Send back tap. After: the feedback reached the agent (`activity/revision`). |
 | recommended | finished | The pull request's head moved from outside, or the human answered Leave open. After: the old request is stale and, for a moved head, **a new review card exists**. |
 | revising | finished | The worktree's head differs from the reviewed head and Verify passes. After: a review card for the new head. |
-| revising | asking | The role ended its turn with a blocked note. |
+| revising | asking | The role ended its turn with a blocked note. After: the run card stays done and a wait card asks the human (the asking row's third mix). |
 | merging | merged | GitHub says merged, read back. After: the request is done; the Activate card exists when the change needs activation. |
 | merging | recommended | GitHub refused, or its answer could not be read. After: **a new open build request exists**, for a human tap as for the rule. |
 | merged | releasing | Release now. **The commit's CI run passed**; the move is a fast-forward. |
 | merged | gone | No deploy branch: the cleanup pass, after its quiet time. |
 | releasing | live | The deploy run ended and the live check passed (or there is none). |
 | releasing | not-live | The deploy run failed, or the live check failed three times over five minutes. |
-| not-live | releasing | A fix merged, or a roll back merged, and Release moved again. |
+| not-live | merged | A roll back deployed. After: the change is rolled-back and waits to be released again. |
+| not-live | live | A fix from another run deployed, and the live check passed. |
 | not-live | gone | The human answered Leave it, and the cleanup pass ran. |
 | live, recorded, dismissed, stopped, finished, finished-skipped | gone | The cleanup pass's own rules. |
 | any | gone | The human archived the run card by hand. A live session after that is a problem. |
@@ -113,6 +114,8 @@ The build puts each number in the `KNOWN` dict where a test needs it, and in the
 | #388 | Deferred: one stored state field and one `move()` |
 | #389 | Deferred: stop a run on an illegal mix |
 | #391 | A crash between completing the run card and saving the step leaves card done with step build for one flush (found by the build's tests) |
+| #395 | The cleanup pass never retires a run whose card stays blocked (stopped, finished-skipped to gone; found by the walk) |
+| #396 | The cleanup pass retires a not-live run with no answer (not-live to gone; found by the walk) |
 
 Two differences get no issue because this change ends them: a run that never records `launched`, and a finished run that no coordinator reviews, both waited with no notice. The check's `stuck` problem now tells the human.
 
@@ -163,3 +166,4 @@ None.
 - T6 commit 5832ef0 — deviation: one comment more than the plan listed: issue #391 at the crash-repair branch of pipeline.advance — not fixed: none
 - review commit acfcbfe — deviation: the code table gained what the design's table already had and the plan's code lacked (four moves to gone; a limit for releasing and for a request the merge rule answered, each twice the engine's own wait); a ninth fact, review (due or none), so a finished run with nothing to review has no limit; status shows stuck only when the next actor is not a role's session; the board is read without comments; a test reads release.py for change states; the glossary gives each state a meaning — not fixed: https://github.com/jasonrr/forge/issues/392
 - review commit a1071ae — deviation: a run's age also counts its repo's release record, so a group release does not read as stuck — not fixed: https://github.com/jasonrr/forge/issues/393
+- walk commits a6e1b50, 1c25071, HASH_PLACEHOLDER — deviation: a walk script (engine/tests/test_state_walk.py) drives a real run through every move, and every test checks each move it makes; it showed three moves of the approved table the code never makes, and the human approved the changes on 2026-12-07 (launch-failed > working; revising > asking through a third asking mix; not-live > merged and not-live > live in place of not-live > releasing); build_fact reads an executing merge first — not fixed: https://github.com/jasonrr/forge/issues/395 https://github.com/jasonrr/forge/issues/396

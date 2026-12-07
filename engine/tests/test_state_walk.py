@@ -37,16 +37,6 @@ from tests.test_runs import board, clone  # noqa: F401 - fixtures
 WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
 DIFFERS = {}  # (a, b) -> the issue: the code makes this move to another state; differs() registers the walk, xfail
 DIFFERS_TEST = {}  # (a, b) -> the name of that walk
-# A difference no issue names yet: the human decides whether the table or the code changes. Issue 0 is allowed only here.
-PENDING_DECISION = {
-    ("launch-failed", "launching"),
-    ("revising", "asking"),
-    ("not-live", "releasing"),
-    # found when the walks drove the real cleanup pass (test_state_walk.py, the cleanup section), for the human:
-    ("finished-skipped", "gone"),
-    ("stopped", "gone"),
-    ("not-live", "gone"),
-}
 NOT_WALKED = {
     ("asking", "recorded"): "the answer Record it does not exist yet, issue #385",
     ("recorded", "gone"): "no run reaches recorded yet, issue #385",
@@ -73,7 +63,7 @@ def differs(a, b, issue, why):
     def mark(fn):
         DIFFERS[(a, b)] = issue
         DIFFERS_TEST[(a, b)] = fn.__name__
-        return pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"issue #{issue}: {why}")(fn)
+        return pytest.mark.xfail(strict=True, raises=AssertionError, reason=why if why.startswith(f"issue #{issue}:") else f"issue #{issue}: {why}")(fn)
     return mark
 
 
@@ -103,11 +93,10 @@ def test_every_move_is_walked():
     for pair, why in NOT_WALKED.items():
         assert re.search(r"issue #[1-9]\d*", why), pair
     for pair, issue in DIFFERS.items():
-        assert isinstance(issue, int) and issue >= 0, pair
+        assert isinstance(issue, int) and issue >= 1, pair
         [mark] = [m for m in globals()[DIFFERS_TEST[pair]].pytestmark if m.name == "xfail"]
         assert f"issue #{issue}" in mark.kwargs["reason"] and mark.kwargs["strict"] is True, pair
         assert mark.kwargs["raises"] is AssertionError, pair
-    assert {pair for pair, issue in DIFFERS.items() if issue == 0} == PENDING_DECISION, "issue 0 outside PENDING_DECISION"
 
 
 # -- launch ------------------------------------------------------------------------------------------------------
@@ -150,20 +139,13 @@ def test_launching_to_launch_failed(board, clone, srt, tmp_path, monkeypatch):
     assert board["cards"][p["card"]] == "blocked" and board["kinds"][p["card"]] == "capability"
 
 
-@pytest.fixture
-def launch_failed(board, clone, srt, tmp_path, monkeypatch):
+@walks("launch-failed", "working")
+def test_launch_failed_to_working(board, clone, srt, tmp_path, monkeypatch):
     p = launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=refuse)
-    at(p["card"], "launch-failed")
-    return p
-
-
-# recover runs the first session itself, so the run goes launch-failed -> working in one call, and the table's move
-# launch-failed -> launching never rests. The human decides: add launch-failed -> working, or make recover stop at launching.
-@differs("launch-failed", "launching", 0, "table or code, the human decides: recover ends at working, never at launching")
-def test_launch_failed_to_launching(launch_failed):
-    if adhoc.recover(launch_failed["card"]) != 0:
-        raise RuntimeError("recover failed")
-    assert state_of(launch_failed["card"]) == "launching"
+    assert state_of(p["card"]) == "launch-failed"
+    assert adhoc.recover(p["card"]) == 0  # recover runs the first session itself: the run never rests in launching
+    assert state_of(p["card"]) == "working"
+    assert run(p)["launched"] is True and board["cards"][p["card"]] == "ready"  # launched saved, the card unblocked
 
 
 # -- a pipeline run at work ----------------------------------------------------------------------------------------
@@ -537,26 +519,17 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])  # a review card, new head
 
 
-@pytest.fixture
-def revising_run(ship, tmp_path):
-    finished_run(ship)
-    recommend(ship, tmp_path, "send-back", feedback="Rename x.")
-    tap(ship, "send-back")
-    at(ship["card"], "revising")
-    return ship
-
-
-# the table says the role's blocked note ends in asking, but its run card stays done and its wait card makes ask human,
-# and the revising row has no limit for that (states.limit), so the run reads revising.
-@differs("revising", "asking", 0, "table or code, the human decides: a blocked note in a revision leaves the run revising")
-def test_revising_to_asking(revising_run, monkeypatch):
+@walks("revising", "asking")
+def test_revising_to_asking(ship, tmp_path, monkeypatch):
     from pathlib import Path
 
-    (Path(run(revising_run)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
-    stop_hook(revising_run, monkeypatch)
-    if not runs.wait_card(runs.run_dir(revising_run["card"])):
-        raise RuntimeError("the blocked note opened no wait card")
-    assert state_of(revising_run["card"]) == "asking"
+    sent_back_run(ship, tmp_path)
+    (Path(run(ship)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
+    stop_hook(ship, monkeypatch)  # the role ends blocked: its run card stays done, a wait card asks the human
+    assert runs.wait_card(runs.run_dir(ship["card"]))
+    assert state_of(ship["card"]) == "asking"
+    facts = states.facts(states.read(ship["card"], states.board()))
+    assert states.name(facts, 0) == ("asking", "human", None)
 
 
 # -- release -------------------------------------------------------------------------------------------------------
@@ -653,22 +626,49 @@ def not_live(rship, tmp_path, monkeypatch):
     return rship
 
 
-# a roll back leaves the change not-live while its revert is deployed (release.begin_deploy moves no change's state when
-# given the failed deploy's cards), then rolled-back, which the table reads as merged; a fix is another run, and the
-# deploy that carries it makes this change live. No code path reads releasing for the failed change.
-@differs("not-live", "releasing", 0, "table or code, the human decides: no fix or roll back reads releasing for the change")
-def test_not_live_to_releasing(not_live):
-    not_live["gh"].reverting = True
-    if not release.roll_back(RUN_DEPLOY):
-        raise RuntimeError("the roll back did not start")
-    for _ in range(12):
+@walks("not-live", "merged")
+def test_not_live_to_merged(rship, tmp_path, monkeypatch):
+    not_live_run(rship, tmp_path, monkeypatch)
+    rship["gh"].reverting = True
+    assert release.roll_back(RUN_DEPLOY)  # the human's Roll back
+    for _ in range(12):  # the pass reverts, releases the revert and follows its deploy
         release.tick()
         d = release.load("o/r")["deploy"]
         if d["rollback"] and d["state"] in release.FOLLOWED:
             break
     else:
-        raise RuntimeError(f"the revert was not released and followed: {d}")
-    assert state_of(not_live["card"]) == "releasing"
+        raise AssertionError(f"the revert was not released and followed: {d}")
+    assert state_of(rship["card"]) == "not-live"  # while the revert deploys, the change stays not-live
+    rship["gh"].runs[d["sha"]] = [deploy_run()]
+    release.deploys()  # the revert's deploy passed and the live check passed
+    assert state_of(rship["card"]) == "merged"
+    assert release.of(rship["card"])["state"] == "rolled-back"  # waits to be released again
+
+
+FIX = "https://github.com/o/r/pull/2"
+
+
+@walks("not-live", "live")
+def test_not_live_to_live(rship, tmp_path, monkeypatch):
+    import muster.progress as progress
+
+    not_live_run(rship, tmp_path, monkeypatch)
+    # a fix from another run: its card is done, its pull request merged after this one, and the release pass enrolls it
+    fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
+    real_records, real_cards = status.records, status.cards
+    monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    monkeypatch.setattr(status, "cards", lambda: [*real_cards(), {"id": "t_fix", "status": "done"}])
+    progress.touch("t_fix", "launched")
+    progress.touch("t_fix", "review", FIX)
+    rship["gh"].merge(2, "Fix it")
+    release.releases()
+    [req] = [r for r in decisions.for_run_card("t_fix", "question") if r["status"] == "open"]
+    decisions.transition(req["id"], ("open",), "answered", answer={"q": release.NOW})
+    release.releases()  # Release now: production moves to the fix's merge commit
+    assert release.load("o/r")["deploy"]["sha"] == "c2" and state_of(rship["card"]) == "not-live"
+    rship["gh"].runs["c2"] = [deploy_run()]
+    release.deploys()  # the fix's deploy passed and the live check passed
+    assert state_of(rship["card"]) == "live" and release.of(rship["card"])["state"] == "live"
 
 
 # -- the cleanup pass retires a finished run -----------------------------------------------------------------------
@@ -758,8 +758,8 @@ def stopped(br):
 
 
 # The pass removes the worktree once its pull request merged, but settle retires only a run whose card is done, and this
-# run's card stays blocked: no rule of the pass retires it. The human decides: a rule for a blocked card, or the table.
-@differs("finished-skipped", "gone", 0, "table or code, the human decides: the pass never retires a blocked run card")
+# run's card stays blocked: no rule of the pass retires it.
+@differs("finished-skipped", "gone", 395, "issue #395: the cleanup pass never retires a run whose card stays blocked")
 def test_finished_skipped_to_gone(skipped, monkeypatch):
     gh, sweep = cleaner(skipped, monkeypatch, "open")
     if kept(sweep) != {"finished-skipped"}:  # its draft is open
@@ -769,7 +769,7 @@ def test_finished_skipped_to_gone(skipped, monkeypatch):
 
 
 # As finished-skipped: the stopped run's card is blocked, so settle never retires it.
-@differs("stopped", "gone", 0, "table or code, the human decides: the pass never retires a blocked run card")
+@differs("stopped", "gone", 395, "issue #395: the cleanup pass never retires a run whose card stays blocked")
 def test_stopped_to_gone(stopped, monkeypatch):
     gh, sweep = cleaner(stopped, monkeypatch, "open")
     if kept(sweep) != {"stopped"}:
@@ -810,8 +810,8 @@ def test_live_to_gone(rship, tmp_path, monkeypatch):
 
 
 # release.owns does not count a not-live change as unsettled, so the pass removes the worktree after its quiet time and
-# settle retires the run with no Leave it answer. The human decides: hold a not-live run for the answer, or the table.
-@differs("not-live", "gone", 0, "table or code, the human decides: the pass retires a not-live run with no Leave it answer")
+# settle retires the run with no Leave it answer.
+@differs("not-live", "gone", 396, "issue #396: the cleanup pass retires a not-live run with no answer")
 def test_not_live_to_gone(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     assert kept(sweep) == {"not-live"}  # its release is not settled: no Leave it answer yet

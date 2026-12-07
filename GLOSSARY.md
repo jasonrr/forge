@@ -28,7 +28,7 @@ Where a Sandboxed run is, worked out from its records by `engine/muster/states.p
 - launching: the run card exists and the brief has not reached the agent yet.
 - launch-failed: the launch raised and the run card is blocked.
 - working: a role works on a step, or the engine is between two steps.
-- asking: the run waits for the answer to a question it asked.
+- asking: the run waits for the answer to a question it asked, or its role ended blocked.
 - stopped: a person stopped the run; its sessions are closed and its work is kept.
 - recorded: a debug run ended with its root cause written on an issue and nothing built.
 - dismissed: a debug run ended with nothing built and nothing recorded.

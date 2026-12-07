@@ -99,7 +99,7 @@ def test_stuck():
     assert states.name({**FINISHED, "build": "left-open"}, 3600)[2] is None
     revising = {**FINISHED, "revising": "yes"}
     assert states.name(revising, 900)[2] == "stuck"
-    assert states.name({**revising, "ask": "human"}, 900)[2] is None
+    assert states.name({**revising, "ask": "human"}, 10**6) == ("asking", "human", None)  # a revision that ended blocked
     deciding = {**WORKING, "step": "build"}
     assert states.name(deciding, 600)[2] == "stuck"
     waiting = {**deciding, "build": "waiting"}
@@ -143,7 +143,7 @@ def test_legal_move():
     assert legal_move("deciding-merge", "merged", m)  # through merging
     assert not legal_move("working", "merged", m)
     assert not legal_move("launching", "finished", m)  # working passes through only from asking
-    assert not legal_move("launch-failed", "working", m)
+    assert not legal_move("launch-failed", "finished", m)
     assert legal_move("merged", "gone", m) and legal_move("launching", "gone", m)  # anything -> gone
 
 
@@ -542,7 +542,8 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
 
 DIFFERENCES = {375: "pipeline.py", 376: "progress.py", 377: "decisions.py", 378: "decisions.py", 379: "release.py",
                380: "adhoc.py", 381: "pipeline.py", 382: "pipeline.py", 383: "decisions.py", 384: "decisions.py",
-               385: "pipeline.py", 386: "pipeline.py", 391: "pipeline.py"}
+               385: "pipeline.py", 386: "pipeline.py", 391: "pipeline.py",
+               395: "cleanup.py", 396: "release.py"}
 
 
 @pytest.mark.parametrize("issue,name", DIFFERENCES.items())

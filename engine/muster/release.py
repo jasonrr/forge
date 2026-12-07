@@ -127,6 +127,7 @@ def notice(run_card, key, title, line):
         return False
 
 
+# run state: not-live -> gone (muster/states.py); a not-live change is not owned, so cleanup retires it with no answer, issue #396
 OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
 HEADER, NOW, LATER = "Release", "Release now", "Hold for later"
 SHOWN = 20  # commits a request lists; the rest are counted
