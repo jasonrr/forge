@@ -9,6 +9,15 @@ from muster import config, core, decisions, files_backend, pipeline, progress, r
 from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
 
 REAL = states.notify
+
+
+@pytest.fixture(autouse=True)
+def state_problems(monkeypatch):
+    """This module tells on purpose: no SETTLE change and no failure after the test (conftest.py has both)."""
+    told = []
+    monkeypatch.setattr(states, "notify", lambda card, run, state, problem, facts, age: told.append(
+        (card, state, problem, facts)))
+    yield told
 WORKING = {"kind": "P", "card": "ready", "launched": "yes", "step": "work", "ask": "no", "build": "none",
            "revising": "no", "change": "none"}
 FINISHED = {**WORKING, "card": "done", "step": "finished"}
@@ -21,6 +30,14 @@ def mixes():
 
 def matches(alt, mix):
     return all(mix[k] in allowed for k, allowed in alt.items())
+
+
+def test_every_pipeline_step_is_in_the_table():
+    assert set(pipeline.STEPS) | {"finished", "stopped", "left"} == set(states.STEP)
+
+
+def test_every_request_status_is_read():
+    assert set(decisions.OPEN) | set(decisions.TERMINAL) == {"open", "answered", "executing", "done", "failed", "stale"}
 
 
 def test_no_mix_fits_two_states():

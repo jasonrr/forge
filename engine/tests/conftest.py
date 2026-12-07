@@ -96,6 +96,7 @@ def state_problems(monkeypatch, request):
     from muster import states
 
     told = []
+    monkeypatch.setattr(states, "SETTLE", 0)
     monkeypatch.setattr(states, "notify", lambda card, run, state, problem, facts, age: told.append(
         (card, state, problem, facts)))
 
@@ -135,6 +136,17 @@ def state_problems(monkeypatch, request):
     if errors:
         pytest.fail(f"the state sweep raised in this test: {errors[0]!r}; fix the test's board setup or add the module "
                     "to NO_SWEEP in conftest.py with the reason")
+    from tests import state_known
+
+    illegal = [t for t in told if t[2] in ("illegal", "orphan")]
+    nodeid = request.node.nodeid
+    listed = nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL
+    if illegal and not listed:
+        pytest.fail(f"{nodeid} ends in an illegal mix: card {illegal[0][0]}, facts {illegal[0][3]}. add this test to "
+                    "KNOWN with its issue, or to ARTIFICIAL with the reason (tests/state_known.py); if the mix is "
+                    "legal and a real run reaches it, the table is wrong: stop and report")
+    if listed and not illegal:
+        pytest.fail("no longer illegal: remove it from tests/state_known.py")
 
 
 @pytest.fixture
