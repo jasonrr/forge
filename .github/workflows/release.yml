@@ -4,11 +4,11 @@ on:
     branches: [production]
 permissions:
   contents: read
-  actions: read
+  actions: write # scripts/ci-passed.sh runs a cancelled CI run once more (gh run rerun)
 jobs:
   ci-passed: # installs read the production branch itself, so there is nothing to deploy: this says the released commit was tested
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 45 # ci-passed.sh waits up to 20 minutes for CI, and 20 more after a rerun; muster follows for 60
     steps:
       - uses: actions/checkout@v5
       - run: bash scripts/ci-passed.sh "$GITHUB_SHA"
