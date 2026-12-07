@@ -457,6 +457,16 @@ class Refused(Exception):
     """Why a release did not move the deploy branch, in words a person reads."""
 
 
+def tested(repo, base, sha):
+    """True when a push to `base` started a run for `sha`. A commit with [skip ci] in its message starts none (issue
+    280). Refused(why) when GitHub's runs cannot be read."""
+    try:
+        return bool(json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", sha, "--branch", base, "--event",
+                                         "push", "--json", "databaseId"], env=decisions.human_gh_env())))
+    except (core.CommandError, ValueError) as error:
+        raise Refused(f"GitHub's runs for {sha[:7]} on {base} could not be read ({adhoc.last_line(error)})") from error
+
+
 def advance(repo, rec, sha):
     """The one function that moves the deploy branch: a fast-forward to `sha`, a commit of the base. (the shas the move
     put on the branch, oldest first, the commit the branch is at now), or Refused(why). The branch is past `sha` when a
@@ -477,6 +487,8 @@ def advance(repo, rec, sha):
         return (rec.get("moving") or {}).get("commits") or [sha], tip
     if status != "ahead":
         raise Refused(f"{branch} has commits {base} does not")
+    if not tested(repo, base, sha):  # as scripts/publish.sh stops: the live check alone must not judge it
+        raise Refused(f"no CI run tested {sha[:7]} on {base} (a commit with [skip ci] in its message starts none)")
     rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
     save(rec)
     tip = sha
