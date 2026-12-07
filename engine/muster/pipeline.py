@@ -2301,16 +2301,33 @@ def build_step(run, state):
     return build_merge(run, state, state["merging"])
 
 
+def merged_on_github(pr):
+    """True or False as GitHub reads the pull request's state now; None when it cannot be read. Unknown is neither."""
+    try:
+        seen = decisions.view(pr, "state", decisions.human_gh_env()).get("state")
+    except (OSError, ValueError, core.CommandError) as error:
+        runs.log(f"{pr}: its state could not be read: {adhoc.said(error, 200)}")
+        return None
+    return {"MERGED": True, "OPEN": False, "CLOSED": False}.get(seen)
+
+
 def build_merge(run, state, ans):
     """The orchestrator chose merge: muster's own conditions (release.merge_rule, by orchestrator) decide. Checks still
     running wait, up to release.WAIT_MAX from its answer; then decisions._merge merges as a rule merge does, and reads
-    the conditions again first. Its refusal check and --match-head-commit keep a push made since out."""
+    the conditions again first. Its refusal check and --match-head-commit keep a push made since out. Merged or not is
+    only what GitHub reads (issue 260), never the request's outcome: unread, or not merged while the request is still
+    under way, the next flush reads again."""
     from . import release  # lazy: release imports adhoc
 
     pr, head = state["pr"], state["verdict"]["head"]
     made = [r for r in decisions.for_run_card(run["card"], "build")
             if r.get("head") == head and (r.get("answer") or {}).get("by") == "orchestrator"]
     req = made[0] if made else None
+    merged = merged_on_github(pr)
+    if merged is None:
+        return
+    if merged:  # merged by its request (maybe before a crash), or by a person while the question waited
+        return build_done(run, state, None, ans, merged=True, ask=False)
     if req is None:  # a repeat after a crash finds its request first: GitHub reads UNKNOWN on a PR it merged
         try:
             word, why = release.merge_rule(run, pr, head, by="orchestrator")
@@ -2329,8 +2346,11 @@ def build_merge(run, state, ans):
                         "multi": False, "options": [{"label": "Merge", "description": ""}]}],
             rule={"state": "merge", "why": None}, status="answered", answer={"action": "merge", "by": "orchestrator"})
         decisions.execute(req["id"], f"cli:{os.getpid()}")  # never raises; a failed merge comes back as a fresh card
-    done = decisions.load(req["id"])
-    merged = done["status"] == "done" and (done.get("outcome") or "").startswith("✅ Merged")
+        merged = merged_on_github(pr)
+        if merged is None:
+            return
+    if not merged and decisions.load(req["id"])["status"] not in decisions.TERMINAL:
+        return  # still under way (unconfirmed, or cut mid-merge): it may yet merge
     # Not merged: decisions already left the human a fresh Build card (handed_back), so no wait card here.
     build_done(run, state, None, ans, merged=merged, ask=False)
 
