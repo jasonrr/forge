@@ -189,13 +189,14 @@ class LaunchError(Exception):
     """A launch precondition or readback failed; the message says which."""
 
 
-def run(argv, env=None, timeout=300):
+def run(argv, env=None, timeout=300, cwd=None):
     """Run one command and return its stdout. The only subprocess seam; tests replace it.
-    `env` replaces the environment when given (the human's own gh login for a merge). `timeout`: seconds."""
+    `env` replaces the environment when given (the human's own gh login for a merge). `timeout`: seconds. `cwd`: the
+    folder the command starts in (default: muster's own)."""
     # cron starts a tick every minute; a hung command must not let ticks pile up. Its own process group, stopped
     # whole on a timeout (or on muster's own exit): a sandbox wrapper killed alone leaves its child running, holding
     # its locks (srt's bash and uv, seen 2026-12-01), and the retry hangs on them.
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env,
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=cwd,
                           start_new_session=True) as proc:
         try:
             stdout, stderr = proc.communicate(timeout=timeout)

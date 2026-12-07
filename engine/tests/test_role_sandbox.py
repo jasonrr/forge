@@ -66,8 +66,8 @@ def test_a_missing_runtime_is_a_command_error(tmp_path, monkeypatch):
 def test_run_writes_the_profile_and_calls_srt_with_bash_c(tmp_path, monkeypatch):
     seen = {}
 
-    def fake(argv, env=None):
-        seen.update(argv=argv, env=env)
+    def fake(argv, env=None, cwd=None):
+        seen.update(argv=argv, env=env, cwd=cwd)
         return "out\n"
     monkeypatch.setattr(core, "run", fake)
     assert sandbox.run("pytest -q", "/w t", CONTRACT, tmp_path, "verify") == "out\n"
@@ -75,3 +75,6 @@ def test_run_writes_the_profile_and_calls_srt_with_bash_c(tmp_path, monkeypatch)
     assert json.loads(profile.read_text()) == sandbox.profile(CONTRACT)
     assert seen["argv"] == ["/n/bin/srt", "--settings", str(profile), "--", "bash", "-c", "cd '/w t' && pytest -q"]
     assert seen["env"] == sandbox.env(tmp_path, "/w t")
+    # srt denies writes to .git/hooks under its own start folder: cron's is the home folder, which holds the run's
+    # temp folder, so a check that makes a git repository there failed in the flush only
+    assert seen["cwd"] == "/w t"
