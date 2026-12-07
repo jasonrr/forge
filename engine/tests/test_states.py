@@ -530,3 +530,14 @@ def test_each_difference_has_its_comment(issue, name):
 def test_the_steps_point_at_the_table():
     lines = (Path(__file__).parent.parent / "muster" / "pipeline.py").read_text().splitlines()[:60]
     assert any(line.lstrip().startswith("#") and "muster/states.py" in line for line in lines)
+
+
+def test_changed_counts_the_release_record_of_a_run_with_a_change(home, monkeypatch):
+    """A release that moves several changes at once writes the repo's release record, not an older change's files."""
+    cid = piped()
+    monkeypatch.setattr(release, "of", lambda c: {"state": "deploying", "repo": "o/r"})
+    before = states.read(cid, board())["changed"]
+    release.path("o/r").parent.mkdir(parents=True, exist_ok=True)
+    release.path("o/r").write_text("{}")
+    os.utime(release.path("o/r"), (before + 500, before + 500))
+    assert states.read(cid, board())["changed"] == before + 500

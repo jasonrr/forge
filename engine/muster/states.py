@@ -206,7 +206,7 @@ def grouped():
 def read(card, board, requests=None):
     """One run's records: the run card from board, run.json, pipeline.json, its requests, release change, activity
     times, whether a wait card is open and when any of them last changed."""
-    from . import decisions, pipeline, progress, release, runs  # lazy: these import this module's neighbours
+    from . import conversation, decisions, pipeline, progress, release, runs  # lazy: they import this module's neighbours
 
     directory = runs.run_dir(card)
     try:
@@ -215,16 +215,18 @@ def read(card, board, requests=None):
         run = None
     pj = pipeline.load(card) if pipeline.path(card).is_file() else None
     reqs = decisions.for_run_card(card) if requests is None else requests.get(card, [])
-    from . import conversation  # lazy, as above
-
     times = progress.mtimes(card)
     files = [directory / "run.json", pipeline.path(card)]
     for r in reqs:
         live = decisions.root() / f"{r['id']}.json"
         files.append(live if live.is_file() else decisions.root() / "archive" / f"{r['id']}.json")
+    change = release.of(card)
+    if change and change.get("repo"):  # a release that moves several changes writes this file, and none of an older change's own
+        files.append(release.path(change["repo"]))
     stamps = [f.stat().st_mtime for f in files if f.is_file()] + list(times.values())
-    return {"card": board.get(card), "run": run, "pipeline": pj, "requests": reqs, "change": release.of(card),
-            "times": times, "resolved": bool((conversation.load(card) or {}).get("resolved_at")), "wait": run is not None and bool(runs.wait_card(directory)),
+    return {"card": board.get(card), "run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
+            "resolved": bool((conversation.load(card) or {}).get("resolved_at")),
+            "wait": run is not None and bool(runs.wait_card(directory)),
             "changed": max(stamps, default=0.0)}
 
 
