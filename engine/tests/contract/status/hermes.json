@@ -20,7 +20,9 @@
       "pr": null,
       "title": "Lens cap",
       "updated_at": 1764424920,
-      "release": null
+      "release": null,
+      "run_state": null,
+      "problem": null
     }
   ],
   "requests": [],

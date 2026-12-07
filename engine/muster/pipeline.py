@@ -30,6 +30,8 @@ IDLE_AFTER = 25
 SILENT_AFTER = 60
 # Stops that are a session's or the network's trouble, not the work's: muster retries the step once before it asks.
 RETRIED = ("session", "findings", "report", "publish", "nothing")
+# Every step here has a row in muster/states.py (STEP): a new step fails tests/test_states.py until it is there.
+# run state: deciding-merge (muster/states.py); the code calls that step "build", issue #375
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
@@ -52,6 +54,7 @@ ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent revi
               "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
 BLOCKED = {f"{role}-blocked": role for role in ROLE_WORDS}
 ROOT_HEADER = "Root cause"
+# run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
 ROOT_CHOICES = ["Fix it", "Leave it"]
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
                  "rollback": "Rolling back", "unrolled": "Not rolled back\nThat release is no longer one that can be "
@@ -921,10 +924,13 @@ def advance(run):
         status = events.status(card)
         if state["step"] == "build" and state.get("build_outcome"):
             return build_finish(run, state)  # a crash or a failure in build_done, before the run was finished
+        # run state: none fits card done with step conclude or build
+        # (muster/states.py); this repairs it a flush later, issue #391
         if state["step"] in ("conclude", "build") and (status == "done" or status == "blocked" and skipped(state)):
             state["step"] = "finished"  # a crash after complete or the block, before this save
             save(card, state)
             return
+        # run state: none fits a run card moved by hand mid-run (muster/states.py); the run freezes here, issue #381
         if status != "ready":
             return
         if run.get("lands"):
@@ -1147,6 +1153,7 @@ def accept_plan(run, state, found):
     except core.LaunchError as error:
         return stop(run, state, adhoc.said(error))
     except core.CommandError as error:  # the next flush repeats the accept
+        # run state: working (muster/states.py); this retry has no limit and tells nobody, issue #382
         runs.log(f"{card} pipeline: plan link or review notes not posted yet: {error}")
         return
     run["verify"] = tasks[0]["verify"]  # first: a crash after it leaves a planning run whose unused verify is right
@@ -1224,6 +1231,7 @@ def tick(run, state, task):
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, adhoc.said(error))
     except core.CommandError as error:  # the next flush repeats the tick
+        # run state: working (muster/states.py); this retry has no limit and tells nobody, issue #382
         runs.log(f"{run['card']} pipeline: task {n} not ticked yet: {error}")
         return
     task["head"] = publish.head(run)  # the reviewer is read-only: HEAD is the task's last commit
@@ -1581,6 +1589,7 @@ def leave(run, state):
     close_sessions(run, state)
     close_orchestrator(run, state)
     adhoc.complete_report(run, {"report": str(runs.run_dir(run["card"]) / "root-cause.md")})
+    # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
     state["step"] = "left"
     answered(run, state)
 
@@ -1964,6 +1973,7 @@ def saved(card):
                    if (runs.run_dir(card) / f"{name}.md").is_file())
 
 
+# run state: stopped (muster/states.py); only the answer Stop reaches this, issue #386
 def halt(run, state):
     card = run["card"]
     if run.get("deploy") and state["step"] == "debug":  # no root cause: the release asks Roll back or Leave it

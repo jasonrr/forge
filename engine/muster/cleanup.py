@@ -895,6 +895,7 @@ def settle(dry):
                 with run_card_lock(run_card):
                     if run_card_status(run_card) == "archived":
                         mark_retired(run_card, "run card archived", archived=True)
+            # run state: stopped -> gone, finished-skipped -> gone (muster/states.py); a run card that stays blocked is never retired, issue #395
             if standing != "done":
                 continue  # no topic left to retire, or not finished: nothing to say every five minutes
             link = provenance(run_card)

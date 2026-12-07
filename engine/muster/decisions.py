@@ -250,6 +250,7 @@ def rereview(run_card, run=None):
     from . import adhoc  # adhoc imports events, which imports decisions
 
     sent = sendback.delivered(for_run_card(run_card, "feedback"))
+    # run state: recommended -> finished (muster/states.py); an outside push leaves no review card, issue #377
     if not sent:
         return None, None
     run = run or run_of(run_card)
@@ -422,6 +423,8 @@ def recommend(args):
         skipped = skipped_pipeline(args.run_card)
         if skipped and args.choice == "send-back":
             raise ValueError("no agent is left to send it back to: the pipeline finished with skipped work")
+        # run state: revising or asking -> recommended is no move
+        # (muster/states.py); recommend is accepted while a revision is due, issue #398
         why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
         if why:
             raise ValueError(why)
@@ -1017,6 +1020,7 @@ def _merge(req, boot):
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
             return
+        # run state: merging -> recommended (muster/states.py); a human tap gets no new build request, issue #378
         why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
@@ -1063,9 +1067,11 @@ def _merge(req, boot):
     elif error:
         stop(error)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
+        # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
         transition(rid, ("executing",), "done", outcome="⏳ Merge queued\nGitHub merges it once its checks pass; not "
                                                         "merged yet.")
     else:
+        # run state: merging -> recommended (muster/states.py); a human tap gets no new build request, issue #378
         stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again.")
 
 
@@ -1284,6 +1290,7 @@ def type_prompt(rid, run, text):
             core.log("decisions", f"{rid}: {multiplexer.NAME} agent: {caught}")
             return "Not sent: the multiplexer cannot show the agent's session right now, so Muster did not send it"
         if agent is None:
+            # run state: revising (muster/states.py); with the agent gone nobody acts and each retry fails, issue #384
             return "Not sent: the agent's session is gone, so Muster did not send it"
         if agent.get("agent_status") in BUSY:
             return "Not sent: the agent was busy, so Muster did not send it"

@@ -20,7 +20,9 @@
       "pr": "https://github.com/jasonrr/forge/pull/212",
       "title": "Status JSON",
       "updated_at": 1764424920,
-      "release": null
+      "release": null,
+      "run_state": "launching",
+      "problem": null
     },
     {
       "card": "t_c0b1c2d3",
@@ -40,7 +42,9 @@
       "pr": null,
       "title": "Lens cap",
       "updated_at": 1764424800,
-      "release": null
+      "release": null,
+      "run_state": null,
+      "problem": null
     }
   ],
   "requests": [

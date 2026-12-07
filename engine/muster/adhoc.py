@@ -181,6 +181,8 @@ def deliver(run, entry):
     """One saved event's kanban moves, each read back. Returns the card whose notifier event must be
     acked, or None when the move raised none. Safe to repeat: every move reads state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
+    # run state: asking
+    # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
     if event == "ended":  # before the archived check: an archived run card's wait card closes too
         events.close_wait(directory, event)
         if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
@@ -366,6 +368,7 @@ def revised(run):
         return
     requests = decisions.for_run_card(card)
     sent = next(iter(sendback.delivered(requests)), None)
+    # run state: recommended -> finished (muster/states.py); an outside push leaves no review card, issue #377
     if not sent:
         return
     git, head, tip = branch_heads(run)
@@ -828,6 +831,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
         if tasks is not None:  # before run.json, the commit point: never a pipeline run without its state
             run["pipeline"] = True
+            # run state: none fits a pipeline.json with no run.json (muster/states.py tells it as "orphan"), issue #380
             pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None,
                                                    bug=bug_name if bug is not None else None))
             if plan:

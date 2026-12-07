@@ -224,6 +224,7 @@ def state(run_card, now, waits, ref, archived):
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):
             known = "activation not verified at merge" if kind == "steps" else "activation unknown"
+            # run state: merged or live (muster/states.py); this key "finished" is not the state finished, issue #376
             return "finished", f"✅ {pr} merged · {known}; current state on its Activate card", True
         return "finished", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
     try:
