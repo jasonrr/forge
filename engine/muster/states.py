@@ -139,9 +139,10 @@ BUILD = {"open": "open", "answered": "open", "failed": "ended", "stale": "ended"
 
 def build_fact(pj, requests):
     """The build fact: its newest build request, or waiting when the run's own agent chose to merge."""
-    if pj is not None and pj.get("merging"):
-        return "waiting"  # at yolo pipeline.build_merge waits for GitHub's checks
     r = next((r for r in requests if r.get("kind") == "build"), None)
+    executing = r is not None and r["status"] == "executing" and (r.get("intent") or {}).get("action") == "merge"
+    if pj is not None and pj.get("merging") and not executing:
+        return "waiting"  # at yolo pipeline.build_merge waits for GitHub's checks; then it executes the merge request
     if r is None:
         return "none"
     if r["status"] == "answered" and (r.get("answer") or {}).get("by") in ("rule", "orchestrator"):

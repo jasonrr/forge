@@ -6,8 +6,15 @@ Each walk builds a run in state A with the engine's own code, checks it reads as
 muster, and checks the run reads as B and the "After:" facts the move's text names. conftest.py's state_problems fixture
 checks each state the tests look at; this module checks each move, and test_every_move_is_walked fails when MOVES gains a
 move nobody walks. A move the code cannot make yet is in NOT_WALKED with its issue; a move the code makes to another
-state than the table says is xfail(strict) with its issue, so it fails the day the code is fixed.
+state than the table says is in DIFFERS with its issue and is xfail(strict, raises=AssertionError), so it fails the day
+the code is fixed. An xfail walk reaches its state A in a fixture, checked by at(), so a broken setup is an error and never
+reads as the known difference.
 """
+import argparse
+import json
+import shutil
+import time
+
 import pytest
 
 import muster.adhoc as adhoc
@@ -27,7 +34,19 @@ from tests.test_pipeline_loop import PLAN, PR, advance, answer, closed, fakes, r
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
-WALKED = {}
+WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
+DIFFERS = {}  # (a, b) -> the issue: the code makes this move to another state; differs() registers the walk, xfail
+DIFFERS_TEST = {}  # (a, b) -> the name of that walk
+# A difference no issue names yet: the human decides whether the table or the code changes. Issue 0 is allowed only here.
+PENDING_DECISION = {
+    ("launch-failed", "launching"),
+    ("revising", "asking"),
+    ("not-live", "releasing"),
+    # found when the walks drove the real cleanup pass (test_state_walk.py, the cleanup section), for the human:
+    ("finished-skipped", "gone"),
+    ("stopped", "gone"),
+    ("not-live", "gone"),
+}
 NOT_WALKED = {
     ("asking", "recorded"): "the answer Record it does not exist yet, issue #385",
     ("recorded", "gone"): "no run reaches recorded yet, issue #385",
@@ -39,11 +58,31 @@ NOT_WALKED = {
 
 
 def walks(a, b):
-    """Record that the test walks the move a -> b."""
+    """Record that the test walks the move a -> b and ends where the table says."""
     def mark(fn):
+        if any(m.name == "xfail" for m in getattr(fn, "pytestmark", [])):
+            raise RuntimeError(f"{fn.__name__} is xfail: register it with differs(), not walks()")
         WALKED.setdefault((a, b), fn.__name__)
         return fn
     return mark
+
+
+def differs(a, b, issue, why):
+    """Record that the code makes the move a -> b end elsewhere (issue), and mark the walk xfail(strict) on an
+    AssertionError only: any other error in it fails."""
+    def mark(fn):
+        DIFFERS[(a, b)] = issue
+        DIFFERS_TEST[(a, b)] = fn.__name__
+        return pytest.mark.xfail(strict=True, raises=AssertionError, reason=f"issue #{issue}: {why}")(fn)
+    return mark
+
+
+def at(card, want):
+    """An xfail walk's setup reached state want, else a RuntimeError (never an AssertionError, which reads as xfail)."""
+    facts = states.facts(states.read(card, states.board()))
+    name, _, problem = states.name(facts, 0)
+    if (name, problem) != (want, None):
+        raise RuntimeError(f"the setup did not reach {want}: {name} {problem} {facts}")
 
 
 def state_of(cid):
@@ -55,10 +94,20 @@ def state_of(cid):
 
 
 def test_every_move_is_walked():
+    import re
+
     moves = {(a, b) for a, b, _ in states.MOVES}
-    assert moves - set(WALKED) - set(NOT_WALKED) == set(), "a move nobody walks"
-    assert (set(WALKED) | set(NOT_WALKED)) - moves == set(), "a walk or an entry for a move MOVES lacks"
-    assert not set(WALKED) & set(NOT_WALKED)
+    for pair in moves:
+        assert sum(pair in group for group in (WALKED, DIFFERS, NOT_WALKED)) == 1, ("in none or several", pair)
+    assert (set(WALKED) | set(DIFFERS) | set(NOT_WALKED)) - moves == set(), "a walk or an entry for a move MOVES lacks"
+    for pair, why in NOT_WALKED.items():
+        assert re.search(r"issue #[1-9]\d*", why), pair
+    for pair, issue in DIFFERS.items():
+        assert isinstance(issue, int) and issue >= 0, pair
+        [mark] = [m for m in globals()[DIFFERS_TEST[pair]].pytestmark if m.name == "xfail"]
+        assert f"issue #{issue}" in mark.kwargs["reason"] and mark.kwargs["strict"] is True, pair
+        assert mark.kwargs["raises"] is AssertionError, pair
+    assert {pair for pair, issue in DIFFERS.items() if issue == 0} == PENDING_DECISION, "issue 0 outside PENDING_DECISION"
 
 
 # -- launch ------------------------------------------------------------------------------------------------------
@@ -101,28 +150,44 @@ def test_launching_to_launch_failed(board, clone, srt, tmp_path, monkeypatch):
     assert board["cards"][p["card"]] == "blocked" and board["kinds"][p["card"]] == "capability"
 
 
-# No issue names this: recover runs the first session itself, so the run goes launch-failed -> working in one call, and
-# the table's move launch-failed -> launching never rests. The human decides: add launch-failed -> working, or make
-# recover stop at launching.
-@walks("launch-failed", "launching")
-@pytest.mark.xfail(strict=True, reason="no issue yet: recover ends at working, never at launching")
-def test_launch_failed_to_launching(board, clone, srt, tmp_path, monkeypatch):
+@pytest.fixture
+def launch_failed(board, clone, srt, tmp_path, monkeypatch):
     p = launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=refuse)
-    assert state_of(p["card"]) == "launch-failed"
-    assert adhoc.recover(p["card"]) == 0
-    assert state_of(p["card"]) == "launching"
+    at(p["card"], "launch-failed")
+    return p
+
+
+# recover runs the first session itself, so the run goes launch-failed -> working in one call, and the table's move
+# launch-failed -> launching never rests. The human decides: add launch-failed -> working, or make recover stop at launching.
+@differs("launch-failed", "launching", 0, "table or code, the human decides: recover ends at working, never at launching")
+def test_launch_failed_to_launching(launch_failed):
+    if adhoc.recover(launch_failed["card"]) != 0:
+        raise RuntimeError("recover failed")
+    assert state_of(launch_failed["card"]) == "launching"
 
 
 # -- a pipeline run at work ----------------------------------------------------------------------------------------
 
 @walks("working", "working")
-def test_working_to_working(br):
+def test_working_to_working(br, monkeypatch):
     assert state_of(br["card"]) == "working"
-    before = len(state(br)["sessions"])
+    order = []  # "saved": pipeline.json saved with the reviewer's session; "started": the reviewer's session starts
+    real_save, real_ensure = pipeline.save, launcher.ensure
+
+    def save(card, st):
+        if any(r.get("role") == "reviewer" for r in st.get("sessions", ())):
+            order.append("saved")
+        real_save(card, st)
+
+    def ensure(rec, *a, **k):
+        if rec.get("role") == "reviewer":
+            order.append("started")
+        return real_ensure(rec, *a, **k)
+    monkeypatch.setattr(pipeline, "save", save)
+    monkeypatch.setattr(launcher, "ensure", ensure)
     settle(br)  # the coder's check passes: the next step starts
     assert state_of(br["card"]) == "working" and state(br)["step"] == "review"
-    [reviewer] = state(br)["sessions"]  # the next step's session is recorded
-    assert reviewer["role"] == "reviewer" and before == 1
+    assert "started" in order and order.index("saved") < order.index("started")  # recorded before it starts
 
 
 @walks("working", "asking")
@@ -175,7 +240,7 @@ def test_working_to_finished(br):
     br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     settle(br)
     assert state_of(br["card"]) == "finished" and br["board"]["cards"][br["card"]] == "done"
-    assert state(br)["verdict"]["head"]
+    assert state(br)["verdict"]["head"] == "h1"  # the fake pull request's head
 
 
 @walks("working", "finished-skipped")
@@ -249,11 +314,13 @@ def github(br, monkeypatch):
                     "baseRefName": "main", "isDraft": False, "isCrossRepository": False, "mergeStateStatus": "CLEAN",
                     "autoMergeRequest": None, "mergeCommit": None, "title": "Build it", "statusCheckRollup": []}
     fake.observed, fake.merge_error, fake.reverting = [], None, False  # reverting: git is FakeGh's (a roll back's revert)
+    fake.facts = []  # the run's facts inside each merge call
     other = core.run
 
     def run_(argv, env=None):
         if argv[:3] == ["gh", "pr", "merge"] and argv[3] == PR:
             fake.observed.append(state_of(br["card"]))
+            fake.facts.append(states.facts(states.read(br["card"], states.board())))
             if fake.merge_error:
                 raise core.CommandError(fake.merge_error)
             fake.merge(1, "Build it")
@@ -263,8 +330,12 @@ def github(br, monkeypatch):
         return other(argv, env=env)
     monkeypatch.setattr(core, "run", run_)
     monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
-    monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: None)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
+    # decisions.type_prompt runs: herdr's agent prompt reaches the fake pane, whose UserPromptSubmit hook leaves the
+    # evidence type_prompt waits for (launcher.prompt_seen), as the real hook does.
+    monkeypatch.setattr(decisions, "SEEN_WAIT", 1)
+    br["world"].on_submit = lambda text: launcher.prompt_seen(runs.run_dir(br["card"]), {"prompt": text,
+                                                                                          "session_id": "s1"})
     br["gh"] = fake
     return br
 
@@ -316,6 +387,8 @@ def skipped_run(p):
 @walks("finished-skipped", "recommended")
 def test_finished_skipped_to_recommended(ship, tmp_path):
     skipped_run(ship)
+    # The table's "the human asked for it" is this flag: the human's Skip answer, which recommend reads as draft_ok.
+    assert decisions.skipped_pipeline(ship["card"])
     recommend(ship, tmp_path)
     assert state_of(ship["card"]) == "recommended"
 
@@ -347,17 +420,23 @@ def test_merging_to_merged(ship, tmp_path):
     assert req["status"] == "done" and req["outcome"].startswith("✅ Merged")
 
 
-# issue #378: a refused Merge tap fails the request and makes no new one, so the run reads finished
-@walks("merging", "recommended")
-@pytest.mark.xfail(strict=True, reason="issue #378: a refused Merge tap leaves no open build request")
-def test_merging_to_recommended(ship, tmp_path):
+@pytest.fixture
+def recommended_run(ship, tmp_path):
     finished_run(ship)
     recommend(ship, tmp_path)
-    ship["gh"].merge_error = "gh pr merge: exit 1\nthe base branch policy prohibits the merge"
-    tap(ship, "merge")
-    assert ship["gh"].observed == ["merging"]
-    assert state_of(ship["card"]) == "recommended"
-    assert [r for r in builds(ship) if r["status"] == "open"]
+    at(ship["card"], "recommended")
+    return ship
+
+
+# a refused Merge tap fails the request and makes no new one, so the run reads finished
+@differs("merging", "recommended", 378, "a refused Merge tap leaves no open build request")
+def test_merging_to_recommended(recommended_run):
+    recommended_run["gh"].merge_error = "gh pr merge: exit 1\nthe base branch policy prohibits the merge"
+    tap(recommended_run, "merge")
+    if recommended_run["gh"].observed != ["merging"]:
+        raise RuntimeError(f"the merge call saw {recommended_run['gh'].observed}, not merging")
+    assert state_of(recommended_run["card"]) == "recommended"
+    assert [r for r in builds(recommended_run) if r["status"] == "open"]
 
 
 @walks("recommended", "revising")
@@ -400,11 +479,7 @@ def orchestrator_merge(p):
     advance(p)
 
 
-# No issue names this: pipeline.build_merge saves pipeline.json's merging before it merges, and states.build_fact reads
-# that as build waiting first, so the merge's own request, executing, never shows: the run reads deciding-merge for the
-# whole merge. The table's second merging row (kind P, card ready, step build, build executing) is never reached.
 @walks("deciding-merge", "merging")
-@pytest.mark.xfail(strict=True, reason="no issue yet: states.build_fact hides the executing merge request behind merging")
 def test_deciding_merge_to_merging(yship):
     orchestrator_merge(yship)
     assert yship["gh"].observed == ["merging"]
@@ -420,7 +495,7 @@ def test_a_run_s_own_merge_ends_merged_in_one_call(yship):
 # -- a push from outside, a revision ---------------------------------------------------------------------------------
 
 # issue #377: the stale request ends, and no review card for the pushed head is made
-@pytest.mark.xfail(strict=True, reason="issue #377: an outside push leaves no review card")
+@pytest.mark.xfail(strict=True, raises=AssertionError, reason="issue #377: an outside push leaves no review card")
 def test_recommended_to_finished_by_an_outside_push(ship, tmp_path):
     import muster.inbox as inbox
 
@@ -462,18 +537,26 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])  # a review card, new head
 
 
-# No issue names this: the table says the role's blocked note ends in asking, but its run card stays done and its wait
-# card makes ask human, and the revising row has no limit for that (states.limit), so the run reads revising.
-@walks("revising", "asking")
-@pytest.mark.xfail(strict=True, reason="no issue yet: a blocked note in a revision leaves the run revising, not asking")
-def test_revising_to_asking(ship, tmp_path, monkeypatch):
+@pytest.fixture
+def revising_run(ship, tmp_path):
+    finished_run(ship)
+    recommend(ship, tmp_path, "send-back", feedback="Rename x.")
+    tap(ship, "send-back")
+    at(ship["card"], "revising")
+    return ship
+
+
+# the table says the role's blocked note ends in asking, but its run card stays done and its wait card makes ask human,
+# and the revising row has no limit for that (states.limit), so the run reads revising.
+@differs("revising", "asking", 0, "table or code, the human decides: a blocked note in a revision leaves the run revising")
+def test_revising_to_asking(revising_run, monkeypatch):
     from pathlib import Path
 
-    sent_back_run(ship, tmp_path)
-    (Path(run(ship)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
-    stop_hook(ship, monkeypatch)
-    assert runs.wait_card(runs.run_dir(ship["card"]))  # the wait card exists
-    assert state_of(ship["card"]) == "asking"
+    (Path(run(revising_run)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
+    stop_hook(revising_run, monkeypatch)
+    if not runs.wait_card(runs.run_dir(revising_run["card"])):
+        raise RuntimeError("the blocked note opened no wait card")
+    assert state_of(revising_run["card"]) == "asking"
 
 
 # -- release -------------------------------------------------------------------------------------------------------
@@ -533,6 +616,9 @@ def test_merged_to_releasing(rship, tmp_path):
     assert state_of(rship["card"]) == "releasing"
     assert decisions.load(req["id"])["outcome"].startswith("🚀 Releasing")
     assert rship["gh"].branches["production"] == ["c0", "c1"]  # a fast-forward to the merge commit
+    # the commit's CI run was read (release.tested): gh run list on main for c1
+    assert any(argv[:3] == ["gh", "run", "list"] and argv[argv.index("--commit") + 1] == "c1"
+               and argv[argv.index("--branch") + 1] == "main" for argv, _ in rship["gh"].calls)
 
 
 @walks("releasing", "live")
@@ -560,89 +646,228 @@ def not_live_run(p, tmp_path, monkeypatch):
     assert state_of(p["card"]) == "not-live"
 
 
-# No issue names this: a roll back leaves the change not-live while its revert is deployed (release.begin_deploy moves no
-# change's state when given the failed deploy's cards), then rolled-back, which the table reads as merged; a fix is
-# another run, and the deploy that carries it makes this change live. No code path reads releasing for the failed change.
-@walks("not-live", "releasing")
-@pytest.mark.xfail(strict=True, reason="no issue yet: no release of a fix or a roll back reads releasing for the failed change")
-def test_not_live_to_releasing(rship, tmp_path, monkeypatch):
+@pytest.fixture
+def not_live(rship, tmp_path, monkeypatch):
     not_live_run(rship, tmp_path, monkeypatch)
-    rship["gh"].reverting = True
-    assert release.roll_back(RUN_DEPLOY)
+    at(rship["card"], "not-live")
+    return rship
+
+
+# a roll back leaves the change not-live while its revert is deployed (release.begin_deploy moves no change's state when
+# given the failed deploy's cards), then rolled-back, which the table reads as merged; a fix is another run, and the
+# deploy that carries it makes this change live. No code path reads releasing for the failed change.
+@differs("not-live", "releasing", 0, "table or code, the human decides: no fix or roll back reads releasing for the change")
+def test_not_live_to_releasing(not_live):
+    not_live["gh"].reverting = True
+    if not release.roll_back(RUN_DEPLOY):
+        raise RuntimeError("the roll back did not start")
     for _ in range(12):
         release.tick()
         d = release.load("o/r")["deploy"]
         if d["rollback"] and d["state"] in release.FOLLOWED:
             break
-    assert d["rollback"] and d["state"] in release.FOLLOWED  # the revert is released and followed
-    assert state_of(rship["card"]) == "releasing"
+    else:
+        raise RuntimeError(f"the revert was not released and followed: {d}")
+    assert state_of(not_live["card"]) == "releasing"
 
 
 # -- the cleanup pass retires a finished run -----------------------------------------------------------------------
 
 import muster.cleanup as cleanup  # noqa: E402
+import muster.multiplexers.herdr as herdr  # noqa: E402
+
+MINUTE = 60
 
 
-def retire(p):
-    """What the cleanup pass does to a run it has judged done with (its own rules, test_cleanup.py): record it retired,
-    say so on the run card, archive the card."""
-    card = p["card"]
-    cleanup.retire(card, "test", f"retired {card}: the walk")
-    assert runs.load(card)["retired"]["archived"] is True
-    assert state_of(card) == "gone"
+def cleaner(p, monkeypatch, pr="open"):
+    """The cleanup pass as cron runs it (cleanup.cleanup: its quiet clock, its targets, the merged gate, the removal and
+    settle's retirement) over this run's world. Faked beneath it: GitHub's list of the branch's pull requests
+    (gh["pr"]: "open", "merged" or None for none), herdr's worktree removal, and herdr's pane evidence (always quiet,
+    so only the pass's own clock decides). sweep(minutes) moves cleanup's clock, runs one pass and returns the state."""
+    gh, t, world = {"pr": pr}, [time.time()], p["world"]
+    merged_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(t[0] - MINUTE))
+    monkeypatch.setattr(cleanup, "clock", lambda: t[0])
+    monkeypatch.setattr(herdr, "quiet", lambda workspace: [["claude", "idle", 1]])
+    other = core.run
+
+    def run_(argv, env=None):
+        if argv[:2] == ["gh", "api"] and "/pulls?head=" in argv[-1]:
+            r = run(p)
+            pulls = [] if gh["pr"] is None else [{
+                "number": 1, "state": "open" if gh["pr"] == "open" else "closed", "body": "",
+                "merged_at": merged_at if gh["pr"] == "merged" else None,
+                "base": {"ref": r["base"]}, "head": {"ref": r["branch"], "sha": p["board"]["head"],
+                                                     "repo": {"full_name": r["repo"]}}}]
+            return json.dumps([pulls])
+        if argv[:1] == ["git"] and argv[3:] == ["ls-files", "-v", "-z"]:
+            return ""  # no index flags (skip-worktree, assume-unchanged)
+        if argv[:3] == ["herdr", "worktree", "remove"]:
+            workspace = argv[argv.index("--workspace") + 1]
+            path = next(k for k, v in world.worktrees.items() if v["workspace"] == workspace)
+            del world.worktrees[path]
+            shutil.rmtree(path)
+            return json.dumps({"result": {"type": "worktree_removed"}})
+        return other(argv, env=env)
+    monkeypatch.setattr(core, "run", run_)
+
+    def sweep(minutes=5):
+        t[0] += minutes * MINUTE
+        if cleanup.cleanup(argparse.Namespace(dry_run=False)) != 0:  # a check failed: never the known difference
+            raise RuntimeError("the cleanup pass failed a check")
+        return state_of(p["card"])
+    return gh, sweep
+
+
+def kept(sweep, passes=8):
+    """The states the run reads after passes five minutes apart: more than cleanup.IDLE in all."""
+    return {sweep() for _ in range(passes)}
+
+
+def quiet_then_gone(p, sweep):
+    """The pass keeps the run through its quiet time (cleanup.IDLE, from the first pass whose evidence is new) and
+    retires it at the end of it: the worktree is removed, and settle retires the run whose worktree is gone."""
+    was = state_of(p["card"])
+    assert kept(sweep, cleanup.IDLE // (5 * MINUTE)) == {was}  # the first pass starts the clock; 25 quiet minutes
+    assert sweep() == "gone"
+    assert runs.load(p["card"])["retired"]["archived"] is True
 
 
 @walks("finished", "gone")
-def test_finished_to_gone(br):
+def test_finished_to_gone(br, monkeypatch):
     finished_run(br)
-    retire(br)
+    gh, sweep = cleaner(br, monkeypatch, "open")
+    assert kept(sweep) == {"finished"}  # its pull request is open: work under way, never removed
+    gh["pr"] = "merged"  # a person merged it on GitHub: no build request, so the run still reads finished
+    quiet_then_gone(br, sweep)
 
 
-@walks("finished-skipped", "gone")
-def test_finished_skipped_to_gone(ship):
+@pytest.fixture
+def skipped(ship):
     skipped_run(ship)
-    retire(ship)
+    at(ship["card"], "finished-skipped")
+    return ship
 
 
-@walks("stopped", "gone")
-def test_stopped_to_gone(br):
+@pytest.fixture
+def stopped(br):
     stuck_run(br)
     answer(br, "Stop the pipeline")
     advance(br)
-    assert state_of(br["card"]) == "stopped"
-    retire(br)
+    at(br["card"], "stopped")
+    return br
+
+
+# The pass removes the worktree once its pull request merged, but settle retires only a run whose card is done, and this
+# run's card stays blocked: no rule of the pass retires it. The human decides: a rule for a blocked card, or the table.
+@differs("finished-skipped", "gone", 0, "table or code, the human decides: the pass never retires a blocked run card")
+def test_finished_skipped_to_gone(skipped, monkeypatch):
+    gh, sweep = cleaner(skipped, monkeypatch, "open")
+    if kept(sweep) != {"finished-skipped"}:  # its draft is open
+        raise RuntimeError("the pass moved the run while its draft was open")
+    gh["pr"] = "merged"
+    quiet_then_gone(skipped, sweep)
+
+
+# As finished-skipped: the stopped run's card is blocked, so settle never retires it.
+@differs("stopped", "gone", 0, "table or code, the human decides: the pass never retires a blocked run card")
+def test_stopped_to_gone(stopped, monkeypatch):
+    gh, sweep = cleaner(stopped, monkeypatch, "open")
+    if kept(sweep) != {"stopped"}:
+        raise RuntimeError("the pass moved the run while its pull request was open")
+    gh["pr"] = "merged"
+    quiet_then_gone(stopped, sweep)
 
 
 @walks("dismissed", "gone")
-def test_dismissed_to_gone(bug):
+def test_dismissed_to_gone(bug, monkeypatch):
     root_asked(bug)
     answer(bug, "Leave it")
     advance(bug)
     assert state_of(bug["card"]) == "dismissed"
-    retire(bug)
+    gh, sweep = cleaner(bug, monkeypatch, None)  # nothing is built: no pull request
+    assert kept(sweep) == {"dismissed"}  # no pull request: the worktree is kept, and with it the run
+    r = run(bug)
+    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))  # the human removes the worktree
+    assert sweep() == "gone"  # settle: a done run whose worktree is gone, whoever removed it (issue #33)
+    assert runs.load(bug["card"])["retired"]["archived"] is True
 
 
 @walks("merged", "gone")
-def test_merged_to_gone(ship, tmp_path):
+def test_merged_to_gone(ship, tmp_path, monkeypatch):
     merged_run(ship, tmp_path)  # no deploy branch: nothing releases it
-    retire(ship)
+    gh, sweep = cleaner(ship, monkeypatch, "merged")
+    quiet_then_gone(ship, sweep)
 
 
 @walks("live", "gone")
-def test_live_to_gone(rship, tmp_path):
+def test_live_to_gone(rship, tmp_path, monkeypatch):
     releasing_run(rship, tmp_path)
     rship["gh"].runs["c1"] = [deploy_run()]
     release.deploys()
     assert state_of(rship["card"]) == "live"
-    retire(rship)
+    gh, sweep = cleaner(rship, monkeypatch, "merged")
+    quiet_then_gone(rship, sweep)
 
 
-@walks("not-live", "gone")
-def test_not_live_to_gone(rship, tmp_path, monkeypatch):
-    not_live_run(rship, tmp_path, monkeypatch)
+# release.owns does not count a not-live change as unsettled, so the pass removes the worktree after its quiet time and
+# settle retires the run with no Leave it answer. The human decides: hold a not-live run for the answer, or the table.
+@differs("not-live", "gone", 0, "table or code, the human decides: the pass retires a not-live run with no Leave it answer")
+def test_not_live_to_gone(not_live, monkeypatch):
+    gh, sweep = cleaner(not_live, monkeypatch, "merged")
+    assert kept(sweep) == {"not-live"}  # its release is not settled: no Leave it answer yet
     release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)
-    assert state_of(rship["card"]) == "not-live"
-    retire(rship)
+    if state_of(not_live["card"]) != "not-live":
+        raise RuntimeError("Leave it moved the run")
+    assert sweep() == "gone"
+    assert runs.load(not_live["card"])["retired"]["archived"] is True
+
+
+# -- each limit, read at its age ------------------------------------------------------------------------------------
+
+LIMITED = ("launching", "working", "deciding-merge", "finished", "revising", "merging", "releasing")
+
+
+def facts_in(name, request, tmp_path, monkeypatch):
+    """The facts of a real run in state name, built as the walks above build it."""
+    get = request.getfixturevalue
+    if name == "launching":
+        p = launch_plan(get("board"), get("clone"), get("srt"), tmp_path, monkeypatch)
+    elif name == "working":
+        p = get("br")
+    elif name == "deciding-merge":
+        p = get("yb")
+        asked(p)
+    elif name == "finished":
+        p = get("br")
+        finished_run(p)
+    elif name == "revising":
+        p = get("ship")
+        sent_back_run(p, tmp_path)
+    elif name == "merging":  # merging rests only inside the merge call: the facts github() read there
+        p = get("ship")
+        finished_run(p)
+        recommend(p, tmp_path)
+        tap(p, "merge")
+        [facts] = p["gh"].facts
+        return facts
+    else:
+        p = get("rship")
+        releasing_run(p, tmp_path)
+    return states.facts(states.read(p["card"], states.board()))
+
+
+def test_limited_lists_every_state_with_a_limit():
+    assert {s["name"] for s in states.STATES if s["limit"] is not None} == set(LIMITED)
+
+
+@pytest.mark.parametrize("name", LIMITED)
+def test_a_run_is_stuck_at_its_state_s_limit_and_not_a_second_before(name, request, tmp_path, monkeypatch):
+    facts = facts_in(name, request, tmp_path, monkeypatch)
+    row = next(s for s in states.STATES if s["name"] == name)
+    most = states.limit(row, facts)
+    assert most is not None, (name, facts)
+    assert states.name(facts, most - 1) == (name, row["actor"], None)
+    assert states.name(facts, most) == (name, row["actor"], "stuck")
 
 
 @walks("any", "gone")

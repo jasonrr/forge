@@ -142,6 +142,8 @@ def test_legal_move():
     assert legal_move("asking", "finished-skipped", m)  # through working
     assert legal_move("deciding-merge", "merged", m)  # through merging
     assert not legal_move("working", "merged", m)
+    assert not legal_move("launching", "finished", m)  # working passes through only from asking
+    assert not legal_move("launch-failed", "working", m)
     assert legal_move("merged", "gone", m) and legal_move("launching", "gone", m)  # anything -> gone
 
 
@@ -261,6 +263,17 @@ def test_build_none_waiting_and_newest(home):
     assert facts_of(cid)["build"] == "ended"
     pipeline.save(cid, {**pipeline.load(cid), "merging": True})
     assert facts_of(cid)["build"] == "waiting"
+
+
+def test_an_executing_merge_shows_while_the_run_s_own_agent_merges(home):
+    """pipeline.build_merge saves merging before it executes the merge request: the request, executing, is what shows."""
+    cid = piped()
+    pipeline.save(cid, {**pipeline.load(cid), "step": "build", "merging": {"choice": "merge"}})
+    request(cid, "answered", created=1, answer={"action": "merge", "by": "orchestrator"})
+    assert facts_of(cid)["build"] == "waiting"
+    request(cid, "executing", created=2, intent={"action": "merge"})
+    assert facts_of(cid)["build"] == "executing"
+    assert states.name(facts_of(cid))[0] == "merging"
 
 
 def test_review_is_due_with_a_review_file_unless_resolved(home):

@@ -29,6 +29,7 @@ def legal_move(a, b, moves):
     pairs = {(m[0], m[1]) for m in moves}
     if (a, b) in pairs or b == "gone":  # any -> gone is the table's own row
         return True
-    # One state passed between two looks: one advance can answer a question and run the next step, and a merge happens
-    # inside one call, so the look after it never sees working or merging.
-    return any((a, x) in pairs and (x, b) in pairs for x in ("working", "merging"))
+    # One state passed between two looks: one advance answers a question and runs the next step (asking, working, b),
+    # and a merge happens inside one call (deciding-merge or recommended, merging, b): the look after it sees b.
+    through = {"working": ("asking",), "merging": ("deciding-merge", "recommended")}
+    return any(a in froms and (a, x) in pairs and (x, b) in pairs for x, froms in through.items())

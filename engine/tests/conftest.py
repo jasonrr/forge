@@ -94,6 +94,14 @@ NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's cor
     # asserts len(board["calls"]) is unchanged by an advance; the look's "show" is one more call. Its hand-moved card
     # (ready at step stopped) is issue #381, so it is not looked at
     "tests/test_pipeline_loop.py::test_stop_the_pipeline_blocks_the_card_and_ends_the_run",
+    # asserts a flush makes no hermes call when nothing was pushed; the release pass's look reads the run card (show)
+    "tests/test_outside_push.py::test_no_new_push_reads_neither_the_board_nor_the_pull_request[role]",
+    # waits 2 s for the tap's execute; the look after the nested execute reads the board through the stand-in hermes, a
+    # subprocess per read, and outlasts the wait
+    "tests/test_gateway.py::test_build_free_text_is_sent_back_with_the_humans_words_and_no_second_confirmation",
+    # write a decision request with no id, as an owner cleanup must respect; the look's read of the run's requests raises
+    "tests/test_cleanup.py::test_an_untapped_design_review_or_a_retrying_wake_does_not_hold_an_archived_run",
+    "tests/test_cleanup.py::test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence[decision]",
 }
 
 
@@ -146,40 +154,88 @@ def state_problems(monkeypatch, request):
     if request.module.__name__ not in NO_LOOK and request.node.nodeid not in NO_LOOK:
         import time
 
-        from muster import adhoc, pipeline
+        from muster import adhoc, cleanup, decisions, pipeline, release, runs
         from tests import state_known
 
-        def look(real):
-            def wrapped(run, *a, **k):
+        def every_run(*a, **k):
+            """A pass over every run (the release pass, cleanup): each run folder is looked at."""
+            return [d.name for d in runs.runs_dir().iterdir() if d.is_dir()] if runs.runs_dir().is_dir() else []
+
+        def request_card(rid, *a, **k):
+            try:
+                return [decisions.load(rid)["run_card"]]
+            except (OSError, ValueError, KeyError, TypeError):
+                return []
+
+        def look(real, cards=lambda run, *a, **k: [run["card"]]):
+            """real, then a look at the state of each card cards(*args) names: an illegal mix is told, and a move
+            the table does not list is kept for the check after the test."""
+            def wrapped(*a, **k):
                 try:
-                    return real(run, *a, **k)
+                    found = cards(*a, **k)  # before: a request read now is still in decisions/
+                except Exception as e:
+                    found = []
+                    looks.append((None, None, "look-error", {"error": repr(e)}))
+                try:
+                    return real(*a, **k)
                 finally:
-                    try:
-                        got = states.check(run["card"], states.board(), time.time(), None, confirm=False)
-                        # name() directly: SETTLE and check's suppression must not hide a mix; C and D are issue #387
-                        if got is None or not got[3]:
-                            now = "gone" if got is None else None
-                        elif got[3].get("kind") in ("C", "D"):
-                            now = last.get(run["card"])
-                        elif states.name(got[3], 0)[2] == "illegal":
-                            told.append((run["card"], None, "illegal", got[3]))
-                            now = None
-                        else:
-                            now = states.name(got[3], 0)[0]
-                        before = last.get(run["card"])
-                        if now is None:
-                            last.pop(run["card"], None)  # an illegal mix or an orphan: no state to compare
-                        else:
-                            if before and before != now and not state_known.legal_move(before, now, states.MOVES):
-                                bad_moves.append((run["card"], before, now))
-                            last[run["card"]] = now
-                    except Exception as e:
-                        looks.append((run.get("card") if isinstance(run, dict) else None, None, "look-error",
-                                      {"error": repr(e)}))
+                    for card in found:
+                        try:
+                            see(card)
+                        except Exception as e:
+                            looks.append((card, None, "look-error", {"error": repr(e)}))
+            wrapped.__wrapped__ = real
             return wrapped
+
+        class Unknown(Exception):
+            """The test's own board cannot read the card: a world that has no board card for this run."""
+
+        class Known:
+            def __init__(self, board):
+                self.board = board
+
+            def get(self, card):
+                try:
+                    return self.board.get(card)
+                except Exception as e:
+                    raise Unknown(card) from e
+
+        def see(card):
+            try:
+                got = states.check(card, Known(states.board()), time.time(), None, confirm=False)
+            except Unknown:
+                return  # a half-built world (a request whose run card the test's board lacks): no state to look at
+            before = last.get(card)
+            # name() directly: SETTLE and check's suppression must not hide a mix; C and D are issue #387
+            if got is None or not got[3]:
+                if got is None and before is None:
+                    return  # a run this check never covered (full access, or an issue run's folder)
+                now = "gone" if got is None else None
+            elif got[3].get("kind") in ("C", "D"):
+                return
+            elif states.name(got[3], 0)[2] == "illegal":
+                told.append((card, None, "illegal", got[3]))
+                return  # the last legal state stays: the next legal look is compared with it
+            else:
+                now = states.name(got[3], 0)[0]
+            if now is None:
+                return
+            if before and before != now and not state_known.legal_move(before, now, states.MOVES):
+                bad_moves.append((card, before, now))
+            last[card] = now
 
         monkeypatch.setattr(pipeline, "advance", look(pipeline.advance))
         monkeypatch.setattr(adhoc, "reconcile", look(adhoc.reconcile))
+        monkeypatch.setattr(adhoc, "recover", look(adhoc.recover, lambda card, *a, **k: [card]))
+        monkeypatch.setattr(decisions, "recommend", look(decisions.recommend, lambda args: [args.run_card]))
+        monkeypatch.setattr(decisions, "execute", look(decisions.execute, request_card))
+        # The release pass: each of its passes, in release.PASSES (which tick runs) and as the module's own name, the same
+        # wrapped function in both, so PASSES still holds release.deploys
+        passes = [look(f, every_run) for f in release.PASSES]
+        for f in passes:
+            monkeypatch.setattr(release, f.__wrapped__.__name__, f)
+        monkeypatch.setattr(release, "PASSES", passes)
+        monkeypatch.setattr(cleanup, "run_once", look(cleanup.run_once, every_run))
     yield told
     if looks:
         pytest.fail(f"the state look raised in this test: {looks[0][3]['error']}; add the test to NO_LOOK in "
