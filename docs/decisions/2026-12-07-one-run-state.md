@@ -117,6 +117,8 @@ The build puts each number in the `KNOWN` dict where a test needs it, and in the
 | #391 | A crash between completing the run card and saving the step leaves card done with step build for one flush (found by the build's tests) |
 | #395 | The cleanup pass never retires a run whose card stays blocked (stopped, finished-skipped to gone; found by the walk) |
 | #396 | The cleanup pass retires a not-live run with no answer (not-live to gone; found by the walk) |
+| #397 | A run that asked during a revision still reads asking after its pull request ended, and nothing asks the human (found by the walk) |
+| #398 | `muster recommend` is accepted while a revision is due: revising or asking to recommended, no move of the table (found by the walk) |
 
 Two differences get no issue because this change ends them: a run that never records `launched`, and a finished run that no coordinator reviews, both waited with no notice. The check's `stuck` problem now tells the human.
 

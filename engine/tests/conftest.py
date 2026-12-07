@@ -254,9 +254,11 @@ def state_problems(monkeypatch, request):
                     "to NO_SWEEP in conftest.py with the reason")
     from tests import state_known
 
-    artificial = state_known.MOVES_ARTIFICIAL.get(request.node.nodeid)
+    # MOVES_KNOWN (a move the engine makes, with its issue) is let through as MOVES_ARTIFICIAL is: that pair, that test
+    artificial = state_known.MOVES_ARTIFICIAL.get(request.node.nodeid) or state_known.MOVES_KNOWN.get(request.node.nodeid)
     if artificial and artificial[0] not in {(a, b) for _, a, b in bad_moves}:
-        pytest.fail(f"{request.node.nodeid} no longer makes {artificial[0]}: remove it from state_known.MOVES_ARTIFICIAL")
+        pytest.fail(f"{request.node.nodeid} no longer makes {artificial[0]}: remove it from state_known.MOVES_ARTIFICIAL "
+                    "or MOVES_KNOWN")
     other = [m for m in bad_moves if not artificial or (m[1], m[2]) != artificial[0]]
     if other:
         card, a, b = other[0]

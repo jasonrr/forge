@@ -33,6 +33,14 @@ MOVES_ARTIFICIAL = {
 }
 
 
+# A move the ENGINE makes that the table (states.MOVES) does not list, and an issue names: node id -> ((a, b), the
+# issue number). The move check lets only that pair through for that test, and fails the test when it no longer makes it.
+MOVES_KNOWN = {
+    "tests/test_state_walk.py::test_recommend_while_revising_is_refused": (("revising", "recommended"), 398),
+    "tests/test_state_walk.py::test_recommend_while_asking_during_a_revision_is_refused": (("asking", "recommended"), 398),
+}
+
+
 def legal_move(a, b, moves):
     """Whether a run may go from state a to state b between two looks. moves is states.MOVES."""
     pairs = {(m[0], m[1]) for m in moves}

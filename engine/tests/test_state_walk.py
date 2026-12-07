@@ -328,8 +328,8 @@ def ship(br, monkeypatch):
     return github(br, monkeypatch)
 
 
-def recommend(p, tmp_path, choice="merge", feedback=None):
-    """The coordinator's recommend, as the CLI runs it, on the run's pull request at the head the review read."""
+def recommend_args(p, tmp_path, choice="merge", feedback=None):
+    """The arguments of the coordinator's recommend, as the CLI gives them, on the run's pull request at head h1."""
     (tmp_path / "review.md").write_text("Looks good." + LINES)
     (tmp_path / "activation.md").write_text("none: tests only.")
     if feedback:
@@ -337,7 +337,12 @@ def recommend(p, tmp_path, choice="merge", feedback=None):
     args = argparse.Namespace(run_card=p["card"], pr=PR, head="h1", choice=choice, review=str(tmp_path / "review.md"),
                               feedback=str(tmp_path / "feedback.md") if feedback else None, summary=None,
                               activation=str(tmp_path / "activation.md"))
-    assert decisions.recommend(args) == 0
+    return args
+
+
+def recommend(p, tmp_path, choice="merge", feedback=None):
+    """The coordinator's recommend, as the CLI runs it, on the run's pull request at the head the review read."""
+    assert decisions.recommend(recommend_args(p, tmp_path, choice, feedback)) == 0
     [req] = [r for r in builds(p) if r["status"] == "open"]
     return req
 
@@ -579,6 +584,48 @@ def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkey
     runs.drain(ship["card"])
     assert state_of(ship["card"]) == "finished"
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])
+
+
+# -- recommend while a revision is due: no move of the table, issue #398 -----------------------------------------
+
+REFUSED_398 = pytest.mark.xfail(strict=True, raises=AssertionError,
+                                reason="issue #398: recommend is accepted while a revision is due")
+
+
+@pytest.fixture
+def revising_run(ship, tmp_path):
+    sent_back_run(ship, tmp_path)
+    at(ship["card"], "revising")
+    return ship
+
+
+@pytest.fixture
+def asking_revision_run(ship, tmp_path, monkeypatch):
+    """The asking mix of a revision: run card done, revising yes, a wait card asks the human."""
+    blocked_revision(ship, tmp_path, monkeypatch)
+    at(ship["card"], "asking")
+    return ship
+
+
+@REFUSED_398
+def test_recommend_while_revising_is_refused(revising_run, tmp_path):
+    assert decisions.recommend(recommend_args(revising_run, tmp_path)) != 0  # at the reviewed head, h1
+    assert state_of(revising_run["card"]) == "revising"
+
+
+@REFUSED_398
+def test_recommend_while_asking_during_a_revision_is_refused(asking_revision_run, tmp_path):
+    assert decisions.recommend(recommend_args(asking_revision_run, tmp_path)) != 0
+    assert state_of(asking_revision_run["card"]) == "asking"
+
+
+def test_each_known_move_has_an_issue_and_is_no_move_of_the_table():
+    from tests.state_known import MOVES_KNOWN
+
+    moves = {(a, b) for a, b, _ in states.MOVES}
+    for nodeid, (pair, issue) in MOVES_KNOWN.items():
+        assert isinstance(issue, int) and issue >= 1, nodeid
+        assert pair not in moves, (nodeid, pair)
 
 
 # -- release -------------------------------------------------------------------------------------------------------
