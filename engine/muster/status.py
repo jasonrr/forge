@@ -46,7 +46,7 @@ def unchecked(now):
     return int(gone // 60) if gone >= 300 else 0
 
 
-def entry(card, rec, file, now, waits):
+def entry(card, rec, file, now, waits, board, requests):
     from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at the top of the module
 
     launch, step, tasks, pr = rec["launch"], None, None, None
@@ -63,24 +63,40 @@ def entry(card, rec, file, now, waits):
     if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and now - updated >= 300
             and (minutes := unchecked(now))):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
+    run_state = problem = None
+    try:
+        from . import states  # lazy: states imports status
+
+        got = states.check(card, board, now, requests, confirm=False)
+        if got:
+            run_state = got[0]
+            if got[2] and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
+                problem = {"orphan": "a pipeline.json with no run.json",
+                           "open-agent": "archived, but an agent is still open"}.get(got[2]) or states.said(got[0], got[2], got[3], got[4])
+                text += f" · {problem}"
+    except runs.ERRORS as error:
+        runs.log(f"{card} status state: {error}")
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
             "multiplexer": launch.get("multiplexer") or "herdr", "agent": core.kind_of(launch),
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": updated, "release": release.public(card)}
+            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem}
 
 
 def snapshot(now=None):
+    from . import states  # lazy: states imports status
+
     now = time.time() if now is None else now
     live = cards()
     known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
+    board, requests = {c["id"]: c for c in live}, states.grouped()
     for card, rec, file in records():
         if card not in known:
             continue
         try:
-            found.append(entry(card, rec, file, now, waits))
+            found.append(entry(card, rec, file, now, waits, board, requests))
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
     return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,

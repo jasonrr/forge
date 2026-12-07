@@ -7,7 +7,9 @@ import time
 
 import pytest
 
-from muster import adhoc, cli, config, core, decisions, launcher, files_backend, pipeline, progress, release, runs, status
+from muster import adhoc, cli, config, core, decisions, launcher, files_backend, pipeline, progress, release, runs, states, status
+
+REAL = states.notify  # the fixture state_problems replaces it per test
 
 PIPE, OLD, BLOCKED = "t_ad4cb79d", "t_c0b1c2d3", "t_5e6f7a8b"
 
@@ -122,7 +124,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
     monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert list(run)[-1] == "release" and run["release"] is None
+    assert list(run)[-3] == "release" and run["release"] is None
 
 
 def test_a_released_run_carries_its_release(home, monkeypatch):
@@ -238,3 +240,47 @@ def test_a_pipeline_run_nothing_has_flushed_for_five_minutes_says_so(home):
     progress.touch(PIPE, "launched")  # a run that moved since the last flush is not called unchecked
     os.utime(progress.activity(PIPE) / "launched", (later - 60, later - 60))
     assert "muster flush" not in next(r for r in status.snapshot(later)["runs"] if r["card"] == PIPE)["text"]
+
+
+def working_run(cid="t_w1"):
+    pipeline_run(cid)
+    pipeline.save(cid, {"step": "coder", "tasks": [{"state": "pending"}]})
+    path = runs.run_dir(cid) / "run.json"
+    core.save_json(path, {**json.loads(path.read_text()), "launched": True})
+    return cid
+
+
+def test_a_working_run_has_a_state_and_no_problem(home):
+    run = one(working_run())
+    assert run["run_state"] == "working" and run["problem"] is None
+    assert list(run)[-2:] == ["run_state", "problem"]
+
+def test_a_problem_shows_once_the_sweep_told_it(home, monkeypatch):
+    cid = working_run()
+    card(cid, "blocked")
+    now = states.read(cid, states.board())["changed"] + 121
+    monkeypatch.setattr(states, "live", lambda *a: pytest.fail("status reads the multiplexer"))
+    before = status.snapshot(now)["runs"][0]
+    assert before["run_state"] is None and before["problem"] is None and "No run state fits" not in before["text"]
+    monkeypatch.setattr(states, "notify", REAL)
+    states.sweep(now)
+    after = status.snapshot(now)["runs"][0]
+    assert after["problem"].startswith("No run state fits") and after["text"] == before["text"] + " · " + after["problem"]
+
+
+def test_a_full_access_run_has_no_state(home):
+    card(OLD)
+    adhoc_run(OLD)
+    run = one(OLD)
+    assert run["run_state"] is None and run["problem"] is None
+
+
+def test_a_state_check_that_raises_still_returns_the_entry(home, monkeypatch):
+    cid = working_run()
+
+    def boom(*a, **k):
+        raise ValueError("bad")
+
+    monkeypatch.setattr(states, "check", boom)
+    run = one(cid)
+    assert run["run_state"] is None and run["problem"] is None

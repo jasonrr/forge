@@ -595,7 +595,8 @@ carries `"api": 1`.
   top-mode keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `multiplexer`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
-  `updated_at` and `release`. A request belongs to the run whose `card` equals the request's `run_card`.
+  `updated_at`, `release`, `run_state` (the run's state from `engine/muster/states.py`; null when no state fits or the run
+  has full access) and `problem` (one line, or null). A request belongs to the run whose `card` equals the request's `run_card`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
   `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,
