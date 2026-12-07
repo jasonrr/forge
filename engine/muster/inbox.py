@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, events, gateway, files_backend
+from . import config, core, decisions, events, files_backend, gateway
 
 ID = re.compile(r"[0-9a-f]{16}")
 STALE = gateway.STALE

@@ -10,7 +10,6 @@ import pytest
 
 from muster import config, core, decisions, gateway
 from muster.channels import shared, slack
-
 from tests import fake_slack as fs
 
 CHAN, ME, OTHER = "C1", "U1", "U9"
@@ -488,7 +487,6 @@ def test_an_ended_question_shows_its_outcome_on_every_message(channel):
 # -- Task 9: the thread lifecycle -------------------------------------------------------------------
 
 from muster import conversation  # noqa: E402
-
 from tests import fake_hermes as fh  # noqa: E402
 
 

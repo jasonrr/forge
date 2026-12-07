@@ -6,8 +6,11 @@ from pathlib import Path
 import pytest
 
 from muster import adhoc, pipeline
-from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import run, state
+from tests.test_pipeline_loop import (
+    pipe,  # noqa: F401 - fixture
+    run,
+    state,
+)
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 

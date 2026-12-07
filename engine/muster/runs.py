@@ -18,7 +18,7 @@ import sqlite3
 import time
 from pathlib import Path
 
-from . import config, core, events, multiplexers, launcher
+from . import config, core, events, launcher, multiplexers
 
 UNACKED_AFTER = 15 * 60
 ERRORS = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError,

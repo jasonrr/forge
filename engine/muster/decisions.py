@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import cards, config, core, events, multiplexers, launcher, progress, sendback
+from . import cards, config, core, events, launcher, multiplexers, progress, sendback
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")

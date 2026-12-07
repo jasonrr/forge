@@ -22,7 +22,6 @@ the PreToolUse hook; consumed here).
 import json
 import os
 import signal
-import sys
 import time
 
 from . import claude, config, core, decisions

@@ -16,9 +16,9 @@ import muster.claude as claude
 import muster.config as config
 import muster.core as core
 import muster.events as events
-import muster.multiplexers as multiplexers
 import muster.intake as intake
 import muster.launcher as launcher
+import muster.multiplexers as multiplexers
 import muster.progress as progress
 import muster.pulls as pulls
 import muster.runs as runs

@@ -53,4 +53,5 @@ jobs:
       - working-directory: engine
         run: |
           uv sync -q
+          uv run --no-sync ruff check muster tests
           HERMES_AGENT_DIR="$RUNNER_TEMP/hermes" uv run --no-sync pytest -q -n auto -o tmp_path_retention_policy=failed

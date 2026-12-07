@@ -12,9 +12,9 @@ import pytest
 import muster.adhoc as adhoc
 import muster.config as config
 import muster.core as core
-import muster.multiplexers.herdr as herdr
 import muster.intake as intake
 import muster.launcher as launcher
+import muster.multiplexers.herdr as herdr
 import muster.progress as progress
 import muster.pulls as pulls
 from tests.fake_herdr import World

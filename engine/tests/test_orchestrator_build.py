@@ -14,10 +14,10 @@ import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.sendback as sendback
+from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_orchestrator_hold import answers, logged, orch  # noqa: F401
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_loop import PR, advance, agents, closed, pipe, run, settle, state  # noqa: F401
-from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 

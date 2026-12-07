@@ -132,7 +132,7 @@ def test_a_roles_shell_commands_find_the_worktrees_tools_first_as_the_verify_com
     env = dict(pair.split("=", 1) for pair in run["launch"]["env"])
     script = runs.run_dir(run["card"]) / "env.sh"
     assert env["CLAUDE_ENV_FILE"] == str(script)
-    got = subprocess.run(["/bin/bash", "-c", f'. "$0" && echo "$PATH"', str(script)],
+    got = subprocess.run(["/bin/bash", "-c", '. "$0" && echo "$PATH"', str(script)],
                          env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, check=True).stdout.strip()
     tree = run["worktree"]
     assert got == f"{tree}/.venv/bin:{tree}/node_modules/.bin:/usr/bin:/bin"
@@ -545,10 +545,9 @@ def hc_clone(board, clone, monkeypatch, tmp_path):
     and a login; omp's own store an API key (openrouter) and a login (anthropic); each omp session store starts empty
     and gets what an import brings it (board["omp_sessions"], by PI_CONFIG_DIR, relative to the home folder). The srt fixture's
     /bin/omp does not exist, so its first bytes are faked as a compiled program's (pi.harness reads them)."""
-    from tests.fake_herdr_core import HcWorld
-
     import muster.multiplexers.herdr_core as herdr_core
     import muster.pi as pi
+    from tests.fake_herdr_core import HcWorld
 
     world = board["world"] = HcWorld(tmp_path)
     world.on_submit = lambda text: None

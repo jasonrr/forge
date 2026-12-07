@@ -1,10 +1,10 @@
-from tests.test_decisions import HEAD, LINES, URL, build, rec_args, state, world  # noqa: F401 - fixture
-from muster import core, decisions, release
-
 import os
 import time
 
 import pytest
+
+from muster import core, decisions, release
+from tests.test_decisions import HEAD, LINES, URL, build, rec_args, state, world  # noqa: F401 - fixture
 
 
 @pytest.fixture

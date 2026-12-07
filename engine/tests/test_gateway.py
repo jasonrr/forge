@@ -11,7 +11,6 @@ import pytest
 
 from muster import config, core, decisions, gateway, launcher
 from muster.channels import shared, telegram
-
 from tests import fake_hermes as fh
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -606,7 +605,7 @@ def test_a_refused_tap_on_other_sends_no_reply_prompt():
 
 
 def test_the_approval_guard_covers_muster_cards_and_leaves_hermess_own():
-    telegram.T.adapter._approval_state[1] = f"muster:abc"
+    telegram.T.adapter._approval_state[1] = "muster:abc"
     telegram.T.adapter._approval_state[2] = "agent:main:telegram"
     assert tap(999, 4242, "ea:once:1", telegram.approval_guard) == ("stopped", ["Not authorized"])
     assert tap(4242, 4242, "ea:once:1", telegram.approval_guard) == ("passed", [])

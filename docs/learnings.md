@@ -725,3 +725,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Walks called the last function of a pass (cleanup.retire) instead of the pass → seven walks stayed green with the pass's rules broken. A walk enters where the engine enters (the flush, the tap, the CLI verb), and its review mutates the engine to see the walk fail.
 - A known difference marked xfail counted as covered, and xfail swallowed a broken setup → the coverage test was green for moves nobody made. Keep covered and known-different in separate lists, each difference with an issue, and narrow xfail to the one assertion.
 - A table change added a new mix for a state and a walk into it, and no walk out of it → the next normal step (the human answers) was an illegal move by the table. After any table change, walk every move out of the new mix too.
+
+## engine-ruff-in-ci (PR #399, 2026-12-07)
+
+- A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`.
+- A step a plan marks "after the merge (not a task)" lives only in the plan, and review-branch removes the plan before the merge → open its GitHub issue at plan time, not at review (#400).

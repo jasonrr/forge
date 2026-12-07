@@ -5,7 +5,6 @@ import types
 import pytest
 
 from muster import config, conversation, core, decisions, launcher
-
 from tests import fake_hermes as fh
 
 

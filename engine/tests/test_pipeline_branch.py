@@ -12,9 +12,23 @@ import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
-from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import (PR, advance, agents, answer, brief, checks, closed, findings, requests, run,
-                                      settle, state, stuck, to_review)
+from tests.test_pipeline_loop import (
+    PR,
+    advance,
+    agents,
+    answer,
+    brief,
+    checks,
+    closed,
+    findings,
+    pipe,  # noqa: F401 - fixture
+    requests,
+    run,
+    settle,
+    state,
+    stuck,
+    to_review,
+)
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import block_text, board, calls, clone, fire  # noqa: F401 - fixtures
 

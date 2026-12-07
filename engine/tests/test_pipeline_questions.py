@@ -5,7 +5,6 @@ from pathlib import Path
 
 import pytest
 
-import muster.adhoc as adhoc
 import muster.lands as lands
 import muster.pipeline as pipeline
 from tests.test_pipeline_bug import CAUSE, asked, bug, deployed  # noqa: F401 - fixtures

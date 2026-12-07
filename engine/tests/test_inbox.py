@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from muster import cli, config, core, decisions, events, inbox, files_backend, runs
+from muster import cli, config, core, decisions, events, files_backend, inbox, runs
 
 PROPOSAL = {"version": 1, "sha": "a" * 12}
 

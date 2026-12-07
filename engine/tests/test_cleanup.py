@@ -152,7 +152,7 @@ class World:
                 # Like git: an untracked file in a new directory shows only with --untracked-files=all.
                 if "--untracked-files=all" in argv:
                     return self.status
-                return "".join(l for l in self.status.splitlines(True) if not l.startswith("??"))
+                return "".join(s for s in self.status.splitlines(True) if not s.startswith("??"))
             if argv[3:] == ["rev-list", "--count", "HEAD", "--not", "--remotes"]:
                 return f"{self.unpushed}\n"
             if argv[3:] == ["ls-files", "-v", "-z"]:
@@ -644,7 +644,7 @@ def test_a_file_reached_through_a_symlinked_directory_is_not_read(tmp_path):
 
 
 def test_tracked_or_staged_scaffolding_is_never_a_copy(world):
-    main = real_checkouts(world)
+    real_checkouts(world)
     git(world.path, "add", "AGENTS.md")
     artifacts, rest = found(world)
     assert "AGENTS.md" not in artifacts and "A  AGENTS.md" in rest

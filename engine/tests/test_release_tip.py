@@ -5,8 +5,28 @@ import pytest
 
 from muster import config, core, decisions, release
 from tests.test_release import (  # noqa: F401 - deploying, gh, home, not_live, released, shipped: fixtures
-    CHECK, REVERT_URL, RUN_DEPLOY, T0, answer, changes, deploy, deploy_run, deploying, finished, gh, git_calls, home,
-    live_checks, merged_and_asked, not_live, patches, released, reverting, settled, shipped)
+    CHECK,
+    REVERT_URL,
+    RUN_DEPLOY,
+    T0,
+    answer,
+    changes,
+    deploy,
+    deploy_run,
+    deploying,
+    finished,
+    gh,
+    git_calls,
+    home,
+    live_checks,
+    merged_and_asked,
+    not_live,
+    patches,
+    released,
+    reverting,
+    settled,
+    shipped,
+)
 
 
 def push_by_hand(gh, sha):

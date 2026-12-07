@@ -9,8 +9,8 @@ import pytest
 import muster.adhoc as adhoc
 import muster.config as config
 import muster.core as core
-import muster.multiplexers as multiplexers
 import muster.launcher as launcher
+import muster.multiplexers as multiplexers
 import muster.pipeline as pipeline
 import muster.runs as runs
 from tests.test_role_runs import srt  # noqa: F401 - fixture

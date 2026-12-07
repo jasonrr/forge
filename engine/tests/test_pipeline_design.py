@@ -14,9 +14,22 @@ import muster.pipeline as pipeline
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
-from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
-from tests.test_pipeline_loop import (PLAN, PR, advance, answer, brief, fakes, findings, findings_of, requests, run,
-                                      settle, state, to_review)
+from tests.test_pipeline_loop import (
+    PLAN,
+    PR,
+    advance,
+    answer,
+    brief,
+    fakes,
+    findings,
+    findings_of,
+    pipe,  # noqa: F401 - fixture
+    requests,
+    run,
+    settle,
+    state,
+    to_review,
+)
 from tests.test_pipeline_runs import args
 from tests.test_pipeline_text import read_bounded
 from tests.test_role_runs import srt  # noqa: F401 - fixture

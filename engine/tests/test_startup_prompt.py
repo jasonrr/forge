@@ -6,6 +6,7 @@ import shutil
 import subprocess
 
 import pytest
+
 import muster.launcher as launcher
 
 

@@ -1,11 +1,10 @@
 """The rig boots fail-closed: a valid layout passes both preflights, and each broken one aborts naming its check,
 with nothing journaled and nothing posted (design §5a)."""
 
+import os
 from pathlib import Path
 
 import pytest
-
-import os
 
 from tests.acceptance.conftest import REPO, Preflight, start
 
@@ -63,7 +62,8 @@ def test_timeline_order_and_redaction(tmp_path):
 
     from slack_sdk import WebClient
 
-    from tests.acceptance import conftest, hermes_kit as kit
+    from tests.acceptance import conftest
+    from tests.acceptance import hermes_kit as kit
 
     standin = kit.SlackStandin()
     standin.start()

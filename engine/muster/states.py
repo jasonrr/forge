@@ -214,7 +214,14 @@ def grouped():
 def read(card, board, requests=None):
     """One run's records: the run card from board, run.json, pipeline.json, its requests, release change, activity
     times, whether a wait card is open and when any of them last changed."""
-    from . import conversation, decisions, pipeline, progress, release, runs  # lazy: they import this module's neighbours
+    from . import (  # lazy: they import this module's neighbours
+        conversation,
+        decisions,
+        pipeline,
+        progress,
+        release,
+        runs,
+    )
 
     directory = runs.run_dir(card)
     try:

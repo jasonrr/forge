@@ -4,7 +4,6 @@ import asyncio
 import threading
 
 from muster import decisions, gateway
-
 from tests.test_gateway import hermes, run, sent, tap_request, until  # noqa: F401 - hermes: the autouse fixture
 
 

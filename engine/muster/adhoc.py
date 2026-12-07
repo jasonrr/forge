@@ -43,8 +43,25 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import (bridge, claude, config, core, decisions, events, multiplexers, launcher, orchestrator, pi, progress,
-               publish, pulls, roles, runs, sandbox, sendback)
+from . import (
+    bridge,
+    claude,
+    config,
+    core,
+    decisions,
+    events,
+    launcher,
+    multiplexers,
+    orchestrator,
+    pi,
+    progress,
+    publish,
+    pulls,
+    roles,
+    runs,
+    sandbox,
+    sendback,
+)
 
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
