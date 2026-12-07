@@ -112,6 +112,7 @@ The build puts each number in the `KNOWN` dict where a test needs it, and in the
 | #387 | The check for conflict runs and debugger runs (phase 2) |
 | #388 | Deferred: one stored state field and one `move()` |
 | #389 | Deferred: stop a run on an illegal mix |
+| #391 | A crash between completing the run card and saving the step leaves card done with step build for one flush (found by the build's tests) |
 
 Two differences get no issue because this change ends them: a run that never records `launched`, and a finished run that no coordinator reviews, both waited with no notice. The check's `stuck` problem now tells the human.
 
@@ -158,3 +159,4 @@ None.
 - T2 commit d4f32d6 — deviation: the build fact is its own function build_fact with a BUILD map; an unknown request status passes through as itself (review p3) — not fixed: none
 - T3 commit e87149f — deviation: three fix rounds: an open agent that was told is not read again; told() survives an unreadable file; the board read is its own function board(), and conftest reads the tests' fake board through a shim (tests.test_outside_push alone skips the sweep: it counts board calls) — not fixed: none
 - T4 commit 8c1af48 — deviation: status cannot see an orphan (no run record) or an open agent (it reads no multiplexer), so it words only illegal and stuck; one existing assertion on key order moved from [-1] to [-3] — not fixed: none
+- T5 commit 64434e2 — deviation: grew on purpose: the fixture also looks at the run after every pipeline.advance and adhoc.reconcile in every test (1,264 looks; 1,261 fit one state); KNOWN holds two tests, each with the facts it is listed for (#381, and #391 which the build found and filed); ARTIFICIAL is empty; one test is in NO_LOOK and one module in NO_SWEEP because they count board calls — not fixed: https://github.com/jasonrr/forge/issues/391
