@@ -53,3 +53,8 @@ check for a test defined twice.
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit bf3a946 — deviation: none — not fixed: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 923bc07 — deviation: none — not fixed: none
