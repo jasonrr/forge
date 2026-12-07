@@ -52,3 +52,4 @@ None.
 ## Deviations
 
 - T1 commit b0de232 — deviation: none — not fixed: none
+- T2 commit 81d48ed — deviation: full suite run without `-n auto` (pytest-xdist is not in the interpreter `scripts/test-engine.sh` picks here); the plan counted seven removed imports, ruff removed the six names the plan lists — not fixed: none
