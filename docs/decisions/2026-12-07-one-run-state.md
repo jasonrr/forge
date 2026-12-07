@@ -72,6 +72,7 @@ Run kinds: **P** a plan, design or bug run (a pipeline run); **R** a role run (`
 | recommended | finished | The pull request's head moved from outside, or the human answered Leave open. After: the old request is stale and, for a moved head, **a new review card exists**. |
 | revising | finished | The worktree's head differs from the reviewed head and Verify passes. After: a review card for the new head. |
 | revising | asking | The role ended its turn with a blocked note. After: the run card stays done and a wait card asks the human (the asking row's third mix). |
+| asking | revising | The human answered a role that asked during a revision, and the agent goes on with the revision. After: the note's wait card is closed. |
 | merging | merged | GitHub says merged, read back. After: the request is done; the Activate card exists when the change needs activation. |
 | merging | recommended | GitHub refused, or its answer could not be read. After: **a new open build request exists**, for a human tap as for the rule. |
 | merged | releasing | Release now. **The commit's CI run passed**; the move is a fast-forward. |

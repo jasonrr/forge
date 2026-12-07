@@ -20,8 +20,17 @@ KNOWN = {
 }
 ARTIFICIAL = {}
 
-# A test whose run makes a move the table (states.MOVES) does not list: node id -> the issue. Empty today.
-MOVES_KNOWN = {}
+# A test that writes records by hand and so makes a move the table (states.MOVES) does not list: node id -> ((a, b),
+# what the test writes by hand). Only that pair is let through for that test; never a move the engine made.
+_NOTE = ("finished", "revising"), ("the note fixture writes the review, recommended, prompt and revision activity files by "
+                                   "hand after the run card is done, with no send-back")
+MOVES_ARTIFICIAL = {
+    "tests/test_blocked_revision.py::test_a_coder_blocked_on_a_revision_needs_the_human_until_it_works_again": _NOTE,
+    "tests/test_blocked_revision.py::test_a_revision_that_ended_with_no_note_reads_revision_until_it_is_reviewed": _NOTE,
+    "tests/test_blocked_revision.py::test_another_kinds_open_wait_card_is_not_a_block": _NOTE,
+    "tests/test_revision_retry.py::test_the_end_of_the_pull_request_closes_the_open_wait_card":
+        (("finished", "working"), "the test sets the done run card back to ready by hand for each next round"),
+}
 
 
 def legal_move(a, b, moves):
@@ -31,5 +40,6 @@ def legal_move(a, b, moves):
         return True
     # One state passed between two looks: one advance answers a question and runs the next step (asking, working, b),
     # and a merge happens inside one call (deciding-merge or recommended, merging, b): the look after it sees b.
-    through = {"working": ("asking",), "merging": ("deciding-merge", "recommended")}
+    # And one drain delivers the human's answer, then the agent's stop: asking, revising, finished (or asking again).
+    through = {"working": ("asking",), "merging": ("deciding-merge", "recommended"), "revising": ("asking",)}
     return any(a in froms and (a, x) in pairs and (x, b) in pairs for x, froms in through.items())

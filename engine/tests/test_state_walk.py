@@ -50,8 +50,6 @@ NOT_WALKED = {
 def walks(a, b):
     """Record that the test walks the move a -> b and ends where the table says."""
     def mark(fn):
-        if any(m.name == "xfail" for m in getattr(fn, "pytestmark", [])):
-            raise RuntimeError(f"{fn.__name__} is xfail: register it with differs(), not walks()")
         WALKED.setdefault((a, b), fn.__name__)
         return fn
     return mark
@@ -90,6 +88,9 @@ def test_every_move_is_walked():
     for pair in moves:
         assert sum(pair in group for group in (WALKED, DIFFERS, NOT_WALKED)) == 1, ("in none or several", pair)
     assert (set(WALKED) | set(DIFFERS) | set(NOT_WALKED)) - moves == set(), "a walk or an entry for a move MOVES lacks"
+    for pair, name in WALKED.items():  # read here, not in walks(): a mark stacked above @walks comes after it
+        assert not [m for m in getattr(globals()[name], "pytestmark", []) if m.name == "xfail"], (
+            f"{name} is xfail: register it with differs(), not walks()")
     for pair, why in NOT_WALKED.items():
         assert re.search(r"issue #[1-9]\d*", why), pair
     for pair, issue in DIFFERS.items():
@@ -519,17 +520,65 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])  # a review card, new head
 
 
-@walks("revising", "asking")
-def test_revising_to_asking(ship, tmp_path, monkeypatch):
+def blocked_revision(p, tmp_path, monkeypatch):
+    """A sent-back role that ended its turn blocked: its run card stays done, a wait card asks the human."""
     from pathlib import Path
 
-    sent_back_run(ship, tmp_path)
-    (Path(run(ship)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
-    stop_hook(ship, monkeypatch)  # the role ends blocked: its run card stays done, a wait card asks the human
+    sent_back_run(p, tmp_path)
+    (Path(run(p)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
+    stop_hook(p, monkeypatch)
+
+
+@walks("revising", "asking")
+def test_revising_to_asking(ship, tmp_path, monkeypatch):
+    blocked_revision(ship, tmp_path, monkeypatch)
     assert runs.wait_card(runs.run_dir(ship["card"]))
     assert state_of(ship["card"]) == "asking"
     facts = states.facts(states.read(ship["card"], states.board()))
     assert states.name(facts, 0) == ("asking", "human", None)
+
+
+def prompt_hook(p, monkeypatch, text="Leave the body; rename x only."):
+    """The human types into the agent's pane: its UserPromptSubmit hook. A role run's hook only saves the event."""
+    import io
+
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"hook_event_name": "UserPromptSubmit", "prompt": text,
+                                                             "session_id": "s1"})))
+    adhoc.hook(argparse.Namespace(card=p["card"], event="prompt", url=None))
+
+
+@walks("asking", "revising")
+def test_asking_to_revising(ship, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    blocked_revision(ship, tmp_path, monkeypatch)
+    assert state_of(ship["card"]) == "asking"
+    wait = runs.wait_card(runs.run_dir(ship["card"]))
+    (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()  # the agent goes on: its note is gone
+    prompt_hook(ship, monkeypatch)
+    runs.drain(ship["card"])  # the flush delivers the saved prompt: adhoc.deliver closes the note's wait card
+    assert state_of(ship["card"]) == "revising"
+    assert states.name(states.facts(states.read(ship["card"], states.board())), 0)[1] == "session"
+    assert runs.wait_card(runs.run_dir(ship["card"])) is None and ship["board"]["cards"][wait] in ("done", "archived")
+
+
+def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkeypatch):
+    """The other exit of that asking mix: the human answers, and the agent finishes its revision before the flush
+    delivers the prompt. One drain delivers the prompt, then the stop: the looks see asking, then finished."""
+    import muster.publish as publish
+    from pathlib import Path
+
+    blocked_revision(ship, tmp_path, monkeypatch)
+    assert state_of(ship["card"]) == "asking"
+    (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()
+    prompt_hook(ship, monkeypatch)
+    monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
+    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
+    monkeypatch.setattr("sys.stdin", __import__("io").StringIO("{}"))
+    adhoc.hook(argparse.Namespace(card=ship["card"], event="stop", url=None))  # saved behind the prompt
+    runs.drain(ship["card"])
+    assert state_of(ship["card"]) == "finished"
+    assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])
 
 
 # -- release -------------------------------------------------------------------------------------------------------
@@ -810,16 +859,19 @@ def test_live_to_gone(rship, tmp_path, monkeypatch):
 
 
 # release.owns does not count a not-live change as unsettled, so the pass removes the worktree after its quiet time and
-# settle retires the run with no Leave it answer.
+# settle retires the run with no Leave it answer. Only the keeping is the difference: the retirement after the answer is
+# test_not_live_to_gone_after_leave_it, which passes.
 @differs("not-live", "gone", 396, "issue #396: the cleanup pass retires a not-live run with no answer")
 def test_not_live_to_gone(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     assert kept(sweep) == {"not-live"}  # its release is not settled: no Leave it answer yet
+
+
+def test_not_live_to_gone_after_leave_it(not_live, monkeypatch):
+    gh, sweep = cleaner(not_live, monkeypatch, "merged")
     release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)
-    if state_of(not_live["card"]) != "not-live":
-        raise RuntimeError("Leave it moved the run")
-    assert sweep() == "gone"
-    assert runs.load(not_live["card"])["retired"]["archived"] is True
+    assert state_of(not_live["card"]) == "not-live"  # Leave it alone moves nothing
+    quiet_then_gone(not_live, sweep)
 
 
 # -- each limit, read at its age ------------------------------------------------------------------------------------

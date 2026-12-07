@@ -110,6 +110,8 @@ MOVES = [
     ("revising", "finished", "The worktree's head differs from the reviewed head and Verify passes. After: a review "
                              "card for the new head."),
     ("revising", "asking", "The role ended its turn with a blocked note."),
+    ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
+                           "revision. After: the note's wait card is closed."),
     ("merging", "merged", "GitHub says merged, read back. After: the request is done; the Activate card exists when "
                           "the change needs activation."),
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "

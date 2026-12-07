@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 import shutil
+import sqlite3
 import subprocess
 import sys
 from pathlib import Path
@@ -99,6 +100,8 @@ NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's cor
     # waits 2 s for the tap's execute; the look after the nested execute reads the board through the stand-in hermes, a
     # subprocess per read, and outlasts the wait
     "tests/test_gateway.py::test_build_free_text_is_sent_back_with_the_humans_words_and_no_second_confirmation",
+    # makes every hermes kanban call raise on purpose (a failed handoff); the look reads the run card through it
+    "tests/test_decisions.py::test_a_failed_handoff_never_fails_the_merge_that_landed",
     # write a decision request with no id, as an owner cleanup must respect; the look's read of the run's requests raises
     "tests/test_cleanup.py::test_an_untapped_design_review_or_a_retrying_wake_does_not_hold_an_archived_run",
     "tests/test_cleanup.py::test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence[decision]",
@@ -126,6 +129,8 @@ def state_problems(monkeypatch, request):
                 if status == "archived":
                     return None
                 kind = launcher.block_kind(card_id) if status == "blocked" else None
+            except sqlite3.OperationalError:  # block_kind reads the board database, which the test world lacks
+                kind = None
             except core.CommandError:
                 return None
             return {"id": card_id, "status": status, "block_kind": kind}
@@ -197,7 +202,7 @@ def state_problems(monkeypatch, request):
             def get(self, card):
                 try:
                     return self.board.get(card)
-                except Exception as e:
+                except (KeyError, core.CommandError) as e:  # what a fake board raises for a card it lacks
                     raise Unknown(card) from e
 
         def see(card):
@@ -236,6 +241,10 @@ def state_problems(monkeypatch, request):
             monkeypatch.setattr(release, f.__wrapped__.__name__, f)
         monkeypatch.setattr(release, "PASSES", passes)
         monkeypatch.setattr(cleanup, "run_once", look(cleanup.run_once, every_run))
+        # The hook path: a pane's hook (adhoc.hook) and the drain of what it saved (runs.drain, which the hook and the
+        # flush call), where a revision finishes, asks, or goes on after the human's answer (adhoc.deliver)
+        monkeypatch.setattr(adhoc, "hook", look(adhoc.hook, lambda args: [args.card]))
+        monkeypatch.setattr(runs, "drain", look(runs.drain, lambda card, *a, **k: [card]))
     yield told
     if looks:
         pytest.fail(f"the state look raised in this test: {looks[0][3]['error']}; add the test to NO_LOOK in "
@@ -245,10 +254,15 @@ def state_problems(monkeypatch, request):
                     "to NO_SWEEP in conftest.py with the reason")
     from tests import state_known
 
-    if bad_moves and request.node.nodeid not in state_known.MOVES_KNOWN:
-        card, a, b = bad_moves[0]
+    artificial = state_known.MOVES_ARTIFICIAL.get(request.node.nodeid)
+    if artificial and artificial[0] not in {(a, b) for _, a, b in bad_moves}:
+        pytest.fail(f"{request.node.nodeid} no longer makes {artificial[0]}: remove it from state_known.MOVES_ARTIFICIAL")
+    other = [m for m in bad_moves if not artificial or (m[1], m[2]) != artificial[0]]
+    if other:
+        card, a, b = other[0]
         pytest.fail(f"{request.node.nodeid} makes a move the table does not list: {a} -> {b}, card {card}. add the move "
-                    "to MOVES only with the human's yes; else list the test in state_known.MOVES_KNOWN with its issue")
+                    "to MOVES only with the human's yes; if the test wrote the records by hand, list it in "
+                    "state_known.MOVES_ARTIFICIAL; if the engine made it, stop and report")
     illegal = [t for t in told if t[2] in ("illegal", "orphan")]
     nodeid = request.node.nodeid
     listed = nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL

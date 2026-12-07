@@ -145,6 +145,9 @@ def test_legal_move():
     assert not legal_move("launching", "finished", m)  # working passes through only from asking
     assert not legal_move("launch-failed", "finished", m)
     assert legal_move("merged", "gone", m) and legal_move("launching", "gone", m)  # anything -> gone
+    no_working = [x for x in m if x[:2] != ("asking", "working")]
+    assert legal_move("asking", "finished", no_working)  # through revising, one drain: the answer, then the stop
+    assert not legal_move("working", "finished", [x for x in m if x[:2] != ("working", "finished")])  # only from asking
 
 
 def test_said():
