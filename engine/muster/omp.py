@@ -65,7 +65,8 @@ def role_env(cache, settings, codex_home=None):
     """An omp role pane's own pairs (adhoc.role_env): TMPDIR inside the run's cache, MUSTER_EVENTS, where the extension
     writes each hook event (events.drain), PI_CONFIG_DIR relative to the home folder (config_dir) and the session's
     own agent directory (agent_dir of its settings file)."""
-    return [f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+    # srt, which runs this pane, replaces TMPDIR with $CLAUDE_CODE_TMPDIR, else /tmp/claude (see sandbox.env)
+    return [f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
             f"PI_CONFIG_DIR={config_dir(agent_dir(settings))}", f"PI_CODING_AGENT_DIR={agent_dir(settings) / 'agent'}"]
 
 

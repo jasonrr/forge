@@ -820,10 +820,10 @@ def test_each_adapter_gives_its_role_env(tmp_path):
     assert claude.role_env(cache, settings) == []
     assert codex.role_env(cache, settings, "/h") == [f"TMPDIR={cache / 'tmp'}", "CODEX_HOME=/h"]
     assert pi.role_env(cache, settings) == [
-        f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+        f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
         f"PI_CODING_AGENT_DIR={pi.agent_dir(settings)}", "PI_OFFLINE=1", "PI_SKIP_VERSION_CHECK=1"]
     assert omp.role_env(cache, settings) == [
-        f"TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
+        f"TMPDIR={cache / 'tmp'}", f"CLAUDE_CODE_TMPDIR={cache / 'tmp'}", f"MUSTER_EVENTS={cache / 'events'}",
         f"PI_CONFIG_DIR={omp.config_dir(omp.agent_dir(settings))}",
         f"PI_CODING_AGENT_DIR={omp.agent_dir(settings) / 'agent'}"]
 
