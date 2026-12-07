@@ -156,3 +156,4 @@ None.
 ## Deviations
 - T1 commit 8d8cff2 — deviation: none — not fixed: none
 - T2 commit d4f32d6 — deviation: the build fact is its own function build_fact with a BUILD map; an unknown request status passes through as itself (review p3) — not fixed: none
+- T3 commit e87149f — deviation: three fix rounds: an open agent that was told is not read again; told() survives an unreadable file; the board read is its own function board(), and conftest reads the tests' fake board through a shim (tests.test_outside_push alone skips the sweep: it counts board calls) — not fixed: none
