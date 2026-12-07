@@ -68,3 +68,8 @@ say "ci-passed.sh with CI 'completed cancelled': exit $rc: $out"
 if [ "$found" = 3 ]; then say "FAIL: a CI run cut off at 15 minutes leaves the commit untested, and the release gate refuses it"; exit 1; fi
 say "the cause is not there ($found/3 checks matched)"; exit 0
 ~~~~
+
+## Deviations
+
+- T1 commit 0b9fc0f — deviation: none — not fixed: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 9d7c82a — deviation: none — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
