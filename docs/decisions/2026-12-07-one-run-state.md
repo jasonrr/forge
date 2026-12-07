@@ -152,3 +152,6 @@ Followed: `2026-12-04-notice-cards.md` (cards go through `cards.post`), `2026-12
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commit 8d8cff2 — deviation: none — not fixed: none
