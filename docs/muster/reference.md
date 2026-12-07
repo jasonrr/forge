@@ -273,6 +273,8 @@ Issues you labeled yourself are never checked.
 
 ## During a run
 
+Each flush checks every Sandboxed run against the table of run states in `engine/muster/states.py` (the only copy). A run whose records fit no state, or that stays in a state past its limit with nobody to act, gets one notice card. muster repairs nothing.
+
 ### How the builder works
 
 Every brief includes the house workflow, [`prompts/builder-workflow.md`](../../engine/prompts/builder-workflow.md),

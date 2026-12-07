@@ -22,6 +22,9 @@ A run that the engine moves through its steps by itself.
 **Step**:
 One stage of a pipeline run, such as plan, review or conclude.
 
+**Run state**:
+Where a Sandboxed run is, worked out from its records by `engine/muster/states.py`. One of: launching, launch-failed, working, asking, stopped, recorded, dismissed, deciding-merge, finished, finished-skipped, recommended, revising, merging, merged, releasing, live, not-live, gone. The design `docs/decisions/2026-12-07-one-run-state.md` gives each one meaning.
+
 **Ledger**:
 The checklist in a draft pull request that records which tasks of a build are done.
 

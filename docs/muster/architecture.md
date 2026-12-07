@@ -77,6 +77,7 @@ The three processes share no memory. They communicate only through files under `
 | `conversation` | A run's topic or thread, and where its messages go |
 | `progress` | The evidence behind each run's status message |
 | `sendback` | What became of a send-back: delivered or not, at which commit, and whether its revision is pending, working or blocked |
+| `states` | The table of a Sandboxed run's states and moves, and the check that tells the human when a run's records fit none or nobody acts |
 | `cleanup` | Close finished workspaces, after backing up unsaved work (Git preservation lives here) |
 | `files_backend` | Standalone only: the files backend, one JSON file per card, with the verbs of `hermes kanban` |
 | `inbox` | Standalone only: `muster decisions list\|show\|answer`, `muster card`, and the sweep `flush` runs |

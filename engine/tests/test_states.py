@@ -2,6 +2,7 @@
 import itertools
 import json
 import os
+from pathlib import Path
 
 import pytest
 
@@ -459,3 +460,19 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
 
     monkeypatch.setattr(states, "sweep", boom)
     assert runs.flush() == 0
+
+
+DIFFERENCES = {375: "pipeline.py", 376: "progress.py", 377: "decisions.py", 378: "decisions.py", 379: "release.py",
+               380: "adhoc.py", 381: "pipeline.py", 382: "pipeline.py", 383: "decisions.py", 384: "decisions.py",
+               385: "pipeline.py", 386: "pipeline.py", 391: "pipeline.py"}
+
+
+@pytest.mark.parametrize("issue,name", DIFFERENCES.items())
+def test_each_difference_has_its_comment(issue, name):
+    lines = (Path(__file__).parent.parent / "muster" / name).read_text().splitlines()
+    assert any("muster/states.py" in line and f"issue #{issue}" in line for line in lines)
+
+
+def test_the_steps_point_at_the_table():
+    lines = (Path(__file__).parent.parent / "muster" / "pipeline.py").read_text().splitlines()[:60]
+    assert any(line.lstrip().startswith("#") and "muster/states.py" in line for line in lines)
