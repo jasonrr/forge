@@ -123,6 +123,16 @@ def test_a_coder_can_do_its_job_inside_the_wall(world):
     assert "2" in out and "app.py" in out
 
 
+def test_a_check_can_make_a_git_repository_in_its_temp_folder_whatever_folder_muster_starts_in(world, monkeypatch):
+    """srt denies writes to .git/hooks under the folder srt itself starts in. Cron starts muster in the home folder,
+    which holds the run's temp folder: `git init` there failed in the flush, and passed by hand from another folder."""
+    run = run_of(world, "coder")
+    monkeypatch.chdir(world["home"])  # an ancestor of the run's cache, as cron's home folder is
+    out = sandbox.run('git init -q "$TMPDIR/repo" && echo MADE', world["tree"], roles.resolve(run),
+                      runs.run_dir(run["card"]), "job")
+    assert "MADE" in out
+
+
 def test_musters_git_ignores_a_repository_the_coder_builds(world):
     """The coder may build a git directory with a hook in its cache. Muster's git (publish.git_of) never looks."""
     run = run_of(world, "coder")

@@ -59,8 +59,13 @@ def env(directory, cwd):
 
 
 def run(command, cwd, contract, directory, name):
-    """stdout of `command`, run by bash in `cwd` inside the contract's wall. Raises CommandError as core.run does."""
+    """stdout of `command`, run by bash in `cwd` inside the contract's wall. Raises CommandError as core.run does.
+
+    srt starts in `cwd` too, as the role's pane does: it denies writes to `.git/hooks` (and its other built-in paths)
+    under the folder it starts in (macos-sandbox-utils.js in @anthropic-ai/sandbox-runtime 0.0.83). Started in
+    muster's own folder, which is the home folder under cron, that rule covered the run's temp folder, and a check
+    that makes a git repository there failed in the flush only."""
     path = Path(directory) / f"{name}.srt.json"
     core.save_json(path, profile(contract))
     return core.run([srt(), "--settings", str(path), "--",
-                     "bash", "-c", f"cd {shlex.quote(str(cwd))} && {command}"], env=env(directory, cwd))
+                     "bash", "-c", f"cd {shlex.quote(str(cwd))} && {command}"], env=env(directory, cwd), cwd=str(cwd))
