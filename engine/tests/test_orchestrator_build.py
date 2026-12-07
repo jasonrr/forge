@@ -35,10 +35,15 @@ def at(p, mode):
 def yb(br, monkeypatch):
     at(br, "yolo")
     br["executed"] = []
+    br["github"] = "OPEN"  # the pull request's state as the fake gh reads it; an exception is a gh that fails
     monkeypatch.setattr(pipeline, "reviewed_only", lambda run, state, head: True)
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, rec, text: None)
-    monkeypatch.setattr(decisions, "view", lambda url, fields, env=None: {"mergeStateStatus": "CLEAN",
-                                                                          "statusCheckRollup": GREEN})
+
+    def view(url, fields, env=None):
+        if isinstance(br["github"], Exception):
+            raise br["github"]
+        return {"state": br["github"], "mergeStateStatus": "CLEAN", "statusCheckRollup": GREEN}
+    monkeypatch.setattr(decisions, "view", view)
     monkeypatch.setattr(decisions, "human_gh_env", lambda: {})
     return br
 
@@ -53,6 +58,8 @@ def concluded(p):
 def executes(p, monkeypatch, outcome):
     def execute(rid, boot=""):
         p["executed"].append(rid)
+        if outcome.startswith("✅ Merged"):
+            p["github"] = "MERGED"
         decisions.transition(rid, ("answered",), "done", outcome=outcome)
     monkeypatch.setattr(decisions, "execute", execute)
 
@@ -283,6 +290,53 @@ def test_a_replay_after_the_merge_looks_for_the_request_before_the_merge_rule(yb
     advance(yb)
     assert len(builds(yb)) == 1 and state(yb)["step"] == "finished" and yb["completed"] == [PR]
     assert yb["waits"] == [] and state(yb).get("merging") is None
+
+
+def test_a_death_after_the_merge_records_it_merged_as_github_reads_it(yb, monkeypatch):
+    asked(yb)
+    answers(yb, 1, choice="merge", reason="small and tested")
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
+
+    def execute(rid, boot=""):  # gh merged it, then muster died before the request was done
+        decisions.transition(rid, ("answered",), "executing")
+        yb["github"] = "MERGED"
+        raise RuntimeError("muster died")
+    monkeypatch.setattr(decisions, "execute", execute)
+    with pytest.raises(RuntimeError):
+        advance(yb)
+    advance(yb)
+    [req] = builds(yb)
+    assert req["status"] == "executing" and state(yb)["step"] == "finished"
+    assert state(yb)["build_outcome"]["merged"] is True and logged(yb)[-1]["applied"] is True
+
+
+def test_a_merge_github_cannot_read_back_waits_then_is_recorded_once_confirmed(yb, monkeypatch):
+    asked(yb)
+    answers(yb, 1, choice="merge", reason="small and tested")
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
+
+    def execute(rid, boot=""):  # the merge may have happened; GitHub cannot be read to say
+        decisions.transition(rid, ("answered",), "executing", unconfirmed=1.0)
+        yb["github"] = core.CommandError("gh: timeout")
+    monkeypatch.setattr(decisions, "execute", execute)
+    advance(yb)
+    assert state(yb)["step"] == "build" and "build_outcome" not in state(yb)
+    yb["github"] = "MERGED"
+    advance(yb)
+    assert len(builds(yb)) == 1 and state(yb)["step"] == "finished"
+    assert state(yb)["build_outcome"]["merged"] is True and logged(yb)[-1]["applied"] is True
+
+
+def test_a_merge_by_hand_during_the_wait_is_recorded_merged(yb, monkeypatch):
+    asked(yb)
+    answers(yb, 1, choice="merge", reason="small and tested")
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("wait", "GitHub reads UNKNOWN"))
+    advance(yb)
+    assert state(yb)["step"] == "build"
+    yb["github"] = "MERGED"  # a person merged it by hand
+    advance(yb)
+    assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["waits"] == []
+    assert state(yb)["build_outcome"]["merged"] is True
 
 
 def test_a_skip_card_names_the_orchestrator_that_skipped(world, tmp_path, capsys, monkeypatch):
