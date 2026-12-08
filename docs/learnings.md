@@ -740,4 +740,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## home-merged-run-in-progress (2026-12-08)
 
-- A Sandboxed run opens its pull request as the run's bot account, not as the human → a GitHub list filtered to `--author @me` never sees it merge, so Home kept the run under In progress; read every author, keep a bot's PR only when it is a run's own (`tracks()` in `herdr/mods/forge/model.js`). The engine side is #413.
+- A Sandboxed run opens its pull request as the run's bot account, not as the human → Home's merged lists, filtered to `--author @me`, never see it merge, and the run stayed under In progress. Dropping the author filter is wrong (a stranger's PR with the same branch name marks a worktree done, and the 100-row list sorts by creation): Home asks GitHub about each run's own PR by URL instead (`runMerged` in `herdr/mods/forge/load.js`). The engine side is #413.

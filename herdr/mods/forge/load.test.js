@@ -389,3 +389,20 @@ test("openAgent gives back the adapter's result, and its failure", async () => {
   const bad = fake(undefined, { openAgent: async () => { throw new Error("no window"); } });
   await assert.rejects(createLoader(bad.A).openAgent("/w", "hello", { agent }), /no window/);
 });
+
+test("runMerged: asks GitHub for each run's own PR by URL, returns the merged ones as search rows, keeps a merged answer", async () => {
+  const urls = ["https://github.com/o/r/pull/7", "https://github.com/o/r/pull/8"];
+  const f = fake((cmd, args) => cmd === "gh" && args[0] === "pr" && args[1] === "view"
+    ? ok(args[2].endsWith("/7") ? { url: args[2], number: 7, title: "Bug", state: "MERGED", mergedAt: "2026-12-07T18:13:19Z" } : { url: args[2], number: 8, title: "Open", state: "OPEN", mergedAt: null })
+    : bad);
+  const L = createLoader(f.A);
+  L.repos = [{ root: "/r", on: null }];
+  L.musterOf = () => ({ runs: urls.map((pr, i) => ({ branch: "muster/" + i, pr })).concat([{ branch: "x", pr: null }]), requests: [] });
+  assert.deepEqual(await L.runMerged(), [{ repository: { name: "r", nameWithOwner: "o/r" }, number: 7, title: "Bug", url: urls[0], closedAt: "2026-12-07T18:13:19Z", run: true }]);
+  assert.equal(f.calls.length, 2);
+  const at = f.store.get("forge.gh.run-pr:" + urls[0]).at;
+  f.store.set("forge.gh.run-pr:" + urls[0], { ...f.store.get("forge.gh.run-pr:" + urls[0]), at: at - 2 * load.GH_TTL });
+  f.store.set("forge.gh.run-pr:" + urls[1], { ...f.store.get("forge.gh.run-pr:" + urls[1]), at: at - 2 * load.GH_TTL });
+  await L.runMerged();
+  assert.deepEqual(f.calls.slice(2).map((c) => c.args[2]), [urls[1]]); // the merged one is not asked again; the open one is
+});

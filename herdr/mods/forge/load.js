@@ -98,7 +98,7 @@ export function createLoader(A) {
       const key = `${on ?? ""}:${root}`, pl = (state, limit) => ["pr", "list", "--state", state, "--limit", String(limit), "--json", PR_FIELDS];
       const busy = Object.values(ages).some((t) => Date.now() / 1000 - t < 86400); // a commit in a linked worktree today: PRs may open or merge any minute, so no quiet stretch
       const calls = [() => this.cachedGh(`pr-open:${key}`, pl("open", 100), root, on, GH_TTL, (ps) => ps.map(slimPr), !busy),
-        () => this.cachedGh(`pr-merged:${key}`, pl("merged", 100), root, on, GH_TTL, (ps) => ps.map(slimPr), !busy),
+        () => this.cachedGh(`pr-merged:${key}`, [...pl("merged", 30), "--author", "@me"], root, on, GH_TTL, (ps) => ps.map(slimPr), !busy),
         () => this.cachedGh(`repo:${key}`, ["repo", "view", "--json", "url,nameWithOwner"], root, on, DAY)];
       const [open, done, id] = on ? await oneByOne(calls) : await Promise.all(calls.map((f) => f())); // sequential on a remote: remote exec rule
       const prs = open && done ? [...open, ...done] : null; // tracks() ignores CLOSED; an OPEN PR on a reused branch still wins (model.js)
@@ -114,6 +114,19 @@ export function createLoader(A) {
       const next = musterEntry(r.stdout, hit);
       if (next) A.cache.set(k, { ...next, at: now }); else if (hit) A.cache.set(k, null); else return;
       call.changed();
+    },
+    // Each run's own PR, asked by its URL, as merged-search rows (run: true). An open PR is asked again after GH_TTL; a closed or merged one
+    // never changes, so its answer is kept for 30 days. Muster's status as last cached: a run Home has not read yet waits for the next refresh.
+    async runMerged() {
+      const urls = [...new Set([...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => (this.musterOf(m || null)?.runs ?? []).map((r) => r.pr)).filter(Boolean))];
+      const got = await oneByOne(urls.map((url) => () => {
+        const hit = A.cache.get(`forge.gh.run-pr:${url}`);
+        return this.cachedGh(`run-pr:${url}`, ["pr", "view", url, "--json", "url,number,title,state,mergedAt"], A.home(), null, hit && hit.data?.state !== "OPEN" ? 30 * DAY : GH_TTL);
+      }));
+      return got.filter((p) => p?.state === "MERGED" && p.mergedAt).map((p) => {
+        const nwo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url)?.[1] ?? "";
+        return { repository: { name: nwo.split("/").pop(), nameWithOwner: nwo }, number: p.number, title: p.title, url: p.url, closedAt: p.mergedAt, run: true };
+      });
     },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
@@ -179,7 +192,9 @@ export function createLoader(A) {
           ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
         ]);
         this.repos = out;
-        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged };
+        const ran = await this.runMerged(); // a run's PR is opened by the run's bot account, so the @me search never finds it merged
+        const own = merged ?? this.found.merged.filter((p) => !p.run);
+        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: [...own, ...ran.filter((p) => !own.some((o) => o.url === p.url))] };
         this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
         const meBy = {};
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
