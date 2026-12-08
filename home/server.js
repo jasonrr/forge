@@ -228,7 +228,7 @@ export function createApp({ core, A, auto = true, script }) {
         await core.openAgent(p.path, p.task, { agent, on: null });
         return done(startedText(p.path).text);
       } catch (e) { return back(String(e?.message ?? e)); }
-    }, go("/start", { repo: form.get("repo"), issue: form.get("issue"), draft: form.get("draft") }));
+    }, go("/", { repo: form.get("repo") })); // not back to /start: that form would come back with its default choices, and a second tap would start with them
     return { status: 404, body: link("/", "Home") };
   };
 }

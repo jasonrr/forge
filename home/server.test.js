@@ -168,6 +168,6 @@ test("a tap refused as busy keeps its repository", async () => {
   const form = new URLSearchParams("repo=/r/forge&issue=8");
   assert.equal((await app(rq({ method: "POST", path: "/refresh", form }))).headers.location, "/?repo=%2Fr%2Fforge");
   assert.equal((await app(rq({ method: "POST", path: "/next", form }))).headers.location, "/?repo=%2Fr%2Fforge");
-  assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
+  assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/?repo=%2Fr%2Fforge");
   release(); await first;
 });
