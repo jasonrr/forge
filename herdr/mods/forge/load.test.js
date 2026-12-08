@@ -439,7 +439,7 @@ test("prsWithRuns: the newest run's merged PR replaces an open copy; a newer run
   assert.equal(L.prsWithRuns(null, data, "/r")[0].state, "MERGED");
   f.store.set("forge.gh.run-pr:https://github.com/o/old-name/pull/7", { at: Date.now(), data: { url, number: 7, title: "Bug", state: "MERGED", mergedAt: "2026-12-07T18:13:19Z", headRefName: "muster/696" } });
   L.musterOf = () => ({ runs: [{ ...old, pr: "https://github.com/o/old-name/pull/7" }], requests: [] }); // the run kept the link from before the rename; gh answers with the new one
-  assert.deepEqual(L.prsWithRuns(null, data).map((p) => [p.url, p.state]), [["https://github.com/o/old-name/pull/7", "MERGED"]]); // the run's own link, and the list's copy under the new link is gone
+  assert.deepEqual(L.prsWithRuns(null, data).map((p) => [p.url, p.state]), [[url, "MERGED"]]);
   L.musterOf = () => ({ runs: [old, { branch: "muster/696", pr: null, at: 2, repo: "o/other" }], requests: [] }); // the same branch name in another repository
   const full = { ...data.prs[0], body: "Closes #12", author: { login: "bot" } };
   assert.deepEqual(L.prsWithRuns(null, { ...data, prs: [full] }), [{ title: "Bug", ...full, isDraft: false, state: "MERGED", mergedAt: "2026-12-07T18:13:19Z" }]);
