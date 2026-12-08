@@ -318,11 +318,18 @@ def test_a_failing_verify_shows_its_real_failure_line_and_names_its_whole_output
     assert "publish" not in coder["steps"] and coder["steps"][-1] == "exclude_untracked"
 
 
+def assert_hidden(text, log):
+    """The mask is whatever redacted it (Hermes writes ***), so pin what stays and what must not."""
+    assert "hunter2pw" not in text
+    assert text.startswith("the verify command failed: Error: connect")
+    assert "db.internal/app failed" in text
+    assert text.endswith(f"(whole output: {log})")
+
+
 def test_a_secret_in_the_failure_line_is_hidden_before_it_reaches_a_page(board, coder, monkeypatch):
     printing(monkeypatch, "echo 'Error: connect postgres://admin:hunter2pw@db.internal/app failed'; exit 1")
     pr, why = adhoc.finish(coder["run"])
-    assert why.startswith("the verify command failed: Error: connect postgres://admin:[redacted]@db.internal/app failed")
-    assert "hunter2pw" not in why
+    assert_hidden(why, coder["dir"] / "verify.log")
 
 
 def test_a_verify_that_hangs_after_printing_still_says_it_hung(board, coder, monkeypatch):
@@ -348,8 +355,10 @@ def test_a_session_end_block_hides_a_secret_from_the_check(board, coder, monkeyp
     printing(monkeypatch, "echo 'Error: connect postgres://admin:hunter2pw@db.internal/app failed'; exit 1")
     fire(monkeypatch, "session-end")
     runs.drain(CARD)
-    assert "failed: Error: connect postgres://admin:[redacted]@db.internal/app failed (whole output: " in block_text(
-        board, CARD)
+    said = "The agent's session ended without a finished pull request: "
+    text = block_text(board, CARD)
+    assert text.startswith(said)
+    assert_hidden(text.removeprefix(said).removesuffix("."), coder["dir"] / "verify.log")
     assert "hunter2pw" not in json.dumps(board)
 
 
