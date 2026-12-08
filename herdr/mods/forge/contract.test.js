@@ -72,7 +72,7 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
 });
 
 test("status: the fixtures carry the version and the keys Home reads", () => {
-  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release", "run_state", "problem"];
+  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release", "run_state", "problem", "actor", "why"];
   const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
   for (const name of ["files.json", "hermes.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));

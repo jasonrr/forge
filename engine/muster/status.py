@@ -63,13 +63,16 @@ def entry(card, rec, file, now, waits, board, requests):
     if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and now - updated >= 300
             and (minutes := unchecked(now))):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
-    run_state = problem = None
+    run_state = problem = actor = why = None
     try:
         from . import states  # lazy: states imports status
 
         got = states.check(card, board, now, requests, confirm=False)
         if got:
             run_state = got[0]
+            if got[0] is not None:
+                actor = states.acts(got[0], got[1], got[3])
+                why = states.why(got[0], actor)
             shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
             if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
                 problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
@@ -82,7 +85,7 @@ def entry(card, rec, file, now, waits, board, requests):
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem}
+            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why}
 
 
 def snapshot(now=None):

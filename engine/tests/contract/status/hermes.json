@@ -22,7 +22,9 @@
       "updated_at": 1764424920,
       "release": null,
       "run_state": null,
-      "problem": null
+      "problem": null,
+      "actor": null,
+      "why": null
     }
   ],
   "requests": [],
