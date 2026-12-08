@@ -111,7 +111,9 @@ Your Hermes agent's `muster:coordinate` skill writes your request to a brief fil
 and no GitHub login. When it ends a turn, the next flush (within a minute) stages what it changed, then runs the
 verify command inside the same wall. If it passes, muster commits what was staged, pushes the branch and opens the
 pull request; the card then completes as any run's. If it fails, nothing is published and nothing tells the agent:
-you are paged after ten idle minutes with the last line of the command's output.
+you are paged after ten idle minutes with the line of the command's output that says why it failed (secrets
+hidden). The page names `<data dir>/runs/<card>/verify.log`, which holds the command's whole stdout and stderr
+(GitHub tokens hidden). A pipeline's check writes the same file.
 
 `--role debugger`: the agent cannot change the worktree and has no Edit tool (on Claude Code, pi and omp; on Codex the profile alone walls file edits); file writes reach only its
 `scratch` and cache folders. It is finished when

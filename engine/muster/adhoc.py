@@ -552,6 +552,15 @@ def last_line(error):
     return said((str(error).strip().splitlines() or ["no output"])[-1])
 
 
+def verify_failure(run, error):
+    """A failed check, as a page shows it: the line that says why (sandbox.failure_line), else the error's last line,
+    then where its whole output is. The line is the check's own output, so a secret in it is hidden first
+    (core.display, as stalled and conflicts do), then it is capped (said)."""
+    line = said(core.display(decisions.redact(sandbox.failure_line(error) or last_line(error))))
+    log = runs.run_dir(run["card"]) / "verify.log"  # sandbox.check writes it only when the check printed something
+    return f"{line} (whole output: {log})" if log.is_file() else line
+
+
 def blocked_reason(contract):
     """The first line of the role's blocked note ("(no reason given)" when empty), or None without one. Never
     through a symlink: muster can read what the role cannot, and this text reaches a chat."""
@@ -592,10 +601,10 @@ def finish(run):
     except core.LaunchError as error:
         return None, said(error)  # it can name a path the role made
     try:
-        sandbox.run(run["verify"], run["worktree"], contract, runs.run_dir(run["card"]), "verify")
+        sandbox.check(run["verify"], run["worktree"], contract, runs.run_dir(run["card"]))
     except (core.CommandError, OSError) as error:
         publish.exclude_untracked(run)
-        return None, f"the verify command failed: {last_line(error)}"
+        return None, f"the verify command failed: {verify_failure(run, error)}"
     publish.exclude_untracked(run)  # what the check wrote stays out of this commit and any later one
     try:
         publish.publish(run)
