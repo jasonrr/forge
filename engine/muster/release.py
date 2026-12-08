@@ -127,7 +127,6 @@ def notice(run_card, key, title, line):
         return False
 
 
-# run state: not-live -> gone (muster/states.py); a not-live change is not owned, so cleanup retires it with no answer, issue #396
 OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
 HEADER, NOW, LATER = "Release", "Release now", "Hold for later"
 SHOWN = 20  # commits a request lists; the rest are counted
@@ -173,8 +172,11 @@ def of(run_card):
 
 
 def owns(run_card):
+    """True while the run's release is not settled: a change on its way, or a not-live one the human has not answered
+    Leave it (states.py: not-live -> gone)."""
     change = of(run_card)
-    return bool(change and change["state"] in OWNED)
+    return bool(change and (change["state"] in OWNED or change["state"] == "not-live"
+                            and (change["deploy"] or {}).get("state") != "left"))
 
 
 def awaited(run_card, repo):

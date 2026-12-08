@@ -915,13 +915,13 @@ def test_live_to_gone(rship, tmp_path, monkeypatch):
     quiet_then_gone(rship, sweep)
 
 
-# release.owns does not count a not-live change as unsettled, so the pass removes the worktree after its quiet time and
-# settle retires the run with no Leave it answer. Only the keeping is the difference: the retirement after the answer is
-# test_not_live_to_gone_after_leave_it, which passes.
-@differs("not-live", "gone", 396, "issue #396: the cleanup pass retires a not-live run with no answer")
+@walks("not-live", "gone")
 def test_not_live_to_gone(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     assert kept(sweep) == {"not-live"}  # its release is not settled: no Leave it answer yet
+    release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)
+    assert sweep() == "gone"  # the worktree went in the quiet time above; settle retires the run now
+    assert runs.load(not_live["card"])["retired"]["archived"] is True
 
 
 def test_not_live_to_gone_after_leave_it(not_live, monkeypatch):

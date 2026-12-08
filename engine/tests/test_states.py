@@ -546,7 +546,7 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
 DIFFERENCES = {375: "pipeline.py", 376: "progress.py", 377: "decisions.py", 378: "decisions.py", 379: "release.py",
                380: "adhoc.py", 381: "pipeline.py", 382: "pipeline.py", 383: "decisions.py", 384: "decisions.py",
                385: "pipeline.py", 386: "pipeline.py", 391: "pipeline.py",
-               396: "release.py", 397: "adhoc.py", 398: "decisions.py"}
+               397: "adhoc.py", 398: "decisions.py"}
 
 
 @pytest.mark.parametrize("issue,name", DIFFERENCES.items())
