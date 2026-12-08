@@ -241,17 +241,18 @@ def run_of(run_card):
     raise core.CommandError(f"no run found for card {run_card}")
 
 
-def rereview(run_card, run=None):
+def rereview(run_card, run=None, again=False):
     """(review card, None) once a verified revision follows a delivered send-back, else (None, why or None).
 
     The run card stays `done`. The cheap local check comes first: no delivered send-back, no git or gh call.
     The review card's idempotency key holds the head, so a repeated call, retry or replay finds it.
+    again: the agent was nudged and stopped again with no new commit, so the revision ends with a review card for the
+    head that was sent back (states.MOVES revising to finished).
     """
     from . import adhoc  # adhoc imports events, which imports decisions
 
     sent = sendback.delivered(for_run_card(run_card, "feedback"))
-    # run state: recommended -> finished (muster/states.py); an outside push leaves no review card, issue #377
-    if not sent:
+    if not sent:  # an outside push with no send-back gets its review card from obsolete()
         return None, None
     run = run or run_of(run_card)
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
@@ -262,15 +263,19 @@ def rereview(run_card, run=None):
         return None, why
     head = pr["headRefOid"]
     if head == sent[0].get("head"):
+        if again:
+            return review_card(run_card, run, pr["url"], head, 1 + len(sent),
+                               "Sent back, and its agent stopped with no new commit.", again=True), None
         return None, f"no new commits since the reviewed head {head[:7]}"
     return review_card(run_card, run, pr["url"], head, 1 + len(sent), "Revised after a send-back."), None
 
 
-def review_card(run_card, run, url, head, cycle, why):
+def review_card(run_card, run, url, head, cycle, why, again=False):
     """The card that wakes the coordinator to review a finished run's new head; the build requests for older ones end.
-    Its idempotency key holds the head, so a repeat makes nothing new."""
+    Its idempotency key holds the head, so a repeat makes nothing new. again: a head already reviewed, reviewed once
+    more: the key holds the review cycle too, else the first review's card is found and none is made."""
     card, ended = cards.post(
-        cards.WAKE, run_card, f"review:{run_card}:{head}", f"{short(run)}: {progress.pr_name(url)} revised",
+        cards.WAKE, run_card, f"review:{run_card}:{head}" + (f":{cycle}" if again else ""), f"{short(run)}: {progress.pr_name(url)} revised",
         f"{why} run card {run_card} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
         f"🔍 {progress.pr_name(url)} updated · {who()} is re-reviewing it. Nothing to decide yet; nothing is merged or "
         f"deployed. {url}")
@@ -333,7 +338,17 @@ def obsolete(req):
         core.log("decisions", f"{req['id']}: pull request unreadable, shown anyway: {caught}")
         return None
     if req["kind"] == "build":
-        return refusal(req["run"], req["pr"], pr, req["head"], draft_ok=bool(skipped_pipeline(req["run_card"])))
+        draft_ok = bool(skipped_pipeline(req["run_card"]))
+        why = refusal(req["run"], req["pr"], pr, req["head"], draft_ok=draft_ok)
+        if why and not refusal(req["run"], req["pr"], pr, pr.get("headRefOid"), draft_ok=draft_ok):
+            try:  # the run's own pull request at a head pushed from outside: the coordinator reviews that head
+                sent = sendback.delivered(for_run_card(req["run_card"], "feedback"))
+                review_card(req["run_card"], req["run"], req["pr"], pr["headRefOid"], 1 + len(sent),
+                            "The pull request moved: a commit was pushed with no send-back.")
+            except (OSError, ValueError, core.CommandError) as caught:  # kept open: the next check posts it
+                core.log("decisions", f"{req['id']}: no review card for the moved head yet: {caught}")
+                return None
+        return why
     return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
 
 
@@ -423,8 +438,9 @@ def recommend(args):
         skipped = skipped_pipeline(args.run_card)
         if skipped and args.choice == "send-back":
             raise ValueError("no agent is left to send it back to: the pipeline finished with skipped work")
-        # run state: revising or asking -> recommended is no move
-        # (muster/states.py); recommend is accepted while a revision is due, issue #398
+        if sendback.state(progress.mtimes(args.run_card)) is not None:  # states.py: revising, or asking during it
+            raise ValueError("a revision is due: the work was sent back and no new head has been reviewed since; "
+                             "recommend on the review card for the agent's new head")
         why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
         if why:
             raise ValueError(why)
@@ -961,9 +977,9 @@ def _merge(req, boot):
     by = (req.get("answer") or {}).get("by")
     by_rule = by in BY_ITSELF
 
-    def stop(why):  # nobody saw a request the rule answered: its failure comes back as a fresh card for the tap
-        if by_rule:
-            handed_back(req, why)
+    def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
+        if by_rule or refused:  # and GitHub refusing a tap, or its answer unread, too (states.py: merging -> recommended)
+            handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:
             fail(rid, why)
 
@@ -974,7 +990,7 @@ def _merge(req, boot):
         run = run_of(req["run_card"])  # an issue run reads the board: it can fail as GitHub can
         pr = view(req["pr"], fields, env)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
-        stop(caught)
+        stop(caught, refused=True)  # the answer could not be read
         return
     draft_ok = bool(skipped_pipeline(req["run_card"]))
     why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
@@ -984,7 +1000,7 @@ def _merge(req, boot):
         try:
             publish.ready(runs.load(req["run_card"]))
         except (core.CommandError, core.LaunchError) as caught:
-            stop((str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1])
+            stop((str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1], refused=True)
             return
         read_error = None
         for attempt in range(READBACK_TRIES):  # GitHub recomputes the merge state after ready: UNKNOWN for a while
@@ -998,9 +1014,10 @@ def _merge(req, boot):
                 continue
             if not pr.get("isDraft") and pr.get("mergeStateStatus") != "UNKNOWN":
                 break
-        # a fresh read: still ours, and no longer a draft; when every read failed, that failure, not the stale first read
-        why = f"could not read the pull request after marking it ready: {read_error}" if read_error else \
-            refusal(run, req["pr"], pr, head)
+        if read_error:  # when every read failed, that failure, not the stale first read
+            stop(f"could not read the pull request after marking it ready: {read_error}", refused=True)
+            return
+        why = refusal(run, req["pr"], pr, head)  # a fresh read: still ours, and no longer a draft
     from . import release  # lazy: release imports decisions
 
     waits = by_rule or (req.get("rule") or {}).get("state") == "wait"  # a card that said it merges once checks pass
@@ -1020,8 +1037,8 @@ def _merge(req, boot):
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
             return
-        # run state: merging -> recommended (muster/states.py); a human tap gets no new build request, issue #378
-        why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
+        stop(f"the merge state is {pr.get('mergeStateStatus')}, not clean", refused=True)
+        return
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
             word, reason = release.merge_rule(run, req["pr"], head, by=by)
@@ -1052,27 +1069,35 @@ def _merge(req, boot):
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head, run["repo"]), head))
-            if draft_ok:  # the run's card still blocks on its draft: complete it as a normal run's is, for cleanup
-                from . import adhoc, runs
-
-                try:
-                    adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
-                except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
-                    core.log("decisions", f"{rid}: merged, but the run's card was not completed: {caught}")
+            if draft_ok:
+                complete_skipped(req)
             if by_rule:
                 ruled_notice(req, head)
             return
-    if by_rule and not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
+    if not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
         unconfirmed(req)
     elif error:
-        stop(error)
+        stop(error, refused=True)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
         # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
-        transition(rid, ("executing",), "done", outcome="⏳ Merge queued\nGitHub merges it once its checks pass; not "
-                                                        "merged yet.")
+        transition(rid, ("executing",), "done", outcome=QUEUED)
     else:
-        # run state: merging -> recommended (muster/states.py); a human tap gets no new build request, issue #378
-        stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again.")
+        stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again",
+             refused=True)
+
+
+QUEUED = "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet."
+
+
+def complete_skipped(req):
+    """A merged pipeline with skipped work: its run card still blocks on its draft, so complete it as a normal run's is,
+    for cleanup."""
+    from . import adhoc, runs
+
+    try:
+        adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
+    except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
+        core.log("decisions", f"{req['id']}: merged, but the run's card was not completed: {caught}")
 
 
 def fresh(req, why=None, waits=None):
@@ -1104,8 +1129,8 @@ def handed_back(req, why, lead="Not merged by itself"):
 
 
 def unconfirmed(req):
-    """A merge the rule owned that GitHub could not be read back for: it may have merged. It stays `executing`, marked
-    from when it was first unread, and release.merges reads it back on each pass (decisions.recover), which tells the
+    """A merge (the rule's, or a tap's) that GitHub could not be read back for: it may have merged. It stays
+    `executing`, marked from when it was first unread, and release.merges reads it back on each pass (decisions.recover), which tells the
     human once if it merged. Past release.WAIT_MAX unread, the human's tap decides, told to check the pull request."""
     from . import release  # lazy: release imports decisions
 
@@ -1113,8 +1138,9 @@ def unconfirmed(req):
     if time.time() - since <= release.WAIT_MAX:
         transition(req["id"], ("executing",), "executing", unconfirmed=since)
     else:
+        by_rule = (req.get("answer") or {}).get("by") in BY_ITSELF
         handed_back(req, "GitHub could not be read to confirm the merge; check the pull request before tapping",
-                    lead="Merged by itself could not be confirmed")
+                    lead="Merged by itself could not be confirmed" if by_rule else "The merge could not be confirmed")
 
 
 def rewait(req, why):
@@ -1343,20 +1369,30 @@ def _recover(req):
     elif req["kind"] == "build":
         by_rule = answer.get("by") in BY_ITSELF
         try:
-            pr = view(req["pr"], "state,headRefOid,mergeCommit", human_gh_env())
+            pr = view(req["pr"], "state,headRefOid,mergeCommit,autoMergeRequest", human_gh_env())
         except (OSError, core.CommandError, ValueError):
             pr = None
         if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
             head = pr.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head), head))
+            if skipped_pipeline(req["run_card"]):
+                complete_skipped(req)
             if by_rule:
                 ruled_notice(req, head)
             return
-        if by_rule and pr is None:  # it may have merged: read again on the next pass, not called unmerged
+        if pr and pr.get("state") == "OPEN" and pr.get("autoMergeRequest"):  # queued on GitHub, as _merge reads it
+            # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
+            transition(rid, ("executing",), "done", outcome=QUEUED)
+            return
+        if (by_rule or req.get("unconfirmed")) and pr is None:  # it may have merged: read again, not called unmerged
             unconfirmed(req)
             return
         if by_rule:  # never shown to anyone: the card follows for the tap, which refuses a pull request moved on
             handed_back(req, "Muster was interrupted while merging it")
+            return
+        if req.get("unconfirmed"):  # a tap whose merge was not read back: read now, not merged
+            handed_back(req, f"Merge not confirmed: GitHub reads {pr.get('state') or 'unknown'}. Check the PR before "
+                             "tapping again", "Not merged")
             return
         if pr is None:
             fail(rid, "interrupted; not merged (could not read the pull request)")

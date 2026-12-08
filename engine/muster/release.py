@@ -127,7 +127,6 @@ def notice(run_card, key, title, line):
         return False
 
 
-# run state: not-live -> gone (muster/states.py); a not-live change is not owned, so cleanup retires it with no answer, issue #396
 OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
 HEADER, NOW, LATER = "Release", "Release now", "Hold for later"
 SHOWN = 20  # commits a request lists; the rest are counted
@@ -173,8 +172,13 @@ def of(run_card):
 
 
 def owns(run_card):
+    """True while the run's release is not settled: a change on its way, or a not-live one whose failed deploy still
+    waits for the human's Not live answer (its debugger, its request, or a roll back it started). Once answered (left,
+    fixing), stopped (stuck), or replaced by a later release (of() gives no deploy), nothing can answer for it, and the
+    run is not owned (states.py: not-live -> gone)."""
     change = of(run_card)
-    return bool(change and change["state"] in OWNED)
+    return bool(change and (change["state"] in OWNED or change["state"] == "not-live"
+                            and (change["deploy"] or {}).get("state") in (*FOLLOWED, "failed")))
 
 
 def awaited(run_card, repo):
@@ -185,6 +189,15 @@ def awaited(run_card, repo):
             return (config.repo_value("release_rule", slug) != "never"
                     and all(c["card"] != run_card for c in rec["changes"]))
     return False
+
+
+def tapped(run_card):
+    """Whether muster merged the run's pull request: its newest build request reads merged (states.build_fact). A run
+    finished with skipped work keeps its card blocked when completing it after the merge raised
+    (decisions.complete_skipped only logs it), and it still reads merged and is released (#378)."""
+    from . import states  # lazy: states imports this module's neighbours
+
+    return states.build_fact(None, decisions.for_run_card(run_card)) == "merged"
 
 
 def answered(rid):
@@ -227,8 +240,10 @@ def by_branch(repo, branch):
 def discover(repo, rec):
     """Enroll each finished run of this repo whose pull request has settled: merged into the base since the record
     began (`merged`), or anything else (`closed`), a run with no pull request too. One still open is read again next
-    pass. Every finished run is enrolled in the end, so release.awaited never holds cleanup for good."""
-    done = {c["id"] for c in status.cards() if c["status"] == "done"}
+    pass. Every run card that reads done is enrolled in the end, so release.awaited never holds cleanup for good. A
+    stopped run, or one finished with skipped work, is never enrolled, merged by hand or not: its change goes out with
+    the next release (#395). One muster's Merge tap merged is (tapped), its card done or not (#378)."""
+    done = {c["id"] for c in status.cards() if c["status"] == "done" or c["status"] == "blocked" and tapped(c["id"])}
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
         if run["repo"].lower() != repo.lower() or card not in done or card in known:
@@ -851,7 +866,7 @@ def merges():
     from . import inbox  # lazy: inbox imports gateway
 
     for req in decisions.open_requests():
-        if req["kind"] != "build" or not req.get("rule"):
+        if req["kind"] != "build" or not (req.get("rule") or req.get("unconfirmed")):  # a tap read back unconfirmed too
             continue
         rid, ruled = req["id"], (req.get("answer") or {}).get("by") in decisions.BY_ITSELF
         try:
@@ -864,8 +879,8 @@ def merges():
                 decisions.update(rid, untold=False)
             if req["status"] == "answered" and ruled:
                 decisions.execute(rid, f"cli:{os.getpid()}")
-            elif req["status"] == "executing" and ruled and (
-                    req.get("unconfirmed") or not inbox.running(req.get("executing_boot", ""))):
+            elif req["status"] == "executing" and (req.get("unconfirmed") or ruled and not inbox.running(
+                    req.get("executing_boot", ""))):
                 req = decisions.load(rid)  # read again: a gateway scan may have settled it since the list was read
                 if req["status"] == "executing":
                     decisions.recover(req)

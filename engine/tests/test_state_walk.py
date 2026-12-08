@@ -430,13 +430,11 @@ def recommended_run(ship, tmp_path):
     return ship
 
 
-# a refused Merge tap fails the request and makes no new one, so the run reads finished
-@differs("merging", "recommended", 378, "a refused Merge tap leaves no open build request")
+@walks("merging", "recommended")
 def test_merging_to_recommended(recommended_run):
     recommended_run["gh"].merge_error = "gh pr merge: exit 1\nthe base branch policy prohibits the merge"
     tap(recommended_run, "merge")
-    if recommended_run["gh"].observed != ["merging"]:
-        raise RuntimeError(f"the merge call saw {recommended_run['gh'].observed}, not merging")
+    assert recommended_run["gh"].observed == ["merging"]
     assert state_of(recommended_run["card"]) == "recommended"
     assert [r for r in builds(recommended_run) if r["status"] == "open"]
 
@@ -496,8 +494,7 @@ def test_a_run_s_own_merge_ends_merged_in_one_call(yship):
 
 # -- a push from outside, a revision ---------------------------------------------------------------------------------
 
-# issue #377: the stale request ends, and no review card for the pushed head is made
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="issue #377: an outside push leaves no review card")
+@walks("recommended", "finished")
 def test_recommended_to_finished_by_an_outside_push(ship, tmp_path):
     import muster.inbox as inbox
 
@@ -537,6 +534,57 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
     stop_hook(ship, monkeypatch)
     assert state_of(ship["card"]) == "finished"
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])  # a review card, new head
+
+
+@walks("revising", "finished")
+def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
+    """The agent ends its turn at the head sent back and, nudged once, stops again: it judged nothing needs to change.
+    The revision ends with a review card for that same head, and the coordinator's recommend at it is accepted."""
+    import muster.progress as progress
+    import muster.publish as publish
+
+    sent_back_run(ship, tmp_path)
+    monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)  # nothing new to push
+    stop_hook(ship, monkeypatch)  # its turn ends with no new commit: the pull request is still at h1
+    assert state_of(ship["card"]) == "revising"
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))  # the worktree at GitHub's head, h1
+    typed = []
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"  # the multiplexer: its turn is over
+    adhoc.revised(run(ship))  # the flush's look starts the idle clock
+    adhoc.revised(run(ship))  # idle: the nudge
+    assert len(typed) == 1 and state_of(ship["card"]) == "revising"
+    adhoc.revised(run(ship))  # still idle at h1: the revision ends
+    assert state_of(ship["card"]) == "finished" and len(typed) == 1
+    assert f"review:{ship['card']}:h1:2" in ship["board"]["keys"]  # a review card for the same head, its own key
+    assert runs.wait_card(runs.run_dir(ship["card"])) is None
+    assert sendback.state(progress.mtimes(ship["card"])) is None  # no revision is due
+    recommend(ship, tmp_path)  # at h1: no revision is due, so #398's refusal lets it through
+    assert state_of(ship["card"]) == "recommended"
+
+
+def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path, monkeypatch):
+    """#398: the revision ends at the head sent back only when the nudge reached the agent. Its session gone, the nudge is
+    not sent: the next stop opens the stalled wait card, and no review card is made for that head."""
+    import muster.publish as publish
+
+    sent_back_run(ship, tmp_path)
+    monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
+    stop_hook(ship, monkeypatch)
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))
+    typed = []
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text) or
+                        "Not sent: the agent's session is gone, so Muster did not send it")
+    ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"
+    adhoc.revised(run(ship))  # the clock starts
+    adhoc.revised(run(ship))  # the nudge, not sent
+    adhoc.revised(run(ship))  # still idle at h1
+    assert len(typed) == 1
+    assert not any(k.startswith(f"review:{ship['card']}:h1:") for k in ship["board"]["keys"])
+    assert adhoc.wait_says(runs.run_dir(ship["card"]), adhoc.STALLED)  # the human is asked
+    assert state_of(ship["card"]) == "asking"
 
 
 def blocked_revision(p, tmp_path, monkeypatch):
@@ -601,11 +649,7 @@ def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkey
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])
 
 
-# -- recommend while a revision is due: no move of the table, issue #398 -----------------------------------------
-
-REFUSED_398 = pytest.mark.xfail(strict=True, raises=AssertionError,
-                                reason="issue #398: recommend is accepted while a revision is due")
-
+# -- recommend while a revision is due: no move of the table, refused (#398) -------------------------------------
 
 @pytest.fixture
 def revising_run(ship, tmp_path):
@@ -622,13 +666,11 @@ def asking_revision_run(ship, tmp_path, monkeypatch):
     return ship
 
 
-@REFUSED_398
 def test_recommend_while_revising_is_refused(revising_run, tmp_path):
     assert decisions.recommend(recommend_args(revising_run, tmp_path)) != 0  # at the reviewed head, h1
     assert state_of(revising_run["card"]) == "revising"
 
 
-@REFUSED_398
 def test_recommend_while_asking_during_a_revision_is_refused(asking_revision_run, tmp_path):
     assert decisions.recommend(recommend_args(asking_revision_run, tmp_path)) != 0
     assert state_of(asking_revision_run["card"]) == "asking"
@@ -868,23 +910,18 @@ def stopped(br):
     return br
 
 
-# The pass removes the worktree once its pull request merged, but settle retires only a run whose card is done, and this
-# run's card stays blocked: no rule of the pass retires it.
-@differs("finished-skipped", "gone", 395, "issue #395: the cleanup pass never retires a run whose card stays blocked")
+@walks("finished-skipped", "gone")
 def test_finished_skipped_to_gone(skipped, monkeypatch):
     gh, sweep = cleaner(skipped, monkeypatch, "open")
-    if kept(sweep) != {"finished-skipped"}:  # its draft is open
-        raise RuntimeError("the pass moved the run while its draft was open")
+    assert kept(sweep) == {"finished-skipped"}  # its draft is open
     gh["pr"] = "merged"
     quiet_then_gone(skipped, sweep)
 
 
-# As finished-skipped: the stopped run's card is blocked, so settle never retires it.
-@differs("stopped", "gone", 395, "issue #395: the cleanup pass never retires a run whose card stays blocked")
+@walks("stopped", "gone")
 def test_stopped_to_gone(stopped, monkeypatch):
     gh, sweep = cleaner(stopped, monkeypatch, "open")
-    if kept(sweep) != {"stopped"}:
-        raise RuntimeError("the pass moved the run while its pull request was open")
+    assert kept(sweep) == {"stopped"}  # its pull request is open
     gh["pr"] = "merged"
     quiet_then_gone(stopped, sweep)
 
@@ -901,6 +938,18 @@ def test_dismissed_to_gone(bug, monkeypatch):
     core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))  # the human removes the worktree
     assert sweep() == "gone"  # settle: a done run whose worktree is gone, whoever removed it (issue #33)
     assert runs.load(bug["card"])["retired"]["archived"] is True
+
+
+def test_an_asking_run_whose_worktree_is_removed_stays(br, monkeypatch):
+    """settle retires only a run whose work ended (runs.ended): a blocked run that is neither stopped nor finished with
+    skipped work is kept, its worktree gone or not."""
+    stuck_run(br)
+    at(br["card"], "asking")
+    gh, sweep = cleaner(br, monkeypatch, None)
+    r = run(br)
+    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))
+    assert kept(sweep, 2) == {"asking"}
+    assert not runs.load(br["card"]).get("retired")
 
 
 @walks("merged", "gone")
@@ -920,13 +969,73 @@ def test_live_to_gone(rship, tmp_path, monkeypatch):
     quiet_then_gone(rship, sweep)
 
 
-# release.owns does not count a not-live change as unsettled, so the pass removes the worktree after its quiet time and
-# settle retires the run with no Leave it answer. Only the keeping is the difference: the retirement after the answer is
-# test_not_live_to_gone_after_leave_it, which passes.
-@differs("not-live", "gone", 396, "issue #396: the cleanup pass retires a not-live run with no answer")
+@walks("not-live", "gone")
 def test_not_live_to_gone(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     assert kept(sweep) == {"not-live"}  # its release is not settled: no Leave it answer yet
+    release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)
+    assert sweep() == "gone"  # the worktree went in the quiet time above; settle retires the run now
+    assert runs.load(not_live["card"])["retired"]["archived"] is True
+
+
+def never_released(p, want):
+    """A run whose pull request a person merged by hand is never enrolled: no change, no Release question (#395)."""
+    release.releases()
+    assert release.of(p["card"]) is None
+    assert not [r for r in decisions.for_run_card(p["card"], "question") if r.get("release")]
+    assert state_of(p["card"]) == want
+
+
+def test_a_stopped_run_in_a_deploy_repo_is_never_enrolled_and_gone(stopped, rship, monkeypatch):
+    """#395 in a repo that names a deploy branch: a stopped run whose pull request was merged by hand is not enrolled in
+    a release (it goes out with the next one), and cleanup retires it all the same."""
+    gh, sweep = cleaner(rship, monkeypatch, "open")
+    assert kept(sweep) == {"stopped"}  # its pull request is open
+    gh["pr"] = "merged"
+    rship["gh"].merge(1, "Build it")
+    never_released(rship, "stopped")
+    quiet_then_gone(rship, sweep)
+    never_released(rship, "gone")
+
+
+def test_a_finished_skipped_run_in_a_deploy_repo_is_never_enrolled_and_gone(skipped, rship, monkeypatch):
+    """#395: the same for a run finished with skipped work: merged by hand, it never reads merged and asks nothing."""
+    gh, sweep = cleaner(rship, monkeypatch, "open")
+    assert kept(sweep) == {"finished-skipped"}  # its draft is open
+    gh["pr"] = "merged"
+    rship["gh"].merge(1, "Build it")
+    never_released(rship, "finished-skipped")
+    quiet_then_gone(rship, sweep)
+    never_released(rship, "gone")
+
+
+def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_its_card_was_not_completed(skipped, rship,
+                                                                                                   tmp_path, monkeypatch):
+    """#378: muster's own Merge tap merged a run finished with skipped work, and completing its card raised (only logged,
+    nothing retries it). The run reads merged with its card still blocked: it is enrolled and asked about once, and
+    cleanup keeps it until its release settles. The hand merges of #395 stay out: they made no build request."""
+    recommend(rship, tmp_path)
+    real, raised = adhoc.complete, []
+
+    def complete(run, pr):
+        if not raised:
+            raised.append(run["card"])
+            raise core.CommandError("the board could not be written")
+        return real(run, pr)
+    monkeypatch.setattr(adhoc, "complete", complete)
+    import muster.publish as publish
+
+    monkeypatch.setattr(publish, "ready", lambda run: rship["gh"].prs[PR].update(isDraft=False))  # FakeGh has no pr ready
+    tap(rship, "merge")
+    assert raised == [rship["card"]] and rship["board"]["cards"][rship["card"]] == "blocked"
+    assert state_of(rship["card"]) == "merged"
+    gh, sweep = cleaner(rship, monkeypatch, "merged")
+    assert kept(sweep) == {"merged"}  # not enrolled yet: release.awaited holds it
+    release.releases()
+    release.releases()
+    asked_ = [r for r in decisions.for_run_card(rship["card"], "question") if r.get("release")]
+    assert len(asked_) == 1 and asked_[0]["release"]["ask"] == "release" and release.of(rship["card"])
+    assert kept(sweep) == {"merged"}  # its Release question is open: the release is not settled
 
 
 def test_not_live_to_gone_after_leave_it(not_live, monkeypatch):

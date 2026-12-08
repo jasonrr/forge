@@ -584,14 +584,16 @@ def test_a_ready_with_no_open_pull_request_fails_the_merge(world, monkeypatch):
     ready_first(world, monkeypatch, error=core.LaunchError("no open pull request"))
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
-    assert state(rid) == ("failed", "no open pull request") and world.merge_calls() == []
+    assert state(rid) == ("failed", "Not merged: no open pull request. A fresh card follows for your tap")
+    assert world.merge_calls() == [] and [r["status"] for r in decisions.for_run_card("t_1", "build") if r["id"] != rid] == ["open"]
 
 
 def test_a_failed_ready_fails_the_merge_with_its_last_line(world, monkeypatch):
     ready_first(world, monkeypatch, error=core.CommandError("gh: exit 1\nGraphQL: not allowed"))
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
-    assert state(rid) == ("failed", "GraphQL: not allowed") and world.merge_calls() == []
+    assert state(rid) == ("failed", "Not merged: GraphQL: not allowed. A fresh card follows for your tap")
+    assert world.merge_calls() == [] and [r["status"] for r in decisions.for_run_card("t_1", "build") if r["id"] != rid] == ["open"]
 
 
 @pytest.mark.parametrize("change, reason", [
@@ -1580,11 +1582,47 @@ def test_recommend_design_refuses_a_version_the_human_already_answered(world, tm
     ("feedback", {"headRefOid": "b" * 40}, None),  # a send-back still applies to a revised head
     ("feedback", {"state": "MERGED"}, "is MERGED, not OPEN"),
 ])
-def test_obsolete_reads_the_pull_request(world, kind, change, why):
+def test_obsolete_reads_the_pull_request(world, monkeypatch, kind, change, why):
+    reviewed = []
+    monkeypatch.setattr(decisions, "review_card", lambda run_card, run, url, head, *a: reviewed.append(head))
     world.pr.update(change)
     req = decisions.create(kind, "t_1", run=world.run_dict, pr=URL, head=HEAD)
     got = decisions.obsolete(req)
     assert (got is None) if why is None else (why in got)
+    assert reviewed == (["b" * 40] if why and why.startswith("stale") else [])  # an outside push: review its head
+
+
+def test_obsolete_reviews_an_outside_push_at_the_next_cycle(world, monkeypatch):
+    from muster import sendback
+
+    cycles = []
+    monkeypatch.setattr(decisions, "review_card", lambda run_card, run, url, head, cycle, why: cycles.append(cycle))
+    fb = decisions.create("feedback", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    decisions.transition(fb["id"], ("open",), "done", outcome=sendback.DELIVERED)  # one delivered send-back
+    world.pr.update(headRefOid="b" * 40)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    assert decisions.obsolete(req).startswith("stale")
+    assert cycles == [2]  # 1 + the delivered send-backs
+
+
+def test_obsolete_keeps_the_request_open_until_the_review_card_is_posted(world, monkeypatch):
+    from muster import cards
+
+    posted = []
+
+    def post(purpose, run_card, key, *a, **k):
+        if not posted:
+            posted.append("refused")
+            raise core.CommandError("hermes kanban create: exit 1")
+        posted.append(key)
+        return "c_review", True
+
+    monkeypatch.setattr(cards, "post", post)
+    world.pr.update(headRefOid="b" * 40)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    assert decisions.obsolete(req) is None  # the card failed: kept open, the next check posts it
+    assert decisions.obsolete(req).startswith("stale")
+    assert posted == ["refused", f"review:t_1:{'b' * 40}"]
 
 
 def test_an_unreadable_pull_request_is_not_proof_it_is_obsolete(world):

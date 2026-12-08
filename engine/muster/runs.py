@@ -41,6 +41,17 @@ def run_dir(card):
     return runs_dir() / card
 
 
+def ended(run_card, standing):
+    """Whether the run's work ended: its run card reads done, or blocked with its pipeline stopped or finished with
+    skipped work (states.py: stopped, finished-skipped)."""
+    if standing == "blocked":
+        try:
+            return json.loads((run_dir(run_card) / "pipeline.json").read_text()).get("step") in ("stopped", "finished")
+        except (OSError, ValueError):
+            return False
+    return standing == "done"
+
+
 def load(card):
     return json.loads((run_dir(card) / "run.json").read_text())
 

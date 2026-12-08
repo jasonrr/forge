@@ -730,3 +730,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A verify command with `-n auto` assumes pytest-xdist in the interpreter `scripts/test-engine.sh` picks; that is Hermes's venv first, which has no xdist → the run fails with "unrecognized arguments: -n". Write plan verifies without `-n auto`, or set `HERMES_PYTHON=engine/.venv/bin/python`.
 - A step a plan marks "after the merge (not a task)" lives only in the plan, and review-branch removes the plan before the merge → open its GitHub issue at plan time, not at review (#400).
+
+## run-state-five (PR #407, 2026-12-08)
+
+- A fix written against a state table can itself make a move the table does not list (enrolling a stopped run made finished-skipped -> merged) → run the state check (conftest) on every probe, not only on the walk, and re-review each fix round.
+- A refusal the table asks for (recommend while revising) can remove the only way out of a state → for every move you block, name the move that still leaves the state, or the run is stuck.
+- "Nudged" is not "the nudge arrived": a flag saved before a delivery that can fail makes the next step act on a message the agent never got → save the flag after the delivery is confirmed.
+- Reviewers who revert each fix in a scratch copy found branches no test pinned (an unread merge, a failed card post) → ask for a mutation table in every test review.
