@@ -52,3 +52,6 @@ So the table is the one place that decides, and every other place prints.
 ## Open questions
 
 - Deferred, issue #439: an engine record for Full access work, designed on top of this once it is proved in real runs.
+
+## Deviations
+- T1 commit b2e3043 — deviation: none — not fixed: none
