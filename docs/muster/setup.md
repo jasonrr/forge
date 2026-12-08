@@ -224,20 +224,6 @@ separately. Enabling it in a second profile is not such a move: each profile has
 | `notify_chat_type` | `group` | The chat type of `notify_chat_id`. The Telegram DM fallback uses `dm`. Slack needs `group`. |
 | `notify_topics` | `false` | One Telegram forum topic or Slack thread per run. Needs `notify_chat_id` and `notify_user_id`. See [run topics](channels.md#run-topics). |
 
-### GitHub Project status (optional)
-
-| Key | Default | Meaning |
-|---|---|---|
-| `project_owner` | `""` | With `project_number`, names a GitHub Project (v2) whose status moves when an issue's agent gets its brief. Empty turns this off. |
-| `project_number` | `0` | That Project's number. Set both keys or neither. |
-| `project_status_field` | `Status` | The single-select field to set. |
-| `project_status_value` | `In Progress` | The option to set it to. |
-
-The move happens once, after the brief is delivered, and is never retried or allowed to block a launch.
-Its outcome is one card comment, such as `project: In Progress` or `project: not in Project #<n>` (only the
-first 300 items are searched). The `gh` login the tick uses needs the `project` scope:
-`gh auth refresh -s project`.
-
 ### Using Orca
 
 The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca instead.

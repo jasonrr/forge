@@ -881,8 +881,6 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             raise
         raise core.LaunchError(reason) from None
     take_drafts(run)
-    if issue is not None:
-        intake.project_moved(repo, issue, card)
     return run
 
 
