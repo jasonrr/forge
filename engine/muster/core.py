@@ -7,6 +7,7 @@ event delivery muster.runs.
 
 import importlib
 import json
+import locale
 import os
 import signal
 import subprocess
@@ -182,11 +183,29 @@ def display(text, prose=False):
 
 
 class CommandError(Exception):
-    """A command exited non-zero; the message names the command and its exit code."""
+    """A command exited non-zero; the message names the command and its exit code.
+
+    stdout and stderr: the command's own output, redacted, for the verify path (sandbox.check writes them to
+    verify.log, issue 364). The message does not hold stdout: it reaches card bodies and logs for every command."""
+
+    def __init__(self, message="", stdout="", stderr=""):
+        super().__init__(message)
+        self.stdout, self.stderr = stdout, stderr
 
 
 class LaunchError(Exception):
     """A launch precondition or readback failed; the message says which."""
+
+
+# Seconds to read a timed-out command's output after its group is killed.
+KILLED_WAIT = 2
+
+
+def decoded(data, errors="strict"):
+    """A command's output bytes as text=True gives them: the locale's encoding (UTF-8), universal newlines.
+    errors="replace" puts U+FFFD in place of a byte that is not text: a kill can cut a character in two (issue 364)."""
+    text = data.decode(locale.getpreferredencoding(False), errors)
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 def run(argv, env=None, timeout=300, cwd=None):
@@ -196,27 +215,39 @@ def run(argv, env=None, timeout=300, cwd=None):
     # cron starts a tick every minute; a hung command must not let ticks pile up. Its own process group, stopped
     # whole on a timeout (or on muster's own exit): a sandbox wrapper killed alone leaves its child running, holding
     # its locks (srt's bash and uv, seen 2026-12-01), and the retry hangs on them.
-    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env, cwd=cwd,
+    # Bytes, decoded below: what a command returns, and the text of its error, stay strict (a caller such as
+    # release.read_log handles UnicodeDecodeError); only the output kept on a CommandError is decoded with "replace".
+    with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
                           start_new_session=True) as proc:
         try:
-            stdout, stderr = proc.communicate(timeout=timeout)
+            out, err = proc.communicate(timeout=timeout)
         except BaseException as error:
             try:
                 os.killpg(proc.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            proc.wait()  # not communicate(): a grandchild that left the group (setsid) may hold the pipes for ever
-            if isinstance(error, subprocess.TimeoutExpired):
-                raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s")) from None
-            raise
-    result = subprocess.CompletedProcess(argv, proc.returncode, stdout, stderr)
-    if result.returncode != 0:
+            if not isinstance(error, subprocess.TimeoutExpired):
+                proc.wait()  # not communicate(): a grandchild that left the group (setsid) may hold the pipes for ever
+                raise
+            try:  # what it printed before it hung (issue 364): the group is dead, so the pipes close at once
+                out, err = proc.communicate(timeout=KILLED_WAIT)
+            except subprocess.TimeoutExpired:  # a grandchild that left the group (setsid) holds the pipes
+                proc.wait()
+                out, err = b"", b""
+            raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: no answer in {timeout} s"),
+                               stdout=SECRET.sub("[redacted]", decoded(out or b"", "replace")),
+                               stderr=SECRET.sub("[redacted]", decoded(err or b"", "replace"))) from None
+    if proc.returncode != 0:
+        stderr = decoded(err)  # strict, as before: release.py's live check reports stderr that is not text
+        stdout = decoded(out, "replace")  # a failed check's stdout is kept even when it holds a byte that is not text
         # Redacted here, where every CommandError is made: its text reaches card bodies and logs.
-        detail = result.stderr.strip()
+        detail = stderr.strip()
         if not detail and argv[0] == "orca":  # Orca prints its JSON error on stdout: keep it, for its error code
-            detail = result.stdout.strip()[:2000]
-        raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: exit {result.returncode}\n{detail}"))
-    return result.stdout
+            detail = stdout.strip()[:2000]
+        raise CommandError(SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: exit {proc.returncode}\n{detail}"),
+                           stdout=SECRET.sub("[redacted]", stdout), stderr=SECRET.sub("[redacted]", stderr))
+    stdout, _ = decoded(out), decoded(err)  # both strict on success, as text=True decoded them
+    return stdout
 
 
 def kanban(*args):
