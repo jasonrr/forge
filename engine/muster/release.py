@@ -229,8 +229,9 @@ def by_branch(repo, branch):
 def discover(repo, rec):
     """Enroll each finished run of this repo whose pull request has settled: merged into the base since the record
     began (`merged`), or anything else (`closed`), a run with no pull request too. One still open is read again next
-    pass. Every finished run is enrolled in the end, so release.awaited never holds cleanup for good."""
-    done = {c["id"] for c in status.cards() if c["status"] == "done"}
+    pass. Every finished run is enrolled in the end, so release.awaited never holds cleanup for good: finished as
+    cleanup reads it (runs.ended), a stopped run and one finished with skipped work too."""
+    done = {c["id"] for c in status.cards() if runs.ended(c["id"], c["status"])}
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
         if run["repo"].lower() != repo.lower() or card not in done or card in known:

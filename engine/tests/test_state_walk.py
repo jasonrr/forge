@@ -915,6 +915,24 @@ def test_not_live_to_gone(not_live, monkeypatch):
     assert runs.load(not_live["card"])["retired"]["archived"] is True
 
 
+def test_a_stopped_run_in_a_deploy_repo_is_enrolled_and_gone(rship, monkeypatch):
+    """#395 in a repo that names a deploy branch: the release pass enrolls a stopped run (cleanup's release.awaited
+    waits for that), so settle retires it once its pull request closed and the human removed its worktree."""
+    stuck_run(rship)
+    answer(rship, "Stop the pipeline")
+    advance(rship)
+    at(rship["card"], "stopped")
+    gh, sweep = cleaner(rship, monkeypatch, "open")
+    assert kept(sweep) == {"stopped"}  # its pull request is open
+    gh["pr"], rship["gh"].prs[PR]["state"] = "closed", "CLOSED"
+    release.releases()
+    assert release.of(rship["card"])["state"] == "closed"
+    r = run(rship)
+    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))  # a closed pull request: the human removes it
+    assert sweep() == "gone"
+    assert runs.load(rship["card"])["retired"]["archived"] is True
+
+
 def test_not_live_to_gone_after_leave_it(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)
