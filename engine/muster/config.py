@@ -44,10 +44,6 @@ DEFAULTS = {
     "live_check": [],  # ["owner/name=command"]: exits 0 when the release is live; run outside every checkout
     "rollback_rule": [],  # ["owner/name=by-itself"]: revert a release that is not live without asking; default ask-me
     "model_names": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
-    "project_owner": "",  # "" → no GitHub Project move; else with project_number: `gh project view <number> --owner <owner>`
-    "project_number": 0,
-    "project_status_field": "Status",  # the single-select field set on launch
-    "project_status_value": "In Progress",  # the option it is set to
 }
 standalone = False  # True only in the `muster` console command (cli.standalone): files backend, no Hermes
 settings = dict(DEFAULTS)  # a module global; cli.main fills it; tests assign into it
@@ -113,12 +109,6 @@ def require():
         missing.append("approver_id")
     missing += [k for k in ("label", "board", "branch_prefix")
                 if not isinstance(settings[k], str) or not settings[k].strip()]
-    number = settings["project_number"]
-    if settings["project_owner"] or number:  # half a Project would print a gh error on every card
-        if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
-            missing.append("project_number")
-        missing += [k for k in ("project_owner", "project_status_field", "project_status_value")
-                    if not isinstance(settings[k], str) or not settings[k].strip()]
     topics = settings["notify_topics"]
     if not isinstance(topics, bool):
         missing.append("notify_topics")
