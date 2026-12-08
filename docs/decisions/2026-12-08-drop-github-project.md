@@ -42,3 +42,7 @@ Followed: `docs/decisions/2026-10-07-muster-plugin.md`, whose cut list already n
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit bed5f3f — deviation: none (the reviewer's one p3, a lost blank line in `docs/muster/reference.md`, fixed in a follow-up commit) — not fixed: none
