@@ -862,11 +862,22 @@ def provenance(run_card):
     return found if made and all(isinstance(v, str) and v for v in found.values()) else None
 
 
+def ended(run_card, standing):
+    """Whether the run's work ended: its run card reads done, or blocked with its pipeline stopped or finished with
+    skipped work (states.py: stopped, finished-skipped)."""
+    if standing == "blocked":
+        try:
+            return json.loads((runs.run_dir(run_card) / "pipeline.json").read_text()).get("step") in ("stopped", "finished")
+        except (OSError, ValueError):
+            return False
+    return standing == "done"
+
+
 def vanished(run_card, link):
     """NotReady unless the run is finished and nothing of it is left to clean: its run card reads done, its worktree
     is gone from herdr's listing and from disk (judged by path, never by a workspace id herdr may reuse), no pull
     request from its branch is open, and nothing still owns it."""
-    if run_card_status(run_card) != "done":
+    if not ended(run_card, run_card_status(run_card)):
         raise NotReady(f"run card {run_card} is not done")
     if any(w.get("path") == link["worktree"] for w in listed(link["clone"], multiplexers.configured())) or os.path.lexists(link["worktree"]):
         raise NotReady(f"worktree {link['worktree']} still exists")
@@ -895,8 +906,7 @@ def settle(dry):
                 with run_card_lock(run_card):
                     if run_card_status(run_card) == "archived":
                         mark_retired(run_card, "run card archived", archived=True)
-            # run state: stopped -> gone, finished-skipped -> gone (muster/states.py); a run card that stays blocked is never retired, issue #395
-            if standing != "done":
+            if not ended(run_card, standing):
                 continue  # no topic left to retire, or not finished: nothing to say every five minutes
             link = provenance(run_card)
             if link is None:

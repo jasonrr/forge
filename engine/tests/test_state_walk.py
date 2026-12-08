@@ -868,23 +868,18 @@ def stopped(br):
     return br
 
 
-# The pass removes the worktree once its pull request merged, but settle retires only a run whose card is done, and this
-# run's card stays blocked: no rule of the pass retires it.
-@differs("finished-skipped", "gone", 395, "issue #395: the cleanup pass never retires a run whose card stays blocked")
+@walks("finished-skipped", "gone")
 def test_finished_skipped_to_gone(skipped, monkeypatch):
     gh, sweep = cleaner(skipped, monkeypatch, "open")
-    if kept(sweep) != {"finished-skipped"}:  # its draft is open
-        raise RuntimeError("the pass moved the run while its draft was open")
+    assert kept(sweep) == {"finished-skipped"}  # its draft is open
     gh["pr"] = "merged"
     quiet_then_gone(skipped, sweep)
 
 
-# As finished-skipped: the stopped run's card is blocked, so settle never retires it.
-@differs("stopped", "gone", 395, "issue #395: the cleanup pass never retires a run whose card stays blocked")
+@walks("stopped", "gone")
 def test_stopped_to_gone(stopped, monkeypatch):
     gh, sweep = cleaner(stopped, monkeypatch, "open")
-    if kept(sweep) != {"stopped"}:
-        raise RuntimeError("the pass moved the run while its pull request was open")
+    assert kept(sweep) == {"stopped"}  # its pull request is open
     gh["pr"] = "merged"
     quiet_then_gone(stopped, sweep)
 
