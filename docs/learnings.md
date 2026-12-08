@@ -752,3 +752,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## web-home-busy-redirect (PR #420, 2026-12-08)
 
 - A web Home redirect back to `/start` → GET /start draws the form with the repo's default way, mode and agent, so a second tap starts with choices the person did not pick; send a refused tap to `/?repo=` instead (#423 tracks the other error paths).
+
+## one-answer-who-must-act (PR #440, 2026-12-08)
+
+- A test of an open question on a covered pipeline run builds the run unlaunched → the table reads it as launching and hides the question; launch it and save the request id in the pipeline state, as a real run does.
