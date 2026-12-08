@@ -1085,11 +1085,13 @@ def _merge(req, boot):
         stop(error, refused=True)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
         # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
-        transition(rid, ("executing",), "done", outcome="⏳ Merge queued\nGitHub merges it once its checks pass; not "
-                                                        "merged yet.")
+        transition(rid, ("executing",), "done", outcome=QUEUED)
     else:
         stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again",
              refused=True)
+
+
+QUEUED = "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet."
 
 
 def fresh(req, why=None, waits=None):
@@ -1361,7 +1363,7 @@ def _recover(req):
     elif req["kind"] == "build":
         by_rule = answer.get("by") in BY_ITSELF
         try:
-            pr = view(req["pr"], "state,headRefOid,mergeCommit", human_gh_env())
+            pr = view(req["pr"], "state,headRefOid,mergeCommit,autoMergeRequest", human_gh_env())
         except (OSError, core.CommandError, ValueError):
             pr = None
         if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
@@ -1369,6 +1371,10 @@ def _recover(req):
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head), head))
             if by_rule:
                 ruled_notice(req, head)
+            return
+        if pr and pr.get("state") == "OPEN" and pr.get("autoMergeRequest"):  # queued on GitHub, as _merge reads it
+            # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
+            transition(rid, ("executing",), "done", outcome=QUEUED)
             return
         if (by_rule or req.get("unconfirmed")) and pr is None:  # it may have merged: read again, not called unmerged
             unconfirmed(req)

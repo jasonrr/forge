@@ -422,6 +422,19 @@ def test_a_tap_merge_unconfirmed_then_read_open_leaves_a_fresh_card(world, monke
     assert card["status"] == "open"
 
 
+def test_a_tap_merge_unconfirmed_then_read_queued_is_queued_with_no_card(world, monkeypatch, told):
+    """As _merge reads the same facts: GitHub's merge queue or auto-merge holds it, so it is queued, not refused."""
+    rid = build(world, {"action": "merge"})
+    world.merges_on_call = False
+    see = blind_after_merge(world, monkeypatch)
+    decisions.execute(rid, f"cli:{os.getpid()}")
+    assert decisions.load(rid)["status"] == "executing"
+    world.pr["autoMergeRequest"] = {"enabledAt": "now"}
+    see()
+    release.merges()
+    assert state(rid) == ("done", decisions.QUEUED) and fresh_cards(rid) == []
+
+
 def test_a_merge_the_rule_owned_recovered_while_github_cannot_be_read_waits(world, monkeypatch, told):
     rid = ruled(world)
     decisions.transition(rid, ("answered",), "executing", executing_boot="cli:999999")
