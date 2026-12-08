@@ -57,8 +57,8 @@ export function createApp({ core, A, auto = true, script }) {
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
   // One action at a time (native Home's busy and launching flags): a double tap must not answer twice or start two agents.
-  const act = async (fn, to = "/") => {
-    if (busy) { said = { text: "Another action is running. Wait, then try again.", bad: true }; return go(to); }
+  const act = async (fn, back = go("/")) => {
+    if (busy) { said = { text: "Another action is running. Wait, then try again.", bad: true }; return back; }
     busy = true; try { return await fn(); } finally { busy = false; }
   };
   const actions = (here) => (lane, row) => {
@@ -92,7 +92,7 @@ export function createApp({ core, A, auto = true, script }) {
       await refresh(here);
       if (core.force) await refresh(here);
       return go("/", { repo: form.get("repo") });
-    });
+    }, go("/", { repo: form.get("repo") }));
     if (method === "POST" && path === "/answer") return act(async () => {
       const q = (core.musterOf(null)?.requests ?? []).find((x) => x.id === form.get("id"));
       if (!q) return gone("That request is gone: it was answered or it ended.");
@@ -156,7 +156,7 @@ export function createApp({ core, A, auto = true, script }) {
         await fresh(here);
       } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
       return go("/", { repo: form.get("repo") });
-    });
+    }, go("/", { repo: form.get("repo") }));
     if (method === "GET" && path === "/backlog") {
       await A.look();
       const here = hereOf(query);
@@ -228,7 +228,7 @@ export function createApp({ core, A, auto = true, script }) {
         await core.openAgent(p.path, p.task, { agent, on: null });
         return done(startedText(p.path).text);
       } catch (e) { return back(String(e?.message ?? e)); }
-    });
+    }, go("/", { repo: form.get("repo") })); // not back to /start: that form would come back with its default choices, and a second tap would start with them
     return { status: 404, body: link("/", "Home") };
   };
 }

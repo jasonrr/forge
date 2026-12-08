@@ -748,3 +748,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A Sandboxed run opens its pull request as the run's bot account, not as the human → Home's merged lists, filtered to `--author @me`, never see it merge, and the run stayed under In progress. Dropping the author filter is wrong (a stranger's PR with the same branch name marks a worktree done, and the 100-row list sorts by creation): Home asks GitHub about each run's own PR by URL instead (`runMerged` in `herdr/mods/forge/load.js`). The engine side is #413.
 - A run's branch name is `muster/<issue>`, so the same name repeats across repositories and after a run ends → match a run to a repository by clone or nwo, and use only the newest run on a branch, before you give its PR to a worktree (`prsWithRuns` in `herdr/mods/forge/load.js`).
 - A PR's link changes when its repository is renamed, and Home keys on the link in three places (`homeGroups`, the @me search, `tracks()`) → a fix in one place shows the PR twice in another; two tries failed in review. See #418.
+
+## web-home-busy-redirect (PR #420, 2026-12-08)
+
+- A web Home redirect back to `/start` → GET /start draws the form with the repo's default way, mode and agent, so a second tap starts with choices the person did not pick; send a refused tap to `/?repo=` instead (#423 tracks the other error paths).
