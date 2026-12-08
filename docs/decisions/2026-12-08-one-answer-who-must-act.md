@@ -57,3 +57,4 @@ So the table is the one place that decides, and every other place prints.
 - T1 commit b2e3043 — deviation: none — not fixed: none
 - T2 commit e2c859c — deviation: test_status.py release-key index moved from -3 to -5 for the two new keys — not fixed: none
 - T3 commit 978638a, edf0368 — deviation: test_status.py and files.json first run made launched with its request in the pipeline state so an open question reads asking; model.test.js expects asking — not fixed: none
+- T4 commit 0c86ac2 — deviation: cards() inner variable comments renamed shown_comments; tests/acceptance/test_lifecycle.py not run locally (Hermes deps missing), left to CI — not fixed: none
