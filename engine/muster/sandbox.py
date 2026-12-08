@@ -5,6 +5,7 @@ role_prepare command. The pane's own shell commands are walled by Claude Code's 
 which are built from the same profile.
 """
 
+import re
 import shlex
 import shutil
 from pathlib import Path
@@ -15,6 +16,18 @@ from . import config, core
 # for the role pane's Claude (multiplexers.clean_env): a command finds the same program in both.
 TOOLS = (".venv/bin", "node_modules/.bin")
 SYSTEM = ["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+# A line that says why a check failed. Word shapes, not bare words: "fail 0" and a file named test_error_paths.py
+# say nothing failed.
+FAILURE = re.compile(
+    r"\b[1-9]\d* (?:failed|failing|errors?|failures?)\b"  # pytest "1 failed, 2 errors", mocha "1 failing"
+    r"|^(?:ℹ|#) fail [1-9]"  # node --test, TAP
+    r"|^(?:FAIL|FAILED|ERROR)\b"  # pytest "FAILED t.py::x", go "FAIL", unittest "FAILED (failures=1)"
+    r"|^[\w.]*(?:Error|Exception)\b(?: \[\w+\])?:"  # "ValueError: bad", node "AssertionError [ERR_ASSERTION]: ..."
+    r"|^(?i:error|fatal)(?:\[\w+\])?:"  # rustc "error[E0308]:", git "fatal:"
+    r"|: (?:fatal )?error\b"  # tsc "src/a.ts(1,7): error TS2322: ...", gcc "a.c:1:2: error: ..."
+    r"|command not found|No such file or directory")
+# The end of core.run's text for a command that timed out: "<argv[:3]>: no answer in 300 s".
+HUNG = re.compile(r": (no answer in \S+ s)$")
 
 
 def srt():
@@ -69,3 +82,62 @@ def run(command, cwd, contract, directory, name):
     core.save_json(path, profile(contract))
     return core.run([srt(), "--settings", str(path), "--",
                      "bash", "-c", f"cd {shlex.quote(str(cwd))} && {command}"], env=env(directory, cwd), cwd=str(cwd))
+
+
+def check(command, cwd, contract, directory):
+    """stdout of a run's verify command, run as `run` runs it. On a failure, its whole output (redacted by core.run)
+    is in `<directory>/verify.log` before the same error goes on (issue 364): a card shows one line of it. The file is
+    deleted before each check, so it never holds an older failure, and is written only when the command printed
+    something: an empty file is no "whole output"."""
+    log = Path(directory) / "verify.log"
+    log.unlink(missing_ok=True)
+    try:
+        return run(command, cwd, contract, directory, "verify")
+    except core.CommandError as error:
+        stdout, stderr = getattr(error, "stdout", ""), getattr(error, "stderr", "")
+        if stdout or stderr:
+            header = (str(error).splitlines() or [""])[0]
+            log.write_text(f"{header}\n\n--- stdout ---\n{stdout}\n--- stderr ---\n{stderr}")
+        raise
+
+
+def hung(error):
+    """The text "no answer in N s" when core.run stopped the command at its timeout, else None."""
+    found = HUNG.search((str(error).splitlines() or [""])[0])
+    return found.group(1) if found else None
+
+
+def tail(text, size):
+    """The last `size` characters of text: a cut from its start keeps its last lines."""
+    return text[max(0, len(text) - max(0, size)):]
+
+
+def output(error, lines=40, chars=4000):
+    """At most `lines` lines and `chars` characters of a failed command's output, for a coder's brief: "no answer in
+    N s" first after a timeout, then stdout's tail, then stderr's tail. Each stream gets half of the lines and half of
+    the characters, and a stream that needs less gives the rest to the other. Each stream is cut from its start, so
+    its last lines stay: 45 warnings on stderr, or long lines on stdout, cannot push a failure out (issue 364). With
+    no output (a missing runtime, an error muster made): the end of the error's text."""
+    out, err = ((getattr(error, stream, "") or "").strip("\n").splitlines() for stream in ("stdout", "stderr"))
+    if not "".join(out + err).strip():
+        return tail("\n".join(str(error).strip().splitlines()[-lines:]), chars)
+    head = [hung(error)] if hung(error) else []
+    room = lines - len(head)
+    keep_err = min(len(err), max(room // 2, room - len(out)))
+    keep_out = min(len(out), room - keep_err)
+    out, err = "\n".join(out[len(out) - keep_out:]), "\n".join(err[len(err) - keep_err:])
+    space = chars - sum(len(line) + 1 for line in head) - (1 if out and err else 0)  # the newlines between parts
+    size_err = min(len(err), max(space // 2, space - len(out)))
+    return "\n".join(head + [text for text in (tail(out, space - size_err), tail(err, size_err)) if text])
+
+
+def failure_line(error):
+    """The line of a failed command's output that says why it failed, or None when it printed nothing. The last line
+    FAILURE matches, stdout read after stderr: a test runner's summary on stdout wins over a tool's note on stderr.
+    With no such line: stderr's last line, else stdout's. After a timeout, "no answer in N s; it printed: " comes
+    first: the page must still say that the check hung."""
+    err, out = ([line.strip() for line in (getattr(error, stream, "") or "").splitlines() if line.strip()]
+                for stream in ("stderr", "stdout"))
+    found = [line for line in err + out if FAILURE.search(line)]
+    line = found[-1] if found else (err or out or [None])[-1]
+    return f"{hung(error)}; it printed: {line}" if line and hung(error) else line
