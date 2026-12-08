@@ -206,11 +206,14 @@ def test_a_merge_the_rule_owned_interrupted_and_not_merged_leaves_a_fresh_card(w
     assert card["status"] == "open" and told == []
 
 
-def test_a_tap_merge_that_fails_still_leaves_no_fresh_card(world):
+def test_a_tap_merge_github_refuses_leaves_a_fresh_card(world):
     rid = build(world, {"action": "merge"})
     world.pr["mergeStateStatus"] = "BLOCKED"
     decisions.execute(rid)
-    assert state(rid) == ("failed", "the merge state is BLOCKED, not clean") and fresh_cards(rid) == []
+    status, outcome = state(rid)
+    assert status == "failed" and outcome.startswith("Not merged: the merge state is BLOCKED, not clean")
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and "Needs your tap" in text(card)
 
 
 def test_the_coordinator_withdraws_a_waiting_merge_by_recommending_again(world, tmp_path, capsys, monkeypatch, told):
@@ -297,7 +300,9 @@ def test_a_tap_on_a_card_the_rule_refused_fails_as_a_tap_does(world):
     rid = build(world, {"action": "merge"}, rule={"state": "ask", "why": "x"})
     world.pr["mergeStateStatus"] = "BLOCKED"
     decisions.execute(rid)
-    assert state(rid) == ("failed", "the merge state is BLOCKED, not clean") and fresh_cards(rid) == []
+    assert state(rid)[1].startswith("Not merged: the merge state is BLOCKED, not clean")
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and "because the merge state is BLOCKED, not clean" in text(card)
 
 
 def test_a_merge_the_rule_owned_whose_run_cannot_be_read_leaves_a_fresh_card(world, monkeypatch, told):

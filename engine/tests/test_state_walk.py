@@ -430,13 +430,11 @@ def recommended_run(ship, tmp_path):
     return ship
 
 
-# a refused Merge tap fails the request and makes no new one, so the run reads finished
-@differs("merging", "recommended", 378, "a refused Merge tap leaves no open build request")
+@walks("merging", "recommended")
 def test_merging_to_recommended(recommended_run):
     recommended_run["gh"].merge_error = "gh pr merge: exit 1\nthe base branch policy prohibits the merge"
     tap(recommended_run, "merge")
-    if recommended_run["gh"].observed != ["merging"]:
-        raise RuntimeError(f"the merge call saw {recommended_run['gh'].observed}, not merging")
+    assert recommended_run["gh"].observed == ["merging"]
     assert state_of(recommended_run["card"]) == "recommended"
     assert [r for r in builds(recommended_run) if r["status"] == "open"]
 

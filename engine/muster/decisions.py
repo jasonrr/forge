@@ -962,9 +962,9 @@ def _merge(req, boot):
     by = (req.get("answer") or {}).get("by")
     by_rule = by in BY_ITSELF
 
-    def stop(why):  # nobody saw a request the rule answered: its failure comes back as a fresh card for the tap
-        if by_rule:
-            handed_back(req, why)
+    def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
+        if by_rule or refused:  # and GitHub refusing a tap, or its answer unread, too (states.py: merging -> recommended)
+            handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:
             fail(rid, why)
 
@@ -1021,8 +1021,8 @@ def _merge(req, boot):
         if waits and pr.get("mergeStateStatus") in release.WAITS:  # GitHub still works it out, as release.checks reads
             rewait(req, f"GitHub's merge state is no longer {pr.get('mergeStateStatus')}")
             return
-        # run state: merging -> recommended (muster/states.py); a human tap gets no new build request, issue #378
-        why = f"the merge state is {pr.get('mergeStateStatus')}, not clean"
+        stop(f"the merge state is {pr.get('mergeStateStatus')}, not clean", refused=True)
+        return
     if not why and by_rule:  # read again right before the act, in the process that acts
         try:
             word, reason = release.merge_rule(run, req["pr"], head, by=by)
@@ -1066,14 +1066,14 @@ def _merge(req, boot):
     if by_rule and not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
         unconfirmed(req)
     elif error:
-        stop(error)
+        stop(error, refused=True)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
         # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
         transition(rid, ("executing",), "done", outcome="⏳ Merge queued\nGitHub merges it once its checks pass; not "
                                                         "merged yet.")
     else:
-        # run state: merging -> recommended (muster/states.py); a human tap gets no new build request, issue #378
-        stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again.")
+        stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again",
+             refused=True)
 
 
 def fresh(req, why=None, waits=None):
