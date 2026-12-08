@@ -1,5 +1,6 @@
 """status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v2).
-Nothing here moves a card, answers a request or starts a process that writes."""
+Nothing here moves a card or answers a request; the one thing it writes is runs/<card>/checks.json, the reading of a
+reviewed pull request's checks, when the sweep has left none or an old one."""
 
 import json
 import time
@@ -89,10 +90,25 @@ def entry(card, rec, file, now, waits, board, requests):
             "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why}
 
 
+def fill_checks(now):
+    """Read from GitHub the checks of each reviewed pull request that has no reading or an old one (the sweep reads
+    them each minute, so with the sweep running this asks nothing). At most CHECKS_MOST reads, CHECKS_WAIT s each."""
+    asked = 0
+    for req in decisions.open_requests():
+        if asked >= decisions.CHECKS_MOST:
+            break
+        if req.get("kind") == "build" and req.get("status") in ("open", "answered"):
+            try:
+                asked += decisions.read_checks(req, now)[1]
+            except runs.ERRORS as error:
+                runs.log(f"{req.get('id')} status checks: {error}")
+
+
 def snapshot(now=None):
     from . import states  # lazy: states imports status
 
     now = time.time() if now is None else now
+    fill_checks(now)
     live = cards()
     known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
     board, requests = {c["id"]: c for c in live}, states.grouped()

@@ -433,6 +433,24 @@ def test_told_gives_each_state_its_own_words(monkeypatch):
         assert key.startswith(s["name"]) and text and "no question open" not in text and final in (True, False)
 
 
+def test_recommended_says_a_check_that_did_not_pass(monkeypatch):
+    req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "recommended": "merge", "head": "abc"}
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])
+    got = ("recommended", "human", None, {"build": "open"}, 0.0)
+    for result, at, tail, key in (
+            ("the check engine did not pass", NOW, " · reviewed: merge · the check engine did not pass",
+             ":the check engine did not pass"),
+            ("running", NOW, " · reviewed: merge · checks running", ":running"),
+            ("passed", NOW, " · reviewed: merge", ":passed"),
+            (None, NOW, " · reviewed: merge", ":None"),
+            ("the check engine did not pass", NOW - 900,
+             f" · reviewed: merge · the check engine did not pass (read {progress.hm(NOW - 900)})", None)):
+        monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: (
+            {"head": "abc", "result": result, "at": at} if result else None))
+        k, text, _ = told(got)
+        assert text.endswith(tail) and (key is None or k.endswith(key))
+
+
 def test_state_uses_the_table_for_a_covered_run():
     directory = launched()
     received(directory, NOW - 3000)

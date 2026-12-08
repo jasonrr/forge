@@ -80,6 +80,52 @@ def ask(cid):
         choices=[["Retry", "Skip", "Stop the pipeline"]])
 
 
+FAILED = [{"__typename": "CheckRun", "name": "engine", "status": "COMPLETED", "conclusion": "FAILURE"}]
+
+
+def reviewed(cid, n=0):
+    return decisions.create("build", cid, run={"repo": "jasonrr/forge", "branch": "feat/x", "base": "main"},
+                            pr=f"https://github.com/jasonrr/forge/pull/{n + 1}", head="a" * 40)
+
+
+def checks_view(calls, fail=None):
+    def view(url, fields, env=None, timeout=None):
+        calls.append(url)
+        if fail:
+            raise fail
+        return {"headRefOid": "a" * 40, "mergeStateStatus": "CLEAN", "statusCheckRollup": FAILED}
+
+    return view
+
+
+def test_status_reads_the_checks_when_no_reading_is_saved(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    monkeypatch.setattr(decisions, "view", checks_view([]))
+    reviewed("t_c1")
+    (req,) = status.snapshot()["requests"]
+    assert req["checks"]["result"] == "the check engine did not pass"
+
+
+def test_status_with_github_unreadable_still_answers(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    calls = []
+    monkeypatch.setattr(decisions, "view", checks_view(calls, fail=OSError("down")))
+    reviewed("t_c1")
+    assert status.snapshot()["requests"][0]["checks"] is None
+    status.snapshot()
+    assert len(calls) == 1
+
+
+def test_status_asks_github_at_most_three_times(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    calls = []
+    monkeypatch.setattr(decisions, "view", checks_view(calls))
+    for n in range(5):
+        reviewed(f"t_c{n}", n)
+    status.snapshot()
+    assert len(calls) == decisions.CHECKS_MOST
+
+
 def one(cid):
     return next(r for r in status.snapshot()["runs"] if r["card"] == cid)
 

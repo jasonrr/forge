@@ -109,6 +109,15 @@ NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's cor
 
 
 @pytest.fixture(autouse=True)
+def no_checks_on_status(monkeypatch):
+    """No test reads a pull request's checks from GitHub by accident: read_checks answers from the saved reading
+    only. A test of the read itself sets decisions.ASK_GITHUB back to True and fakes decisions.view."""
+    from muster import decisions
+
+    monkeypatch.setattr(decisions, "ASK_GITHUB", False)
+
+
+@pytest.fixture(autouse=True)
 def state_problems(monkeypatch, request):
     """No test gets a notice card from the state sweep: what it would tell lands in the list this yields."""
     from muster import states

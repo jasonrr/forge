@@ -296,6 +296,11 @@ def told(got, run_card, now, waits, m, read, rel, who):
                 if r.get("kind") == "build" and r.get("status") in ("open", "answered")), None)
     rec = (req or {}).get("recommended")
     reviewed = f" · reviewed: {rec}" if rec else ""
+    c = (decisions.checks_of(req) if req else None) or {}
+    if c.get("result") not in (None, "passed"):
+        reviewed += " · checks running" if c["result"] == "running" else f" · {c['result']}"
+        if now - c.get("at", now) >= 600:
+            reviewed += f" (read {hm(c['at'])})"
     if state == "gone":
         return "gone", "Archived", True
     if state == "launching":
@@ -328,9 +333,9 @@ def told(got, run_card, now, waits, m, read, rel, who):
     if (state, actor) == ("finished", None):
         return "finished:open", (f"{pr} open · nothing to decide" if "review" in m else "Finished · nothing to decide"), False
     if (state, actor) == ("recommended", "human"):
-        return f"recommended:{m.get('recommended', 0)}", f"🟡 Your decision: {pr} · {who} reviewed it{reviewed}", False
+        return f"recommended:{m.get('recommended', 0)}:{c.get('result')}", f"🟡 Your decision: {pr} · {who} reviewed it{reviewed}", False
     if (state, actor) == ("recommended", "engine"):
-        return "recommended:waiting", f"{pr} merges by itself once its checks pass{reviewed}", False
+        return f"recommended:waiting:{c.get('result')}", f"{pr} merges by itself once its checks pass{reviewed}", False
     if (state, actor) == ("revising", "session"):
         return f"revising:{m.get('revision', 0)}", (
             f"↩️ Feedback delivered {hm(m.get('revision', now))} · revisions pending"

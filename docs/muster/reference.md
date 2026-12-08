@@ -597,7 +597,7 @@ already answered or ended, or when carrying it out failed, and 2 on a bad argume
 Two more commands serve a surface. The JSON from `status`, `decisions list --json`, `plan check --json` and `launch`
 carries `"api": 1`.
 
-- `muster status --json` prints every live run and what waits on a person, and changes no card or request. The
+- `muster status --json` prints every live run and what waits on a person, and changes no card or request (it saves one file, `runs/<card>/checks.json`, a reviewed pull request's checks reading). The
   top-mode keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `multiplexer`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
@@ -606,7 +606,7 @@ carries `"api": 1`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
   `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,
-  `branch`, `sha` and `changes`, or null.
+  `branch`, `sha` and `changes`, or null. A request also carries `checks`, between `tool` and `release`: null, or `head`, `result` (`passed`, `running`, or the sentence for the failure) and `at` (seconds) for a reviewed pull request's checks. The reading is kept in `runs/<card>/checks.json`, read by the sweep each minute or by `status` when none or an old one is saved.
   A bug run adds the `step` values `debug`, `root-cause` and `left`. A run adds the `step` value `build` (at yolo, the run's orchestrator reviews the finished pull request).
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
   could not be read. It also refuses what stopped earlier runs: a Verify with a `-k` filter, a Verify that runs a

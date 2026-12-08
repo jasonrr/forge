@@ -126,6 +126,7 @@
       "recommended": null,
       "card": null,
       "tool": null,
+      "checks": null,
       "release": {
         "ask": "waiting",
         "repo": "o/r",
@@ -182,6 +183,7 @@
       "recommended": null,
       "card": null,
       "tool": null,
+      "checks": null,
       "release": {
         "ask": "not-live",
         "repo": "o/r",

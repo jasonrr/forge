@@ -19,7 +19,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Check a plan | `muster plan check FILE` (exit 0 valid, 1 refused, 2 could not check) |
 | Housekeeping | `muster tick --dry-run`, `muster flush --once`, `muster cleanup --dry-run`, `muster recover CARD --resend`, `muster recover CARD --adopt` |
 
-`status --json` is read-only:
+`status --json` is read-only, except that it reads a reviewed pull request's checks from GitHub, and saves that reading in the run's folder, when the sweep has left none or one older than 3 minutes (at most 3 reads of 8 seconds each):
 
 ```json
 {"api": 3, "backend": "files",
