@@ -685,6 +685,17 @@ def test_owns_and_of(shipped):
         rec["changes"][0]["state"] = state
         release.save(rec)
         assert release.owns("t_1") is owned
+    rec["changes"][0]["state"] = "not-live"
+    release.save(rec)
+    assert not release.owns("t_1")  # a later release replaced its deploy: no Not live question is its own
+    for deploy, owned in [("failed", True), ("following", True), ("checking", True), ("left", False),
+                          ("fixing", False), ("stuck", False)]:
+        rec["deploy"] = {"sha": "c7", "cards": ["t_1"], "state": deploy, "rollback": deploy != "failed"}
+        release.save(rec)
+        assert release.owns("t_1") is owned, deploy
+    rec["deploy"]["cards"] = ["t_other"]  # a later failed release that did not carry this change
+    release.save(rec)
+    assert not release.owns("t_1")
 
 
 class Refused(Exception):

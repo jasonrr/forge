@@ -172,11 +172,13 @@ def of(run_card):
 
 
 def owns(run_card):
-    """True while the run's release is not settled: a change on its way, or a not-live one the human has not answered
-    Leave it (states.py: not-live -> gone)."""
+    """True while the run's release is not settled: a change on its way, or a not-live one whose failed deploy still
+    waits for the human's Not live answer (its debugger, its request, or a roll back it started). Once answered (left,
+    fixing), stopped (stuck), or replaced by a later release (of() gives no deploy), nothing can answer for it, and the
+    run is not owned (states.py: not-live -> gone)."""
     change = of(run_card)
     return bool(change and (change["state"] in OWNED or change["state"] == "not-live"
-                            and (change["deploy"] or {}).get("state") != "left"))
+                            and (change["deploy"] or {}).get("state") in (*FOLLOWED, "failed")))
 
 
 def awaited(run_card, repo):
