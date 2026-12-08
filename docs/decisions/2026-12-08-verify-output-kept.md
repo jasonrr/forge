@@ -45,3 +45,12 @@ PYTHONPATH="$root/engine" PYTHONDONTWRITEBYTECODE=1 exec .venv/bin/python -m pyt
 ## A note from the run's orchestrator
 
 Fix at the source, as the report's notes say. Save the verify command's whole stdout and stderr, redacted with SECRET, to a file in the run folder (for example verify.log). Make finish()'s why name that file and show the real failure line, not the `srt --settings ...: exit 1` header. Do not add stdout to every CommandError in core.run: the repro's first test (test_core_run_keeps_stdout_of_a_failed_command) asks for that, but the report itself says not to. Keep that change narrow to the verify path. Also log why in deliver()'s stop branch (engine/muster/adhoc.py, `if event == "stop": return None`), as the done branch already logs it.
+
+## Deviations
+
+- T1 commit 7df2627 — deviation: none — not fixed: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit e85e855 — deviation: none — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
+- T3 commit b2f3570 — deviation: 1 fix round after a failed check or a review finding — not fixed: p3 notes in the pull request comment "Task 3: notes from the review, not fixed"
+- T4 commit df5ac16 — deviation: none — not fixed: none
+- T5 commit 2842af3 — deviation: 1 fix round after a failed check or a review finding — not fixed: p3 notes in the pull request comment "Task 5: notes from the review, not fixed"
+- review commit 0a674c6 — deviation: one fix round for the branch review's p1 findings — not fixed: none
