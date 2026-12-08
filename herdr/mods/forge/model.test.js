@@ -909,7 +909,7 @@ test("release: a merged PR with no worktree is one row: Needs you for a release 
   }
 });
 test("release: a release request with several changes names them all", () => {
-  const run = { state: "waiting", release: { branch: "production", state: "held", deploy: null } };
+  const run = { state: "waiting", title: "Faster list", release: { branch: "production", state: "held", deploy: null } };
   const changes = [{ number: null, title: "Ruff in CI for the engine (#394) (#399)", sha: "11dad1bbdb" }, { number: null, title: "Blame skips the engine lint cleanup (#400) (#403)", sha: "9e1a40c6f7" }, { number: 404, title: "A check for a test defined twice in one engine test file", sha: "d599b669" }];
   const rel = (ask, cs) => mergedHome({ run, requests: [{ ...ASK, run_card: "t_5", release: { ask, branch: "production", ...(cs ? { changes: cs } : {}) } }] });
   const rows = rel("waiting", changes);
