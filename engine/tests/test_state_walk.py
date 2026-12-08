@@ -601,11 +601,7 @@ def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkey
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])
 
 
-# -- recommend while a revision is due: no move of the table, issue #398 -----------------------------------------
-
-REFUSED_398 = pytest.mark.xfail(strict=True, raises=AssertionError,
-                                reason="issue #398: recommend is accepted while a revision is due")
-
+# -- recommend while a revision is due: no move of the table, refused (#398) -------------------------------------
 
 @pytest.fixture
 def revising_run(ship, tmp_path):
@@ -622,13 +618,11 @@ def asking_revision_run(ship, tmp_path, monkeypatch):
     return ship
 
 
-@REFUSED_398
 def test_recommend_while_revising_is_refused(revising_run, tmp_path):
     assert decisions.recommend(recommend_args(revising_run, tmp_path)) != 0  # at the reviewed head, h1
     assert state_of(revising_run["card"]) == "revising"
 
 
-@REFUSED_398
 def test_recommend_while_asking_during_a_revision_is_refused(asking_revision_run, tmp_path):
     assert decisions.recommend(recommend_args(asking_revision_run, tmp_path)) != 0
     assert state_of(asking_revision_run["card"]) == "asking"

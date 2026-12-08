@@ -423,8 +423,9 @@ def recommend(args):
         skipped = skipped_pipeline(args.run_card)
         if skipped and args.choice == "send-back":
             raise ValueError("no agent is left to send it back to: the pipeline finished with skipped work")
-        # run state: revising or asking -> recommended is no move
-        # (muster/states.py); recommend is accepted while a revision is due, issue #398
+        if sendback.state(progress.mtimes(args.run_card)) is not None:  # states.py: revising, or asking during it
+            raise ValueError("a revision is due: the work was sent back and no new head has been reviewed since; "
+                             "recommend on the review card for the agent's new head")
         why = refusal(run, args.pr, view(args.pr, PR_FIELDS), args.head, draft_ok=bool(skipped))
         if why:
             raise ValueError(why)
