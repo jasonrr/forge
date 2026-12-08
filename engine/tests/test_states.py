@@ -58,7 +58,7 @@ def test_each_alternative_names_its_state():
 
 def test_a_state_that_is_not_an_end_names_who_acts_next():
     ends = {s["name"] for s in states.STATES if s["actor"] is None}
-    assert ends == {"gone", "stopped", "recorded", "dismissed"}
+    assert ends == {"gone", "stopped", "recorded", "dismissed", "not-released"}
 
 
 def test_an_unbuilt_state_has_an_issue_and_no_alternative():
@@ -306,7 +306,7 @@ def test_revising(home):
 @pytest.mark.parametrize("state, want", [
     ("merged", "waiting"), ("asked", "waiting"), ("held", "waiting"), ("deploying", "deploying"), ("live", "live"),
     ("released", "live"), ("not-live", "not-live"), ("rolled-back", "rolled-back"), ("never", "none"),
-    ("closed", "none"), (None, "none"), ("odd", "odd")])
+    ("closed", "none"), ("unreleased", "unreleased"), (None, "none"), ("odd", "odd")])
 def test_change_fact(home, monkeypatch, state, want):
     cid = piped()
     monkeypatch.setattr(release, "of", lambda c: None if state is None else {"state": state})

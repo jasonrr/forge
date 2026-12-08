@@ -128,7 +128,7 @@ def notice(run_card, key, title, line):
 
 
 OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
-HEADER, NOW, LATER = "Release", "Release now", "Hold for later"
+HEADER, NOW, LATER, DONT = "Release", "Release now", "Hold for later", "Don't release"
 SHOWN = 20  # commits a request lists; the rest are counted
 DEPLOY_WAIT = 60 * 60  # s from the release to a passing check before it counts as failed
 RUN_GRACE = 5 * 60  # s to wait for a deploy run to appear; also the least time three failed checks span
@@ -369,13 +369,14 @@ def standing(repo, rec, refused=None):
         _, commits, _ = waiting(repo, rec["branch"], newest["sha"])
         entries = named(rec, commits)
         text = (f"**Release what is waiting ({len(entries)} change{'s' * (len(entries) != 1)})**\n\n{lines(entries)}"
-                f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}. To keep holding, do "
-                "nothing.")
+                f"\n\nThis moves {rec['branch']} to {rec['base']} as of PR #{newest['number']}.")
         if refused:
             text = f"The last release was refused: {refused}. {rec['branch']} is unchanged.\n\n" + text
         options = [{"label": NOW, "description": f"Moves {rec['branch']} to {rec['base']} as of PR "
-                                                 f"#{newest['number']}."}]
-        req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW]])
+                                                 f"#{newest['number']}."},
+                   {"label": DONT, "description": "Nothing is released. This request closes and does not come back "
+                                                  "for these changes."}]
+        req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW, DONT]])
     rec.update(standing=req["id"], refused=None)
     save(rec)
 
@@ -393,6 +394,7 @@ def after_merge(run):
 
 RELEASING = "🚀 Releasing\n{branch} moves to {base} as of PR #{n}."
 HELD = "⏸ Held for later\nIt waits with the other held changes."
+NOT_RELEASED = "Not released\nIt closes. The next merge asks again, and lists these too."
 
 
 def end(rid, outcome):
@@ -456,8 +458,17 @@ def settle_standing(repo, rec):
             save(rec)
             return
         outcome = "Out of date\nWhat is waiting changed. A new request follows."
+    elif value == DONT:
+        for c in rec["changes"]:  # every held change: a newer standing request replaces this one, so the human saw them all
+            if c["state"] == "held":
+                c.update(state="unreleased", decision=None)
+        save(rec)  # saved before the request ends: a replay after a crash finds nothing held and ends it the same way
+        decisions.transition(req["id"], ("answered",), "done", outcome=NOT_RELEASED)
+        rec["standing"] = None
+        save(rec)
+        return
     else:
-        outcome = "Not understood\nTap Release now."
+        outcome = "Not understood\nTap Release now or Don't release."
     if req is not None:
         decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
     rec["standing"] = None
@@ -465,7 +476,7 @@ def settle_standing(repo, rec):
     standing(repo, rec)
 
 
-WAITING = ("merged", "asked", "held")  # a merged change no release has carried yet
+WAITING = ("merged", "asked", "held", "unreleased")  # a merged change no release has carried yet
 FOLLOWED = ("following", "checking")  # a deploy still being followed
 
 
@@ -578,6 +589,8 @@ def refuse(repo, rec, change, why):
     """A release that did not move the branch: what it would have carried is held, and the standing request says why.
     A by-itself repo asks this way from now on: only a `merged` change is released by itself."""
     for c in upto(rec, change):
+        if c["state"] == "unreleased":
+            continue
         if c["request"]:
             stale(c["request"], f"Refused: {why}")
         c.update(state="held", decision=None)
@@ -1097,6 +1110,8 @@ def words(change):
     pr, branch, sha = f"PR #{change['number']}", change["branch"], change["sha"]
     if state == "held":
         return f"held:{sha}", f"⏸ {pr} merged · held for later", False
+    if state == "unreleased":
+        return f"unreleased:{sha}", f"⏸ {pr} merged · not released", False
     if state == "deploying":
         where = (f"merged · {branch} deploys" if branch == change["base"]
                  else f"released to {branch}" + (f" {progress.hm(d['moved_at'])}" if d.get("moved_at") else ""))

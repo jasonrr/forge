@@ -16,7 +16,7 @@ FACTS = {
     "build": ("none", "open", "waiting", "executing", "merged", "queued", "left-open", "sent-back", "ended"),
     # ^ its newest build request; waiting: at yolo the merge is chosen and waits for GitHub's checks
     "revising": ("yes", "no"),  # a send-back reached the agent and no review of a new head followed
-    "change": ("none", "waiting", "deploying", "live", "not-live", "rolled-back"),  # its release change
+    "change": ("none", "waiting", "unreleased", "deploying", "live", "not-live", "rolled-back"),  # its release change
     "review": ("due", "none"),  # due: a pull request waits for the coordinator's review
 }
 PIPE = ("P", "C", "D")
@@ -65,6 +65,7 @@ STATES = [
     row("merged", "human", None,
         {"card": HELD, "step": AFTER, "build": ("merged",), "change": ("none",)},
         {"card": HELD, "step": AFTER, "change": ("waiting", "rolled-back")}),
+    row("not-released", None, None, {"card": HELD, "step": AFTER, "change": ("unreleased",)}),
     # twice release.DEPLOY_WAIT: the release pass has its own limit first, so this tells only when that pass itself is not running
     row("releasing", "engine", 7200, {"card": HELD, "step": AFTER, "change": ("deploying",)}),
     row("live", "cleanup", None, {"card": HELD, "step": AFTER, "change": ("live",)}),
@@ -120,12 +121,15 @@ MOVES = [
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "
                                "exists, for a human tap as for the rule (issue #378)."),
     ("merged", "releasing", "Release now. The commit's CI run passed (issue #379); the move is a fast-forward."),
+    ("merged", "not-released", "A Don't release tap on the standing request. After: the change is unreleased and no standing request names it."),
+    ("not-released", "releasing", "A later release moved the deploy branch past its commit. After: the change is deploying."),
     ("merged", "gone", "No deploy branch: the cleanup pass, after its quiet time."),
     ("releasing", "live", "The deploy run ended and the live check passed, or there is none."),
     ("releasing", "not-live", "The deploy run failed, or the live check failed three times over five minutes."),
     ("not-live", "merged", "A roll back deployed. After: the change is rolled-back and waits to be released again."),
     ("not-live", "live", "A fix from another run deployed, and the live check passed."),
     ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
+    ("not-released", "gone", "The cleanup pass's own rules."),
     ("live", "gone", "The cleanup pass's own rules."),
     ("finished", "gone", "The cleanup pass's own rules."),
     ("finished-skipped", "gone", "The cleanup pass's own rules."),
@@ -142,7 +146,7 @@ WORDS = {"kind": "kind", "card": "run card", "launched": "launched", "step": "pi
 STEP = {**dict.fromkeys(("debug", "plan", "plan-review", "coder", "review", "branch-review", "branch-fix",
                          "branch-rereview", "conclude", "root-cause", "land"), "work"),
         "build": "build", "finished": "finished", "stopped": "stopped", "left": "left"}
-CHANGE = {"merged": "waiting", "asked": "waiting", "held": "waiting", "deploying": "deploying", "live": "live",
+CHANGE = {"merged": "waiting", "asked": "waiting", "held": "waiting", "unreleased": "unreleased", "deploying": "deploying", "live": "live",
           "released": "live", "not-live": "not-live", "rolled-back": "rolled-back", "never": "none", "closed": "none"}
 BUILD = {"open": "open", "answered": "open", "failed": "ended", "stale": "ended"}
 
