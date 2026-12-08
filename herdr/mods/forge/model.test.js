@@ -1000,3 +1000,19 @@ test("main.js reads each local agent terminal's forge.track label and uses it fo
   assert.match(main, /trackFor\(this\.data\.worktrees, this\.here\?\.cwd\) \?\? labelTrack\(this\.data\.worktrees, this\.trackLabels\[this\.here\?\.agent\]\)/);
   assert.equal((main.match(/await this\.loadTrackLabels\(/g) ?? []).length, 2); // refresh() and refreshHome()
 });
+
+test("a run's merged PR by a bot account goes to Done, not In progress (the ended session's row)", () => {
+  const now = Date.parse("2026-12-08T16:00:00Z");
+  const run = { backend: "files", card: "t_1", repo: "o/r", clone: "/r", branch: "muster/696", state: "ended", text: "Session ended", pr: "https://github.com/o/r/pull/697", at: 1, tasks: null, blocked: null, release: null };
+  const pr = { number: 697, title: "Bug", body: "", url: run.pr, state: "MERGED", headRefName: "muster/696", mergedAt: "2026-12-07T18:13:19Z", author: { login: "factory-bot" } };
+  const other = { ...pr, number: 698, url: "https://github.com/o/r/pull/698", headRefName: "fix/x", author: { login: "teammate" } };
+  const ts = tracks({ worktrees: [{ path: "/r", branch: "main", main: true }], prs: [pr, other], me: "jason", runs: [run], root: "/r", nwo: "o/r", now });
+  assert.deepEqual(ts.map((t) => t.pr.url), [run.pr]); // the run's PR stays; a teammate's still does not
+  const g = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: ts }], muster: { "": { runs: [run], requests: [] } }, now });
+  assert.deepEqual(g.find((x) => x.key === "flight")?.items ?? [], []);
+  assert.deepEqual(g.find((x) => x.key === "done").items.map((t) => t.pr.url), [run.pr]);
+});
+
+test("Home lists every author's merged PRs per repository, so a run's bot-made PR is seen", () => {
+  assert.doesNotMatch(readFileSync(new URL("./load.js", import.meta.url), "utf8"), /pl\("merged", \d+\), "--author"/);
+});

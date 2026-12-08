@@ -737,3 +737,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A refusal the table asks for (recommend while revising) can remove the only way out of a state → for every move you block, name the move that still leaves the state, or the run is stuck.
 - "Nudged" is not "the nudge arrived": a flag saved before a delivery that can fail makes the next step act on a message the agent never got → save the flag after the delivery is confirmed.
 - Reviewers who revert each fix in a scratch copy found branches no test pinned (an unread merge, a failed card post) → ask for a mutation table in every test review.
+
+## home-merged-run-in-progress (2026-12-08)
+
+- A Sandboxed run opens its pull request as the run's bot account, not as the human → a GitHub list filtered to `--author @me` never sees it merge, so Home kept the run under In progress; read every author, keep a bot's PR only when it is a run's own (`tracks()` in `herdr/mods/forge/model.js`). The engine side is #413.
