@@ -434,7 +434,7 @@ other questions (the channel, or `muster decisions answer`). The coordinator nev
 | `Release` | A change merged and `release_rule` is `ask-me` | `Release now` | Fast-forwards the deploy branch to that change's merge commit, releasing everything merged before it |
 | | | `Hold for later` | Releases nothing. The change joins the standing request |
 | `Release` | Changes are held ("Release what is waiting") | `Release now` | Releases up to the newest change the request names |
-| | | `Don't release` | Releases nothing. The request closes and does not come back for those changes. The next merge asks again and lists them |
+| | | `Don't release` | Releases nothing. The request closes and does not come back for those changes. A later release carries them |
 | `Root cause` | The debugger found why a release is not live | `Roll back` | The third choice, listed first, while that release can still be rolled back: reverts it, then releases and checks the revert. Nothing is built |
 | | | `Fix it`, or a typed note | Plans and builds a fix from the root cause |
 | | | `Leave it` | Ends there. The run stays not live |
