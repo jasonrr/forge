@@ -909,7 +909,7 @@ export default class Forge extends View {
   // Which view this copy is. mod.open:forge (the ⌘⇧N key) opens the overlay with props {overlay} only — verified live 2026-11-06.
   // A docked layout block from before this change gets no props at all: "moved".
   // Herdr's lifecycle hook (AGENTS.md "Cleanup"): this Home tab is going, so it no longer keeps the badge true. Another open Home copy sets it again on its next refresh (syncBadge).
-  async close() { if (this.route() === "home") setBadge(null); }
+  close() { if (this.route() === "home") setBadge(null); }
 
   route() {
     const p = props() ?? {};
