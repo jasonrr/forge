@@ -343,7 +343,11 @@ def shown(rec):
         req = decisions.load(rec["standing"]) if rec["standing"] else None
     except (FileNotFoundError, TypeError):
         return None
-    return req["release"]["sha"] if req and req["status"] in ("open", "answered") and not moved(rec, req) else None
+    if not req or req["status"] not in ("open", "answered") or moved(rec, req):
+        return None
+    if DONT not in (req.get("choices") or [[]])[0]:
+        return None  # made before Don't release existed: made again
+    return req["release"]["sha"]
 
 
 def moved(rec, req):
@@ -394,7 +398,7 @@ def after_merge(run):
 
 RELEASING = "🚀 Releasing\n{branch} moves to {base} as of PR #{n}."
 HELD = "⏸ Held for later\nIt waits with the other held changes."
-NOT_RELEASED = "Not released\nIt closes. The next merge asks again, and lists these too."
+NOT_RELEASED = "Not released\nIt closes. A later release carries these too."
 
 
 def end(rid, outcome):
@@ -458,7 +462,7 @@ def settle_standing(repo, rec):
             save(rec)
             return
         outcome = "Out of date\nWhat is waiting changed. A new request follows."
-    elif value == DONT:
+    elif value == DONT and not moved(rec, req):
         for c in rec["changes"]:  # every held change: a newer standing request replaces this one, so the human saw them all
             if c["state"] == "held":
                 c.update(state="unreleased", decision=None)
@@ -468,7 +472,8 @@ def settle_standing(repo, rec):
         save(rec)
         return
     else:
-        outcome = "Not understood\nTap Release now or Don't release."
+        outcome = ("Out of date\nWhat is waiting changed. A new request follows." if value == DONT
+                   else "Not understood\nTap Release now or Don't release.")
     if req is not None:
         decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
     rec["standing"] = None

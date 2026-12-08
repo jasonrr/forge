@@ -607,6 +607,28 @@ def test_dont_release_closes_the_standing_request_and_it_stays_closed(shipped):
     assert not [r for r in opened() if r["release"]["ask"] == "waiting"]
 
 
+def test_a_standing_request_made_before_dont_release_existed_is_made_again(shipped):
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    decisions.update(rid, choices=[["Release now"]])
+    release.releases()
+    new = release.load("o/r")["standing"]
+    assert new != rid and decisions.load(new)["choices"] == [[release.NOW, release.DONT]]
+    assert decisions.load(rid)["status"] == "stale"
+
+
+def test_dont_release_for_a_deploy_branch_that_changed_releases_nothing_and_asks_again(shipped):
+    shipped.branches["staging"] = ["c0"]
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    config.settings.update(deploy_branch=["o/r=staging"])
+    answer(rid, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == "held"
+    assert decisions.load(rid)["outcome"].startswith("Out of date")
+    assert decisions.load(release.load("o/r")["standing"])["release"]["branch"] == "staging"
+
+
 def test_the_next_merge_asks_again_and_a_release_carries_the_unreleased(shipped):
     held(shipped, "t_1", 7)
     held(shipped, "t_2", 9, "Import CSV")
