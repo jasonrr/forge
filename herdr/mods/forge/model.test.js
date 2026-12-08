@@ -1000,3 +1000,15 @@ test("main.js reads each local agent terminal's forge.track label and uses it fo
   assert.match(main, /trackFor\(this\.data\.worktrees, this\.here\?\.cwd\) \?\? labelTrack\(this\.data\.worktrees, this\.trackLabels\[this\.here\?\.agent\]\)/);
   assert.equal((main.match(/await this\.loadTrackLabels\(/g) ?? []).length, 2); // refresh() and refreshHome()
 });
+
+test("a run whose PR is in the merged list leaves In progress, even past Done's window (an ended session is not settled)", () => {
+  const run = { backend: "files", card: "t_1", repo: "o/r", clone: "/r", branch: "muster/696", state: "ended", text: "Session ended", pr: "https://github.com/o/r/pull/697", at: 1, tasks: null, blocked: null, release: null };
+  const row = { repository: { name: "r", nameWithOwner: "o/r" }, number: 697, title: "Bug", url: run.pr, closedAt: "2026-12-07T18:13:19Z", run: true };
+  const muster = { "": { runs: [run], requests: [] } }, lane = (g, k) => g.find((x) => x.key === k).items;
+  const day1 = homeGroups({ merged: [row], muster, now: Date.parse("2026-12-08T16:00:00Z") });
+  assert.deepEqual(lane(day1, "flight"), []);
+  assert.deepEqual(lane(day1, "done").map((t) => t.pr.url), [run.pr]);
+  const day30 = homeGroups({ merged: [row], muster, now: Date.parse("2027-01-06T16:00:00Z") });
+  assert.deepEqual([lane(day30, "flight"), lane(day30, "done")], [[], []]);
+  assert.equal(lane(homeGroups({ muster, now: Date.parse("2026-12-08T16:00:00Z") }), "flight").length, 1); // without the row: the bug this guards
+});

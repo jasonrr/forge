@@ -224,7 +224,7 @@ export default class Forge extends View {
   }
   live() {
     const mu = this.core.musterOf(this.on);
-    return tracks({ ...this.data, agents: agentRows(this.on, this.trackLabels), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
+    return tracks({ ...this.data, prs: this.core.prsWithRuns(this.on, this.data, this.root), agents: agentRows(this.on, this.trackLabels), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
   }
   // Start passes props.track. A key-opened pane (props {view:"track"}) resolves once from where the person was (this.here) and keeps that for its life (this.pinned).
   // Nothing is stored: localStorage is shared by every copy opened with the same props (one store file per mod + props, seen live 2026-11-20), so a stored pin

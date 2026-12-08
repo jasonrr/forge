@@ -737,3 +737,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A refusal the table asks for (recommend while revising) can remove the only way out of a state → for every move you block, name the move that still leaves the state, or the run is stuck.
 - "Nudged" is not "the nudge arrived": a flag saved before a delivery that can fail makes the next step act on a message the agent never got → save the flag after the delivery is confirmed.
 - Reviewers who revert each fix in a scratch copy found branches no test pinned (an unread merge, a failed card post) → ask for a mutation table in every test review.
+
+## home-merged-run-in-progress (2026-12-08)
+
+- A Sandboxed run opens its pull request as the run's bot account, not as the human → Home's merged lists, filtered to `--author @me`, never see it merge, and the run stayed under In progress. Dropping the author filter is wrong (a stranger's PR with the same branch name marks a worktree done, and the 100-row list sorts by creation): Home asks GitHub about each run's own PR by URL instead (`runMerged` in `herdr/mods/forge/load.js`). The engine side is #413.
+- A run's branch name is `muster/<issue>`, so the same name repeats across repositories and after a run ends → match a run to a repository by clone or nwo, and use only the newest run on a branch, before you give its PR to a worktree (`prsWithRuns` in `herdr/mods/forge/load.js`).
+- A PR's link changes when its repository is renamed, and Home keys on the link in three places (`homeGroups`, the @me search, `tracks()`) → a fix in one place shows the PR twice in another; two tries failed in review. See #418.
