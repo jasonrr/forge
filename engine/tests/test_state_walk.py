@@ -564,6 +564,29 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     assert state_of(ship["card"]) == "recommended"
 
 
+def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path, monkeypatch):
+    """#398: the revision ends at the head sent back only when the nudge reached the agent. Its session gone, the nudge is
+    not sent: the next stop opens the stalled wait card, and no review card is made for that head."""
+    import muster.publish as publish
+
+    sent_back_run(ship, tmp_path)
+    monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
+    stop_hook(ship, monkeypatch)
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))
+    typed = []
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text) or
+                        "Not sent: the agent's session is gone, so Muster did not send it")
+    ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"
+    adhoc.revised(run(ship))  # the clock starts
+    adhoc.revised(run(ship))  # the nudge, not sent
+    adhoc.revised(run(ship))  # still idle at h1
+    assert len(typed) == 1
+    assert not any(k.startswith(f"review:{ship['card']}:h1:") for k in ship["board"]["keys"])
+    assert adhoc.wait_says(runs.run_dir(ship["card"]), adhoc.STALLED)  # the human is asked
+    assert state_of(ship["card"]) == "asking"
+
+
 def blocked_revision(p, tmp_path, monkeypatch):
     """A sent-back role that ended its turn blocked: its run card stays done, a wait card asks the human."""
     from pathlib import Path

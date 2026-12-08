@@ -187,8 +187,13 @@ def stalled(run, directory, entry, why):
     if entry.get("nudge"):
         text = config.prompt("revision-nudge", request=entry["nudge"], why=json.dumps(why, ensure_ascii=True))
         failed = decisions.type_prompt(entry["nudge"], decisions.run_of(run["card"]), text)
-        if failed:  # the idle clock runs on: the human is told next
+        if failed:  # the idle clock runs on: with no nudge delivered, the human is told next (issue #398)
             runs.log(f"{run['card']} stalled: {failed}")
+        else:  # only a delivered nudge lets the next stop end the revision at the head sent back (stall)
+            path = directory / "idle.json"
+            idle = read_idle(path)
+            if idle.get("request") == entry["nudge"]:
+                core.save_json(path, {**idle, "delivered": True})
         return None
     events.open_wait(directory, as_link(run), f"{STALLED}{why.rstrip('.')}.", entry["key"])
     return runs.wait_card(directory)
@@ -251,8 +256,9 @@ def deliver(run, entry):
             close_note_wait(run, directory, event)  # a verified revision is not blocked
         # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
         # send-back a verified revision is a new review card, and that card is the one to ack.
-        # nudged once and still stopped at the head sent back: the revision ends with a review card for that head
-        review, why = decisions.rereview(card, run, again=event == "stalled" and not entry.get("nudge"))
+        # nudged once, the nudge delivered, and still stopped at the head sent back: the revision ends with a review card
+        # for that head. An undelivered nudge asks the human instead (issue #398)
+        review, why = decisions.rereview(card, run, again=event == "stalled" and entry.get("again", False))
         if why:
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
             if event == "stalled":
@@ -430,14 +436,16 @@ def stall(run, sent, agent):
     idle = read_idle(path)
     if idle.get("request") != sent["id"] or idle.get("seq") != seq:
         core.save_json(path, {"request": sent["id"], "seq": seq, "since": int(time.time()),
-                              "nudged": idle.get("request") == sent["id"] and idle.get("nudged", False)})
+                              "nudged": idle.get("request") == sent["id"] and idle.get("nudged", False),
+                              "delivered": idle.get("request") == sent["id"] and idle.get("delivered", False)})
         return
     if idle.get("paged") or time.time() - idle["since"] < IDLE_AFTER:
         return
     if events.status(card) != "done" or ended(run) is not None:
         core.save_json(path, {**idle, "since": int(time.time())})  # it can be reopened: look again after IDLE_AFTER
         return
-    runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"])
+    runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"],
+                 again=idle["nudged"] and idle.get("delivered", False))
     # After: a crash between the two queues it twice, and type_prompt types no text twice.
     core.save_json(path, {**idle, "since": int(time.time()), "nudged": True, "paged": idle["nudged"]})
     runs.drain(card)
