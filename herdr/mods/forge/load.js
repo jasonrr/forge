@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, sameRepo } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -134,9 +134,10 @@ export function createLoader(A) {
     // list holds, so a worktree still on a run's branch reads as merged at once. A newer run on a reused branch name hides the old run's PR.
     prsWithRuns(on, data) {
       const prs = data.prs ?? [], newest = new Map();
-      for (const r of this.musterOf(on)?.runs ?? []) if (!newest.has(r.branch) || newest.get(r.branch).at < r.at) newest.set(r.branch, r);
-      const ran = [...newest.values()].map((r) => r.pr && A.cache.get(`forge.gh.run-pr:${r.pr}`)?.data).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && data.nwo && p.url.includes(`github.com/${data.nwo}/pull/`) && newest.get(p.headRefName)?.pr === p.url);
-      return ran.length ? [...prs.filter((x) => !ran.some((p) => p.url === x.url)), ...ran.map((p) => ({ number: p.number, title: p.title, body: "", url: p.url, isDraft: false, state: "MERGED", headRefName: p.headRefName, mergedAt: p.mergedAt }))] : prs;
+      for (const r of this.musterOf(on)?.runs ?? []) if (sameRepo(r.repo, data.nwo) && (!newest.has(r.branch) || newest.get(r.branch).at < r.at)) newest.set(r.branch, r); // this repository's runs only: run branches are muster/<issue>, so names repeat across repositories
+      const ran = [...newest.values()].map((r) => r.pr && A.cache.get(`forge.gh.run-pr:${r.pr}`)?.data).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && newest.get(p.headRefName)?.pr === p.url);
+      const merged = (p) => ({ number: p.number, title: p.title, body: "", url: p.url, headRefName: p.headRefName, ...prs.find((x) => x.url === p.url), isDraft: false, state: "MERGED", mergedAt: p.mergedAt }); // a copy in the list keeps its body and author
+      return ran.length ? [...prs.filter((x) => !ran.some((p) => p.url === x.url)), ...ran.map(merged)] : prs;
     },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
