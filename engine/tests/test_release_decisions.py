@@ -435,6 +435,23 @@ def test_a_tap_merge_unconfirmed_then_read_queued_is_queued_with_no_card(world, 
     assert state(rid) == ("done", decisions.QUEUED) and fresh_cards(rid) == []
 
 
+def test_a_skipped_pipelines_merge_read_back_later_completes_the_runs_card(world, monkeypatch, told):
+    """As _merge does on a merge it reads back at once: the run card, blocked on its draft, completes for cleanup."""
+    from muster import adhoc, runs
+
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: "task 3")
+    monkeypatch.setattr(runs, "load", lambda run_card: {"repo": "acme/app", "run_card": run_card})
+    done = []
+    monkeypatch.setattr(adhoc, "complete", lambda run, pr: done.append((run["run_card"], pr)))
+    rid = build(world, {"action": "merge"})
+    see = blind_after_merge(world, monkeypatch)
+    decisions.execute(rid, f"cli:{os.getpid()}")
+    assert decisions.load(rid)["status"] == "executing" and done == []
+    see()
+    release.merges()
+    assert state(rid)[0] == "done" and done == [("t_1", {"url": URL, "state": "MERGED"})]
+
+
 def test_a_merge_the_rule_owned_recovered_while_github_cannot_be_read_waits(world, monkeypatch, told):
     rid = ruled(world)
     decisions.transition(rid, ("answered",), "executing", executing_boot="cli:999999")

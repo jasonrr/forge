@@ -1069,13 +1069,8 @@ def _merge(req, boot):
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head, run["repo"]), head))
-            if draft_ok:  # the run's card still blocks on its draft: complete it as a normal run's is, for cleanup
-                from . import adhoc, runs
-
-                try:
-                    adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
-                except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
-                    core.log("decisions", f"{rid}: merged, but the run's card was not completed: {caught}")
+            if draft_ok:
+                complete_skipped(req)
             if by_rule:
                 ruled_notice(req, head)
             return
@@ -1092,6 +1087,17 @@ def _merge(req, boot):
 
 
 QUEUED = "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet."
+
+
+def complete_skipped(req):
+    """A merged pipeline with skipped work: its run card still blocks on its draft, so complete it as a normal run's is,
+    for cleanup."""
+    from . import adhoc, runs
+
+    try:
+        adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
+    except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
+        core.log("decisions", f"{req['id']}: merged, but the run's card was not completed: {caught}")
 
 
 def fresh(req, why=None, waits=None):
@@ -1369,6 +1375,8 @@ def _recover(req):
         if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
             head = pr.get("headRefOid")
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head), head))
+            if skipped_pipeline(req["run_card"]):
+                complete_skipped(req)
             if by_rule:
                 ruled_notice(req, head)
             return
