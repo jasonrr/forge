@@ -1202,11 +1202,18 @@ def coder_step(run, state):
     except core.LaunchError as error:
         return stop(run, state, adhoc.said(error))
     try:
-        sandbox.run(task["verify"], run["worktree"], walls, directory, "verify")
+        sandbox.check(task["verify"], run["worktree"], walls, directory)
     except (core.CommandError, OSError) as error:
         publish.exclude_untracked(run)
-        tail = "\n".join("> " + line for line in str(error).strip().splitlines()[-40:])[:4000]
-        return fix(run, state, f"The check {task['verify']!r} failed. Its output ends:\n\n" + tail)
+        # A tail of both streams (issue 364): pytest prints its failures on stdout, the error's text holds stderr
+        # only. sandbox.output makes the cut: 40 lines, and 3900 characters, so with the "> " marks (2 on each of 40
+        # lines) the quote stays under 4000. It cuts each stream from its start and keeps "no answer in N s" first.
+        head = f"The check {task['verify']!r} failed. Its output ends:\n\n"
+        brief, short = (head + "\n".join("> " + line for line in sandbox.output(error, chars=chars).splitlines())
+                        for chars in (3900, max(600, 1400 - len(head))))
+        # The page has less room than the brief. A cut of the brief would lose one stream, so it gets its own cut.
+        state["short"] = {"of": brief, "text": short}
+        return fix(run, state, brief)
     publish.exclude_untracked(run)
     try:
         publish.publish(run, message=f"Task {task['n']}: {task['title']}"[:72], draft=True,
@@ -1300,11 +1307,11 @@ def branch_fix_step(run, state):
         return stop(run, state, adhoc.said(error))
     for task in (t for t in state["tasks"] if t["state"] == "done"):
         try:
-            sandbox.run(task["verify"], run["worktree"], walls, directory, "verify")
+            sandbox.check(task["verify"], run["worktree"], walls, directory)
         except (core.CommandError, OSError) as error:  # one fix round only: the human chooses
             publish.exclude_untracked(run)
             return stop(run, state, f"after the branch fix, the check of task {task['n']} failed: "
-                                    f"{adhoc.last_line(error)}", "branch-check")
+                                    f"{adhoc.verify_failure(run, error)}", "branch-check")
     publish.exclude_untracked(run)
     if state["rereview_base"] is None:
         state["rereview_base"] = publish.head(run)
@@ -1757,7 +1764,17 @@ def subject(state):
 
 def still_open(state):
     """The check output or the findings still open, as fix, plan_fix and branch_review_step saved them."""
-    return f"\n\nWhat is still wrong:\n{state['feedback'][:1500]}" if state.get("feedback") else ""
+    if not (feedback := state.get("feedback")):
+        return ""
+    short = state.get("short") or {}  # coder_step's cut of a failed check, used only while that check is what is open
+    return f"\n\nWhat is still wrong:\n{short['text'] if short.get('of') == feedback else feedback[:1500]}"
+
+
+def reason(run, why):
+    """A stop's why as a person reads it, capped (adhoc.said). The cap spares the path of a check's whole output."""
+    words = adhoc.whole_output(run)
+    before, found, after = why.partition(words)
+    return " ".join(filter(None, (adhoc.said(before), found, adhoc.said(after))))
 
 
 def what_stopped(run, state, why, code):
@@ -1776,7 +1793,7 @@ def what_stopped(run, state, why, code):
     elif code == "branch-unchanged":
         body = "the agent fixing the branch review's most serious findings changed nothing." + still_open(state)
     else:
-        body = adhoc.said(why)
+        body = reason(run, why)
     return f"{subject(state)}: {body}"
 
 
@@ -1862,7 +1879,7 @@ def page(run, state):
     try:  # bridged: when muster's gateway shows the question itself, the wait card pings no one a second time
         events.open_wait(runs.run_dir(card), adhoc.as_link(run),
                          "The root cause is ready to read: fix it or leave it." if state["step"] == "root-cause"
-                         else f"The pipeline stopped at {where(state)}: {adhoc.said(state['why'])}",
+                         else f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}",
                          f"{card}:pipeline:{state['request']}", bridged=True)
     except runs.ERRORS as error:  # the request is saved and stands
         runs.log(f"{card} pipeline: no wait card: {error}")

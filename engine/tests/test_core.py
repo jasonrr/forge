@@ -890,6 +890,67 @@ def test_a_command_error_never_carries_a_token():
     assert core.SECRET.sub("[redacted]", "highs_x token=ghp_abc") == "highs_x token=[redacted]"
 
 
+def test_a_command_error_keeps_the_commands_own_output_redacted_and_its_text_unchanged():
+    """Issue 364: a verify command prints its failures on stdout. The error keeps both streams for the verify
+    path (sandbox.check), and its text stays stderr only, as every other caller reads it."""
+    with pytest.raises(core.CommandError) as e:
+        core.run(["sh", "-c", "echo '1 failed, 3 passed'; echo ghp_ABCDEF0123; echo oops >&2; exit 1"])
+    assert e.value.stdout == "1 failed, 3 passed\n[redacted]\n"
+    assert e.value.stderr == "oops\n"
+    # argv[:3] holds the whole script, so the message's token is hidden too; stdout is not in the message
+    assert str(e.value) == "sh -c echo '1 failed, 3 passed'; echo [redacted]; echo oops >&2; exit 1: exit 1\noops"
+
+
+def test_a_command_error_made_by_hand_has_empty_output():
+    error = core.CommandError("gh issue create: printed no issue URL")
+    assert (str(error), error.stdout, error.stderr) == ("gh issue create: printed no issue URL", "", "")
+
+
+def test_a_timed_out_command_keeps_what_it_printed_before_it_hung():
+    """Issue 364: a check that prints its failure and then hangs. Its group is killed, then its output is read."""
+    with pytest.raises(core.CommandError) as e:
+        core.run(["sh", "-c", "echo 'FAILED x'; echo ghp_ABCDEF0123 >&2; sleep 30"], timeout=1)
+    assert str(e.value) == "sh -c echo 'FAILED x'; echo [redacted] >&2; sleep 30: no answer in 1 s"
+    assert (e.value.stdout, e.value.stderr) == ("FAILED x\n", "[redacted]\n")
+
+
+def test_a_timed_out_command_whose_grandchild_holds_the_pipes_still_ends(monkeypatch):
+    """A grandchild that left the group (setsid) keeps the pipes open: the read gives up after KILLED_WAIT."""
+    monkeypatch.setattr(core, "KILLED_WAIT", 1)
+    script = ("import os, time\nprint('FAILED x', flush=True)\n"
+              "if os.fork() == 0:\n    os.setsid()\n    time.sleep(5)\n    os._exit(0)\ntime.sleep(30)")
+    started = time.monotonic()
+    with pytest.raises(core.CommandError, match="no answer in 1 s") as e:
+        core.run([sys.executable, "-c", script], timeout=1)
+    assert time.monotonic() - started < 4
+    assert (e.value.stdout, e.value.stderr) == ("", "")
+
+
+def test_a_timed_out_command_killed_inside_a_character_keeps_what_it_printed():
+    """Python writes to a pipe in blocks, so the kill can cut a two-byte character in two. The failure printed first
+    must stay (issue 364): the cut byte becomes U+FFFD, and the error is still a CommandError."""
+    with pytest.raises(core.CommandError, match="no answer in 1 s") as e:
+        core.run(["sh", "-c", r"printf 'FAILED t.py::x\nok \342\234'; sleep 30"], timeout=1)
+    assert (e.value.stdout, e.value.stderr) == ("FAILED t.py::x\nok �", "")
+
+
+def test_a_failed_command_keeps_a_stdout_that_is_not_text():
+    with pytest.raises(core.CommandError) as e:
+        core.run(["sh", "-c", r"printf 'FAILED t.py::x\n\377\n'; exit 1"])
+    assert e.value.stdout == "FAILED t.py::x\n�\n"
+
+
+@pytest.mark.parametrize("script", [r"printf '\377'", r"printf '\377' >&2", r"printf '\377' >&2; exit 1"])
+def test_a_command_whose_returned_text_or_error_text_is_not_text_still_raises_unicode_decode_error(script):
+    """release.py reads these as "not text": what core.run returns, and the stderr in an error's text, stay strict."""
+    with pytest.raises(UnicodeDecodeError):
+        core.run(["sh", "-c", script])
+
+
+def test_run_still_turns_carriage_returns_into_newlines():
+    assert core.run(["sh", "-c", r"printf 'a\r\nb\rc\n'"]) == "a\nb\nc\n"
+
+
 # auto_approvers: a listed bot's own issue launches, briefed as a bug and never attributed to the approver
 
 
@@ -1003,7 +1064,7 @@ def fake_exit(monkeypatch):
             return False
 
         def communicate(self, timeout=None):
-            return '{"ok": false, "error": {"code": "x_y"}}', ""
+            return b'{"ok": false, "error": {"code": "x_y"}}', b""  # core.run reads bytes and decodes them
 
     monkeypatch.setattr(core.subprocess, "Popen", Exits)
 

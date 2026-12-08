@@ -15,6 +15,7 @@ import muster.adhoc as adhoc
 import muster.cli as cli
 import muster.config as config
 import muster.core as core
+import muster.decisions as decisions
 import muster.multiplexers as multiplexers
 import muster.multiplexers.herdr as herdr
 import muster.omp as omp
@@ -22,7 +23,9 @@ import muster.publish as publish
 import muster.roles as roles
 import muster.runs as runs
 import muster.sandbox as sandbox
-from tests.test_runs import CARD, PR, RUN, board, calls, clone, fire, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, PR, RUN, block_text, board, calls, clone, fire, run1  # noqa: F401 - fixtures
+
+REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
 
 
 @pytest.fixture
@@ -281,6 +284,105 @@ def test_a_failing_verify_publishes_nothing_and_stays_quiet(board, coder, monkey
     assert coder["steps"][-1] == "exclude_untracked"  # a failed check's output stays out of the next attempt
     assert not runs.pending(CARD)  # delivered: a turn end is not a page
     assert adhoc.finish(coder["run"]) == (None, "the verify command failed: 1 failed, 3 passed")
+
+
+def test_a_stop_that_does_not_publish_logs_why(board, coder, monkeypatch):
+    def fail(*args):
+        raise core.CommandError("srt --settings: exit 1\n1 failed,   3 passed")
+    monkeypatch.setattr(sandbox, "run", fail)
+    flush_stop(monkeypatch)
+    assert not runs.pending(CARD)  # still delivered: a turn end is not a page
+    assert f"{CARD} stop: not finished yet: the verify command failed: 1 failed, 3 passed" in runs.log_path().read_text()
+
+
+def test_a_stop_with_no_pull_request_yet_logs_why(board, run1, monkeypatch):
+    core.save_json(run1 / "run.json", RUN)
+    fire(monkeypatch, "stop")
+    runs.drain(CARD)
+    assert not runs.pending(CARD)
+    assert f"{CARD} stop: not finished yet: there is no open pull request yet" in runs.log_path().read_text()
+
+
+def printing(monkeypatch, script):
+    """The check is a real process that prints and fails: the real core.run on `sh -c`, with no srt."""
+    monkeypatch.setattr(sandbox, "run", lambda command, cwd, contract, directory, name: REAL_RUN(["sh", "-c", script]))
+
+
+def test_a_failing_verify_shows_its_real_failure_line_and_names_its_whole_output(board, coder, monkeypatch):
+    """Issue 364: pytest prints its failures on stdout, and the card said only "srt --settings ...: exit 1"."""
+    printing(monkeypatch, "echo 'FAILED tests/test_x.py::test_y'; echo '1 failed, 3 passed in 0.2s'; exit 1")
+    log = coder["dir"] / "verify.log"
+    assert adhoc.finish(coder["run"]) == (
+        None, f"the verify command failed: 1 failed, 3 passed in 0.2s (whole output: {log})")
+    assert "FAILED tests/test_x.py::test_y" in log.read_text()
+    assert "publish" not in coder["steps"] and coder["steps"][-1] == "exclude_untracked"
+
+
+def assert_hidden(text, log):
+    """The mask is whatever redacted it (Hermes writes ***), so pin what stays and what must not."""
+    assert "hunter2pw" not in text
+    assert text.startswith("the verify command failed: Error: connect")
+    assert "db.internal/app failed" in text
+    assert text.endswith(f"(whole output: {log})")
+
+
+def test_a_secret_in_the_failure_line_is_hidden_before_it_reaches_a_page(board, coder, monkeypatch):
+    printing(monkeypatch, "echo 'Error: connect postgres://admin:hunter2pw@db.internal/app failed'; exit 1")
+    pr, why = adhoc.finish(coder["run"])
+    assert_hidden(why, coder["dir"] / "verify.log")
+
+
+def test_a_verify_that_hangs_after_printing_still_says_it_hung(board, coder, monkeypatch):
+    """The check printed its progress, then hung: the page says it timed out, and shows what it printed last."""
+    monkeypatch.setattr(sandbox, "run", lambda command, cwd, contract, directory, name: REAL_RUN(
+        ["sh", "-c", "echo 'collected 40 items'; echo '....... [ 17%]'; sleep 30"], timeout=1))
+    log = coder["dir"] / "verify.log"
+    assert adhoc.finish(coder["run"]) == (
+        None, f"the verify command failed: no answer in 1 s; it printed: ....... [ 17%] (whole output: {log})")
+    assert "collected 40 items" in log.read_text()
+
+
+def test_a_verify_error_with_no_output_keeps_its_last_line_and_names_no_file(board, coder, monkeypatch):
+    def fail(*args):
+        raise core.CommandError("srt --settings /r/verify.srt.json: no answer in 300 s")
+    monkeypatch.setattr(sandbox, "run", fail)
+    assert adhoc.finish(coder["run"]) == (
+        None, "the verify command failed: srt --settings /r/verify.srt.json: no answer in 300 s")
+    assert not (coder["dir"] / "verify.log").exists()
+
+
+def test_a_session_end_block_hides_a_secret_from_the_check(board, coder, monkeypatch):
+    printing(monkeypatch, "echo 'Error: connect postgres://admin:hunter2pw@db.internal/app failed'; exit 1")
+    fire(monkeypatch, "session-end")
+    runs.drain(CARD)
+    said = "The agent's session ended without a finished pull request: "
+    text = block_text(board, CARD)
+    assert text.startswith(said)
+    assert_hidden(text.removeprefix(said).removesuffix("."), coder["dir"] / "verify.log")
+    assert "hunter2pw" not in json.dumps(board)
+
+
+def stop_a_revision(board, monkeypatch, nudge):
+    """A revision whose agent stays stopped on a failing check: nudge names the send-back, None asks the human."""
+    printing(monkeypatch, "echo '1 failed, 3 passed'; exit 1")
+    board["cards"][CARD] = "done"
+    runs.enqueue(CARD, "stalled", "the revision's agent is idle", nudge=nudge, again=False)
+    runs.drain(CARD)
+
+
+def test_a_revision_nudge_for_a_failed_check_names_no_file_the_agent_cannot_read(board, coder, monkeypatch):
+    typed, run = [], coder["run"]
+    core.save_json(coder["dir"] / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    stop_a_revision(board, monkeypatch, "r1")
+    [text] = typed
+    assert "1 failed, 3 passed (run the verify command yourself to see the whole output)" in text
+    assert "verify.log" not in text
+
+
+def test_the_humans_stalled_wait_for_a_failed_check_names_its_whole_output(board, coder, monkeypatch):
+    stop_a_revision(board, monkeypatch, None)
+    assert adhoc.wait_says(coder["dir"], f"1 failed, 3 passed (whole output: {coder['dir'] / 'verify.log'})")
 
 
 def test_a_blocked_note_stops_the_finish_before_anything_runs(board, coder):

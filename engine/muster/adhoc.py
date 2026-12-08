@@ -183,9 +183,11 @@ def close_note_wait(run, directory, event, always=False):
 
 def stalled(run, directory, entry, why):
     """A revision whose agent stays stopped (issue 167): its agent is told why once, then the human is."""
-    why = core.display(decisions.redact(why))  # it can hold a command's last line
+    # The agent cannot read muster's data dir (roles.hidden), so its nudge names no verify.log.
+    told = why.replace(whole_output(run), "(run the verify command yourself to see the whole output)")
+    why, told = (core.display(decisions.redact(text)) for text in (why, told))  # each can hold a command's last line
     if entry.get("nudge"):
-        text = config.prompt("revision-nudge", request=entry["nudge"], why=json.dumps(why, ensure_ascii=True))
+        text = config.prompt("revision-nudge", request=entry["nudge"], why=json.dumps(told, ensure_ascii=True))
         failed = decisions.type_prompt(entry["nudge"], decisions.run_of(run["card"]), text)
         if failed:  # the idle clock runs on: with no nudge delivered, the human is told next (issue #398)
             runs.log(f"{run['card']} stalled: {failed}")
@@ -269,8 +271,9 @@ def deliver(run, entry):
     pr, why = finish(run) if role else verify(run)
     if pr:
         return complete_report(run, pr) if "report" in pr else complete(run, pr)
-    if event == "stop":
-        return None  # a turn end is not success, and not a wait: the flush pages if it stays idle
+    if event == "stop":  # a turn end is not success, and not a wait: the flush pages if it stays idle
+        runs.log(f"{card} {event}: not finished yet: {why}")  # issue 364: as the done branch logs it
+        return None
     if event == "idle":
         events.open_wait(directory, as_link(run), f"{entry['detail']} and is not finished: {why}.", entry["key"])
         return runs.wait_card(directory)
@@ -552,6 +555,20 @@ def last_line(error):
     return said((str(error).strip().splitlines() or ["no output"])[-1])
 
 
+def whole_output(run):
+    """The words that end a failed check's text when sandbox.check kept its output."""
+    return f"(whole output: {runs.run_dir(run['card']) / 'verify.log'})"
+
+
+def verify_failure(run, error):
+    """A failed check, as a page shows it: the line that says why (sandbox.failure_line), else the error's last line,
+    then where its whole output is. The line is the check's own output, so a secret in it is hidden first
+    (core.display, as stalled and conflicts do), then it is capped (said)."""
+    line = said(core.display(decisions.redact(sandbox.failure_line(error) or last_line(error))))
+    log = runs.run_dir(run["card"]) / "verify.log"  # sandbox.check writes it only when the check printed something
+    return f"{line} {whole_output(run)}" if log.is_file() else line
+
+
 def blocked_reason(contract):
     """The first line of the role's blocked note ("(no reason given)" when empty), or None without one. Never
     through a symlink: muster can read what the role cannot, and this text reaches a chat."""
@@ -592,10 +609,10 @@ def finish(run):
     except core.LaunchError as error:
         return None, said(error)  # it can name a path the role made
     try:
-        sandbox.run(run["verify"], run["worktree"], contract, runs.run_dir(run["card"]), "verify")
+        sandbox.check(run["verify"], run["worktree"], contract, runs.run_dir(run["card"]))
     except (core.CommandError, OSError) as error:
         publish.exclude_untracked(run)
-        return None, f"the verify command failed: {last_line(error)}"
+        return None, f"the verify command failed: {verify_failure(run, error)}"
     publish.exclude_untracked(run)  # what the check wrote stays out of this commit and any later one
     try:
         publish.publish(run)

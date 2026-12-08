@@ -8,6 +8,7 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.core as core
+import muster.events as events
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.publish as publish
@@ -221,6 +222,38 @@ def test_a_p1_gets_one_fix_round_and_one_rereview(br):
     assert br["comments"][1][1].startswith("Re-review after the branch fix")
     s = state(br)
     assert s["step"] == "conclude" and s["sessions"][0]["tab"] == "handback" and len(br["commits"]) == 3
+
+
+def test_a_failing_check_after_the_fix_names_its_failure_line_and_its_whole_output(br):
+    """Issue 364: the page said only "srt --settings ...: exit 1" when the check printed its failures on stdout."""
+    built(br)
+    reviewed(br, ["p1"], [])
+    br["fail"] = core.CommandError("srt --settings /r/verify.srt.json: exit 1\n",
+                                   "FAILED tests/test_1.py::test_x\n1 failed in 0.1s\n", "")
+    settle(br)
+    [req] = requests(br)
+    log = runs.run_dir(br["card"]) / "verify.log"
+    assert (f"after the branch fix, the check of task 1 failed: 1 failed in 0.1s (whole output: {log})"
+            in req["questions"][0]["text"])
+    assert "FAILED tests/test_1.py::test_x" in log.read_text()
+
+
+def test_a_long_failure_line_does_not_cut_off_the_path_of_the_whole_output(br, monkeypatch):
+    """The reason is capped again on its way to the question and the wait card: the cap must spare the path."""
+    details, real = [], events.open_wait
+
+    def wait(git_dir, link, detail, *a, **kw):
+        details.append(detail)
+        return real(git_dir, link, detail, *a, **kw)
+    monkeypatch.setattr(events, "open_wait", wait)
+    built(br)
+    reviewed(br, ["p1"], [])
+    br["fail"] = core.CommandError("srt --settings /r/verify.srt.json: exit 1\n", "FAILED " + "x" * 400 + "\n", "")
+    settle(br)
+    [req] = requests(br)
+    words = f"(whole output: {runs.run_dir(br['card']) / 'verify.log'})"
+    assert f"FAILED {'x' * 100}" in req["questions"][0]["text"] and words in req["questions"][0]["text"]
+    assert details[-1].endswith(words)
 
 
 def test_a_failing_check_after_the_fix_stops_and_retry_restarts_the_fix_coder(br):
