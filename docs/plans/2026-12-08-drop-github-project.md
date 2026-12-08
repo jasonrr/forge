@@ -1,124 +1,112 @@
-# A launch adds the issue to the GitHub Project
+# muster drops the GitHub Project
 
-**Goal:** when a GitHub Project is configured, a run that starts for an issue adds the issue to the Project
-(when it is not an item yet) and then sets its Status. Today an issue that is not an item only gets the note
-`not in Project #<n>` and stays off the board (issue #405).
+**Goal:** delete muster's GitHub Project feature: no run reads or writes a GitHub Project, and the four
+`project_*` settings no longer exist (issue #405).
 
-**Design:** `docs/decisions/2026-12-08-launch-adds-issue-to-project.md`
+**Design:** `docs/decisions/2026-12-08-drop-github-project.md`
 
 **Branch:** `feat/p3-muster-launch-an-issue-that-is-not-in`
 
-**Verify the whole feature:** `bash scripts/test-engine.sh && (cd engine && uv run ruff check muster tests) && bash hooks/glossary.test.sh`
+**Verify the whole feature:** `bash scripts/test-engine.sh && (cd engine && uv run ruff check muster tests) && bash hooks/glossary.test.sh && bash hooks/standards.test.sh`
 
-Followed: `docs/learnings.md`, "muster: Project status (issue #3, 2026-10-08)": read the real `gh` JSON before
-writing a fake. Done on 2026-12-08 against a live Project: `gh project item-add <number> --owner <owner> --url
-<issue url> --format json` prints one JSON object with the keys `body`, `id`, `title`, `type`, `url`. For an
-issue that is already an item it prints the same `id` that `gh project item-list` gives, and adds nothing.
-Rules for `engine/`: `engine/AGENTS.md` (use `gh` before code of our own).
+Followed: `engine/AGENTS.md` (rules for every change under `engine/`); `docs/decisions/2026-10-07-muster-plugin.md`
+(its cut list already named the Project status move). `docs/learnings.md` section "muster: Project status" stays:
+it is history.
 
 ## Task 1
-**project_status adds the issue with item-add, then sets Status**
+**Delete the GitHub Project status move and its settings**
 
-**Exists because:** an issue that is not an item of the configured Project stays off the board when its run starts, and an issue past the first 300 items does too.
+**Exists because:** the human does not want muster tied to a GitHub Project; while the code stays, a launch for an issue still calls `gh project` and prints `project: ...` lines.
 
 **Model:** sonnet
 
 **Files:**
-- `engine/muster/intake.py`: function `project_status(repo, number)` only.
-- `engine/tests/test_core.py`: the fake `gh` in `fake_world`, the `PROJECT` constant, and the tests under the comment `# --- the GitHub Project status move ---`.
-- `docs/muster/setup.md`: the paragraph under the table of the heading `### GitHub Project status (optional)`.
+- `engine/muster/intake.py`, `engine/muster/adhoc.py`, `engine/muster/config.py`, `engine/plugin.yaml`
+- `engine/tests/test_core.py`, `engine/tests/test_config.py`, `engine/tests/test_pipeline_bug.py`
+- `docs/muster/setup.md`, `docs/muster/reference.md`
 
-**Interfaces:** `project_status(repo, number)` keeps its signature and its callers (`project_moved` in the same
-file, and the tick's issue launch in the same file). It still returns `None` when no Project is configured,
-`"field/option not found"`, or the Status value (for example `"In Progress"`). It no longer returns any
-`not in ...` string. It may still raise; both callers already turn an error into `project: failed: <why>`.
-Change neither caller. `engine/muster/adhoc.py` reaches it only through `intake.project_moved` and needs no change. `engine/tests/test_pipeline_bug.py` replaces `project_status` with a stub and needs no change.
+**Interfaces:** removed and given to nobody: `intake.project_status`, `intake.project_moved`, and the settings
+`project_owner`, `project_number`, `project_status_field`, `project_status_value`. Nothing replaces them.
+`engine/tests/test_core.py` may hold uncommitted edits from an earlier, abandoned task, all inside the section
+this task deletes: delete the section whatever its present text is.
 
 **Steps, test first:**
 
-1. In `engine/tests/test_core.py`, in the `PROJECT` constant, replace the whole `"item-list": {...}` entry (three items) with:
+1. In `engine/tests/test_config.py`, delete the two tests `test_require_rejects_a_half_set_project` and
+   `test_require_passes_with_no_project_or_a_whole_one`, each with its `@pytest.mark.parametrize` decorator.
+   In their place add:
 
    ```python
-       "item-add": {"id": "I_397", "type": "Issue", "title": "t", "body": "",
-                    "url": f"https://github.com/{REPO}/issues/397"},
+   def test_a_project_setting_is_no_longer_a_setting(tmp_path, monkeypatch):
+       monkeypatch.setenv("MUSTER_HOME", str(tmp_path))
+       monkeypatch.setattr(config, "standalone", config.standalone)  # load_file turns it on; this puts it back
+       (tmp_path / "config.toml").write_text('project_owner = "o"\nproject_number = 5\n')
+       with pytest.raises(config.ConfigError, match="unknown settings .*project_number.*project_owner"):
+           config.load_file()
    ```
 
-   The fake `gh` in `fake_world` needs no change: for every `gh project` call except `item-edit` it asserts
-   `argv[3:6] == ["5", "--owner", "jasonrr"]` and `argv[-2:] == ["--format", "json"]`, then returns
-   `json.dumps(project[argv[2]])`. The new call fits that shape, and a call of `item-list` now fails with `KeyError`.
+2. Run `bash scripts/test-engine.sh tests/test_config.py` and see the new test fail (the keys are still known).
 
-2. In `test_a_launch_moves_the_issue_to_in_progress_with_the_resolved_ids`, replace these two adjacent lines
-   `item_list = next(c for c in calls if c[:3] == ["gh", "project", "item-list"])` and
-   `assert item_list[item_list.index("-L") + 1] == "300"` with:
+3. In `engine/muster/config.py`: in `DEFAULTS`, delete the four lines for `"project_owner"`, `"project_number"`,
+   `"project_status_field"` and `"project_status_value"`. In `require()`, delete these six lines:
 
    ```python
-       [add] = [c for c in calls if c[:3] == ["gh", "project", "item-add"]]
-       assert add[6:8] == ["--url", f"https://github.com/{REPO}/issues/397"]
-       assert not [c for c in calls if c[:3] == ["gh", "project", "item-list"]]
+       number = settings["project_number"]
+       if settings["project_owner"] or number:  # half a Project would print a gh error on every card
+           if not isinstance(number, int) or isinstance(number, bool) or number <= 0:
+               missing.append("project_number")
+           missing += [k for k in ("project_owner", "project_status_field", "project_status_value")
+                       if not isinstance(settings[k], str) or not settings[k].strip()]
    ```
 
-3. Delete `test_an_issue_not_in_the_project_is_noted_and_the_launch_goes_on` and
-   `test_an_issue_past_the_300_item_cap_is_not_called_absent`. In the place of the first, add:
+4. In `engine/plugin.yaml`, delete the four lines that start `  project_owner:`, `  project_number:`,
+   `  project_status_field:` and `  project_status_value:`.
+
+5. In `engine/muster/intake.py`: delete the whole functions `project_status(repo, number)` and
+   `project_moved(repo, number, card)`. In the function that holds the line `at["step"] = "links"`, delete
+   the block after the `core.kanban("comment", card, f"{core.LINKS_PREFIX} " + ...)` line that starts with the
+   comment `# Never fails the launch: what happened is one card comment and one log line.` and ends with
+   `core.kanban("comment", card, f"project: {moved}")` (nine lines: the comment, `try`, `moved = project_status(repo, number)`,
+   `except`, `moved = f"failed: ..."`, `if moved:`, `print(...)`, `with contextlib.suppress(...)`, `core.kanban(...)`).
+   Keep whatever follows that block.
+
+6. In `engine/muster/adhoc.py`, delete these two lines (they are just before `return run`):
 
    ```python
-   def test_an_issue_not_in_the_project_is_added_then_moved(tmp_path, monkeypatch, project_on):
-       calls = []
-       added = {**PROJECT, "item-add": {**PROJECT["item-add"], "id": "I_new"}}
-       monkeypatch.setattr(core, "run", fake_world(tmp_path, calls, project=added)[0])
-       assert tick() == 0
-       [edit] = [c for c in calls if c[:3] == ["gh", "project", "item-edit"]]
-       assert edit[edit.index("--id") + 1] == "I_new"
-       assert project_comments(calls) == ["project: In Progress"]
-       assert [c for c in calls if c[:3] == ["herdr", "agent", "prompt"]] and not blocks(calls)
+       if issue is not None:
+           intake.project_moved(repo, issue, card)
    ```
 
-4. In `test_an_unknown_field_or_option_is_noted_never_a_crash`, after the line
-   `assert not [c for c in calls if c[:3] == ["gh", "project", "item-edit"]]`, add:
+7. In `engine/tests/test_core.py`: delete everything from the comment line
+   `# --- the GitHub Project status move ---...` up to, and not including, the line
+   `def test_an_issue_launch_asks_for_its_topic_before_subscribing_in_it(tmp_path, monkeypatch):`
+   (the `PROJECT` constant, `project_comments`, the `project_on` fixture and every test between), and keep two
+   blank lines before that `def`. In `fake_world`: remove the parameter `project=None` from the signature, and
+   delete this block:
 
    ```python
-       assert not [c for c in calls if c[:3] == ["gh", "project", "item-add"]]
+           if argv[:2] == ["gh", "project"] and project is not None:
+               if argv[2] == "item-edit":
+                   return ""
+               assert argv[3:6] == ["5", "--owner", "jasonrr"] and argv[-2:] == ["--format", "json"]
+               return json.dumps(project[argv[2]])
    ```
 
-5. In `test_a_failing_gh_project_is_one_card_line_and_never_blocks`, change `item-list` to `item-add` in both
-   places (the `fail_on` lambda and the `startswith` string), so the string is
-   `"project: failed: gh project item-add: exit 1"`.
+   The `raise AssertionError(argv)` after it stays, so any `gh project` call now fails a test.
 
-6. Run `bash scripts/test-engine.sh tests/test_core.py` and see the changed tests fail (the code still calls `item-list`).
+8. In `engine/tests/test_pipeline_bug.py`, delete the whole test
+   `test_a_run_tied_to_an_issue_moves_it_in_the_project_and_never_fails_for_it`.
 
-7. In `engine/muster/intake.py`, in `project_status`, replace everything from the line
-   `# ponytail: the first 300 items only, ...` to the end of the function with:
+9. In `docs/muster/setup.md`, delete the section from the heading `### GitHub Project status (optional)` up to,
+   and not including, the heading `### Using Orca`. In `docs/muster/reference.md`, delete the sentence
+   `The configured GitHub Project's Status is set as for an issue run.` and keep the paragraph's other text.
 
-   ```python
-       # item-add prints the item, new or already there (GitHub's add is safe to repeat), so the items are not searched.
-       url = f"https://github.com/{repo}/issues/{number}"
-       item = json.loads(core.run(["gh", "project", "item-add", *where, "--url", url, "--format", "json"]))
-       core.run(["gh", "project", "item-edit", "--project-id", project["id"], "--id", item["id"],
-                 "--field-id", field["id"], "--single-select-option-id", option["id"]])
-       return s["project_status_value"]
-   ```
+10. Run `grep -rn "project_status\|project_moved\|project_owner\|project_number\|gh\", \"project" engine/muster engine/tests engine/plugin.yaml docs/muster`.
+    The only hits allowed are in the new test of step 1. Then run `cd engine && uv run ruff check muster tests`
+    and fix what it reports (an import that is now unused, for example).
 
-   The lines above it (settings, `where`, `project`, `fields`, `field`, `option`, the `field/option not found`
-   return) stay as they are. Change the function's docstring to:
-
-   ```python
-       """Add the issue to the configured GitHub Project when it is not an item, and set its Status; one line saying
-       what happened, or None when unset. Ids are resolved every launch, never hard-coded."""
-   ```
-
-8. In `docs/muster/setup.md`, under `### GitHub Project status (optional)`, replace the paragraph that starts
-   "The move happens once" and ends "`gh auth refresh -s project`." with:
-
-   ```markdown
-   The move happens once, after the brief is delivered, and is never retried or allowed to block a launch.
-   An issue that is not yet an item of the Project is added to it first. The outcome is one card comment,
-   such as `project: In Progress` or `project: failed: <why>`. The `gh` login the tick uses needs the
-   `project` scope: `gh auth refresh -s project`.
-   ```
-
-9. Run `cd engine && uv run ruff check muster tests` and fix what it reports in the lines you changed.
-
-**Verify:** `bash scripts/test-engine.sh tests/test_core.py tests/test_pipeline_bug.py`
+**Verify:** `bash scripts/test-engine.sh tests/test_config.py tests/test_core.py tests/test_pipeline_bug.py`
 
 ## Not in this plan
 
-- A setting that turns the add off, and a different rule for manual and automatic runs: cut in the design.
+- A special message for an old `config.toml` that holds a `project_*` key: the existing unknown-settings error names the keys.

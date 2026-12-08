@@ -1,43 +1,43 @@
-# A launch adds the issue to the GitHub Project
+# muster drops the GitHub Project
 
-Issue: #405. Approved by Jason on 2026-12-08 (he chose "Add it, then set Status").
+Issue: #405. Approved by Jason on 2026-12-08, in his words: "what I actually want is to drop the dependency on
+the project. Muster already defines which repos are acceptable." He then chose "Remove it all". This replaces
+the first design of this branch (add the issue to the Project), which he rejected.
 
 ## Problem
 
-When a GitHub Project is configured (`project_owner`, `project_number`), a run that starts for an issue sets
-the issue's Status there. `project_status` in `engine/muster/intake.py` finds the issue's item with
-`gh project item-list -L 300`. When the issue is not an item of the Project, it returns
-`not in Project #<n>`, and the issue stays off the board. Seen on 2026-12-07 with issue #402: the run
-worked, and the board never showed it. An issue past the first 300 items gets the same result.
+muster has an optional feature: when `project_owner` and `project_number` are set, a run that starts for an
+issue sets the issue's Status in that GitHub Project. An issue that is not an item of the Project only gets a
+note (`not in Project #<n>`), seen on 2026-12-07 with issue #402. Jason does not want muster tied to a Project
+at all. The `repos` setting already says which repositories muster works on, and the Project never was a gate.
 
 ## Chosen approach
 
-In `project_status`, replace the `item-list` search with one call:
+Delete the feature. No run reads or writes a GitHub Project.
 
-    gh project item-add <number> --owner <owner> --url https://github.com/<repo>/issues/<n> --format json
+- `engine/muster/intake.py`: delete `project_status` and `project_moved`, and the block in the tick's issue
+  launch that calls `project_status`.
+- `engine/muster/adhoc.py`: delete the call of `intake.project_moved`.
+- `engine/muster/config.py` and `engine/plugin.yaml`: delete the four settings `project_owner`,
+  `project_number`, `project_status_field`, `project_status_value`, and their check in `config.require()`.
+- Tests: delete the Project tests and the fake `gh project` answers. Add one test: a `config.toml` that still
+  holds a `project_*` key is refused as an unknown setting.
+- Docs: delete the section "GitHub Project status (optional)" of `docs/muster/setup.md` and the Project
+  sentence of `docs/muster/reference.md`.
 
-Its JSON output has the item's `id`. GitHub's add is safe to repeat: for an issue that is already an item it
-returns that item. Then `item-edit` sets the Status with that id, as now.
+A choice made without asking: an old standalone `config.toml` with a `project_*` key is refused at start
+with the existing error `unknown settings [...]`, the same as any other unknown key. No special case is
+added. Jason's own `~/.muster/config.toml` had these keys; they were removed on 2026-12-08, before the merge
+(backup: `~/.muster/config.toml.before-drop-project`). A Hermes install ignores extra keys (`config.load`
+reads only known keys), so nothing breaks there.
 
-- It applies to both callers of `project_status`: the tick's issue launch and `project_moved`
-  (`muster launch --issue`, called from `engine/muster/adhoc.py`). One code path.
-- The field/option check stays before the add, so an unknown field or option adds nothing.
-- A failure still never blocks a launch: both callers already turn an error into one line,
-  `project: failed: <why>`. Nothing changes there.
-- The two "not in Project" results and the 300-item `ponytail:` comment are deleted.
-- Tests in `engine/tests/test_core.py`: the fake `gh` answers `item-add`; the two "not in" tests become
-  one test that an issue not on the board is added and then moved; the failing-`gh` test fails on
-  `item-add`; the first test asserts the `item-add` call in place of the `item-list` one.
-- `docs/muster/setup.md`, "GitHub Project status": say the issue is added when it is not an item, and
-  remove `project: not in Project #<n>` and the 300-item sentence.
-
-Followed: `docs/decisions/2026-10-07-muster-plugin.md` (the Project move is optional and never blocks).
+Followed: `docs/decisions/2026-10-07-muster-plugin.md`, whose cut list already named the Project status move.
 
 ## Cut and why
 
-- A setting to turn the add off: nobody asked for it. An empty `project_owner` already turns the feature off.
-- A different rule for manual and automatic runs: two code paths for no stated need.
-- Paging `item-list` past 300: the add makes the search unnecessary.
+- Adding the issue to the Project with `gh project item-add`: the first design, rejected by Jason.
+- Keeping the feature for automatic runs only: Jason chose to remove it all.
+- A message that tells the reader how to move off the old settings: the unknown-settings error names the keys.
 
 ## Open questions
 
