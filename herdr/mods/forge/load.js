@@ -8,9 +8,6 @@ export const GH_TTL = 60000; // gh results are cached across all forge views for
 export const DAY = 86400000;
 export const WARM = 30 * 60000;
 export const oneByOne = async (fs) => { const out = []; for (const f of fs) out.push(await f()); return out; }; // run thunks one at a time
-// A run's merged PR (runMerged's rows) as a PR of this repository's list, so a worktree still on the run's branch reads it as merged.
-const runPrs = (merged, data) => (data.nwo ? merged.filter((p) => p.run && p.headRefName && p.repository?.nameWithOwner === data.nwo && !(data.prs ?? []).some((x) => x.url === p.url))
-  .map((p) => ({ number: p.number, title: p.title, body: "", url: p.url, isDraft: false, state: "MERGED", headRefName: p.headRefName, mergedAt: p.closedAt })) : []);
 export const emptyData = () => ({ worktrees: [], docs: {}, prs: [], issues: [], ages: {}, ahead: {}, me: null, repoUrl: null, nwo: null, drafts: [] });
 // shared.json keys, per machine + repo root: the last loadRepo result, and the slim open-issue list. Every view paints from these first.
 // Issues belong to the GitHub repo, not the checkout: once the snapshot knows its name, every checkout of it (any machine, any clone) shares one list.
@@ -133,6 +130,14 @@ export function createLoader(A) {
       });
       return { rows, missing: got.filter((p) => p == null).length };
     },
+    // A repository's PR list, with the merged PR of the newest run on each branch (runMerged's cached answer) in place of any copy the
+    // list holds, so a worktree still on a run's branch reads as merged at once. A newer run on a reused branch name hides the old run's PR.
+    prsWithRuns(on, data) {
+      const prs = data.prs ?? [], newest = new Map();
+      for (const r of this.musterOf(on)?.runs ?? []) if (!newest.has(r.branch) || newest.get(r.branch).at < r.at) newest.set(r.branch, r);
+      const ran = [...newest.values()].map((r) => r.pr && A.cache.get(`forge.gh.run-pr:${r.pr}`)?.data).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && data.nwo && p.url.includes(`github.com/${data.nwo}/pull/`) && newest.get(p.headRefName)?.pr === p.url);
+      return ran.length ? [...prs.filter((x) => !ran.some((p) => p.url === x.url)), ...ran.map((p) => ({ number: p.number, title: p.title, body: "", url: p.url, isDraft: false, state: "MERGED", headRefName: p.headRefName, mergedAt: p.mergedAt }))] : prs;
+    },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
     async loadAgentKinds(on, call) {
@@ -237,7 +242,7 @@ export function createLoader(A) {
     homeModel() { // live: A.agents() changes re-render the view by themselves
       const repos = this.repos.map(({ root, on, data }) => {
         const ag = A.agents(on), mu = this.musterOf(on);
-        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: [...(data.prs ?? []), ...runPrs(this.found.merged, data)], agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
+        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: this.prsWithRuns(on, data), agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
       const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
       return homeGroups({ repos, muster, ...this.found });

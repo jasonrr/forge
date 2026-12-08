@@ -425,3 +425,14 @@ test("runMerged: a closed PR is asked again (it can reopen), an unread one is co
   assert.deepEqual(lane("flight").map((t) => t.branch), ["b"]); // the run whose PR gh could not read stays where it was
   assert.deepEqual(lane("done").map((t) => [t.path, t.pr.url]), [["/h/muster-696", run.pr]]);
 });
+
+test("prsWithRuns: the newest run's merged PR replaces an open copy; a newer run on the same branch name hides the old PR", async () => {
+  const f = fake(), L = createLoader(f.A), url = "https://github.com/o/r/pull/7";
+  f.store.set("forge.gh.run-pr:" + url, { at: Date.now(), data: { url, number: 7, title: "Bug", state: "MERGED", mergedAt: "2026-12-07T18:13:19Z", headRefName: "muster/696" } });
+  const old = { branch: "muster/696", pr: url, at: 1 }, data = { nwo: "o/r", prs: [{ url, number: 7, state: "OPEN", headRefName: "muster/696" }] };
+  L.musterOf = () => ({ runs: [old], requests: [] });
+  assert.deepEqual(L.prsWithRuns(null, data).map((p) => [p.url, p.state]), [[url, "MERGED"]]);
+  L.musterOf = () => ({ runs: [old, { branch: "muster/696", pr: null, at: 2 }], requests: [] });
+  assert.deepEqual(L.prsWithRuns(null, data), data.prs);
+  assert.deepEqual(L.prsWithRuns(null, { ...data, nwo: "o/other" }), data.prs);
+});
