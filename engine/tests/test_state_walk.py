@@ -1009,6 +1009,35 @@ def test_a_finished_skipped_run_in_a_deploy_repo_is_never_enrolled_and_gone(skip
     never_released(rship, "gone")
 
 
+def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_its_card_was_not_completed(skipped, rship,
+                                                                                                   tmp_path, monkeypatch):
+    """#378: muster's own Merge tap merged a run finished with skipped work, and completing its card raised (only logged,
+    nothing retries it). The run reads merged with its card still blocked: it is enrolled and asked about once, and
+    cleanup keeps it until its release settles. The hand merges of #395 stay out: they made no build request."""
+    recommend(rship, tmp_path)
+    real, raised = adhoc.complete, []
+
+    def complete(run, pr):
+        if not raised:
+            raised.append(run["card"])
+            raise core.CommandError("the board could not be written")
+        return real(run, pr)
+    monkeypatch.setattr(adhoc, "complete", complete)
+    import muster.publish as publish
+
+    monkeypatch.setattr(publish, "ready", lambda run: rship["gh"].prs[PR].update(isDraft=False))  # FakeGh has no pr ready
+    tap(rship, "merge")
+    assert raised == [rship["card"]] and rship["board"]["cards"][rship["card"]] == "blocked"
+    assert state_of(rship["card"]) == "merged"
+    gh, sweep = cleaner(rship, monkeypatch, "merged")
+    assert kept(sweep) == {"merged"}  # not enrolled yet: release.awaited holds it
+    release.releases()
+    release.releases()
+    asked_ = [r for r in decisions.for_run_card(rship["card"], "question") if r.get("release")]
+    assert len(asked_) == 1 and asked_[0]["release"]["ask"] == "release" and release.of(rship["card"])
+    assert kept(sweep) == {"merged"}  # its Release question is open: the release is not settled
+
+
 def test_not_live_to_gone_after_leave_it(not_live, monkeypatch):
     gh, sweep = cleaner(not_live, monkeypatch, "merged")
     release.ended(RUN_DEPLOY, "left")  # the answer Leave it: the code's Dismiss it (issue #385)

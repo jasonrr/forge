@@ -191,6 +191,15 @@ def awaited(run_card, repo):
     return False
 
 
+def tapped(run_card):
+    """Whether muster merged the run's pull request: its newest build request reads merged (states.build_fact). A run
+    finished with skipped work keeps its card blocked when completing it after the merge raised
+    (decisions.complete_skipped only logs it), and it still reads merged and is released (#378)."""
+    from . import states  # lazy: states imports this module's neighbours
+
+    return states.build_fact(None, decisions.for_run_card(run_card)) == "merged"
+
+
 def answered(rid):
     """(request, value) of a held question: value is its one answer once answered, None while it is open. (None, None)
     when it ended unanswered. As pipeline.answer reads its own request."""
@@ -233,8 +242,8 @@ def discover(repo, rec):
     began (`merged`), or anything else (`closed`), a run with no pull request too. One still open is read again next
     pass. Every run card that reads done is enrolled in the end, so release.awaited never holds cleanup for good. A
     stopped run, or one finished with skipped work, is never enrolled, merged by hand or not: its change goes out with
-    the next release (#395)."""
-    done = {c["id"] for c in status.cards() if c["status"] == "done"}
+    the next release (#395). One muster's Merge tap merged is (tapped), its card done or not (#378)."""
+    done = {c["id"] for c in status.cards() if c["status"] == "done" or c["status"] == "blocked" and tapped(c["id"])}
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
         if run["repo"].lower() != repo.lower() or card not in done or card in known:

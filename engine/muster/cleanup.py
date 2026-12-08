@@ -874,8 +874,9 @@ def vanished(run_card, link):
     if any(pr.get("state") == "open" for pr in pull_requests(link["repo"], link["branch"])):
         raise NotReady(f"a pull request from {link['branch']} is open")
     owner_free(run_card)
-    # a done card the release pass has not enrolled yet; it never enrolls a stopped or finished-skipped run (#395)
-    if standing == "done" and release.awaited(run_card, link["repo"]):
+    # a done card the release pass has not enrolled yet; it never enrolls a stopped or finished-skipped run (#395), but
+    # does one muster's Merge tap merged whose card stayed blocked (#378)
+    if (standing == "done" or release.tapped(run_card)) and release.awaited(run_card, link["repo"]):
         raise NotReady("its release is not settled")
 
 
