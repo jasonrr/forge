@@ -208,3 +208,12 @@ def test_the_output_gives_each_stream_its_share_of_the_characters():
     assert len(text) <= 4000 and text.startswith("no answer in 300 s\n")
     assert "\n1 failed in 0.1s\n" in text and text.endswith("\nError: boom on stderr")
     assert len(sandbox.output(core.CommandError("x" * 5000))) == 4000
+
+
+def test_the_output_hides_a_secret_before_the_cut():
+    """A cut that takes the start of a URL leaves a password that no later pass can see: hide it first."""
+    text = "Error: connect postgres://admin:Zq9hunter2pw@db.internal/app\n" + "z" * 100 + "\n"
+    for error in (core.CommandError("srt: exit 1", stdout=text), core.CommandError("srt: exit 1", stderr=text),
+                  core.CommandError(text)):  # no output: the error's own text is cut
+        for chars in range(100, 180):  # every place the cut can land in the first line
+            assert "hunter2" not in sandbox.output(error, chars=chars)

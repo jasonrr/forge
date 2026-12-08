@@ -10,7 +10,7 @@ import shlex
 import shutil
 from pathlib import Path
 
-from . import config, core
+from . import config, core, redact
 
 # The worktree's own tool folders (role_prepare installs them there), first on PATH for the verify command here and
 # for the role pane's Claude (multiplexers.clean_env): a command finds the same program in both.
@@ -117,10 +117,11 @@ def output(error, lines=40, chars=4000):
     N s" first after a timeout, then stdout's tail, then stderr's tail. Each stream gets half of the lines and half of
     the characters, and a stream that needs less gives the rest to the other. Each stream is cut from its start, so
     its last lines stay: 45 warnings on stderr, or long lines on stdout, cannot push a failure out (issue 364). With
-    no output (a missing runtime, an error muster made): the end of the error's text."""
-    out, err = ((getattr(error, stream, "") or "").strip("\n").splitlines() for stream in ("stdout", "stderr"))
+    no output (a missing runtime, an error muster made): the end of the error's text. Secrets are hidden in each whole
+    text before the cut: a cut can take the part that shows what a secret is, such as the start of a URL."""
+    out, err = (redact.secrets(getattr(error, stream, "")).strip("\n").splitlines() for stream in ("stdout", "stderr"))
     if not "".join(out + err).strip():
-        return tail("\n".join(str(error).strip().splitlines()[-lines:]), chars)
+        return tail("\n".join(redact.secrets(error).strip().splitlines()[-lines:]), chars)
     head = [hung(error)] if hung(error) else []
     room = lines - len(head)
     keep_err = min(len(err), max(room // 2, room - len(out)))
