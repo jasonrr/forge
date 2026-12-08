@@ -271,8 +271,9 @@ def deliver(run, entry):
     pr, why = finish(run) if role else verify(run)
     if pr:
         return complete_report(run, pr) if "report" in pr else complete(run, pr)
-    if event == "stop":
-        return None  # a turn end is not success, and not a wait: the flush pages if it stays idle
+    if event == "stop":  # a turn end is not success, and not a wait: the flush pages if it stays idle
+        runs.log(f"{card} {event}: not finished yet: {why}")  # issue 364: as the done branch logs it
+        return None
     if event == "idle":
         events.open_wait(directory, as_link(run), f"{entry['detail']} and is not finished: {why}.", entry["key"])
         return runs.wait_card(directory)

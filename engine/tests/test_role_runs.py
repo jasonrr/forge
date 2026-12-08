@@ -286,6 +286,23 @@ def test_a_failing_verify_publishes_nothing_and_stays_quiet(board, coder, monkey
     assert adhoc.finish(coder["run"]) == (None, "the verify command failed: 1 failed, 3 passed")
 
 
+def test_a_stop_that_does_not_publish_logs_why(board, coder, monkeypatch):
+    def fail(*args):
+        raise core.CommandError("srt --settings: exit 1\n1 failed,   3 passed")
+    monkeypatch.setattr(sandbox, "run", fail)
+    flush_stop(monkeypatch)
+    assert not runs.pending(CARD)  # still delivered: a turn end is not a page
+    assert f"{CARD} stop: not finished yet: the verify command failed: 1 failed, 3 passed" in runs.log_path().read_text()
+
+
+def test_a_stop_with_no_pull_request_yet_logs_why(board, run1, monkeypatch):
+    core.save_json(run1 / "run.json", RUN)
+    fire(monkeypatch, "stop")
+    runs.drain(CARD)
+    assert not runs.pending(CARD)
+    assert f"{CARD} stop: not finished yet: there is no open pull request yet" in runs.log_path().read_text()
+
+
 def printing(monkeypatch, script):
     """The check is a real process that prints and fails: the real core.run on `sh -c`, with no srt."""
     monkeypatch.setattr(sandbox, "run", lambda command, cwd, contract, directory, name: REAL_RUN(["sh", "-c", script]))
