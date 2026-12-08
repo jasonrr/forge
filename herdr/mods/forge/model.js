@@ -86,7 +86,7 @@ export const releaseWord = (state) => ({ held: "held for later", deploying: "dep
 export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
 export const ownsTree = (r, merged) => runLive(r) && (!merged || r.state === "deploying");
-const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 const asks = (requests, run) => (requests ?? []).filter((q) => q.run_card === run.card && q.backend === run.backend);
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).

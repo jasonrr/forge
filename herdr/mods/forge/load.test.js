@@ -389,3 +389,55 @@ test("openAgent gives back the adapter's result, and its failure", async () => {
   const bad = fake(undefined, { openAgent: async () => { throw new Error("no window"); } });
   await assert.rejects(createLoader(bad.A).openAgent("/w", "hello", { agent }), /no window/);
 });
+
+test("runMerged: asks GitHub for each run's own PR by URL, returns the merged ones as search rows, keeps a merged answer", async () => {
+  const urls = ["https://github.com/o/r/pull/7", "https://github.com/o/r/pull/8"];
+  const f = fake((cmd, args) => cmd === "gh" && args[0] === "pr" && args[1] === "view"
+    ? ok(args[2].endsWith("/7") ? { url: args[2], number: 7, title: "Bug", state: "MERGED", mergedAt: "2026-12-07T18:13:19Z", headRefName: "muster/0" } : { url: args[2], number: 8, title: "Open", state: "OPEN", mergedAt: null })
+    : bad);
+  const L = createLoader(f.A);
+  L.repos = [{ root: "/r", on: null }];
+  L.musterOf = () => ({ runs: urls.map((pr, i) => ({ branch: "muster/" + i, pr })).concat([{ branch: "x", pr: null }]), requests: [] });
+  assert.deepEqual(await L.runMerged(), { rows: [{ repository: { name: "r", nameWithOwner: "o/r" }, number: 7, title: "Bug", url: urls[0], closedAt: "2026-12-07T18:13:19Z", headRefName: "muster/0", run: true }], missing: 0 });
+  assert.equal(f.calls.length, 2);
+  const at = f.store.get("forge.gh.run-pr:" + urls[0]).at;
+  f.store.set("forge.gh.run-pr:" + urls[0], { ...f.store.get("forge.gh.run-pr:" + urls[0]), at: at - 2 * load.GH_TTL });
+  f.store.set("forge.gh.run-pr:" + urls[1], { ...f.store.get("forge.gh.run-pr:" + urls[1]), at: at - 2 * load.GH_TTL });
+  await L.runMerged();
+  assert.deepEqual(f.calls.slice(2).map((c) => c.args[2]), [urls[1]]); // the merged one is not asked again; the open one is
+});
+
+test("runMerged: a closed PR is asked again (it can reopen), an unread one is counted missing; a worktree on a merged run's branch is Done, once", async () => {
+  let state = "CLOSED";
+  const f = fake((cmd, args) => (args[2].endsWith("/9") ? bad : ok({ url: args[2], number: 7, title: "Bug", state, mergedAt: state === "MERGED" ? "2026-12-07T18:13:19Z" : null, headRefName: "muster/696" })));
+  const L = createLoader(f.A);
+  L.repos = [{ root: "/r", on: null, data: { ...load.emptyData(), nwo: "o/r", worktrees: [{ path: "/r", branch: "main", main: true }, { path: "/h/muster-696", branch: "muster/696", main: false }] } }];
+  const run = { backend: "files", card: "t_1", repo: "o/r", clone: "/r", branch: "muster/696", state: "ended", text: "", pr: "https://github.com/o/r/pull/7", at: 1, tasks: null, blocked: null, release: null };
+  L.musterOf = (m) => (m ? null : { runs: [run, { ...run, card: "t_2", branch: "b", pr: "https://github.com/o/r/pull/9" }], requests: [] });
+  assert.deepEqual(await L.runMerged(), { rows: [], missing: 1 });
+  const k = "forge.gh.run-pr:" + run.pr;
+  f.store.set(k, { ...f.store.get(k), at: f.store.get(k).at - 2 * load.GH_TTL });
+  state = "MERGED";
+  const { rows } = await L.runMerged();
+  assert.equal(rows.length, 1);
+  L.found = { assigned: [], paused: [], merged: rows };
+  const g = L.homeModel(), lane = (key) => g.find((x) => x.key === key).items;
+  assert.deepEqual(lane("flight").map((t) => t.branch), ["b"]); // the run whose PR gh could not read stays where it was
+  assert.deepEqual(lane("done").map((t) => [t.path, t.pr.url]), [["/h/muster-696", run.pr]]);
+});
+
+test("prsWithRuns: the newest run's merged PR replaces an open copy; a newer run on the same branch name hides the old PR", async () => {
+  const f = fake(), L = createLoader(f.A), url = "https://github.com/o/r/pull/7";
+  f.store.set("forge.gh.run-pr:" + url, { at: Date.now(), data: { url, number: 7, title: "Bug", state: "MERGED", mergedAt: "2026-12-07T18:13:19Z", headRefName: "muster/696" } });
+  const old = { branch: "muster/696", pr: url, at: 1, repo: "o/r" }, data = { nwo: "o/r", prs: [{ url, number: 7, state: "OPEN", headRefName: "muster/696" }] };
+  L.musterOf = () => ({ runs: [old], requests: [] });
+  assert.deepEqual(L.prsWithRuns(null, data).map((p) => [p.url, p.state]), [[url, "MERGED"]]);
+  L.musterOf = () => ({ runs: [old, { branch: "muster/696", pr: null, at: 2, repo: "o/r" }], requests: [] });
+  assert.deepEqual(L.prsWithRuns(null, data), data.prs);
+  assert.deepEqual(L.prsWithRuns(null, { ...data, nwo: "o/other" }), data.prs);
+  L.musterOf = () => ({ runs: [{ ...old, repo: "o/old-name", clone: "/r" }], requests: [] }); // a renamed repository: origin still has the old name
+  assert.equal(L.prsWithRuns(null, data, "/r")[0].state, "MERGED");
+  L.musterOf = () => ({ runs: [old, { branch: "muster/696", pr: null, at: 2, repo: "o/other" }], requests: [] }); // the same branch name in another repository
+  const full = { ...data.prs[0], body: "Closes #12", author: { login: "bot" } };
+  assert.deepEqual(L.prsWithRuns(null, { ...data, prs: [full] }), [{ title: "Bug", ...full, isDraft: false, state: "MERGED", mergedAt: "2026-12-07T18:13:19Z" }]);
+});
