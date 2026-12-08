@@ -135,7 +135,7 @@ export function createLoader(A) {
     prsWithRuns(on, data, root) {
       const prs = data.prs ?? [], newest = new Map();
       for (const r of this.musterOf(on)?.runs ?? []) if (((root && r.clone === root) || sameRepo(r.repo, data.nwo)) && (!newest.has(r.branch) || newest.get(r.branch).at < r.at)) newest.set(r.branch, r); // this repository's runs only: run branches are muster/<issue>, so names repeat across repositories
-      const ran = [...newest.values()].map((r) => r.pr && A.cache.get(`forge.gh.run-pr:${r.pr}`)?.data).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && newest.get(p.headRefName)?.pr === p.url);
+      const ran = [...newest.values()].map((r) => { const p = r.pr && A.cache.get(`forge.gh.run-pr:${r.pr}`)?.data; return p?.state === "MERGED" && p.mergedAt ? { ...p, headRefName: r.branch } : null; }).filter(Boolean); // the answer for this run's own PR link (gh gives back the new link after a rename)
       const merged = (p) => ({ number: p.number, title: p.title, body: "", url: p.url, headRefName: p.headRefName, ...prs.find((x) => x.url === p.url), isDraft: false, state: "MERGED", mergedAt: p.mergedAt }); // a copy in the list keeps its body and author
       return ran.length ? [...prs.filter((x) => !ran.some((p) => p.url === x.url)), ...ran.map(merged)] : prs;
     },
