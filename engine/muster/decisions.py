@@ -250,8 +250,7 @@ def rereview(run_card, run=None):
     from . import adhoc  # adhoc imports events, which imports decisions
 
     sent = sendback.delivered(for_run_card(run_card, "feedback"))
-    # run state: recommended -> finished (muster/states.py); an outside push leaves no review card, issue #377
-    if not sent:
+    if not sent:  # an outside push with no send-back gets its review card from obsolete()
         return None, None
     run = run or run_of(run_card)
     if not Path(run.get("worktree") or "/nonexistent").is_dir():
@@ -333,7 +332,17 @@ def obsolete(req):
         core.log("decisions", f"{req['id']}: pull request unreadable, shown anyway: {caught}")
         return None
     if req["kind"] == "build":
-        return refusal(req["run"], req["pr"], pr, req["head"], draft_ok=bool(skipped_pipeline(req["run_card"])))
+        draft_ok = bool(skipped_pipeline(req["run_card"]))
+        why = refusal(req["run"], req["pr"], pr, req["head"], draft_ok=draft_ok)
+        if why and not refusal(req["run"], req["pr"], pr, pr.get("headRefOid"), draft_ok=draft_ok):
+            try:  # the run's own pull request at a head pushed from outside: the coordinator reviews that head
+                sent = sendback.delivered(for_run_card(req["run_card"], "feedback"))
+                review_card(req["run_card"], req["run"], req["pr"], pr["headRefOid"], 1 + len(sent),
+                            "The pull request moved: a commit was pushed with no send-back.")
+            except (OSError, ValueError, core.CommandError) as caught:  # kept open: the next check posts it
+                core.log("decisions", f"{req['id']}: no review card for the moved head yet: {caught}")
+                return None
+        return why
     return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
 
 

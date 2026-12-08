@@ -385,7 +385,6 @@ def revised(run):
         return
     requests = decisions.for_run_card(card)
     sent = next(iter(sendback.delivered(requests)), None)
-    # run state: recommended -> finished (muster/states.py); an outside push leaves no review card, issue #377
     if not sent:
         return
     git, head, tip = branch_heads(run)

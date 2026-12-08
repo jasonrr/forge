@@ -494,8 +494,7 @@ def test_a_run_s_own_merge_ends_merged_in_one_call(yship):
 
 # -- a push from outside, a revision ---------------------------------------------------------------------------------
 
-# issue #377: the stale request ends, and no review card for the pushed head is made
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="issue #377: an outside push leaves no review card")
+@walks("recommended", "finished")
 def test_recommended_to_finished_by_an_outside_push(ship, tmp_path):
     import muster.inbox as inbox
 

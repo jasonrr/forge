@@ -1,7 +1,6 @@
 """Tests that end in an illegal mix of run facts (docs/decisions/2026-12-07-one-run-state.md).
 
-KNOWN maps a test's node id to (the issue number, the facts of the mix it is listed for) for a hole the design lists (#377 a stale build request and no new
-review card, #378, #380, #381 a run card moved by hand, #382, #383 a queued merge, #384, #385, #386, #391 a crash between completing the run card and saving the step): muster's own
+KNOWN maps a test's node id to (the issue number, the facts of the mix it is listed for) for a hole the design lists (#380, #381 a run card moved by hand, #382, #383 a queued merge, #384, #385, #386, #391 a crash between completing the run card and saving the step): muster's own
 functions drove the test there. The fix for an issue removes its KNOWN lines; a test that stops ending illegal fails
 until its line is gone.
 

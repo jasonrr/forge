@@ -1580,11 +1580,14 @@ def test_recommend_design_refuses_a_version_the_human_already_answered(world, tm
     ("feedback", {"headRefOid": "b" * 40}, None),  # a send-back still applies to a revised head
     ("feedback", {"state": "MERGED"}, "is MERGED, not OPEN"),
 ])
-def test_obsolete_reads_the_pull_request(world, kind, change, why):
+def test_obsolete_reads_the_pull_request(world, monkeypatch, kind, change, why):
+    reviewed = []
+    monkeypatch.setattr(decisions, "review_card", lambda run_card, run, url, head, *a: reviewed.append(head))
     world.pr.update(change)
     req = decisions.create(kind, "t_1", run=world.run_dict, pr=URL, head=HEAD)
     got = decisions.obsolete(req)
     assert (got is None) if why is None else (why in got)
+    assert reviewed == (["b" * 40] if why and why.startswith("stale") else [])  # an outside push: review its head
 
 
 def test_an_unreadable_pull_request_is_not_proof_it_is_obsolete(world):
