@@ -241,11 +241,13 @@ def run_of(run_card):
     raise core.CommandError(f"no run found for card {run_card}")
 
 
-def rereview(run_card, run=None):
+def rereview(run_card, run=None, again=False):
     """(review card, None) once a verified revision follows a delivered send-back, else (None, why or None).
 
     The run card stays `done`. The cheap local check comes first: no delivered send-back, no git or gh call.
     The review card's idempotency key holds the head, so a repeated call, retry or replay finds it.
+    again: the agent was nudged and stopped again with no new commit, so the revision ends with a review card for the
+    head that was sent back (states.MOVES revising to finished).
     """
     from . import adhoc  # adhoc imports events, which imports decisions
 
@@ -261,15 +263,19 @@ def rereview(run_card, run=None):
         return None, why
     head = pr["headRefOid"]
     if head == sent[0].get("head"):
+        if again:
+            return review_card(run_card, run, pr["url"], head, 1 + len(sent),
+                               "Sent back, and its agent stopped with no new commit.", again=True), None
         return None, f"no new commits since the reviewed head {head[:7]}"
     return review_card(run_card, run, pr["url"], head, 1 + len(sent), "Revised after a send-back."), None
 
 
-def review_card(run_card, run, url, head, cycle, why):
+def review_card(run_card, run, url, head, cycle, why, again=False):
     """The card that wakes the coordinator to review a finished run's new head; the build requests for older ones end.
-    Its idempotency key holds the head, so a repeat makes nothing new."""
+    Its idempotency key holds the head, so a repeat makes nothing new. again: a head already reviewed, reviewed once
+    more: the key holds the review cycle too, else the first review's card is found and none is made."""
     card, ended = cards.post(
-        cards.WAKE, run_card, f"review:{run_card}:{head}", f"{short(run)}: {progress.pr_name(url)} revised",
+        cards.WAKE, run_card, f"review:{run_card}:{head}" + (f":{cycle}" if again else ""), f"{short(run)}: {progress.pr_name(url)} revised",
         f"{why} run card {run_card} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
         f"🔍 {progress.pr_name(url)} updated · {who()} is re-reviewing it. Nothing to decide yet; nothing is merged or "
         f"deployed. {url}")

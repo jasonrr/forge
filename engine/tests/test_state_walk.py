@@ -536,6 +536,34 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
     assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])  # a review card, new head
 
 
+@walks("revising", "finished")
+def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
+    """The agent ends its turn at the head sent back and, nudged once, stops again: it judged nothing needs to change.
+    The revision ends with a review card for that same head, and the coordinator's recommend at it is accepted."""
+    import muster.progress as progress
+    import muster.publish as publish
+
+    sent_back_run(ship, tmp_path)
+    monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)  # nothing new to push
+    stop_hook(ship, monkeypatch)  # its turn ends with no new commit: the pull request is still at h1
+    assert state_of(ship["card"]) == "revising"
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], "h1", "h1"))  # the worktree at GitHub's head, h1
+    typed = []
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    ship["world"].agents[run(ship)["pane"]]["agent_status"] = "idle"  # the multiplexer: its turn is over
+    adhoc.revised(run(ship))  # the flush's look starts the idle clock
+    adhoc.revised(run(ship))  # idle: the nudge
+    assert len(typed) == 1 and state_of(ship["card"]) == "revising"
+    adhoc.revised(run(ship))  # still idle at h1: the revision ends
+    assert state_of(ship["card"]) == "finished" and len(typed) == 1
+    assert f"review:{ship['card']}:h1:2" in ship["board"]["keys"]  # a review card for the same head, its own key
+    assert runs.wait_card(runs.run_dir(ship["card"])) is None
+    assert sendback.state(progress.mtimes(ship["card"])) is None  # no revision is due
+    recommend(ship, tmp_path)  # at h1: no revision is due, so #398's refusal lets it through
+    assert state_of(ship["card"]) == "recommended"
+
+
 def blocked_revision(p, tmp_path, monkeypatch):
     """A sent-back role that ended its turn blocked: its run card stays done, a wait card asks the human."""
     from pathlib import Path

@@ -109,6 +109,9 @@ MOVES = [
                                 "the old request is stale and, for a moved head, a new review card exists (issue #377)."),
     ("revising", "finished", "The worktree's head differs from the reviewed head and Verify passes. After: a review "
                              "card for the new head."),
+    ("revising", "finished", "The agent was nudged once and stopped again with no new commit, at the head sent back: it "
+                             "judged nothing needs to change. After: a review card for that same head, and no revision "
+                             "is due."),
     ("revising", "asking", "The role ended its turn with a blocked note."),
     ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
                            "revision. After: the note's wait card is closed."),

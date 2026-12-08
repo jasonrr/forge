@@ -145,8 +145,15 @@ def stopped(board, monkeypatch, typed):
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: None if text in typed else typed.append(text))
 
 
-def test_a_stopped_revision_is_prompted_once_then_the_human_is_asked(revised, monkeypatch):
-    """Issue 167: the run card is done, so the first build's idle page never came."""
+def wait_instead(monkeypatch):
+    """A revision that cannot end at the head sent back (the review card for it is not made): the human is asked."""
+    real = decisions.rereview
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: real(card, run))
+
+
+def test_a_stopped_revision_is_prompted_once_then_ends_with_a_review_card_for_the_same_head(revised, monkeypatch):
+    """Issue 167: the run card is done, so the first build's idle page never came. Nudged once and stopped again with no
+    new commit, the agent judged nothing needs to change: the coordinator reviews the head sent back once more."""
     typed = []
     stopped(revised, monkeypatch, typed)
     closed_then_flushed(revised)  # starts the clock
@@ -156,10 +163,14 @@ def test_a_stopped_revision_is_prompted_once_then_the_human_is_asked(revised, mo
     revised["agent_seq"] = 2  # it worked, and stopped again
     runs.flush()
     runs.flush()
-    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "blocked"}
-    assert "no new commits" in block_text(revised, "t_wait1")
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "done"} and runs.wait_card(runs.run_dir(CARD)) is None
+    create = calls(revised, "create")[0]
+    assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:old:2"  # the cycle: the first review's key
     runs.flush()
-    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "blocked"}
+    revised["agent_seq"] = 3
+    runs.flush()
+    runs.flush()
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "done"}  # one card
 
 
 def test_a_stop_before_the_idle_clock_ends_prompts_and_pages_no_one(revised, monkeypatch):
@@ -246,6 +257,7 @@ def test_a_finished_revision_closes_its_stalled_wait_card_with_no_prompt(revised
     for n, by in enumerate(("stop", "flush")):
         typed = []
         stopped(revised, monkeypatch, typed)
+        wait_instead(monkeypatch)
         sent_back(CARD, revised["head"])
         closed_then_flushed(revised)
         for _ in range(3):
@@ -261,7 +273,7 @@ def test_a_finished_revision_closes_its_stalled_wait_card_with_no_prompt(revised
 def test_a_secret_in_the_reason_is_redacted_on_the_card(revised, monkeypatch):
     token = "ghp_" + "a" * 36
     stopped(revised, monkeypatch, [])
-    monkeypatch.setattr(decisions, "rereview", lambda card, run=None: (None, f"refused with {token}"))
+    monkeypatch.setattr(decisions, "rereview", lambda card, run=None, again=False: (None, f"refused with {token}"))
     closed_then_flushed(revised)
     for _ in range(3):
         runs.flush()
@@ -299,6 +311,7 @@ def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeyp
 def test_a_reopened_pull_requests_stopped_revision_is_asked_about_again(revised, monkeypatch):
     typed = []
     stopped(revised, monkeypatch, typed)
+    wait_instead(monkeypatch)
     closed_then_flushed(revised)
     for _ in range(3):
         runs.flush()

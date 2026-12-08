@@ -251,7 +251,8 @@ def deliver(run, entry):
             close_note_wait(run, directory, event)  # a verified revision is not blocked
         # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
         # send-back a verified revision is a new review card, and that card is the one to ack.
-        review, why = decisions.rereview(card, run)
+        # nudged once and still stopped at the head sent back: the revision ends with a review card for that head
+        review, why = decisions.rereview(card, run, again=event == "stalled" and not entry.get("nudge"))
         if why:
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
             if event == "stalled":
@@ -372,7 +373,8 @@ def revised(run):
       makes one card.
     - A push from another checkout (issue 227), which has no stop at all: the worktree follows it here.
     - A revision that stopped unfinished (issue 167): reconcile pages only while the run card is ready. The agent is
-      prompted once, then the human is asked (stall). So is one with unpushed commits, but not one whose branch someone
+      prompted once (stall). Still stopped at the head sent back with its pull request verified, the revision ends with
+      a review card for that head (deliver); else the human is asked. So is one with unpushed commits, but not one whose branch someone
       else moved on GitHub where the worktree cannot follow: that is only logged.
 
     What ends it early: no worktree, no delivered send-back (both local), or a worktree at its branch's newest commit on
@@ -419,7 +421,8 @@ def revised(run):
 
 def stall(run, sent, agent):
     """The idle clock of a sent-back run, as reconcile's of a first build: a stop in the middle of work is normal.
-    IDLE_AFTER without a change prompts the agent, once per send-back; another IDLE_AFTER asks the human."""
+    IDLE_AFTER without a change prompts the agent, once per send-back; another IDLE_AFTER ends the revision or asks the
+    human (deliver)."""
     card, directory = run["card"], runs.run_dir(run["card"])
     if (directory / core.WAIT_KIND).exists() or runs.owned(card):
         return
