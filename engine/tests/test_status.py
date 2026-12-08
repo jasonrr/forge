@@ -198,6 +198,22 @@ def test_hermes_cards_come_from_the_board_db_with_bare_block_reasons(tmp_path, m
          "comments": [{"body": "why"}]}]
 
 
+def test_cards_without_comments_reads_no_card(tmp_path, monkeypatch):
+    file = tmp_path / "kanban.db"
+    with contextlib.closing(sqlite3.connect(file)) as db, db:
+        db.execute("CREATE TABLE tasks (id, title, status, idempotency_key, block_kind, created_at)")
+        db.execute("INSERT INTO tasks VALUES ('t_2', 'b', 'blocked', 'k', 'capability', 2)")
+    monkeypatch.setattr(config, "standalone", False)
+    monkeypatch.setattr(core, "board_db", lambda: file)
+
+    def boom(*args):
+        raise AssertionError("no card read")
+
+    monkeypatch.setattr(core, "kanban", boom)
+    assert status.cards(comments=False) == [
+        {"id": "t_2", "title": "b", "status": "blocked", "key": "k", "block_kind": "capability", "comments": []}]
+
+
 def test_a_pipeline_run_is_locked_in_with_step_and_tasks(home):
     pipeline_run(PIPE, tasks=("done", "pending", "pending"))
     run = one(PIPE)

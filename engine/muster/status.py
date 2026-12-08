@@ -7,7 +7,7 @@ import time
 from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs
 
 
-def cards():
+def cards(comments=True):  # comments=False reads no card: the blocked reasons are the one per-card read
     """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
     block_kind, comments. Under Hermes the cards come from hermes_private.task_rows."""
     if config.standalone:
@@ -16,11 +16,11 @@ def cards():
         return [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
     found = []
     for card, title, status, key, kind in hermes_private.task_rows(core.board_db()):
-        comments = []
-        if status == "blocked":
+        shown_comments = []
+        if comments and status == "blocked":
             shown = json.loads(core.kanban("show", card, "--json"))["comments"]
-            comments = [{**c, "body": hermes_private.block_reason(c["body"])} for c in shown]
-        found.append({"id": card, "title": title, "status": status, "key": key, "block_kind": kind, "comments": comments})
+            shown_comments = [{**c, "body": hermes_private.block_reason(c["body"])} for c in shown]
+        found.append({"id": card, "title": title, "status": status, "key": key, "block_kind": kind, "comments": shown_comments})
     return found
 
 
