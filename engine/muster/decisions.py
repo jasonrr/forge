@@ -984,7 +984,7 @@ def _merge(req, boot):
         run = run_of(req["run_card"])  # an issue run reads the board: it can fail as GitHub can
         pr = view(req["pr"], fields, env)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
-        stop(caught)
+        stop(caught, refused=True)  # the answer could not be read
         return
     draft_ok = bool(skipped_pipeline(req["run_card"]))
     why = refusal(run, req["pr"], pr, head, draft_ok=draft_ok)  # before anything is changed: still the run's own?
@@ -994,7 +994,7 @@ def _merge(req, boot):
         try:
             publish.ready(runs.load(req["run_card"]))
         except (core.CommandError, core.LaunchError) as caught:
-            stop((str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1])
+            stop((str(caught).strip().splitlines() or [str(caught) or "publish.ready failed"])[-1], refused=True)
             return
         read_error = None
         for attempt in range(READBACK_TRIES):  # GitHub recomputes the merge state after ready: UNKNOWN for a while
@@ -1008,9 +1008,10 @@ def _merge(req, boot):
                 continue
             if not pr.get("isDraft") and pr.get("mergeStateStatus") != "UNKNOWN":
                 break
-        # a fresh read: still ours, and no longer a draft; when every read failed, that failure, not the stale first read
-        why = f"could not read the pull request after marking it ready: {read_error}" if read_error else \
-            refusal(run, req["pr"], pr, head)
+        if read_error:  # when every read failed, that failure, not the stale first read
+            stop(f"could not read the pull request after marking it ready: {read_error}", refused=True)
+            return
+        why = refusal(run, req["pr"], pr, head)  # a fresh read: still ours, and no longer a draft
     from . import release  # lazy: release imports decisions
 
     waits = by_rule or (req.get("rule") or {}).get("state") == "wait"  # a card that said it merges once checks pass
@@ -1072,7 +1073,7 @@ def _merge(req, boot):
             if by_rule:
                 ruled_notice(req, head)
             return
-    if by_rule and not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
+    if not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
         unconfirmed(req)
     elif error:
         stop(error, refused=True)
@@ -1114,8 +1115,8 @@ def handed_back(req, why, lead="Not merged by itself"):
 
 
 def unconfirmed(req):
-    """A merge the rule owned that GitHub could not be read back for: it may have merged. It stays `executing`, marked
-    from when it was first unread, and release.merges reads it back on each pass (decisions.recover), which tells the
+    """A merge (the rule's, or a tap's) that GitHub could not be read back for: it may have merged. It stays
+    `executing`, marked from when it was first unread, and release.merges reads it back on each pass (decisions.recover), which tells the
     human once if it merged. Past release.WAIT_MAX unread, the human's tap decides, told to check the pull request."""
     from . import release  # lazy: release imports decisions
 
@@ -1123,8 +1124,9 @@ def unconfirmed(req):
     if time.time() - since <= release.WAIT_MAX:
         transition(req["id"], ("executing",), "executing", unconfirmed=since)
     else:
+        by_rule = (req.get("answer") or {}).get("by") in BY_ITSELF
         handed_back(req, "GitHub could not be read to confirm the merge; check the pull request before tapping",
-                    lead="Merged by itself could not be confirmed")
+                    lead="Merged by itself could not be confirmed" if by_rule else "The merge could not be confirmed")
 
 
 def rewait(req, why):
@@ -1362,11 +1364,15 @@ def _recover(req):
             if by_rule:
                 ruled_notice(req, head)
             return
-        if by_rule and pr is None:  # it may have merged: read again on the next pass, not called unmerged
+        if (by_rule or req.get("unconfirmed")) and pr is None:  # it may have merged: read again, not called unmerged
             unconfirmed(req)
             return
         if by_rule:  # never shown to anyone: the card follows for the tap, which refuses a pull request moved on
             handed_back(req, "Muster was interrupted while merging it")
+            return
+        if req.get("unconfirmed"):  # a tap whose merge was not read back: read now, not merged
+            handed_back(req, f"Merge not confirmed: GitHub reads {pr.get('state') or 'unknown'}. Check the PR before "
+                             "tapping again", "Not merged")
             return
         if pr is None:
             fail(rid, "interrupted; not merged (could not read the pull request)")

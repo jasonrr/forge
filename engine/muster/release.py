@@ -856,7 +856,7 @@ def merges():
     from . import inbox  # lazy: inbox imports gateway
 
     for req in decisions.open_requests():
-        if req["kind"] != "build" or not req.get("rule"):
+        if req["kind"] != "build" or not (req.get("rule") or req.get("unconfirmed")):  # a tap read back unconfirmed too
             continue
         rid, ruled = req["id"], (req.get("answer") or {}).get("by") in decisions.BY_ITSELF
         try:
@@ -869,8 +869,8 @@ def merges():
                 decisions.update(rid, untold=False)
             if req["status"] == "answered" and ruled:
                 decisions.execute(rid, f"cli:{os.getpid()}")
-            elif req["status"] == "executing" and ruled and (
-                    req.get("unconfirmed") or not inbox.running(req.get("executing_boot", ""))):
+            elif req["status"] == "executing" and (req.get("unconfirmed") or ruled and not inbox.running(
+                    req.get("executing_boot", ""))):
                 req = decisions.load(rid)  # read again: a gateway scan may have settled it since the list was read
                 if req["status"] == "executing":
                     decisions.recover(req)

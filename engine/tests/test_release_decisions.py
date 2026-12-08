@@ -216,6 +216,26 @@ def test_a_tap_merge_github_refuses_leaves_a_fresh_card(world):
     assert card["status"] == "open" and "Needs your tap" in text(card)
 
 
+def test_a_tap_merge_that_cannot_read_github_leaves_a_fresh_card(world):
+    rid = build(world, {"action": "merge"})
+    world.gh_missing = True
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and outcome.startswith("Not merged: ") and world.merge_calls() == []
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open" and "Needs your tap" in text(card)
+
+
+def test_a_tap_merge_github_reads_open_after_leaves_a_fresh_card(world):
+    rid = build(world, {"action": "merge"})
+    world.merges_on_call = False
+    decisions.execute(rid)
+    status, outcome = state(rid)
+    assert status == "failed" and outcome.startswith("Not merged: Merge not confirmed: GitHub reads OPEN")
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open"
+
+
 def test_the_coordinator_withdraws_a_waiting_merge_by_recommending_again(world, tmp_path, capsys, monkeypatch, told):
     rule(monkeypatch, "wait", "its checks pass")
     first = recommended(tmp_path, capsys)
@@ -300,7 +320,8 @@ def test_a_tap_on_a_card_the_rule_refused_fails_as_a_tap_does(world):
     rid = build(world, {"action": "merge"}, rule={"state": "ask", "why": "x"})
     world.pr["mergeStateStatus"] = "BLOCKED"
     decisions.execute(rid)
-    assert state(rid)[1].startswith("Not merged: the merge state is BLOCKED, not clean")
+    status, outcome = state(rid)
+    assert status == "failed" and outcome.startswith("Not merged: the merge state is BLOCKED, not clean")
     [card] = fresh_cards(rid)
     assert card["status"] == "open" and "because the merge state is BLOCKED, not clean" in text(card)
 
@@ -369,6 +390,36 @@ def test_a_merge_the_rule_made_that_github_cannot_read_back_waits_and_is_told_wh
     assert status == "done" and outcome.startswith("✅ Merged by itself") and len(world.merge_calls()) == 1
     [(run_card, key, title, line)] = told
     assert key == "merged:" + HEAD and fresh_cards(rid) == []
+
+
+def test_a_tap_merge_github_cannot_read_back_waits_and_is_settled_when_read(world, monkeypatch, told):
+    rid = build(world, {"action": "merge"})
+    see = blind_after_merge(world, monkeypatch)
+    decisions.execute(rid, f"cli:{os.getpid()}")
+    req = decisions.load(rid)
+    assert req["status"] == "executing" and req.get("unconfirmed") and fresh_cards(rid) == []
+    assert "Not merged" not in (req.get("outcome") or "")
+    release.merges()  # still blind: read again next pass
+    assert decisions.load(rid)["status"] == "executing" and fresh_cards(rid) == []
+    see()
+    release.merges()
+    status, outcome = state(rid)
+    assert status == "done" and outcome.startswith("✅ Merged") and fresh_cards(rid) == []
+    assert len(world.merge_calls()) == 1 and told == []  # a tap: the human saw the card, no by-itself notice
+
+
+def test_a_tap_merge_unconfirmed_then_read_open_leaves_a_fresh_card(world, monkeypatch, told):
+    rid = build(world, {"action": "merge"})
+    world.merges_on_call = False
+    see = blind_after_merge(world, monkeypatch)
+    decisions.execute(rid, f"cli:{os.getpid()}")
+    assert decisions.load(rid)["status"] == "executing"
+    see()
+    release.merges()
+    status, outcome = state(rid)
+    assert status == "failed" and outcome.startswith("Not merged: Merge not confirmed: GitHub reads OPEN")
+    [card] = fresh_cards(rid)
+    assert card["status"] == "open"
 
 
 def test_a_merge_the_rule_owned_recovered_while_github_cannot_be_read_waits(world, monkeypatch, told):

@@ -584,14 +584,16 @@ def test_a_ready_with_no_open_pull_request_fails_the_merge(world, monkeypatch):
     ready_first(world, monkeypatch, error=core.LaunchError("no open pull request"))
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
-    assert state(rid) == ("failed", "no open pull request") and world.merge_calls() == []
+    assert state(rid) == ("failed", "Not merged: no open pull request. A fresh card follows for your tap")
+    assert world.merge_calls() == [] and [r["status"] for r in decisions.for_run_card("t_1", "build") if r["id"] != rid] == ["open"]
 
 
 def test_a_failed_ready_fails_the_merge_with_its_last_line(world, monkeypatch):
     ready_first(world, monkeypatch, error=core.CommandError("gh: exit 1\nGraphQL: not allowed"))
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
-    assert state(rid) == ("failed", "GraphQL: not allowed") and world.merge_calls() == []
+    assert state(rid) == ("failed", "Not merged: GraphQL: not allowed. A fresh card follows for your tap")
+    assert world.merge_calls() == [] and [r["status"] for r in decisions.for_run_card("t_1", "build") if r["id"] != rid] == ["open"]
 
 
 @pytest.mark.parametrize("change, reason", [
