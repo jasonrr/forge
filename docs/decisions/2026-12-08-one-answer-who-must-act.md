@@ -55,3 +55,4 @@ So the table is the one place that decides, and every other place prints.
 
 ## Deviations
 - T1 commit b2e3043 — deviation: none — not fixed: none
+- T2 commit e2c859c — deviation: test_status.py release-key index moved from -3 to -5 for the two new keys — not fixed: none
