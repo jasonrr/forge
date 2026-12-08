@@ -223,6 +223,20 @@ def test_a_p1_gets_one_fix_round_and_one_rereview(br):
     assert s["step"] == "conclude" and s["sessions"][0]["tab"] == "handback" and len(br["commits"]) == 3
 
 
+def test_a_failing_check_after_the_fix_names_its_failure_line_and_its_whole_output(br):
+    """Issue 364: the page said only "srt --settings ...: exit 1" when the check printed its failures on stdout."""
+    built(br)
+    reviewed(br, ["p1"], [])
+    br["fail"] = core.CommandError("srt --settings /r/verify.srt.json: exit 1\n",
+                                   "FAILED tests/test_1.py::test_x\n1 failed in 0.1s\n", "")
+    settle(br)
+    [req] = requests(br)
+    log = runs.run_dir(br["card"]) / "verify.log"
+    assert (f"after the branch fix, the check of task 1 failed: 1 failed in 0.1s (whole output: {log})"
+            in req["questions"][0]["text"])
+    assert "FAILED tests/test_1.py::test_x" in log.read_text()
+
+
 def test_a_failing_check_after_the_fix_stops_and_retry_restarts_the_fix_coder(br):
     built(br)
     reviewed(br, ["p1"], [])

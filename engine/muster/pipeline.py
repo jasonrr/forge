@@ -1202,10 +1202,13 @@ def coder_step(run, state):
     except core.LaunchError as error:
         return stop(run, state, adhoc.said(error))
     try:
-        sandbox.run(task["verify"], run["worktree"], walls, directory, "verify")
+        sandbox.check(task["verify"], run["worktree"], walls, directory)
     except (core.CommandError, OSError) as error:
         publish.exclude_untracked(run)
-        tail = "\n".join("> " + line for line in str(error).strip().splitlines()[-40:])[:4000]
+        # A tail of both streams (issue 364): pytest prints its failures on stdout, the error's text holds stderr
+        # only. sandbox.output makes the cut: 40 lines, and 3900 characters, so with the "> " marks (2 on each of 40
+        # lines) the quote stays under 4000. It cuts each stream from its start and keeps "no answer in N s" first.
+        tail = "\n".join("> " + line for line in sandbox.output(error, chars=3900).splitlines())
         return fix(run, state, f"The check {task['verify']!r} failed. Its output ends:\n\n" + tail)
     publish.exclude_untracked(run)
     try:
@@ -1300,11 +1303,11 @@ def branch_fix_step(run, state):
         return stop(run, state, adhoc.said(error))
     for task in (t for t in state["tasks"] if t["state"] == "done"):
         try:
-            sandbox.run(task["verify"], run["worktree"], walls, directory, "verify")
+            sandbox.check(task["verify"], run["worktree"], walls, directory)
         except (core.CommandError, OSError) as error:  # one fix round only: the human chooses
             publish.exclude_untracked(run)
             return stop(run, state, f"after the branch fix, the check of task {task['n']} failed: "
-                                    f"{adhoc.last_line(error)}", "branch-check")
+                                    f"{adhoc.verify_failure(run, error)}", "branch-check")
     publish.exclude_untracked(run)
     if state["rereview_base"] is None:
         state["rereview_base"] = publish.head(run)

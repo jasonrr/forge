@@ -94,7 +94,8 @@ def fakes(board, srt, monkeypatch):
     def check(command, cwd, contract, directory, name):
         if name == "verify" and p["fail"]:
             srt.append({"command": command, "name": name})
-            raise core.CommandError(p["fail"])
+            # a CommandError as given carries the check's own stdout and stderr (sandbox.check, issue 364)
+            raise p["fail"] if isinstance(p["fail"], core.CommandError) else core.CommandError(p["fail"])
         return real_run(command, cwd, contract, directory, name)
 
     def wait(*a, **kw):
@@ -284,6 +285,41 @@ def test_a_failing_check_starts_a_new_coder_with_its_output(pipe):
     text = brief(pipe)
     assert "The check 'pytest -q tests/test_1.py' failed. Its output ends:\n\n> E assert 1 == 2\n> FAILED" in text
     assert "## What must be fixed before this task is done" in text
+
+
+def test_a_check_that_prints_its_failures_on_stdout_gives_the_new_coder_that_output(pipe):
+    """Issue 364: pytest prints its failures on stdout, and the error's own text holds only srt's header. 45 warnings
+    on stderr must not push them out of the 40 lines."""
+    warnings = "".join(f"DeprecationWarning {i}\n" for i in range(45))
+    pipe["fail"] = core.CommandError("srt --settings /r/verify.srt.json: exit 1\n",
+                                     "E assert 1 == 2\nFAILED tests/test_1.py::test_x\n1 failed in 0.1s\n", warnings)
+    settle(pipe)
+    advance(pipe)
+    text = brief(pipe)
+    assert ("The check 'pytest -q tests/test_1.py' failed. Its output ends:\n\n> E assert 1 == 2\n"
+            "> FAILED tests/test_1.py::test_x\n> 1 failed in 0.1s\n> DeprecationWarning 8\n") in text
+    assert text.count("> DeprecationWarning ") == 37 and "srt --settings" not in text
+    assert "FAILED tests/test_1.py::test_x" in (runs.run_dir(pipe["card"]) / "verify.log").read_text()
+
+
+def test_a_check_that_hangs_tells_the_new_coder_it_hung(pipe):
+    pipe["fail"] = core.CommandError("srt --settings /r/verify.srt.json: no answer in 300 s",
+                                     "collected 40 items\n....... [ 17%]\n", "")
+    settle(pipe)
+    advance(pipe)
+    assert "Its output ends:\n\n> no answer in 300 s\n> collected 40 items\n> ....... [ 17%]" in brief(pipe)
+
+
+def test_long_check_lines_do_not_push_the_failure_or_stderr_out_of_the_brief(pipe):
+    """Issue 364 again: 30 long lines on stdout, then the failure, and an error on stderr. All of it must reach the
+    new coder within the 4000-character cap."""
+    stdout = "".join("x" * 200 + "\n" for _ in range(30)) + "FAILED tests/test_1.py::test_x\n1 failed in 0.1s\n"
+    pipe["fail"] = core.CommandError("srt --settings /r/verify.srt.json: exit 1\n", stdout, "Error: boom on stderr\n")
+    settle(pipe)
+    advance(pipe)
+    quoted = "\n".join(line for line in brief(pipe).splitlines() if line.startswith("> "))
+    assert len(quoted) <= 4000
+    assert quoted.endswith("> FAILED tests/test_1.py::test_x\n> 1 failed in 0.1s\n> Error: boom on stderr")
 
 
 def test_a_long_check_output_is_cut_to_its_last_40_lines(pipe):
