@@ -403,7 +403,8 @@ at the merge. With `ask-me` there are two requests:
 - **One change.** Each merged piece of work asks `Release now` or `Hold for later`.
 - **Release what is waiting.** Held changes collect into one standing request that lists them, with two choices,
   `Release now` and `Don't release`. `Don't release` closes it for those changes: nothing comes back until the next
-  merge, whose request lists them too. Muster replaces it when the list changes. A tap on "Release what is waiting" releases exactly the change it named, and what was merged before it, never anything newer.
+  merge, whose request lists them too. Muster replaces it when the list changes. A tap on "Release what is waiting"
+  releases exactly the change it named, and what was merged before it, never anything newer.
 
 Only work merged after the rules were first read is asked about. Work merged outside the engine gets no request of
 its own: it rides along with the next release and is named in its list.

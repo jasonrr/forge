@@ -237,7 +237,8 @@ A repo that names a deploy branch has one record, `<data dir>/release/<owner>__<
 `standing` (the request for held changes), `moving` (a branch move under way), `deploy` (the last release and how it
 ended), `refused` (why the last move was refused) and `changes`, plus `reverted` and `reverts` after a roll back. Each
 change has a `state`: `merged`, `asked`, `held`, `unreleased` (the human tapped Don't release; the next release
-carries it), `deploying`, `live`, `released` (no live check), `not-live`, `rolled-back`, `never` (this repo does not release it) or `closed` (the run ended with nothing merged to release).
+carries it), `deploying`, `live`, `released` (no live check), `not-live`, `rolled-back`, `never` (this repo does not
+release it) or `closed` (the run ended with nothing merged to release).
 
 ### Analysis workspaces
 
