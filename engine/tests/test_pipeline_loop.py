@@ -322,6 +322,22 @@ def test_long_check_lines_do_not_push_the_failure_or_stderr_out_of_the_brief(pip
     assert quoted.endswith("> FAILED tests/test_1.py::test_x\n> 1 failed in 0.1s\n> Error: boom on stderr")
 
 
+@pytest.mark.parametrize("warnings", [0, 45])
+def test_the_page_at_the_round_limit_shows_both_streams_of_a_long_check_output(pipe, warnings):
+    """The page has less room than the brief: long build lines on stdout must not push out the error on stderr, and
+    many warnings on stderr must not push out the failure on stdout."""
+    stdout = "".join("x" * 200 + "\n" for _ in range(60)) + "FAILED tests/test_1.py::test_x\n"
+    stderr = "".join(f"DeprecationWarning {i}\n" for i in range(warnings)) + "Error: boom on stderr\n"
+    pipe["fail"] = core.CommandError("srt --settings /r/verify.srt.json: exit 1\n", stdout, stderr)
+    for _ in range(pipeline.MAX_ROUNDS + 1):
+        settle(pipe)
+        advance(pipe)
+    [req] = requests(pipe)
+    shown = req["questions"][0]["text"].split("What is still wrong:\n")[1].split("\n\nMuster would pick")[0]
+    assert "> FAILED tests/test_1.py::test_x" in shown and "> Error: boom on stderr" in shown
+    assert shown.startswith("The check 'pytest -q tests/test_1.py' failed.") and len(shown) <= 1500
+
+
 def test_a_long_check_output_is_cut_to_its_last_40_lines(pipe):
     pipe["fail"] = "\n".join(f"line {i}" for i in range(60))
     settle(pipe)
