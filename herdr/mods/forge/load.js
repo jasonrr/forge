@@ -132,9 +132,9 @@ export function createLoader(A) {
     },
     // A repository's PR list, with the merged PR of the newest run on each branch (runMerged's cached answer) in place of any copy the
     // list holds, so a worktree still on a run's branch reads as merged at once. A newer run on a reused branch name hides the old run's PR.
-    prsWithRuns(on, data) {
+    prsWithRuns(on, data, root) {
       const prs = data.prs ?? [], newest = new Map();
-      for (const r of this.musterOf(on)?.runs ?? []) if (sameRepo(r.repo, data.nwo) && (!newest.has(r.branch) || newest.get(r.branch).at < r.at)) newest.set(r.branch, r); // this repository's runs only: run branches are muster/<issue>, so names repeat across repositories
+      for (const r of this.musterOf(on)?.runs ?? []) if (((root && r.clone === root) || sameRepo(r.repo, data.nwo)) && (!newest.has(r.branch) || newest.get(r.branch).at < r.at)) newest.set(r.branch, r); // this repository's runs only: run branches are muster/<issue>, so names repeat across repositories
       const ran = [...newest.values()].map((r) => r.pr && A.cache.get(`forge.gh.run-pr:${r.pr}`)?.data).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && newest.get(p.headRefName)?.pr === p.url);
       const merged = (p) => ({ number: p.number, title: p.title, body: "", url: p.url, headRefName: p.headRefName, ...prs.find((x) => x.url === p.url), isDraft: false, state: "MERGED", mergedAt: p.mergedAt }); // a copy in the list keeps its body and author
       return ran.length ? [...prs.filter((x) => !ran.some((p) => p.url === x.url)), ...ran.map(merged)] : prs;
@@ -243,7 +243,7 @@ export function createLoader(A) {
     homeModel() { // live: A.agents() changes re-render the view by themselves
       const repos = this.repos.map(({ root, on, data }) => {
         const ag = A.agents(on), mu = this.musterOf(on);
-        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: this.prsWithRuns(on, data), agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
+        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: this.prsWithRuns(on, data, root), agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
       const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
       return homeGroups({ repos, muster, ...this.found });

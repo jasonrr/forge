@@ -435,6 +435,8 @@ test("prsWithRuns: the newest run's merged PR replaces an open copy; a newer run
   L.musterOf = () => ({ runs: [old, { branch: "muster/696", pr: null, at: 2, repo: "o/r" }], requests: [] });
   assert.deepEqual(L.prsWithRuns(null, data), data.prs);
   assert.deepEqual(L.prsWithRuns(null, { ...data, nwo: "o/other" }), data.prs);
+  L.musterOf = () => ({ runs: [{ ...old, repo: "o/old-name", clone: "/r" }], requests: [] }); // a renamed repository: origin still has the old name
+  assert.equal(L.prsWithRuns(null, data, "/r")[0].state, "MERGED");
   L.musterOf = () => ({ runs: [old, { branch: "muster/696", pr: null, at: 2, repo: "o/other" }], requests: [] }); // the same branch name in another repository
   const full = { ...data.prs[0], body: "Closes #12", author: { login: "bot" } };
   assert.deepEqual(L.prsWithRuns(null, { ...data, prs: [full] }), [{ title: "Bug", ...full, isDraft: false, state: "MERGED", mergedAt: "2026-12-07T18:13:19Z" }]);
