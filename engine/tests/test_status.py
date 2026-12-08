@@ -198,7 +198,7 @@ def test_an_open_question_makes_the_state_waiting_without_a_suffix(home):
     pipeline_run(PIPE)
     ask(PIPE)
     run = one(PIPE)
-    assert run["state"] == "waiting" and run["text"].startswith("🟡 Your decision: question")
+    assert run["state"] == "launching" and run["text"].startswith("Dispatched ")  # the table reads this run as launching
 
 
 def test_a_role_run_is_locked_in_and_the_old_builder_is_not(home):

@@ -199,7 +199,7 @@ def ago(t, now):
     return f"{int((now - t) // 60)} min ago ({hm(t)})"
 
 
-def state(run_card, now, waits, ref, archived):
+def state(run_card, now, waits, ref, archived, got=None):
     """(key, text, final) for the run's message, in human terms: what is happening and whether it needs the human.
     `waits`: (created_at, what) of each open request the human must answer (gateway.needs: an Approval question
     still under the coordinator's review is not one). `ref`: its conversation reference or None. `archived`: the
@@ -217,7 +217,8 @@ def state(run_card, now, waits, ref, archived):
 
     rel = release.of(run_card)  # None unless this run's pull request merged in a repo that names a deploy branch
     said = release.words(rel) if rel else None
-    if said and not waits:  # an open request (release now, root cause) still outranks it, below
+    covered = got is not None and got[0] is not None  # the state table places this run: it picks the words
+    if said and not waits and not covered:  # an open request (release now, root cause) still outranks it, below
         return said
     if ref.get("resolved_at") and not (rel and waits):  # cleanup saw the merge; a human's close of the topic is not this
         # Final, so never read again: it states the merge and what was known then; the Activate card is current.
@@ -227,6 +228,8 @@ def state(run_card, now, waits, ref, archived):
             # run state: merged or live (muster/states.py); this key "finished" is not the state finished, issue #376
             return "finished", f"✅ {pr} merged · {known}; current state on its Activate card", True
         return "finished", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
+    if covered:
+        return told(got, run_card, now, waits, m, read, rel, who)
     try:
         launch = json.loads((activity(run_card) / "launched").read_text())
         seen = launcher.seen_at(launch["dir"], launch["sha256"])
@@ -268,6 +271,84 @@ def state(run_card, now, waits, ref, archived):
     if tool is None:
         return "received", f"Started {hm(seen)} · no tool activity yet", False
     return "working", f"{WORKING}last activity {ago(tool, now)}", False
+
+
+def told(got, run_card, now, waits, m, read, rel, who):
+    """(key, text, final) for a run the state table places (states.check's tuple `got`): its words follow the table's
+    state and who acts, not file times. A pair the table lacks gets the state's name and its one-line reason."""
+    from . import (
+        decisions,  # lazy: decisions imports progress
+        release,  # lazy: release imports decisions, which imports progress
+        states,  # lazy: states imports this module's neighbours
+    )
+
+    state = got[0]
+    actor = states.acts(got[0], got[1], got[3])
+    pr = pr_name(read("review")) if "review" in m else "the pull request"
+    rel_words = release.words(rel) if rel else None
+    tool, stop = m.get("tool"), m.get("stop", 0)
+    first = what = decision = None
+    if waits:
+        first, counts = min(t for t, _ in waits), collections.Counter(w for _, w in waits)
+        what = ", ".join(w if n == 1 else f"{n} {w}s" for w, n in counts.items())
+        decision = f"🟡 Your decision: {what} · since {hm(first)}"
+    req = next((r for r in decisions.for_run_card(run_card)
+                if r.get("kind") == "build" and r.get("status") in ("open", "answered")), None)
+    rec = (req or {}).get("recommended")
+    reviewed = f" · reviewed: {rec}" if rec else ""
+    if state == "gone":
+        return "gone", "Archived", True
+    if state == "launching":
+        return "launching", f"Dispatched {hm(m.get('launched', now))} · waiting for the agent to start", False
+    if state == "launch-failed":
+        return "launch-failed", "🟡 Your decision: the launch failed · recover it or archive it", False
+    if state == "working":
+        if tool is None:
+            return "working", f"{WORKING}no tool activity yet", False
+        if now - tool >= QUIET:
+            return "working:quiet", (f"Quiet {int((now - tool) // 60)} min · last tool {hm(tool)}"
+                                     " · long tools can be quiet"), False
+        return "working", f"{WORKING}last activity {ago(tool, now)}", False
+    if state == "asking" and actor == "human":
+        if waits:
+            return f"asking:{len(waits)}:{first}", decision, False
+        return f"asking:blocked:{stop}", (f"🟡 Your decision: the agent is blocked · since {hm(stop)}" if stop > 0
+                                          else "🟡 Your decision: a question waits for you"), False
+    if state == "asking" and actor == "agent":
+        return "asking:agent", "The run's own agent is answering a question", False
+    fixed = {("stopped", None): "Stopped · nobody acts", ("recorded", None): "Root cause recorded · no change made",
+             ("dismissed", None): "Dismissed · no change made",
+             ("deciding-merge", "agent"): f"The run's own agent decides the merge of {pr}",
+             ("finished-skipped", "human"): "🟡 Your decision: finished with skipped work",
+             ("merging", "engine"): f"Merging {pr}", ("merged", "cleanup"): f"✅ {pr} merged"}
+    if (state, actor) in fixed:
+        return {("merged", "cleanup"): "merged:done"}.get((state, actor), state), fixed[(state, actor)], False
+    if (state, actor) == ("finished", "coordinator"):
+        return f"finished:review:{m.get('review', 0)}", f"🔍 {who} is reviewing {pr} · nothing to decide yet", False
+    if (state, actor) == ("finished", None):
+        return "finished:open", (f"{pr} open · nothing to decide" if "review" in m else "Finished · nothing to decide"), False
+    if (state, actor) == ("recommended", "human"):
+        return f"recommended:{m.get('recommended', 0)}", f"🟡 Your decision: {pr} · {who} reviewed it{reviewed}", False
+    if (state, actor) == ("recommended", "engine"):
+        return "recommended:waiting", f"{pr} merges by itself once its checks pass{reviewed}", False
+    if (state, actor) == ("revising", "session"):
+        return f"revising:{m.get('revision', 0)}", (
+            f"↩️ Feedback delivered {hm(m.get('revision', now))} · revisions pending"
+            + (f" · last activity {ago(tool, now)}" if tool is not None else "")), False
+    if (state, actor) == ("merged", "human"):
+        if waits:
+            return f"merged:{len(waits)}:{first}", decision, False
+        if rel_words:
+            return "merged:" + rel_words[0], rel_words[1], False
+        return "merged", f"{pr} merged · the release is your decision", False
+    if state in ("not-released", "releasing", "live") and rel_words:
+        return f"{state}:" + rel_words[0], rel_words[1], rel_words[2]
+    if (state, actor) == ("not-live", "human") and rel_words:
+        if waits:
+            return f"not-live:{len(waits)}:{first}", decision, False
+        return "not-live:" + rel_words[0], rel_words[1], rel_words[2]
+    line = states.why(state, actor) or state
+    return state, line[:1].upper() + line[1:], False
 
 
 def due(saved, key, text, now):

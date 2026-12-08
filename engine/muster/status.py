@@ -57,13 +57,7 @@ def entry(card, rec, file, now, waits, board, requests):
     times = progress.mtimes(card)
     if pr is None and "review" in times:
         pr = (progress.activity(card) / "review").read_text().strip() or None
-    key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False)
-    updated = int(max(times.values(), default=file.stat().st_mtime))
-    # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
-    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and now - updated >= 300
-            and (minutes := unchecked(now))):
-        text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
-    run_state = problem = actor = why = None
+    got = run_state = problem = actor = why = None
     try:
         from . import states  # lazy: states imports status
 
@@ -76,9 +70,16 @@ def entry(card, rec, file, now, waits, board, requests):
             shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
             if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
                 problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
-                text += f" · {problem}"
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
+    key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
+    updated = int(max(times.values(), default=file.stat().st_mtime))
+    # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
+    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing")
+            and now - updated >= 300 and (minutes := unchecked(now))):
+        text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
+    if problem:
+        text += f" · {problem}"
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
             "multiplexer": launch.get("multiplexer") or "herdr", "agent": core.kind_of(launch),
