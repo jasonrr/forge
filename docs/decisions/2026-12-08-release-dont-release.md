@@ -46,3 +46,4 @@ None.
 
 - T1 commit e2c55c6 — deviation: the plan wrote `shipped["gh"].branches`; `shipped` is the fake GitHub itself, so the test reads `shipped.branches` — not fixed: none
 - T2 commit 2a6947f, f8ad857 — deviation: lines re-wrapped to the files' width; reviewed by the build agent, not a separate reviewer (docs only) — not fixed: none
+- T3 commit 02ef14f, bf32a8e — deviation: the test expects the fixture's repo label `R · …` (the plan wrote `r · …`) and sets the run's title to `Faster list` for the one-change comparison — not fixed: none
