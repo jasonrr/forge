@@ -955,22 +955,35 @@ def test_not_live_to_gone(not_live, monkeypatch):
     assert runs.load(not_live["card"])["retired"]["archived"] is True
 
 
-def test_a_stopped_run_in_a_deploy_repo_is_enrolled_and_gone(rship, monkeypatch):
-    """#395 in a repo that names a deploy branch: the release pass enrolls a stopped run (cleanup's release.awaited
-    waits for that), so settle retires it once its pull request closed and the human removed its worktree."""
-    stuck_run(rship)
-    answer(rship, "Stop the pipeline")
-    advance(rship)
-    at(rship["card"], "stopped")
+def never_released(p, want):
+    """A run whose pull request a person merged by hand is never enrolled: no change, no Release question (#395)."""
+    release.releases()
+    assert release.of(p["card"]) is None
+    assert not [r for r in decisions.for_run_card(p["card"], "question") if r.get("release")]
+    assert state_of(p["card"]) == want
+
+
+def test_a_stopped_run_in_a_deploy_repo_is_never_enrolled_and_gone(stopped, rship, monkeypatch):
+    """#395 in a repo that names a deploy branch: a stopped run whose pull request was merged by hand is not enrolled in
+    a release (it goes out with the next one), and cleanup retires it all the same."""
     gh, sweep = cleaner(rship, monkeypatch, "open")
     assert kept(sweep) == {"stopped"}  # its pull request is open
-    gh["pr"], rship["gh"].prs[PR]["state"] = "closed", "CLOSED"
-    release.releases()
-    assert release.of(rship["card"])["state"] == "closed"
-    r = run(rship)
-    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))  # a closed pull request: the human removes it
-    assert sweep() == "gone"
-    assert runs.load(rship["card"])["retired"]["archived"] is True
+    gh["pr"] = "merged"
+    rship["gh"].merge(1, "Build it")
+    never_released(rship, "stopped")
+    quiet_then_gone(rship, sweep)
+    never_released(rship, "gone")
+
+
+def test_a_finished_skipped_run_in_a_deploy_repo_is_never_enrolled_and_gone(skipped, rship, monkeypatch):
+    """#395: the same for a run finished with skipped work: merged by hand, it never reads merged and asks nothing."""
+    gh, sweep = cleaner(rship, monkeypatch, "open")
+    assert kept(sweep) == {"finished-skipped"}  # its draft is open
+    gh["pr"] = "merged"
+    rship["gh"].merge(1, "Build it")
+    never_released(rship, "finished-skipped")
+    quiet_then_gone(rship, sweep)
+    never_released(rship, "gone")
 
 
 def test_not_live_to_gone_after_leave_it(not_live, monkeypatch):
