@@ -35,5 +35,6 @@ line-length = 120
 select = ["E4", "E7", "E9", "F", "I"]
 
 [tool.ruff.lint.per-file-ignores]
-# a test module imports a pytest fixture from another test module and a test takes it as a parameter
+# a test module imports a pytest fixture from another test module and a test takes it as a parameter.
+# F811 also reports a test defined twice; tests/test_no_duplicate_tests.py checks for that instead.
 "tests/**" = ["F811"]
