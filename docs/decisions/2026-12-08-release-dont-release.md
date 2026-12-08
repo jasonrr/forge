@@ -41,3 +41,8 @@ Docs: `docs/muster/setup.md` (the "Release what is waiting" lines) and `docs/mus
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit e2c55c6 — deviation: the plan wrote `shipped["gh"].branches`; `shipped` is the fake GitHub itself, so the test reads `shipped.branches` — not fixed: none
+- T2 commit 2a6947f, f8ad857 — deviation: lines re-wrapped to the files' width; reviewed by the build agent, not a separate reviewer (docs only) — not fixed: none
