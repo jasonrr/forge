@@ -889,10 +889,12 @@ const mergedHome = ({ worktree = false, run = {}, requests = [] }) => {
 };
 test("release: a Done row keeps its word whether the worktree is there or gone, and when the engine calls the run finished", () => {
   for (const worktree of [false, true]) {
-    for (const [state, release] of [["live", "live"], ["held", "held"], ["rolled-back", "rolled-back"], ["finished", "released"]]) {
+    for (const [state, release] of [["live", "live"], ["held", "held"], ["rolled-back", "rolled-back"], ["finished", "released"], ["finished", "unreleased"]]) {
       const rows = mergedHome({ worktree, run: { state, release: { branch: "production", state: release, deploy: null } } });
       assert.deepEqual(rows.map(([lane, r]) => [lane, r.meta]), [["done", `r · merged 1h · ${releaseWord(release)}`]], `${release}, worktree ${worktree}`);
     }
+    const rows = mergedHome({ worktree, run: { state: "unreleased", release: { branch: "production", state: "unreleased", deploy: null } } });
+    assert.deepEqual(rows.map(([lane]) => lane), ["done"], `unreleased run, worktree ${worktree}`);
   }
 });
 test("release: a merged PR with no worktree is one row: Needs you for a release request, Done for a leftover build request", () => {
@@ -905,6 +907,20 @@ test("release: a merged PR with no worktree is one row: Needs you for a release 
       assert.deepEqual(leftover.map(([lane]) => lane), ["done"], `${release?.ask}, worktree ${worktree}`);
     }
   }
+});
+test("release: a release request with several changes names them all", () => {
+  const run = { state: "waiting", title: "Faster list", release: { branch: "production", state: "held", deploy: null } };
+  const changes = [{ number: null, title: "Ruff in CI for the engine (#394) (#399)", sha: "11dad1bbdb" }, { number: null, title: "Blame skips the engine lint cleanup (#400) (#403)", sha: "9e1a40c6f7" }, { number: 404, title: "A check for a test defined twice in one engine test file", sha: "d599b669" }];
+  const rel = (ask, cs) => mergedHome({ run, requests: [{ ...ASK, run_card: "t_5", release: { ask, branch: "production", ...(cs ? { changes: cs } : {}) } }] });
+  const rows = rel("waiting", changes);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0][0], "needs");
+  assert.equal(rows[0][1].title, "Release 3 changes to production");
+  assert.equal(rows[0][1].meta, "R · 11dad1b Ruff in CI for the engine (#394) (#399) · 9e1a40c Blame skips the engine lint cleanup (#400) (#403) · PR #404 A check for a test defined twice in one engine test file");
+  const one = rel("waiting", [changes[2]])[0][1], none = rel("waiting")[0][1];
+  assert.equal(none.title, "Faster list");
+  assert.deepEqual([one.title, one.meta], [none.title, none.meta]);
+  assert.equal(rel("release", changes.slice(0, 2))[0][1].title, "Release 2 changes to production");
 });
 test("release: a not-live run that asks reads waiting, and its row still links to the deploy", () => {
   const deploy = "https://github.com/me/r/actions/runs/55";

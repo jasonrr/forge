@@ -747,6 +747,39 @@ def test_merged_to_releasing(rship, tmp_path):
                and argv[argv.index("--branch") + 1] == "main" for argv, _ in rship["gh"].calls)
 
 
+def not_released_run(p, tmp_path):
+    req = release_asked(p, tmp_path)
+    decisions.transition(req["id"], ("open",), "answered", answer={"q": release.LATER})
+    release.releases()
+    decisions.transition(release.load("o/r")["standing"], ("open",), "answered", answer={"q": release.DONT})
+    release.releases()
+    assert state_of(p["card"]) == "not-released"
+
+
+@walks("merged", "not-released")
+def test_merged_to_not_released(rship, tmp_path):
+    not_released_run(rship, tmp_path)
+
+
+@walks("not-released", "releasing")
+def test_not_released_to_releasing(rship, tmp_path, monkeypatch):
+    import muster.progress as progress
+
+    not_released_run(rship, tmp_path)
+    fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
+    real_records, real_cards = status.records, status.cards
+    monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    monkeypatch.setattr(status, "cards", lambda: [*real_cards(), {"id": "t_fix", "status": "done"}])
+    progress.touch("t_fix", "launched")
+    progress.touch("t_fix", "review", FIX)
+    rship["gh"].merge(2, "Fix it")
+    release.releases()
+    [req] = [r for r in decisions.for_run_card("t_fix", "question") if r["status"] == "open"]
+    decisions.transition(req["id"], ("open",), "answered", answer={"q": release.NOW})
+    release.releases()
+    assert release.load("o/r")["deploy"]["sha"] == "c2" and state_of(rship["card"]) == "releasing"
+
+
 @walks("releasing", "live")
 def test_releasing_to_live(rship, tmp_path):
     releasing_run(rship, tmp_path)
@@ -965,6 +998,13 @@ def test_live_to_gone(rship, tmp_path, monkeypatch):
     rship["gh"].runs["c1"] = [deploy_run()]
     release.deploys()
     assert state_of(rship["card"]) == "live"
+    gh, sweep = cleaner(rship, monkeypatch, "merged")
+    quiet_then_gone(rship, sweep)
+
+
+@walks("not-released", "gone")
+def test_not_released_to_gone(rship, tmp_path, monkeypatch):
+    not_released_run(rship, tmp_path)
     gh, sweep = cleaner(rship, monkeypatch, "merged")
     quiet_then_gone(rship, sweep)
 

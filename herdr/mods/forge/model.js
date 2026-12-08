@@ -79,9 +79,9 @@ export function planTasks(planText, prBody) {
 }
 
 const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision", "deploying"]);
-const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held"]); // nothing is going on and nothing is asked: the Done row says it
+const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held", "unreleased"]); // nothing is going on and nothing is asked: the Done row says it
 // The word a Done row adds for a release (merge design, point 11). null: say nothing.
-export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release" })[state] ?? null;
+export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release", unreleased: "not released" })[state] ?? null;
 // Whether a run owns its worktree now (an agent is or may be at work, or the human must decide): Home then offers no next step, no pause, no second agent there.
 export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
@@ -222,7 +222,7 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // on the files backend (`muster card` is standalone only), with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
 export const archivable = (r, requests = []) => !!r && r.backend === "files" && !!r.blocked && requests.length === 0
-  && (!r.release || ["live", "released", "rolled-back", "held"].includes(r.release.state));
+  && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
 export const archiveArgv = (r) => ["card", "archive", r.card];
 // The program and arguments of an engine subcommand on a run's own backend.
 export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
@@ -541,8 +541,10 @@ export function homeRow(lane, it, now = Date.now()) {
   if (it.run) {
     const ask = it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
+    const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
+    const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     return { key: it.path ? key : `run:${it.on ?? ""}:${it.run.card}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
-      ref: null, title: it.pr?.title ?? it.run.title ?? title, meta: meta(...runLine(it)), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], ...(deploy ? { urlLabel: "Open deploy" } : {}) };
+      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(...carries) : meta(...runLine(it)), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;

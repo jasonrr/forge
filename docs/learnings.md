@@ -738,6 +738,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - "Nudged" is not "the nudge arrived": a flag saved before a delivery that can fail makes the next step act on a message the agent never got → save the flag after the delivery is confirmed.
 - Reviewers who revert each fix in a scratch copy found branches no test pinned (an unread merge, a failed card post) → ask for a mutation table in every test review.
 
+## release-dont-release (PR #417, 2026-12-08)
+
+- A plan's verify that names only some engine test files → a golden card in tests/test_cards.py changed with the request text and only the full suite caught it; a change to request text or choices names tests/test_cards.py (regenerate with MUSTER_REGOLD=1).
+- A new choice on a request that muster keeps open → requests made by the old code stay open without it; make the pass re-make a request whose choices are out of date.
+
 ## home-merged-run-in-progress (2026-12-08)
 
 - A Sandboxed run opens its pull request as the run's bot account, not as the human → Home's merged lists, filtered to `--author @me`, never see it merge, and the run stayed under In progress. Dropping the author filter is wrong (a stranger's PR with the same branch name marks a worktree done, and the 100-row list sorts by creation): Home asks GitHub about each run's own PR by URL instead (`runMerged` in `herdr/mods/forge/load.js`). The engine side is #413.

@@ -579,7 +579,7 @@ def test_hold_for_later_collects_into_one_standing_request(shipped):
     first = decisions.load(release.load("o/r")["standing"])
     assert first["run_card"] == "t_1" and first["status"] == "open"
     assert first["questions"][0]["text"].startswith("**Release what is waiting (1 change)**")
-    assert first["choices"] == [["Release now"]]
+    assert first["choices"] == [["Release now", "Don't release"]]
     assert (first["release"]["ask"], first["release"]["sha"]) == ("waiting", "c7")
     held(shipped, "t_2", 9, "Import CSV")
     old = decisions.load(first["id"])
@@ -588,7 +588,81 @@ def test_hold_for_later_collects_into_one_standing_request(shipped):
     text = new["questions"][0]["text"]
     assert new["run_card"] == "t_2" and new["release"]["sha"] == "c9" and new["status"] == "open"
     assert "(2 changes)" in text
-    assert text.endswith("This moves production to main as of PR #9. To keep holding, do nothing.")
+    assert text.endswith("This moves production to main as of PR #9.")
+
+
+def test_dont_release_closes_the_standing_request_and_it_stays_closed(shipped):
+    held(shipped, "t_1", 7)
+    held(shipped, "t_2", 9, "Import CSV")
+    rid = release.load("o/r")["standing"]
+    before = list(shipped.branches["production"])
+    answer(rid, release.DONT)
+    release.releases()
+    assert decisions.load(rid)["status"] == "done" and decisions.load(rid)["outcome"].startswith("Not released")
+    assert changes()[7]["state"] == changes()[9]["state"] == "unreleased"
+    assert release.load("o/r")["standing"] is None
+    assert shipped.branches["production"] == before
+    release.releases()
+    assert release.load("o/r")["standing"] is None
+    assert not [r for r in opened() if r["release"]["ask"] == "waiting"]
+
+
+def test_a_standing_request_made_before_dont_release_existed_is_made_again(shipped):
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    decisions.update(rid, choices=[["Release now"]])
+    release.releases()
+    new = release.load("o/r")["standing"]
+    assert new != rid and decisions.load(new)["choices"] == [[release.NOW, release.DONT]]
+    assert decisions.load(rid)["status"] == "stale"
+
+
+def test_dont_release_for_a_deploy_branch_that_changed_releases_nothing_and_asks_again(shipped):
+    shipped.branches["staging"] = ["c0"]
+    held(shipped, "t_1", 7)
+    rid = release.load("o/r")["standing"]
+    config.settings.update(deploy_branch=["o/r=staging"])
+    answer(rid, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == "held"
+    assert decisions.load(rid)["outcome"].startswith("Out of date")
+    assert decisions.load(release.load("o/r")["standing"])["release"]["branch"] == "staging"
+
+
+def test_the_next_merge_asks_again_and_a_release_carries_the_unreleased(shipped):
+    held(shipped, "t_1", 7)
+    held(shipped, "t_2", 9, "Import CSV")
+    answer(release.load("o/r")["standing"], release.DONT)
+    release.releases()
+    rid = merged_and_asked(shipped, "t_3", 11, "Search")
+    assert {"c7", "c9"} <= {e["sha"] for e in decisions.load(rid)["release"]["changes"]}
+    answer(rid, release.NOW)
+    release.releases()
+    assert changes()[7]["state"] == changes()[9]["state"] == changes()[11]["state"] == "deploying"
+
+
+def test_a_refused_release_leaves_unreleased_changes_unreleased(shipped):
+    held(shipped, "t_1", 7)
+    answer(release.load("o/r")["standing"], release.DONT)
+    release.releases()
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    shipped.branches["production"] = ["c0", "hotfix"]
+    answer(rid, release.NOW)
+    release.releases()
+    assert patches(shipped) == []
+    assert changes()[9]["state"] == "held" and changes()[7]["state"] == "unreleased"
+
+
+def test_dont_release_also_closes_a_held_change_the_list_left_out(shipped):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"].append({**rec["changes"][0], "card": "t_x", "number": 8, "sha": "c8", "title": "Hand release"})
+    release.save(rec)
+    answer(release.load("o/r")["standing"], release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == changes()[8]["state"] == "unreleased"
+    release.releases()
+    assert release.load("o/r")["standing"] is None
 
 
 def test_a_prompt_typed_in_the_pane_leaves_release_requests_open(shipped):
