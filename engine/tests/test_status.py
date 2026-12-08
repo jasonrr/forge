@@ -54,6 +54,16 @@ def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
     pipeline.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
 
+def launch(cid):
+    path = runs.run_dir(cid) / "run.json"
+    core.save_json(path, {**json.loads(path.read_text()), "launched": True})
+
+
+def held(cid):
+    """The pipeline run waits on a question of its own."""
+    pipeline.save(cid, {**pipeline.load(cid), "request": ask(cid)["id"]})
+
+
 def issue_run(cid):
     launch = {"clone": "/c/forge", "branch": "muster/12", "base": "main", "path": "/w/muster-12", "multiplexer": "herdr",
               "kind": "claude"}
@@ -78,7 +88,8 @@ def files_world(monkeypatch):
     """Exactly what contract/status/files.json shows."""
     config.load_file()
     pipeline_run(PIPE)
-    ask(PIPE)
+    launch(PIPE)
+    held(PIPE)
     card(OLD)
     adhoc_run(OLD, branch="fix/lens-cap")
     progress.launched(OLD, runs.run_dir(OLD), "x")
@@ -194,11 +205,12 @@ def test_a_pipeline_run_is_locked_in_with_step_and_tasks(home):
     assert run["tasks"] == {"done": 1, "total": 3} and run["pr"] == "u"
 
 
-def test_an_open_question_makes_the_state_waiting_without_a_suffix(home):
+def test_an_open_question_makes_the_state_asking_without_a_suffix(home):
     pipeline_run(PIPE)
-    ask(PIPE)
+    launch(PIPE)
+    held(PIPE)
     run = one(PIPE)
-    assert run["state"] == "launching" and run["text"].startswith("Dispatched ")  # the table reads this run as launching
+    assert run["state"] == "asking" and run["text"].startswith("🟡 Your decision: ")
 
 
 def test_a_role_run_is_locked_in_and_the_old_builder_is_not(home):
@@ -259,8 +271,7 @@ def test_a_pipeline_run_nothing_has_flushed_for_five_minutes_says_so(home):
 def working_run(cid="t_w1"):
     pipeline_run(cid)
     pipeline.save(cid, {"step": "coder", "tasks": [{"state": "pending"}]})
-    path = runs.run_dir(cid) / "run.json"
-    core.save_json(path, {**json.loads(path.read_text()), "launched": True})
+    launch(cid)
     return cid
 
 

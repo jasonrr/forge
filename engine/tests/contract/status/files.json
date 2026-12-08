@@ -13,18 +13,18 @@
       "agent": "claude",
       "locked_in": true,
       "role": null,
-      "state": "launching",
-      "text": "Dispatched 14:00 · waiting for the agent to start",
+      "state": "asking",
+      "text": "🟡 Your decision: question · since 14:00",
       "step": "review",
       "tasks": {"done": 2, "total": 5},
       "pr": "https://github.com/jasonrr/forge/pull/212",
       "title": "Status JSON",
       "updated_at": 1764424920,
       "release": null,
-      "run_state": "launching",
+      "run_state": "asking",
       "problem": null,
-      "actor": "engine",
-      "why": "starting the agent"
+      "actor": "human",
+      "why": "a question waits for you"
     },
     {
       "card": "t_c0b1c2d3",
