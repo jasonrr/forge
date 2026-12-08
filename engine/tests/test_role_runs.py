@@ -15,6 +15,7 @@ import muster.adhoc as adhoc
 import muster.cli as cli
 import muster.config as config
 import muster.core as core
+import muster.decisions as decisions
 import muster.multiplexers as multiplexers
 import muster.multiplexers.herdr as herdr
 import muster.omp as omp
@@ -23,6 +24,7 @@ import muster.roles as roles
 import muster.runs as runs
 import muster.sandbox as sandbox
 from tests.test_runs import CARD, PR, RUN, block_text, board, calls, clone, fire, run1  # noqa: F401 - fixtures
+
 REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
 
 
@@ -332,6 +334,29 @@ def test_a_session_end_block_hides_a_secret_from_the_check(board, coder, monkeyp
     assert "failed: Error: connect postgres://admin:[redacted]@db.internal/app failed (whole output: " in block_text(
         board, CARD)
     assert "hunter2pw" not in json.dumps(board)
+
+
+def stop_a_revision(board, monkeypatch, nudge):
+    """A revision whose agent stays stopped on a failing check: nudge names the send-back, None asks the human."""
+    printing(monkeypatch, "echo '1 failed, 3 passed'; exit 1")
+    board["cards"][CARD] = "done"
+    runs.enqueue(CARD, "stalled", "the revision's agent is idle", nudge=nudge, again=False)
+    runs.drain(CARD)
+
+
+def test_a_revision_nudge_for_a_failed_check_names_no_file_the_agent_cannot_read(board, coder, monkeypatch):
+    typed, run = [], coder["run"]
+    core.save_json(coder["dir"] / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
+    stop_a_revision(board, monkeypatch, "r1")
+    [text] = typed
+    assert "1 failed, 3 passed (run the verify command yourself to see the whole output)" in text
+    assert "verify.log" not in text
+
+
+def test_the_humans_stalled_wait_for_a_failed_check_names_its_whole_output(board, coder, monkeypatch):
+    stop_a_revision(board, monkeypatch, None)
+    assert adhoc.wait_says(coder["dir"], f"1 failed, 3 passed (whole output: {coder['dir'] / 'verify.log'})")
 
 
 def test_a_blocked_note_stops_the_finish_before_anything_runs(board, coder):
