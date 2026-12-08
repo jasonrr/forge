@@ -173,6 +173,7 @@ or archived card is not open); the launch is refused if that card already has a 
 archived holds the branch. With
 `--bug`, the issue's text and comments are quoted to the debugger after the report, read once at launch; no other
 start is given issue text.
+
 `--design <file>` takes an approved design (`docs/decisions/<file>.md`) and starts with two steps before the
 task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: two walled reviewers
 read it side by side. Findings that block send the plan back to a new planner, for up to three fix rounds. After a fix
