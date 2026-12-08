@@ -876,6 +876,18 @@ def test_stopped_to_gone(stopped, monkeypatch):
 
 
 @walks("dismissed", "gone")
+def test_an_asking_run_whose_worktree_is_removed_stays(br, monkeypatch):
+    """settle retires only a run whose work ended (runs.ended): a blocked run that is neither stopped nor finished with
+    skipped work is kept, its worktree gone or not."""
+    stuck_run(br)
+    at(br["card"], "asking")
+    gh, sweep = cleaner(br, monkeypatch, None)
+    r = run(br)
+    core.run(herdr.remove_argv(r["workspace"], r["worktree"], False))
+    assert kept(sweep, 2) == {"asking"}
+    assert not runs.load(br["card"]).get("retired")
+
+
 def test_dismissed_to_gone(bug, monkeypatch):
     root_asked(bug)
     answer(bug, "Leave it")

@@ -1592,6 +1592,39 @@ def test_obsolete_reads_the_pull_request(world, monkeypatch, kind, change, why):
     assert reviewed == (["b" * 40] if why and why.startswith("stale") else [])  # an outside push: review its head
 
 
+def test_obsolete_reviews_an_outside_push_at_the_next_cycle(world, monkeypatch):
+    from muster import sendback
+
+    cycles = []
+    monkeypatch.setattr(decisions, "review_card", lambda run_card, run, url, head, cycle, why: cycles.append(cycle))
+    fb = decisions.create("feedback", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    decisions.transition(fb["id"], ("open",), "done", outcome=sendback.DELIVERED)  # one delivered send-back
+    world.pr.update(headRefOid="b" * 40)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    assert decisions.obsolete(req).startswith("stale")
+    assert cycles == [2]  # 1 + the delivered send-backs
+
+
+def test_obsolete_keeps_the_request_open_until_the_review_card_is_posted(world, monkeypatch):
+    from muster import cards
+
+    posted = []
+
+    def post(purpose, run_card, key, *a, **k):
+        if not posted:
+            posted.append("refused")
+            raise core.CommandError("hermes kanban create: exit 1")
+        posted.append(key)
+        return "c_review", True
+
+    monkeypatch.setattr(cards, "post", post)
+    world.pr.update(headRefOid="b" * 40)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    assert decisions.obsolete(req) is None  # the card failed: kept open, the next check posts it
+    assert decisions.obsolete(req).startswith("stale")
+    assert posted == ["refused", f"review:t_1:{'b' * 40}"]
+
+
 def test_an_unreadable_pull_request_is_not_proof_it_is_obsolete(world):
     world.gh_missing = True
     assert decisions.obsolete(decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)) is None
