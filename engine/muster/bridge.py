@@ -223,6 +223,10 @@ def emit(chosen):
 
 
 ENDED = "Ended in the pane: denied or answered there, or the tool failed. Nothing was sent."
+# s a tool must start after a request was made to count as evidence: hooks/track.sh stamps `at` a little after the event.
+# ponytail: a parallel tool that Claude starts more than this after the dialog opens still ends it early (the Home row
+# goes; the multiplexer's blocked state still stops a Reply). Upgrade: a Claude event that names the open dialog.
+AFTER = 1.0
 
 
 def started_at(payload):
@@ -274,7 +278,7 @@ def settle(run_card, payload, before=None, keep=None, session=None):
         def verdict(r):
             if r.get("kind") != "permission" or r.get("subagent"):
                 return None
-            if started is not None and started <= r.get("created_at", 0):
+            if started is not None and started <= r.get("created_at", 0) + AFTER:
                 return None  # running already when the dialog opened
             if started is None and r.get("tool_sha") != same:
                 return None  # a parallel tool can run while a dialog is open

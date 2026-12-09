@@ -184,7 +184,7 @@ def alive(pid):
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
-    except OSError:  # PermissionError: it runs, as another user
+    except (OSError, OverflowError, ValueError):  # PermissionError: it runs, as another user; a pid out of range: unknown
         pass
     return True
 
@@ -217,9 +217,9 @@ def ask_of(payload):
             "nowait": nowait, "tool": None if nowait else tool}
 
 
-def hooked(link, event, payload, closed=False):
+def hooked(link, event, payload, closed=False, held=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
-    (bridge.settle)."""
+    (bridge.settle). held: a held dialog of the session is still open after it."""
     path = session_dir(link["card"]) / f"{session_name(payload)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "w") as lock:
@@ -238,7 +238,9 @@ def hooked(link, event, payload, closed=False):
             saved["pid"] = payload["pid"]  # the agent's process (hooks/track.sh): reply checks it still runs
         ask = saved["ask"]
         if event == "prompt":
-            if (saved["state"] == "asking" and ask and ask.get("tool") and not closed
+            if saved["state"] == "asking" and held and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure"):
+                pass  # a tool ended while the held dialog stays open (an earlier identical call: #464)
+            elif (saved["state"] == "asking" and ask and ask.get("tool") and not closed
                     and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
                     and payload.get("tool_name") != ask["tool"] and not ask.get("passed")):
                 ask["passed"] = 1  # a parallel tool ended: the dialog is still open. A second one means it was denied

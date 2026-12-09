@@ -159,7 +159,7 @@ def test_a_tool_that_started_after_the_dialog_opened_ends_it(card, monkeypatch):
     req = held(card)
     post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=60_000)  # running already
     assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
-    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "b"}, duration_ms=5)
+    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=500, at=time.time() + 5)
     ended = decisions.load(req["id"])
     assert (ended["status"], ended["outcome"]) == ("stale", bridge.ENDED)
     assert saved(card)["state"] == "working"
@@ -169,10 +169,13 @@ def test_a_tool_that_started_after_the_dialog_opened_ends_it(card, monkeypatch):
 
 def test_an_earlier_identical_call_does_not_end_the_second_ones_dialog(card, monkeypatch):
     """#464: the first of two identical calls ends while the second one's dialog is open."""
+    hook(monkeypatch, card, "ask", **BASH)
     req = held(card)
     post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=60_000)
-    assert decisions.load(req["id"])["status"] == "open"
+    assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
     post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=5)
+    assert decisions.load(req["id"])["status"] == "open"  # inside AFTER: hooks/track.sh's stamp may lag the event
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=5, at=time.time() + 5)
     done = decisions.load(req["id"])
     assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
 

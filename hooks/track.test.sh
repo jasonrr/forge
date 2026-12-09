@@ -74,7 +74,6 @@ for _ in $(seq 100); do [ -e "$MARK" ] && break; sleep 0.1; done
 [ -e "$MARK" ] || bad "muster not ended after its agent died"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"request_user_input_async\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ptu ask"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptu prompt"
-fire PostToolUseFailure "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptuf prompt"
 fire Ask "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ask"
 fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\"}"; sed -n 2p "$log" | jq -e '.agent=="codex"' >/dev/null || bad "codex agent"
 fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\",\"agent\":\"mine\"}"; sed -n 2p "$log" | jq -e '.agent=="mine"' >/dev/null || bad "kept agent"
@@ -111,7 +110,7 @@ wt feat-d; MUSTER_PANE=1 none UserPromptSubmit "{\"cwd\":\"$t/feat-d\"}" "MUSTER
 out="$(printf '{"cwd":"%s"}' "$w" | PATH="/usr/bin:/bin" bash "$here/track.sh" Stop 2>&1)"; [ $? -eq 0 ] && [ -z "$out" ] || bad "no muster: $out"
 mkdir -p "$t/nojq"; ln -s "$(command -v bash)" "$t/nojq/bash"; ln -s "$t/bin/muster" "$t/nojq/muster"
 out="$(printf '{}' | PATH="$t/nojq" "$t/nojq/bash" "$here/track.sh" Stop 2>&1)"; [ $? -eq 0 ] && [ -z "$out" ] || bad "no jq: $out"
-# hooks.json names exactly the seven events
+# hooks.json names exactly the six events
 jq -e '.hooks.PermissionRequest[0].hooks[0].timeout == 86400' "$here/hooks.json" >/dev/null || bad "hooks.json timeout"
-jq -e '.hooks | keys == ["PermissionRequest","PostToolUse","PostToolUseFailure","SessionEnd","SessionStart","Stop","UserPromptSubmit"]' "$here/hooks.json" >/dev/null || bad "hooks.json events"
+jq -e '.hooks | keys == ["PermissionRequest","PostToolUse","SessionEnd","SessionStart","Stop","UserPromptSubmit"]' "$here/hooks.json" >/dev/null || bad "hooks.json events"
 exit $fail

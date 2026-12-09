@@ -94,6 +94,8 @@ def test_an_agent_that_exited_takes_nothing_even_with_a_new_agent_in_its_pane(ca
     assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
     waiting(monkeypatch, card, address=ADDRESS, pid=os.getpid())
     assert send(card) == 0
+    waiting(monkeypatch, card, address=ADDRESS, pid=2**70)  # out of range: unknown, so alive
+    assert send(card) == 0
 
 
 def test_a_dialog_takes_nothing(card, fake, monkeypatch, capsys):
