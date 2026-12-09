@@ -100,3 +100,4 @@ Build:
 - T8 commit 6c6ceda — deviation: `show.test.mjs` (outside the file list) lists `track.ts` among the extensions; the real-agent proof showed omp sent no `hook stop`: omp exits right after `session_stop`, before the payload pipe was written, so the payload now goes in as an argument; the extension stamps `at` at the event and `track.sh` keeps a given `at` — not fixed: none
 - T9 commit 35bae44 — deviation: the escape test is in `home/server.test.js` and builds its row with `tracks()` and `homeRow()` — not fixed: none
 - T10 commit 3f48335 — deviation: none — not fixed: none
+- T11 commit 3eaf96d — deviation: `ended` is read with `track.answer` on a second record (`feat/y`, no pull request, worktree removed): after a merge the first record reads `merged` until its card is archived; the launch story is its own test (the files backend and the board `launch_run` needs cannot share a fixture); that test calls `track.make` directly — not fixed: none
