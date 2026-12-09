@@ -67,7 +67,7 @@ def entry(card, rec, file, now, waits, board, requests):
             run_state = got[0]
             if got[0] is not None:
                 actor = progress.who_acts(got, waits.get(card, []), card)
-                why = states.why(got[0], actor)
+                why = progress.why_line(got[0], actor, card, now)  # the table's line, and at recommended the check words
             shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
             if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
                 problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
