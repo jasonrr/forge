@@ -60,3 +60,4 @@ So the table is the one place that decides, and every other place prints.
 - T4 commit 0c86ac2 — deviation: cards() inner variable comments renamed shown_comments; tests/acceptance/test_lifecycle.py not run locally (Hermes deps missing), left to CI — not fixed: none
 - T5 commit 76bba3e — deviation: sweep test in test_inbox.py (the file that calls inbox.sweep); test_decisions World.pr gains statusCheckRollup; reference.md notes status --json may save checks.json — not fixed: none
 - T6 commit dcbe2ab, 3f92142 — deviation: review fix: the Done row of a covered run says merged only when its pull request merged, else the engine words — not fixed: none
+- T7 commit 35b8801, 1a655ef — deviation: test_the_walk_saw_who_acts skips under pytest-xdist (CI runs -n auto; SEEN is per process), so only the serial run checks the coverage — not fixed: none
