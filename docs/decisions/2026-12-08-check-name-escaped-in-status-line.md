@@ -47,3 +47,8 @@ Escape in telegram.show() on the whole text (title line and status line), not in
 ## Still open
 
 Hermes's real Markdown converter was not readable in this run, so whether `**`, `_` or a backtick in a check name or issue title also needs escaping is still open. This fix breaks only `[x](url)` links.
+
+## Deviations
+
+- T1 commit 8bcbb79 — deviation: none — not fixed: none
+- T2 commit 22c91ff — deviation: none — not fixed: none
