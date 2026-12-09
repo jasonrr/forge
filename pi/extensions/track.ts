@@ -10,7 +10,8 @@ const TIMEOUT_MS = 30_000;
 export const sender = {
   send(event: string, payload: Record<string, unknown>): void {
     try {
-      const child = spawn("bash", [TRACK, event], { detached: true, stdio: ["pipe", "ignore", "ignore"], cwd: (payload.cwd as string) ?? process.cwd() });
+      // The payload goes in as an argument, not through a pipe: omp exits right after its last event, before a pipe is written.
+      const child = spawn("bash", ["-c", 'printf %s "$2" | bash "$0" "$1"', TRACK, event, JSON.stringify(payload)], { detached: true, stdio: "ignore", cwd: (payload.cwd as string) ?? process.cwd() });
       const timer = setTimeout(() => {
         try {
           if (child.pid) process.kill(-child.pid, "SIGKILL");
@@ -19,8 +20,6 @@ export const sender = {
       timer.unref?.();
       child.on("error", () => clearTimeout(timer));
       child.on("close", () => clearTimeout(timer));
-      child.stdin?.on("error", () => {});
-      child.stdin?.end(JSON.stringify(payload));
       child.unref();
     } catch {}
   },
@@ -47,7 +46,7 @@ export default function (pi: any) {
               session = ctx?.sessionManager?.getSessionId?.() ?? null;
             } catch {}
             const [event, extra] = sent;
-            sender.send(event, { hook_event_name: event, session_id: session, cwd: ctx?.cwd ?? process.cwd(), agent, ...extra });
+            sender.send(event, { hook_event_name: event, session_id: session, cwd: ctx?.cwd ?? process.cwd(), agent, at: Date.now() / 1000, ...extra });
           } catch {}
         });
       } catch {}

@@ -11,7 +11,8 @@ function setup({ omp }) {
   if (omp) pi.arktype = {}
   const sent = []
   const real = sender.send
-  sender.send = (event, payload) => { sent.push([event, payload]) }
+  // each payload carries the event's own time; the rest is compared exactly
+  sender.send = (event, { at, ...payload }) => { assert.equal(typeof at, 'number'); sent.push([event, payload]) }
   factory(pi)
   const restore = () => { sender.send = real }
   return { handlers, sent, restore }

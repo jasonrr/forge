@@ -6,7 +6,7 @@ command -v muster >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || exit 0
 payload="$(cat)"
 here="$(cd "$(dirname "$0")" && pwd)"
 payload="$(jq -c --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg hp "${HERDR_PANE_ID:-}" --arg orca "${ORCA_TERMINAL_HANDLE:-}" '
-  .at = now
+  .at = (.at // now)
   | .agent = (.agent // (if has("turn_id") then "codex" else "claude" end))
   | if $hc != "" then .address = {multiplexer: "herdr-core", pane: $hc}
     elif $he == "1" and $hp != "" then .address = {multiplexer: "herdr", pane: $hp}
