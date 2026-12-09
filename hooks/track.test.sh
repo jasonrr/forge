@@ -12,8 +12,16 @@ log="$t/log"
 cat > "$t/bin/muster" <<'EOF'
 #!/usr/bin/env bash
 { printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
-if [ "$1" = track ] && [ -z "${NOLINK:-}" ]; then
-  [ "$2" = --cwd ] && echo '{"card":"t_1","kind":"full-access"}' > "$(git -C "$3" rev-parse --absolute-git-dir)/muster-card.json"
+if [ "$1" = track ]; then
+  echo t_1
+  if [ -z "${NOLINK:-}" ]; then
+    [ "$2" = --cwd ] && echo '{"card":"t_1","kind":"full-access"}' > "$(git -C "$3" rev-parse --absolute-git-dir)/muster-card.json"
+  fi
+fi
+if [ "$1 $2" = "hook permission" ]; then
+  [ -z "${EXIT2:-}" ] || exit 2
+  if [ -n "${SLEEPY:-}" ]; then trap 'echo x > "$MARK"; exit 0' TERM; sleep 30 & wait $!; exit 0; fi
+  echo '{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
 fi
 exit 0
 EOF
@@ -23,6 +31,9 @@ fail=0; bad() { echo "FAIL: $*"; fail=1; }
 fire() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>&1)"; rc=$?
   [ $rc -eq 0 ] || bad "exit $rc for $1"; [ -z "$out" ] || bad "output for $1: $out"
   for _ in $(seq 50); do [ -s "$log" ] && break; sleep 0.1; done; sleep 0.2; }
+# held EVENT PAYLOAD: runs the script in the foreground, keeps stdout in $held_out, checks exit 0
+held() { : > "$log"; local rc; held_out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>/dev/null)"; rc=$?
+  [ $rc -eq 0 ] || bad "exit $rc for $1"; }
 none() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>&1)"; rc=$?
   [ $rc -eq 0 ] || bad "exit $rc ($3)"; [ -z "$out" ] || bad "output ($3): $out"; sleep 1; [ ! -s "$log" ] || bad "muster called ($3): $(cat "$log")"; }
 wt feat-a; w="$t/feat-a"
@@ -33,9 +44,34 @@ sed -n 3p "$log" | jq -e '(.at|type=="number") and .session_id=="s1" and .cwd=="
 fire Stop "{\"cwd\":\"$w\",\"session_id\":\"s1\"}"
 grep -q '^track' "$log" && bad "second track call"; [ "$(sed -n 1p "$log")" = "hook stop" ] || bad "stop: $(cat "$log")"
 fire SessionEnd "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook session-end" ] || bad "session-end"
-fire PermissionRequest "{\"cwd\":\"$w\",\"tool_name\":\"Bash\",\"x\":1}"
-[ "$(sed -n 1p "$log")" = "hook ask" ] || bad "permission"
-sed -n 2p "$log" | jq -e '.x==1 and .tool_name=="Bash"' >/dev/null || bad "permission payload"
+dec='{"hookSpecificOutput":{"hookEventName":"PermissionRequest","decision":{"behavior":"allow"}}}'
+held PermissionRequest "{\"cwd\":\"$w\",\"tool_name\":\"Bash\",\"x\":1}"
+[ "$held_out" = "$dec" ] || bad "claude permission stdout: $held_out"
+[ "$(sed -n 1p "$log")" = "hook permission" ] || bad "claude permission: $(cat "$log")"
+sed -n 2p "$log" | jq -e '.x==1 and .tool_name=="Bash" and .agent=="claude"' >/dev/null || bad "permission payload"
+fire PermissionRequest "{\"cwd\":\"$w\",\"turn_id\":\"x\",\"x\":1}"
+[ "$(sed -n 1p "$log")" = "hook ask" ] || bad "codex permission: $(cat "$log")"
+held PermissionRequest "{\"cwd\":\"$w\",\"agent\":\"pi\"}"
+[ "$held_out" = "$dec" ] && [ "$(sed -n 1p "$log")" = "hook permission" ] || bad "pi permission: $held_out $(cat "$log")"
+EXIT2=1 held PermissionRequest "{\"cwd\":\"$w\"}"; [ -z "$held_out" ] || bad "exit 2 printed: $held_out"
+none PermissionRequest "{\"cwd\":\"$main\"}" "permission in the main checkout"
+MUSTER_PANE=1 none PermissionRequest "{\"cwd\":\"$w\"}" "permission with MUSTER_PANE"
+# no link yet: muster track runs first and its card id stays out of stdout
+wt feat-h; held PermissionRequest "{\"cwd\":\"$t/feat-h\"}"
+[ "$held_out" = "$dec" ] || bad "no link yet, stdout: $held_out"
+[ "$(sed -n 1p "$log")" = "track --cwd $t/feat-h" ] && [ "$(sed -n 2p "$log")" = "hook permission" ] || bad "no link yet: $(cat "$log")"
+# SIGTERM reaches muster
+export MARK="$t/mark"; rm -f "$MARK"; : > "$log"
+SLEEPY=1 bash "$here/track.sh" PermissionRequest <<<"{\"cwd\":\"$w\"}" >/dev/null 2>&1 & hp=$!
+for _ in $(seq 50); do grep -q '^hook permission' "$log" && break; sleep 0.1; done; sleep 0.5
+kill -TERM "$hp"; for _ in $(seq 50); do [ -e "$MARK" ] && break; sleep 0.1; done
+[ -e "$MARK" ] || bad "SIGTERM did not reach muster"
+wait "$hp" 2>/dev/null
+# the agent dies: the hook ends muster
+rm -f "$MARK"; : > "$log"
+{ SLEEPY=1 bash -c 'bash "$1/track.sh" PermissionRequest <<<"$2" >/dev/null 2>&1 & sleep 1; kill -9 $$' _ "$here" "{\"cwd\":\"$w\"}"; } 2>/dev/null
+for _ in $(seq 100); do [ -e "$MARK" ] && break; sleep 0.1; done
+[ -e "$MARK" ] || bad "muster not ended after its agent died"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"request_user_input_async\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ptu ask"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptu prompt"
 fire Ask "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ask"
@@ -75,5 +111,6 @@ out="$(printf '{"cwd":"%s"}' "$w" | PATH="/usr/bin:/bin" bash "$here/track.sh" S
 mkdir -p "$t/nojq"; ln -s "$(command -v bash)" "$t/nojq/bash"; ln -s "$t/bin/muster" "$t/nojq/muster"
 out="$(printf '{}' | PATH="$t/nojq" "$t/nojq/bash" "$here/track.sh" Stop 2>&1)"; [ $? -eq 0 ] && [ -z "$out" ] || bad "no jq: $out"
 # hooks.json names exactly the six events
+jq -e '.hooks.PermissionRequest[0].hooks[0].timeout == 86400' "$here/hooks.json" >/dev/null || bad "hooks.json timeout"
 jq -e '.hooks | keys == ["PermissionRequest","PostToolUse","SessionEnd","SessionStart","Stop","UserPromptSubmit"]' "$here/hooks.json" >/dev/null || bad "hooks.json events"
 exit $fail
