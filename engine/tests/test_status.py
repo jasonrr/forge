@@ -127,6 +127,26 @@ def test_status_asks_github_once_so_home_does_not_time_out(home, monkeypatch):
     assert decisions.CHECKS_MOST * decisions.CHECKS_WAIT < 20  # Home stops muster status after 20 s
 
 
+@pytest.mark.parametrize("actor,build", [("human", "open"), ("engine", "waiting")])
+def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor, build):
+    pipeline_run("t_c1")
+    req = reviewed("t_c1")
+    monkeypatch.setattr(states, "check", lambda *a, **k: ("recommended", actor, None, {"build": build}, 0.0))
+    line = states.why("recommended", actor)
+    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "the check engine did not pass", "at": time.time()})
+    run = one("t_c1")
+    assert (run["run_state"], run["actor"]) == ("recommended", actor)
+    assert run["why"] == line + " · the check engine did not pass" and run["text"].endswith(" · the check engine did not pass")
+    old = time.time() - 900
+    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "running", "at": old})
+    run = one("t_c1")
+    assert run["why"] == line + f" · checks running (read {progress.hm(old)})" and run["text"].endswith(run["why"][len(line):])
+    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "passed", "at": time.time()})
+    assert one("t_c1")["why"] == line
+    core.save_json(decisions.checks_path(req), {"head": "b" * 40, "result": "the check engine did not pass", "at": time.time()})
+    assert one("t_c1")["why"] == line  # a reading of another head is not this request's
+
+
 def one(cid):
     return next(r for r in status.snapshot()["runs"] if r["card"] == cid)
 
@@ -355,7 +375,8 @@ def test_a_covered_run_says_who_acts_and_why(home):
     cid = working_run()
     run = one(cid)
     assert isinstance(run["run_state"], str)
-    assert run["why"] is not None and run["why"] == states.why(run["run_state"], run["actor"])
+    assert run["why"] is not None and run["why"].startswith(states.why(run["run_state"], run["actor"]))
+    assert run["why"] == progress.why_line(run["run_state"], run["actor"], cid, time.time())
 
 def test_a_run_that_is_not_covered_has_no_actor(home):
     card(OLD)

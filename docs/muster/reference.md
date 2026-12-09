@@ -602,7 +602,7 @@ carries `"api": 1`.
   `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `multiplexer`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
   `updated_at`, `release`, `run_state` (the run's state from `engine/muster/states.py`; null when no state fits or the run
-  has full access) and `problem` (one line, or null), `actor` (who must act now: `human`, `agent`, `session`, `coordinator`, `engine`, `cleanup` or null; `human` is the only value that waits on the person) and `why` (one short line for the state and the actor; null when the state table does not cover the run). A request belongs to the run whose `card` equals the request's `run_card`.
+  has full access) and `problem` (one line, or null), `actor` (who must act now: `human`, `agent`, `session`, `coordinator`, `engine`, `cleanup` or null; `human` is the only value that waits on the person) and `why` (one short line for the state and the actor; at `recommended` it ends with the same check words as `text`: ` · checks running` or the failed check, plus `(read HH:MM)` when the reading is 10 minutes old or more; null when the state table does not cover the run). A request belongs to the run whose `card` equals the request's `run_card`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
   `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,
