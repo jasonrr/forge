@@ -574,10 +574,10 @@ test("musterEntry: a section per backend, the union for the views, the launch fl
   assert.equal(musterView(both).starts, true); assert.equal(musterView(hOnly).starts, false); assert.deepEqual(musterView(hOnly).has, []);
   assert.deepEqual(musterView(musterEntry(sec("files", 0, files) + "@@files-has bug\n@@files-has issue\n")).has, ["bug", "issue"]);
   const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both); // no hermes section: its plugin is gone
-  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 2);
+  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 3);
   assert.deepEqual(musterErrors(failed), ["run start: /h/config.toml: unknown settings ['x']"]);
   const mute = musterEntry(sec("files", 0, "no JSON here"), both); // exit 0 with no JSON line keeps the last runs like a failure
-  assert.equal(musterView(mute).runs.length, 2); assert.deepEqual(musterErrors(mute), ["run start: status printed no JSON"]);
+  assert.equal(musterView(mute).runs.length, 3); assert.deepEqual(musterErrors(mute), ["run start: status printed no JSON"]);
   assert.equal(musterEntry(sec("hermes", 2, "invalid choice: 'muster'")), null); // a hermes that never answered here is silent
   assert.deepEqual(musterErrors(musterEntry(sec("hermes", 1, "boom"), both)), ["run start through Hermes: boom"]);
   const old = musterEntry(sec("files", 0, JSON.stringify(fx("status/unknown-api.json"))), both);
