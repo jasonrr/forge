@@ -135,7 +135,10 @@ def shown(row):
 
 
 def find(pane):
-    """Orca's terminal row for a pane key (orphaned or not), or None when no terminal matches it."""
+    """Orca's terminal row for a pane key (orphaned or not) or a terminal handle (a Full access session's address), or None."""
+    if not pane.startswith("orca:"):
+        rows = [t for t in terminals() if t.get("handle") == pane]
+        return rows[0] if rows else None
     workspace, title, pane_key = parse(pane)
     rows = [t for t in terminals(workspace)
             if own(t) == pane_key or t.get("recordedPaneKey") == pane_key or shown(t) == title]
@@ -216,7 +219,7 @@ def agent(target):
         # name up, so raising on any orphan would stall all launches after an Orca restart. The miss only matters
         # after a crash between open_tab and its save AND an Orca restart; record the workspace with the name if
         # that ever happens.
-        rows = [t for t in terminals() if shown(t) == target]
+        rows = [t for t in terminals() if shown(t) == target or t.get("handle") == target]
         if len(rows) > 1:
             raise core.CommandError(f"orca: {len(rows)} terminals in Orca are titled {target}; close the extra one")
         row = rows[0] if rows else None
@@ -279,6 +282,19 @@ def prompt(pane_id, text):
     except core.CommandError:
         return "working"
     return "blocked" if now and now["agent_status"] == "blocked" else "working"
+
+
+def queue(pane_id, text):
+    """One prompt with no wait for a turn start. A pane with no agent gets nothing typed."""
+    row = live(pane_id)
+    if agent(pane_id) is None:
+        raise core.CommandError(f"orca: no agent in {pane_id}; nothing sent")
+    try:
+        result("terminal", "send", "--terminal", row["handle"], "--text", text, "--enter")
+    except core.CommandError as error:
+        if "agent_prompt_blocked" in str(error):
+            raise Blocked(str(error)) from None
+        raise
 
 
 def remove_argv(workspace, path, force):

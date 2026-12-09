@@ -237,7 +237,7 @@ class OrcaWorld(World):
                 return ok({"send": {"handle": handle, "accepted": True}})
             if self.orca_agents[handle]["state"] == "waiting" or self.send_mode == "blocked":
                 fail(argv, "agent_prompt_blocked")  # refused before any input is sent
-            assert opt("--wait-submit") == "30"
+            assert "--wait-submit" not in args or opt("--wait-submit") == "30"
             self.submitted.append(text)
             if self.on_submit and self.send_mode != "lost":
                 self.on_submit(text)
