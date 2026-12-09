@@ -535,6 +535,7 @@ export function humanize(slug) {
 // One homeGroups item as a row. tone: blocked | working | idle | done (the glyph's color — the only color on a row).
 // dense: a one-line row (Up next, Done); otherwise title over one meta sentence. ref: the mono identifier of a dense row.
 // key: a track's is its machine + worktree (or PR url), never its lane, so Home's selection stays on a track that changes lane.
+// A run's is its machine + card, never its worktree: cleanup removes the worktree of a merged run while its release request is still open.
 export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
   if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta("needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
@@ -543,14 +544,14 @@ export function homeRow(lane, it, now = Date.now()) {
     return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };
   }
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
-  const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
+  const key = it.run ? `run:${it.on ?? ""}:${it.run.card}` : `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta([covered(it.run) && it.pr?.state !== "MERGED" ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release)), url }; // a covered run can be Done with nothing merged: print the engine's words
   if (it.run) {
     const cov = covered(it.run), ask = cov ? it.run.actor === "human" : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) : RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
-    return { key: it.path ? key : `run:${it.on ?? ""}:${it.run.card}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
+    return { key, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
       ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(...carries) : meta(...runLine(it)), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;

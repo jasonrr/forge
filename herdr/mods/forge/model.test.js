@@ -1089,3 +1089,9 @@ test("a run whose PR is in the merged list leaves In progress, even past Done's 
   assert.deepEqual([lane(day30, "flight"), lane(day30, "done")], [[], []]);
   assert.equal(lane(homeGroups({ muster, now: Date.parse("2026-12-08T16:00:00Z") }), "flight").length, 1); // without the row: the bug this guards
 });
+test("homeRow: a run's row keeps its key when its worktree goes away, so an open Answer block stays under it", () => {
+  const it = { path: "/wt/a", pr: null, slug: "ring", repo: "r", on: "mini", agents: [], requests: [ASK], run: { ...RUN, state: "waiting" } };
+  assert.equal(homeRow("needs", it, 1e12).key, "run:mini:t_1");
+  assert.equal(homeRow("needs", { ...it, path: null }, 1e12).key, "run:mini:t_1"); // cleanup removed the worktree after the merge
+  assert.equal(homeRow("done", { ...it, requests: [] }, 1e12).key, "run:mini:t_1"); // nor does the lane change it
+});
