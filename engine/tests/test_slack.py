@@ -1212,6 +1212,14 @@ def test_agent_markdown_links_cannot_ping_mention_or_disguise_a_link(channel):
     assert "<!here" not in out and "<@U012AB" not in out and "<https://evil.example|" not in out
 
 
+def test_unlink_breaks_every_markdown_link_and_keeps_the_words():
+    out = shared.unlink("[a](https://x.example) and [b](!here)")
+    assert "](" not in out
+    assert out == "[a]\u200b(https://x.example) and [b]\u200b(!here)"
+    assert shared.unlink("no link [here] (x)") == "no link [here] (x)"
+    assert shared.unlink(443) == "443"
+
+
 def test_a_failed_detail_post_still_posts_the_decision_card(channel):
     feedback = "word " * 700  # a send-back longer than DETAIL_OVER: its whole text goes above the card
     req = decisions.create("feedback", "led1", run={"repo": "o/r", "issue": 7, "branch": "muster/7"}, feedback=feedback,
