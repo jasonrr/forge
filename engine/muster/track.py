@@ -2,6 +2,7 @@
 import fcntl
 import hashlib
 import json
+import os
 import re
 import time
 from datetime import datetime
@@ -99,6 +100,73 @@ def answer(run, now):
     else:
         state, why = "waiting", "the agent stopped and waits for your message" + tasks
     return {"state": state, "actor": ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
+
+
+# ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
+# two parallel tool events; then only the multiplexer's own refusal (Blocked) stops the text.
+REPLY = ("waiting", "working", "idle")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
+
+
+def reply_to(run, now):
+    """The session whose terminal takes the human's Reply, or None when none may be sent now. The engine's own state
+    decides, never the multiplexer's status: with a dialog open, typed text picks an option (spike, 2026-12-09)."""
+    from . import decisions  # lazy: decisions imports runs
+
+    if any(r.get("run_card") == run["card"] and r.get("kind") in ("question", "permission")
+           for r in decisions.open_requests(orchestrated=True)):
+        return None  # a held dialog is open, whatever a parallel tool's event made the session file say
+    state = answer(run, now)["state"]
+    live = [s for s in sessions(run["card"]) if not s.get("gone")]
+    if state == "asking":
+        asking = next((s for s in live if s.get("state") == "asking"), None)  # the session answer() names
+        found = [asking] if asking and (asking.get("ask") or {}).get("nowait") else []
+    elif state in REPLY:
+        found = live
+    else:
+        found = []
+    typed = [s for s in found if isinstance(s.get("address"), dict) and isinstance(s["address"].get("multiplexer"), str)
+             and isinstance(s["address"].get("pane"), str)]
+    return max(typed, key=lambda s: s.get("at") or 0, default=None)
+
+
+def reply(args):
+    """`muster reply <card> --text <text>`: type the human's text into the terminal of the run's agent.
+    Prints one line for Home; 0 when it was sent."""
+    from . import multiplexers  # lazy, as in gone()
+
+    os.environ.pop("HC_TERMINAL_ID", None)  # inside an hc terminal, `hc send` wraps the text in <hc from="…">
+
+    def say(line, code=1):
+        print(line)
+        return code
+
+    text = " ".join((args.text or "").split())  # one line: a newline pasted into a terminal can submit half a message
+    if not text:
+        return say("Not sent: the message is empty")
+    try:
+        run = runs.load(args.card)
+    except (OSError, ValueError):  # no run.json, or a broken one
+        run = None
+    if not isinstance(run, dict) or not is_ours(run):
+        return say("Not sent: this is not a Full access run")
+    target = reply_to(run, time.time())
+    if target is None:
+        return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
+    pane = target["address"]["pane"]
+    try:
+        mux = multiplexers.get(target["address"]["multiplexer"])
+        if mux.agent(pane) is None:
+            return say("Not sent: the agent's session is gone")
+        if target.get("state") == "working":
+            mux.queue(pane, text)
+            return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
+        mux.prompt(pane, text)
+        return say("Sent to the agent.", 0)
+    except multiplexers.Blocked:
+        return say("Not sent: a dialog is open in the agent's terminal")
+    except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
+        core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
+        return say("Delivery could not be confirmed: look at the agent's terminal")
 
 
 def session_name(payload):

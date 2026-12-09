@@ -37,8 +37,17 @@ class Gh(MergeGh):
 
 
 class Mux:
+    def __init__(self):
+        self.alive, self.calls = False, []
+
     def agent(self, pane):
-        return None  # the agent is gone
+        return {"pane": pane} if self.alive else None  # the agent is gone unless a reply step says it lives
+
+    def prompt(self, pane, text):
+        self.calls.append(("prompt", pane, text))
+
+    def queue(self, pane, text):
+        self.calls.append(("queue", pane, text))
 
 
 def sh(*argv):
@@ -71,6 +80,14 @@ def builds(card):
     return decisions.for_run_card(card, "build")
 
 
+def replies(mux, card, typed):
+    """`muster reply` while the agent lives: what the multiplexer was asked to type (None: nothing)."""
+    mux.alive, mux.calls = True, []
+    code = cli.standalone(["reply", card, "--text", "go on"])
+    mux.alive = False
+    assert (code, mux.calls) == ((0, [(typed, "t1", "go on")]) if typed else (1, []))
+
+
 def tap(req):
     cli.standalone(["decisions", "answer", req["id"], "--choice", LABEL])
     return decisions.load(req["id"])
@@ -86,7 +103,8 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
         return gh(argv, env=env, **kw) if argv[0] == "gh" else real_git(argv)
 
     monkeypatch.setattr(core, "run", run)
-    monkeypatch.setattr(multiplexers, "get", lambda name: Mux())
+    mux = Mux()
+    monkeypatch.setattr(multiplexers, "get", lambda name: mux)
     clock = [time.time()]
     monkeypatch.setattr(time, "time", lambda: clock[0])
     main, wt = tmp_path / "clone", tmp_path / "wt"
@@ -96,16 +114,20 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
 
     assert cli.standalone(["track", "--cwd", str(wt)]) == 0
     card = capsys.readouterr().out.strip()
-    hook(monkeypatch, wt, "prompt", "s1")
-    seen(card, "working", "session")
+    hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
+    assert seen(card, "working", "session")["reply"] is True
+    replies(mux, card, "queue")
 
-    hook(monkeypatch, wt, "ask", "s1", **QUESTION)
+    hook(monkeypatch, wt, "ask", "s1", address=ADDRESS, **QUESTION)
     assert "Which color?" in seen(card, "asking", "human")["why"]
-    hook(monkeypatch, wt, "prompt", "s1")
+    assert seen(card, "asking", "human")["reply"] is False
+    replies(mux, card, None)
+    hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
     seen(card, "working", "session")
 
-    hook(monkeypatch, wt, "stop", "s1")
-    seen(card, "waiting", "human")
+    hook(monkeypatch, wt, "stop", "s1", address=ADDRESS)
+    assert seen(card, "waiting", "human")["reply"] is True
+    replies(mux, card, "prompt")
     clock[0] += 86400
     seen(card, "idle", "nobody")
 
@@ -136,7 +158,7 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert builds(card) == []
     hook(monkeypatch, wt, "stop", "s3")
     runs.flush()
-    seen(card, "ready", "human")
+    assert seen(card, "ready", "human")["reply"] is False
     [req] = [r for r in status.snapshot()["requests"] if r["kind"] == "build"]
     assert req["actions"] == ["merge"]
 

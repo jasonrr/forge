@@ -100,7 +100,7 @@ WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.la
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
          "recommend": "decisions.recommend", "recommend-design": "decisions.recommend_design",
          "decisions": "inbox.main", "card": "inbox.card_cmd", "plan": "pipeline.check",
-         "status": "status.main", "track": "track.track"}
+         "status": "status.main", "track": "track.track", "reply": "track.reply"}
 
 
 def test_every_subcommand_is_wired_to_its_own_function():

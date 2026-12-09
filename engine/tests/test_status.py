@@ -240,7 +240,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
     monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert list(run)[-6] == "release" and run["release"] is None
+    assert list(run)[-7] == "release" and run["release"] is None
 
 
 def test_a_released_run_carries_its_release(home, monkeypatch):
@@ -393,7 +393,7 @@ def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
 def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
-    assert list(run)[-5:] == ["run_state", "problem", "actor", "why", "kind"]
+    assert list(run)[-6:] == ["run_state", "problem", "actor", "why", "kind", "reply"]
 
 def test_a_covered_run_says_who_acts_and_why(home):
     cid = working_run()
