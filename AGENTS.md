@@ -2,7 +2,7 @@
 
 > All important facts go in this file. `CLAUDE.md` and any other agent's context file only point here.
 
-Forge is skills, one hook, two pi extensions (routing and show), a Herdr mod, web Home and a show tool, packaged for Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`, `.agents/plugins/`) and pi (`package.json`). No binary, no build step, no store.
+Forge is skills, one hook, three pi extensions (routing, show and track), a Herdr mod, web Home and a show tool, packaged for Claude Code (`.claude-plugin/`), Codex (`.codex-plugin/`, `.agents/plugins/`) and pi (`package.json`). No binary, no build step, no store.
 
 `engine/` is muster, the Python engine: runs, a files backend, decisions, multiplexers, sandboxed roles, a pipeline and cleanup. It is a whole Hermes plugin (`engine/plugin.yaml`, installed with `hermes plugins install jasonrr/forge#engine`) and a standalone command (`uv tool install --editable engine`). Three layers: surfaces (the Herdr mods, skills in any harness), the engine (`engine/`), and the loop rules (`skills/`). The forge side and the engine never import each other, and the forge side works with no engine installed.
 
