@@ -168,6 +168,25 @@ def test_a_run_whose_worktree_is_gone_is_archived(home, monkeypatch):
     assert status.snapshot(NOW)["runs"] == []
 
 
+def test_a_failed_archive_is_tried_again(home, monkeypatch):
+    card = card_on_board()
+    make(card, home / "nowhere")
+    monkeypatch.setattr(core, "run", Gh())
+    real = core.kanban
+
+    def busy(*args, **kw):
+        if args[0] == "archive":
+            raise core.CommandError("board busy")
+        return real(*args, **kw)
+
+    monkeypatch.setattr(core, "kanban", busy)
+    track.sweep(NOW)
+    assert launcher_status(card) != "archived" and not runs.load(card)["retired"].get("archived")
+    monkeypatch.setattr(core, "kanban", real)
+    track.sweep(NOW)
+    assert launcher_status(card) == "archived" and runs.load(card)["retired"]["archived"] is True
+
+
 def launcher_status(card):
     return track.launcher.card_status(card)
 

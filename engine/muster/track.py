@@ -261,13 +261,13 @@ def read_pr(run, now, force=False):
 
 
 def records():
-    """(card, run) of every live Full access run record."""
+    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed archive is retried)."""
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             run = json.loads(file.read_text())
         except (OSError, ValueError):
             continue
-        if isinstance(run, dict) and is_ours(run) and not run.get("retired"):
+        if isinstance(run, dict) and is_ours(run) and not (run.get("retired") or {}).get("archived"):
             yield file.parent.name, run
 
 
