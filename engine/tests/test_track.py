@@ -59,6 +59,16 @@ def test_make_records_the_run(board, tree):
     assert len(board["cards"]) == 1
 
 
+def test_an_unreadable_link_is_made_again(board, tree):
+    card = track.make(tree["wt"])
+    link = tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json"
+    for broken in ('{"card": "tru', "{}"):
+        link.write_text(broken)
+        assert track.make(tree["wt"]) == card
+        assert json.loads(link.read_text())["kind"] == "full-access"
+    assert len(board["cards"]) == 1
+
+
 def test_no_record_elsewhere(board, tree, tmp_path):
     assert track.make(tree["main"]) is None
     plain = tmp_path / "plain"

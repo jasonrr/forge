@@ -31,12 +31,18 @@ def make(cwd):
         if git_dir == common:  # the main checkout
             return None
         link = git_dir / core.CARD_FILE
+        known = None
         if link.is_file():
-            known = json.loads(link.read_text())
+            try:
+                known = json.loads(link.read_text())
+                card = known["card"]
+            except (ValueError, KeyError, TypeError):  # a torn link is as good as none: make it again
+                known = None
+        if known is not None:
             if known.get("kind") != KIND:  # an issue run's link
                 return None
-            if (runs.run_dir(known["card"]) / "run.json").is_file():
-                return known["card"]
+            if (runs.run_dir(card) / "run.json").is_file():
+                return card
         branch = git(cwd, "branch", "--show-current")
         clone = common.parent
         origin = git(clone, "remote", "get-url", "origin")
