@@ -244,6 +244,12 @@ def slack_text(s):
     return str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
 
 
+def unlink(s):
+    """Outside text with every Markdown link broken: a zero-width space after "]" stops "[x](url)" from becoming a
+    link when Hermes converts the Markdown (Slack mrkdwn, Telegram MarkdownV2). The text reads the same."""
+    return str(s).replace("](", "]\u200b(")
+
+
 # -- conversation lifecycle guards ----------------------------------------------------------------
 
 async def archived(run_card):

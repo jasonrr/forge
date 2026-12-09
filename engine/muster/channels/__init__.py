@@ -22,6 +22,7 @@ tests/test_channels.py is its test):
 - `async show(run_card, line, saved) -> dict | None | False`: the run's one status message (muster.progress): post
   it once or edit it; {mid, thread} once shown, None when it cannot be shown yet (nothing sent), False when the
   platform refused (tried again after progress.RETRY). Raises only when a post's outcome is unknown.
+  `line` and the run's name are outside text (check names, issue titles): the channel escapes them for its markup.
 
 The host: what runs a channel. Hermes's gateway is the only one today. These are the only members of the host that
 muster.gateway, muster.channels.shared and muster.channels.slack may use (tests/test_channel_host.py scans the three

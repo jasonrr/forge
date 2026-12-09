@@ -2090,6 +2090,24 @@ def test_a_question_shows_waiting_at_once_below_nothing_and_its_answer_ends_it(c
     assert "Your decision" not in last and "last activity" in last
 
 
+def test_outside_text_in_the_status_message_is_never_a_link(monkeypatch):
+    """#443: an issue title and a check name reach Telegram with every Markdown link broken, on the first post and
+    on each edit; Hermes's Markdown conversion would make them live links."""
+    monkeypatch.setitem(config.settings, "repos", ["o/r"])
+    core.save_json(core.intake_dir() / P / "launch.json",
+                   {"card": P, "repo": "o/r", "issue": 443, "title": "Fix [title](https://evil.example)"})
+    line = "PR #9 · checks failed: [check](https://evil.example)"
+    shown = run(telegram.show(P, line, {}))
+    [(_, first, _)] = telegram.T.adapter.notes
+    title, status = first.split("\n")
+    assert "](" not in first
+    assert "[title]\u200b(https://evil.example)" in title  # the issue title: still readable, no longer a link
+    assert status == "PR #9 · checks failed: [check]\u200b(https://evil.example)"
+    assert run(telegram.show(P, line, shown)) == shown
+    [(_, mid, edited)] = telegram.T.adapter.edits
+    assert mid == shown["mid"] and edited == first
+
+
 def test_a_restart_never_posts_a_second_status_message(clock, monkeypatch):
     launched()
     run(gateway.scan())

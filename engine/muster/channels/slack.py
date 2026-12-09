@@ -110,7 +110,7 @@ def mrkdwn(text):
     the one Hermes's own replies get."""
     # A Markdown link would become <target|label>: "[x](!here)" pings, "[x](@U1)" mentions. Muster's own links are
     # built apart (headline, the detail link), so agent text gets none: the "](" is broken with a zero-width space.
-    escaped = shared.slack_text(text).replace("](", "]\u200b(")
+    escaped = shared.unlink(shared.slack_text(text))
     escaped = re.sub(r"(?m)^&gt;( |$)", r">\1", escaped)  # a line's leading "> " stays a quote: it pings nothing
     convert = getattr(T.adapter, "format_message", None)
     return convert(escaped) if callable(convert) else re.sub(r"\*\*(.+?)\*\*", r"*\1*", escaped)  # muster's own bold
