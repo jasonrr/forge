@@ -757,3 +757,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A test of an open question on a covered pipeline run builds the run unlaunched → the table reads it as launching and hides the question; launch it and save the request id in the pipeline state, as a real run does.
 - A task Verify that names `tests/acceptance/` cannot pass on a machine whose Hermes venv lacks aiohttp, ruamel and dotenv → only CI (pinned Hermes, `uv sync`) runs it; say so in the plan's Verify rather than list it as a local check.
+- A test that reads state other tests filled (a module-level set, "runs last") → passes serially and fails under CI's `pytest -n auto`, where each worker has its own; check a plan's order-dependent test with `-n auto` before it lands.
