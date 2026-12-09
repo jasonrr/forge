@@ -62,6 +62,25 @@ def test_a_nowait_ask_survives_stop_and_a_prompt_ends_it(card, monkeypatch):
     assert saved(card)["state"] == "working" and saved(card)["ask"] is None
 
 
+def test_a_nowait_ask_is_a_question_with_its_text_or_none(card, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input={})
+    assert (saved(card)["ask"]["kind"], saved(card)["ask"]["text"]) == ("question", "")
+    spec = {"questions": [{"question": "Which?", "options": ["A", "B"]}]}
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input=spec)
+    assert saved(card)["ask"]["text"] == "Which?" and saved(card)["ask"]["options"] == ["A", "B"]
+
+
+def test_a_payload_ask_without_text_does_not_raise(card, monkeypatch):
+    hook(monkeypatch, card, "ask", ask={"kind": "question", "options": ["A", 3, None]})
+    assert saved(card)["ask"]["text"] == "" and saved(card)["ask"]["options"] == ["A"]
+
+
+def test_a_very_long_session_id_is_hashed(card, monkeypatch):
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id="x" * 201)
+    assert [p.name for p in track.session_dir(card["card"]).glob("*.json")] == [track.session_name({"session_id": "x" * 201}) + ".json"]
+    assert len(track.session_name({"session_id": "x" * 201})) == 64
+
+
 def test_a_ready_made_ask_is_kept_as_given(card, monkeypatch):
     hook(monkeypatch, card, "ask", ask={"kind": "question", "text": "T", "options": []})
     assert saved(card)["ask"] == {"kind": "question", "text": "T", "options": [], "nowait": False, "tool": None}

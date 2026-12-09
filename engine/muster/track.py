@@ -32,7 +32,7 @@ def sessions(card):
 
 def session_name(payload):
     name = str(payload.get("session_id") or "unknown")
-    return hashlib.sha256(name.encode()).hexdigest() if re.search(r"/|\.\.", name) else name
+    return hashlib.sha256(name.encode()).hexdigest() if len(name) > 200 or re.search(r"/|\.\.", name) else name
 
 
 def ask_of(payload):
@@ -40,20 +40,21 @@ def ask_of(payload):
     given = payload.get("ask")
     if isinstance(given, dict):
         return {"kind": given.get("kind"), "text": redact.secrets(given.get("text"))[:300],
-                "options": [redact.secrets(o) for o in given.get("options") or []],
+                "options": [redact.secrets(o) for o in given.get("options") or [] if isinstance(o, str)],
                 "nowait": given.get("nowait") is True, "tool": None}
     tool, spec = payload.get("tool_name"), payload.get("tool_input")
     spec = spec if isinstance(spec, dict) else {}
     questions = spec.get("questions")
     nowait = payload.get("hook_event_name") == "PostToolUse"
-    if isinstance(questions, list) and questions and isinstance(questions[0], dict):
-        first = questions[0]
+    first = questions[0] if isinstance(questions, list) and questions and isinstance(questions[0], dict) else None
+    if first is not None or nowait:  # a nowait ask is always a question, even with no text
+        first = first or {}
         text, kind = first.get("question"), "question"
-        options = [o.get("label") for o in first.get("options") or [] if isinstance(o, dict)]
+        options = [o.get("label") if isinstance(o, dict) else o for o in first.get("options") or []]
     else:
         detail = spec.get("command") or (json.dumps(spec) if spec else "")
         text, kind, options = f"{tool}: {detail}", "approval", []
-    return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options],
+    return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
             "nowait": nowait, "tool": None if nowait else tool}
 
 
