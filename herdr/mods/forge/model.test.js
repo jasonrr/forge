@@ -679,6 +679,31 @@ test("runLive and ownsTree of a covered run", () => {
   assert.equal(ownsTree({ runState: "releasing", actor: "engine" }, true), true);
   assert.equal(ownsTree({ runState: "merged", actor: "engine" }, true), false);
 });
+const FA = { kind: "full-access", state: "working", runState: "working", actor: "session", why: "the agent is working", text: "" };
+test("full access: runs keeps kind, and runLine starts with full access and prints the engine's words once", () => {
+  assert.equal(runs({ api: 3, runs: [{ ...REL.runs[0], kind: "full-access" }], requests: [] }, "files").runs[0].kind, "full-access");
+  assert.equal(runs({ api: 3, runs: [{ ...REL.runs[0], kind: undefined }], requests: [] }, "files").runs[0].kind, null);
+  const t = covTr({}, { ...FA, tasks: { done: 1, total: 3 } });
+  assert.deepEqual(runLine(t), ["full access", "the agent is working"]);
+  assert.deepEqual(runLine(covTr({}, { ...FA, text: "Draft: 3 tasks" })), ["full access", "Draft: 3 tasks"]);
+  assert.equal(runLine(covTr({}, { lockedIn: true })).at(0), "sandboxed run");
+  assert.equal(runLine(covTr({}, { kind: null, lockedIn: false })).at(0), "not locked in");
+});
+test("full access: the actor decides the group whatever the terminal and pull request say", () => {
+  const g = (actor, over = {}) => covTr({ prs: [OPEN], agents: AG("blocked") }, { ...FA, actor, ...over }).group;
+  assert.equal(g("session"), "flight"); assert.equal(g("nobody", { runState: "idle" }), "flight");
+  assert.equal(g("human", { runState: "ready" }), "needs");
+  assert.equal(g("cleanup", { runState: "merged" }), "done"); assert.equal(g(null, { runState: "merged" }), "done");
+});
+test("full access: runLive for nobody, and a merged run's worktree may be removed", () => {
+  assert.equal(runLive({ runState: "idle", actor: "nobody" }), true);
+  assert.equal(ownsTree({ kind: "full-access", runState: "merged", actor: "cleanup" }, true), false);
+});
+test("full access: a ready run carries its Merge request", () => {
+  const build = { ...ASK, kind: "build", actions: ["merge"], choices: [["Merge PR #7"]] };
+  const t = covTr({ prs: [OPEN], requests: [build] }, { ...FA, runState: "ready", actor: "human" });
+  assert.equal(t.group, "needs"); assert.deepEqual(t.requests, [build]); assert.equal(isMerge(t.requests[0], 0), true);
+});
 test("covered run in the state finished stays on its track", () => {
   const t = covTr({ prs: [OPEN] }, { runState: "finished", actor: "coordinator", state: "finished" });
   assert.notEqual(t.run, null); assert.equal(t.group, "flight");
