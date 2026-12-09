@@ -123,6 +123,33 @@ def test_answering_in_the_terminal_ends_the_request(card, monkeypatch):
     assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
 
 
+def held(card, **extra):
+    return decisions.create("permission", card["card"], session="s1", run={"kind": "full-access"},
+                            tool={"name": "Bash"}, tool_sha=bridge.tool_sha("Bash", BASH["tool_input"]), **extra)
+
+
+def post(monkeypatch, card, **fields):
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", **fields)
+
+
+def test_a_tool_that_ran_ends_its_own_approval_request(card, monkeypatch):
+    req = held(card)
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"})
+    post(monkeypatch, card, tool_name="Read", tool_input=BASH["tool_input"])
+    assert decisions.load(req["id"])["status"] == "open"  # two parallel tools can run while a dialog is open
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], session_id="s2")
+    assert decisions.load(req["id"])["status"] == "open"
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"])
+    done = decisions.load(req["id"])
+    assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
+
+
+def test_a_stop_ends_the_sessions_open_requests(card, monkeypatch):
+    mine, other = held(card), decisions.create("question", card["card"], session="s2", questions=[])
+    hook(monkeypatch, card, "stop", hook_event_name="Stop")
+    assert decisions.load(mine["id"])["status"] == "stale" and decisions.load(other["id"])["status"] == "open"
+
+
 def test_an_ask_event_makes_no_request(card, monkeypatch):
     assert hook(monkeypatch, card, "ask", **QUESTION) == 0
     assert decisions.open_requests() == []

@@ -504,7 +504,7 @@ def hook(args):
         held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
         try:
             track.hooked(link, "ask" if event == "permission" else event, payload)
-            if event == "prompt":  # the terminal may have ended a dialog a held hook still has open
+            if event in ("prompt", "stop"):  # the terminal may have ended a dialog a held hook still has open
                 bridge.settle(link["card"], payload, session=session)
         except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
             log(f"track {event}: {' '.join(str(caught).split())}")

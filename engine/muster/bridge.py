@@ -23,6 +23,7 @@ PERMISSION_DEADLINE, a subagent's prompt is not held (events.hook), and a prompt
 session's requests.
 """
 
+import hashlib
 import json
 import os
 import signal
@@ -86,6 +87,12 @@ def approval_card(name, tool_input, sub=None, agent="Claude"):
     return {"command": core.display(command), "why": core.display(f"{why}{who}")}
 
 
+def tool_sha(name, tool_input):
+    """A request's tool and input as one hash: settle matches a PostToolUse to it, and no input (it may hold a
+    secret) is kept in the request file."""
+    return hashlib.sha256(json.dumps([name, tool_input], sort_keys=True).encode()).hexdigest()
+
+
 TERMINATED = []  # set by SIGTERM: Claude closed the dialog (answered in the pane) or is stopping
 
 
@@ -123,7 +130,7 @@ def wait(directory, link, payload, session=None):
         run = {"repo": link["repo"], "pane": pane_of(link), "kind": "issue" if "issue" in link else "full-access" if own else "adhoc",
                "branch": link.get("branch") or config.settings["branch_prefix"] + str(link.get("issue", "")),
                **({"issue": link["issue"]} if "issue" in link else {})}
-        rid = decisions.create(kind, link["card"], tool={"name": name}, proposal=pin, wait=wait_card, run=run,
+        rid = decisions.create(kind, link["card"], tool={"name": name}, tool_sha=tool_sha(name, tool_input), proposal=pin, wait=wait_card, run=run,
                                alive=time.time(), **fields, **({"subagent": sub} if sub else {}),
                                **({"session": session} if session else {}))["id"]
         poll(rid, tool_input)
@@ -222,6 +229,8 @@ def settle(run_card, payload, before=None, keep=None, session=None):
       pane". Only one main-agent dialog is up at a time, so an older copy of the same questions is dead too. A
       subagent's event is ignored: a request records the subagent's type, not which one asked, so two parallel
       workers asking the same questions are indistinguishable; their requests end by delivery or liveness.
+    - Stop: the same, for the session's requests. PostToolUse of another tool: the permission request whose tool and
+      input it repeats is done, "Answered in the pane".
     - UserPromptSubmit: no prompt is typed while a main-agent dialog is up, so the run's open main-agent questions
       and permission prompts are stale (an Esc fires neither event above). A subagent's dialog shows only after its
       hook returns, so the pane cannot have moved past it. A release request (muster.release) is no pane dialog:
@@ -232,10 +241,16 @@ def settle(run_card, payload, before=None, keep=None, session=None):
     session: only requests that this session asked (a Full access worktree can hold more than one session).
     """
     event = payload.get("hook_event_name")
-    if event == "UserPromptSubmit":
+    if event in ("UserPromptSubmit", "Stop"):  # a turn that stopped has no dialog open either
         ended, to, outcome = (lambda r: r.get("kind") in ("question", "permission") and not r.get("subagent")
                               and not r.get("release"),
                               "stale", "Ended: the builder moved on in the pane. Nothing was sent.")
+    elif event == "PostToolUse" and session and not payload.get("agent_id") and not claude.ask(payload):
+        # Claude 2.1.340 sends no SIGTERM when the pane answers an approval: the same tool having run is the evidence.
+        # Only the same tool and input: a parallel tool can run while a dialog is open.
+        ended = lambda r: (r.get("kind") == "permission" and not r.get("subagent")  # noqa: E731
+                           and r.get("tool_sha") == tool_sha(payload.get("tool_name"), payload.get("tool_input")))
+        to, outcome = "done", "Answered in the pane"
     elif event in ("PostToolUse", "PostToolUseFailure") and not payload.get("agent_id") and claude.ask(payload):
         questions = [normalize(q) for q in claude.ask(payload)]
         ended = lambda r: r.get("kind") == "question" and r.get("questions") == questions and not r.get("subagent")  # noqa: E731
