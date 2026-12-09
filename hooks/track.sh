@@ -2,6 +2,7 @@
 # Reports a session's events to muster for a Full access run. Never fails. Prints nothing and never waits, with one
 # exception: a PermissionRequest of an agent whose dialog stays on screen while a hook waits (every agent but Codex) is
 # held in the foreground, and prints the decision that Home's tap gave when the tap came before an answer in the terminal.
+exec 2>/dev/null  # Claude 2.1.340 ignores a held hook's decision while its stderr is an open pipe (seen live)
 event="${1:-}"
 [ -z "${MUSTER_PANE:-}" ] || exit 0
 command -v muster >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || exit 0
