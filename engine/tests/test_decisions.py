@@ -1618,6 +1618,32 @@ def test_obsolete_saves_the_checks_of_the_head(world, monkeypatch):
     assert path.stat().st_mtime_ns == before
 
 
+def test_obsolete_still_reads_the_pull_request_when_its_checks_cannot_be_read(world, monkeypatch):
+    world.pr["state"] = "MERGED"
+
+    def view(url, fields, env=None, timeout=None):
+        if "statusCheckRollup" in fields:
+            raise core.CommandError("gh: token cannot read checks")
+        return dict(world.pr)
+
+    monkeypatch.setattr(decisions, "view", view)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    assert "is MERGED, not OPEN" in decisions.obsolete(req)
+    world.pr["state"] = "OPEN"
+    assert decisions.obsolete(req) is None and decisions.checks_of(req) is None
+
+
+def test_the_checks_reading_is_written_atomically(world, monkeypatch):
+    saved = []
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    monkeypatch.setattr(core, "save_json", lambda path, data: saved.append(path.name))
+    decisions.reading(req, checks_view(FAILED)(URL, ""))
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    monkeypatch.setattr(decisions, "view", checks_view(FAILED, fail=OSError("down")))
+    decisions.read_checks(req, 9e9)
+    assert saved == ["checks.json", "checks.json"]
+
+
 def test_obsolete_reads_passed_and_running(world, monkeypatch):
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
     for rollup, result in (([{**FAILED[0], "conclusion": "SUCCESS"}], "passed"),

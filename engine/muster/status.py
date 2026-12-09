@@ -66,7 +66,7 @@ def entry(card, rec, file, now, waits, board, requests):
         if got:
             run_state = got[0]
             if got[0] is not None:
-                actor = states.acts(got[0], got[1], got[3])
+                actor = progress.who_acts(got, waits.get(card, []), card)
                 why = states.why(got[0], actor)
             shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
             if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
@@ -76,7 +76,7 @@ def entry(card, rec, file, now, waits, board, requests):
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
     updated = int(max(times.values(), default=file.stat().st_mtime))
     # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
-    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing")
+    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing", "working", "revising")
             and now - updated >= 300 and (minutes := unchecked(now))):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
     if problem:

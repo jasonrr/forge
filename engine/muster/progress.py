@@ -150,6 +150,9 @@ def hm(t):
     return time.strftime("%H:%M", time.localtime(t))
 
 
+HELD_BY_OTHERS = ("working", "revising", "finished")  # rows whose actor is not the human but can hold an open request
+
+
 def needs(reqs):
     """run_card -> [(created_at, what)]: each open request, and each unanswered question, the human must answer now.
     A builder's Approval question is not one while its version waits for the coordinator's review (no recommendation
@@ -283,7 +286,7 @@ def told(got, run_card, now, waits, m, read, rel, who):
     )
 
     state = got[0]
-    actor = states.acts(got[0], got[1], got[3])
+    actor = who_acts(got, waits, run_card)
     pr = pr_name(read("review")) if "review" in m else "the pull request"
     rel_words = release.words(rel) if rel else None
     tool, stop = m.get("tool"), m.get("stop", 0)
@@ -301,6 +304,11 @@ def told(got, run_card, now, waits, m, read, rel, who):
         reviewed += " · checks running" if c["result"] == "running" else f" · {c['result']}"
         if now - c.get("at", now) >= 600:
             reviewed += f" (read {hm(c['at'])})"
+    if actor == "human" and decision and state in HELD_BY_OTHERS:
+        return f"{state}:{len(waits)}:{first}", decision, False
+    if state == "asking" and actor == "coordinator":
+        plan = f"design {read('proposal')}" if read("proposal") else "the design"
+        return f"asking:reviewing:{m.get('proposal', 0)}", f"🔍 {who} is reviewing {plan} · nothing to decide yet", False
     if state == "gone":
         return "gone", "Archived", True
     if state == "launching":
@@ -354,6 +362,30 @@ def told(got, run_card, now, waits, m, read, rel, who):
         return "not-live:" + rel_words[0], rel_words[1], rel_words[2]
     line = states.why(state, actor) or state
     return state, line[:1].upper() + line[1:], False
+
+
+def who_acts(got, waits, run_card):
+    """The one answer to who must act for a covered run (states.check's tuple `got`): states.acts(), then the two
+    things only the open requests show. status.entry() (actor, why) and told() (words) both call this, so they agree."""
+    from . import (
+        decisions,  # lazy: decisions imports progress
+        states,  # lazy: states imports this module's neighbours
+    )
+
+    state, actor = got[0], states.acts(got[0], got[1], got[3])
+    if state == "asking" and actor == "human" and not waits:
+        m = mtimes(run_card)
+        if m.get("proposal", 0) > m.get("recommended", 0):
+            return "coordinator"  # an Approval question for a design the coordinator has not reviewed: needs() leaves it out
+    if waits and state in HELD_BY_OTHERS and actor in ("session", "coordinator", None):
+        return "human"  # a permission, a role's question, a send-back retry: open requests the table does not read
+    if state == "merged" and actor == "human" and not any(
+            r.get("status") == "open" and (r.get("release") or {}).get("ask") not in (None, "merge")
+            for r in decisions.for_run_card(run_card)):
+        # Release asks once, on the newest run's card, and releasing it releases every held change: an older run
+        # with no request of its own has nothing for the human, so cleanup is who acts (Home: Done).
+        return "cleanup"
+    return actor
 
 
 def due(saved, key, text, now):

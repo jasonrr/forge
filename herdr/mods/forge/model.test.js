@@ -684,6 +684,9 @@ test("covered run in the state finished stays on its track", () => {
   assert.notEqual(t.run, null); assert.equal(t.group, "flight");
   assert.equal(covTr({}, { runState: "live", actor: "cleanup", state: "finished" }).run, null);
 });
+test("covered run that ended (finished, nobody acts) does not claim a track, as on main", () => {
+  assert.equal(covTr({ prs: [OPEN] }, { runState: "finished", actor: null, state: "finished" }).run, null);
+});
 test("runLive: a run whose agent is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
   for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
   for (const state of ["ended", "turn", "reviewed", "finished"]) assert.equal(runLive({ state, blocked: null }), false, state);

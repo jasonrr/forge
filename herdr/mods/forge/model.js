@@ -82,7 +82,7 @@ const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewi
 // A run the engine's state table covers says itself who must act (status key actor): nothing else decides for it.
 export const covered = (r) => !!r && typeof r.runState === "string" && r.runState !== "";
 const ACTS = new Set(["engine", "session", "agent", "coordinator"]); // someone other than the human is at work
-const over = (r) => r.state === "finished" && !(covered(r) && r.runState === "finished"); // the final key of a run cleanup resolved, not the state finished
+const over = (r) => r.state === "finished" && !(covered(r) && r.runState === "finished" && r.actor === "coordinator"); // an ended run (cleanup resolved it: actor null) claims no track; the state finished with the coordinator reviewing is live
 const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held", "unreleased"]); // nothing is going on and nothing is asked: the Done row says it
 // The word a Done row adds for a release (merge design, point 11). null: say nothing.
 export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release", unreleased: "not released" })[state] ?? null;

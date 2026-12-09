@@ -302,7 +302,7 @@ PR_FIELDS = "url,state,headRefOid,headRefName,baseRefName,isDraft,isCrossReposit
 CHECK_FIELDS = "mergeStateStatus,statusCheckRollup"  # what release.checks reads
 CHECKS_OLD = 180  # s: a reading (or a failed try) older than this is read again when status is asked
 CHECKS_WAIT = 8  # s one read of GitHub may take when status is asked: Home gives muster status 20 s in all
-CHECKS_MOST = 3  # reads of GitHub that one muster status may make
+CHECKS_MOST = 1  # reads of GitHub that one muster status may make: CHECKS_WAIT s each, under Home's 20 s
 ASK_GITHUB = True  # False in tests (tests/conftest.py): read_checks then answers from the saved reading only
 MERGEABLE = ("CLEAN", "HAS_HOOKS", "UNSTABLE")  # GitHub's mergeStateStatus; it stays the authority on checks
 # who answers a build request with no tap: the repo's merge rule, a yolo run's orchestrator
@@ -338,11 +338,16 @@ def obsolete(req):
     """Why an open build or feedback request no longer stands, else None: a build is bound to its pull request open at
     the reviewed head, a feedback to its pull request still open. An unreadable pull request is no proof either way:
     None, and a merge reads it again before acting."""
+    checked = True
     try:
         pr = view(req["pr"], f"{PR_FIELDS},{CHECK_FIELDS}")
-    except (OSError, ValueError, core.CommandError) as caught:
-        core.log("decisions", f"{req['id']}: pull request unreadable, shown anyway: {caught}")
-        return None
+    except (OSError, ValueError, core.CommandError):  # a token that reads the pull request but not its checks
+        checked = False
+        try:
+            pr = view(req["pr"], PR_FIELDS)
+        except (OSError, ValueError, core.CommandError) as caught:
+            core.log("decisions", f"{req['id']}: pull request unreadable, shown anyway: {caught}")
+            return None
     if req["kind"] == "build":
         draft_ok = bool(skipped_pipeline(req["run_card"]))
         why = refusal(req["run"], req["pr"], pr, req["head"], draft_ok=draft_ok)
@@ -354,7 +359,7 @@ def obsolete(req):
             except (OSError, ValueError, core.CommandError) as caught:  # kept open: the next check posts it
                 core.log("decisions", f"{req['id']}: no review card for the moved head yet: {caught}")
                 return None
-        if not why:
+        if not why and checked:
             try:
                 reading(req, pr)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as caught:  # an unsaved reading must not end the request
@@ -397,9 +402,7 @@ def reading(req, pr, now=None):
     now = int(time.time() if now is None else now)
     verdict, why = release.checks(pr)
     got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "at": now, "tried": now}
-    path = checks_path(req)
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(got))
+    core.save_json(checks_path(req), got)
     return checks_of(req)
 
 
@@ -420,9 +423,7 @@ def read_checks(req, now=None):
         core.log("decisions", f"{req.get('id')}: checks unreadable: {caught}")
     try:  # no reading came: keep the old result and note the try, so the next status does not ask again at once
         keep = saved if saved.get("head") == req.get("head") else {"head": req.get("head")}
-        path = checks_path(req)
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(json.dumps({**keep, "tried": int(now)}))
+        core.save_json(checks_path(req), {**keep, "tried": int(now)})
     except OSError as caught:
         core.log("decisions", f"{req.get('id')}: checks try not saved: {caught}")
     return have, True

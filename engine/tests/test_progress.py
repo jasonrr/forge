@@ -433,6 +433,39 @@ def test_told_gives_each_state_its_own_words(monkeypatch):
         assert key.startswith(s["name"]) and text and "no question open" not in text and final in (True, False)
 
 
+def test_who_acts_names_the_human_when_an_open_request_waits(monkeypatch):
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    waits = [(1000.0, "permission")]
+    for state, row in (("working", "session"), ("revising", "session"), ("finished", "coordinator")):
+        got = (state, row, None, {"build": "none", "review": "due"}, 0.0)
+        assert progress.who_acts(got, waits, L) == "human"
+        assert progress.who_acts(got, [], L) == states.acts(state, row, got[3])
+        key, text, _ = told(got, waits=waits)
+        assert key.startswith(state) and text.startswith("🟡 Your decision: permission"), (state, key, text)
+        assert states.why(state, "human")
+
+
+def test_a_design_the_coordinator_has_not_reviewed_is_the_coordinators(monkeypatch):
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    launched()
+    at("proposal", NOW - 100)
+    got = ("asking", "human", None, {"ask": "human"}, 0.0)
+    assert progress.who_acts(got, [], L) == "coordinator" and states.why("asking", "coordinator")
+    key, text, _ = told(got, {"proposal": NOW - 100})
+    assert key.startswith("asking") and "is reviewing" in text and "Your decision" not in text
+    at("recommended", NOW - 50)
+    assert progress.who_acts(got, [], L) == "human"
+
+
+def test_a_merged_run_is_the_humans_only_with_its_own_release_request(monkeypatch):
+    got = ("merged", "human", None, {"change": "waiting"}, 0.0)
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    assert progress.who_acts(got, [], L) == "cleanup"  # the newest run's request releases this change too
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [
+        {"status": "open", "kind": "question", "release": {"ask": "waiting"}}])
+    assert progress.who_acts(got, [], L) == "human"
+
+
 def test_recommended_says_a_check_that_did_not_pass(monkeypatch):
     req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "recommended": "merge", "head": "abc"}
     monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])

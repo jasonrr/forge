@@ -101,11 +101,11 @@ def says(cid, name, row_actor, facts):
     """The engine's one answer at this state: who acts, why, and words that fit both."""
     from muster import conversation, progress
 
-    actor = states.acts(name, row_actor, facts)
+    waits = progress.needs(decisions.open_requests()).get(cid, [])
+    actor = progress.who_acts((name, row_actor, None, facts, 0.0), waits, cid)
     assert actor in ("human", "agent", "session", "coordinator", "engine", "cleanup", None), actor
     why = states.why(name, actor)
     assert isinstance(why, str) and why, (name, actor)
-    waits = progress.needs(decisions.open_requests()).get(cid, [])
     got = (name, row_actor, None, facts, 0.0)
     key, text, _ = progress.state(cid, time.time(), waits, conversation.load(cid), False, got=got)
     assert isinstance(text, str) and text, (name, key)

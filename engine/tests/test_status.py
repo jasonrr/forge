@@ -116,14 +116,15 @@ def test_status_with_github_unreadable_still_answers(home, monkeypatch):
     assert len(calls) == 1
 
 
-def test_status_asks_github_at_most_three_times(home, monkeypatch):
+def test_status_asks_github_once_so_home_does_not_time_out(home, monkeypatch):
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     calls = []
     monkeypatch.setattr(decisions, "view", checks_view(calls))
     for n in range(5):
         reviewed(f"t_c{n}", n)
     status.snapshot()
-    assert len(calls) == decisions.CHECKS_MOST
+    assert len(calls) == decisions.CHECKS_MOST == 1
+    assert decisions.CHECKS_MOST * decisions.CHECKS_WAIT < 20  # Home stops muster status after 20 s
 
 
 def one(cid):
@@ -335,6 +336,14 @@ def working_run(cid="t_w1"):
     pipeline.save(cid, {"step": "coder", "tasks": [{"state": "pending"}]})
     launch(cid)
     return cid
+
+
+def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
+    cid = working_run()
+    runs.flush()
+    later = time.time() + 12 * 60
+    run = next(r for r in status.snapshot(later)["runs"] if r["card"] == cid)
+    assert run["run_state"] == "working" and "nothing has run `muster flush` for 12 min" in run["text"]
 
 
 def test_a_working_run_has_a_state_and_no_problem(home):
