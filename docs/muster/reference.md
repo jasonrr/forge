@@ -31,7 +31,7 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | `hermes muster recommend <run card> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the build review you decide on, with its checked activation handoff. |
 | `hermes muster recommend-design <run card> --proposal v<n>:<sha> --choice approve\|revise\|judgment --review <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the design review you decide on. |
 | `muster track --cwd <dir>` | forge's hook | Makes the record of a Full access run for a linked worktree (kind `full-access`) and prints its card; makes nothing outside a linked worktree. Always exits 0. Forge's hook script runs it only where `routing: on`. |
-| `hermes muster hook <event> [--card <card>]` | agent and its hooks | Events: `notification`, `prompt`, `stop`, `session-end`, `permission`, `ask` (hooks; `ask` marks a Full access session as asking: a `PermissionRequest`, or a `request_user_input` tool call that ended); `done <PR url>`, `propose <file>`, `duplicate <n> same\|different` (builder). |
+| `hermes muster hook <event> [--card <card>]` | agent and its hooks | Events: `notification`, `prompt`, `stop`, `session-end`, `permission`, `ask` (hooks; `ask` marks a Full access session as asking: a `PermissionRequest`, a `request_user_input` tool call that ended, or a dialog or approval that the pi or omp extension saw open); `done <PR url>`, `propose <file>`, `duplicate <n> same\|different` (builder). |
 
 To read any card: `hermes kanban --board <board> show <card> --json`.
 
