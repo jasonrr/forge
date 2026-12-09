@@ -769,3 +769,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## publish-codex-list-hangs (2026-12-08)
 
 - `codex plugin list` with no `-m` also reads its remote marketplaces over the network → it took minutes and `scripts/publish.sh` looked hung after the Claude Code update; name the marketplace (`-m forge`, 50 ms) in any script that only asks about forge.
+
+## full-access-engine-record (PR #454, 2026-12-09)
+
+- A plan names `cli.main([...argv])` for a CLI test → `cli.main` takes a parsed Namespace and a context; a CLI test calls `cli.standalone([...])`.
