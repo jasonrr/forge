@@ -47,6 +47,7 @@ from tests.test_pipeline_loop import (
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
+SEEN = set()  # (state, actor) pairs that says() saw
 WALKED = {}  # (a, b) -> the test whose walk ends in b, as the table says
 DIFFERS = {}  # (a, b) -> the issue: the code makes this move to another state; differs() registers the walk, xfail
 DIFFERS_TEST = {}  # (a, b) -> the name of that walk
@@ -89,9 +90,32 @@ def at(card, want):
 def state_of(cid):
     """The run's state as the table reads its records, which must fit one state with no problem."""
     facts = states.facts(states.read(cid, states.board()))
-    name, _, problem = states.name(facts, 0)
+    name, row_actor, problem = states.name(facts, 0)
     assert problem is None, (name, problem, facts)
+    says(cid, name, row_actor, facts)
     return name
+
+
+def says(cid, name, row_actor, facts):
+    """The engine's one answer at this state: who acts, why, and words that fit both."""
+    from muster import conversation, progress
+
+    actor = states.acts(name, row_actor, facts)
+    assert actor in ("human", "agent", "session", "coordinator", "engine", "cleanup", None), actor
+    why = states.why(name, actor)
+    assert isinstance(why, str) and why, (name, actor)
+    waits = progress.needs(decisions.open_requests()).get(cid, [])
+    got = (name, row_actor, None, facts, 0.0)
+    key, text, _ = progress.state(cid, time.time(), waits, conversation.load(cid), False, got=got)
+    assert isinstance(text, str) and text, (name, key)
+    assert "no question open" not in text, (name, text)
+    if key.split(":", 1)[0] not in ("archived", "finished"):  # the two final keys of a chat message that ended
+        assert key.split(":", 1)[0] == name, (name, key, text)
+    if actor == "human" and name in ("asking", "launch-failed", "finished-skipped", "recommended"):
+        assert "Your decision" in text, (name, text)
+    if actor != "human":
+        assert "Your decision" not in text, (name, actor, text)
+    SEEN.add((name, actor))
 
 
 def test_every_move_is_walked():
@@ -1138,3 +1162,10 @@ def test_any_to_gone_by_hand(br):
     assert state_of(br["card"]) == "working"
     core.kanban("archive", br["card"])  # the human archives the run card
     assert state_of(br["card"]) == "gone"
+
+
+def test_the_walk_saw_who_acts():
+    assert ("asking", "human") in SEEN
+    assert ("recommended", "human") in SEEN
+    assert ("finished", "coordinator") in SEEN
+    assert len(SEEN) >= 10, SEEN
