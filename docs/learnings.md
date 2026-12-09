@@ -779,3 +779,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A rule "make no new request while any request at this head exists" fixes a churn loop → it also blocks the honest case (a stale request after draft and back); hold back only on live statuses, and end a request in a way that refreshes the reading it was made from.
 - A per-task fix of a finding is reviewed only by that task's reviewer → three of the branch review's p2s were regressions from such fixes; a fix that changes a rule of the merge path wants the channel-safety lens before the branch review.
 - A test checks a module-level set that other tests fill → it passes in the serial `scripts/test-engine.sh` and fails in CI's `pytest -n auto`; run the suite once with `-n auto` before the push, or skip such a test under `PYTEST_XDIST_WORKER`.
+
+## full-access-engine-record-2 (PR #461, 2026-12-09)
+
+- A held Claude `PermissionRequest` hook whose stderr is still an open pipe → Claude 2.1.340 ignores the decision it prints (the dialog stays); `hooks/track.sh` starts with `exec 2>/dev/null`.
+- Claude 2.1.340 sends no SIGTERM to a held hook when the dialog is answered in the terminal (an earlier note says 2.1.295 did) → a request must also end from the agent's own events: a PostToolUse of the same tool and input, or a Stop, of that session (`bridge.settle`).
+- A coder brief that says "prove with real sessions" without saying how → the coder calls it out of scope; give the scratch repo, the muster wrapper on this branch's engine with its own `MUSTER_HOME`, and the hc commands.
