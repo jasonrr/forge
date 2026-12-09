@@ -30,6 +30,68 @@ def sessions(card):
     return found
 
 
+QUIET = 900
+IDLE = 86400
+ROWS = (("merged", "cleanup"), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "human"),
+        ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
+ACTORS = dict(ROWS)
+
+
+def pr_of(card):
+    """runs/<card>/pr.json, or {"state": "none"} when it is missing or unreadable."""
+    try:
+        pr = json.loads((runs.run_dir(card) / "pr.json").read_text())
+        return pr if isinstance(pr, dict) else {"state": "none"}
+    except (OSError, ValueError):
+        return {"state": "none"}
+
+
+def newest(run, found):
+    """The session with the greatest at; with none, one stopped session as old as run.json."""
+    if found:
+        return max(found, key=lambda s: s.get("at") or 0)
+    try:
+        at = (runs.run_dir(run["card"]) / "run.json").stat().st_mtime
+    except OSError:
+        at = 0
+    return {"state": "stopped", "at": at, "agent": None, "ask": None, "gone": False}
+
+
+def answer(run, now):
+    """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
+    from . import progress  # lazy: progress imports runs at the top of the module
+
+    card = run["card"]
+    found, pr = sessions(card), pr_of(card)
+    last = newest(run, found)
+    live = [s for s in found if not s.get("gone")]
+    n, age = pr.get("number"), now - (last.get("at") or 0)
+    tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
+    asking = next((s for s in live if s.get("state") == "asking"), None)
+    if pr.get("state") == "merged":
+        state, why = "merged", f"merged · PR #{n}"
+    elif not Path(run.get("worktree") or "").is_dir():
+        state, why = "ended", "ended"
+    elif asking:
+        ask = asking.get("ask") or {}
+        state, why = "asking", f"the agent asks you{' to approve' if ask.get('kind') == 'approval' else ''}: {ask.get('text')}"
+    elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
+        state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
+    elif pr.get("state") == "ready":
+        state = "ready"
+        why = f"PR #{n} is ready: the merge is your decision" + progress.checks_tail(progress.build_request(card), now)[1]
+    elif last.get("gone"):
+        state, why = "ended-session", "the agent's session ended"
+    elif age >= IDLE:
+        days = int(age // IDLE)
+        state, why = "idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks
+    elif last.get("state") == "working":
+        state, why = "quiet", f"quiet for {int(age // 60)} min" + tasks
+    else:
+        state, why = "waiting", "the agent stopped and waits for your message" + tasks
+    return {"state": state, "actor": ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
+
+
 def session_name(payload):
     name = str(payload.get("session_id") or "unknown")
     return hashlib.sha256(name.encode()).hexdigest() if len(name) > 200 or re.search(r"/|\.\.", name) else name

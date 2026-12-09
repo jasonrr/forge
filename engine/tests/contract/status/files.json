@@ -24,7 +24,8 @@
       "run_state": "asking",
       "problem": null,
       "actor": "human",
-      "why": "a question waits for you"
+      "why": "a question waits for you",
+      "kind": "sandboxed"
     },
     {
       "card": "t_c0b1c2d3",
@@ -48,7 +49,33 @@
       "run_state": null,
       "problem": null,
       "actor": null,
-      "why": null
+      "why": null,
+      "kind": null
+    },
+    {
+      "card": "t_f0a1b2c3",
+      "repo": "jasonrr/forge",
+      "clone": "/c/forge",
+      "branch": "feat/full",
+      "base": "main",
+      "worktree": "/tmp",
+      "multiplexer": null,
+      "agent": "claude",
+      "locked_in": false,
+      "role": null,
+      "state": "waiting",
+      "text": "The agent stopped and waits for your message · 1 of 4 tasks done",
+      "step": null,
+      "tasks": {"done": 1, "total": 4},
+      "pr": "https://github.com/jasonrr/forge/pull/3",
+      "title": "Status JSON",
+      "updated_at": 1764424920,
+      "release": null,
+      "run_state": "waiting",
+      "problem": null,
+      "actor": "human",
+      "why": "the agent stopped and waits for your message · 1 of 4 tasks done",
+      "kind": "full-access"
     }
   ],
   "requests": [

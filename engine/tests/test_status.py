@@ -21,11 +21,12 @@ from muster import (
     runs,
     states,
     status,
+    track,
 )
 
 REAL = states.notify  # the fixture state_problems replaces it per test
 
-PIPE, OLD, BLOCKED = "t_ad4cb79d", "t_c0b1c2d3", "t_5e6f7a8b"
+PIPE, OLD, BLOCKED, FULL = "t_ad4cb79d", "t_c0b1c2d3", "t_5e6f7a8b", "t_f0a1b2c3"
 
 
 @pytest.fixture
@@ -52,6 +53,15 @@ def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
     card(cid)
     adhoc_run(cid, pipeline=True, role="coder", worktree="/w/tree")
     pipeline.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
+
+
+def full_access_run(cid, tree="/tmp"):
+    card(cid)
+    adhoc_run(cid, branch="feat/full", kind="full-access", worktree=tree)
+    core.save_json(track.session_dir(cid) / "s1.json", {"state": "stopped", "at": time.time(), "agent": "claude",
+                                                         "address": None, "ask": None, "gone": False})
+    core.save_json(runs.run_dir(cid) / "pr.json", {"at": 1, "state": "draft", "number": 3, "url": "https://github.com/jasonrr/forge/pull/3",
+                                                    "head": "h", "done": 1, "total": 4})
 
 
 def launch(cid):
@@ -147,6 +157,19 @@ def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor,
     assert one("t_c1")["why"] == line  # a reading of another head is not this request's
 
 
+def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home):
+    full_access_run(FULL)
+    pipeline_run(PIPE)
+    adhoc_run(OLD)
+    card(OLD)
+    run = one(FULL)
+    assert (run["kind"], run["run_state"], run["actor"], run["locked_in"], run["role"], run["multiplexer"]) == \
+        ("full-access", "waiting", "human", False, None, None)
+    assert run["tasks"] == {"done": 1, "total": 4} and run["pr"].endswith("/pull/3") and run["agent"] == "claude"
+    assert run["why"] == "the agent stopped and waits for your message · 1 of 4 tasks done"
+    assert (one(PIPE)["kind"], one(OLD)["kind"]) == ("sandboxed", None)
+
+
 def one(cid):
     return next(r for r in status.snapshot()["runs"] if r["card"] == cid)
 
@@ -162,6 +185,7 @@ def files_world(monkeypatch):
     progress.launched(OLD, runs.run_dir(OLD), "x")
     card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
          comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
+    full_access_run(FULL)
     return status.snapshot(time.time())
 
 
@@ -216,7 +240,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
     monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert list(run)[-5] == "release" and run["release"] is None
+    assert list(run)[-6] == "release" and run["release"] is None
 
 
 def test_a_released_run_carries_its_release(home, monkeypatch):
@@ -369,7 +393,7 @@ def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
 def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
-    assert list(run)[-4:] == ["run_state", "problem", "actor", "why"]
+    assert list(run)[-5:] == ["run_state", "problem", "actor", "why", "kind"]
 
 def test_a_covered_run_says_who_acts_and_why(home):
     cid = working_run()
