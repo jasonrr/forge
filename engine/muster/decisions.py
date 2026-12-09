@@ -1060,7 +1060,7 @@ def _merge(req, boot):
     by_rule = by in BY_ITSELF
 
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
-        if by_rule or refused:  # and GitHub refusing a tap, or its answer unread, too (states.py: merging -> recommended)
+        if by_rule or refused or (req.get("run") or {}).get("kind") == "full-access":  # a Full access sweep remakes a card nobody holds open: hand one back. And GitHub refusing a tap, or its answer unread, too (states.py: merging -> recommended)
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:
             fail(rid, why)

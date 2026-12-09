@@ -156,3 +156,44 @@ def test_the_tap_is_refused_when_the_pull_request_is_not_ours_any_more(gh, chang
     gh.pr.update(change)
     decisions.execute(req["id"])
     assert words in decisions.load(req["id"])["outcome"] and gh.merges == []
+
+
+def fails_to_merge(gh, how):
+    if how == "gh":
+        def refuse(argv, env=None, **kw):
+            if argv[:3] == ["gh", "pr", "merge"]:
+                raise core.CommandError("gh pr merge failed")
+            return Gh.__call__(gh, argv, env)
+
+        return refuse
+    gh.pr["isDraft"] = True  # the refusal path: the pull request is not ready any more
+    return None
+
+
+@pytest.mark.parametrize("how", ["gh", "draft"])
+def test_a_failed_tap_hands_back_one_card_and_the_sweeps_make_no_more(gh, capsys, monkeypatch, how):
+    sweep()
+    (req,) = builds()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
+    refuse = fails_to_merge(gh, how)
+    if refuse:
+        monkeypatch.setattr(core, "run", refuse)
+    decisions.execute(req["id"])
+    gh.pr["isDraft"] = False
+    for i in range(3):
+        sweep(NOW + 1000 * (i + 1))
+    old, fresh = sorted(builds(), key=lambda r: r["created_at"])
+    assert old["status"] == "failed" and "Not merged: " in old["outcome"] and fresh["status"] == "open"
+    assert len(builds()) == 2
+
+
+def test_a_new_head_after_a_failed_tap_makes_one_new_request(gh, monkeypatch):
+    sweep()
+    (req,) = builds()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
+    gh.pr["isDraft"] = True
+    decisions.execute(req["id"])
+    gh.pr.update(isDraft=False, headRefOid="h2")
+    for i in range(3):
+        sweep(NOW + 1000 * (i + 1))
+    assert sorted((r["head"], r["status"]) for r in builds()) == [("h1", "failed"), ("h1", "stale"), ("h2", "open")]

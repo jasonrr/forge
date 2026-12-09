@@ -323,10 +323,10 @@ def gone(card, path, now):
 
 
 def ask_merge(card, run, pr):
-    """The Merge request of a ready pull request, made once per head; the requests of an older head go stale."""
+    """The Merge request of a ready pull request, made once per head (whatever became of it); the requests of an older head go stale."""
     from . import decisions, progress  # lazy: both import runs
 
-    if any(r.get("head") == pr.get("head") for r in decisions.for_run_card(card, "build") if r["status"] in decisions.OPEN):
+    if any(r.get("head") == pr.get("head") for r in decisions.for_run_card(card, "build")):  # any status: a failed tap is handed back, not remade
         return
     name, base = progress.pr_name(pr["url"]), run["base"]
     label = decisions.LABELS["merge"].format(pr=name)
