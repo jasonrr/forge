@@ -11,6 +11,10 @@ URL = "https://github.com/o/r/pull/3"
 LABEL = "Merge PR #3"
 
 
+RUNNING = [{"__typename": "CheckRun", "name": "ci", "status": "IN_PROGRESS", "conclusion": None}]
+PASSED = [{"__typename": "CheckRun", "name": "ci", "status": "COMPLETED", "conclusion": "SUCCESS"}]
+
+
 class Gh:
     """gh pr list, view and merge over one mutable pull request."""
 
@@ -166,11 +170,11 @@ def fails_to_merge(gh, how):
             return Gh.__call__(gh, argv, env)
 
         return refuse
-    gh.pr["isDraft"] = True  # the refusal path: the pull request is not ready any more
+    gh.pr["statusCheckRollup"] = RUNNING  # the refusal path: checks that have not finished
     return None
 
 
-@pytest.mark.parametrize("how", ["gh", "draft"])
+@pytest.mark.parametrize("how", ["gh", "checks"])
 def test_a_failed_tap_hands_back_one_card_and_the_sweeps_make_no_more(gh, capsys, monkeypatch, how):
     sweep()
     (req,) = builds()
@@ -179,7 +183,7 @@ def test_a_failed_tap_hands_back_one_card_and_the_sweeps_make_no_more(gh, capsys
     if refuse:
         monkeypatch.setattr(core, "run", refuse)
     decisions.execute(req["id"])
-    gh.pr["isDraft"] = False
+    gh.pr["statusCheckRollup"] = PASSED
     for i in range(3):
         sweep(NOW + 1000 * (i + 1))
     old, fresh = sorted(builds(), key=lambda r: r["created_at"])
@@ -196,4 +200,104 @@ def test_a_new_head_after_a_failed_tap_makes_one_new_request(gh, monkeypatch):
     gh.pr.update(isDraft=False, headRefOid="h2")
     for i in range(3):
         sweep(NOW + 1000 * (i + 1))
-    assert sorted((r["head"], r["status"]) for r in builds()) == [("h1", "failed"), ("h1", "stale"), ("h2", "open")]
+    assert sorted((r["head"], r["status"]) for r in builds()) == [("h1", "failed"), ("h2", "open")]
+
+
+def answered(gh):
+    sweep()
+    (req,) = builds()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
+    return req
+
+
+@pytest.mark.parametrize("change, words", [
+    ({"state": "MERGED"}, "MERGED"), ({"state": "CLOSED"}, "CLOSED"), ({"headRefOid": "h9"}, "stale"),
+    ({"isDraft": True}, "still a draft"), ({"baseRefName": "dev"}, "targets dev"),
+    ({"headRefName": "other"}, "from branch other"), ({"isCrossRepository": True}, "from a fork")])
+def test_a_tap_on_a_dead_pull_request_ends_the_request_with_no_fresh_card(gh, change, words):
+    req = answered(gh)
+    gh.pr.update(change)
+    decisions.execute(req["id"])
+    done = decisions.load(req["id"])
+    assert done["status"] == "failed" and words in done["outcome"] and gh.merges == []
+    assert [r["id"] for r in builds()] == [req["id"]]
+
+
+@pytest.mark.parametrize("change", [{"mergeStateStatus": "BEHIND"}, {"statusCheckRollup": RUNNING}])
+def test_a_tap_refused_on_checks_or_merge_state_hands_back_a_fresh_card(gh, change):
+    req = answered(gh)
+    gh.pr.update(change)
+    decisions.execute(req["id"])
+    assert gh.merges == [] and [r["status"] for r in builds() if r["id"] != req["id"]] == ["open"]
+
+
+def test_a_github_read_failure_hands_back_a_fresh_card(gh, monkeypatch):
+    req = answered(gh)
+
+    def down(argv, env=None, **kw):
+        raise core.CommandError("gh: HTTP 502")
+
+    monkeypatch.setattr(core, "run", down)
+    decisions.execute(req["id"])
+    assert [r["status"] for r in builds() if r["id"] != req["id"]] == ["open"]
+
+
+def test_a_draft_refusal_then_ready_again_makes_one_request(gh):
+    req = answered(gh)
+    gh.pr["isDraft"] = True
+    decisions.execute(req["id"])
+    for i in range(2):
+        sweep(NOW + 1000 * (i + 1))
+    assert [r["status"] for r in builds()] == ["failed"]
+    gh.pr["isDraft"] = False
+    for i in range(3):
+        sweep(NOW + 5000 * (i + 1))
+    assert sorted(r["status"] for r in builds()) == ["failed", "open"]
+
+
+def test_a_stale_request_at_the_same_head_does_not_block_a_new_one(gh):
+    sweep()
+    gh.pr["isDraft"] = True
+    sweep(NOW + 1000)
+    decisions.stale_others(CARD, ("build",), None, "the pull request is a draft")
+    gh.pr["isDraft"] = False
+    for i in range(3):
+        sweep(NOW + 5000 * (i + 1))
+    assert sorted(r["status"] for r in builds()) == ["open", "stale"]
+
+
+def test_a_merge_state_that_settles_is_read_with_the_checks(gh, monkeypatch):
+    req = answered(gh)
+    gh.pr["statusCheckRollup"] = RUNNING
+    views = []
+
+    def unsure(argv, env=None, **kw):
+        if argv[:3] == ["gh", "pr", "view"] and "mergeStateStatus" in argv[argv.index("--json") + 1]:
+            views.append(argv)
+            out = json.loads(Gh.__call__(gh, argv, env))
+            return json.dumps({**out, "mergeStateStatus": "UNKNOWN" if len(views) == 1 else "CLEAN"})
+        return Gh.__call__(gh, argv, env)
+
+    monkeypatch.setattr(core, "run", unsure)
+    decisions.execute(req["id"])
+    assert len(views) == 2 and gh.merges == []
+    assert "checks running" in decisions.load(req["id"])["outcome"]
+
+
+def old_pr(gh, closed, made=NOW):
+    core.save_json(runs.run_dir(CARD) / "run.json", {**runs.load(CARD), "made": made})
+    gh.pr.update(state="MERGED", closedAt=closed)
+    return track.read_pr(runs.load(CARD), NOW, force=True)[0]
+
+
+def test_a_pull_request_merged_before_the_run_was_made_is_not_the_runs(gh):
+    assert old_pr(gh, "1970-01-02T00:00:00Z")["state"] == "none"
+
+
+def test_a_pull_request_merged_after_the_run_was_made_is_merged(gh):
+    assert old_pr(gh, "1970-01-20T00:00:00Z")["state"] == "merged"
+
+
+def test_a_record_with_no_made_time_keeps_reading_any_merged_pull_request(gh):
+    gh.pr.update(state="MERGED", closedAt="1970-01-02T00:00:00Z")
+    assert track.read_pr(runs.load(CARD), NOW, force=True)[0]["state"] == "merged"

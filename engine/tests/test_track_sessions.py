@@ -131,6 +131,14 @@ def test_a_parallel_tool_ending_keeps_the_dialog_open(card, monkeypatch):
     assert saved(card)["state"] == "working"
 
 
+def test_a_denied_approval_does_not_keep_the_run_asking(card, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Read")  # the denied Bash never ends
+    assert saved(card)["state"] == "asking"
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Read")
+    assert saved(card)["state"] == "working" and saved(card)["ask"] is None
+
+
 def test_overlapping_calls_wait_for_the_lock(card, monkeypatch):
     import fcntl
     path = track.session_dir(card["card"]) / "s1.json.lock"

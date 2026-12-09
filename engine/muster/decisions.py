@@ -1060,7 +1060,7 @@ def _merge(req, boot):
     by_rule = by in BY_ITSELF
 
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
-        if by_rule or refused or (req.get("run") or {}).get("kind") == "full-access":  # a Full access sweep remakes a card nobody holds open: hand one back. And GitHub refusing a tap, or its answer unread, too (states.py: merging -> recommended)
+        if by_rule or refused:  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:
             fail(rid, why)
@@ -1071,7 +1071,9 @@ def _merge(req, boot):
     try:
         run = run_of(req["run_card"])  # an issue run reads the board: it can fail as GitHub can
         own = run["kind"] == "full-access"
-        pr = view(req["pr"], fields + (",statusCheckRollup" if own else ""), env)
+        if own:
+            fields += ",statusCheckRollup"  # every re-read below judges checks too
+        pr = view(req["pr"], fields, env)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
         stop(caught, refused=True)  # the answer could not be read
         return

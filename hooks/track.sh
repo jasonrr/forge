@@ -17,11 +17,12 @@ payload="$(jq -c --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg 
   gd="$(git -C "$cwd" rev-parse --absolute-git-dir 2>/dev/null)" || exit 0
   common="$(git -C "$cwd" rev-parse --path-format=absolute --git-common-dir 2>/dev/null)" || exit 0
   [ "$gd" != "$common" ] || exit 0
+  no="${TMPDIR:-/tmp}/forge-no-track-$(printf %s "$gd" | cksum | cut -d' ' -f1)"  # outside the repository: no opt-in, no write there
   if [ ! -f "$gd/muster-card.json" ]; then
-    [ -z "$(find "$gd/muster-no-track" -mmin -10 2>/dev/null)" ] || exit 0
-    (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$gd/muster-no-track"; exit 0; }
+    [ -z "$(find "$no" -mmin -10 2>/dev/null)" ] || exit 0
+    (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$no"; exit 0; }
     muster track --cwd "$cwd"
-    [ -f "$gd/muster-card.json" ] || { : > "$gd/muster-no-track"; exit 0; }
+    [ -f "$gd/muster-card.json" ] || { : > "$no"; exit 0; }
   fi
   jq -e '.kind == "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 || exit 0
   case "$event" in

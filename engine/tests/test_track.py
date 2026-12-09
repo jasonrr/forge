@@ -1,6 +1,7 @@
 """track: muster track makes the record of a Full access run for a linked worktree."""
 import json
 import subprocess
+import time
 
 import pytest
 
@@ -47,10 +48,12 @@ def tree(board, tmp_path, monkeypatch):  # noqa: F811
 def test_make_records_the_run(board, tree):
     card = track.make(tree["wt"])
     top = str(tree["wt"])
-    assert runs.load(card) == {
+    made = runs.load(card).pop("made")
+    assert abs(made - time.time()) < 60
+    assert runs.load(card) | {"made": None} == {
         "card": card, "repo": "o/r", "clone": str(tree["main"]), "branch": "feat/x", "base": "main",
         "title": "feat/x", "kind": "full-access", "worktree": top,
-        "launch": {"clone": str(tree["main"]), "branch": "feat/x", "base": "main", "path": top}}
+        "launch": {"clone": str(tree["main"]), "branch": "feat/x", "base": "main", "path": top}, "made": None}
     link = json.loads((tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json").read_text())
     assert link == {"card": card, "repo": "o/r", "title": "feat/x", "worktree": top, "base": "main",
                     "branch": "feat/x", "kind": "full-access"}

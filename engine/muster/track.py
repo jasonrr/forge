@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import time
+from datetime import datetime
 from pathlib import Path
 
 from . import core, launcher, redact, runs
@@ -146,8 +147,10 @@ def hooked(link, event, payload):
         saved["address"] = payload.get("address") or saved["address"]
         ask = saved["ask"]
         if event == "prompt":
-            if not (saved["state"] == "asking" and ask and ask.get("tool") and payload.get("hook_event_name") == "PostToolUse"
-                    and payload.get("tool_name") != ask["tool"]):  # a parallel tool ended: the dialog is still open
+            if (saved["state"] == "asking" and ask and ask.get("tool") and payload.get("hook_event_name") == "PostToolUse"
+                    and payload.get("tool_name") != ask["tool"] and not ask.get("passed")):
+                ask["passed"] = 1  # a parallel tool ended: the dialog is still open. A second one means it was denied
+            else:
                 saved.update(state="working", ask=None, gone=False)
         elif event == "ask":
             saved.update(state="asking", ask=ask_of(payload))
@@ -208,7 +211,7 @@ def make(cwd):
             "--idempotency-key", f"track:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
-            "kind": KIND, "worktree": top,
+            "kind": KIND, "worktree": top, "made": time.time(),
             "launch": {"clone": str(clone), "branch": branch, "base": base, "path": top}})
         session_dir(card).mkdir(parents=True, exist_ok=True)
         core.save_json(link, {"card": card, "repo": repo, "title": branch, "worktree": top, "base": base,
@@ -228,7 +231,17 @@ def track(args):
 
 
 TASK = re.compile(r"^- \[[ xX]\] T\d+\b", re.MULTILINE)
-READ_PR = "number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,body"
+READ_PR = "number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,body,closedAt"
+
+
+def closed_before(pr, made):
+    """A merged or closed pull request that ended before the run was made: an old one of a reused branch name."""
+    if not made or pr.get("state") == "OPEN":
+        return False
+    try:
+        return datetime.fromisoformat(pr["closedAt"].replace("Z", "+00:00")).timestamp() < made
+    except (KeyError, ValueError, AttributeError):
+        return False
 
 
 def read_pr(run, now, force=False):
@@ -247,7 +260,7 @@ def read_pr(run, now, force=False):
         found = json.loads(core.run(["gh", "pr", "list", "--repo", run["repo"], "--head", run["branch"], "--state", "all",
                                      "--limit", "10", "--json", READ_PR], timeout=decisions.CHECKS_WAIT))
         ours = [p for p in found if p.get("headRefName") == run["branch"] and p.get("baseRefName") == run["base"]
-                and not p.get("isCrossRepository")]
+                and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))]
         pick = max([p for p in ours if p["state"] == "OPEN"] or ours, key=lambda p: p["number"], default=None)
         if pick is None:
             got = {"at": now, "state": "none"}
@@ -323,10 +336,11 @@ def gone(card, path, now):
 
 
 def ask_merge(card, run, pr):
-    """The Merge request of a ready pull request, made once per head (whatever became of it); the requests of an older head go stale."""
+    """The Merge request of a ready pull request, made once per head while one is open, answered, executing or done; the requests of an older head go stale."""
     from . import decisions, progress  # lazy: both import runs
 
-    if any(r.get("head") == pr.get("head") for r in decisions.for_run_card(card, "build")):  # any status: a failed tap is handed back, not remade
+    if any(r.get("head") == pr.get("head") and r.get("status") in ("open", "answered", "executing", "done")
+           for r in decisions.for_run_card(card, "build")):  # a failed one is handed back, a stale one is gone: neither blocks
         return
     name, base = progress.pr_name(pr["url"]), run["base"]
     label = decisions.LABELS["merge"].format(pr=name)
