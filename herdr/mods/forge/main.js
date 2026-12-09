@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, replyArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
@@ -250,18 +250,49 @@ export default class Forge extends View {
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
-  initAsk() { this.ask = { open: null, card: null, on: null, notes: {}, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
+  initAsk() { this.ask = { open: null, card: null, on: null, notes: {}, reply: null, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
   // Opens or closes the request blocks under `key` (a Home row's key, or "rail" in a track pane).
   toggleAsk(key, reqs, on, cx) {
     const open = this.ask.open === key;
     for (const s of Object.values(this.ask.notes)) s.release();
-    Object.assign(this.ask, { open: open ? null : key, card: open ? null : reqs[0]?.run_card ?? null, on, notes: {}, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
+    Object.assign(this.ask, { open: open ? null : key, card: open ? null : reqs[0]?.run_card ?? null, on, notes: {}, reply: null, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
     if (!open) for (const q of reqs) if (q.backend === "files" && (q.kind === "permission" || q.questions.length === 1)) {
       const s = this.ask.notes[q.id] = InputState.new({ placeholder: q.kind === "permission" ? "reason, if you deny" : q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back" });
       s.on("focus", () => { this.ask.typing = true; }); s.on("blur", () => { this.ask.typing = false; });
       s.on("submit", (_e, cx) => { if (q.kind !== "permission") cx.spawn((cx) => this.sendAnswer(q, on, { text: s.value() }, cx)); });
     }
     cx.notify();
+  }
+  // Opens or closes the Reply field under `key`: one line typed into the terminal of a Full access run's agent. It shares the block state of toggleAsk.
+  toggleReply(key, run, on, cx) {
+    const open = this.ask.open === key;
+    for (const s of Object.values(this.ask.notes)) s.release();
+    Object.assign(this.ask, { open: open ? null : key, card: open ? null : run.card, on, notes: {}, reply: open ? null : run, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
+    if (!open) {
+      const s = this.ask.notes.reply = InputState.new({ placeholder: "message to the agent" });
+      s.on("focus", () => { this.ask.typing = true; }); s.on("blur", () => { this.ask.typing = false; });
+      s.on("submit", (_e, cx) => { cx.spawn((cx) => this.sendReply(run, on, s.value(), cx)); });
+    }
+    cx.notify();
+  }
+  // Runs one Reply (`muster reply`); its printed line stays under the row. The field is emptied after a send that worked.
+  async sendReply(run, on, text, cx) {
+    const a = replyArgv(run, text), say = (t, bad) => { this.ask.said = { text: t, bad }; };
+    if (a.error) { say(a.error, true); cx.notify(); return; }
+    this.ask.busy = "reply"; cx.notify();
+    try {
+      const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 60000 });
+      say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, r.code !== 0);
+      if (r.code === 0) this.ask.notes.reply?.set_value("");
+    } catch (e) { say(`The reply could not be sent: ${e?.message ?? e}`, true); }
+    finally { try { await this.core.loadMuster(on, callOf(cx), true); } finally { this.ask.busy = null; cx.notify(); } }
+  }
+  // The Reply line under an open row: the field and Send, or a spinner while it sends.
+  replyBlock(run, on) {
+    const k = tokens(), s = this.ask.notes.reply, box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none();
+    if (!s) return null;
+    if (this.ask.busy === "reply") return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
+    return box.child(h_flex().gap(6).items_center().child(Field(s)).child(Button("reply-send", { label: "Send", size: "sm", onClick: (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendReply(run, on, s.value(), cx)); } })));
   }
   // Runs one answer on the files backend (no button is drawn for a hermes request). What the engine printed stays under the row while its
   // block is open: after a success, a failed merge or "already answered or ended" the request itself is gone from the next status.
@@ -461,8 +492,9 @@ export default class Forge extends View {
       if (lane.key === "backlog") return { ...row, act: { label: "Start", go: () => this.openStart(row.issue.number, here.root, here.on) }, jump: null };
       const it = row.item, g = { key: lane.key }; // a run row never runs next(): that would start a second agent in the engine's worktree
       const tab = it.run ? this.runTab(it) : null, ask = row.requests?.length ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) } : null;
+      const reply = !ask && row.reply ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
       const drop = archivable(it.run, it.requests ?? []) ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
-      return { ...row, act: ask ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
+      return { ...row, act: ask ?? reply ?? (it.run && (!it.path || ownsTree(it.run, it.merged)) ? tab : act(g, it)), tab: ask || reply ? tab : null, drop, jump: it.path ? jump(it) : null };
     }) }));
     return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
@@ -471,7 +503,7 @@ export default class Forge extends View {
     const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs, ...(this.archiveErr ? [this.archiveErr] : [])];
     this.order = order;
     this.ask.open = askKey(this.ask.open, this.ask.card, order); // the answered run's row has a new key (its worktree went): the block and its result line stay under it
-    if (this.ask.typing) { const open = order.find((r) => r.key === this.ask.open); if (!(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
+    if (this.ask.typing && !this.ask.reply) { const open = order.find((r) => r.key === this.ask.open); if (!(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
     const note = (text) => div().px(8).py(4).text_size(TEXT.sm).text_color(k.dim).child(text);
@@ -514,7 +546,7 @@ export default class Forge extends View {
       if (l.key === "backlog" && l.loading) kids.push(this.core.hereErr ? note(this.core.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
       if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
-        if (this.ask.open === r.key) { for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
+        if (this.ask.open === r.key) { if (this.ask.reply) kids.push(this.replyBlock(this.ask.reply, r.on) ?? div()); else for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
