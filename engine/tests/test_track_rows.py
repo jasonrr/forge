@@ -1,4 +1,6 @@
 """track.answer: the rows of a Full access run's state, from session files and pr.json."""
+import os
+
 import pytest
 
 from muster import config, core, progress, runs, track
@@ -140,4 +142,6 @@ def test_two_sessions(run):
 
 def test_states_are_the_rows():
     """Last in the file: SEEN holds what answer gave in every test above."""
+    if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
+        pytest.skip("SEEN is per process under pytest-xdist")
     assert SEEN == {state for state, _ in track.ROWS}
