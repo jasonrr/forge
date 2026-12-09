@@ -19,6 +19,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "card": ("inbox", "card_cmd"),
     "plan": ("pipeline", "check"),
     "status": ("status", "main"),
+    "track": ("track", "track"),
 }
 
 
@@ -83,6 +84,8 @@ def setup(parser):
     p.add_argument("--review", required=True, help="file with the review text")
     p.add_argument("--feedback", default=None, help="file with the revisions Send back gives the agent (needed for revise)")
     p.add_argument("--summary", default=None, help="file with the card's short summary; the review stays whole above it")
+    sub.add_parser("track", help="make the record of a Full access run for a linked worktree").add_argument(
+        "--cwd", required=True)
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)
     p.add_argument("--label", required=True)

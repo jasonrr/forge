@@ -283,7 +283,7 @@ def flush_command(args=None):
 
 
 def flush(args=None):
-    from . import adhoc, conflicts, pipeline  # lazy: they import runs at the top of the module
+    from . import adhoc, conflicts, pipeline, track  # lazy: they import runs at the top of the module
 
     core.prepare_env()
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -300,6 +300,8 @@ def flush(args=None):
                 if not (directory / "run.json").is_file():
                     if pending(card):
                         drain(card)  # an issue run's hook events (events.hook): nothing to reconcile
+                    continue
+                if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
                     continue
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
                 # can still be sent back, so its files are what queues work again.
