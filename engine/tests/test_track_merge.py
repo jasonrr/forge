@@ -109,6 +109,20 @@ def test_a_merged_pull_request_ends_the_request(gh):
     assert "MERGED" in decisions.obsolete(req)
 
 
+def test_the_tap_on_a_merged_pull_request_makes_the_next_sweep_read_it_again(gh, monkeypatch):
+    sweep()
+    (req,) = builds()
+    decisions.transition(req["id"], ("open",), "answered", answer={"action": "merge"})
+    gh.pr["state"] = "MERGED"
+    decisions.execute(req["id"])
+    assert decisions.load(req["id"])["status"] == "failed" and gh.merges == []
+    lists = []
+    monkeypatch.setattr(core, "run", lambda argv, **kw: lists.append(argv) or gh(argv) if argv[:3] == ["gh", "pr", "list"] else gh(argv, **kw))
+    sweep(NOW + 1)
+    assert len(lists) == 1 and track.pr_of(CARD)["state"] == "merged"
+    assert [r["status"] for r in builds()] == ["failed"]
+
+
 def tap(capsys, req):
     code = cli.standalone(["decisions", "answer", req["id"], "--choice", LABEL])
     capsys.readouterr()

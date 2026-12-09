@@ -1064,6 +1064,9 @@ def _merge(req, boot):
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:
             fail(rid, why)
+            from . import track  # lazy: track imports decisions lazily too
+
+            track.reread(req["run_card"])  # its saved reading is of a pull request that is gone: read GitHub again
 
     env = human_gh_env()
     fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"

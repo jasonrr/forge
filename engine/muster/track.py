@@ -244,6 +244,13 @@ def closed_before(pr, made):
         return False
 
 
+def reread(card):
+    """Mark the saved pull request reading old, so the next sweep reads GitHub again."""
+    path = runs.run_dir(card) / "pr.json"
+    if path.exists():
+        core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+
+
 def read_pr(run, now, force=False):
     """(reading, asked). The run's pull request, read from GitHub and saved in runs/<card>/pr.json when there is no
     reading or it is older than decisions.CHECKS_OLD (or force). A failed read keeps the old reading and notes the try."""
