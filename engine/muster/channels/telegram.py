@@ -484,7 +484,10 @@ async def show(run_card, line, saved):
         return None
     thread = (await asyncio.to_thread(conversation.target, run_card))["thread_id"]
     chat = core.notify_target()["chat_id"]
-    text = f"{await asyncio.to_thread(progress.name, run_card, ref)}\n{line}"
+    # The title and the line hold outside text (an issue title, a check name); Hermes converts Markdown, so every
+    # "[x](url)" is broken first (#443). Whether **, _ or ` in a name also need escaping is open: Hermes's
+    # converter was not read.
+    text = shared.unlink(f"{await asyncio.to_thread(progress.name, run_card, ref)}\n{line}")
     if saved.get("mid") and saved.get("thread") == thread:
         return {"mid": saved["mid"], "thread": thread} if await edit(chat, saved["mid"], text) else False
     if state in ("closing", "closed"):

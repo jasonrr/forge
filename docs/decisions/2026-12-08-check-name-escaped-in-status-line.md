@@ -43,3 +43,7 @@ cd "$work/engine" && env -u MUSTER_PANE "$py" -m pytest -q -p no:cacheprovider t
 ## A note from the run's orchestrator
 
 Escape in telegram.show() on the whole text (title line and status line), not in progress.told(): Slack and the saved progress text read told() too. Reuse the link break slack.mrkdwn already uses ("](" to "]\u200b(", slack.py:113); moving it into one shared helper that both call is fine. Do not use MarkdownV2 escaping (telegram.helpers.escape_markdown): Hermes takes plain Markdown and converts it, so the marks would show. Add a test with the fake Hermes adapter for the first post, the edit, and an issue title. Add one sentence to the channel contract (channels/__init__.py, show) that line is outside text the channel must escape. In the PR, say that Hermes's real converter was not read here, so whether **, _ or a backtick in a name also needs escaping is still open.
+
+## Still open
+
+Hermes's real Markdown converter was not readable in this run, so whether `**`, `_` or a backtick in a check name or issue title also needs escaping is still open. This fix breaks only `[x](url)` links.
