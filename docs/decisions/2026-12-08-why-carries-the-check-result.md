@@ -57,3 +57,8 @@ env -u MUSTER_PANE PYTHONPATH="$root/engine" "$py" -m pytest -q -p no:cacheprovi
 ## A note from the run's orchestrator
 
 Put the 'request + checks reading -> tail' step in one helper that progress.told() and the why path both call; do not copy the words into states.WHY. Add the tail on both ('recommended','human') and ('recommended','engine'), and keep the '(read HH:MM)' part so why and text agree. Update engine/tests/test_status.py:355-358 and docs/muster/reference.md:605.
+
+## Deviations
+
+- T1 commit 22fd757 — deviation: none — not fixed: none
+- T2 commit 3cf1b3e — deviation: none — not fixed: none
