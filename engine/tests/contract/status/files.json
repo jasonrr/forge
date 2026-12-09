@@ -50,7 +50,7 @@
       "problem": null,
       "actor": null,
       "why": null,
-      "kind": null
+      "kind": "sandboxed"
     },
     {
       "card": "t_f0a1b2c3",

@@ -25,8 +25,12 @@ def pr(state, **fields):
                                                      "done": 0, "total": 0, **fields})
 
 
+SEEN = set()  # the states answer gave in this module's tests
+
+
 def got(run):
     a = track.answer(run, NOW)
+    SEEN.add(a["state"])
     return a["state"], a["actor"], a["why"]
 
 
@@ -40,6 +44,22 @@ def test_merged(run):
 def test_ended_when_the_worktree_is_gone(run, tmp_path):
     run["worktree"] = str(tmp_path / "none")
     assert got(run) == ("ended", None, "ended")
+
+
+@pytest.mark.parametrize("worktree", [None, ""])
+def test_ended_when_the_worktree_is_missing_or_empty(run, worktree):
+    run["worktree"] = worktree
+    assert got(run) == ("ended", None, "ended")
+    del run["worktree"]
+    assert got(run)[0] == "ended"
+
+
+@pytest.mark.parametrize("ask", [None, {}, {"kind": "question"}, {"kind": "question", "text": ""}])
+def test_asking_without_text(run, ask):
+    session("a", "asking", ask=ask)
+    assert got(run)[2] == "the agent asks you a question"
+    session("a", "asking", ask={**(ask or {}), "kind": "approval"})
+    assert got(run)[2] == "the agent asks you to approve a tool"
 
 
 def test_asking_and_approval(run):
@@ -97,10 +117,6 @@ def test_draft_task_count_on_rows_4_7_8_9(run):
     assert got(run)[2] == "the agent stopped and waits for your message" + tail
 
 
-def test_states_are_the_rows():
-    assert {s for s, _ in track.ROWS} == {"merged", "ended", "asking", "working", "ready", "ended-session", "idle", "quiet", "waiting"}
-
-
 def test_two_sessions(run):
     session("a")
     session("b", "asking", ask={"kind": "question", "text": "Q"})
@@ -120,3 +136,8 @@ def test_two_sessions(run):
     session("a", "stopped", age=1000)
     session("b", "asking", age=5, gone=True, ask={"kind": "question", "text": "Q"})
     assert got(run)[0] == "ended-session"
+
+
+def test_states_are_the_rows():
+    """Last in the file: SEEN holds what answer gave in every test above."""
+    assert SEEN == {state for state, _ in track.ROWS}

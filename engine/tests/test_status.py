@@ -167,7 +167,7 @@ def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home):
         ("full-access", "waiting", "human", False, None, None)
     assert run["tasks"] == {"done": 1, "total": 4} and run["pr"].endswith("/pull/3") and run["agent"] == "claude"
     assert run["why"] == "the agent stopped and waits for your message · 1 of 4 tasks done"
-    assert (one(PIPE)["kind"], one(OLD)["kind"]) == ("sandboxed", None)
+    assert (one(PIPE)["kind"], one(OLD)["kind"]) == ("sandboxed", "sandboxed")
 
 
 def one(cid):

@@ -103,7 +103,7 @@ def entry(card, rec, file, now, waits, board, requests):
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
             "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why,
-            "kind": "sandboxed" if rec.get("pipeline") or rec.get("role") else None}
+            "kind": "sandboxed"}
 
 
 def fill_checks(now):

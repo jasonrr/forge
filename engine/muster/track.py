@@ -70,11 +70,14 @@ def answer(run, now):
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if pr.get("state") == "merged":
         state, why = "merged", f"merged · PR #{n}"
-    elif not Path(run.get("worktree") or "").is_dir():
+    elif not ((w := run.get("worktree")) and Path(w).is_dir()):
         state, why = "ended", "ended"
     elif asking:
         ask = asking.get("ask") or {}
-        state, why = "asking", f"the agent asks you{' to approve' if ask.get('kind') == 'approval' else ''}: {ask.get('text')}"
+        if ask.get("kind") == "approval":
+            state, why = "asking", "the agent asks you to approve" + (f": {ask['text']}" if ask.get("text") else " a tool")
+        else:
+            state, why = "asking", "the agent asks you" + (f": {ask['text']}" if ask.get("text") else " a question")
     elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
         state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
     elif pr.get("state") == "ready":
