@@ -57,6 +57,11 @@ def newest(run, found):
     return {"state": "stopped", "at": at, "agent": None, "ask": None, "gone": False}
 
 
+def worktree_gone(run):
+    """True when the run's worktree is missing, empty or not a folder."""
+    return not ((w := run.get("worktree")) and Path(w).is_dir())
+
+
 def answer(run, now):
     """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
     from . import progress  # lazy: progress imports runs at the top of the module
@@ -70,7 +75,7 @@ def answer(run, now):
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if pr.get("state") == "merged":
         state, why = "merged", f"merged · PR #{n}"
-    elif not ((w := run.get("worktree")) and Path(w).is_dir()):
+    elif worktree_gone(run):
         state, why = "ended", "ended"
     elif asking:
         ask = asking.get("ask") or {}
@@ -232,6 +237,8 @@ def read_pr(run, now, force=False):
     from . import decisions  # lazy: decisions imports runs
 
     card, saved = run["card"], pr_of(run["card"])
+    if saved.get("state") == "merged":  # a merged pull request does not change
+        return saved, 0
     fresh = now - max(saved.get("at") or 0, saved.get("tried") or 0) < decisions.CHECKS_OLD
     if not decisions.ASK_GITHUB or (fresh and not force):
         return saved, 0
@@ -329,7 +336,7 @@ def sweep(now=None):
                     gone(card, path, now)
                 except (OSError, ValueError, KeyError) as error:
                     runs.log(f"{card} session {path.name}: {error}")
-            if not Path(run.get("worktree") or "").is_dir():
+            if worktree_gone(run):
                 with launcher.launch_lock(runs.run_dir(card)):
                     end(card, "worktree gone")
         except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything

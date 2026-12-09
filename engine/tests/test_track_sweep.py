@@ -95,6 +95,23 @@ def test_a_fresh_reading_asks_nothing_unless_forced(run, monkeypatch):
     assert track.read_pr(run, NOW + 100 + decisions.CHECKS_OLD)[1] == 1
 
 
+def test_a_merged_reading_is_never_read_again(run, monkeypatch):
+    gh = Gh([pull(3, "MERGED")])
+    monkeypatch.setattr(core, "run", gh)
+    track.read_pr(run, NOW)
+    assert track.read_pr(run, NOW + 10 * decisions.CHECKS_OLD, force=True) == (saved_pr(), 0) and gh.calls == 1
+
+
+@pytest.mark.parametrize("worktree", ["", None])
+def test_a_run_with_no_worktree_is_archived(home, monkeypatch, worktree):
+    card = card_on_board()
+    make(card, home, worktree=worktree)
+    core.save_json(runs.run_dir(card) / "run.json", {**runs.load(card), "worktree": worktree})
+    monkeypatch.setattr(core, "run", Gh())
+    track.sweep(NOW)
+    assert runs.load(card)["retired"]["reason"] == "worktree gone"
+
+
 def test_no_github_answers_from_the_file(run, monkeypatch):
     gh = Gh([pull(3)])
     monkeypatch.setattr(core, "run", gh)
