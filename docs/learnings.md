@@ -769,3 +769,13 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## publish-codex-list-hangs (2026-12-08)
 
 - `codex plugin list` with no `-m` also reads its remote marketplaces over the network → it took minutes and `scripts/publish.sh` looked hung after the Claude Code update; name the marketplace (`-m forge`, 50 ms) in any script that only asks about forge.
+
+## full-access-engine-record (PR #454, 2026-12-09)
+
+- A plan names `cli.main([...argv])` for a CLI test → `cli.main` takes a parsed Namespace and a context; a CLI test calls `cli.standalone([...])`.
+- A plan's Verify names a test file from memory (`tests/test_adhoc.py`) → it does not exist and the verify cannot pass; check each Verify path with `ls` when writing the plan.
+- An extension hands a detached child its payload through a stdin pipe → omp exits right after its last event, before the pipe is written, and the child reads nothing; pass the payload as an argument, and prove a hook with a real `-p` run, not only unit tests.
+- A hook script stamps the event time itself in a background child → two events sent close together can be stamped out of order; stamp the time where the event happens and keep a given one.
+- A rule "make no new request while any request at this head exists" fixes a churn loop → it also blocks the honest case (a stale request after draft and back); hold back only on live statuses, and end a request in a way that refreshes the reading it was made from.
+- A per-task fix of a finding is reviewed only by that task's reviewer → three of the branch review's p2s were regressions from such fixes; a fix that changes a rule of the merge path wants the channel-safety lens before the branch review.
+- A test checks a module-level set that other tests fill → it passes in the serial `scripts/test-engine.sh` and fails in CI's `pytest -n auto`; run the suite once with `-n auto` before the push, or skip such a test under `PYTEST_XDIST_WORKER`.

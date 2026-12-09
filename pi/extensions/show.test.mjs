@@ -105,5 +105,5 @@ test('execute turns a deny from show.mjs into a thrown error', async () => {
 test('package.json lists each pi extension file, never the directory holding this test', async () => {
   const { readFileSync } = await import('node:fs')
   const pkg = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
-  assert.deepEqual(pkg.pi.extensions, ['pi/extensions/routing.ts', 'pi/extensions/show.ts'])
+  assert.deepEqual(pkg.pi.extensions, ['pi/extensions/routing.ts', 'pi/extensions/show.ts', 'pi/extensions/track.ts'])
 })

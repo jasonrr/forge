@@ -548,7 +548,7 @@ test("pickAgent: the track's agent when installed, else the most-picked installe
 const fx = (name) => JSON.parse(readFileSync(new URL(`../../../engine/tests/contract/${name}`, import.meta.url), "utf8"));
 test("runs: a status fixture as plain data, tagged with its backend; another API number is refused", () => {
   const s = runs(fx("status/files.json"), "files");
-  assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, false]);
+  assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, false, false]);
   const w = s.runs.find((r) => r.lockedIn);
   assert.equal(w.backend, "files"); assert.equal(w.state, "asking"); assert.ok(w.tasks.total > 0); assert.ok(w.step); assert.ok(w.at > 0);
   assert.equal(s.requests.length, 1); assert.equal(s.requests[0].backend, "files"); assert.equal(s.requests[0].run_card, w.card);
@@ -568,16 +568,16 @@ test("musterEntry: a section per backend, the union for the views, the launch fl
   const sec = (b, code, body) => `@@${b} ${code}\n${body}\n`, files = JSON.stringify(fx("status/files.json")), hermes = JSON.stringify(fx("status/hermes.json"));
   assert.equal(musterEntry(""), null); assert.equal(musterView(null), null); assert.deepEqual(musterErrors(null), []);
   const both = musterEntry(sec("files", 0, `a warning line\n${files}`) + sec("hermes", 0, hermes) + "@@hermes-has bug\n");
-  assert.deepEqual(musterView(both).backends, ["files", "hermes"]); assert.equal(musterView(both).runs.length, 3); assert.deepEqual(musterErrors(both), []);
+  assert.deepEqual(musterView(both).backends, ["files", "hermes"]); assert.equal(musterView(both).runs.length, 4); assert.deepEqual(musterErrors(both), []);
   assert.deepEqual(musterView(both).has, []); // Home starts new work on files, and that one named neither flag
   const hOnly = musterEntry(sec("files", 2, "boom") + sec("hermes", 0, hermes)); // only Hermes answers: its runs show, Home starts nothing
   assert.equal(musterView(both).starts, true); assert.equal(musterView(hOnly).starts, false); assert.deepEqual(musterView(hOnly).has, []);
   assert.deepEqual(musterView(musterEntry(sec("files", 0, files) + "@@files-has bug\n@@files-has issue\n")).has, ["bug", "issue"]);
   const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both); // no hermes section: its plugin is gone
-  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 2);
+  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 3);
   assert.deepEqual(musterErrors(failed), ["run start: /h/config.toml: unknown settings ['x']"]);
   const mute = musterEntry(sec("files", 0, "no JSON here"), both); // exit 0 with no JSON line keeps the last runs like a failure
-  assert.equal(musterView(mute).runs.length, 2); assert.deepEqual(musterErrors(mute), ["run start: status printed no JSON"]);
+  assert.equal(musterView(mute).runs.length, 3); assert.deepEqual(musterErrors(mute), ["run start: status printed no JSON"]);
   assert.equal(musterEntry(sec("hermes", 2, "invalid choice: 'muster'")), null); // a hermes that never answered here is silent
   assert.deepEqual(musterErrors(musterEntry(sec("hermes", 1, "boom"), both)), ["run start through Hermes: boom"]);
   const old = musterEntry(sec("files", 0, JSON.stringify(fx("status/unknown-api.json"))), both);
@@ -678,6 +678,31 @@ test("runLive and ownsTree of a covered run", () => {
   for (const actor of [null, "cleanup"]) assert.equal(runLive({ runState: "x", actor }), false, String(actor));
   assert.equal(ownsTree({ runState: "releasing", actor: "engine" }, true), true);
   assert.equal(ownsTree({ runState: "merged", actor: "engine" }, true), false);
+});
+const FA = { kind: "full-access", state: "working", runState: "working", actor: "session", why: "the agent is working", text: "" };
+test("full access: runs keeps kind, and runLine starts with full access and prints the engine's words once", () => {
+  assert.equal(runs({ api: 3, runs: [{ ...REL.runs[0], kind: "full-access" }], requests: [] }, "files").runs[0].kind, "full-access");
+  assert.equal(runs({ api: 3, runs: [{ ...REL.runs[0], kind: undefined }], requests: [] }, "files").runs[0].kind, null);
+  const t = covTr({}, { ...FA, tasks: { done: 1, total: 3 } });
+  assert.deepEqual(runLine(t), ["full access", "the agent is working"]);
+  assert.deepEqual(runLine(covTr({}, { ...FA, text: "Draft: 3 tasks" })), ["full access", "Draft: 3 tasks"]);
+  assert.equal(runLine(covTr({}, { lockedIn: true })).at(0), "sandboxed run");
+  assert.equal(runLine(covTr({}, { kind: null, lockedIn: false })).at(0), "not locked in");
+});
+test("full access: the actor decides the group whatever the terminal and pull request say", () => {
+  const g = (actor, over = {}) => covTr({ prs: [OPEN], agents: AG("blocked") }, { ...FA, actor, ...over }).group;
+  assert.equal(g("session"), "flight"); assert.equal(g("nobody", { runState: "idle" }), "flight");
+  assert.equal(g("human", { runState: "ready" }), "needs");
+  assert.equal(g("cleanup", { runState: "merged" }), "done"); assert.equal(g(null, { runState: "merged" }), "done");
+});
+test("full access: runLive for nobody, and a merged run's worktree may be removed", () => {
+  assert.equal(runLive({ runState: "idle", actor: "nobody" }), true);
+  assert.equal(ownsTree({ kind: "full-access", runState: "merged", actor: "cleanup" }, true), false);
+});
+test("full access: a ready run carries its Merge request", () => {
+  const build = { ...ASK, kind: "build", actions: ["merge"], choices: [["Merge PR #7"]] };
+  const t = covTr({ prs: [OPEN], requests: [build] }, { ...FA, runState: "ready", actor: "human" });
+  assert.equal(t.group, "needs"); assert.deepEqual(t.requests, [build]); assert.equal(isMerge(t.requests[0], 0), true);
 });
 test("covered run in the state finished stays on its track", () => {
   const t = covTr({ prs: [OPEN] }, { runState: "finished", actor: "coordinator", state: "finished" });

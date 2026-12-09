@@ -4,6 +4,7 @@ import net from "node:net";
 import { createApp, gate, serve } from "./server.js";
 import { esc, link, post, matchQ, homePage } from "./page.js";
 import { fakeCore, seed } from "./fake.js";
+import { tracks, homeRow } from "../herdr/mods/forge/model.js";
 
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
@@ -73,6 +74,16 @@ test("a link that is not https is not drawn", () => {
   const html = homePage({ lanes: [{ key: "flight", title: "In progress", count: 1, rows: [{ key: "k", lane: "flight", dense: false, tone: "idle", title: "T", meta: "m", url: "javascript:alert(1)" }] }],
     errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
   assert.ok(!html.includes("javascript:"));
+});
+
+test("a full access run's why is escaped: no tag, no link", () => {
+  const why = "the agent asks you: <b>x</b> & [a](http://b)";
+  const t = tracks({ root: "/r", nwo: "me/r", now: 1e12, worktrees: [{ path: "/r", branch: "main", main: true }, { path: "/w/f", branch: "feat/f", main: false }], prs: [],
+    runs: [{ card: "t_1", backend: "files", branch: "feat/f", clone: "/r", repo: "me/r", kind: "full-access", state: "asking", runState: "asking", actor: "human", why, text: "", at: 1 }], requests: [] }).find((x) => x.branch === "feat/f");
+  const row = homeRow("needs", t, 1e12);
+  const html = homePage({ lanes: [{ key: "needs", title: "Needs you", count: 1, rows: [row] }], errs: [], musterErrs: [], repos: [], here: null, loaded: true, refreshing: false, up: true, said: null });
+  assert.ok(row.meta.includes("full access"));
+  assert.ok(html.includes("&lt;b&gt;x&lt;/b&gt;") && !html.includes("<b>x</b>") && !html.includes('href="http://b'));
 });
 
 test("a failed refresh is said once", async () => {

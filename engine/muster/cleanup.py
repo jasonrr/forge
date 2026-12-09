@@ -90,7 +90,7 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, config, conversation, core, decisions, events, launcher, multiplexers, pi, release, runs
+from . import cards, config, conversation, core, decisions, events, launcher, multiplexers, pi, release, runs, track
 from .multiplexers import NotReady
 
 
@@ -880,6 +880,14 @@ def vanished(run_card, link):
         raise NotReady("its release is not settled")
 
 
+def ours_file(file):
+    """True when this record is a Full access run's."""
+    try:
+        return track.is_ours(json.loads(file.read_text()))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 def settle(dry):
     """Retire every finished run whose worktree is already gone, whoever removed it (issue #33), with a chat
     topic (open or closed) or with no conversation reference at all; a topic in fallback or deleted is left alone:
@@ -887,7 +895,8 @@ def settle(dry):
     archived. The check runs again under the run's launch lock, right before the retirement. True on a failure."""
     failed = False
     refs = {ref["run_card"]: ref for ref in conversation.every()}
-    recorded = {f.parent.name for f in [*runs.runs_dir().glob("*/run.json"), *core.intake_dir().glob("*/launch.json")]}
+    recorded = {f.parent.name for f in [*runs.runs_dir().glob("*/run.json"), *core.intake_dir().glob("*/launch.json")]
+                if not ours_file(f)}  # track.end retires a Full access run
     for run_card in sorted(refs.keys() | recorded):  # a run with no chat channel has no reference, and is retired all the same
         ref = refs.get(run_card, {"state": "open"})
         try:
@@ -1063,6 +1072,8 @@ def targets(dry=False):
         try:
             rec = json.loads(record.read_text())
             owned = record.parent == owned_dir()
+            if track.is_ours(rec):  # a Full access run's worktree and branch are the human's: never cleaned
+                continue
             if owned and rec.get("kind") == "analysis":
                 if multiplexers.of(rec).analysis_gone(rec):
                     if not dry:

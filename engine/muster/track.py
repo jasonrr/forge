@@ -1,0 +1,383 @@
+"""A Full access run's record: one run.json of kind full-access for a linked worktree, made by `muster track`."""
+import fcntl
+import hashlib
+import json
+import re
+import time
+from datetime import datetime
+from pathlib import Path
+
+from . import core, launcher, redact, runs
+
+KIND = "full-access"
+
+
+def is_ours(run):
+    return run.get("kind") == KIND
+
+
+def session_dir(card):
+    return runs.run_dir(card) / "sessions"
+
+
+def sessions(card):
+    """Every readable session file of the card's run."""
+    found = []
+    for path in sorted(session_dir(card).glob("*.json")):
+        try:
+            found.append(json.loads(path.read_text()))
+        except (OSError, ValueError):
+            continue
+    return found
+
+
+QUIET = 900
+IDLE = 86400
+ROWS = (("merged", "cleanup"), ("ended", None), ("asking", "human"), ("working", "session"), ("ready", "human"),
+        ("ended-session", "human"), ("idle", "nobody"), ("quiet", "nobody"), ("waiting", "human"))
+ACTORS = dict(ROWS)
+
+
+def pr_of(card):
+    """runs/<card>/pr.json, or {"state": "none"} when it is missing or unreadable."""
+    try:
+        pr = json.loads((runs.run_dir(card) / "pr.json").read_text())
+        return pr if isinstance(pr, dict) else {"state": "none"}
+    except (OSError, ValueError):
+        return {"state": "none"}
+
+
+def newest(run, found):
+    """The session with the greatest at; with none, one stopped session as old as run.json."""
+    if found:
+        return max(found, key=lambda s: s.get("at") or 0)
+    try:
+        at = (runs.run_dir(run["card"]) / "run.json").stat().st_mtime
+    except OSError:
+        at = 0
+    return {"state": "stopped", "at": at, "agent": None, "ask": None, "gone": False}
+
+
+def worktree_gone(run):
+    """True when the run's worktree is missing, empty or not a folder."""
+    return not ((w := run.get("worktree")) and Path(w).is_dir())
+
+
+def answer(run, now):
+    """{state, actor, why, text} of a Full access run, worked out from its files each time it is asked."""
+    from . import progress  # lazy: progress imports runs at the top of the module
+
+    card = run["card"]
+    found, pr = sessions(card), pr_of(card)
+    last = newest(run, found)
+    live = [s for s in found if not s.get("gone")]
+    n, age = pr.get("number"), now - (last.get("at") or 0)
+    tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
+    asking = next((s for s in live if s.get("state") == "asking"), None)
+    if pr.get("state") == "merged":
+        state, why = "merged", f"merged · PR #{n}"
+    elif worktree_gone(run):
+        state, why = "ended", "ended"
+    elif asking:
+        ask = asking.get("ask") or {}
+        if ask.get("kind") == "approval":
+            state, why = "asking", "the agent asks you to approve" + (f": {ask['text']}" if ask.get("text") else " a tool")
+        else:
+            state, why = "asking", "the agent asks you" + (f": {ask['text']}" if ask.get("text") else " a question")
+    elif any(s.get("state") == "working" and now - (s.get("at") or 0) < QUIET for s in live):
+        state, why = "working", (f"the agent reviews PR #{n}" if pr.get("state") == "ready" else "an agent is working") + tasks
+    elif pr.get("state") == "ready":
+        state = "ready"
+        why = f"PR #{n} is ready: the merge is your decision" + progress.checks_tail(progress.build_request(card), now)[1]
+    elif last.get("gone"):
+        state, why = "ended-session", "the agent's session ended"
+    elif age >= IDLE:
+        days = int(age // IDLE)
+        state, why = "idle", f"idle for {days} day{'' if days == 1 else 's'}" + tasks
+    elif last.get("state") == "working":
+        state, why = "quiet", f"quiet for {int(age // 60)} min" + tasks
+    else:
+        state, why = "waiting", "the agent stopped and waits for your message" + tasks
+    return {"state": state, "actor": ACTORS[state], "why": why, "text": why[:1].upper() + why[1:]}
+
+
+def session_name(payload):
+    name = str(payload.get("session_id") or "unknown")
+    return hashlib.sha256(name.encode()).hexdigest() if len(name) > 200 or re.search(r"/|\.\.", name) else name
+
+
+def ask_of(payload):
+    """The ask this event opens, as the session file keeps it."""
+    given = payload.get("ask")
+    if isinstance(given, dict):
+        return {"kind": given.get("kind"), "text": redact.secrets(given.get("text"))[:300],
+                "options": [redact.secrets(o) for o in given.get("options") or [] if isinstance(o, str)],
+                "nowait": given.get("nowait") is True, "tool": None}
+    tool, spec = payload.get("tool_name"), payload.get("tool_input")
+    spec = spec if isinstance(spec, dict) else {}
+    questions = spec.get("questions")
+    nowait = payload.get("hook_event_name") == "PostToolUse"
+    first = questions[0] if isinstance(questions, list) and questions and isinstance(questions[0], dict) else None
+    if first is not None or nowait:  # a nowait ask is always a question, even with no text
+        first = first or {}
+        text, kind = first.get("question"), "question"
+        options = [o.get("label") if isinstance(o, dict) else o for o in first.get("options") or []]
+    else:
+        detail = spec.get("command") or (json.dumps(spec) if spec else "")
+        text, kind, options = f"{tool}: {detail}", "approval", []
+    return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
+            "nowait": nowait, "tool": None if nowait else tool}
+
+
+def hooked(link, event, payload):
+    """Record one hook event of one session of the run; always 0."""
+    path = session_dir(link["card"]) / f"{session_name(payload)}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            saved = json.loads(path.read_text())
+        except (OSError, ValueError):
+            saved = {"state": "stopped", "at": 0, "agent": None, "address": None, "ask": None, "gone": False}
+        at = float(payload.get("at") or time.time())
+        if at < saved["at"]:
+            return 0
+        saved["at"] = at
+        saved["agent"] = payload.get("agent") or saved["agent"]
+        saved["address"] = payload.get("address") or saved["address"]
+        ask = saved["ask"]
+        if event == "prompt":
+            if (saved["state"] == "asking" and ask and ask.get("tool") and payload.get("hook_event_name") == "PostToolUse"
+                    and payload.get("tool_name") != ask["tool"] and not ask.get("passed")):
+                ask["passed"] = 1  # a parallel tool ended: the dialog is still open. A second one means it was denied
+            else:
+                saved.update(state="working", ask=None, gone=False)
+        elif event == "ask":
+            saved.update(state="asking", ask=ask_of(payload))
+        elif event == "stop":
+            if not (saved["state"] == "asking" and ask and ask.get("nowait")):
+                saved["state"] = "stopped"
+        elif event == "session-end":
+            saved.update(state="stopped", ask=None)
+        core.save_json(path, saved)
+    return 0
+
+
+def git(cwd, *args):
+    return core.run(["git", "-C", str(cwd), *args]).strip()
+
+
+def make(cwd):
+    """The card of the record for the linked worktree at cwd, made when there is none; None when this is no place for one."""
+    from . import adhoc  # lazy: adhoc imports runs at the top of the module
+
+    try:
+        top = git(cwd, "rev-parse", "--show-toplevel")
+        git_dir = Path(git(cwd, "rev-parse", "--absolute-git-dir"))
+        common = Path(git(cwd, "rev-parse", "--path-format=absolute", "--git-common-dir"))
+        if git_dir == common:  # the main checkout
+            return None
+        link = git_dir / core.CARD_FILE
+        known = None
+        if link.is_file():
+            try:
+                known = json.loads(link.read_text())
+                card = known["card"]
+            except (ValueError, KeyError, TypeError):  # a torn link is as good as none: make it again
+                known = None
+        if known is not None:
+            if known.get("kind") != KIND:  # an issue run's link
+                return None
+            if (runs.run_dir(card) / "run.json").is_file():
+                return card
+        branch = git(cwd, "branch", "--show-current")
+        clone = common.parent
+        origin = git(clone, "remote", "get-url", "origin")
+    except core.CommandError:
+        return None
+    match = adhoc.ORIGIN.search(origin)
+    if not branch or not match:
+        return None
+    repo = match.group(1)
+    base, _ = launcher.base_of(clone, None)
+    runs.runs_dir().mkdir(parents=True, exist_ok=True)
+    with open(runs.runs_dir() / "launch.lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        held = adhoc.branch_holder(repo, branch)
+        if held and not is_ours(runs.load(held)):
+            return None
+        card = held or json.loads(core.kanban(
+            "create", "--body", f"full access run {repo} {branch}\n{core.PROVENANCE}",
+            "--idempotency-key", f"track:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
+        core.save_json(runs.run_dir(card) / "run.json", {
+            "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
+            "kind": KIND, "worktree": top, "made": time.time(),
+            "launch": {"clone": str(clone), "branch": branch, "base": base, "path": top}})
+        session_dir(card).mkdir(parents=True, exist_ok=True)
+        core.save_json(link, {"card": card, "repo": repo, "title": branch, "worktree": top, "base": base,
+                              "branch": branch, "kind": KIND})
+    return card
+
+
+def track(args):
+    """The hook's entry: print the card; never fail the agent."""
+    try:
+        card = make(args.cwd)
+        if card:
+            print(card)
+    except Exception as error:  # noqa: BLE001 - a hook must exit 0 and never block the agent
+        core.log("track", f"{args.cwd}: {error}")
+    return 0
+
+
+TASK = re.compile(r"^- \[[ xX]\] T\d+\b", re.MULTILINE)
+READ_PR = "number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,body,closedAt"
+
+
+def closed_before(pr, made):
+    """A merged or closed pull request that ended before the run was made: an old one of a reused branch name."""
+    if not made or pr.get("state") == "OPEN":
+        return False
+    try:
+        return datetime.fromisoformat(pr["closedAt"].replace("Z", "+00:00")).timestamp() < made
+    except (KeyError, ValueError, AttributeError):
+        return False
+
+
+def reread(card):
+    """Mark the saved pull request reading old, so the next sweep reads GitHub again."""
+    path = runs.run_dir(card) / "pr.json"
+    if path.exists():
+        core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+
+
+def read_pr(run, now, force=False):
+    """(reading, asked). The run's pull request, read from GitHub and saved in runs/<card>/pr.json when there is no
+    reading or it is older than decisions.CHECKS_OLD (or force). A failed read keeps the old reading and notes the try."""
+    from . import decisions  # lazy: decisions imports runs
+
+    card, saved = run["card"], pr_of(run["card"])
+    if saved.get("state") == "merged":  # a merged pull request does not change
+        return saved, 0
+    fresh = now - max(saved.get("at") or 0, saved.get("tried") or 0) < decisions.CHECKS_OLD
+    if not decisions.ASK_GITHUB or (fresh and not force):
+        return saved, 0
+    path = runs.run_dir(card) / "pr.json"
+    try:
+        found = json.loads(core.run(["gh", "pr", "list", "--repo", run["repo"], "--head", run["branch"], "--state", "all",
+                                     "--limit", "10", "--json", READ_PR], timeout=decisions.CHECKS_WAIT))
+        ours = [p for p in found if p.get("headRefName") == run["branch"] and p.get("baseRefName") == run["base"]
+                and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))]
+        pick = max([p for p in ours if p["state"] == "OPEN"] or ours, key=lambda p: p["number"], default=None)
+        if pick is None:
+            got = {"at": now, "state": "none"}
+        else:
+            lines = TASK.findall(pick.get("body") or "")
+            got = {"at": now, "state": "merged" if pick["state"] == "MERGED" else "closed" if pick["state"] == "CLOSED"
+                   else "draft" if pick.get("isDraft") else "ready", "number": pick["number"], "url": pick["url"],
+                   "head": pick.get("headRefOid"), "done": sum("[ ]" not in x for x in lines), "total": len(lines)}
+        core.save_json(path, got)
+        return got, 1
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:
+        core.log("track", f"{card}: pull request unreadable: {error}")
+    try:
+        core.save_json(path, {**saved, "tried": now})
+    except OSError as error:
+        core.log("track", f"{card}: pull request try not saved: {error}")
+    return saved, 1
+
+
+def records():
+    """(card, run) of every Full access run record whose retirement, if any, is not finished (a failed archive is retried)."""
+    for file in sorted(runs.runs_dir().glob("*/run.json")):
+        try:
+            run = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(run, dict) and is_ours(run) and not (run.get("retired") or {}).get("archived"):
+            yield file.parent.name, run
+
+
+def fill(now, most):
+    """Read the pull request of each Full access run until `most` reads have asked GitHub."""
+    asked = 0
+    for card, run in records():
+        if asked >= most:
+            break
+        try:
+            asked += read_pr(run, now)[1]
+        except Exception as error:  # noqa: BLE001 - one broken record must not hide the others
+            runs.log(f"{card} status pull request: {error}")
+
+
+def end(card, reason):
+    """Archive the card of a run that is over. Removes nothing outside runs/<card>/: no worktree, branch or terminal."""
+    from . import cleanup, decisions  # lazy: both import runs
+
+    cleanup.mark_retired(card, reason)
+    decisions.stale_others(card, ("build",), None, "the run ended")
+    if launcher.card_status(card) != "archived":
+        core.kanban("archive", card)
+    cleanup.mark_retired(card, reason, archived=True)
+
+
+def gone(card, path, now):
+    """Mark one session file gone when its agent no longer answers; any error leaves it as it is."""
+    from . import multiplexers  # lazy: multiplexers imports core only, but keeps the top of this module small
+
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        saved = json.loads(path.read_text())
+        address = saved.get("address")
+        if (saved.get("state") not in ("working", "asking") or saved.get("gone") or now - (saved.get("at") or 0) < QUIET
+                or not isinstance(address, dict)):
+            return
+        try:
+            if multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None:
+                return
+        except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
+            runs.log(f"{card} session check: {error}")
+            return
+        saved["gone"] = True
+        core.save_json(path, saved)
+
+
+def ask_merge(card, run, pr):
+    """The Merge request of a ready pull request, made once per head while one is open, answered, executing or done; the requests of an older head go stale."""
+    from . import decisions, progress  # lazy: both import runs
+
+    if any(r.get("head") == pr.get("head") and r.get("status") in ("open", "answered", "executing", "done")
+           for r in decisions.for_run_card(card, "build")):  # a failed one is handed back, a stale one is gone: neither blocks
+        return
+    name, base = progress.pr_name(pr["url"]), run["base"]
+    label = decisions.LABELS["merge"].format(pr=name)
+    req = decisions.create(
+        "build", card, run={"repo": run["repo"], "branch": run["branch"], "base": base, "kind": KIND}, head=pr["head"],
+        base=base, pr=pr["url"], review="", summary="", feedback=None, activation=None, cycle=1, proposal=None, wait=None,
+        actions=["merge"], choices=[[label]], recommended=None, hints=[f"• {label}: puts it into {base} now, as it stands."],
+        questions=[{"text": f"{name} is ready. Merge it?", "header": "Build", "multi": False,
+                    "options": [{"label": label, "description": ""}]}])
+    decisions.stale_others(card, ("build",), req["id"], "superseded by a newer head")
+
+
+def sweep(now=None):
+    """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
+    when its worktree is gone. One broken run never stops the next."""
+    now = time.time() if now is None else now
+    for card, run in records():
+        try:
+            if launcher.card_status(card) == "archived":
+                continue
+            read_pr(run, now)
+            for path in sorted(session_dir(card).glob("*.json")):
+                try:
+                    gone(card, path, now)
+                except (OSError, ValueError, KeyError) as error:
+                    runs.log(f"{card} session {path.name}: {error}")
+            if answer(run, now)["state"] == "ready":
+                ask_merge(card, run, pr_of(card))
+            if worktree_gone(run):
+                with launcher.launch_lock(runs.run_dir(card)):
+                    end(card, "worktree gone")
+        except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
+            runs.log(f"{card} track sweep: {error}")

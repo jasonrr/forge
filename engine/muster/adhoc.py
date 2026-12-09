@@ -61,6 +61,7 @@ from . import (
     runs,
     sandbox,
     sendback,
+    track,
 )
 
 IDLE_AFTER = 10 * 60
@@ -843,6 +844,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             raise core.LaunchError(f"{repo}#{issue} already has run {card}")
         # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
         held = branch_holder(repo, branch)
+        if held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):
+            track.end(held, "a Sandboxed run took the branch")
+            held = branch_holder(repo, branch)
         if held:
             raise core.LaunchError(f"{repo} {branch} already has run {held} ({launcher.card_status(held)}); "
                                    f"use a new branch, or `{config.muster_name()} recover {held}`")

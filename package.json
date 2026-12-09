@@ -7,6 +7,6 @@
   "repository": "https://github.com/jasonrr/forge",
   "pi": {
     "skills": ["skills"],
-    "extensions": ["pi/extensions/routing.ts", "pi/extensions/show.ts"]
+    "extensions": ["pi/extensions/routing.ts", "pi/extensions/show.ts", "pi/extensions/track.ts"]
   }
 }

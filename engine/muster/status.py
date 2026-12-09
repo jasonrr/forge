@@ -5,7 +5,7 @@ reviewed pull request's checks, when the sweep has left none or an old one."""
 import json
 import time
 
-from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs
+from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs, track
 
 
 def cards(comments=True):  # comments=False reads no card: the blocked reasons are the one per-card read
@@ -47,10 +47,25 @@ def unchecked(now):
     return int(gone // 60) if gone >= 300 else 0
 
 
+def ours(card, rec, file, now):
+    """A Full access run's entry: its state, actor and why come from track.answer, not from the Sandboxed table."""
+    a, launch, pr = track.answer(rec, now), rec["launch"], track.pr_of(card)
+    last = track.newest(rec, track.sessions(card))
+    return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
+            "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
+            "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
+            "text": a["text"], "step": None, "tasks": {"done": pr.get("done"), "total": pr["total"]} if (pr.get("total") or 0) > 0 else None,
+            "pr": pr.get("url"), "title": rec.get("title") or "",
+            "updated_at": int(max(last.get("at") or 0, file.stat().st_mtime)), "release": None, "run_state": a["state"],
+            "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access"}
+
+
 def entry(card, rec, file, now, waits, board, requests):
     from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at the top of the module
 
     launch, step, tasks, pr = rec["launch"], None, None, None
+    if track.is_ours(rec):
+        return ours(card, rec, file, now)
     if rec.get("pipeline"):
         state = pipeline.load(card)
         step, pr = state["step"], state.get("pr")
@@ -87,7 +102,8 @@ def entry(card, rec, file, now, waits, board, requests):
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why}
+            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why,
+            "kind": "sandboxed"}
 
 
 def fill_checks(now):
@@ -102,13 +118,14 @@ def fill_checks(now):
                 asked += decisions.read_checks(req, now)[1]
             except runs.ERRORS as error:
                 runs.log(f"{req.get('id')} status checks: {error}")
+    return asked
 
 
 def snapshot(now=None):
     from . import states  # lazy: states imports status
 
     now = time.time() if now is None else now
-    fill_checks(now)
+    track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
     live = cards()
     known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
     board, requests = {c["id"]: c for c in live}, states.grouped()

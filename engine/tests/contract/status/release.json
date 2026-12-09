@@ -30,7 +30,8 @@
       "run_state": null,
       "problem": null,
       "actor": null,
-      "why": null
+      "why": null,
+      "kind": "sandboxed"
     },
     {
       "card": "t_rel2",
@@ -60,7 +61,8 @@
       "run_state": null,
       "problem": null,
       "actor": null,
-      "why": null
+      "why": null,
+      "kind": "sandboxed"
     },
     {
       "card": "t_rel3",
@@ -90,7 +92,8 @@
       "run_state": null,
       "problem": null,
       "actor": null,
-      "why": null
+      "why": null,
+      "kind": "sandboxed"
     }
   ],
   "requests": [

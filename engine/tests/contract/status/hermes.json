@@ -24,7 +24,8 @@
       "run_state": null,
       "problem": null,
       "actor": null,
-      "why": null
+      "why": null,
+      "kind": "sandboxed"
     }
   ],
   "requests": [],

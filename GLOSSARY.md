@@ -10,7 +10,7 @@ Forge is a development loop for work done with coding agents: a person starts wo
 One piece of work in one worktree, with its design, plan, pull request and issues.
 
 **Run**:
-One piece of work that Sandboxed agents do, which the engine follows from start to end. A person or the coordinator starts a run.
+One piece of work that the engine follows from start to end. A Sandboxed run is done by Sandboxed agents, and a person or the coordinator starts it. A Full access run is a track's work in the person's own session, and its record starts with the first hook event in the track's worktree.
 _Avoid_: hand off, hand-off, handed-off work
 
 **Brief**:
@@ -23,7 +23,7 @@ A run that the engine moves through its steps by itself.
 One stage of a pipeline run, such as plan, review or conclude.
 
 **Run state**:
-Where a Sandboxed run is, worked out from its records by `engine/muster/states.py`. One of:
+Where a run is, worked out from its records by `engine/muster/states.py`. One of:
 
 - launching: the run card exists and the brief has not reached the agent yet.
 - launch-failed: the launch raised and the run card is blocked.

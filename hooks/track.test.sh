@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# Runs track.sh against a scratch repo with a fake muster: what it calls, when, and that it never prints or fails.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+unset HC_TERMINAL_ID HERDR_ENV HERDR_PANE_ID ORCA_TERMINAL_HANDLE MUSTER_PANE
+t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; export GIT_CEILING_DIRECTORIES="$t" TMPDIR="$t"; trap 'rm -rf "$t"' EXIT
+g="git -c user.name=t -c user.email=t@t -c commit.gpgsign=false"
+main="$t/main"; mkdir -p "$main/.claude" "$t/bin"; git -C "$main" init -q -b main
+printf 'routing: on\n' > "$main/.claude/dev-loop.md"; git -C "$main" add -f .claude; $g -C "$main" commit -qm a
+wt() { git -C "$main" worktree add -q -b "$1" "$t/$1"; }
+log="$t/log"
+cat > "$t/bin/muster" <<'EOF'
+#!/usr/bin/env bash
+{ printf '%s\n' "$*"; if [ "$1" = hook ]; then cat; echo; fi; } >> "$MLOG"
+if [ "$1" = track ] && [ -z "${NOLINK:-}" ]; then
+  [ "$2" = --cwd ] && echo '{"card":"t_1","kind":"full-access"}' > "$(git -C "$3" rev-parse --absolute-git-dir)/muster-card.json"
+fi
+exit 0
+EOF
+chmod +x "$t/bin/muster"; export MLOG="$log" PATH="$t/bin:$PATH"
+fail=0; bad() { echo "FAIL: $*"; fail=1; }
+# fire EVENT PAYLOAD: runs the script, checks silence and exit 0, then waits up to 5 s for a log
+fire() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>&1)"; rc=$?
+  [ $rc -eq 0 ] || bad "exit $rc for $1"; [ -z "$out" ] || bad "output for $1: $out"
+  for _ in $(seq 50); do [ -s "$log" ] && break; sleep 0.1; done; sleep 0.2; }
+none() { : > "$log"; local out rc; out="$(printf '%s' "$2" | bash "$here/track.sh" "$1" 2>&1)"; rc=$?
+  [ $rc -eq 0 ] || bad "exit $rc ($3)"; [ -z "$out" ] || bad "output ($3): $out"; sleep 1; [ ! -s "$log" ] || bad "muster called ($3): $(cat "$log")"; }
+wt feat-a; w="$t/feat-a"
+fire UserPromptSubmit "{\"cwd\":\"$w\",\"session_id\":\"s1\"}"
+[ "$(sed -n 1p "$log")" = "track --cwd $w" ] || bad "track call: $(cat "$log")"
+[ "$(sed -n 2p "$log")" = "hook prompt" ] || bad "hook prompt: $(cat "$log")"
+sed -n 3p "$log" | jq -e '(.at|type=="number") and .session_id=="s1" and .cwd=="'"$w"'" and .agent=="claude" and (has("address")|not)' >/dev/null || bad "payload: $(sed -n 3p "$log")"
+fire Stop "{\"cwd\":\"$w\",\"session_id\":\"s1\"}"
+grep -q '^track' "$log" && bad "second track call"; [ "$(sed -n 1p "$log")" = "hook stop" ] || bad "stop: $(cat "$log")"
+fire SessionEnd "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook session-end" ] || bad "session-end"
+fire PermissionRequest "{\"cwd\":\"$w\",\"tool_name\":\"Bash\",\"x\":1}"
+[ "$(sed -n 1p "$log")" = "hook ask" ] || bad "permission"
+sed -n 2p "$log" | jq -e '.x==1 and .tool_name=="Bash"' >/dev/null || bad "permission payload"
+fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"request_user_input_async\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ptu ask"
+fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptu prompt"
+fire Ask "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ask"
+fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\"}"; sed -n 2p "$log" | jq -e '.agent=="codex"' >/dev/null || bad "codex agent"
+fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\",\"agent\":\"mine\"}"; sed -n 2p "$log" | jq -e '.agent=="mine"' >/dev/null || bad "kept agent"
+# address, in Detect order
+addr() { fire Stop "{\"cwd\":\"$w\"}"; sed -n 2p "$log" | jq -c '.address // "none"'; }
+[ "$(HC_TERMINAL_ID=t9 HERDR_ENV=1 HERDR_PANE_ID=p1 addr)" = '{"multiplexer":"herdr-core","pane":"t9"}' ] || bad "herdr-core address"
+[ "$(HERDR_ENV=1 HERDR_PANE_ID=p1 ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"herdr","pane":"p1"}' ] || bad "herdr address"
+[ "$(ORCA_TERMINAL_HANDLE=h addr)" = '{"multiplexer":"orca","pane":"h"}' ] || bad "orca address"
+[ "$(addr)" = '"none"' ] || bad "no address"
+# a card with no kind: someone else's run
+wt feat-b; gb="$(git -C "$t/feat-b" rev-parse --absolute-git-dir)"; echo '{"card":"t_x","issue":7}' > "$gb/muster-card.json"
+none UserPromptSubmit "{\"cwd\":\"$t/feat-b\"}" "card with no kind"
+# muster wrote no link: a branch a Sandboxed run holds
+wt feat-c; gc="$(git -C "$t/feat-c" rev-parse --absolute-git-dir)"
+NOLINK=1 fire UserPromptSubmit "{\"cwd\":\"$t/feat-c\"}"; sleep 1
+[ "$(cat "$log")" = "track --cwd $t/feat-c" ] || bad "no link: only track expected: $(cat "$log")"
+[ ! -e "$gc/muster-no-track" ] || bad "marker written into the git folder"
+ls "$t"/forge-no-track-* >/dev/null 2>&1 || bad "marker missing outside the repository"
+: > "$log"; printf '{"cwd":"%s"}' "$t/feat-c" | bash "$here/track.sh" Stop; sleep 1; [ ! -s "$log" ] || bad "second event reached muster"
+# main checkout, routing off, MUSTER_PANE
+none UserPromptSubmit "{\"cwd\":\"$main\"}" "main checkout"
+mkdir -p "$t/off/.claude"; git -C "$t/off" init -q -b main; printf 'routing: off\n' > "$t/off/.claude/dev-loop.md"; $g -C "$t/off" add -f .claude; $g -C "$t/off" commit -qm a
+git -C "$t/off" worktree add -q -b feat-o "$t/feat-o"
+none UserPromptSubmit "{\"cwd\":\"$t/feat-o\"}" "routing off"
+go="$(git -C "$t/feat-o" rev-parse --absolute-git-dir)"; [ ! -e "$go/muster-no-track" ] || bad "routing off: marker in the git folder"
+# the marker stops a second dev-loop.sh run within 10 minutes
+cp -R "$here" "$t/hooks"; printf '#!/usr/bin/env bash\necho x >> "$DLOG"\nexec bash "%s/dev-loop.sh"\n' "$here" > "$t/hooks/dev-loop.sh"
+export DLOG="$t/dl"; : > "$DLOG"
+git -C "$t/off" worktree add -q -b feat-p "$t/feat-p"
+for _ in 1 2; do printf '{"cwd":"%s"}' "$t/feat-p" | bash "$t/hooks/track.sh" Stop; sleep 1; done
+[ "$(wc -l < "$DLOG")" -eq 1 ] || bad "dev-loop.sh ran $(wc -l < "$DLOG") times"
+wt feat-d; MUSTER_PANE=1 none UserPromptSubmit "{\"cwd\":\"$t/feat-d\"}" "MUSTER_PANE"
+# no muster, no jq
+out="$(printf '{"cwd":"%s"}' "$w" | PATH="/usr/bin:/bin" bash "$here/track.sh" Stop 2>&1)"; [ $? -eq 0 ] && [ -z "$out" ] || bad "no muster: $out"
+mkdir -p "$t/nojq"; ln -s "$(command -v bash)" "$t/nojq/bash"; ln -s "$t/bin/muster" "$t/nojq/muster"
+out="$(printf '{}' | PATH="$t/nojq" "$t/nojq/bash" "$here/track.sh" Stop 2>&1)"; [ $? -eq 0 ] && [ -z "$out" ] || bad "no jq: $out"
+# hooks.json names exactly the six events
+jq -e '.hooks | keys == ["PermissionRequest","PostToolUse","SessionEnd","SessionStart","Stop","UserPromptSubmit"]' "$here/hooks.json" >/dev/null || bad "hooks.json events"
+exit $fail
