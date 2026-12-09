@@ -19,7 +19,7 @@ payload="$(jq -c --arg hc "${HC_TERMINAL_ID:-}" --arg he "${HERDR_ENV:-}" --arg 
   [ "$gd" != "$common" ] || exit 0
   if [ ! -f "$gd/muster-card.json" ]; then
     [ -z "$(find "$gd/muster-no-track" -mmin -10 2>/dev/null)" ] || exit 0
-    (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || exit 0
+    (cd "$cwd" && bash "$here/dev-loop.sh" 2>/dev/null) | grep -q '^routing: on$' || { : > "$gd/muster-no-track"; exit 0; }
     muster track --cwd "$cwd"
     [ -f "$gd/muster-card.json" ] || { : > "$gd/muster-no-track"; exit 0; }
   fi

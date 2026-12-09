@@ -1,7 +1,5 @@
 {
-  "modules": [
-    "./show.js"
-  ],
+  "modules": ["./show.js"],
   "hooks": {
     "SessionStart": [
       {
