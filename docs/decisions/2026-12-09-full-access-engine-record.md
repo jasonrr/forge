@@ -112,3 +112,17 @@ Build:
 - T6 commit fb547ee — deviation: the held payload is built with `base("PermissionRequest", ctx)`; live (pi 1.7.0, gemini-3.5-flash, only this worktree's extensions): forge_ask answered from Home with --choice and in the terminal, and chosen unprompted in 3 of 3 sessions — not fixed: none
 - T7 commits 801a2c7 c791320 — deviation: `renderHome`'s reset of `ask.typing` has a branch for a Reply block (clears it when the row is gone, has no `reply` or has requests); `sendReply` resets focus in `finally` like `sendAnswer`; a row with requests draws them, not the Reply field; not proved: Reply drawn and sent in a running Herdr (no unit test reaches `main.js`) — not fixed: none
 - T8 commit eb8f5bd — deviation: none; not proved: `POST /reply` against a real server and a real Full access run (tests use the fake core and exec) — not fixed: none
+
+Choices the plan of point 8 made beyond the design (plan `docs/plans/2026-12-09-full-access-engine-record-2.md`):
+- Reply is the command `muster reply <card> --text <text>` and a last key `reply` on every run of `status --json`, not a request.
+- No Reply at `ready`, `quiet`, `ended-session`, `merged` or `ended`.
+- A Reply is refused while the run has an open question or permission request, whatever the session file says.
+- A new multiplexer function `queue(pane, text)` for an agent that works; Orca's `find` and `agent` take a terminal handle.
+- Point 3's "never waits" now has one exception: the held `PermissionRequest` of every agent but Codex.
+- No deny after 10 minutes for this kind.
+- A subagent's permission prompt is reported, not held.
+- A request records its session, and a prompt event ends only its own session's requests.
+- pi's ask tool is named `forge_ask`.
+- The Reply text is put on one line.
+- `hooks/track.sh` starts with `exec 2>/dev/null` (Claude 2.1.340 ignored a held decision while the hook's stderr was a pipe).
+- Claude 2.1.340 sends no SIGTERM when a dialog is answered in the terminal, so a permission request records `tool_sha` (a hash of tool name and input) and `bridge.settle` ends it on that session's PostToolUse of the same tool and input; a Stop ends that session's open question and permission requests.
