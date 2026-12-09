@@ -91,3 +91,4 @@ Choices the plan made beyond the design (plan `docs/plans/2026-12-09-full-access
 
 Build:
 - T1 commit ec41967 — deviation: the CLI test calls `cli.standalone([...])` (`cli.main` takes a parsed Namespace, not argv); the tests use real git in a `tree` fixture, not the `clone` fixture (its fake git breaks a real worktree); an unreadable link file is treated as none and made again (review p2). A p3 left as is: when the link is lost and the branch card is ours, `make` rewrites `run.json` whole; later state lives in `sessions/` and `pr.json`, not in `run.json` — not fixed: none
+- T2 commit 5e3a2c5 — deviation: a nowait (PostToolUse) ask is always kind `question`, also with no question text; non-string options are dropped; a session id over 200 characters is hashed like one with `/` or `..`; `tests/test_cli.py` WIRED gained `track` (missed by T1) — not fixed: none
