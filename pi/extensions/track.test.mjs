@@ -27,7 +27,7 @@ const ctx = (extra = {}) => ({ cwd: '/w', sessionManager: { getSessionId: () => 
 
 for (const omp of [false, true]) {
   const agent = omp ? 'omp' : 'pi'
-  const base = (name) => ({ hook_event_name: name, session_id: 's1', cwd: '/w', agent })
+  const base = (name) => ({ hook_event_name: name, session_id: 's1', cwd: '/w', agent, pid: process.pid })
 
   test(agent + ': prompt, tool, stop, shutdown', async () => {
     const { handlers, sent, restore } = setup({ omp })
@@ -62,9 +62,9 @@ test('pi: ui prompts', async () => {
     await handlers.ui_prompt_start({ kind: 'select', title: 'Which color?' }, ctx())
     await handlers.ui_prompt_start({ kind: 'custom' }, ctx())
     await handlers.ui_prompt_end({ kind: 'select' }, ctx())
-    assert.deepEqual(sent[0], ['Ask', { hook_event_name: 'Ask', session_id: 's1', cwd: '/w', agent: 'pi', ask: { kind: 'question', text: 'Which color?', options: [] } }])
+    assert.deepEqual(sent[0], ['Ask', { hook_event_name: 'Ask', session_id: 's1', cwd: '/w', agent: 'pi', pid: process.pid, ask: { kind: 'question', text: 'Which color?', options: [] } }])
     assert.equal(sent[1][1].ask.text, 'a question')
-    assert.deepEqual(sent[2], ['UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: '/w', agent: 'pi' }])
+    assert.deepEqual(sent[2], ['UserPromptSubmit', { hook_event_name: 'UserPromptSubmit', session_id: 's1', cwd: '/w', agent: 'pi', pid: process.pid }])
   } finally { restore() }
 })
 

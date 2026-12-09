@@ -153,6 +153,41 @@ def test_a_tool_that_ran_ends_its_own_approval_request(card, monkeypatch):
     assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
 
 
+def test_a_tool_that_started_after_the_dialog_opened_ends_it(card, monkeypatch):
+    """#462: a denial in the terminal sends no event; a tool that starts after the dialog opened shows it is closed."""
+    hook(monkeypatch, card, "ask", address={"multiplexer": "herdr-core", "pane": "t1"}, **BASH)
+    req = held(card)
+    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=60_000)  # running already
+    assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
+    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=500, at=time.time() + 5)
+    ended = decisions.load(req["id"])
+    assert (ended["status"], ended["outcome"]) == ("stale", bridge.ENDED)
+    assert saved(card)["state"] == "working"
+    from muster import runs, track
+    assert track.reply_to(runs.load(card["card"]), time.time()) is not None
+
+
+def test_an_earlier_identical_call_does_not_end_the_second_ones_dialog(card, monkeypatch):
+    """#464: the first of two identical calls ends while the second one's dialog is open."""
+    hook(monkeypatch, card, "ask", **BASH)
+    req = held(card)
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=60_000)
+    assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=5)
+    assert decisions.load(req["id"])["status"] == "open"  # inside AFTER: hooks/track.sh's stamp may lag the event
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=5, at=time.time() + 5)
+    done = decisions.load(req["id"])
+    assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
+
+
+def test_a_failed_tool_ends_its_own_approval_request(card, monkeypatch):
+    req = held(card)
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUseFailure", tool_name="Read", tool_input={})
+    assert decisions.load(req["id"])["status"] == "open"  # no duration_ms: only the same tool and input is evidence
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUseFailure", **{k: BASH[k] for k in ("tool_name", "tool_input")})
+    assert (decisions.load(req["id"])["status"], decisions.load(req["id"])["outcome"]) == ("stale", bridge.ENDED)
+
+
 def test_a_stop_ends_the_sessions_open_requests(card, monkeypatch):
     mine, other = held(card), decisions.create("question", card["card"], session="s2", questions=[])
     hook(monkeypatch, card, "stop", hook_event_name="Stop")

@@ -103,7 +103,7 @@ export default function (pi: any) {
       try {
         session = ctx?.sessionManager?.getSessionId?.() ?? null;
       } catch {}
-      return { hook_event_name: event, session_id: session, cwd: ctx?.cwd ?? process.cwd(), agent, at: Date.now() / 1000 };
+      return { hook_event_name: event, session_id: session, cwd: ctx?.cwd ?? process.cwd(), agent, at: Date.now() / 1000, pid: process.pid };
     };
     const on = (name: string, run: (e: any, ctx: any) => [string, Record<string, unknown>?, string?, ((d: any) => void)?] | undefined) => {
       // A 4 element result holds the dialog for Home's answer (key, act) instead of only reporting it: act(decision) runs when Home answered first.
