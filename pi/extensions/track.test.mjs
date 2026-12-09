@@ -238,3 +238,75 @@ test('real sender.hold', async () => {
     assert.equal(called, false)
   } finally { sender.script = real }
 })
+
+// forge_ask: pi's own ask tool that Home can answer
+const askTool = (s) => s.tools.find((t) => t.name === 'forge_ask')
+const askRun = (s, params, c) => askTool(s).execute('id', params, undefined, undefined, c)
+const textOf = (r) => r.content[0].text
+const Q = { question: 'Which color?', options: ['Red', 'Blue'] }
+
+test('forge_ask: registered for plain pi only, a pi without registerTool does not throw', () => {
+  const a = setup({ omp: false }); const b = setup({ omp: true })
+  try {
+    assert.deepEqual(a.tools.map((t) => t.name), ['forge_ask'])
+    assert.equal(b.tools.length, 0)
+    const handlers = {}
+    assert.doesNotThrow(() => factory({ on: (n, h) => { handlers[n] = h } }))
+    assert.equal(typeof handlers.input, 'function')
+  } finally { a.restore(); b.restore() }
+})
+
+test('forge_ask: a local answer holds the ask and stops the hold', async () => {
+  const s = setup({ omp: false })
+  try {
+    const r = await askRun(s, Q, ctx({ hasUI: true, ui: { select: async () => 'Red' } }))
+    assert.equal(textOf(r), 'The human answered: Red')
+    const p = s.held[0][0]
+    assert.equal(p.hook_event_name, 'PermissionRequest'); assert.equal(p.agent, 'pi')
+    assert.deepEqual({ ask: p.ask, tool_name: p.tool_name, tool_input: p.tool_input }, mod.questionPayload('Which color?', ['Red', 'Blue']))
+    assert.equal(s.stops.n, 1)
+  } finally { s.restore() }
+})
+
+test('forge_ask: Home answers while the dialog waits', async () => {
+  const s = setup({ omp: false })
+  try {
+    const select = (_t, _o, { signal }) => new Promise((res) => signal.addEventListener('abort', () => res(undefined)))
+    const run = askRun(s, Q, ctx({ hasUI: true, ui: { select } }))
+    s.held[0][1]({ behavior: 'allow', updatedInput: { answers: { 'Which color?': 'Blue' } } })
+    assert.equal(textOf(await run), 'The human answered: Blue')
+    assert.equal(s.stops.n, 1)
+  } finally { s.restore() }
+})
+
+test('forge_ask: closed with no answer; no UI; bad input', async () => {
+  const s = setup({ omp: false })
+  try {
+    assert.equal(textOf(await askRun(s, Q, ctx({ hasUI: true, ui: { select: async () => undefined } }))), 'The human closed the question without an answer.')
+    assert.match(textOf(await askRun(s, Q, ctx({ hasUI: false }))), /plain text/)
+    assert.match(textOf(await askRun(s, { question: 'x', options: ['a'] }, ctx({ hasUI: true, ui: { select: async () => 'a' } }))), /two or more options/)
+    assert.match(textOf(await askRun(s, { question: ' ', options: ['a', 'b'] }, ctx({ hasUI: true, ui: { select: async () => 'a' } }))), /two or more options/)
+    assert.equal(s.held.length, 1) // only the first one held
+  } finally { s.restore() }
+})
+
+test('forge_ask: its dialog is not reported twice; a sub agent holds nothing', async () => {
+  const s = setup({ omp: false })
+  try {
+    let inside
+    const select = async () => {
+      await s.handlers.ui_prompt_start({ title: 'Which color?' }, ctx())
+      await s.handlers.ui_prompt_end({}, ctx())
+      inside = s.sent.length
+      return 'Red'
+    }
+    await askRun(s, Q, ctx({ hasUI: true, ui: { select } }))
+    assert.equal(inside, 0)
+    await s.handlers.ui_prompt_start({ title: 'Later' }, ctx())
+    assert.equal(s.sent.length, 1)
+    const before = s.held.length
+    const r = await askRun(s, Q, ctx({ hasUI: true, agent: { kind: 'sub' }, ui: { select: async () => 'Blue' } }))
+    assert.equal(textOf(r), 'The human answered: Blue')
+    assert.equal(s.held.length, before)
+  } finally { s.restore() }
+})

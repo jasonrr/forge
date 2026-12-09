@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const TRACK = fileURLToPath(new URL("../../hooks/track.sh", import.meta.url));
 const TIMEOUT_MS = 30_000;
+const ASK_SCHEMA = { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "string" } } }, required: ["question", "options"] };
 
 export const sender = {
   script: TRACK,
@@ -96,6 +97,7 @@ export default function (pi: any) {
         holds.delete(key);
       }
     };
+    let own = 0; // forge_ask dialogs open now: their ui_prompt events are not reported a second time
     const base = (event: string, ctx: any) => {
       let session: unknown = null;
       try {
@@ -167,8 +169,51 @@ export default function (pi: any) {
         return answered();
       });
     } else {
-      on("ui_prompt_start", (e) => ask("question", e.title || "a question"));
-      on("ui_prompt_end", answered);
+      on("ui_prompt_start", (e) => (own > 0 ? undefined : ask("question", e.title || "a question")));
+      on("ui_prompt_end", () => (own > 0 ? undefined : answered()));
+    }
+    if (!omp && typeof pi.registerTool === "function") {
+      const said = (text: string) => ({ content: [{ type: "text", text }] });
+      pi.registerTool({
+        name: "forge_ask",
+        label: "Ask the human",
+        description: "Ask the human one multiple-choice question and wait for the answer. The human can answer in this terminal or from Home.",
+        parameters: pi.typebox ? pi.typebox.Type.Unsafe(ASK_SCHEMA) : ASK_SCHEMA,
+        loadMode: "essential",
+        async execute(_id: string, params: any, signal: any, _onUpdate: unknown, ctx: any) {
+          const question = String(params?.question ?? "").trim();
+          const options = (Array.isArray(params?.options) ? params.options : []).map(String).filter(Boolean);
+          if (!question || options.length < 2) return said("Give a question and two or more options.");
+          if (!ctx?.hasUI || typeof ctx.ui?.select !== "function") return said("No dialog is available here. Ask the question in plain text.");
+          const ac = new AbortController();
+          let remote: string | undefined;
+          let stop = () => {};
+          try {
+            signal?.addEventListener?.("abort", () => ac.abort(), { once: true });
+          } catch {}
+          own++;
+          let local: unknown;
+          try {
+            if (ctx?.agent?.kind !== "sub") {
+              stop = sender.hold({ ...base("PermissionRequest", ctx), ...questionPayload(question, options) }, (d) => {
+                const a = answerOf(d);
+                if (a) {
+                  remote = a;
+                  ac.abort();
+                }
+              });
+            }
+            local = await ctx.ui.select(question, options, { signal: ac.signal });
+          } catch {} finally {
+            own--;
+            try {
+              stop();
+            } catch {}
+          }
+          const answer = typeof local === "string" && local ? local : remote; // the local answer wins when both came
+          return said(answer === undefined ? "The human closed the question without an answer." : "The human answered: " + answer);
+        },
+      });
     }
   } catch {}
 }
