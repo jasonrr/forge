@@ -284,6 +284,55 @@ def said(state, problem, facts, age):
     return "No run state fits: " + ", ".join(f"{WORDS[k]} {facts.get(k)}" for k in FACTS)
 
 
+def acts(state, actor, facts):
+    """Who really acts now: the row's actor, made exact by a fact where the table's row names two."""
+    if state == "asking" and facts.get("ask") == "agent":
+        return "agent"  # at auto or yolo the run's own agent answers
+    if state == "recommended" and facts.get("build") == "waiting":
+        return "engine"  # the merge rule or the run's own agent chose: it waits for GitHub's checks
+    if state == "finished" and (facts.get("build") == "left-open" or facts.get("review") == "none"):
+        return None  # the human answered Leave open, or no pull request waits for a review (see limit())
+    if state == "merged" and facts.get("change") == "none":
+        return "cleanup"  # the repo names no deploy branch: no Release request, the cleanup pass acts
+    return actor
+
+
+WHY = {
+    ("gone", None): "archived",
+    ("launching", "engine"): "starting the agent",
+    ("launch-failed", "human"): "the launch failed: recover it or archive it",
+    ("working", "session"): "an agent is working",
+    ("asking", "human"): "a question waits for you",
+    ("asking", "agent"): "the run's own agent is answering a question",
+    ("asking", "coordinator"): "the coordinator is reviewing the design",
+    ("working", "human"): "a request waits for you",
+    ("revising", "human"): "a request waits for you",
+    ("finished", "human"): "a request waits for you",
+    ("stopped", None): "stopped, nobody acts",
+    ("recorded", None): "root cause recorded, no change made",
+    ("dismissed", None): "dismissed, no change made",
+    ("deciding-merge", "agent"): "the run's own agent decides the merge",
+    ("finished", "coordinator"): "the coordinator is reviewing the pull request",
+    ("finished", None): "finished, nothing to decide",
+    ("finished-skipped", "human"): "finished with skipped work: your decision",
+    ("recommended", "human"): "reviewed: the merge is your decision",
+    ("recommended", "engine"): "it merges by itself once its checks pass",
+    ("revising", "session"): "an agent is revising after a send back",
+    ("merging", "engine"): "merging",
+    ("merged", "human"): "merged: the release is your decision",
+    ("merged", "cleanup"): "merged",
+    ("not-released", None): "merged, not released",
+    ("releasing", "engine"): "releasing",
+    ("live", "cleanup"): "live",
+    ("not-live", "human"): "not live: your decision",
+}
+
+
+def why(state, actor):
+    """One short line for a state and the actor acts() gave, or None for a pair the table does not have."""
+    return WHY.get((state, actor))
+
+
 SETTLE = 120  # s the records must be unchanged before an illegal mix is told: taps and hooks write between a flush's reads
 
 

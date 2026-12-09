@@ -55,7 +55,7 @@ def requests():
                     "questions": [r["questions"][n] for n in keep],
                     "choices": [choices[n] for n in keep] if r.get("questions") else choices,
                     "actions": r.get("actions"), "recommended": r.get("recommended"), "card": r.get("card"),
-                    "tool": r.get("tool"), "release": r.get("release"),
+                    "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
         if cover:
             out[-1]["note"] = (f"Its {r['questions'][cover[0]].get('header')} question is decided by design request "
@@ -219,6 +219,8 @@ def sweep():
                 # ponytail: one gh call per open build per flush; throttle like gateway's shared.CHECK_EVERY if rate limits bite
                 if req["kind"] in ("question", "permission") or req["status"] == "open":
                     stale(req)
+                elif req["kind"] == "build" and req["status"] == "answered":
+                    decisions.read_checks(req)
             except Exception as caught:  # noqa: BLE001
                 core.log("decisions", f"sweep {req['id']}: {caught!r}")
 

@@ -569,3 +569,26 @@ def test_changed_counts_the_release_record_of_a_run_with_a_change(home, monkeypa
     release.path("o/r").write_text("{}")
     os.utime(release.path("o/r"), (before + 500, before + 500))
     assert states.read(cid, board())["changed"] == before + 500
+
+
+def test_acts_refines_the_rows_that_name_two_actors():
+    assert states.acts("asking", "human", {"ask": "agent"}) == "agent"
+    assert states.acts("asking", "human", {"ask": "human"}) == "human"
+    assert states.acts("recommended", "human", {"build": "waiting"}) == "engine"
+    assert states.acts("recommended", "human", {"build": "open"}) == "human"
+    assert states.acts("finished", "coordinator", {"build": "left-open", "review": "due"}) is None
+    assert states.acts("finished", "coordinator", {"build": "none", "review": "none"}) is None
+    assert states.acts("finished", "coordinator", {"build": "none", "review": "due"}) == "coordinator"
+    assert states.acts("merged", "human", {"change": "none"}) == "cleanup"
+    assert states.acts("merged", "human", {"change": "waiting"}) == "human"
+    assert states.acts("working", "session", {}) == "session"
+
+
+def test_every_row_and_refined_actor_has_a_sentence():
+    for s in states.STATES:
+        assert isinstance(states.why(s["name"], s["actor"]), str) and states.why(s["name"], s["actor"])
+    for pair in [("asking", "agent"), ("recommended", "engine"), ("finished", None), ("merged", "cleanup")]:
+        assert states.why(*pair)
+    assert states.why(None, None) is None
+    names = {s["name"] for s in states.STATES}
+    assert all(name in names for name, _ in states.WHY)

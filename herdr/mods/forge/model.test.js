@@ -550,7 +550,7 @@ test("runs: a status fixture as plain data, tagged with its backend; another API
   const s = runs(fx("status/files.json"), "files");
   assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, false]);
   const w = s.runs.find((r) => r.lockedIn);
-  assert.equal(w.backend, "files"); assert.equal(w.state, "waiting"); assert.ok(w.tasks.total > 0); assert.ok(w.step); assert.ok(w.at > 0);
+  assert.equal(w.backend, "files"); assert.equal(w.state, "asking"); assert.ok(w.tasks.total > 0); assert.ok(w.step); assert.ok(w.at > 0);
   assert.equal(s.requests.length, 1); assert.equal(s.requests[0].backend, "files"); assert.equal(s.requests[0].run_card, w.card);
   assert.equal(runs(fx("status/hermes.json"), "hermes").runs[0].backend, "hermes");
   const bad = runs(fx("status/unknown-api.json"), "files");
@@ -625,6 +625,67 @@ test("tracks with a run: a request or `waiting` needs you, a working run is in f
   assert.equal(tr({ runs: [{ ...RUN, blocked: "launch failed at pane: no window" }] }).group, "needs"); // a blocked launch needs you even while the state text says working
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }], prs: [{ ...input().prs[0], state: "MERGED" }] }).group, "done");
   assert.equal(tr({ runs: [{ ...RUN, state: "turn" }] }).group, "hold");
+});
+const COV = { ...RUN, runState: "working", actor: "session", why: null }, OPEN = { ...input().prs[0], isDraft: false };
+const covTr = (over, run) => tracks(input({ root: "/r", nwo: "me/r", ...over, runs: [{ ...COV, ...run }] })).find((t) => t.branch === "feat/ring");
+const AG = (status) => [{ address: "t9", status, cwd: "/r/.claude/worktrees/ring" }];
+test("covered run: the run's own agent answers a question, so it is In progress (#426)", () => {
+  const t = covTr({ prs: [OPEN], requests: [ASK] }, { runState: "asking", actor: "agent", state: "asking", text: "The run's own agent is answering a question" });
+  assert.equal(t.group, "flight");
+});
+test("covered run: the coordinator reviews, so it is In progress (#427)", () => {
+  assert.equal(covTr({ prs: [OPEN] }, { runState: "finished", actor: "coordinator", state: "finished" }).group, "flight");
+});
+test("covered run: actor human is Needs you", () => {
+  assert.equal(covTr({}, { runState: "recommended", actor: "human" }).group, "needs");
+  assert.equal(covTr({ agents: AG("working") }, { runState: "recommended", actor: "human" }).group, "needs");
+});
+test("covered run: a blocked terminal does not decide", () => {
+  assert.equal(covTr({ agents: AG("blocked") }, { actor: "session" }).group, "flight");
+});
+test("covered run: live is Done and shown once (#428)", () => {
+  const merged = { ...OPEN, state: "MERGED", mergedAt: "2026-11-02T00:00:00Z" };
+  const t = covTr({ prs: [merged] }, { runState: "live", actor: "cleanup", state: "live", pr: merged.url });
+  assert.equal(t.group, "done");
+  const row = { repository: { name: "r", nameWithOwner: "me/r" }, number: 55, title: "Ring", url: merged.url, closedAt: "2026-11-02T00:00:00Z" };
+  const g = homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [t], drafts: [] }], merged: [row], muster: {}, now: Date.parse("2026-11-02T12:00:00Z") });
+  assert.deepEqual(g.flatMap((x) => x.items.map((i) => [x.key, i.pr?.url])).filter(([, u]) => u === merged.url), [["done", merged.url]]);
+});
+test("covered run: Done without a merged pull request does not say merged", () => {
+  const now = Date.parse("2026-11-02T12:00:00Z");
+  const t = covTr({ prs: [OPEN] }, { runState: "dismissed", actor: null, state: "dismissed", why: "dismissed by you" });
+  assert.equal(t.group, "done");
+  const meta = homeRow("done", t, now).meta;
+  assert.ok(!meta.includes("merged") && meta.includes("dismissed by you"), meta);
+  const m = { ...OPEN, state: "MERGED" };
+  assert.ok(homeRow("done", { ...t, pr: m }, now).meta.includes("merged"));
+});
+test("covered run: runLine prints the engine's text and adds no reviewed segment", () => {
+  const text = "🟡 Your decision: PR #424 · Bean reviewed it · reviewed: merge · the check engine did not pass";
+  const run = { ...COV, runState: "recommended", actor: "human", text };
+  assert.deepEqual(runLine({ requests: [{ ...ASK, recommended: "merge" }], progress: { done: 0, total: 0 }, run: { ...run, tasks: null } }), ["sandboxed run", text]);
+});
+test("a run that is not covered keeps every old rule", () => {
+  const tr = (over) => tracks(input({ root: "/r", nwo: "me/r", ...over })).find((t) => t.branch === "feat/ring");
+  const nc = (r) => ({ ...r, runState: null, actor: null, why: null });
+  assert.equal(tr({ runs: [nc(RUN)] }).group, "flight");
+  assert.equal(tr({ runs: [nc({ ...RUN, state: "quiet" })], requests: [ASK] }).group, "needs");
+  assert.equal(tr({ runs: [nc({ ...RUN, state: "waiting" })] }).group, "needs");
+  assert.equal(tr({ runs: [nc({ ...RUN, state: "turn" })] }).group, "hold");
+});
+test("runLive and ownsTree of a covered run", () => {
+  for (const actor of ["human", "session", "engine", "agent", "coordinator"]) assert.equal(runLive({ runState: "x", actor }), true, actor);
+  for (const actor of [null, "cleanup"]) assert.equal(runLive({ runState: "x", actor }), false, String(actor));
+  assert.equal(ownsTree({ runState: "releasing", actor: "engine" }, true), true);
+  assert.equal(ownsTree({ runState: "merged", actor: "engine" }, true), false);
+});
+test("covered run in the state finished stays on its track", () => {
+  const t = covTr({ prs: [OPEN] }, { runState: "finished", actor: "coordinator", state: "finished" });
+  assert.notEqual(t.run, null); assert.equal(t.group, "flight");
+  assert.equal(covTr({}, { runState: "live", actor: "cleanup", state: "finished" }).run, null);
+});
+test("covered run that ended (finished, nobody acts) does not claim a track, as on main", () => {
+  assert.equal(covTr({ prs: [OPEN] }, { runState: "finished", actor: null, state: "finished" }).run, null);
 });
 test("runLive: a run whose agent is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
   for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);

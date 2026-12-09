@@ -1,5 +1,6 @@
 """status: one read-only picture of every live run and of what waits on a person, for any surface (surface API v2).
-Nothing here moves a card, answers a request or starts a process that writes."""
+Nothing here moves a card or answers a request; the one thing it writes is runs/<card>/checks.json, the reading of a
+reviewed pull request's checks, when the sweep has left none or an old one."""
 
 import json
 import time
@@ -7,7 +8,7 @@ import time
 from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs
 
 
-def cards():
+def cards(comments=True):  # comments=False reads no card: the blocked reasons are the one per-card read
     """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
     block_kind, comments. Under Hermes the cards come from hermes_private.task_rows."""
     if config.standalone:
@@ -16,11 +17,11 @@ def cards():
         return [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
     found = []
     for card, title, status, key, kind in hermes_private.task_rows(core.board_db()):
-        comments = []
-        if status == "blocked":
+        shown_comments = []
+        if comments and status == "blocked":
             shown = json.loads(core.kanban("show", card, "--json"))["comments"]
-            comments = [{**c, "body": hermes_private.block_reason(c["body"])} for c in shown]
-        found.append({"id": card, "title": title, "status": status, "key": key, "block_kind": kind, "comments": comments})
+            shown_comments = [{**c, "body": hermes_private.block_reason(c["body"])} for c in shown]
+        found.append({"id": card, "title": title, "status": status, "key": key, "block_kind": kind, "comments": shown_comments})
     return found
 
 
@@ -57,38 +58,57 @@ def entry(card, rec, file, now, waits, board, requests):
     times = progress.mtimes(card)
     if pr is None and "review" in times:
         pr = (progress.activity(card) / "review").read_text().strip() or None
-    key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False)
-    updated = int(max(times.values(), default=file.stat().st_mtime))
-    # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
-    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn") and now - updated >= 300
-            and (minutes := unchecked(now))):
-        text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
-    run_state = problem = None
+    got = run_state = problem = actor = why = None
     try:
         from . import states  # lazy: states imports status
 
         got = states.check(card, board, now, requests, confirm=False)
         if got:
             run_state = got[0]
+            if got[0] is not None:
+                actor = progress.who_acts(got, waits.get(card, []), card)
+                why = states.why(got[0], actor)
             shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
             if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
                 problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
-                text += f" · {problem}"
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
+    key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
+    updated = int(max(times.values(), default=file.stat().st_mtime))
+    # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
+    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing", "working", "revising")
+            and now - updated >= 300 and (minutes := unchecked(now))):
+        text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
+    if problem:
+        text += f" · {problem}"
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
             "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
             "multiplexer": launch.get("multiplexer") or "herdr", "agent": core.kind_of(launch),
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,
             "step": step, "tasks": tasks, "pr": pr, "title": rec.get("title") or "",
-            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem}
+            "updated_at": updated, "release": release.public(card), "run_state": run_state, "problem": problem, "actor": actor, "why": why}
+
+
+def fill_checks(now):
+    """Read from GitHub the checks of each reviewed pull request that has no reading or an old one (the sweep reads
+    them each minute, so with the sweep running this asks nothing). At most CHECKS_MOST reads, CHECKS_WAIT s each."""
+    asked = 0
+    for req in decisions.open_requests():
+        if asked >= decisions.CHECKS_MOST:
+            break
+        if req.get("kind") == "build" and req.get("status") in ("open", "answered"):
+            try:
+                asked += decisions.read_checks(req, now)[1]
+            except runs.ERRORS as error:
+                runs.log(f"{req.get('id')} status checks: {error}")
 
 
 def snapshot(now=None):
     from . import states  # lazy: states imports status
 
     now = time.time() if now is None else now
+    fill_checks(now)
     live = cards()
     known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
     board, requests = {c["id"]: c for c in live}, states.grouped()

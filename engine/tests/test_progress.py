@@ -4,7 +4,7 @@ import time
 
 import pytest
 
-from muster import config, launcher, progress, release
+from muster import config, decisions, launcher, progress, release, states
 
 NOW = 1_800_000_000.0
 L = "t_run1"
@@ -409,3 +409,87 @@ def test_two_observations_in_one_instant_keep_their_order(monkeypatch):
         progress.touch("t_tie", kind)
     times = progress.mtimes("t_tie")
     assert times["review"] < times["revision"] < 1001  # the two times above, about 1000 s after 1970
+
+
+PR_URL = "https://github.com/o/r/pull/7"
+
+
+def told(got, m=None, waits=()):
+    return progress.told(got, L, NOW, list(waits), m or {}, lambda kind: PR_URL if kind == "review" else "", None, "Bean")
+
+
+def test_told_gives_each_state_its_own_words(monkeypatch):
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    key, text, _ = told(("asking", "human", None, {"ask": "agent"}, 0.0))
+    assert text == "The run's own agent is answering a question" and key.startswith("asking")
+    assert told(("asking", "human", None, {"ask": "human"}, 0.0), waits=[(1000.0, "Pipeline question")])[1].startswith(
+        "🟡 Your decision: Pipeline question")
+    assert told(("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0), {"review": 5.0})[1] == (
+        f"🔍 Bean is reviewing {progress.pr_name(PR_URL)} · nothing to decide yet")
+    key, text, _ = told(("working", "session", None, {}, 0.0), {"tool": NOW - 60})
+    assert key == "working" and text.startswith(progress.WORKING)
+    for s in states.STATES:
+        key, text, final = told((s["name"], s["actor"], None, {}, 0.0))
+        assert key.startswith(s["name"]) and text and "no question open" not in text and final in (True, False)
+
+
+def test_who_acts_names_the_human_when_an_open_request_waits(monkeypatch):
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    waits = [(1000.0, "permission")]
+    for state, row in (("working", "session"), ("revising", "session"), ("finished", "coordinator")):
+        got = (state, row, None, {"build": "none", "review": "due"}, 0.0)
+        assert progress.who_acts(got, waits, L) == "human"
+        assert progress.who_acts(got, [], L) == states.acts(state, row, got[3])
+        key, text, _ = told(got, waits=waits)
+        assert key.startswith(state) and text.startswith("🟡 Your decision: permission"), (state, key, text)
+        assert states.why(state, "human")
+
+
+def test_a_design_the_coordinator_has_not_reviewed_is_the_coordinators(monkeypatch):
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    launched()
+    at("proposal", NOW - 100)
+    got = ("asking", "human", None, {"ask": "human"}, 0.0)
+    assert progress.who_acts(got, [], L) == "coordinator" and states.why("asking", "coordinator")
+    key, text, _ = told(got, {"proposal": NOW - 100})
+    assert key.startswith("asking") and "is reviewing" in text and "Your decision" not in text
+    at("recommended", NOW - 50)
+    assert progress.who_acts(got, [], L) == "human"
+
+
+def test_a_merged_run_is_the_humans_only_with_its_own_release_request(monkeypatch):
+    got = ("merged", "human", None, {"change": "waiting"}, 0.0)
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    assert progress.who_acts(got, [], L) == "cleanup"  # the newest run's request releases this change too
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [
+        {"status": "open", "kind": "question", "release": {"ask": "waiting"}}])
+    assert progress.who_acts(got, [], L) == "human"
+
+
+def test_recommended_says_a_check_that_did_not_pass(monkeypatch):
+    req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "recommended": "merge", "head": "abc"}
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])
+    got = ("recommended", "human", None, {"build": "open"}, 0.0)
+    for result, at, tail, key in (
+            ("the check engine did not pass", NOW, " · reviewed: merge · the check engine did not pass",
+             ":the check engine did not pass"),
+            ("running", NOW, " · reviewed: merge · checks running", ":running"),
+            ("passed", NOW, " · reviewed: merge", ":passed"),
+            (None, NOW, " · reviewed: merge", ":None"),
+            ("the check engine did not pass", NOW - 900,
+             f" · reviewed: merge · the check engine did not pass (read {progress.hm(NOW - 900)})", None)):
+        monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: (
+            {"head": "abc", "result": result, "at": at} if result else None))
+        k, text, _ = told(got)
+        assert text.endswith(tail) and (key is None or k.endswith(key))
+
+
+def test_state_uses_the_table_for_a_covered_run():
+    directory = launched()
+    received(directory, NOW - 3000)
+    at("tool", NOW - 500)
+    at("prompt", NOW - 400)
+    at("stop", NOW - 100)
+    assert progress.state(L, NOW, [], None, False)[0] == "turn"
+    assert progress.state(L, NOW, [], None, False, got=("working", "session", None, {}, 0.0))[0] == "working"
+    assert progress.state(L, NOW, [], None, False, got=(None, None, "illegal", {}, 0.0))[0] == "turn"

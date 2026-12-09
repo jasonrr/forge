@@ -162,7 +162,7 @@ class World:
     def __init__(self, tmp):
         self.pr = {"url": URL, "state": "OPEN", "headRefOid": HEAD, "headRefName": "muster/3", "baseRefName": "main",
                    "isDraft": False, "isCrossRepository": False, "mergeStateStatus": "CLEAN",
-                   "autoMergeRequest": None, "mergeCommit": None}
+                   "autoMergeRequest": None, "mergeCommit": None, "statusCheckRollup": []}
         self.calls, self.prompts, self.evidence = [], [], tmp / "evidence"
         self.agent = {"agent_status": "idle"}  # None: no agent
         self.merge_error = self.gh_missing = self.prompt_error = None
@@ -1590,6 +1590,113 @@ def test_obsolete_reads_the_pull_request(world, monkeypatch, kind, change, why):
     got = decisions.obsolete(req)
     assert (got is None) if why is None else (why in got)
     assert reviewed == (["b" * 40] if why and why.startswith("stale") else [])  # an outside push: review its head
+
+
+FAILED = [{"__typename": "CheckRun", "name": "engine", "status": "COMPLETED", "conclusion": "CANCELLED"}]
+
+
+def checks_view(rollup, calls=None, fail=None):
+    def view(url, fields, env=None, timeout=None):
+        if calls is not None:
+            calls.append(timeout)
+        if fail:
+            raise fail
+        return {"url": URL, "state": "OPEN", "headRefOid": HEAD, "headRefName": "muster/3", "baseRefName": "main",
+                "isDraft": False, "isCrossRepository": False, "mergeStateStatus": "CLEAN", "statusCheckRollup": rollup}
+
+    return view
+
+
+def test_obsolete_saves_the_checks_of_the_head(world, monkeypatch):
+    monkeypatch.setattr(decisions, "view", checks_view(FAILED))
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    path = decisions.root() / f"{req['id']}.json"
+    before = path.stat().st_mtime_ns
+    assert decisions.obsolete(req) is None
+    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check engine did not pass"
+    assert decisions.load(req["id"])["status"] == "open" and "checks" not in decisions.load(req["id"])
+    assert path.stat().st_mtime_ns == before
+
+
+def test_obsolete_still_reads_the_pull_request_when_its_checks_cannot_be_read(world, monkeypatch):
+    world.pr["state"] = "MERGED"
+
+    def view(url, fields, env=None, timeout=None):
+        if "statusCheckRollup" in fields:
+            raise core.CommandError("gh: token cannot read checks")
+        return dict(world.pr)
+
+    monkeypatch.setattr(decisions, "view", view)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    assert "is MERGED, not OPEN" in decisions.obsolete(req)
+    world.pr["state"] = "OPEN"
+    assert decisions.obsolete(req) is None and decisions.checks_of(req) is None
+
+
+def test_the_checks_reading_is_written_atomically(world, monkeypatch):
+    saved = []
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    monkeypatch.setattr(core, "save_json", lambda path, data: saved.append(path.name))
+    decisions.reading(req, checks_view(FAILED)(URL, ""))
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    monkeypatch.setattr(decisions, "view", checks_view(FAILED, fail=OSError("down")))
+    decisions.read_checks(req, 9e9)
+    assert saved == ["checks.json", "checks.json"]
+
+
+def test_obsolete_reads_passed_and_running(world, monkeypatch):
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    for rollup, result in (([{**FAILED[0], "conclusion": "SUCCESS"}], "passed"),
+                           ([{**FAILED[0], "status": "IN_PROGRESS", "conclusion": ""}], "running")):
+        monkeypatch.setattr(decisions, "view", checks_view(rollup))
+        assert decisions.obsolete(req) is None
+        assert decisions.checks_of(req)["result"] == result
+
+
+def test_read_checks_reads_only_when_the_reading_is_missing_or_old(world, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    now = 1_000_000.0
+    path = decisions.checks_path(req)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"head": HEAD, "result": "passed", "at": now - 10, "tried": now - 10}))
+
+    def boom(*a, **k):
+        raise AssertionError("read GitHub")
+
+    monkeypatch.setattr(decisions, "view", boom)
+    assert decisions.read_checks(req, now)[0]["result"] == "passed"
+    calls = []
+    path.write_text(json.dumps({"head": HEAD, "result": "passed", "at": now - 200, "tried": now - 200}))
+    monkeypatch.setattr(decisions, "view", checks_view(FAILED, calls))
+    got, asked = decisions.read_checks(req, now)
+    assert asked and calls == [decisions.CHECKS_WAIT] and got["result"] == "the check engine did not pass"
+    assert json.loads(path.read_text())["at"] == int(now)
+    path.write_text(json.dumps({"head": HEAD, "result": "passed", "at": now - 200, "tried": now - 200}))
+    calls.clear()
+    monkeypatch.setattr(decisions, "view", checks_view(FAILED, calls, fail=OSError("down")))
+    assert decisions.read_checks(req, now)[0]["result"] == "passed" and len(calls) == 1
+    assert decisions.read_checks(req, now)[0]["result"] == "passed" and len(calls) == 1
+    path.unlink()
+    calls.clear()
+    assert decisions.read_checks(req, now)[0] is None and len(calls) == 1
+
+
+def test_read_checks_with_no_check_fields_saves_no_result(world, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    monkeypatch.setattr(decisions, "view", lambda *a, **k: {})
+    assert decisions.read_checks(req)[0] is None
+
+
+def test_read_checks_does_not_ask_when_the_switch_is_off(world, monkeypatch):
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+
+    def boom(*a, **k):
+        raise AssertionError("read GitHub")
+
+    monkeypatch.setattr(decisions, "view", boom)
+    assert decisions.read_checks(req) == (None, False)
 
 
 def test_obsolete_reviews_an_outside_push_at_the_next_cycle(world, monkeypatch):

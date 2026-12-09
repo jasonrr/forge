@@ -28,7 +28,9 @@
         "live_at": null
       },
       "run_state": null,
-      "problem": null
+      "problem": null,
+      "actor": null,
+      "why": null
     },
     {
       "card": "t_rel2",
@@ -56,7 +58,9 @@
         "live_at": null
       },
       "run_state": null,
-      "problem": null
+      "problem": null,
+      "actor": null,
+      "why": null
     },
     {
       "card": "t_rel3",
@@ -84,7 +88,9 @@
         "live_at": 1796039224.142578
       },
       "run_state": null,
-      "problem": null
+      "problem": null,
+      "actor": null,
+      "why": null
     }
   ],
   "requests": [
@@ -120,6 +126,7 @@
       "recommended": null,
       "card": null,
       "tool": null,
+      "checks": null,
       "release": {
         "ask": "waiting",
         "repo": "o/r",
@@ -176,6 +183,7 @@
       "recommended": null,
       "card": null,
       "tool": null,
+      "checks": null,
       "release": {
         "ask": "not-live",
         "repo": "o/r",

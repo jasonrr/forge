@@ -54,6 +54,16 @@ def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
     pipeline.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
 
+def launch(cid):
+    path = runs.run_dir(cid) / "run.json"
+    core.save_json(path, {**json.loads(path.read_text()), "launched": True})
+
+
+def held(cid):
+    """The pipeline run waits on a question of its own."""
+    pipeline.save(cid, {**pipeline.load(cid), "request": ask(cid)["id"]})
+
+
 def issue_run(cid):
     launch = {"clone": "/c/forge", "branch": "muster/12", "base": "main", "path": "/w/muster-12", "multiplexer": "herdr",
               "kind": "claude"}
@@ -70,6 +80,53 @@ def ask(cid):
         choices=[["Retry", "Skip", "Stop the pipeline"]])
 
 
+FAILED = [{"__typename": "CheckRun", "name": "engine", "status": "COMPLETED", "conclusion": "FAILURE"}]
+
+
+def reviewed(cid, n=0):
+    return decisions.create("build", cid, run={"repo": "jasonrr/forge", "branch": "feat/x", "base": "main"},
+                            pr=f"https://github.com/jasonrr/forge/pull/{n + 1}", head="a" * 40)
+
+
+def checks_view(calls, fail=None):
+    def view(url, fields, env=None, timeout=None):
+        calls.append(url)
+        if fail:
+            raise fail
+        return {"headRefOid": "a" * 40, "mergeStateStatus": "CLEAN", "statusCheckRollup": FAILED}
+
+    return view
+
+
+def test_status_reads_the_checks_when_no_reading_is_saved(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    monkeypatch.setattr(decisions, "view", checks_view([]))
+    reviewed("t_c1")
+    (req,) = status.snapshot()["requests"]
+    assert req["checks"]["result"] == "the check engine did not pass"
+
+
+def test_status_with_github_unreadable_still_answers(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    calls = []
+    monkeypatch.setattr(decisions, "view", checks_view(calls, fail=OSError("down")))
+    reviewed("t_c1")
+    assert status.snapshot()["requests"][0]["checks"] is None
+    status.snapshot()
+    assert len(calls) == 1
+
+
+def test_status_asks_github_once_so_home_does_not_time_out(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    calls = []
+    monkeypatch.setattr(decisions, "view", checks_view(calls))
+    for n in range(5):
+        reviewed(f"t_c{n}", n)
+    status.snapshot()
+    assert len(calls) == decisions.CHECKS_MOST == 1
+    assert decisions.CHECKS_MOST * decisions.CHECKS_WAIT < 20  # Home stops muster status after 20 s
+
+
 def one(cid):
     return next(r for r in status.snapshot()["runs"] if r["card"] == cid)
 
@@ -78,7 +135,8 @@ def files_world(monkeypatch):
     """Exactly what contract/status/files.json shows."""
     config.load_file()
     pipeline_run(PIPE)
-    ask(PIPE)
+    launch(PIPE)
+    held(PIPE)
     card(OLD)
     adhoc_run(OLD, branch="fix/lens-cap")
     progress.launched(OLD, runs.run_dir(OLD), "x")
@@ -138,7 +196,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
     monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert list(run)[-3] == "release" and run["release"] is None
+    assert list(run)[-5] == "release" and run["release"] is None
 
 
 def test_a_released_run_carries_its_release(home, monkeypatch):
@@ -187,6 +245,22 @@ def test_hermes_cards_come_from_the_board_db_with_bare_block_reasons(tmp_path, m
          "comments": [{"body": "why"}]}]
 
 
+def test_cards_without_comments_reads_no_card(tmp_path, monkeypatch):
+    file = tmp_path / "kanban.db"
+    with contextlib.closing(sqlite3.connect(file)) as db, db:
+        db.execute("CREATE TABLE tasks (id, title, status, idempotency_key, block_kind, created_at)")
+        db.execute("INSERT INTO tasks VALUES ('t_2', 'b', 'blocked', 'k', 'capability', 2)")
+    monkeypatch.setattr(config, "standalone", False)
+    monkeypatch.setattr(core, "board_db", lambda: file)
+
+    def boom(*args):
+        raise AssertionError("no card read")
+
+    monkeypatch.setattr(core, "kanban", boom)
+    assert status.cards(comments=False) == [
+        {"id": "t_2", "title": "b", "status": "blocked", "key": "k", "block_kind": "capability", "comments": []}]
+
+
 def test_a_pipeline_run_is_locked_in_with_step_and_tasks(home):
     pipeline_run(PIPE, tasks=("done", "pending", "pending"))
     run = one(PIPE)
@@ -194,11 +268,12 @@ def test_a_pipeline_run_is_locked_in_with_step_and_tasks(home):
     assert run["tasks"] == {"done": 1, "total": 3} and run["pr"] == "u"
 
 
-def test_an_open_question_makes_the_state_waiting_without_a_suffix(home):
+def test_an_open_question_makes_the_state_asking_without_a_suffix(home):
     pipeline_run(PIPE)
-    ask(PIPE)
+    launch(PIPE)
+    held(PIPE)
     run = one(PIPE)
-    assert run["state"] == "waiting" and run["text"].startswith("🟡 Your decision: question")
+    assert run["state"] == "asking" and run["text"].startswith("🟡 Your decision: ")
 
 
 def test_a_role_run_is_locked_in_and_the_old_builder_is_not(home):
@@ -259,15 +334,34 @@ def test_a_pipeline_run_nothing_has_flushed_for_five_minutes_says_so(home):
 def working_run(cid="t_w1"):
     pipeline_run(cid)
     pipeline.save(cid, {"step": "coder", "tasks": [{"state": "pending"}]})
-    path = runs.run_dir(cid) / "run.json"
-    core.save_json(path, {**json.loads(path.read_text()), "launched": True})
+    launch(cid)
     return cid
+
+
+def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
+    cid = working_run()
+    runs.flush()
+    later = time.time() + 12 * 60
+    run = next(r for r in status.snapshot(later)["runs"] if r["card"] == cid)
+    assert run["run_state"] == "working" and "nothing has run `muster flush` for 12 min" in run["text"]
 
 
 def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
-    assert list(run)[-2:] == ["run_state", "problem"]
+    assert list(run)[-4:] == ["run_state", "problem", "actor", "why"]
+
+def test_a_covered_run_says_who_acts_and_why(home):
+    cid = working_run()
+    run = one(cid)
+    assert isinstance(run["run_state"], str)
+    assert run["why"] is not None and run["why"] == states.why(run["run_state"], run["actor"])
+
+def test_a_run_that_is_not_covered_has_no_actor(home):
+    card(OLD)
+    adhoc_run(OLD)
+    run = one(OLD)
+    assert run["run_state"] is None and run["actor"] is None and run["why"] is None
 
 def test_a_problem_shows_once_the_sweep_told_it(home, monkeypatch):
     cid = working_run()

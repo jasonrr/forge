@@ -470,6 +470,18 @@ def test_sweep_executes_an_answered_build(home):
     assert decisions.load(rid)["status"] == "done"
 
 
+def test_sweep_reads_the_checks_of_a_merge_that_waits(home, monkeypatch):
+    monkeypatch.setattr(decisions, "ASK_GITHUB", True)
+    monkeypatch.setattr(decisions, "execute", lambda *a, **k: None)
+    failed = [{"__typename": "CheckRun", "name": "engine", "status": "COMPLETED", "conclusion": "CANCELLED"}]
+    monkeypatch.setattr(decisions, "view", lambda url, fields, env=None, timeout=None: {
+        "headRefOid": "h", "mergeStateStatus": "BLOCKED", "statusCheckRollup": failed})
+    req = build()
+    decisions.transition(req["id"], ("open",), "answered", answer={"by": "rule", "action": "merge"})
+    inbox.sweep()
+    assert decisions.checks_of(decisions.load(req["id"]))["result"] == "the check engine did not pass"
+
+
 def test_sweep_leaves_a_request_a_live_answer_command_is_running(home):
     rid = build()["id"]
     decisions.transition(rid, ("open",), "executing", executing_boot=f"cli:{os.getpid()}")

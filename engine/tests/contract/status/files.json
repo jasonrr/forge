@@ -13,16 +13,18 @@
       "agent": "claude",
       "locked_in": true,
       "role": null,
-      "state": "waiting",
-      "text": "🟡 Your decision: question · since 14:02",
+      "state": "asking",
+      "text": "🟡 Your decision: question · since 14:00",
       "step": "review",
       "tasks": {"done": 2, "total": 5},
       "pr": "https://github.com/jasonrr/forge/pull/212",
       "title": "Status JSON",
       "updated_at": 1764424920,
       "release": null,
-      "run_state": "launching",
-      "problem": null
+      "run_state": "asking",
+      "problem": null,
+      "actor": "human",
+      "why": "a question waits for you"
     },
     {
       "card": "t_c0b1c2d3",
@@ -44,7 +46,9 @@
       "updated_at": 1764424800,
       "release": null,
       "run_state": null,
-      "problem": null
+      "problem": null,
+      "actor": null,
+      "why": null
     }
   ],
   "requests": [
@@ -61,6 +65,7 @@
       "recommended": null,
       "card": null,
       "tool": null,
+      "checks": null,
       "release": null
     }
   ],

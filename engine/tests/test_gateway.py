@@ -2141,6 +2141,29 @@ def test_an_archived_run_never_shown_gets_no_first_post(clock, monkeypatch):
     assert statuses() == [] and progress.load(P)["final"] is True
 
 
+def test_progress_message_of_a_covered_run_uses_the_table(forum, clock, monkeypatch):
+    from muster import states, status
+    monkeypatch.setattr(states, "check", lambda *a: ("asking", "human", None, {"ask": "agent"}, 0.0))
+    monkeypatch.setattr(status, "cards", lambda comments=True: [])
+    opened(forum, run_card=P)
+    launched()
+    run(gateway.scan())
+    assert statuses(forum.adapter)[0][1].endswith("The run's own agent is answering a question")
+
+
+def test_progress_pass_survives_an_unreadable_board(forum, clock, monkeypatch):
+    from muster import status
+
+    def unreadable(comments=True):
+        raise RuntimeError("no board")
+
+    monkeypatch.setattr(status, "cards", unreadable)
+    opened(forum, run_card=P)
+    launched()
+    run(gateway.scan())
+    assert len(statuses(forum.adapter)) == 1
+
+
 def test_a_finished_run_is_edited_once_and_never_revived(forum, monkeypatch):
     monkeypatch.setattr(shared, "now", lambda: NOW)
     thread = opened(forum, run_card=P)
