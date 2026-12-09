@@ -80,6 +80,9 @@ _Avoid_: shelve, park, stop
 
 ### What a person sees
 
+**Reply**:
+Text the human sends from Home to the agent of a Full access run. It is typed into the agent's terminal as its next prompt, and it is not an answer to a request.
+
 **Request**:
 A question for a person, with answers to pick from.
 _Avoid_: decision, card, Release card

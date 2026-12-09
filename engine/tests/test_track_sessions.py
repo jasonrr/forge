@@ -6,7 +6,6 @@ import time
 
 import pytest
 
-import muster.bridge as bridge
 import muster.events as events
 import muster.progress as progress
 import muster.track as track
@@ -164,9 +163,9 @@ def test_session_ids_become_file_names(card, monkeypatch):
 def test_events_hook_does_no_sandboxed_work_for_this_kind(card, monkeypatch):
     def boom(*a, **k):
         raise AssertionError("called")
-    for target in (bridge.wait, bridge.settle, progress.hooked, events.open_wait):
+    for target in (progress.hooked, events.open_wait):
         monkeypatch.setattr(target.__module__ and __import__(target.__module__, fromlist=["x"]), target.__name__, boom)
-    for event in ("permission", "prompt", "notification", "stop"):
+    for event in ("prompt", "notification", "stop"):
         assert hook(monkeypatch, card, event) == 0
     monkeypatch.setattr(track, "hooked", boom)
     assert hook(monkeypatch, card, "prompt") == 0

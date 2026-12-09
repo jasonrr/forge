@@ -106,7 +106,8 @@ export const confirmPage = ({ text, action, fields, label, back }) =>
   dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${post(action, fields, label, "danger")}</div></div>`, "", "small");
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
-export const askUnder = (lane, row) => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q)).join("")}</div>` : "");
+export const askUnder = (lane, row) => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q)).join("")}</div>`
+  : row.reply ? `<div class="ask"><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}"><input type="text" name="text" placeholder="message to the agent"><button>Reply</button></form></div>` : "");
 
 function rowHtml(view, lane, row) {
   const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? "Open on GitHub")}</span>`, under = view.under ? view.under(lane, row) : "";

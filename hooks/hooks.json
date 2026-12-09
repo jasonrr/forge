@@ -38,7 +38,8 @@
         "hooks": [
           {
             "type": "command",
-            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track.sh\" PermissionRequest"
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track.sh\" PermissionRequest",
+            "timeout": 86400
           }
         ]
       }

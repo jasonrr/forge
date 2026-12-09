@@ -165,13 +165,15 @@ class HcWorld(OrcaWorld):
                 return json.dumps({"started": None, "status": None, "turn": t["turn"]})
             if (t["status"] or {}).get("state") == "blocked" or self.hc_send == "blocked":
                 fail(argv, "blocked", 9)  # refused before typing
-            assert opts == ["--wait", "--timeout", "10"], opts
+            assert opts in (["--wait", "--timeout", "10"], []), opts
             before = t["status"]["state"]
             self.submitted.append(text)
             if self.on_submit:
                 self.on_submit(text)
             if self.hc_send == "not_started":
                 return json.dumps({"started": False, "status": before, "turn": t["turn"]})
+            if not opts:  # queue: no wait, no proof of a turn
+                return json.dumps({"started": None, "status": before, "turn": t["turn"]})
             self.seq += 1
             t["status"] = {"app": AGENTS[self.kind][0], "state": "working"}
             t["status_ms"] = self.seq

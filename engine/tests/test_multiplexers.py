@@ -33,6 +33,21 @@ def test_configured_follows_the_setting(monkeypatch):
     assert multiplexers.configured().NAME == "orca"
 
 
+def test_herdr_queue_sends_one_prompt_with_no_wait_and_a_blocked_agent_is_refused(monkeypatch):
+    import muster.core as core
+    import muster.multiplexers.herdr as herdr
+    seen = []
+    monkeypatch.setattr(herdr, "result", lambda *argv: seen.append(argv) or {})
+    assert herdr.queue("p_1", "later") is None
+    assert seen == [("agent", "prompt", "p_1", "later")]
+
+    def refuse(*argv):
+        raise core.CommandError("agent_blocked: a dialog is open")
+    monkeypatch.setattr(herdr, "result", refuse)
+    with pytest.raises(multiplexers.Blocked):
+        herdr.queue("p_1", "later")
+
+
 def test_program_names_the_program():
     assert multiplexers.program("-/bin/zsh -l") == "zsh"
     assert multiplexers.program("/usr/local/bin/claude --model x") == "claude"

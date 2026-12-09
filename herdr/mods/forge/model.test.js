@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
+import { parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, replyArgv } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -1123,4 +1123,15 @@ test("askKey: the open Answer block follows its run to the row's new key, and st
   assert.equal(askKey("rail", "t_1", after), "rail");
   assert.equal(askKey(null, "t_1", after), null);
   assert.equal(askKey("t::/wt/a", null, after), "t::/wt/a");
+});
+
+test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a files run only", () => {
+  const rs = (v) => runs({ api: 3, runs: [{ ...REL.runs[0], ...(v === undefined ? {} : { reply: v }) }], requests: [] }, "files").runs[0].reply;
+  assert.equal(rs(true), true); assert.equal(rs(false), false); assert.equal(rs(undefined), false); assert.equal(rs("true"), false);
+  assert.deepEqual(replyArgv({ card: "t_1" }, "  go on "), { argv: ["reply", "t_1", "--text=go on"] });
+  assert.deepEqual(replyArgv({ card: "t_1" }, " "), { error: "Type a message first." });
+  assert.deepEqual(replyArgv({ card: "t_1" }, "-x").argv, ["reply", "t_1", "--text=-x"]);
+  const row = (over, lane = "flight") => homeRow(lane, { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files", reply: true, ...over } }, 1e12);
+  assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null); assert.equal(row({ backend: "hermes" }).reply, null);
+  assert.equal(row({}, "done").reply == null, true);
 });

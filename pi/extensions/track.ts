@@ -1,13 +1,46 @@
 // Reports a pi or omp session's events to forge's hooks/track.sh, as hooks/hooks.json does for Claude Code and Codex.
 // Pattern from engine/muster/pi_events.ts (copied, not imported: the forge side never imports the engine).
 // No handler returns a value (returning one can block or change a tool call), and nothing throws into the agent.
+// omp's ask tool and approvals are also held for Home's answer: hold() waits on hooks/track.sh, and the answer reaches the
+// agent as a steer message (ask) or ctx.resolveToolApproval (approval). Answered here first, the hold is stopped.
 import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const TRACK = fileURLToPath(new URL("../../hooks/track.sh", import.meta.url));
 const TIMEOUT_MS = 30_000;
+const ASK_SCHEMA = { type: "object", properties: { question: { type: "string" }, options: { type: "array", items: { type: "string" } } }, required: ["question", "options"] };
 
 export const sender = {
+  script: TRACK,
+  // Runs hooks/track.sh PermissionRequest in the foreground: muster holds the dialog as a request, and done() gets the
+  // decision when Home's tap came first. stop() ends the wait (the dialog was answered here): muster ends the request.
+  hold(payload: Record<string, unknown>, done: (decision: any) => void): () => void {
+    try {
+      const child = spawn("bash", [sender.script, "PermissionRequest"], { stdio: ["pipe", "pipe", "ignore"], cwd: (payload.cwd as string) ?? process.cwd() });
+      let out = "";
+      child.stdout.on("data", (d: unknown) => {
+        out += String(d);
+      });
+      child.on("error", () => {});
+      child.on("close", () => {
+        try {
+          const decision = JSON.parse(out).hookSpecificOutput?.decision;
+          if (decision) done(decision);
+        } catch {}
+      });
+      child.stdin.on("error", () => {});
+      child.stdin.end(JSON.stringify(payload));
+      child.unref(); // the wait must not keep pi or omp alive: session_shutdown stops every hold, and hooks/track.sh ends by itself when its parent is gone
+      (child.stdout as any).unref?.();
+      return () => {
+        try {
+          child.kill("SIGTERM");
+        } catch {}
+      };
+    } catch {
+      return () => {};
+    }
+  },
   send(event: string, payload: Record<string, unknown>): void {
     try {
       // The payload goes in as an argument, not through a pipe: omp exits right after its last event, before a pipe is written.
@@ -30,23 +63,65 @@ const legend = (html: unknown) => {
   return m?.[1].replace(/<[^>]*>/g, "").trim() || "a question";
 };
 
+// The payload fields that make muster's request for one question (engine/muster/bridge.py reads tool_name and tool_input;
+// engine/muster/track.py keeps `ask` in the session file).
+export const questionPayload = (text: string, options: string[]) => ({
+  ask: { kind: "question", text, options },
+  tool_name: "AskUserQuestion",
+  tool_input: { questions: [{ question: text, header: "", options: options.map((label) => ({ label, description: "" })), multiSelect: false }] },
+});
+// The one answer of a question decision, or undefined.
+export const answerOf = (decision: any): string | undefined => {
+  const a = Object.values(decision?.updatedInput?.answers ?? {})[0];
+  return typeof a === "string" && a ? a : undefined;
+};
+// The option values of omp's ask form when it is one group of radio buttons; else none (a typed answer still works).
+export const choices = (html: unknown): string[] => {
+  const s = typeof html === "string" ? html : "";
+  const inputs = [...s.matchAll(/<input\b[^>]*>/g)].map((m) => m[0]);
+  if ((s.match(/<fieldset\b/g) ?? []).length !== 1 || !inputs.length || inputs.some((i) => !/type="radio"/.test(i))) return [];
+  return inputs.map((i) => /value="([^"]*)"/.exec(i)?.[1] ?? "").filter(Boolean);
+};
+
 export default function (pi: any) {
   try {
     const omp = Boolean(pi.arktype);
     const agent = omp ? "omp" : "pi";
-    const on = (name: string, run: (e: any) => [string, Record<string, unknown>?] | undefined) => {
+    const holds = new Map<string, () => void>();
+    const release = (prefix: string, id: unknown) => {
+      for (const key of [...holds.keys()]) {
+        if (typeof id === "string" ? key !== prefix + id : !key.startsWith(prefix)) continue;
+        try {
+          holds.get(key)?.();
+        } catch {}
+        holds.delete(key);
+      }
+    };
+    let own = 0; // forge_ask dialogs open now: their ui_prompt events are not reported a second time
+    const base = (event: string, ctx: any) => {
+      let session: unknown = null;
+      try {
+        session = ctx?.sessionManager?.getSessionId?.() ?? null;
+      } catch {}
+      return { hook_event_name: event, session_id: session, cwd: ctx?.cwd ?? process.cwd(), agent, at: Date.now() / 1000 };
+    };
+    const on = (name: string, run: (e: any, ctx: any) => [string, Record<string, unknown>?, string?, ((d: any) => void)?] | undefined) => {
+      // A 4 element result holds the dialog for Home's answer (key, act) instead of only reporting it: act(decision) runs when Home answered first.
       try {
         pi.on(name, async (e: any, ctx: any) => {
           if (ctx?.agent?.kind === "sub") return;
           try {
-            const sent = run(e ?? {});
+            const sent = run(e ?? {}, ctx);
             if (!sent) return;
-            let session: unknown = null;
-            try {
-              session = ctx?.sessionManager?.getSessionId?.() ?? null;
-            } catch {}
-            const [event, extra] = sent;
-            sender.send(event, { hook_event_name: event, session_id: session, cwd: ctx?.cwd ?? process.cwd(), agent, at: Date.now() / 1000, ...extra });
+            const [event, extra, key, act] = sent;
+            if (!key || !act) return void sender.send(event, { ...base(event, ctx), ...extra });
+            release("", key);
+            holds.set(key, sender.hold({ ...base(event, ctx), ...extra }, (d: any) => {
+              if (!holds.delete(key)) return;
+              try {
+                act(d);
+              } catch {}
+            }));
           } catch {}
         });
       } catch {}
@@ -54,16 +129,91 @@ export default function (pi: any) {
     const ask = (kind: string, text: string): [string, Record<string, unknown>] => ["Ask", { ask: { kind, text, options: [] } }];
     const answered = (): [string] => ["UserPromptSubmit"];
     on(omp ? "before_agent_start" : "input", () => ["UserPromptSubmit"]);
-    on("tool_result", (e) => ["PostToolUse", { tool_name: e.toolName }]);
+    on("tool_result", (e) => {
+      if (omp && e.toolName === "ask") release("ask:", e.toolCallId);
+      return ["PostToolUse", { tool_name: e.toolName }];
+    });
     on(omp ? "session_stop" : "agent_settled", () => ["Stop"]);
-    on("session_shutdown", (e) => (omp || e.reason === "quit" ? ["SessionEnd"] : undefined));
+    on("session_shutdown", (e) => {
+      release("", undefined);
+      return omp || e.reason === "quit" ? ["SessionEnd"] : undefined;
+    });
     if (omp) {
-      on("tool_call", (e) => (e.toolName === "ask" ? ask("question", legend(e.input?.html)) : undefined));
-      on("tool_approval_requested", (e) => ask("approval", String(e.prompt?.full ?? "an approval").replace(/\s+/g, " ").trim()));
-      on("tool_approval_resolved", answered);
+      on("tool_call", (e) => {
+        if (e.toolName !== "ask") return undefined;
+        if (typeof pi.sendUserMessage !== "function" || typeof e.toolCallId !== "string") return ask("question", legend(e.input?.html));
+        return [
+          "PermissionRequest",
+          questionPayload(legend(e.input?.html), choices(e.input?.html)),
+          "ask:" + e.toolCallId,
+          (d) => {
+            const a = answerOf(d);
+            if (a) pi.sendUserMessage("My answer to your question: " + a, { deliverAs: "steer" });
+          },
+        ];
+      });
+      on("tool_approval_requested", (e, ctx) => {
+        const text = String(e.prompt?.full ?? "an approval").replace(/\s+/g, " ").trim();
+        if (e.answerable === false || typeof e.approvalId !== "string" || typeof ctx?.resolveToolApproval !== "function") return ask("approval", text);
+        return [
+          "PermissionRequest",
+          { ask: { kind: "approval", text, options: [] }, tool_name: e.toolName ?? "tool", tool_input: { command: text } },
+          "approval:" + e.approvalId,
+          (d) => {
+            if (d?.behavior === "allow" || d?.behavior === "deny") ctx.resolveToolApproval(e.approvalId, d.behavior === "allow" ? "once" : "deny");
+          },
+        ];
+      });
+      on("tool_approval_resolved", (e) => {
+        release("approval:", e.approvalId);
+        return answered();
+      });
     } else {
-      on("ui_prompt_start", (e) => ask("question", e.title || "a question"));
-      on("ui_prompt_end", answered);
+      on("ui_prompt_start", (e) => (own > 0 ? undefined : ask("question", e.title || "a question")));
+      on("ui_prompt_end", () => (own > 0 ? undefined : answered()));
+    }
+    if (!omp && typeof pi.registerTool === "function") {
+      const said = (text: string) => ({ content: [{ type: "text", text }] });
+      pi.registerTool({
+        name: "forge_ask",
+        label: "Ask the human",
+        description: "Ask the human one multiple-choice question and wait for the answer. The human can answer in this terminal or from Home.",
+        parameters: pi.typebox ? pi.typebox.Type.Unsafe(ASK_SCHEMA) : ASK_SCHEMA,
+        loadMode: "essential",
+        async execute(_id: string, params: any, signal: any, _onUpdate: unknown, ctx: any) {
+          const question = String(params?.question ?? "").trim();
+          const options = (Array.isArray(params?.options) ? params.options : []).map(String).filter(Boolean);
+          if (!question || options.length < 2) return said("Give a question and two or more options.");
+          if (!ctx?.hasUI || typeof ctx.ui?.select !== "function") return said("No dialog is available here. Ask the question in plain text.");
+          const ac = new AbortController();
+          let remote: string | undefined;
+          let stop = () => {};
+          try {
+            signal?.addEventListener?.("abort", () => ac.abort(), { once: true });
+          } catch {}
+          own++;
+          let local: unknown;
+          try {
+            if (ctx?.agent?.kind !== "sub") {
+              stop = sender.hold({ ...base("PermissionRequest", ctx), ...questionPayload(question, options) }, (d) => {
+                const a = answerOf(d);
+                if (a) {
+                  remote = a;
+                  ac.abort();
+                }
+              });
+            }
+            local = await ctx.ui.select(question, options, { signal: ac.signal });
+          } catch {} finally {
+            own--;
+            try {
+              stop();
+            } catch {}
+          }
+          const answer = typeof local === "string" && local ? local : remote; // the local answer wins when both came
+          return said(answer === undefined ? "The human closed the question without an answer." : "The human answered: " + answer);
+        },
+      });
     }
   } catch {}
 }

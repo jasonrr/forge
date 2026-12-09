@@ -309,6 +309,27 @@ def test_prompt_to_a_bare_shell_or_a_stale_status_types_nothing(w):
     assert w.typed == w.submitted == []
 
 
+def test_queue_types_one_prompt_with_no_wait(w):
+    w.hc_live(w.clone, "muster/7", "run-x")
+    assert herdr_core.queue("run-x", "later") is None
+    assert w.submitted == ["later"]
+    assert w.calls[-1] == ["hc", "send", "--json", "--", "run-x", "later"]
+
+
+def test_queue_on_a_dialog_raises_blocked_and_sends_nothing(w):
+    w.hc_live(w.clone, "muster/7", "run-x", state="blocked")
+    with pytest.raises(multiplexers.Blocked):
+        herdr_core.queue("run-x", "later")
+    assert w.submitted == []
+
+
+def test_queue_to_a_bare_shell_types_nothing(w):
+    w.term("sh-x", "/x")
+    with pytest.raises(core.CommandError):
+        herdr_core.queue("sh-x", "later")
+    assert w.typed == w.submitted == []
+
+
 def test_panes_lists_muster_and_other_terminals_in_the_checkout(w):
     path, _ = w.hc_live(w.clone, "muster/7", "run-x")
     w.term("sub", path + "/sub")

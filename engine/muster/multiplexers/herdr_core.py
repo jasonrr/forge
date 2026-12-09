@@ -265,6 +265,19 @@ def prompt(pane_id, text):
     return "blocked" if (sent.get("wait") or {}).get("status") == "blocked" else "working"
 
 
+def queue(pane_id, text):
+    """One prompt typed with no wait for a turn: for an agent that works now, which takes it when its turn ends.
+    hc's `blocked` refusal sent nothing. A pane with no agent gets nothing typed."""
+    if agent(pane_id) is None:
+        raise core.CommandError(f"herdr-core: no agent in {pane_id}; nothing sent")
+    try:
+        send(pane_id, text)
+    except core.CommandError as error:
+        if kind(error) == "blocked":
+            raise Blocked(str(error)) from None
+        raise
+
+
 def quiet(workspace):
     """Each terminal's evidence. NotReady when one is busy or unknown: an agent not idle or done, a program other
     than a QUIET one in a shell with no agent, or anything under a terminal's shell but its foreground program and

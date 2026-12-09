@@ -25,7 +25,8 @@
       "problem": null,
       "actor": null,
       "why": null,
-      "kind": "sandboxed"
+      "kind": "sandboxed",
+      "reply": false
     }
   ],
   "requests": [],

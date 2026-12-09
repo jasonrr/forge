@@ -26,6 +26,7 @@ shapes and fills only the fields it really has. A record made before this seam n
   role run): the agent starts with nothing inherited from the pane's shell but `clean_env`'s names, then env's pairs.
 - `prompt(pane, text) -> agent_status`: send one prompt; raises Blocked when refused before anything was sent,
   core.CommandError when delivery is unproven.
+- `queue(pane, text)`: type one prompt and do not wait for a turn (the agent works now and takes it later); raises Blocked when refused before anything was sent, core.CommandError when there is no agent or the command failed.
 - `screen(pane) -> text`: optional; what the pane shows now. A multiplexer without it is never asked.
 - `quiet(workspace) -> list`: each pane's evidence, JSON-serialisable; raises NotReady when one is busy or unknown.
 - `remove_argv(workspace, path, force) -> argv`: the command that removes the checkout and its workspace.
@@ -36,7 +37,7 @@ shapes and fills only the fields it really has. A record made before this seam n
 
 What needs a terminal. A multiplexer whose agents are not processes in a terminal it can type into (a chat-thread tool such
 as T3 Code: `t3 thread start|send|show`) could meet `worktree_path`, `worktrees`, `create_worktree`, `open_worktree`,
-`agent`, `prompt` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
+`agent`, `prompt`, `queue` and `remove_argv`. It could not meet `open_tab`, `close_tab`, `screen`, `start_agent` with muster's own
 command line (a role's sandbox wrapper, `clean`), the process half of `quiet`, or the analysis workspace members. So
 such a multiplexer can carry plain runs only when its own agent starter is enough, and no role run. No such multiplexer exists yet;
 this note is where its design starts.

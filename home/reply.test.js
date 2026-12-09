@@ -1,0 +1,69 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { createApp } from "./server.js";
+import { fakeCore, seed } from "./fake.js";
+
+const setup = (over = {}, run) => {
+  const f = fakeCore({}, run ?? ((cmd) => (cmd === "muster" ? { code: 0, stdout: "Sent." } : {})));
+  seed(f);
+  const files = f.store.get("forge.muster.").files;
+  files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: "waiting", actor: "human", why: "the agent stopped and waits for your message", reply: true,
+    state: "running", title: "Full access run", repo: "o/forge", clone: "/r/forge", worktree: "/w/full-x", branch: "feat/full-x", base: "main", ...over });
+  return { f, app: createApp({ core: f.core, A: f.A, auto: false, script: "/x" }) };
+};
+const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
+const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParams(body) });
+const musters = (f) => f.calls.filter((c) => c.cmd === "muster");
+
+test("a run that can take a reply shows a form under its row; one that cannot shows none", async () => {
+  const a = setup();
+  const b = (await a.app(rq())).body;
+  assert.ok(b.includes('action="/reply"'));
+  assert.ok(b.includes('<input type="hidden" name="card" value="f1">'));
+  assert.ok(b.includes('name="text"'));
+  const n = setup({ reply: false });
+  assert.ok(!(await n.app(rq())).body.includes('action="/reply"'));
+});
+
+test("POST /reply runs muster reply with the text, redirects, and the next page shows the output", async () => {
+  const { f, app } = setup();
+  const r = await app(POST("/reply", "card=f1&text=go on"));
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.location, "/");
+  const m = musters(f);
+  assert.equal(m.length, 1);
+  assert.deepEqual(m[0].args, ["reply", "f1", "--text=go on"]);
+  assert.ok((await app(rq())).body.includes("Sent."));
+});
+
+test("a failing command shows as a failure", async () => {
+  const { app } = setup({}, (cmd) => (cmd === "muster" ? { code: 1, stderr: "no pane" } : {}));
+  await app(POST("/reply", "card=f1&text=hi"));
+  const b = (await app(rq())).body;
+  assert.ok(b.includes('<p class="said bad">no pane</p>'));
+});
+
+test("an empty text runs nothing", async () => {
+  const { f, app } = setup();
+  await app(POST("/reply", "card=f1&text=%20%20"));
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("Type a message first."));
+});
+
+test("an unknown card, reply false, or hermes backend runs nothing", async () => {
+  for (const [over, card] of [[{}, "nope"], [{ reply: false }, "f1"], [{ backend: "hermes" }, "f1"]]) {
+    const { f, app } = setup(over);
+    await app(POST("/reply", `card=${card}&text=hi`));
+    assert.equal(f.calls.filter((c) => c.cmd === "muster" || c.cmd === "hermes").length, 0);
+  }
+});
+
+test("a text with markup is one argument and shows only escaped", async () => {
+  const text = 'a <b>"x"</b> --flag';
+  const { f, app } = setup({}, (cmd, args) => (cmd === "muster" ? { code: 0, stdout: "Sent: " + args[2] } : {}));
+  await app(POST("/reply", new URLSearchParams({ card: "f1", text }).toString()));
+  assert.deepEqual(musters(f)[0].args, ["reply", "f1", "--text=" + text]);
+  const b = (await app(rq())).body;
+  assert.ok(!b.includes("<b>\"x\"</b>"));
+  assert.ok(b.includes("&lt;b&gt;&quot;x&quot;&lt;/b&gt;"));
+});

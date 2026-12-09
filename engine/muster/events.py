@@ -499,12 +499,16 @@ def hook(args):
             return 1
         return 0
     git_dir, link = found
-    if link.get("kind") == track.KIND:  # a Full access run: its sessions are only reported, never waited on
+    if link.get("kind") == track.KIND:  # a Full access run: every event is reported; its own agent's dialog is also held
+        session = track.session_name(payload)
+        held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
         try:
-            track.hooked(link, event, payload)
+            track.hooked(link, "ask" if event == "permission" else event, payload)
+            if event in ("prompt", "stop"):  # the terminal may have ended a dialog a held hook still has open
+                bridge.settle(link["card"], payload, session=session)
         except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
             log(f"track {event}: {' '.join(str(caught).split())}")
-        return 0
+        return bridge.wait(git_dir, link, payload, session=session) if held else 0
     if event == "ask":
         return 0
     if claude.asked_by_shell(event, payload) and not core.adapter(link.get("agent_kind") or "claude").DIALOG:

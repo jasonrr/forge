@@ -1,0 +1,167 @@
+"""track.reply_to and `muster reply`: the engine's state decides when the human's text may be typed into the agent."""
+import os
+import time
+
+import pytest
+
+from muster import cli, config, core, decisions, multiplexers, runs, status, track
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_track import tree  # noqa: F401 - fixture
+from tests.test_track_sessions import QUESTION, hook
+
+ADDRESS = {"multiplexer": "herdr-core", "pane": "t1"}
+TOOL = {"hook_event_name": "PostToolUse", "tool_name": "Read"}
+
+
+class Fake:
+    def __init__(self):
+        self.calls, self.alive, self.raises, self.env = [], True, None, None
+
+    def agent(self, pane):
+        return {"pane": pane} if self.alive else None
+
+    def prompt(self, pane, text):
+        self.env = os.environ.get("HC_TERMINAL_ID")
+        self.calls.append(("prompt", pane, text))
+        if self.raises:
+            raise self.raises
+
+    def queue(self, pane, text):
+        self.calls.append(("queue", pane, text))
+
+
+@pytest.fixture
+def card(standalone_home, board, tree):  # noqa: F811 - the home first, so the record lands in it
+    config.load_file()
+    track.make(tree["wt"])
+    return {"card": track.make(tree["wt"]), "cwd": str(tree["wt"])}
+
+
+@pytest.fixture
+def fake(monkeypatch, card):
+    mux = Fake()
+    monkeypatch.setattr(multiplexers, "get", lambda name: mux)
+    return mux
+
+
+def send(card, text="go on"):
+    return cli.standalone(["reply", card["card"], "--text", text])
+
+
+def target(card):
+    return track.reply_to(runs.load(card["card"]), time.time())
+
+
+def snap(card):
+    [run] = [r for r in status.snapshot()["runs"] if r["card"] == card["card"]]
+    return run
+
+
+def waiting(monkeypatch, card, session="s1", **extra):
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", session_id=session, **extra)
+    hook(monkeypatch, card, "stop", session_id=session, **extra)
+
+
+def test_waiting_takes_a_prompt(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send(card) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+    assert capsys.readouterr().out.strip() == "Sent to the agent."
+    assert snap(card)["reply"] is True and list(snap(card))[-1] == "reply"
+
+
+def test_working_queues(card, fake, monkeypatch, capsys):
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS)
+    assert send(card) == 0
+    assert fake.calls == [("queue", "t1", "go on")]
+
+
+def test_a_dialog_takes_nothing(card, fake, monkeypatch, capsys):
+    hook(monkeypatch, card, "ask", address=ADDRESS, **QUESTION)
+    assert target(card) is None
+    assert send(card) == 1
+    assert fake.calls == [] and capsys.readouterr().out.startswith("Not sent:")
+    assert snap(card)["reply"] is False
+
+
+def test_a_nowait_ask_takes_a_prompt_after_stop(card, fake, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input", tool_input={}, address=ADDRESS)
+    hook(monkeypatch, card, "stop", address=ADDRESS)
+    assert send(card) == 0
+    assert fake.calls == [("prompt", "t1", "go on")]
+
+
+def test_no_address_no_reply(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card)
+    assert target(card) is None
+    assert send(card) == 1 and fake.calls == []
+
+
+def test_an_older_session_with_an_address_takes_it(card, fake, monkeypatch):
+    waiting(monkeypatch, card, "s1", address={"multiplexer": "herdr-core", "pane": "old"})
+    waiting(monkeypatch, card, "s2")
+    assert send(card) == 0
+    assert fake.calls == [("prompt", "old", "go on")]
+
+
+def test_a_gone_agent(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    fake.alive = False
+    assert send(card) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
+
+
+def test_blocked_and_unconfirmed(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    fake.raises = multiplexers.Blocked("dialog")
+    assert send(card) == 1
+    assert capsys.readouterr().out.strip() == "Not sent: a dialog is open in the agent's terminal"
+    fake.raises = core.CommandError("boom")
+    assert send(card) == 1
+    assert capsys.readouterr().out.startswith("Delivery could not be confirmed")
+
+
+def test_the_text_is_one_line_and_not_empty(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send(card, "  ") == 1
+    assert capsys.readouterr().out.strip() == "Not sent: the message is empty" and fake.calls == []
+    assert send(card, "a\nb   c") == 0
+    assert fake.calls == [("prompt", "t1", "a b c")]
+
+
+def test_control_characters_are_dropped(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send(card, "a\x1b[201~b\x03c\x04 \x7f\x85d") == 0
+    assert fake.calls == [("prompt", "t1", "a[201~bc d")]
+    assert send(card, "\x1b\x03\x04") == 1
+    assert capsys.readouterr().out.strip().endswith("Not sent: the message is empty")
+
+
+def test_hc_terminal_id_is_removed(card, fake, monkeypatch):
+    monkeypatch.setenv("HC_TERMINAL_ID", "t9")
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send(card) == 0 and fake.env is None
+
+
+def test_no_run_json(monkeypatch, standalone_home, capsys):
+    fake = Fake()
+    monkeypatch.setattr(multiplexers, "get", lambda name: fake)
+    assert cli.standalone(["reply", "t_nope", "--text", "x"]) == 1
+    assert capsys.readouterr().out.startswith("Not sent:") and fake.calls == []
+
+
+@pytest.mark.parametrize("kind", ["question", "permission"])
+def test_an_open_request_wins_over_the_session_file(card, fake, monkeypatch, kind):
+    hook(monkeypatch, card, "ask", address=ADDRESS, **QUESTION)
+    decisions.create(kind, card["card"], questions=[], choices=[])
+    hook(monkeypatch, card, "prompt", address=ADDRESS, **TOOL)
+    hook(monkeypatch, card, "prompt", address=ADDRESS, **TOOL)
+    assert target(card) is None
+    assert snap(card)["reply"] is False
+    assert send(card) == 1 and fake.calls == []
+
+
+def test_a_merge_request_does_not_stop_a_reply(card, fake, monkeypatch):
+    waiting(monkeypatch, card, address=ADDRESS)
+    decisions.create("build", card["card"], questions=[], choices=[])
+    assert send(card) == 0

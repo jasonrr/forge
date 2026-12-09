@@ -262,6 +262,47 @@ def test_a_prompt_into_a_bare_shell_sends_nothing(world):
     assert not calls(world, "orca", "terminal", "send")
 
 
+def test_queue_types_one_prompt_with_no_wait(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    assert orca.queue(p, "later") is None
+    assert world.submitted == ["later"]
+    assert calls(world, "orca", "terminal", "send")[-1][:-1] == [
+        "orca", "terminal", "send", "--terminal", handle, "--text", "later", "--enter"]
+
+
+def test_queue_on_a_dialog_raises_blocked(world):
+    world.agent_start = "waiting"
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    with pytest.raises(multiplexers.Blocked):
+        orca.queue(p, "later")
+    assert world.submitted == []
+
+
+def test_queue_into_a_bare_shell_sends_nothing(world):
+    _, p = tab(world)
+    with pytest.raises(core.CommandError, match="nothing sent"):
+        orca.queue(p, "later")
+    assert not calls(world, "orca", "terminal", "send")
+
+
+def test_a_terminal_handle_is_an_address(world):
+    _, p = tab(world)
+    orca.start_agent("run-x", "claude", p, ["claude"], [])
+    handle = orca.find(p)["handle"]
+    assert orca.find(handle)["handle"] == handle
+    assert orca.find("term_nope") is None
+    assert orca.agent(handle)["agent"] == "claude"
+    assert orca.agent("run-x")["agent"] == "claude"  # a title and a pane key behave as before
+    assert orca.agent(p)["agent"] == "claude"
+    orca.prompt(handle, "x")
+    orca.queue(handle, "y")
+    sent = calls(world, "orca", "terminal", "send")[-2:]
+    assert [c[c.index("--terminal") + 1] for c in sent] == [handle, handle]
+
+
 def test_open_worktree_is_the_workspace_id(world):
     world.repos[str(world.clone)] = "repo9"
     assert orca.open_worktree(str(world.clone), "/p", "l") == "repo9::/p"

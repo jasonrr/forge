@@ -4,7 +4,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ } from "./page.js";
-import { answerArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { answerArgv, replyArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -120,6 +120,18 @@ export function createApp({ core, A, auto = true, script }) {
         const r = await A.exec(cmd, args, { on: null, timeout: 120000 });
         said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, bad: r.code !== 0 };
       } catch (e) { said = { text: `The answer could not be sent: ${e?.message ?? e}`, bad: true }; } finally { await reload(); }
+      return go("/");
+    });
+    if (method === "POST" && path === "/reply") return act(async () => {
+      const run = (core.musterOf(null)?.runs ?? []).find((r) => r.card === form.get("card"));
+      if (!run || !run.reply || run.backend !== "files") return gone("A reply cannot be sent to that run now.");
+      const a = replyArgv(run, form.get("text") ?? "");
+      if (a.error) return gone(a.error);
+      const [cmd, args] = musterCmd("files", a.argv);
+      try {
+        const r = await A.exec(cmd, args, { on: null, timeout: 60000 });
+        said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, bad: r.code !== 0 };
+      } catch (e) { said = { text: `The reply could not be sent: ${e?.message ?? e}`, bad: true }; } finally { await reload(); }
       return go("/");
     });
     if (method === "POST" && path === "/archive") return act(async () => {

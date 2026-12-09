@@ -124,6 +124,16 @@ def prompt(pane_id, text):
     return (got.get("agent") or {}).get("agent_status")
 
 
+def queue(pane_id, text):
+    """One prompt with no wait: herdr rejects it with agent_blocked, before any input, when a dialog is open."""
+    try:
+        result("agent", "prompt", pane_id, text)
+    except core.CommandError as error:
+        if "agent_blocked" in str(error):
+            raise Blocked(str(error)) from None
+        raise
+
+
 def screen(pane_id):
     return core.run(["herdr", "pane", "read", pane_id, "--source", "visible"])
 
