@@ -774,3 +774,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan names `cli.main([...argv])` for a CLI test → `cli.main` takes a parsed Namespace and a context; a CLI test calls `cli.standalone([...])`.
 - A plan's Verify names a test file from memory (`tests/test_adhoc.py`) → it does not exist and the verify cannot pass; check each Verify path with `ls` when writing the plan.
+- An extension hands a detached child its payload through a stdin pipe → omp exits right after its last event, before the pipe is written, and the child reads nothing; pass the payload as an argument, and prove a hook with a real `-p` run, not only unit tests.
+- A hook script stamps the event time itself in a background child → two events sent close together can be stamped out of order; stamp the time where the event happens and keep a given one.
