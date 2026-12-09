@@ -12,6 +12,7 @@ reads as the known difference.
 """
 import argparse
 import json
+import os
 import shutil
 import time
 
@@ -1165,6 +1166,8 @@ def test_any_to_gone_by_hand(br):
 
 
 def test_the_walk_saw_who_acts():
+    if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
+        pytest.skip("SEEN is per process under pytest-xdist")
     assert ("asking", "human") in SEEN
     assert ("recommended", "human") in SEEN
     assert ("finished", "coordinator") in SEEN
