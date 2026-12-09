@@ -79,13 +79,17 @@ export function planTasks(planText, prBody) {
 }
 
 const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision", "deploying"]);
+// A run the engine's state table covers says itself who must act (status key actor): nothing else decides for it.
+export const covered = (r) => !!r && typeof r.runState === "string" && r.runState !== "";
+const ACTS = new Set(["engine", "session", "agent", "coordinator"]); // someone other than the human is at work
+const over = (r) => r.state === "finished" && !(covered(r) && r.runState === "finished"); // the final key of a run cleanup resolved, not the state finished
 const RUN_SETTLED = new Set(["finished", "live", "rolled-back", "held", "unreleased"]); // nothing is going on and nothing is asked: the Done row says it
 // The word a Done row adds for a release (merge design, point 11). null: say nothing.
 export const releaseWord = (state) => ({ held: "held for later", deploying: "deploying", live: "live", released: "released", "not-live": "not live", "rolled-back": "rolled back", merged: "waiting for release", unreleased: "not released" })[state] ?? null;
 // Whether a run owns its worktree now (an agent is or may be at work, or the human must decide): Home then offers no next step, no pause, no second agent there.
-export const runLive = (r) => !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
+export const runLive = (r) => covered(r) ? r.actor === "human" || ACTS.has(r.actor) : !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
-export const ownsTree = (r, merged) => runLive(r) && (!merged || r.state === "deploying");
+export const ownsTree = (r, merged) => runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 const asks = (requests, run) => (requests ?? []).filter((q) => q.run_card === run.card && q.backend === run.backend);
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
@@ -99,12 +103,15 @@ export function runFor(list, { root, nwo }, branch) {
 // of the old builder; blocked: the engine's reason when the launch or setup failed; task n of m (the PR checklist first, else the pipeline's
 // count); the step or role while nothing waits on the human and nothing is blocked; the engine's own state text; then the coordinator's recommendation.
 export function runLine(t) {
+  const r0 = t.run, p0 = t.progress?.total ? t.progress : r0.tasks;
+  if (covered(r0)) return [r0.lockedIn ? "sandboxed run" : "not locked in", r0.blocked ? "blocked: " + r0.blocked : null, p0?.total ? "task " + Math.min(p0.done + 1, p0.total) + " of " + p0.total : null, r0.text || r0.why].filter(Boolean);
   const r = t.run, p = t.progress?.total ? t.progress : r.tasks, ask = t.requests?.length || r.state === "waiting";
   const rec = (t.requests ?? []).find((q) => q.recommended)?.recommended;
   return [r.lockedIn ? "sandboxed run" : "not locked in", r.blocked ? `blocked: ${r.blocked}` : null, p?.total ? `task ${Math.min(p.done + 1, p.total)} of ${p.total}` : null,
     ask || r.blocked ? null : r.step ?? r.role, r.text, rec ? `reviewed: ${rec}` : null].filter(Boolean);
 }
 function group(t) {
+  if (covered(t.run)) return t.run.actor === "human" ? "needs" : ACTS.has(t.run.actor) ? "flight" : "done"; // null or cleanup: an end state, or live and waiting only for cleanup
   const st = t.agents.map((a) => a.status), merged = t.pr?.state === "MERGED";
   if (st.includes("blocked")) return "needs";
   if (!merged && (t.requests?.length || t.run?.state === "waiting" || t.run?.blocked)) return "needs"; // a run: an open request on the run's card, its own "your decision" state, or a launch the engine blocked
@@ -129,7 +136,7 @@ function reason(t) {
   return [who, t.ahead == null ? null : `${t.ahead} commit${t.ahead === 1 ? "" : "s"} ahead`, pr].filter(Boolean).join(" · "); // ahead null: the count could not be read (no base ref, remote hiccup) — say nothing rather than 0
 }
 
-export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : t.merged ? "merged" : t.run ? t.run.state : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
+export function chip(t) { const a = lead(t); return a && (a.status === "blocked" || a.status === "working") ? a.status : t.merged ? "merged" : t.run ? (covered(t.run) ? t.run.runState : t.run.state) : a?.status ?? "no agent"; } // the Home row's status chip: the agent that decides the group, else merged
 // The first message that runs forge skill `skill` in an agent, by its Herdr program key (knownAgents / AgentInfo.program):
 // Claude Code runs plugin skills as /plugin:skill, Codex as $plugin:skill, pi and omp as /skill:name. Any other agent, custom programs.json
 // keys such as claude-alt included, gets plain words, which it matches to the skill's description.
@@ -175,7 +182,7 @@ export function runs(status, backend) {
   const rs = list(status.runs).filter((r) => r && str(r.card) && str(r.branch)).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: r.branch, worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
-    state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step),
+    state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
     base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy) } : null,
@@ -354,7 +361,7 @@ export function tracks(input) {
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
-      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && r.state !== "finished" && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
+      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r) && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
       agents: (input.agents ?? []).filter((a) => { const f = labelTrack(input.worktrees, a.track) ?? a.cwd; return f && under(f, w.path); }),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
@@ -466,7 +473,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
       if (!t.merged && r.nwo) for (const n of t.closes ?? []) built.add(`${r.nwo}#${n}`.toLowerCase());
     }
     for (const d of r.drafts ?? []) {
-      if (r.tracks.some((t) => t.run && t.run.state !== "finished" && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // a run started: the engine removes the draft when the launch ends, and the plan's header may name another branch
+      if (r.tracks.some((t) => t.run && !over(t.run) && (t.slug === d.slug || (d.plan && t.plan === d.plan) || (d.design && t.design === d.design)))) continue; // a run started: the engine removes the draft when the launch ends, and the plan's header may name another branch
       items.flight.push({ draft: true, path: null, slug: d.slug, design: d.design, plan: d.plan, repo, root: r.root, on: r.on ?? null, agents: [], issues: [], at: 0 }); // agents/issues: the row code reads them like any flight item
     }
   }
@@ -474,7 +481,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
   const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
-    if (shown.has(spot(m, run)) || (RUN_SETTLED.has(run.state) && !asks(st.requests, run).length) || (run.pr && mergedUrls.has(run.pr) && !asks(st.requests, run).some(releaseAsk))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
+    if (shown.has(spot(m, run)) || ((covered(run) ? !runLive(run) : RUN_SETTLED.has(run.state)) && !asks(st.requests, run).length) || (run.pr && mergedUrls.has(run.pr) && !asks(st.requests, run).some(releaseAsk))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
     shown.add(spot(m, run));
     const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
     const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,
@@ -539,7 +546,7 @@ export function homeRow(lane, it, now = Date.now()) {
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
   if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta(["merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release)), url };
   if (it.run) {
-    const ask = it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = RUN_FLIGHT.has(it.run.state);
+    const cov = covered(it.run), ask = cov ? it.run.actor === "human" : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) : RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
