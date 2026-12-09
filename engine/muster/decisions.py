@@ -224,6 +224,10 @@ def run_of(run_card):
     run_dir = runs.run_dir(run_card)
     if (run_dir / "run.json").is_file():
         run = runs.load(run_card)
+        if run.get("kind") == "full-access":
+            return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["worktree"],
+                    "pane": None, "title": run["title"], "evidence_dir": str(run_dir), "kind": "full-access",
+                    "card": run_card, "multiplexer": None, "agent_kind": None}
         return {"repo": run["repo"], "branch": run["branch"], "base": run["base"], "worktree": run["launch"]["path"],
                 "pane": run["launch"]["pane"], "title": run["title"], "evidence_dir": str(run_dir),
                 "kind": "adhoc", "card": run_card, "multiplexer": run["launch"].get("multiplexer"),
@@ -351,7 +355,8 @@ def obsolete(req):
     if req["kind"] == "build":
         draft_ok = bool(skipped_pipeline(req["run_card"]))
         why = refusal(req["run"], req["pr"], pr, req["head"], draft_ok=draft_ok)
-        if why and not refusal(req["run"], req["pr"], pr, pr.get("headRefOid"), draft_ok=draft_ok):
+        if (why and req["run"].get("kind") != "full-access"
+                and not refusal(req["run"], req["pr"], pr, pr.get("headRefOid"), draft_ok=draft_ok)):
             try:  # the run's own pull request at a head pushed from outside: the coordinator reviews that head
                 sent = sendback.delivered(for_run_card(req["run_card"], "feedback"))
                 review_card(req["run_card"], req["run"], req["pr"], pr["headRefOid"], 1 + len(sent),
@@ -1065,7 +1070,8 @@ def _merge(req, boot):
               "autoMergeRequest")
     try:
         run = run_of(req["run_card"])  # an issue run reads the board: it can fail as GitHub can
-        pr = view(req["pr"], fields, env)
+        own = run["kind"] == "full-access"
+        pr = view(req["pr"], fields + (",statusCheckRollup" if own else ""), env)
     except (OSError, ValueError, KeyError, core.CommandError) as caught:
         stop(caught, refused=True)  # the answer could not be read
         return
@@ -1129,6 +1135,12 @@ def _merge(req, boot):
     if why:
         stop(why)
         return
+    if own:  # a Full access run merges only on passed checks
+        got = reading(req, pr)
+        result = got and got["result"]
+        if result != "passed":
+            stop("checks running" if result == "running" else result or "the checks were not read yet", refused=True)
+            return
     try:
         core.run(["gh", "pr", "merge", req["pr"], "--squash", "--match-head-commit", head], env=env)
         error = None
@@ -1145,6 +1157,9 @@ def _merge(req, boot):
             continue
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
+            if own:
+                transition(rid, ("executing",), "done", outcome=f"Merged {progress.pr_name(req['pr'])}")
+                return
             transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head, run["repo"]), head))
             if draft_ok:
                 complete_skipped(req)

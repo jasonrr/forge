@@ -322,6 +322,23 @@ def gone(card, path, now):
         core.save_json(path, saved)
 
 
+def ask_merge(card, run, pr):
+    """The Merge request of a ready pull request, made once per head; the requests of an older head go stale."""
+    from . import decisions, progress  # lazy: both import runs
+
+    if any(r.get("head") == pr.get("head") for r in decisions.for_run_card(card, "build") if r["status"] in decisions.OPEN):
+        return
+    name, base = progress.pr_name(pr["url"]), run["base"]
+    label = decisions.LABELS["merge"].format(pr=name)
+    req = decisions.create(
+        "build", card, run={"repo": run["repo"], "branch": run["branch"], "base": base, "kind": KIND}, head=pr["head"],
+        base=base, pr=pr["url"], review="", summary="", feedback=None, activation=None, cycle=1, proposal=None, wait=None,
+        actions=["merge"], choices=[[label]], recommended=None, hints=[f"• {label}: puts it into {base} now, as it stands."],
+        questions=[{"text": f"{name} is ready. Merge it?", "header": "Build", "multi": False,
+                    "options": [{"label": label, "description": ""}]}])
+    decisions.stale_others(card, ("build",), req["id"], "superseded by a newer head")
+
+
 def sweep(now=None):
     """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
     when its worktree is gone. One broken run never stops the next."""
@@ -336,6 +353,8 @@ def sweep(now=None):
                     gone(card, path, now)
                 except (OSError, ValueError, KeyError) as error:
                     runs.log(f"{card} session {path.name}: {error}")
+            if answer(run, now)["state"] == "ready":
+                ask_merge(card, run, pr_of(card))
             if worktree_gone(run):
                 with launcher.launch_lock(runs.run_dir(card)):
                     end(card, "worktree gone")
