@@ -285,7 +285,7 @@ export default class Forge extends View {
       say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, r.code !== 0);
       if (r.code === 0) this.ask.notes.reply?.set_value("");
     } catch (e) { say(`The reply could not be sent: ${e?.message ?? e}`, true); }
-    finally { try { await this.core.loadMuster(on, callOf(cx), true); } finally { this.ask.busy = null; cx.notify(); } }
+    finally { this.ask.typing = false; this.keys?.focus(); try { await this.core.loadMuster(on, callOf(cx), true); } finally { this.ask.busy = null; cx.notify(); } } // the busy spinner replaces the focused field without a blur: give the keys back
   }
   // The Reply line under an open row: the field and Send, or a spinner while it sends.
   replyBlock(run, on) {
@@ -503,7 +503,7 @@ export default class Forge extends View {
     const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs, ...(this.archiveErr ? [this.archiveErr] : [])];
     this.order = order;
     this.ask.open = askKey(this.ask.open, this.ask.card, order); // the answered run's row has a new key (its worktree went): the block and its result line stay under it
-    if (this.ask.typing && !this.ask.reply) { const open = order.find((r) => r.key === this.ask.open); if (!(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
+    if (this.ask.typing) { const open = order.find((r) => r.key === this.ask.open); if (this.ask.reply ? !open?.reply || open.requests?.length : !(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
     const note = (text) => div().px(8).py(4).text_size(TEXT.sm).text_color(k.dim).child(text);
@@ -546,7 +546,7 @@ export default class Forge extends View {
       if (l.key === "backlog" && l.loading) kids.push(this.core.hereErr ? note(this.core.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
       if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
-        if (this.ask.open === r.key) { if (this.ask.reply) kids.push(this.replyBlock(this.ask.reply, r.on) ?? div()); else for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
+        if (this.ask.open === r.key) { if (this.ask.reply && !r.requests?.length) kids.push(this.replyBlock(this.ask.reply, r.on) ?? div()); else for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
