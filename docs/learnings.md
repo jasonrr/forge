@@ -786,3 +786,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Claude 2.1.340 sends no SIGTERM to a held hook when the dialog is answered in the terminal (an earlier note says 2.1.295 did) → a request must also end from the agent's own events: a PostToolUse of the same tool and input, or a Stop, of that session (`bridge.settle`).
 - A coder brief that says "prove with real sessions" without saying how → the coder calls it out of scope; give the scratch repo, the muster wrapper on this branch's engine with its own `MUSTER_HOME`, and the hc commands.
 - `muster track` makes no run in a repository with no `origin` remote, and `hooks/track.sh` then leaves a 10 minute `forge-no-track-*` marker in `$TMPDIR` → a scratch repo for a live proof needs an `origin` URL, and a retry needs the marker deleted.
+- A chat channel's own approval timeout is a second deadline beside `bridge.poll`'s → a rule that a kind never expires must also hold in `bridge.deliver`, where a timeout answer arrives.
+- Text typed into a terminal from Home → strip control characters, not only newlines: ESC can end a bracketed paste and Ctrl-C interrupts the agent.
