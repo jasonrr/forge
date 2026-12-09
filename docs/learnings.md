@@ -760,3 +760,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A test that reads state other tests filled (a module-level set, "runs last") → passes serially and fails under CI's `pytest -n auto`, where each worker has its own; check a plan's order-dependent test with `-n auto` before it lands.
 - A plan that moves who-acts onto the state table must also carry the open requests the table does not read (permission, a role question, a send-back retry) and the design still under review → else the actor and words say someone else works while a request waits; route both through one function that status and the words share.
 - A status read that may call GitHub needs a total time budget under its slowest reader's timeout (Home: 20 s) → a per-call cap times a count can pass it.
+
+## home-answer-line-loses-row (PR #446, 2026-12-08)
+
+- A Home row's key is its worktree path while the worktree is there and its run card after → cleanup removing a merged run's worktree changes the key under an open Answer block; state that must stay with a run follows the card (`askKey`), never the row key.
+- Keying every run row by its card to make the key stable → two clones that hold the run's branch get one key, and web Home's POST /next acts on the first; a row key must stay one per drawn row.

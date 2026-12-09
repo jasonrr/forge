@@ -532,6 +532,9 @@ export function humanize(slug) {
   const s = (slug ?? "").replace(/[-_]+/g, " ").trim();
   return s ? s[0].toUpperCase() + s.slice(1) : "";
 }
+// The key of the row whose Answer block is open. A run's row changes its key when its worktree comes or goes (cleanup removes the worktree of a
+// merged run while its release request is still open): the block then follows the run's card to its new row. rows: the rows drawn now.
+export const askKey = (open, card, rows) => (!open || open === "rail" || !card || rows.some((r) => r.key === open) ? open : rows.find((r) => r.run?.card === card)?.key ?? open);
 // One homeGroups item as a row. tone: blocked | working | idle | done (the glyph's color — the only color on a row).
 // dense: a one-line row (Up next, Done); otherwise title over one meta sentence. ref: the mono identifier of a dense row.
 // key: a track's is its machine + worktree (or PR url), never its lane, so Home's selection stays on a track that changes lane.

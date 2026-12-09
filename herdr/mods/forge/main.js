@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
 import { spaces, panes, agents, focused, exec, readTextFile, writeTextFile, watchFolder, theme, settings, run, props, home, appHome, knownAgents, openOverlay, closeOverlay, setShared, shared, setBadge } from "herdr";
 import { writeFile, mkdir, readdir, readFile } from "fs/promises"; // allowed: writes under ~/.config/herdr-app, reads under home (AGENTS.md "Other built-ins")
-import { chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
+import { askKey, chip, lead, kind, planTasks, tracks, agentsOn, takenIssues, isAgentIssue, issueFrom, branchFor, pausedBranch, trackFor, labelTrack, repoFor, spaceFor, labelNames, withLabels, labelCounts, pickAgent, answerArgv, confirmOf, musterCmd, archivable, archiveArgv, kindFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, startWay, REFUSED, modeFor, sandboxedLine, humanize, ownsTree, nextStep, draftStep, designStep } from "./model.js";
 import { createLoader, localFolders, GH_TTL, DAY, emptyData, CLAUDE } from "./load.js";
 import { RADIUS, TEXT, tokens, Icon, Spinner, Button, Skeleton, SectionHeader, KeyHints, Mono, Field, Radio } from "./ui.js";
 
@@ -250,12 +250,12 @@ export default class Forge extends View {
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
-  initAsk() { this.ask = { open: null, on: null, notes: {}, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
+  initAsk() { this.ask = { open: null, card: null, on: null, notes: {}, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
   // Opens or closes the request blocks under `key` (a Home row's key, or "rail" in a track pane).
   toggleAsk(key, reqs, on, cx) {
     const open = this.ask.open === key;
     for (const s of Object.values(this.ask.notes)) s.release();
-    Object.assign(this.ask, { open: open ? null : key, on, notes: {}, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
+    Object.assign(this.ask, { open: open ? null : key, card: open ? null : reqs[0]?.run_card ?? null, on, notes: {}, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
     if (!open) for (const q of reqs) if (q.backend === "files" && (q.kind === "permission" || q.questions.length === 1)) {
       const s = this.ask.notes[q.id] = InputState.new({ placeholder: q.kind === "permission" ? "reason, if you deny" : q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back" });
       s.on("focus", () => { this.ask.typing = true; }); s.on("blur", () => { this.ask.typing = false; });
@@ -470,6 +470,7 @@ export default class Forge extends View {
   renderHome(cx) {
     const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs, ...(this.archiveErr ? [this.archiveErr] : [])];
     this.order = order;
+    this.ask.open = askKey(this.ask.open, this.ask.card, order); // the answered run's row has a new key (its worktree went): the block and its result line stay under it
     if (this.ask.typing) { const open = order.find((r) => r.key === this.ask.open); if (!(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
