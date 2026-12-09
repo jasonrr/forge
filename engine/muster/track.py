@@ -140,7 +140,10 @@ def reply(args):
         print(line)
         return code
 
-    text = " ".join((args.text or "").split())  # one line: a newline pasted into a terminal can submit half a message
+    # one line: a newline pasted into a terminal can submit half a message; no control character (ESC ends a bracketed
+    # paste early, Ctrl-C interrupts the agent)
+    words = ("".join(ch for ch in word if ch >= " " and not "\x7f" <= ch <= "\x9f") for word in (args.text or "").split())
+    text = " ".join(word for word in words if word)
     if not text:
         return say("Not sent: the message is empty")
     try:

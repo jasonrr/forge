@@ -199,6 +199,10 @@ def deliver(req, tool_input):
     if chosen is None:
         log(f"request {req['id']}: answer not usable, left to the pane")
         return
+    if req["kind"] == "permission" and req["answer"].get("timeout") and (req.get("run") or {}).get("kind") == "full-access":
+        # A Full access dialog never expires: a chat's timeout is no answer, and the dialog stays in the pane.
+        decisions.transition(req["id"], ("answered",), "stale", outcome="Expired in the chat. Nothing was sent; answer in the pane.")
+        return
     emit(chosen)
     # Sent, not confirmed: Claude applies whichever answer comes first, and the pane may answer, or Claude exit,
     # around this write. "Allow" is permission given, never a command that ran.

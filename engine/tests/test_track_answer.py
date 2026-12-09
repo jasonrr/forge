@@ -101,6 +101,15 @@ def test_a_permission_is_never_denied_on_a_deadline(card, monkeypatch, capsys):
     assert decisions.for_run_card(card["card"])[0]["status"] == "stale"
 
 
+def test_a_chat_timeout_prints_nothing_for_a_permission(card, monkeypatch, capsys):
+    answered = {"decision": "deny", "timeout": True, "message": "No answer in time"}
+    thread = when_open(lambda req: decisions.transition(req["id"], ("open",), "answered", answer=answered))
+    hook(monkeypatch, card, "permission", **BASH)
+    thread.join()
+    assert printed(capsys) == []
+    assert decisions.for_run_card(card["card"])[0]["status"] == "stale"
+
+
 def test_a_subagents_prompt_is_reported_not_held(card, monkeypatch, capsys):
     assert hook(monkeypatch, card, "permission", agent_id="a1", **BASH) == 0
     assert saved(card)["state"] == "asking" and decisions.open_requests() == [] and printed(capsys) == []

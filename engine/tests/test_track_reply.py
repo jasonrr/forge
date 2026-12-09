@@ -129,6 +129,14 @@ def test_the_text_is_one_line_and_not_empty(card, fake, monkeypatch, capsys):
     assert fake.calls == [("prompt", "t1", "a b c")]
 
 
+def test_control_characters_are_dropped(card, fake, monkeypatch, capsys):
+    waiting(monkeypatch, card, address=ADDRESS)
+    assert send(card, "a\x1b[201~b\x03c\x04 \x7f\x85d") == 0
+    assert fake.calls == [("prompt", "t1", "a[201~bc d")]
+    assert send(card, "\x1b\x03\x04") == 1
+    assert capsys.readouterr().out.strip().endswith("Not sent: the message is empty")
+
+
 def test_hc_terminal_id_is_removed(card, fake, monkeypatch):
     monkeypatch.setenv("HC_TERMINAL_ID", "t9")
     waiting(monkeypatch, card, address=ADDRESS)
