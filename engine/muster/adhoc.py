@@ -844,7 +844,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             raise core.LaunchError(f"{repo}#{issue} already has run {card}")
         # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
         held = branch_holder(repo, branch)
-        if held and track.is_ours(runs.load(held)) and not Path(runs.load(held).get("worktree") or "").is_dir():
+        if held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):
             track.end(held, "a Sandboxed run took the branch")
             held = branch_holder(repo, branch)
         if held:
