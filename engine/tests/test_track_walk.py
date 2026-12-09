@@ -40,10 +40,10 @@ class Gh(MergeGh):
 
 class Mux:
     def __init__(self):
-        self.alive, self.calls = False, []
+        self.alive, self.calls, self.status = False, [], "idle"
 
     def agent(self, pane):
-        return {"pane": pane} if self.alive else None  # the agent is gone unless a reply step says it lives
+        return {"pane": pane, "agent_status": self.status} if self.alive else None  # gone unless a reply step says it lives
 
     def prompt(self, pane, text):
         self.calls.append(("prompt", pane, text))
@@ -84,7 +84,7 @@ def builds(card):
 
 def replies(mux, card, typed):
     """`muster reply` while the agent lives: what the multiplexer was asked to type (None: nothing)."""
-    mux.alive, mux.calls = True, []
+    mux.alive, mux.calls, mux.status = True, [], "working" if typed == "queue" else "idle"
     code = cli.standalone(["reply", card, "--text", "go on"])
     mux.alive = False
     assert (code, mux.calls) == ((0, [(typed, "t1", "go on")]) if typed else (1, []))

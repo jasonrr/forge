@@ -1,5 +1,7 @@
 {
-  "modules": ["./show.js"],
+  "modules": [
+    "./show.js"
+  ],
   "hooks": {
     "SessionStart": [
       {
@@ -29,6 +31,16 @@
           {
             "type": "command",
             "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track.sh\" PostToolUse"
+          }
+        ]
+      }
+    ],
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track.sh\" PostToolUseFailure"
           }
         ]
       }

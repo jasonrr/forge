@@ -502,10 +502,14 @@ def hook(args):
     if link.get("kind") == track.KIND:  # a Full access run: every event is reported; its own agent's dialog is also held
         session = track.session_name(payload)
         held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
+        ended = []
         try:
-            track.hooked(link, "ask" if event == "permission" else event, payload)
             if event in ("prompt", "stop"):  # the terminal may have ended a dialog a held hook still has open
-                bridge.settle(link["card"], payload, session=session)
+                ended = bridge.settle(link["card"], payload, session=session)
+        except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
+            log(f"settle {event}: {' '.join(str(caught).split())}")
+        try:
+            track.hooked(link, "ask" if event == "permission" else event, payload, closed=bool(ended))
         except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
             log(f"track {event}: {' '.join(str(caught).split())}")
         return bridge.wait(git_dir, link, payload, session=session) if held else 0

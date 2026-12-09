@@ -156,11 +156,14 @@ def reply(args):
     if target is None:
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
+    if not alive(target.get("pid")):  # the session's agent exited: an agent in that pane now is another one (#465)
+        return say("Not sent: the agent's session is gone")
     try:
         mux = multiplexers.get(target["address"]["multiplexer"])
-        if mux.agent(pane) is None:
+        now = mux.agent(pane)
+        if now is None:
             return say("Not sent: the agent's session is gone")
-        if target.get("state") == "working":
+        if now.get("agent_status") == "working":  # the multiplexer's, not the session file's: a crash leaves no Stop (#463)
             mux.queue(pane, text)
             return say("Sent to the agent. It works now and takes the message when its turn ends.", 0)
         mux.prompt(pane, text)
@@ -170,6 +173,20 @@ def reply(args):
     except Exception as error:  # noqa: BLE001 - core.CommandError, or a multiplexer name this engine does not know
         core.log("track", f"{args.card} reply: {' '.join(str(error).split())}")
         return say("Delivery could not be confirmed: look at the agent's terminal")
+
+
+def alive(pid):
+    """False only when the process is known to have exited; a session with no pid (Codex, an older file) counts as alive.
+    ponytail: a pid the system reused reads alive; compare the process start time if that is ever seen."""
+    if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
+        return True
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except OSError:  # PermissionError: it runs, as another user
+        pass
+    return True
 
 
 def session_name(payload):
@@ -200,8 +217,9 @@ def ask_of(payload):
             "nowait": nowait, "tool": None if nowait else tool}
 
 
-def hooked(link, event, payload):
-    """Record one hook event of one session of the run; always 0."""
+def hooked(link, event, payload, closed=False):
+    """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
+    (bridge.settle)."""
     path = session_dir(link["card"]) / f"{session_name(payload)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "w") as lock:
@@ -216,9 +234,12 @@ def hooked(link, event, payload):
         saved["at"] = at
         saved["agent"] = payload.get("agent") or saved["agent"]
         saved["address"] = payload.get("address") or saved["address"]
+        if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
+            saved["pid"] = payload["pid"]  # the agent's process (hooks/track.sh): reply checks it still runs
         ask = saved["ask"]
         if event == "prompt":
-            if (saved["state"] == "asking" and ask and ask.get("tool") and payload.get("hook_event_name") == "PostToolUse"
+            if (saved["state"] == "asking" and ask and ask.get("tool") and not closed
+                    and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
                     and payload.get("tool_name") != ask["tool"] and not ask.get("passed")):
                 ask["passed"] = 1  # a parallel tool ended: the dialog is still open. A second one means it was denied
             else:

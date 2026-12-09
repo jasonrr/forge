@@ -788,3 +788,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `muster track` makes no run in a repository with no `origin` remote, and `hooks/track.sh` then leaves a 10 minute `forge-no-track-*` marker in `$TMPDIR` → a scratch repo for a live proof needs an `origin` URL, and a retry needs the marker deleted.
 - A chat channel's own approval timeout is a second deadline beside `bridge.poll`'s → a rule that a kind never expires must also hold in `bridge.deliver`, where a timeout answer arrives.
 - Text typed into a terminal from Home → strip control characters, not only newlines: ESC can end a bracketed paste and Ctrl-C interrupts the agent.
+
+## full-access-answer-reply-stale (2026-12-09)
+
+- An approval denied in Claude's terminal fires no hook at all (no PostToolUse, PostToolUseFailure or PermissionDenied; hooks reference), and the running call is not in the transcript yet → the only evidence is a later tool that started after the dialog opened: event time less `duration_ms` (which leaves out the dialog) after the request's `created_at` (`bridge.started_at`).
+- Claude runs a hook command through bash, which execs it → in `hooks/track.sh`, `$PPID` is the claude process (seen live, 2.1.340); pi's `send` goes through `bash -c`, so `pi/extensions/track.ts` sends its own `process.pid`.

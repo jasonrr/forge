@@ -1,5 +1,6 @@
 """track.reply_to and `muster reply`: the engine's state decides when the human's text may be typed into the agent."""
 import os
+import subprocess
 import time
 
 import pytest
@@ -15,10 +16,10 @@ TOOL = {"hook_event_name": "PostToolUse", "tool_name": "Read"}
 
 class Fake:
     def __init__(self):
-        self.calls, self.alive, self.raises, self.env = [], True, None, None
+        self.calls, self.alive, self.raises, self.env, self.status = [], True, None, None, "idle"
 
     def agent(self, pane):
-        return {"pane": pane} if self.alive else None
+        return {"pane": pane, "agent_status": self.status} if self.alive else None
 
     def prompt(self, pane, text):
         self.env = os.environ.get("HC_TERMINAL_ID")
@@ -72,8 +73,27 @@ def test_waiting_takes_a_prompt(card, fake, monkeypatch, capsys):
 
 def test_working_queues(card, fake, monkeypatch, capsys):
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS)
+    fake.status = "working"
     assert send(card) == 0
     assert fake.calls == [("queue", "t1", "go on")]
+
+
+def test_a_crashed_turn_takes_a_prompt(card, fake, monkeypatch, capsys):
+    """#463: no Stop came, so the session file reads working; the agent in the terminal is idle."""
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS)
+    assert send(card) == 0
+    assert fake.calls == [("prompt", "t1", "go on")] and capsys.readouterr().out.strip() == "Sent to the agent."
+
+
+def test_an_agent_that_exited_takes_nothing_even_with_a_new_agent_in_its_pane(card, fake, monkeypatch, capsys):
+    """#465: the session ended with no SessionEnd, and another agent runs in the same pane now."""
+    exited = subprocess.Popen(["true"])  # noqa: S603, S607
+    exited.wait()
+    waiting(monkeypatch, card, address=ADDRESS, pid=exited.pid)
+    assert send(card) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
+    waiting(monkeypatch, card, address=ADDRESS, pid=os.getpid())
+    assert send(card) == 0
 
 
 def test_a_dialog_takes_nothing(card, fake, monkeypatch, capsys):

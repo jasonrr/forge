@@ -222,6 +222,18 @@ def emit(chosen):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}), flush=True)
 
 
+ENDED = "Ended in the pane: denied or answered there, or the tool failed. Nothing was sent."
+
+
+def started_at(payload):
+    """When the event's tool started: its time less duration_ms, which leaves out the permission dialog (Claude's hooks
+    reference). None when the agent sends no duration_ms (pi, omp, Codex)."""
+    took = payload.get("duration_ms")
+    if isinstance(took, bool) or not isinstance(took, (int, float)):
+        return None
+    return float(payload.get("at") or time.time()) - took / 1000
+
+
 def settle(run_card, payload, before=None, keep=None, session=None):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
     and the waiting hook, seeing it no longer open, returns printing nothing. Only `open` moves: an `answered` one
@@ -233,8 +245,13 @@ def settle(run_card, payload, before=None, keep=None, session=None):
       pane". Only one main-agent dialog is up at a time, so an older copy of the same questions is dead too. A
       subagent's event is ignored: a request records the subagent's type, not which one asked, so two parallel
       workers asking the same questions are indistinguishable; their requests end by delivery or liveness.
-    - Stop: the same, for the session's requests. PostToolUse of another tool: the permission request whose tool and
-      input it repeats is done, "Answered in the pane".
+    - Stop: the same, for the session's requests.
+    - A Full access session's PostToolUse or PostToolUseFailure of another tool: no event marks an approval denied in
+      the pane (Claude's hooks reference), so a tool that started after the request was made is the evidence: one
+      main-agent dialog is up at a time and no new tool starts behind it. The same tool and input with PostToolUse is
+      done, "Answered in the pane"; anything else is stale (ENDED). A tool that started before the request (a
+      parallel tool, or an earlier identical call: #464) ends nothing. With no duration_ms, only the same tool and
+      input ends it.
     - UserPromptSubmit: no prompt is typed while a main-agent dialog is up, so the run's open main-agent questions
       and permission prompts are stale (an Esc fires neither event above). A subagent's dialog shows only after its
       hook returns, so the pane cannot have moved past it. A release request (muster.release) is no pane dialog:
@@ -246,23 +263,36 @@ def settle(run_card, payload, before=None, keep=None, session=None):
     """
     event = payload.get("hook_event_name")
     if event in ("UserPromptSubmit", "Stop"):  # a turn that stopped has no dialog open either
-        ended, to, outcome = (lambda r: r.get("kind") in ("question", "permission") and not r.get("subagent")
-                              and not r.get("release"),
-                              "stale", "Ended: the builder moved on in the pane. Nothing was sent.")
-    elif event == "PostToolUse" and session and not payload.get("agent_id") and not claude.ask(payload):
-        # Claude 2.1.340 sends no SIGTERM when the pane answers an approval: the same tool having run is the evidence.
-        # Only the same tool and input: a parallel tool can run while a dialog is open.
-        ended = lambda r: (r.get("kind") == "permission" and not r.get("subagent")  # noqa: E731
-                           and r.get("tool_sha") == tool_sha(payload.get("tool_name"), payload.get("tool_input")))
-        to, outcome = "done", "Answered in the pane"
+        def verdict(r):
+            if r.get("kind") in ("question", "permission") and not r.get("subagent") and not r.get("release"):
+                return "stale", "Ended: the builder moved on in the pane. Nothing was sent."
+            return None
+    elif event in ("PostToolUse", "PostToolUseFailure") and session and not payload.get("agent_id") and not claude.ask(payload):
+        # Claude 2.1.340 sends no SIGTERM when the pane answers an approval, and no event when it denies one.
+        same, started = tool_sha(payload.get("tool_name"), payload.get("tool_input")), started_at(payload)
+
+        def verdict(r):
+            if r.get("kind") != "permission" or r.get("subagent"):
+                return None
+            if started is not None and started <= r.get("created_at", 0):
+                return None  # running already when the dialog opened
+            if started is None and r.get("tool_sha") != same:
+                return None  # a parallel tool can run while a dialog is open
+            return ("done", "Answered in the pane") if r.get("tool_sha") == same and event == "PostToolUse" else ("stale", ENDED)
     elif event in ("PostToolUse", "PostToolUseFailure") and not payload.get("agent_id") and claude.ask(payload):
         questions = [normalize(q) for q in claude.ask(payload)]
-        ended = lambda r: r.get("kind") == "question" and r.get("questions") == questions and not r.get("subagent")  # noqa: E731
-        to, outcome = ("done", "Answered in the pane") if event == "PostToolUse" else ("stale", "Cancelled in the pane")
+
+        def verdict(r):
+            if r.get("kind") == "question" and r.get("questions") == questions and not r.get("subagent"):
+                return ("done", "Answered in the pane") if event == "PostToolUse" else ("stale", "Cancelled in the pane")
+            return None
     else:
-        return
+        return []
+    ended = []
     for req in decisions.open_requests():
-        if (req.get("run_card") == run_card and req.get("status") == "open" and ended(req) and req.get("id") != keep
+        if (req.get("run_card") == run_card and req.get("status") == "open" and req.get("id") != keep
                 and (session is None or req.get("session") == session)
-                and (before is None or req.get("created_at", 0) <= before)):
-            decisions.transition(req["id"], ("open",), to, outcome=outcome)
+                and (before is None or req.get("created_at", 0) <= before) and (found := verdict(req))):
+            if decisions.transition(req["id"], ("open",), found[0], outcome=found[1])[1]:
+                ended.append(req["id"])
+    return ended
