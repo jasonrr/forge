@@ -773,3 +773,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## full-access-engine-record (PR #454, 2026-12-09)
 
 - A plan names `cli.main([...argv])` for a CLI test → `cli.main` takes a parsed Namespace and a context; a CLI test calls `cli.standalone([...])`.
+- A plan's Verify names a test file from memory (`tests/test_adhoc.py`) → it does not exist and the verify cannot pass; check each Verify path with `ls` when writing the plan.
