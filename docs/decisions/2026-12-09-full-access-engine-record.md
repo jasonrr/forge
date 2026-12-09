@@ -1,0 +1,79 @@
+# A Full access run has an engine record
+
+Issue #439. Builds on `docs/decisions/2026-12-08-one-answer-who-must-act.md` (PR #440), which made the engine the one place to ask who must act on a Sandboxed run and cut this part. Also read: `docs/decisions/2026-12-06-worktree-from-the-start.md` (a track's worktree), `docs/decisions/2026-11-29-forge-muster-merge.md` (the old builder, which this does not bring back: muster starts no agent here).
+
+## Problem
+
+Full access work has no engine record. Home decides its group by its own rules, from the terminal's status and the pull request (`herdr/mods/forge/model.js` `group()`, the branch for a track that is not `covered()`). That is the fault class PR #440 removed for Sandboxed runs: more than one place decides who must act. The human's principle holds here too: the engine must know the status of a run, and when it lacks a fact it must have a way to get it.
+
+## Chosen approach
+
+**The principle.** For a track with a record, `muster status --json` answers `run_state`, `actor` and `why`, and Home prints them. Home's own rules stay only for a track with no record.
+
+1. **A run, of kind Full access.** The glossary's Run becomes "one piece of work that the engine follows from start to end, Sandboxed or Full access". `status` prints one list; each run has `kind`: `sandboxed` or `full-access`. One run for each linked worktree; every session in that worktree reports to it.
+2. **Born by the first hook event.** New command `muster track --cwd <dir>` makes the card, `runs/<card>/run.json` (`kind: full-access`, repo, clone, branch, base, worktree) and `<git dir>/muster-card.json`, the link that `events.context()` already reads. It is idempotent, and it does nothing outside a linked worktree or in a repository whose dev-loop file on main lacks `routing: on`. Forge's hook calls it when a hook event finds no link. So a track from before this change, one made by Home's Start work, and a session opened by hand all get a record, with no change to a skill. The main checkout never gets one.
+3. **The agent tells the engine.** Forge's own hooks (`hooks/hooks.json` for Claude Code and Codex, the pi/omp extension) send `muster hook <event>` for: prompt and tool events (working), turn end (stopped), a question dialog or an approval that is open (asking) and closed. A hook only reports: it prints no decision, never waits, and exits 0 when muster is not installed or anything fails. It saves, per session id, the last event and the terminal's address (`$HC_TERMINAL_ID`, the herdr pane, the Orca handle). Events proved by a spike on 2026-12-09 with real sessions (claude 2.1.340, codex 0.174.0, pi 1.7.0, omp 19.4.x):
+
+   | Signal | Claude | Codex | pi | omp |
+   |---|---|---|---|---|
+   | working | UserPromptSubmit, PreToolUse | same | agent_start, tool_execution_start | same |
+   | turn ended | Stop | Stop | agent_settled | session_stop |
+   | question dialog | PermissionRequest with tool AskUserQuestion; PostToolUse closes | PreToolUse of request_user_input, then Stop | ui_prompt_start / ui_prompt_end | tool_call `ask` / tool_result |
+   | approval | PermissionRequest | PermissionRequest | not tested | tool_approval_requested / _resolved |
+   | plain-text question, death | no event | no event | no event | no event |
+
+   Codex's question tool does not wait: the question is followed by Stop, so the run stays `asking` until the next prompt event. A hook must never wait in Claude's PreToolUse (it hides the dialog). The build proves each event again with a real session of each agent; a signal that does not fire falls back to the stopped words.
+4. **One prompt line.** `hooks/routing.md` gets one line: when you need an answer from the human, ask with your question dialog tool. The spike: with the line each agent used its dialog 3 times of 3; without it Claude, Codex and omp 0 of 3. A plain-text question stays possible and reads as stopped.
+5. **The engine reads the pull request.** The sweep (`inbox.sweep`, each minute) reads the open pull request of the run's branch with the read PR #440 added, and saves draft/ready/merged/closed, the checklist count and the checks. `status` makes the read itself when the reading is missing or older than 3 minutes, as it does for checks.
+6. **The rows** (in `states.py`, with `WHY` lines; kind Full access only):
+
+   | State | When | Actor | Home group |
+   |---|---|---|---|
+   | working | any session's last event is work | session | In progress |
+   | asking | any session has an open question or approval; wins over working | human | Needs you |
+   | waiting | every session stopped, under 24 h ago | human: "the agent stopped and waits for your message" | Needs you |
+   | idle | waiting for 24 h with no event | none | In progress |
+   | ended-session | working, no event for 15 min, and the multiplexer says the terminal's agent is gone | human: "the agent's session ended" | Needs you |
+   | quiet | the same, but no multiplexer or no address | none: "quiet for N min" | In progress |
+   | ready | pull request ready, not draft, every session stopped | human, with Merge | Needs you |
+   | merged | pull request merged | cleanup | Done |
+   | ended | pull request closed unmerged with the worktree gone, or the worktree gone | none | Done |
+
+   A draft pull request adds "N of M tasks done" to `why`. A ready pull request while a session works is `working` ("the agent reviews PR #n"): the engine does not need the mode.
+7. **Merge from Home.** At `ready` the engine makes the build request itself (today only `recommend` makes one). The tap runs the existing `_merge`: same repository and branch, head unchanged, GitHub says it can merge, squash merge. A check that failed or still runs blocks the tap and names the check. It demands no review record: review is /forge:review-branch's job.
+8. **Reply and Answer from Home.** A second spike on 2026-12-09 proved each way in with real sessions; a way that failed is not built.
+   - **Reply (all four agents).** A text box in Home sends the human's text to the agent's terminal through the multiplexer, as `decisions.type_prompt` does for a Sandboxed run, with the address the hook saved. Proved: a stopped agent takes it as the next prompt; an agent that works queues it (omp interrupts its turn). Home offers Reply only when the engine's state says no dialog is open (`waiting`, `working`, `idle`, and Codex's question, which does not wait and takes the text as its answer). The engine's own state decides this, never the multiplexer's status: with pi's dialog open the multiplexer said "working", and sent text picked the wrong option. The sender must not run with `HC_TERMINAL_ID` set (hc then wraps the text in a tag).
+   - **Answer a question dialog.** Claude: the PermissionRequest hook for tool AskUserQuestion waits for the tap and returns it (the format `bridge.wait` prints today). omp: forge's extension closes the built-in ask with `pi.sendUserMessage(answer, {deliverAs: "steer"})` and must drop a pending answer when the ask's `tool_result` arrives (a late answer otherwise starts a new turn). pi: its dialog events carry no answer, so forge's pi extension registers its own ask tool that races `ctx.ui.select(..., {signal})` against the answer, and the prompt line of point 4 names that tool for pi. In all three the human's own dialog stays on screen, and the local answer wins; a late answer from Home is ignored.
+   - **Answer an approval.** Claude: the same hook, allow or deny with a message. omp: `ctx.resolveToolApproval(approvalId, "once" | "deny")`. Both proved with the local dialog usable and the local answer winning. omp's two calls were read from its binary, not from a document, so the build proves them again and the extension checks that they exist before it offers the button.
+   - **Not built.** Codex approvals from Home: its PermissionRequest hook can decide, but the local prompt is hidden while the hook waits, so the hook only reports and the human approves in the terminal. pi approvals: pi has none of its own. Another extension's dialog in pi (such as pi-ask-user): no way in; Home shows the question and opens the terminal.
+9. **Ends.** `muster launch` on a branch ends that branch's Full access run, so Home shows one row. Cleanup of a Full access run only ends the record: it never touches the worktree, the branch or the terminal.
+10. **Home.** `covered()` is already true for a run with `run_state`, so the PR #440 path prints these runs. No new rule in `model.js` beyond the Merge and Answer buttons reading requests as they do now.
+11. **Proof.** The state walk (`engine/tests/test_state_walk.py`) drives every new row through real code in the same pull request; contract fixtures carry a Full access run; `model.test.js` and web Home tests cover the groups.
+
+Mockup (Home):
+
+    NEEDS YOU
+      Full access engine record   PR #451 is ready: the merge is your decision · checks passed   [Merge]
+      Fix web Home tap            the agent asks you: Which color? (Red · Blue)                   [Red] [Blue] [Open]
+      Send-back walk              the agent stopped and waits for your message                    [Reply] [Open]
+    IN PROGRESS
+      One answer follow-up        an agent is working · 3 of 7 tasks done
+      Old glossary idea           idle for 2 days
+    DONE
+      Check name escaped          merged · PR #449
+
+**The cost, accepted by the human on 2026-12-09.** This is a second copy of state for Full access work: the conversation and GitHub hold the truth, and the engine holds a copy that hooks keep fresh. Each forge session runs a short hook on each event. A record whose hooks stop goes to quiet, ended-session or idle, never stays working. Codex shows "Hooks need review" one time after each change to forge's hook file.
+
+## Cut and why
+
+- A record for work outside a linked worktree, or in a repository without `routing: on`: nothing names it a track. Home keeps its rules for it, and for a machine with no muster (`AGENTS.md`: the forge side works with no engine installed).
+- An engine read of the terminal for working/asking: the hooks give it on every multiplexer and on none. The multiplexer is asked one thing only: is the agent gone.
+- Chat messages for a Full access run: the multiplexer notifies already, and one at each turn end is noise.
+- Keys pressed in a terminal to answer a dialog: it worked 3 of 3 for pi, but text sent to an open dialog picked a wrong option or approved a command in three agents, so nothing is ever typed into an open dialog.
+- Release tracking after a Full access merge: the run ends at merged; a Sandboxed run keeps its Release request.
+- A review gate on Merge: the engine cannot see /forge:review-branch, and a guess would be a second decider.
+- The mode in the record: ready + working covers yolo without it.
+
+## Open questions
+
+Deferred, each with an issue: Codex approvals from Home, where the waiting hook hides the local prompt (#450); a dialog of another pi extension (#451); chat messages for asking and ready (#452); release tracking for a Full access merge (#453).
