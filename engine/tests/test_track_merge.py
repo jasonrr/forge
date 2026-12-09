@@ -109,6 +109,19 @@ def test_a_merged_pull_request_ends_the_request(gh):
     assert "MERGED" in decisions.obsolete(req)
 
 
+def test_a_request_that_no_longer_stands_makes_the_next_sweep_read_the_pull_request_again(gh, monkeypatch):
+    sweep()
+    (req,) = builds()
+    gh.pr["state"] = "MERGED"
+    assert "MERGED" in decisions.obsolete(req)
+    assert track.pr_of(CARD)["at"] == 0
+    lists = []
+    monkeypatch.setattr(core, "run", lambda argv, **kw: lists.append(argv) or gh(argv) if argv[:3] == ["gh", "pr", "list"] else gh(argv, **kw))
+    sweep(NOW + 1)
+    assert len(lists) == 1 and track.pr_of(CARD)["state"] == "merged"
+    assert len(builds()) == 1
+
+
 def test_the_tap_on_a_merged_pull_request_makes_the_next_sweep_read_it_again(gh, monkeypatch):
     sweep()
     (req,) = builds()

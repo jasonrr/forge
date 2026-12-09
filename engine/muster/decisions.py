@@ -364,6 +364,10 @@ def obsolete(req):
             except (OSError, ValueError, core.CommandError) as caught:  # kept open: the next check posts it
                 core.log("decisions", f"{req['id']}: no review card for the moved head yet: {caught}")
                 return None
+        if why and req["run"].get("kind") == "full-access":
+            from . import track  # lazy: track imports this module
+
+            track.reread(req["run_card"])
         if not why and checked:
             try:
                 reading(req, pr)
