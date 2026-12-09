@@ -765,3 +765,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A Home row's key is its worktree path while the worktree is there and its run card after → cleanup removing a merged run's worktree changes the key under an open Answer block; state that must stay with a run follows the card (`askKey`), never the row key.
 - Keying every run row by its card to make the key stable → two clones that hold the run's branch get one key, and web Home's POST /next acts on the first; a row key must stay one per drawn row.
+
+## publish-codex-list-hangs (2026-12-08)
+
+- `codex plugin list` with no `-m` also reads its remote marketplaces over the network → it took minutes and `scripts/publish.sh` looked hung after the Claude Code update; name the marketplace (`-m forge`, 50 ms) in any script that only asks about forge.

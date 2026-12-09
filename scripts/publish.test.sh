@@ -5,6 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"; root="$here/.."
 t="$(mktemp -d "${TMPDIR:-/tmp}/forge.XXXXXX")"; trap 'rm -rf "$t"' EXIT
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 mkdir "$t/bin"; for c in claude codex omp herdr-app; do printf '#!/bin/sh\nexit 0\n' > "$t/bin/$c"; chmod +x "$t/bin/$c"; done
+printf '#!/bin/sh\necho "$*" >> "%s"\n' "$t/codex" > "$t/bin/codex"
 export PATH="$t/bin:$PATH" REC="$t/rec"
 
 git init -q --bare -b main "$t/origin.git"
@@ -22,6 +23,7 @@ publish() { bash scripts/publish.sh "$@" >/dev/null 2>&1; }
 
 commit README; git push -q origin main; rm -f "$REC"
 publish; [ "$(prod)" = "$(git rev-parse HEAD)" ]; [ ! -e "$REC" ]
+grep -qx 'plugin list -m forge' "$t/codex" # without -m, codex also reads its remote marketplaces over the network: minutes (2026-12-08)
 
 commit engine/muster/core.py; git push -q origin main
 publish; [ "$(prod)" = "$(git rev-parse HEAD)" ]
