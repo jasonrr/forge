@@ -1,0 +1,151 @@
+"""track.hooked: the hook events of a session reach the record, one file per session."""
+import io
+import json
+import threading
+import time
+
+import pytest
+
+import muster.bridge as bridge
+import muster.events as events
+import muster.progress as progress
+import muster.track as track
+from tests.test_events import ns
+from tests.test_redact import KEYS
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_track import tree  # noqa: F401 - fixture
+
+
+@pytest.fixture
+def card(board, tree):  # noqa: F811
+    track.make(tree["wt"])
+    return {"card": track.make(tree["wt"]), "cwd": str(tree["wt"])}
+
+
+def hook(monkeypatch, card, event, **payload):
+    payload.setdefault("cwd", card["cwd"])
+    payload.setdefault("session_id", "s1")
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
+    return events.hook(ns(event))
+
+
+def saved(card, name="s1"):
+    return json.loads((track.session_dir(card["card"]) / f"{name}.json").read_text())
+
+
+QUESTION = {"hook_event_name": "PermissionRequest", "tool_name": "AskUserQuestion", "tool_input": {
+    "questions": [{"question": "Which color?", "options": [{"label": "Red"}, {"label": "Blue"}]}]}}
+
+
+def test_prompt_works_and_ask_asks(card, monkeypatch):
+    assert hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit") == 0
+    assert saved(card)["state"] == "working"
+    hook(monkeypatch, card, "ask", **QUESTION)
+    assert saved(card)["state"] == "asking"
+    assert saved(card)["ask"] == {"kind": "question", "text": "Which color?", "options": ["Red", "Blue"],
+                                  "nowait": False, "tool": "AskUserQuestion"}
+    assert [s["state"] for s in track.sessions(card["card"])] == ["asking"]
+
+
+def test_an_approval_names_the_tool_and_command(card, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "touch x"})
+    assert saved(card)["ask"]["kind"] == "approval"
+    assert saved(card)["ask"]["text"] == "Bash: touch x"
+
+
+def test_a_nowait_ask_survives_stop_and_a_prompt_ends_it(card, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PostToolUse", tool_name="request_user_input_async", tool_input={})
+    assert saved(card)["state"] == "asking" and saved(card)["ask"]["nowait"] is True
+    hook(monkeypatch, card, "stop")
+    assert saved(card)["state"] == "asking"
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit")
+    assert saved(card)["state"] == "working" and saved(card)["ask"] is None
+
+
+def test_a_ready_made_ask_is_kept_as_given(card, monkeypatch):
+    hook(monkeypatch, card, "ask", ask={"kind": "question", "text": "T", "options": []})
+    assert saved(card)["ask"] == {"kind": "question", "text": "T", "options": [], "nowait": False, "tool": None}
+
+
+def test_stop_and_session_end_stop(card, monkeypatch):
+    hook(monkeypatch, card, "ask", **QUESTION)
+    hook(monkeypatch, card, "stop")
+    assert saved(card)["state"] == "stopped"
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit")
+    hook(monkeypatch, card, "session-end")
+    assert saved(card)["state"] == "stopped" and saved(card)["ask"] is None
+
+
+def test_an_older_event_changes_nothing_and_a_missing_at_is_now(card, monkeypatch):
+    hook(monkeypatch, card, "prompt", at=100.0)
+    hook(monkeypatch, card, "stop", at=50.0)
+    assert saved(card)["state"] == "working" and saved(card)["at"] == 100.0
+    hook(monkeypatch, card, "stop")
+    assert saved(card)["state"] == "stopped" and abs(saved(card)["at"] - time.time()) < 60
+
+
+def test_agent_and_address_are_kept(card, monkeypatch):
+    hook(monkeypatch, card, "prompt", agent="claude", address={"multiplexer": "herdr-core", "pane": "t22q"})
+    hook(monkeypatch, card, "stop")
+    assert saved(card)["agent"] == "claude"
+    assert saved(card)["address"] == {"multiplexer": "herdr-core", "pane": "t22q"}
+
+
+def test_a_secret_in_the_ask_is_not_saved(card, monkeypatch):
+    secret = KEYS["anthropic"]
+    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash",
+         tool_input={"command": f'curl -H "Authorization: Bearer {secret}"'})
+    assert secret not in (track.session_dir(card["card"]) / "s1.json").read_text()
+
+
+def test_a_parallel_tool_ending_keeps_the_dialog_open(card, monkeypatch):
+    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Read")
+    assert saved(card)["state"] == "asking"
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash")
+    assert saved(card)["state"] == "working"
+    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit")
+    assert saved(card)["state"] == "working"
+    hook(monkeypatch, card, "ask", ask={"kind": "question", "text": "T", "options": []})
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Read")
+    assert saved(card)["state"] == "working"
+
+
+def test_overlapping_calls_wait_for_the_lock(card, monkeypatch):
+    import fcntl
+    path = track.session_dir(card["card"]) / "s1.json.lock"
+    link = {"card": card["card"]}
+    with open(path, "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        thread = threading.Thread(target=track.hooked, args=(link, "prompt", {"session_id": "s1"}))
+        thread.start()
+        thread.join(0.3)
+        assert thread.is_alive() and not (track.session_dir(card["card"]) / "s1.json").exists()
+    thread.join(5)
+    assert saved(card)["state"] == "working"
+
+
+def test_session_ids_become_file_names(card, monkeypatch):
+    import hashlib
+    hook(monkeypatch, card, "prompt", session_id=None)
+    assert saved(card, "unknown")["state"] == "working"
+    hook(monkeypatch, card, "prompt", session_id="../x/y")
+    assert saved(card, hashlib.sha256(b"../x/y").hexdigest())["state"] == "working"
+
+
+def test_events_hook_does_no_sandboxed_work_for_this_kind(card, monkeypatch):
+    def boom(*a, **k):
+        raise AssertionError("called")
+    for target in (bridge.wait, bridge.settle, progress.hooked, events.open_wait):
+        monkeypatch.setattr(target.__module__ and __import__(target.__module__, fromlist=["x"]), target.__name__, boom)
+    for event in ("permission", "prompt", "notification", "stop"):
+        assert hook(monkeypatch, card, event) == 0
+    monkeypatch.setattr(track, "hooked", boom)
+    assert hook(monkeypatch, card, "prompt") == 0
+
+
+def test_a_card_less_ask_prints_nothing(monkeypatch, capsys, tmp_path):
+    monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"cwd": str(tmp_path)})))
+    assert events.hook(ns("ask")) == 0
+    assert capsys.readouterr().out == ""

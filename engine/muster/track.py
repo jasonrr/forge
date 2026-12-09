@@ -1,9 +1,12 @@
 """A Full access run's record: one run.json of kind full-access for a linked worktree, made by `muster track`."""
 import fcntl
+import hashlib
 import json
+import re
+import time
 from pathlib import Path
 
-from . import core, launcher, runs
+from . import core, launcher, redact, runs
 
 KIND = "full-access"
 
@@ -14,6 +17,76 @@ def is_ours(run):
 
 def session_dir(card):
     return runs.run_dir(card) / "sessions"
+
+
+def sessions(card):
+    """Every readable session file of the card's run."""
+    found = []
+    for path in sorted(session_dir(card).glob("*.json")):
+        try:
+            found.append(json.loads(path.read_text()))
+        except (OSError, ValueError):
+            continue
+    return found
+
+
+def session_name(payload):
+    name = str(payload.get("session_id") or "unknown")
+    return hashlib.sha256(name.encode()).hexdigest() if re.search(r"/|\.\.", name) else name
+
+
+def ask_of(payload):
+    """The ask this event opens, as the session file keeps it."""
+    given = payload.get("ask")
+    if isinstance(given, dict):
+        return {"kind": given.get("kind"), "text": redact.secrets(given.get("text"))[:300],
+                "options": [redact.secrets(o) for o in given.get("options") or []],
+                "nowait": given.get("nowait") is True, "tool": None}
+    tool, spec = payload.get("tool_name"), payload.get("tool_input")
+    spec = spec if isinstance(spec, dict) else {}
+    questions = spec.get("questions")
+    nowait = payload.get("hook_event_name") == "PostToolUse"
+    if isinstance(questions, list) and questions and isinstance(questions[0], dict):
+        first = questions[0]
+        text, kind = first.get("question"), "question"
+        options = [o.get("label") for o in first.get("options") or [] if isinstance(o, dict)]
+    else:
+        detail = spec.get("command") or (json.dumps(spec) if spec else "")
+        text, kind, options = f"{tool}: {detail}", "approval", []
+    return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options],
+            "nowait": nowait, "tool": None if nowait else tool}
+
+
+def hooked(link, event, payload):
+    """Record one hook event of one session of the run; always 0."""
+    path = session_dir(link["card"]) / f"{session_name(payload)}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            saved = json.loads(path.read_text())
+        except (OSError, ValueError):
+            saved = {"state": "stopped", "at": 0, "agent": None, "address": None, "ask": None, "gone": False}
+        at = float(payload.get("at") or time.time())
+        if at < saved["at"]:
+            return 0
+        saved["at"] = at
+        saved["agent"] = payload.get("agent") or saved["agent"]
+        saved["address"] = payload.get("address") or saved["address"]
+        ask = saved["ask"]
+        if event == "prompt":
+            if not (saved["state"] == "asking" and ask and ask.get("tool") and payload.get("hook_event_name") == "PostToolUse"
+                    and payload.get("tool_name") != ask["tool"]):  # a parallel tool ended: the dialog is still open
+                saved.update(state="working", ask=None, gone=False)
+        elif event == "ask":
+            saved.update(state="asking", ask=ask_of(payload))
+        elif event == "stop":
+            if not (saved["state"] == "asking" and ask and ask.get("nowait")):
+                saved["state"] = "stopped"
+        elif event == "session-end":
+            saved.update(state="stopped", ask=None)
+        core.save_json(path, saved)
+    return 0
 
 
 def git(cwd, *args):

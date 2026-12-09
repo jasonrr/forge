@@ -50,7 +50,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import bridge, cards, claude, config, core, decisions, launcher, progress
+from . import bridge, cards, claude, config, core, decisions, launcher, progress, track
 from .cards import expect, status  # this module's callers read them here
 
 STALE_CLAIM = 120  # s: an empty wait marker this old is from a hook killed at its 30 s timeout
@@ -499,6 +499,14 @@ def hook(args):
             return 1
         return 0
     git_dir, link = found
+    if link.get("kind") == track.KIND:  # a Full access run: its sessions are only reported, never waited on
+        try:
+            track.hooked(link, event, payload)
+        except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
+            log(f"track {event}: {' '.join(str(caught).split())}")
+        return 0
+    if event == "ask":
+        return 0
     if claude.asked_by_shell(event, payload) and not core.adapter(link.get("agent_kind") or "claude").DIALOG:
         return 0  # the agent's own ask command finished: no answer, its wait card stays open
     progress.hooked(link.get("card"), event, payload)  # the status message's evidence; never raises

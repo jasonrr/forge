@@ -58,7 +58,7 @@ def setup(parser):
         "--once", action="store_true", help="standalone: do not flush again half a minute later")
     p = sub.add_parser("hook", help="agent hook entry point; reads the hook payload on stdin")
     p.add_argument("event", choices=["notification", "prompt", "session-end", "stop", "done", "propose", "permission",
-                                       "duplicate"])
+                                       "duplicate", "ask"])
     p.add_argument("url", nargs="?", help="done: the pull request URL; propose: the design file; "
                                           "duplicate: the held report's issue number")
     p.add_argument("verdict", nargs="?", choices=["same", "different"], help="duplicate: your evaluation")
