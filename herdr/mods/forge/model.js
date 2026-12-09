@@ -544,7 +544,7 @@ export function homeRow(lane, it, now = Date.now()) {
   }
   if (it.draft) return { key: `draft:${it.on ?? ""}:${it.root}:${it.slug}`, lane, dense: false, tone: "idle", icon: "circle-dashed", ref: null, title: humanize(it.slug), meta: meta("draft on main", it.plan ? "plan written" : it.design ? "design written" : null), url: null };
   const key = `t:${it.on ?? ""}:${it.path ?? it.pr?.url}`, title = it.pr?.title ?? humanize(it.slug), url = it.pr?.url ?? null;
-  if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta(["merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release)), url };
+  if (lane === "done") return { key, lane, dense: true, tone: "done", icon: "circle-check", ref: it.pr ? `#${it.pr.number}` : null, title, meta: meta([covered(it.run) && it.pr?.state !== "MERGED" ? it.run.why || it.run.text : "merged", age(it.at, now)].filter(Boolean).join(" "), releaseWord(it.release)), url }; // a covered run can be Done with nothing merged: print the engine's words
   if (it.run) {
     const cov = covered(it.run), ask = cov ? it.run.actor === "human" : it.requests?.length || it.run.state === "waiting" || it.run.blocked, busy = cov ? ACTS.has(it.run.actor) : RUN_FLIGHT.has(it.run.state);
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"

@@ -651,6 +651,15 @@ test("covered run: live is Done and shown once (#428)", () => {
   const g = homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [t], drafts: [] }], merged: [row], muster: {}, now: Date.parse("2026-11-02T12:00:00Z") });
   assert.deepEqual(g.flatMap((x) => x.items.map((i) => [x.key, i.pr?.url])).filter(([, u]) => u === merged.url), [["done", merged.url]]);
 });
+test("covered run: Done without a merged pull request does not say merged", () => {
+  const now = Date.parse("2026-11-02T12:00:00Z");
+  const t = covTr({ prs: [OPEN] }, { runState: "dismissed", actor: null, state: "dismissed", why: "dismissed by you" });
+  assert.equal(t.group, "done");
+  const meta = homeRow("done", t, now).meta;
+  assert.ok(!meta.includes("merged") && meta.includes("dismissed by you"), meta);
+  const m = { ...OPEN, state: "MERGED" };
+  assert.ok(homeRow("done", { ...t, pr: m }, now).meta.includes("merged"));
+});
 test("covered run: runLine prints the engine's text and adds no reviewed segment", () => {
   const text = "🟡 Your decision: PR #424 · Bean reviewed it · reviewed: merge · the check engine did not pass";
   const run = { ...COV, runState: "recommended", actor: "human", text };
