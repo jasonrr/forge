@@ -276,11 +276,44 @@ def state(run_card, now, waits, ref, archived, got=None):
     return "working", f"{WORKING}last activity {ago(tool, now)}", False
 
 
+def build_request(run_card):
+    """The run's open or answered build request (its reviewed pull request's), or None."""
+    from . import decisions  # lazy: decisions imports progress
+
+    return next((r for r in decisions.for_run_card(run_card)
+                 if r.get("kind") == "build" and r.get("status") in ("open", "answered")), None)
+
+
+def checks_tail(req, now):
+    """(reading, tail) for a build request or None. reading is decisions.checks_of(req) or {}. tail is "" for no
+    reading or a passed one, else " · checks running" or " · <result>", plus " (read HH:MM)" when the reading is
+    10 min old or more. told() adds the tail to the run's text and why_line() to its why, so the two agree (#442)."""
+    from . import decisions  # lazy: decisions imports progress
+
+    c = (decisions.checks_of(req) if req else None) or {}
+    if c.get("result") in (None, "passed"):
+        return c, ""
+    tail = " · checks running" if c["result"] == "running" else f" · {c['result']}"
+    if now - c.get("at", now) >= 600:
+        tail += f" (read {hm(c['at'])})"
+    return c, tail
+
+
+def why_line(state, actor, run_card, now):
+    """status's why for a covered run: the table's line (states.why), and at recommended the check words of the run's
+    build request, the same words told() puts in the text. None for a pair the table lacks."""
+    from . import states  # lazy: states imports this module's neighbours
+
+    line = states.why(state, actor)
+    if line is None or state != "recommended":
+        return line
+    return line + checks_tail(build_request(run_card), now)[1]
+
+
 def told(got, run_card, now, waits, m, read, rel, who):
     """(key, text, final) for a run the state table places (states.check's tuple `got`): its words follow the table's
     state and who acts, not file times. A pair the table lacks gets the state's name and its one-line reason."""
     from . import (
-        decisions,  # lazy: decisions imports progress
         release,  # lazy: release imports decisions, which imports progress
         states,  # lazy: states imports this module's neighbours
     )
@@ -295,15 +328,10 @@ def told(got, run_card, now, waits, m, read, rel, who):
         first, counts = min(t for t, _ in waits), collections.Counter(w for _, w in waits)
         what = ", ".join(w if n == 1 else f"{n} {w}s" for w, n in counts.items())
         decision = f"🟡 Your decision: {what} · since {hm(first)}"
-    req = next((r for r in decisions.for_run_card(run_card)
-                if r.get("kind") == "build" and r.get("status") in ("open", "answered")), None)
+    req = build_request(run_card)
     rec = (req or {}).get("recommended")
-    reviewed = f" · reviewed: {rec}" if rec else ""
-    c = (decisions.checks_of(req) if req else None) or {}
-    if c.get("result") not in (None, "passed"):
-        reviewed += " · checks running" if c["result"] == "running" else f" · {c['result']}"
-        if now - c.get("at", now) >= 600:
-            reviewed += f" (read {hm(c['at'])})"
+    c, tail = checks_tail(req, now)
+    reviewed = (f" · reviewed: {rec}" if rec else "") + tail
     if actor == "human" and decision and state in HELD_BY_OTHERS:
         return f"{state}:{len(waits)}:{first}", decision, False
     if state == "asking" and actor == "coordinator":

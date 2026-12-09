@@ -493,3 +493,44 @@ def test_state_uses_the_table_for_a_covered_run():
     assert progress.state(L, NOW, [], None, False)[0] == "turn"
     assert progress.state(L, NOW, [], None, False, got=("working", "session", None, {}, 0.0))[0] == "working"
     assert progress.state(L, NOW, [], None, False, got=(None, None, "illegal", {}, 0.0))[0] == "turn"
+
+
+def test_checks_tail_gives_the_words_of_a_reading(monkeypatch):
+    req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "head": "abc"}
+    for result, at, tail in (("the check engine did not pass", NOW, " · the check engine did not pass"),
+                             ("running", NOW, " · checks running"),
+                             ("passed", NOW, ""),
+                             (None, NOW, ""),
+                             ("running", NOW - 600, f" · checks running (read {hm(NOW - 600)})")):
+        monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: (
+            {"head": "abc", "result": result, "at": at} if result else None))
+        reading, got = progress.checks_tail(req, NOW)
+        assert got == tail and reading == ({"head": "abc", "result": result, "at": at} if result else {})
+    assert progress.checks_tail(None, NOW) == ({}, "")
+
+
+def test_build_request_is_the_open_or_answered_build_request(monkeypatch):
+    reqs = [{"id": "q", "kind": "question", "status": "open"}, {"id": "b0", "kind": "build", "status": "done"},
+            {"id": "b1", "kind": "build", "status": "answered"}]
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: reqs)
+    assert progress.build_request(L)["id"] == "b1"
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: reqs[:2])
+    assert progress.build_request(L) is None
+
+
+def test_why_line_carries_the_same_check_words_as_the_text(monkeypatch):
+    req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "recommended": "merge", "head": "abc"}
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])
+    for result, at in (("the check engine did not pass", NOW), ("running", NOW), ("the check engine did not pass", NOW - 900)):
+        monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: {"head": "abc", "result": result, "at": at})
+        tail = progress.checks_tail(req, NOW)[1]
+        assert tail
+        for actor, build in (("human", "open"), ("engine", "waiting")):
+            line = progress.why_line("recommended", actor, L, NOW)
+            assert line == states.why("recommended", actor) + tail
+            _, text, _ = told(("recommended", actor, None, {"build": build}, 0.0))
+            assert text.endswith(tail)
+    assert progress.why_line("working", "session", L, NOW) == states.why("working", "session")  # no tail off recommended
+    assert progress.why_line("recommended", "agent", L, NOW) is None  # a pair the table lacks stays None
+    monkeypatch.setattr(decisions, "checks_of", lambda r: {"head": "abc", "result": "passed", "at": NOW})
+    assert progress.why_line("recommended", "human", L, NOW) == states.why("recommended", "human")
