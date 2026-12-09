@@ -220,3 +220,117 @@ def track(args):
     except Exception as error:  # noqa: BLE001 - a hook must exit 0 and never block the agent
         core.log("track", f"{args.cwd}: {error}")
     return 0
+
+
+TASK = re.compile(r"^- \[[ xX]\] T\d+\b", re.MULTILINE)
+READ_PR = "number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,body"
+
+
+def read_pr(run, now, force=False):
+    """(reading, asked). The run's pull request, read from GitHub and saved in runs/<card>/pr.json when there is no
+    reading or it is older than decisions.CHECKS_OLD (or force). A failed read keeps the old reading and notes the try."""
+    from . import decisions  # lazy: decisions imports runs
+
+    card, saved = run["card"], pr_of(run["card"])
+    fresh = now - max(saved.get("at") or 0, saved.get("tried") or 0) < decisions.CHECKS_OLD
+    if not decisions.ASK_GITHUB or (fresh and not force):
+        return saved, 0
+    path = runs.run_dir(card) / "pr.json"
+    try:
+        found = json.loads(core.run(["gh", "pr", "list", "--repo", run["repo"], "--head", run["branch"], "--state", "all",
+                                     "--limit", "10", "--json", READ_PR], timeout=decisions.CHECKS_WAIT))
+        ours = [p for p in found if p.get("headRefName") == run["branch"] and p.get("baseRefName") == run["base"]
+                and not p.get("isCrossRepository")]
+        pick = max([p for p in ours if p["state"] == "OPEN"] or ours, key=lambda p: p["number"], default=None)
+        if pick is None:
+            got = {"at": now, "state": "none"}
+        else:
+            lines = TASK.findall(pick.get("body") or "")
+            got = {"at": now, "state": "merged" if pick["state"] == "MERGED" else "closed" if pick["state"] == "CLOSED"
+                   else "draft" if pick.get("isDraft") else "ready", "number": pick["number"], "url": pick["url"],
+                   "head": pick.get("headRefOid"), "done": sum("[ ]" not in x for x in lines), "total": len(lines)}
+        core.save_json(path, got)
+        return got, 1
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, core.CommandError) as error:
+        core.log("track", f"{card}: pull request unreadable: {error}")
+    try:
+        core.save_json(path, {**saved, "tried": now})
+    except OSError as error:
+        core.log("track", f"{card}: pull request try not saved: {error}")
+    return saved, 1
+
+
+def records():
+    """(card, run) of every live Full access run record."""
+    for file in sorted(runs.runs_dir().glob("*/run.json")):
+        try:
+            run = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(run, dict) and is_ours(run) and not run.get("retired"):
+            yield file.parent.name, run
+
+
+def fill(now, most):
+    """Read the pull request of each Full access run until `most` reads have asked GitHub."""
+    asked = 0
+    for card, run in records():
+        if asked >= most:
+            break
+        try:
+            asked += read_pr(run, now)[1]
+        except Exception as error:  # noqa: BLE001 - one broken record must not hide the others
+            runs.log(f"{card} status pull request: {error}")
+
+
+def end(card, reason):
+    """Archive the card of a run that is over. Removes nothing outside runs/<card>/: no worktree, branch or terminal."""
+    from . import cleanup, decisions  # lazy: both import runs
+
+    cleanup.mark_retired(card, reason)
+    decisions.stale_others(card, ("build",), None, "the run ended")
+    if launcher.card_status(card) != "archived":
+        core.kanban("archive", card)
+    cleanup.mark_retired(card, reason, archived=True)
+
+
+def gone(card, path, now):
+    """Mark one session file gone when its agent no longer answers; any error leaves it as it is."""
+    from . import multiplexers  # lazy: multiplexers imports core only, but keeps the top of this module small
+
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        saved = json.loads(path.read_text())
+        address = saved.get("address")
+        if (saved.get("state") not in ("working", "asking") or saved.get("gone") or now - (saved.get("at") or 0) < QUIET
+                or not isinstance(address, dict)):
+            return
+        try:
+            if multiplexers.get(address["multiplexer"]).agent(address["pane"]) is not None:
+                return
+        except Exception as error:  # noqa: BLE001 - an adapter that cannot tell (orca) is "no change"
+            runs.log(f"{card} session check: {error}")
+            return
+        saved["gone"] = True
+        core.save_json(path, saved)
+
+
+def sweep(now=None):
+    """For each live Full access run: read its pull request, ask whether a quiet agent is gone, and end the run
+    when its worktree is gone. One broken run never stops the next."""
+    now = time.time() if now is None else now
+    for card, run in records():
+        try:
+            if launcher.card_status(card) == "archived":
+                continue
+            read_pr(run, now)
+            for path in sorted(session_dir(card).glob("*.json")):
+                try:
+                    gone(card, path, now)
+                except (OSError, ValueError, KeyError) as error:
+                    runs.log(f"{card} session {path.name}: {error}")
+            if not Path(run.get("worktree") or "").is_dir():
+                with launcher.launch_lock(runs.run_dir(card)):
+                    end(card, "worktree gone")
+        except Exception as error:  # noqa: BLE001 - a hook-fed record can be anything
+            runs.log(f"{card} track sweep: {error}")

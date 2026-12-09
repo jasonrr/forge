@@ -333,6 +333,12 @@ def flush(args=None):
             states.sweep()
         except Exception as error:  # noqa: BLE001 - the state check never stops a flush
             log(f"state check: {error}")
+        try:
+            from . import track  # lazy: track imports runs
+
+            track.sweep()
+        except Exception as error:  # noqa: BLE001 - the Full access sweep never stops a flush
+            log(f"track sweep: {error}")
     from . import release  # lazy: release imports runs
 
     release.tick()  # never raises; in a repo with no rule set it reads local files only

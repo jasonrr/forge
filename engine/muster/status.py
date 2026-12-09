@@ -118,13 +118,14 @@ def fill_checks(now):
                 asked += decisions.read_checks(req, now)[1]
             except runs.ERRORS as error:
                 runs.log(f"{req.get('id')} status checks: {error}")
+    return asked
 
 
 def snapshot(now=None):
     from . import states  # lazy: states imports status
 
     now = time.time() if now is None else now
-    fill_checks(now)
+    track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
     live = cards()
     known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
     board, requests = {c["id"]: c for c in live}, states.grouped()
