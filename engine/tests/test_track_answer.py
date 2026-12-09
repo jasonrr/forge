@@ -1,0 +1,128 @@
+"""A dialog of a Full access run is held as a request; Home's answer is printed as the hook's decision."""
+import json
+import os
+import signal
+import threading
+import time
+
+import pytest
+
+from muster import bridge, cli, config, decisions
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_track import tree  # noqa: F401 - fixture
+from tests.test_track_sessions import QUESTION, card, hook, saved  # noqa: F401 - fixtures
+
+BASH = {"hook_event_name": "PermissionRequest", "tool_name": "Bash", "tool_input": {"command": "touch x"}}
+
+
+@pytest.fixture(autouse=True)
+def fast(standalone_home, monkeypatch):
+    config.load_file()
+    monkeypatch.setattr(bridge, "POLL", 0.01)
+    monkeypatch.setattr(bridge, "ALIVE_EVERY", 0.02)
+    bridge.TERMINATED.clear()
+    mine = signal.getsignal(signal.SIGTERM)
+    yield
+    signal.signal(signal.SIGTERM, mine)
+
+
+def when_open(act, polls=0):
+    """A thread that calls act(request) once a request is open (and has stayed so for `polls` more looks)."""
+    def go():
+        for _ in range(500):
+            found = decisions.open_requests()
+            if found:
+                for _ in range(polls):
+                    time.sleep(0.02)
+                return act(found[0])
+            time.sleep(0.01)
+    thread = threading.Thread(target=go)
+    thread.start()
+    return thread
+
+
+def answer(*argv):
+    return when_open(lambda req: cli.standalone(["decisions", "answer", req["id"], *argv]))
+
+
+def printed(capsys):
+    text = capsys.readouterr().out
+    return [json.loads(line) for line in text.splitlines() if line.startswith("{")]  # `decisions answer` prints too
+
+
+def decided(capsys):
+    [line] = printed(capsys)
+    assert line["hookSpecificOutput"]["hookEventName"] == "PermissionRequest"
+    return line["hookSpecificOutput"]["decision"]
+
+
+def test_a_question_is_a_request_and_its_answer_is_printed(card, monkeypatch, capsys):
+    seen = {}
+
+    def act(req):
+        seen.update(req=req, state=saved(card)["state"])
+        cli.standalone(["decisions", "answer", req["id"], "--choice", "Red"])
+
+    thread = when_open(act)
+    assert hook(monkeypatch, card, "permission", **QUESTION) == 0
+    thread.join()
+    req = seen["req"]
+    assert seen["state"] == "asking"
+    assert req["kind"] == "question" and req["run_card"] == card["card"] and req["run"]["kind"] == "full-access"
+    assert req["choices"] == [["Red", "Blue"]] and req["session"] == "s1"
+    assert decided(capsys) == {"behavior": "allow", "updatedInput": {
+        **QUESTION["tool_input"], "answers": {"Which color?": "Red"}}}
+
+
+def test_an_approval_is_allowed(card, monkeypatch, capsys):
+    seen = {}
+    thread = when_open(lambda req: (seen.update(req=req), cli.standalone(["decisions", "answer", req["id"], "--allow"])))
+    hook(monkeypatch, card, "permission", **BASH)
+    thread.join()
+    assert seen["req"]["kind"] == "permission" and "Claude" not in seen["req"]["card"]["why"]
+    assert decided(capsys) == {"behavior": "allow"}
+
+
+def test_an_approval_is_denied_with_a_message(card, monkeypatch, capsys):
+    thread = answer("--deny", "--message", "no")
+    hook(monkeypatch, card, "permission", **BASH)
+    thread.join()
+    assert decided(capsys) == {"behavior": "deny", "message": "no"}
+
+
+def test_a_permission_is_never_denied_on_a_deadline(card, monkeypatch, capsys):
+    monkeypatch.setattr(bridge, "PERMISSION_DEADLINE", 0)
+    states = []
+    thread = when_open(lambda req: (states.append(decisions.load(req["id"])["status"]),
+                                    os.kill(os.getpid(), signal.SIGTERM)), polls=5)
+    hook(monkeypatch, card, "permission", **BASH)
+    thread.join()
+    assert states == ["open"] and printed(capsys) == []
+    assert decisions.for_run_card(card["card"])[0]["status"] == "stale"
+
+
+def test_a_subagents_prompt_is_reported_not_held(card, monkeypatch, capsys):
+    assert hook(monkeypatch, card, "permission", agent_id="a1", **BASH) == 0
+    assert saved(card)["state"] == "asking" and decisions.open_requests() == [] and printed(capsys) == []
+
+
+def test_a_prompt_ends_only_its_own_sessions_requests(card, monkeypatch):
+    req = decisions.create("question", card["card"], session="s1", run={"kind": "full-access"}, questions=[])
+    hook(monkeypatch, card, "prompt", session_id="s2", hook_event_name="UserPromptSubmit")
+    assert decisions.load(req["id"])["status"] == "open"
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit")
+    assert decisions.load(req["id"])["status"] == "stale"
+
+
+def test_answering_in_the_terminal_ends_the_request(card, monkeypatch):
+    questions = [bridge.normalize(q) for q in QUESTION["tool_input"]["questions"]]
+    req = decisions.create("question", card["card"], session="s1", questions=questions)
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="AskUserQuestion",
+         tool_input=QUESTION["tool_input"])
+    done = decisions.load(req["id"])
+    assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
+
+
+def test_an_ask_event_makes_no_request(card, monkeypatch):
+    assert hook(monkeypatch, card, "ask", **QUESTION) == 0
+    assert decisions.open_requests() == []

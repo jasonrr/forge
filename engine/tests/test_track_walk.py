@@ -6,7 +6,9 @@ story reads each state through `status.snapshot()`. test_every_row_was_walked fa
 import io
 import json
 import os
+import signal
 import subprocess
+import threading
 import time
 
 import pytest
@@ -123,6 +125,28 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert seen(card, "asking", "human")["reply"] is False
     replies(mux, card, None)
     hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
+    seen(card, "working", "session")
+
+    looked = {}
+
+    def tap_it():  # the human, in Home: look at the run, then tap the request
+        for _ in range(500):
+            if decisions.open_requests():
+                looked["run"] = seen(card, "asking", "human")
+                looked["requests"] = [r for r in status.snapshot()["requests"] if r.get("run_card") == card]
+                return cli.standalone(["decisions", "answer", decisions.open_requests()[0]["id"], "--choice", "Red"])
+            time.sleep(0.01)
+
+    mine = signal.getsignal(signal.SIGTERM)  # bridge.wait takes SIGTERM for the process
+    tapper = threading.Thread(target=tap_it)
+    tapper.start()
+    capsys.readouterr()
+    hook(monkeypatch, wt, "permission", "s1", address=ADDRESS, **QUESTION)
+    tapper.join()
+    signal.signal(signal.SIGTERM, mine)
+    assert looked["run"] and len(looked["requests"]) == 1
+    assert '"behavior": "allow"' in capsys.readouterr().out
+    hook(monkeypatch, wt, "prompt", "s1", hook_event_name="PostToolUse", tool_name="AskUserQuestion")
     seen(card, "working", "session")
 
     hook(monkeypatch, wt, "stop", "s1", address=ADDRESS)

@@ -17,6 +17,10 @@ otherwise the hook returns at once and the dialog shows.
 
 `muster-pin` under the run's directory holds the proposal an AskUserQuestion approval carried (written by
 the PreToolUse hook; consumed here).
+
+A Full access run (`run.kind == "full-access"`) is held the same way with three differences: no deny at
+PERMISSION_DEADLINE, a subagent's prompt is not held (events.hook), and a prompt event ends only its own
+session's requests.
 """
 
 import json
@@ -70,14 +74,14 @@ def normalize(question):
             "options": options, "multi": bool(question.get("multiSelect"))}
 
 
-def approval_card(name, tool_input, sub=None):
+def approval_card(name, tool_input, sub=None, agent="Claude"):
     """What Hermes's approval card shows: the command (a Bash command as is, any other tool's input as JSON) and
     why, both as Hermes displays its own (core.display). The card offers Allow once and Deny only: a session rule
     did not stop the next prompt for the same command (seen live, 2.1.295; Claude's own "don't ask again" did not
     either)."""
     bash = name == "Bash" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str)
     command = tool_input["command"] if bash else json.dumps(tool_input, indent=2, sort_keys=True)
-    why = (tool_input.get("description") if bash else None) or f"Claude wants to use {name}"
+    why = (tool_input.get("description") if bash else None) or f"{agent} wants to use {name}"
     who = f" (the {sub} subagent)" if sub else ""
     return {"command": core.display(command), "why": core.display(f"{why}{who}")}
 
@@ -85,7 +89,7 @@ def approval_card(name, tool_input, sub=None):
 TERMINATED = []  # set by SIGTERM: Claude closed the dialog (answered in the pane) or is stopping
 
 
-def wait(directory, link, payload):
+def wait(directory, link, payload, session=None):
     """Hold the PermissionRequest until the channel answers; print the decision. Always returns 0."""
     rid = None
     signal.signal(signal.SIGTERM, lambda *_: TERMINATED.append(True))  # checked by poll within POLL s
@@ -96,6 +100,7 @@ def wait(directory, link, payload):
         if sub and not decisions.gateway_up():
             log(f"permission {link.get('card')}: gateway down; the {sub} subagent's dialog is left to the pane")
             return 0  # its dialog shows only once this hook returns: holding it would hide the prompt
+        own = link.get("kind") == "full-access"
         pin = None
         if name == ASKED:
             questions = [normalize(q) for q in claude.ask(payload) or []]
@@ -110,16 +115,17 @@ def wait(directory, link, payload):
             fields = {"questions": questions, "choices": [labels(q["options"]) for q in questions]}
             kind = "question"
         else:
-            fields, kind = {"card": approval_card(name, tool_input, sub)}, "permission"
+            fields, kind = {"card": approval_card(name, tool_input, sub, "The agent" if own else "Claude")}, "permission"
         try:
             wait_card = (directory / core.WAIT_KIND).read_text().strip() or None
         except OSError:
             wait_card = None
-        run = {"repo": link["repo"], "pane": pane_of(link), "kind": "issue" if "issue" in link else "adhoc",
+        run = {"repo": link["repo"], "pane": pane_of(link), "kind": "issue" if "issue" in link else "full-access" if own else "adhoc",
                "branch": link.get("branch") or config.settings["branch_prefix"] + str(link.get("issue", "")),
                **({"issue": link["issue"]} if "issue" in link else {})}
         rid = decisions.create(kind, link["card"], tool={"name": name}, proposal=pin, wait=wait_card, run=run,
-                               alive=time.time(), **fields, **({"subagent": sub} if sub else {}))["id"]
+                               alive=time.time(), **fields, **({"subagent": sub} if sub else {}),
+                               **({"session": session} if session else {}))["id"]
         poll(rid, tool_input)
     except Exception as caught:  # noqa: BLE001 - a hook never fails the agent, and never allows on error
         log(f"permission {link.get('card')}: {' '.join(str(caught).split())}")
@@ -144,7 +150,7 @@ def poll(rid, tool_input):
             req = decisions.load(rid)
         except FileNotFoundError:
             return
-        permission = req["kind"] == "permission"
+        permission = req["kind"] == "permission" and (req.get("run") or {}).get("kind") != "full-access"
         if req["status"] == "open" and time.monotonic() - start >= (PERMISSION_DEADLINE if permission else DEADLINE):
             outcome = ("Expired: denied after 10 min. The builder may ask again." if permission
                        else "Expired after 24 h without an answer. Nothing was sent; answer in the pane.")
@@ -205,7 +211,7 @@ def emit(chosen):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}), flush=True)
 
 
-def settle(run_card, payload, before=None, keep=None):
+def settle(run_card, payload, before=None, keep=None, session=None):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
     and the waiting hook, seeing it no longer open, returns printing nothing. Only `open` moves: an `answered` one
     is bridge.deliver's to report. Claude does not SIGTERM the hook when the pane answers an AskUserQuestion
@@ -223,6 +229,7 @@ def settle(run_card, payload, before=None, keep=None):
 
     before: when the event happened, for one taken later than that (events.take). A request created after it is left.
     keep: the id of a request this event may not end, whenever it was asked.
+    session: only requests that this session asked (a Full access worktree can hold more than one session).
     """
     event = payload.get("hook_event_name")
     if event == "UserPromptSubmit":
@@ -237,5 +244,6 @@ def settle(run_card, payload, before=None, keep=None):
         return
     for req in decisions.open_requests():
         if (req.get("run_card") == run_card and req.get("status") == "open" and ended(req) and req.get("id") != keep
+                and (session is None or req.get("session") == session)
                 and (before is None or req.get("created_at", 0) <= before)):
             decisions.transition(req["id"], ("open",), to, outcome=outcome)
