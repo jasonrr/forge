@@ -77,3 +77,17 @@ Mockup (Home):
 ## Open questions
 
 Deferred, each with an issue: Codex approvals from Home, where the waiting hook hides the local prompt (#450); a dialog of another pi extension (#451); chat messages for asking and ready (#452); release tracking for a Full access merge (#453).
+
+## Deviations
+
+Choices the plan made beyond the design (plan `docs/plans/2026-12-09-full-access-engine-record.md`):
+- The check for `routing: on` is in forge's hook script, not in `muster track`: `hooks/dev-loop.sh` is the one reader of the dev-loop file, and the engine imports nothing from the forge side.
+- The state of a Full access run is worked out in a new module `engine/muster/track.py`, from files, each time it is asked. It does not go through `states.STATES`, `states.MOVES` or `states.check()` (those are the Sandboxed table; `check()` goes on returning None for this kind). The rows are data in `track.ROWS`.
+- `idle` and `quiet` print the actor `"nobody"` (a new value: the work is not over, and no one acts now). Home groups by actor only, and a null actor means Done, so these two rows need a value that is not null.
+- The hook reports `PostToolUse`, not `PreToolUse`, as work, and does not register `PostToolUseFailure`: Codex reads the same `hooks/hooks.json` and has no such event.
+- Merge for this kind demands a checks reading of `passed` (the design: a failed or running check blocks the tap), which is stricter than the Sandboxed merge, and it makes no Release request (the design cut release tracking).
+- A merged run stays on the board (state `merged`, Done) until its worktree is removed; then the sweep archives its card. Engine cleanup never touches this kind.
+- The rows are checked in an order that differs from the design's table: `ready` comes before `ended-session` and `quiet`, and only the newest session can make those two rows hold, so one dead or interrupted session can never hide a ready pull request.
+
+Build:
+- T1 commit ec41967 — deviation: the CLI test calls `cli.standalone([...])` (`cli.main` takes a parsed Namespace, not argv); the tests use real git in a `tree` fixture, not the `clone` fixture (its fake git breaks a real worktree); an unreadable link file is treated as none and made again (review p2). A p3 left as is: when the link is lost and the branch card is ours, `make` rewrites `run.json` whole; later state lives in `sessions/` and `pr.json`, not in `run.json` — not fixed: none
