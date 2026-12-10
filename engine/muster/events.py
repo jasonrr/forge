@@ -511,7 +511,7 @@ def hook(args):
         except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
             log(f"settle {event}: {' '.join(str(caught).split())}")
         try:
-            track.hooked(link, "ask" if event == "permission" else event, payload, closed=bool(ended), held=still)
+            track.hooked(link, "ask" if event == "permission" else event, payload, closed=bool(ended), held=still, bridged=held)
         except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
             log(f"track {event}: {' '.join(str(caught).split())}")
         return bridge.wait(git_dir, link, payload, session=session) if held else 0

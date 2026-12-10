@@ -169,6 +169,29 @@ def test_a_parallel_tool_that_starts_late_does_not_end_the_dialog(card, monkeypa
     assert track.reply_to(runs.load(card["card"]), time.time()) is not None
 
 
+def test_a_held_ask_whose_request_ended_is_over_at_the_next_tool(card, monkeypatch):
+    """Review of #475: Home's Deny ends the request and Claude goes on with other tools; the denied tool never ends."""
+    from muster import track
+    link = {"card": card["card"]}
+    track.hooked(link, "ask", {**BASH, "session_id": "s1"}, bridged=True)
+    req = held(card)
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"})
+    assert saved(card)["state"] == "asking"  # its request is open: a parallel tool
+    decisions.transition(req["id"], ("open",), "done", outcome="Denied · sent to the builder")
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"})
+    assert saved(card)["state"] == "working"
+
+
+def test_an_unheld_approval_ends_on_its_own_command(card, monkeypatch):
+    """A Codex approval is not held; its PermissionRequest input carries a description its PostToolUse lacks."""
+    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", agent="codex",
+         tool_input={"command": "touch x", "description": "make x"})
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"}, agent="codex")
+    assert saved(card)["state"] == "asking"
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "touch x"}, agent="codex")
+    assert saved(card)["state"] == "working"
+
+
 def test_an_earlier_identical_call_does_not_end_the_second_ones_dialog(card, monkeypatch):
     """#464: the first of two identical calls ends while the second one's dialog is open."""
     hook(monkeypatch, card, "ask", **BASH)

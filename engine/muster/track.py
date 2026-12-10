@@ -196,10 +196,14 @@ def session_name(payload):
 
 def fingerprint(name, spec):
     """A tool and its input as one hash, as `hooked` compares them: an AskUserQuestion by its questions only, since its
-    PostToolUse input gains `answers` (docs/learnings.md)."""
+    PostToolUse input gains `answers` (docs/learnings.md), and a shell command by its command only."""
     from .bridge import tool_sha  # lazy: bridge imports decisions, which imports runs
 
-    return tool_sha(name, spec.get("questions") if isinstance(spec, dict) and "questions" in spec else spec)
+    if isinstance(spec, dict) and "questions" in spec:
+        spec = spec["questions"]
+    elif isinstance(spec, dict) and isinstance(spec.get("command"), str):
+        spec = spec["command"]  # Codex 0.175 adds a description to the PermissionRequest's input only
+    return tool_sha(name, spec)
 
 
 def ask_of(payload):
@@ -225,9 +229,10 @@ def ask_of(payload):
             "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
 
 
-def hooked(link, event, payload, closed=False, held=False):
+def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
-    (bridge.settle). held: a held dialog of the session is still open after it."""
+    (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
+    (bridge.wait), so the request says whether its dialog is still open."""
     path = session_dir(link["card"]) / f"{session_name(payload)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "w") as lock:
@@ -245,17 +250,17 @@ def hooked(link, event, payload, closed=False, held=False):
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
             saved["pid"] = payload["pid"]  # the agent's process (hooks/track.sh): reply checks it still runs
         ask = saved["ask"]
+        post = payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
         if event == "prompt":
-            if saved["state"] == "asking" and held and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure"):
-                pass  # a tool ended while the held dialog stays open (an earlier identical call: #464)
-            elif (saved["state"] == "asking" and ask and ask.get("tool") and not closed
-                    and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
+            if saved["state"] == "asking" and held and post:
+                pass  # a tool ended while the held dialog stays open: bridge.settle ends it only on its own tool (#457 #467)
+            elif (saved["state"] == "asking" and post and ask and ask.get("tool") and not ask.get("held") and not closed
                     and ask.get("sha") != fingerprint(payload.get("tool_name"), payload.get("tool_input"))):
-                pass  # a parallel tool ended: only the dialog's own tool and input ends it (#457); a denial ends the turn
-            else:
+                pass  # a dialog with no request (Codex, a subagent): only its own tool and input ends it
+            else:  # ponytail: a parallel tool that ends between a held ask and its request's creation ends it early
                 saved.update(state="working", ask=None, gone=False)
-        elif event == "ask":
-            saved.update(state="asking", ask=ask_of(payload))
+        elif event == "ask":  # a held ask whose request ended (Home's Deny: Claude goes on) is over at the next tool
+            saved.update(state="asking", ask={**ask_of(payload), **({"held": True} if bridged else {})})
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
                 saved["state"] = "stopped"

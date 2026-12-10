@@ -36,7 +36,7 @@ report() {
   jq -e '.kind == "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 || return 0
   case "$event" in
     UserPromptSubmit) to=prompt ;;
-    PostToolUse) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;
+    PostToolUse|PostToolUseFailure) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;
     PermissionRequest) [ "$held" = 1 ] && to=permission || to=ask ;;
     Ask) to=ask ;;
     Stop) to=stop ;;
