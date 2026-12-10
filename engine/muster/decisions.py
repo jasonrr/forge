@@ -1183,6 +1183,12 @@ def given_up(req, why):
                    "finished", ("recommended",))
 
 
+def not_merged(req, why):
+    """fail() of a tap's merge that will not happen, with no fresh card: the run's move merging > finished (#488)."""
+    return settled(req, ("answered", "executing"), "failed", {"outcome": redact(" ".join(str(why).split()))[:500]},
+                   "finished", merging(req["run_card"]))
+
+
 def handing(req):
     """True when a merge that did not happen goes back to the human as a fresh card: its run stands stored at merging
     and the pipeline's build step does not own the move."""
@@ -1205,10 +1211,10 @@ def _merge(req, boot):
     by_rule = by in BY_ITSELF
 
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
-        if by_rule or refused or handing(req):  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
+        if by_rule or refused:  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
-        else:
-            fail(rid, why)
+        else:  # a tap the refusal check stopped: merging > finished (#488)
+            not_merged(req, why)
             from . import track  # lazy: track imports decisions lazily too
 
             track.reread(req["run_card"])  # its saved reading is of a pull request that is gone: read GitHub again
@@ -1550,7 +1556,7 @@ def delivered(req, froms):
     ends, src = [], req.get("source")
     if src and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
         ends = [[src, ["executing"], "done", {"outcome": DELIVERED, "resolved": req.get("resolved")}]]
-    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended",),
+    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended", "finished"),  # #488
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
@@ -1650,7 +1656,7 @@ def _recover(req):
                              "tapping again", "Not merged")
             return
         if pr is None:
-            fail(rid, "interrupted; not merged (could not read the pull request)")
+            not_merged(req, "interrupted; not merged (could not read the pull request)")
             return
         if pr.get("state") == "OPEN" and pr.get("headRefOid") == req["head"]:  # unchanged: the human may click again
             back(req, "interrupted; not merged", fresh_request(req))

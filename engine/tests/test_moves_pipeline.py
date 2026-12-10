@@ -24,6 +24,7 @@ from tests.test_pipeline_loop import PR, advance, answer, pipe, requests, settle
 from tests.test_pipeline_runs import launch
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_state_walk import yship  # noqa: F401 - fixture
 
 
 def read(card):
@@ -157,3 +158,11 @@ def test_set_card_ready_unblocks_only_a_blocked_card(monkeypatch, now):
     monkeypatch.setattr(core, "kanban", lambda *a: called.append(a))
     effects.EFFECTS["set_card"][1]("t_1", {"status": "ready"}, 1)
     assert called == []
+
+
+def test_at_yolo_the_agent_s_send_back_stores_revising(yship):
+    """#488: deciding-merge > revising, through states.move."""
+    asked(yship)
+    answers(yship, 1, choice="send-back", note="rename x", reason="a name")
+    advance(yship)
+    assert same(yship["card"]) == "revising"

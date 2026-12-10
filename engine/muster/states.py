@@ -473,7 +473,11 @@ def sweep(now=None):
 
 # A move the code makes today that MOVES does not have -> its open issue: move() allows it and records nothing. Started
 # from tests/test_state_walk.py's DIFFERS, which is empty: a move found that has no issue goes to the human, not here.
-DIFFERS_MOVES = {}
+DIFFERS_MOVES = {
+    ("merging", "finished"): 488,  # a tap's merge its refusal check stopped, or _recover with GitHub unreadable
+    ("finished", "revising"): 488,  # a send-back retried after its first delivery failed
+    ("deciding-merge", "revising"): 488,  # at yolo, the run's own agent sent it back
+}
 TRIES = 5  # failed tries of a move before the flush stops replaying it until `muster recover`
 PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread")
 

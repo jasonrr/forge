@@ -2,11 +2,13 @@
 refused Merge, a send back, Release now and cleanup, the stored state is the state its records read, and no move is
 left half done."""
 
+import muster.core as core
 import muster.decisions as decisions
 import muster.launcher as launcher
 import muster.release as release
 import muster.runs as runs
 from tests import steps
+from tests.test_crash_walk import merge_cut  # noqa: F401 - fixture
 from tests.test_moves_pipeline import same
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
@@ -122,12 +124,13 @@ def test_a_merge_whose_move_to_merged_finds_the_lock_busy_is_finished_by_the_nex
     assert same(recommended_run["card"]) == "merged"
 
 
-def test_a_merge_its_refusal_check_stops_hands_the_card_back(recommended_run):
+def test_a_merge_its_refusal_check_stops_ends_finished(recommended_run):
+    """#488: merging > finished, through states.move."""
     recommended_run["gh"].prs[PR]["isDraft"] = True  # made a draft after the review
     req = tap(recommended_run, "merge")
     assert req["status"] == "failed" and recommended_run["gh"].observed == []
-    assert same(recommended_run["card"]) == "recommended"
-    assert len([r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]) == 1
+    assert same(recommended_run["card"]) == "finished"
+    assert not [r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]
 
 
 def test_a_merge_that_raises_hands_the_card_back(recommended_run, monkeypatch):
@@ -136,3 +139,32 @@ def test_a_merge_that_raises_hands_the_card_back(recommended_run, monkeypatch):
     assert req["status"] == "failed" and recommended_run["gh"].observed == []
     assert same(recommended_run["card"]) == "recommended"
     assert len([r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]) == 1
+
+
+def test_a_recover_that_cannot_read_github_ends_finished(merge_cut, monkeypatch):
+    """#488: merging > finished, through states.move."""
+    monkeypatch.setattr(decisions, "view", lambda *a, **k: (_ for _ in ()).throw(core.CommandError("gh: no network")))
+    decisions.recover(merge_cut["req"])
+    assert decisions.load(merge_cut["req"]["id"])["status"] == "failed"
+    assert same(merge_cut["card"]) == "finished"
+
+
+def test_a_send_back_retried_after_a_failed_delivery_stores_revising(ship, tmp_path, monkeypatch):
+    """#488: finished > revising, through states.move."""
+    finished_run(ship)
+    recommend(ship, tmp_path, "send-back", feedback="Rename x.")
+    real, refused = decisions.type_prompt, []
+
+    def type_prompt(rid, run, text):
+        if not refused:
+            refused.append(rid)
+            return "Not sent: the agent was busy, so Muster did not send it"
+        return real(rid, run, text)
+    monkeypatch.setattr(decisions, "type_prompt", type_prompt)
+    tap(ship, "send-back")
+    assert same(ship["card"]) == "finished"
+    [retry] = [r for r in decisions.for_run_card(ship["card"], "feedback") if r["status"] == "open"]
+    decisions.transition(retry["id"], ("open",), "answered", answer={"action": "send"})
+    decisions.execute(retry["id"])
+    assert decisions.load(retry["id"])["status"] == "done"
+    assert same(ship["card"]) == "revising"

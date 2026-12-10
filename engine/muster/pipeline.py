@@ -2493,9 +2493,12 @@ def build_finish(run, state):
     if why and out["ask"]:  # a wait card that fails to open is logged: the comment and the coordinator's review stand
         args.update(detail=orchestrator.lines(why, ans), key=f"{card}:pipeline:build")
         names.append("open_wait")
-    to = "finished"
-    if (states.stored(card) or {}).get("name") == "merging":  # its own agent chose to merge: merged, or handed back
+    to, stored = "finished", (states.stored(card) or {}).get("name")
+    if stored == "merging":  # its own agent chose to merge: merged, or handed back
         to = "merged" if out["merged"] else "recommended"
+    elif stored == "deciding-merge" and sendback.state(progress.mtimes(card)) is not None:
+        to = "revising"  # its own agent's send-back reached the coder (#488): no review is due until it revises
+        names.remove("touch")
     move(run, state, to, {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
 
 

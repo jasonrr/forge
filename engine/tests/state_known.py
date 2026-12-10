@@ -16,6 +16,10 @@ KNOWN = {
     "tests/test_github_walk.py::test_probe[recommended-queued_then_checks_fail]":
         (383, {"build": "queued"}),
 }
+KNOWN["tests/test_moves_pipeline.py::test_at_yolo_the_agent_s_send_back_stores_revising"] = (
+    # at yolo the run's own agent sent it back: the send-back is delivered inside the build step, before build_finish
+    # completes the run card and moves deciding-merge > revising
+    488, {"card": "ready", "step": "build", "build": "sent-back", "revising": "yes"})
 ARTIFICIAL = {}
 
 # A test that writes records by hand and so makes a move the table (states.MOVES) does not list: node id -> ((a, b),
@@ -33,7 +37,11 @@ MOVES_ARTIFICIAL = {
 
 # A move the ENGINE makes that the table (states.MOVES) does not list, and an issue names: node id -> ((a, b), the
 # issue number). The move check lets only that pair through for that test, and fails the test when it no longer makes it.
-MOVES_KNOWN = {}
+MOVES_KNOWN = {
+    "tests/test_moves_requests.py::test_a_send_back_retried_after_a_failed_delivery_stores_revising":
+        (("finished", "revising"), 488),
+    "tests/test_moves_pipeline.py::test_at_yolo_the_agent_s_send_back_stores_revising": (("deciding-merge", "revising"), 488),
+}
 
 
 def legal_move(a, b, moves):
