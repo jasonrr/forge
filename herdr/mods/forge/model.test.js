@@ -1115,6 +1115,11 @@ test("a run whose PR is in the merged list leaves In progress, even past Done's 
   assert.equal(lane(homeGroups({ muster, now: Date.parse("2026-12-08T16:00:00Z") }), "flight").length, 1); // without the row: the bug this guards
 });
 import { askKey } from "./model.js";
+test("homeRow: a run's row keeps its key when its worktree path goes", () => {
+  const it = { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files" } };
+  assert.equal(homeRow("flight", it, 1e12).key, "run::t_1");
+  assert.equal(homeRow("flight", { ...it, path: null }, 1e12).key, "run::t_1");
+});
 test("askKey: the open Answer block follows its run to the row's new key, and stays put otherwise", () => {
   const before = [{ key: "t::/wt/a", run: { card: "t_1" } }, { key: "t::/wt/b", run: null }], after = [{ key: "run::t_1", run: { card: "t_1" } }, { key: "t::/wt/b", run: null }];
   assert.equal(askKey("t::/wt/a", "t_1", before), "t::/wt/a");
