@@ -103,7 +103,7 @@ def answer(run, now):
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
-# two parallel tool events; then only the multiplexer's own refusal (Blocked) stops the text.
+# an identical parallel call ends; then only the multiplexer's own refusal (Blocked) stops the text.
 REPLY = ("waiting", "working", "idle")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
@@ -194,6 +194,14 @@ def session_name(payload):
     return hashlib.sha256(name.encode()).hexdigest() if len(name) > 200 or re.search(r"/|\.\.", name) else name
 
 
+def fingerprint(name, spec):
+    """A tool and its input as one hash, as `hooked` compares them: an AskUserQuestion by its questions only, since its
+    PostToolUse input gains `answers` (docs/learnings.md)."""
+    from .bridge import tool_sha  # lazy: bridge imports decisions, which imports runs
+
+    return tool_sha(name, spec.get("questions") if isinstance(spec, dict) and "questions" in spec else spec)
+
+
 def ask_of(payload):
     """The ask this event opens, as the session file keeps it."""
     given = payload.get("ask")
@@ -214,7 +222,7 @@ def ask_of(payload):
         detail = spec.get("command") or (json.dumps(spec) if spec else "")
         text, kind, options = f"{tool}: {detail}", "approval", []
     return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
-            "nowait": nowait, "tool": None if nowait else tool}
+            "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
 
 
 def hooked(link, event, payload, closed=False, held=False):
@@ -242,8 +250,8 @@ def hooked(link, event, payload, closed=False, held=False):
                 pass  # a tool ended while the held dialog stays open (an earlier identical call: #464)
             elif (saved["state"] == "asking" and ask and ask.get("tool") and not closed
                     and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
-                    and payload.get("tool_name") != ask["tool"] and not ask.get("passed")):
-                ask["passed"] = 1  # a parallel tool ended: the dialog is still open. A second one means it was denied
+                    and ask.get("sha") != fingerprint(payload.get("tool_name"), payload.get("tool_input"))):
+                pass  # a parallel tool ended: only the dialog's own tool and input ends it (#457); a denial ends the turn
             else:
                 saved.update(state="working", ask=None, gone=False)
         elif event == "ask":

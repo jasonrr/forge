@@ -153,15 +153,17 @@ def test_a_tool_that_ran_ends_its_own_approval_request(card, monkeypatch):
     assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
 
 
-def test_a_tool_that_started_after_the_dialog_opened_ends_it(card, monkeypatch):
-    """#462: a denial in the terminal sends no event; a tool that starts after the dialog opened shows it is closed."""
+def test_a_parallel_tool_that_starts_late_does_not_end_the_dialog(card, monkeypatch):
+    """#467: a tool of the same batch can start well after the dialog opened. A denial interrupts the turn, so no later
+    tool is evidence of it (seen live, 2.1.341): only the dialog's own tool and input ends the request."""
     hook(monkeypatch, card, "ask", address={"multiplexer": "herdr-core", "pane": "t1"}, **BASH)
     req = held(card)
-    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=60_000)  # running already
-    assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
-    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=500, at=time.time() + 5)
-    ended = decisions.load(req["id"])
-    assert (ended["status"], ended["outcome"]) == ("stale", bridge.ENDED)
+    for name, spec in (("Read", {"file_path": "a"}), ("Bash", {"command": "ls"})):
+        post(monkeypatch, card, tool_name=name, tool_input=spec, duration_ms=500, at=time.time() + 5)
+        assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=500, at=time.time() + 5)
+    done = decisions.load(req["id"])
+    assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
     assert saved(card)["state"] == "working"
     from muster import runs, track
     assert track.reply_to(runs.load(card["card"]), time.time()) is not None

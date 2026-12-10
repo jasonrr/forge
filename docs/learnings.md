@@ -794,3 +794,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An approval denied in Claude's terminal fires no hook at all (no PostToolUse, PostToolUseFailure or PermissionDenied; hooks reference), and the running call is not in the transcript yet → the only evidence is a later tool that started after the dialog opened: event time less `duration_ms` (which leaves out the dialog) after the request's `created_at` (`bridge.started_at`).
 - Claude runs a hook command through bash, which execs it → in `hooks/track.sh`, `$PPID` is the claude process (seen live, 2.1.340); pi's `send` goes through `bash -c`, so `pi/extensions/track.ts` sends its own `process.pid`.
 - `hooks/hooks.json` is shared with Codex, and Codex 0.175 knows no `PostToolUseFailure` (not in its binary) → check a Claude-only event against Codex before adding it to that file (PR #466 dropped it).
+
+## parallel-approvals (2026-12-10)
+
+- A denied Claude approval (Esc or "No") interrupts the whole turn: no hook fires, its parallel calls are dropped, no later tool starts and no Stop comes (seen live, 2.1.341) → a tool that ends or starts while a request is open is always a parallel one, never evidence of a denial; end a request only on the PostToolUse of its own tool and input, and on the next UserPromptSubmit (#457, #467). This corrects the "later tool" bullet above.
+- Another PreToolUse hook that rewrites a command (rtk turned `ls` into `rtk ls`) → PreToolUse carries the input before the rewrite, while PermissionRequest and PostToolUse carry it after (seen live, 2.1.341); so tie a PostToolUse to its PermissionRequest by tool and input, and never a PreToolUse's `tool_use_id` by input.

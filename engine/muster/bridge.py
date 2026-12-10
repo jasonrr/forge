@@ -222,10 +222,10 @@ def emit(chosen):
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": chosen}}), flush=True)
 
 
-ENDED = "Ended in the pane: denied or answered there, or the tool failed. Nothing was sent."
-# s a tool must start after a request was made to count as evidence: hooks/track.sh stamps `at` a little after the event.
-# ponytail: a parallel tool that Claude starts more than this after the dialog opens still ends it early (the Home row
-# goes; the multiplexer's blocked state still stops a Reply). Upgrade: a Claude event that names the open dialog.
+ENDED = "Ended in the pane: the tool failed. Nothing was sent."
+# s an identical call must start after a request was made to be the dialog's own: hooks/track.sh stamps `at` a little
+# after the event. ponytail: two identical calls in parallel cannot be told apart (no hook ties a PostToolUse to its
+# PermissionRequest; tool_use_id is on PreToolUse and PostToolUse only, 2.1.341).
 AFTER = 1.0
 
 
@@ -250,12 +250,12 @@ def settle(run_card, payload, before=None, keep=None, session=None):
       subagent's event is ignored: a request records the subagent's type, not which one asked, so two parallel
       workers asking the same questions are indistinguishable; their requests end by delivery or liveness.
     - Stop: the same, for the session's requests.
-    - A Full access session's PostToolUse or PostToolUseFailure of another tool: no event marks an approval denied in
-      the pane (Claude's hooks reference), so a tool that started after the request was made is the evidence: one
-      main-agent dialog is up at a time and no new tool starts behind it. The same tool and input with PostToolUse is
-      done, "Answered in the pane"; anything else is stale (ENDED). A tool that started before the request (a
-      parallel tool, or an earlier identical call: #464) ends nothing. With no duration_ms, only the same tool and
-      input ends it.
+    - A Full access session's PostToolUse or PostToolUseFailure of a tool: only the same tool and input ends a
+      permission request (PostToolUse: done, "Answered in the pane"; PostToolUseFailure: stale, ENDED). Its input is
+      the one the PermissionRequest saw, even after another hook rewrote the command (seen live, 2.1.341). Any other
+      tool is a parallel one, which can end, or start, while the dialog is open (#457, #467). A denial in the pane
+      fires no hook and interrupts the turn, so no tool follows it: the next UserPromptSubmit ends the request. An
+      identical call that started before the request (#464) ends nothing; with no duration_ms that is not checked.
     - UserPromptSubmit: no prompt is typed while a main-agent dialog is up, so the run's open main-agent questions
       and permission prompts are stale (an Esc fires neither event above). A subagent's dialog shows only after its
       hook returns, so the pane cannot have moved past it. A release request (muster.release) is no pane dialog:
@@ -276,13 +276,11 @@ def settle(run_card, payload, before=None, keep=None, session=None):
         same, started = tool_sha(payload.get("tool_name"), payload.get("tool_input")), started_at(payload)
 
         def verdict(r):
-            if r.get("kind") != "permission" or r.get("subagent"):
-                return None
+            if r.get("kind") != "permission" or r.get("subagent") or r.get("tool_sha") != same:
+                return None  # a parallel tool can end, or start, while a dialog is open
             if started is not None and started <= r.get("created_at", 0) + AFTER:
-                return None  # running already when the dialog opened
-            if started is None and r.get("tool_sha") != same:
-                return None  # a parallel tool can run while a dialog is open
-            return ("done", "Answered in the pane") if r.get("tool_sha") == same and event == "PostToolUse" else ("stale", ENDED)
+                return None  # an identical call, running already when the dialog opened
+            return ("done", "Answered in the pane") if event == "PostToolUse" else ("stale", ENDED)
     elif event in ("PostToolUse", "PostToolUseFailure") and not payload.get("agent_id") and claude.ask(payload):
         questions = [normalize(q) for q in claude.ask(payload)]
 
