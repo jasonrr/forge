@@ -828,7 +828,8 @@ def retired(run_card, reason, comment):
     if not any((c.get("body") or "").startswith(f"retired {run_card}:") for c in shown):
         core.kanban("comment", run_card, comment)
     pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
-    states.move(run_card, "gone", {"status": "archived"}, ["set_card"])  # any > gone; no stored state: set_card alone
+    if states.move(run_card, "gone", {"status": "archived"}, ["set_card"]) is False:  # any > gone; no stored state: set_card alone
+        raise core.CommandError(f"run {run_card}: the archive is not finished; the next pass tries again")
     mark_retired(run_card, reason, archived=True)
 
 

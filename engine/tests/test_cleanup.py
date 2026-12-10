@@ -1389,6 +1389,18 @@ def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
     assert len(world.cards[run_card]["comments"]) == 1
 
 
+def test_a_failed_archive_of_a_run_with_a_stored_state_is_not_recorded_archived(world):
+    from muster import states
+    run_card = vanished(world, True, None)
+    states.write_state(run_card, name="finished", since=0, count=0, next=None)
+    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
+    assert cleanup.settle(False) is True
+    assert world.cards[run_card]["status"] == "done" and cleanup.retirement_complete(run_card) is False
+    world.fail_on.clear()
+    assert cleanup.settle(False) is False
+    assert world.cards[run_card]["status"] == "archived" and cleanup.retirement_complete(run_card) is True
+
+
 def test_a_dry_run_retires_no_vanished_run(world, capsys):
     vanished(world)
     assert main(["--dry-run"]) == 0
