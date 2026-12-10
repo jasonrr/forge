@@ -1,0 +1,79 @@
+# One stored run state, one move, one id
+
+Code paths are relative to `engine/` unless they start `herdr/`. Follows `docs/decisions/2026-12-07-one-run-state.md` (its STATES and MOVES tables in `muster/states.py` are kept as they are) and issue #388 with its comment of 2026-12-10. Revised after a review by the main Forge session.
+
+## Problem
+
+A Sandboxed run's state is worked out each time from five records (run card, `pipeline.json`, `run.json`, requests, release record) and stored nowhere. A step writes two or more of them in a row, with nothing to make them land together. `tests/test_crash_walk.py` kills muster between two writes in 11 places and finds 6 half-written faults: #380 (`pipeline.json` with no `run.json`), #391 four times (run card done, step not saved), #410 (a second open build card). #388's own limit was three. The blind spots of the 2026-12-07 design (pairs of states the records cannot tell apart) come from the same cause. A second cause: a run is named by things that can be used again. A branch keys a Full access card (#456), a pid stands for an agent (#469), a pull request link keys a Home row (#418), and a Home row key changes when the worktree goes (#447).
+
+## Chosen approach
+
+**The state is stored.** `run.json` gets `"state": {"name", "since", "count", "next"}`. `count` is the number of moves made. `pipeline.json` is folded into `run.json` under the key `"pipeline_state"` (`"pipeline"` is already a flag of `run.json`): `pipeline.save` and `pipeline.load` keep their names and use that key, so a run has one file and #380 cannot happen.
+
+**One writer rule for run.json.** Every write of `run.json` holds the run's launch lock (`launcher.launch_lock`) and goes through `core.save_json` (temp file, then `os.replace`). Two writes do not hold the lock today and are changed: `adhoc.launch_run` saves `pipeline.json` and `run.json` before it takes the lock (:883, :891); it takes the lock first. (`track.py` :306 writes a Full access run's file, which has no stored state.)
+
+**One move.** `states.move(card, to, args)` is the only code that changes `state`. Under the launch lock it:
+1. refuses a move that is not in `MOVES`, and records a run problem (below);
+2. saves, in one write, `"next": {"to", "args", "n": count + 1, "done": [], "tries": 0, "error": null}`. `args` holds every input the move's effects need (the answer text, the head sha, the request id, the note), so a replay never reads them again from records that may have moved;
+3. runs the move's effects, in order, each from `args` and `n`;
+4. saves `"name": to, "since": now, "count": n, "next": null`.
+
+On each flush a run whose `next` is set runs step 3 again, then step 4. A request a move makes has the id `<card>-m<n>` (no `:`, which channel callbacks split on), with `n` taken from `next`, so a replay finds the request the first try made (#410).
+
+**Every effect is one of two kinds,** declared where the effect is defined; a test fails on an effect with no kind.
+- **Checked:** it reads first and acts only when its result is not there. Safe to run twice.
+- **Once:** it cannot be read back, so its name is added to `next.done` (saved) before it runs, and a replay skips it. At most once: a crash between the save and the act loses it, and the run problem below tells the human.
+
+| Effect | Kind | Why |
+|---|---|---|
+| Set the run card status | checked | sets a value |
+| Make a request | checked | id `<card>-m<n>`; a second make finds the first |
+| Answer, finish or make stale a request | checked | moves only from the status the move expects |
+| Open a wait card | checked | claims a marker by exclusive create (`events.open_wait`) |
+| Close a wait card, close sessions | checked | archive and close are set operations |
+| Write the release record | checked | sets a value |
+| Touch `activity/review` or `activity/revision` | checked | skipped when the file is newer than `next` was saved |
+| Mark the pull request ready | checked | sets a value |
+| Merge | checked | reads GitHub first (`decisions._merge` does now) |
+| Open a pull request | checked | `pulls.of_branch` first |
+| Post the comment that files unfixed findings, or any GitHub comment | checked | the body carries `<!-- muster:<card>-m<n> -->` and is posted only when no comment has it (#258) |
+| Type into an agent's pane (a brief, an answer, a send-back) | once | a pane cannot be read back |
+| Send a chat message or a notice card | once | the same |
+
+The plan lists each effect of each row of `MOVES` against this table.
+
+**Time limits.** Each outside call of an effect (`gh`, `hermes kanban`, the multiplexer) has a 60 s timeout, so a move holds the lock for at most its effects times 60 s. A hook event (`adhoc.deliver`, `events.move`) for a Sandboxed run calls `move`; when the lock is busy the event stays in the run's outbox and `runs.drain` tries it on each flush. An event still in the outbox after 10 minutes is a run problem.
+
+**A move that keeps failing.** An effect that raises adds 1 to `next.tries` and saves its error. The flush goes on trying each minute (a gh outage ends by itself). From the 5th failed try the run has a run problem naming the move and the error. `tests/test_fail_forever_walk.py` (8 expected failures) is the measure: each failure that is a move of this design must turn into a run problem.
+
+**Run problems.** A run problem is a row under `problems` in `muster status --json` and on the run in Home, plus a notice card where the board reaches someone. In standalone muster a notice card reaches nobody (#392), so the row in status is the one that must exist. Kinds: a refused move; a move that keeps failing; an outbox event older than 10 minutes; a stored state that differs from the records (below); a first read that fits no state.
+
+**Changes no step made.** On each flush, for each run not at an end state, muster reads: the run card (a hand Archive is the move `any → gone`), and, when the run has a pull request or is past working, `pulls.of_branch` for its branch. Merged is `recommended → merged` (or `merging → merged`). A pull request closed, reopened, or a new one on the same branch (#413, #441, #458, #225) is a move when `MOVES` has it; when it does not, it is a run problem and the stored state stays. No move is invented here. `tests/test_github_walk.py` is the measure: an expected failure whose move is in `MOVES` must hold; the rest keep their issues.
+
+**The derived state stays, as the check.** `states.name` (from the records) is no longer the truth. When stored and read differ on a live run, the stored state wins and the run goes on; the difference is a run problem with both names. The human can archive the run, or run `muster recover <card> --state <read name>`, which makes that the stored state when it is a legal row. Every test that drives a run (`conftest.py`, the three walks) asserts stored equals read after each step.
+
+**The walk is made from MOVES.** A new test, in the same pull request as `move`, takes every row of `MOVES`, drives a run to its `from`, and kills muster after step 2 and after each effect. After one flush it asserts stored equals read, `next` is null, and there is no second open card or request. A move with no kill point fails the test. The 11 points of `test_crash_walk.py` stay; its 6 faults must hold.
+
+**Runs that are live at the deploy.** The first read of a run with no `state` sets `name` from `states.name` and moves `pipeline.json` into `run.json`. When that read gives no single legal state, `name` is null and the run has a run problem; the flush makes no move on it until the human recovers or archives it. Going back to the old code is not possible after that read: the old code would read no `pipeline.json`. Release this with that known.
+
+**Two paths for Full access.** Full access runs are out (the human's answer), so `progress` and `status` read the stored state for a Sandboxed run and keep the derived reading for a Full access run. The id changes below apply to both.
+
+**Three pull requests** (the human's choice, 2026-12-10, after the main Forge session's review): 1, the one run id (below); 2, the stored state written and compared, readers unchanged, the crash walks at 0 faults; 3, the stored state becomes the truth, changes made outside muster are read, and the copy below ends, after pull request 2 has run on real runs. Until pull request 3, `pipeline.save` also writes the old `pipeline.json`, so the old code can be run again; this replaces the "no going back" paragraph above. A run that `adopt` cannot read keeps the old behaviour (its moves run their effects with nothing recorded) until the human names its state. A move stuck past 5 tries stops being tried until `muster recover <card>`; an archive or a stop drops a stuck move and records it. Three rows are added to `MOVES` (the human's yes): `finished > merged`, `finished-skipped > merged`, `revising > merged`, for a pull request merged outside muster (#413, #441, #393). A pull request closed outside muster stays a run problem until the human archives the run or reopens it.
+
+**One id per run: the run card id, everywhere.**
+- Engine: run folders, requests, notice cards and wait cards are keyed by the run card id. A Full access card is made once per worktree: its id is written to `<worktree git dir>/muster-card`, and `muster track` reads it from there. A new worktree on a reused branch has a new git dir, so a new card (#456). The branch is only shown.
+- Home: a row of a run is keyed `run:<machine>:<card>` from the first time Home sees the run, worktree or not, so the key never changes (#447). A pull request of a run is matched to its row by the run card id, never by its link; a pull request with no run is keyed by GitHub's node id (`id` in `gh` JSON), which a repository rename does not change (#418).
+- An agent process is not a run: it is named by its pid with its start time (`ps -o lstart= -p <pid>`, the same on macOS and Linux). `muster reply` refuses when either differs (#469).
+
+## Cut and why
+
+- A separate `state.json`: a second file is a second half-write.
+- Removing `states.name`: without it nothing finds a step that forgot to call `move`.
+- A stored state for Full access runs: their agent does the outside steps; no fault was found there.
+- Fixing the six faults one by one with no stored state: it fixes the count, not the blind spots; #388 decided against it.
+- Keeping `pipeline.json` for one release so the old code can come back: a second copy of state to keep in step.
+- New moves or states, and the bold holes of the 2026-12-07 table: each keeps its own issue. A move this work finds missing goes to the human, as in that design.
+
+## Open questions
+
+None.
