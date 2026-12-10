@@ -133,6 +133,18 @@ def test_a_gone_agent(card, fake, monkeypatch, capsys):
     assert capsys.readouterr().out.strip() == "Not sent: the agent's session is gone"
 
 
+def test_a_reused_pid_is_not_the_agent(card, fake, monkeypatch, capsys):
+    real = core.run
+    printed = ["Mon Dec  7 10:00:00 2026"]
+    monkeypatch.setattr(core, "run", lambda argv, **kw: printed[0] if argv[:1] == ["ps"] else real(argv, **kw))
+    waiting(monkeypatch, card, address=ADDRESS, pid=os.getpid())
+    assert send(card) == 0
+    fake.calls.clear()
+    printed[0] = "Tue Dec  8 11:11:11 2026"
+    assert send(card) == 1 and fake.calls == []
+    assert capsys.readouterr().out.strip().endswith("Not sent: the agent's session is gone")
+
+
 def test_blocked_and_unconfirmed(card, fake, monkeypatch, capsys):
     waiting(monkeypatch, card, address=ADDRESS)
     fake.raises = multiplexers.Blocked("dialog")

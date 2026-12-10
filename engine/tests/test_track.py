@@ -62,6 +62,17 @@ def test_make_records_the_run(board, tree):
     assert len(board["cards"]) == 1
 
 
+def test_a_new_worktree_on_the_same_branch_gets_a_new_card(board, tree):
+    card = track.make(tree["wt"])
+    board["cards"][card] = "archived"
+    sh("git", "-C", str(tree["main"]), "worktree", "remove", "--force", str(tree["wt"]))
+    wt2 = tree["main"].parent / "wt2"
+    sh("git", "-C", str(tree["main"]), "worktree", "add", str(wt2), "feat/x")
+    new = track.make(wt2.resolve())
+    assert new != card and len(board["cards"]) == 2
+    assert track.make(wt2.resolve()) == new
+
+
 def test_an_unreadable_link_is_made_again(board, tree):
     card = track.make(tree["wt"])
     link = tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json"

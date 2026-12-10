@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import subprocess
 import time
 from pathlib import Path
 
@@ -40,7 +41,9 @@ def board(tmp_path, monkeypatch):
     monkeypatch.setattr(runs, "last_event", lambda card: state["events"].get(card, 0))
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
-    def fake_run(argv, env=None):
+    def fake_run(argv, env=None, timeout=None):
+        if argv[:1] == ["ps"]:  # a process's start time: the real one
+            return subprocess.run(argv, capture_output=True, text=True).stdout
         state["calls"].append(argv)
         if argv[:1] == ["git"]:
             if argv[3:] == ["rev-parse", "HEAD"]:
