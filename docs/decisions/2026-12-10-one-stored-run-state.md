@@ -77,3 +77,6 @@ The plan lists each effect of each row of `MOVES` against this table.
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commit 1fc1746 (review fixes bafc334) — deviation: the launch outcome string `run.json["state"]` that `relaunch` and `ensure_sessions` saved is no longer saved, since `runs.patch` refuses `state` (old runs still hold the string; Task 2 meets a non-dict `state`); new `runs.save_steps` so only `runs.py` writes `run.json` (the static test needed it); new test helper `engine/tests/steps.py`; `track.end` takes the lock; review p3s fixed (fold skips same content and missing files, `pipeline.exists` needs a dict) — not fixed: none

@@ -794,3 +794,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An approval denied in Claude's terminal fires no hook at all (no PostToolUse, PostToolUseFailure or PermissionDenied; hooks reference), and the running call is not in the transcript yet → the only evidence is a later tool that started after the dialog opened: event time less `duration_ms` (which leaves out the dialog) after the request's `created_at` (`bridge.started_at`).
 - Claude runs a hook command through bash, which execs it → in `hooks/track.sh`, `$PPID` is the claude process (seen live, 2.1.340); pi's `send` goes through `bash -c`, so `pi/extensions/track.ts` sends its own `process.pid`.
 - `hooks/hooks.json` is shared with Codex, and Codex 0.175 knows no `PostToolUseFailure` (not in its binary) → check a Claude-only event against Codex before adding it to that file (PR #466 dropped it).
+
+## one-stored-run-state (PR #482, 2026-12-10)
+- A plan that makes one function the only writer of a key (`runs.patch` refuses `state`) must first grep for every current writer of that key name → `relaunch` and `ensure_sessions` already saved a different `state` (a launch outcome string), and the builder had to drop it mid-task.
