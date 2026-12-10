@@ -1,0 +1,197 @@
+"""states.move: one writer of a Sandboxed run's stored state, saved before its effects, finished by the next try."""
+
+import json
+
+import pytest
+
+import muster.adhoc as adhoc
+import muster.config as config
+import muster.core as core
+import muster.decisions as decisions
+import muster.effects as effects
+import muster.launcher as launcher
+import muster.runs as runs
+import muster.states as states
+import muster.status as status
+from tests import steps
+from tests.test_runs import CARD, RUN, board  # noqa: F401 - fixture
+
+
+class Died(BaseException):
+    """A killed process: no except Exception catches it."""
+
+
+SEEN = []  # (effect, the next it read from run.json, n)
+PLAN = {}  # effect name -> what it does on its next calls: "die", "raise", or nothing
+
+
+def act(name, args, n):
+    SEEN.append((name, runs.load(CARD)["state"].get("next") if isinstance(runs.load(CARD).get("state"), dict) else None, n))
+    todo = PLAN.get(name) or []
+    what = todo.pop(0) if todo else None
+    if what == "die":
+        raise Died
+    if what == "raise":
+        raise RuntimeError("gh down")
+
+
+@effects.effect("checked")
+def checked_step(card, args, n):
+    act("checked_step", args, n)
+
+
+@effects.effect("once")
+def once_step(card, args, n):
+    act("once_step", args, n)
+
+
+TWO = ("checked_step", "once_step")
+
+
+@pytest.fixture
+def run(board):
+    SEEN.clear()
+    PLAN.clear()
+    with steps.lock(CARD):
+        runs.create(CARD, states.start(CARD, {**RUN, "role": "coder"}))
+    board["cards"][CARD] = "ready"
+    return board
+
+
+def stored():
+    return runs.load(CARD)["state"]
+
+
+def problems(kind=None):
+    return [p for p in runs.load(CARD).get("problems", []) if kind in (None, p["kind"])]
+
+
+def test_a_legal_move_saves_next_before_its_first_effect(run):
+    assert states.move(CARD, "working", {"a": 1}, TWO) is True
+    (_, first, n), (_, second, _) = SEEN
+    assert first["to"] == "working" and first["args"] == {"a": 1} and first["n"] == n == 1 and first["done"] == []
+    assert second["done"] == ["checked_step", "once_step"]
+    got = stored()
+    assert got["name"] == "working" and got["count"] == 1 and got["next"] is None
+
+
+def test_a_move_not_in_moves_is_refused_and_changes_nothing_else(run):
+    before = stored()
+    assert states.move(CARD, "merged", {}, TWO) is False
+    assert SEEN == [] and stored() == before
+    assert [p["text"] for p in problems("refused")] == ["launching > merged"]
+
+
+def test_a_killed_checked_effect_runs_again_on_finish(run):
+    PLAN["checked_step"] = ["die"]
+    with pytest.raises(Died):
+        states.move(CARD, "working", {}, TWO)
+    assert stored()["next"]["done"] == []
+    assert states.finish(CARD) is True
+    assert [s[0] for s in SEEN] == ["checked_step", "checked_step", "once_step"]
+    assert stored()["name"] == "working" and stored()["next"] is None
+
+
+def test_a_killed_once_effect_is_not_run_again_and_is_a_lost_problem(run):
+    PLAN["once_step"] = ["die"]
+    with pytest.raises(Died):
+        states.move(CARD, "working", {"x": 2}, TWO)
+    assert stored()["next"]["inflight"] == "once_step"
+    assert states.finish(CARD) is True
+    assert [s[0] for s in SEEN] == ["checked_step", "once_step"]
+    [lost] = problems("lost")
+    assert lost["redo"] == {"effect": "once_step", "args": {"x": 2}, "n": 1}
+    assert stored()["name"] == "working"
+    assert adhoc.recover(CARD, resend=True) == 0  # (n) the human asks for it again
+    assert [s[0] for s in SEEN][-1] == "once_step" and len(SEEN) == 3 and problems("lost") == []
+
+
+def test_five_failures_stop_the_replay_until_recover(run):
+    PLAN["checked_step"] = ["raise"] * 5
+    assert states.move(CARD, "working", {}, TWO) is False
+    for _ in range(4):
+        assert states.finish(CARD) is False
+    assert stored()["next"]["tries"] == 5 and stored()["next"]["error"] == "checked_step: gh down"
+    assert len(problems("failing")) == 1
+    calls = len(SEEN)
+    assert states.finish(CARD) is False and len(SEEN) == calls
+    assert adhoc.recover(CARD) == 0
+    assert stored()["name"] == "working" and stored()["next"] is None and problems("failing") == []
+
+
+def test_a_move_while_an_earlier_one_fails_leaves_next_as_it_was(run):
+    PLAN["checked_step"] = ["raise", "raise"]
+    assert states.move(CARD, "working", {}, TWO) is False
+    before = stored()["next"]
+    assert states.move(CARD, "asking", {}, ()) is False
+    assert stored()["next"] == {**before, "tries": 2, "error": "checked_step: gh down"}
+    assert stored()["name"] == "launching"
+
+
+def test_an_archive_drops_a_stuck_move(run):
+    PLAN["checked_step"] = ["raise"] * 9
+    states.move(CARD, "working", {}, TWO)
+    assert states.move(CARD, "gone", {}, ()) is True
+    assert stored()["name"] == "gone" and stored()["next"] is None
+    [dropped] = problems("dropped")
+    assert dropped["text"] == "move to working dropped for gone: checked_step: gh down"
+
+
+def test_a_run_with_no_stored_state_runs_its_effects_unrecorded(run):
+    with steps.lock(CARD):
+        runs.save_key(CARD, "state", "working")  # an old run's launch outcome string counts as none
+    assert states.move(CARD, "merged", {}, TWO) is None
+    assert [(s[0], s[2]) for s in SEEN] == [("checked_step", 0), ("once_step", 0)]
+    assert runs.load(CARD)["state"] == "working"
+
+
+def test_a_move_inside_the_runs_launch_lock_works(run):
+    with launcher.launch_lock(runs.run_dir(CARD)):
+        assert states.move(CARD, "working", {}, TWO) is True
+
+
+def test_a_request_with_a_given_id_is_made_once():
+    one = decisions.create("question", CARD, rid="c-m1", text="a")
+    two = decisions.create("question", CARD, rid="c-m1", text="b")
+    assert one == two and two["text"] == "a" and len(list(decisions.root().glob("c-m1*.json"))) == 1
+
+
+def test_status_lists_run_problems(standalone_home):
+    config.load_file()
+    from tests.test_status import adhoc_run, card
+
+    card(CARD)
+    adhoc_run(CARD, role="coder")
+    with steps.lock(CARD):
+        runs.save_key(CARD, "state", {"name": "launching", "since": 0, "count": 0, "next": None})
+    states.move(CARD, "merged")
+    got = status.snapshot()
+    [p] = got["problems"]
+    assert p["card"] == CARD and p["kind"] == "refused" and p["text"] == "launching > merged" and p["at"]
+    [row] = got["runs"]
+    assert [q["kind"] for q in row["problems"]] == ["refused"]
+
+
+def test_adopt_stores_the_read_state_or_none_with_a_problem(run):
+    with steps.lock(CARD):
+        runs.save_key(CARD, "state", None)
+        runs.patch(CARD, launched=True)
+    states.adopt(CARD)
+    assert stored()["name"] == "working" and stored()["count"] == 0 and stored()["next"] is None
+    with steps.lock(CARD):
+        run_json = runs.load(CARD)
+        del run_json["state"]
+        core.save_json(runs.run_dir(CARD) / "run.json", run_json)
+    run["cards"][CARD] = "blocked"  # a role run, never launched, blocked: no row fits
+    with steps.lock(CARD):
+        runs.patch(CARD, launched=False)
+    states.adopt(CARD)
+    assert stored()["name"] is None
+    assert [p["kind"] for p in problems()] == ["unread"]
+    assert json.dumps(problems())  # stored as JSON
+
+
+def test_every_effect_has_a_kind():
+    assert all(kind in ("checked", "once") for kind, _ in effects.EFFECTS.values())
+    with pytest.raises(ValueError):
+        effects.effect("checked")(checked_step)

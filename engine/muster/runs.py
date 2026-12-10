@@ -87,6 +87,12 @@ def save_steps(card, state):
     core.save_json(run_dir(card) / "run.json", {**load(card), "pipeline_state": state})
 
 
+def save_key(card, key, value):
+    """muster.states' write: its own key of run.json (state, problems). The caller holds the run's launch lock."""
+    locked(card)
+    core.save_json(run_dir(card) / "run.json", {**load(card), key: value})
+
+
 def create(card, run):
     """The first write of a new run's run.json. The caller holds the run's launch lock."""
     locked(card)
@@ -348,7 +354,7 @@ def flush_command(args=None):
 
 
 def flush(args=None):
-    from . import adhoc, conflicts, pipeline, track  # lazy: they import runs at the top of the module
+    from . import adhoc, conflicts, pipeline, states, track  # lazy: they import runs at the top of the module
 
     core.prepare_env()
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -363,6 +369,10 @@ def flush(args=None):
             card = directory.name
             try:
                 fold(card)  # before anything reads the run
+                try:
+                    states.adopt(card)  # a run live at the deploy gets its first stored state
+                except ERRORS as error:  # a run adopt cannot read still flushes as before
+                    log(f"{card} adopt: {error}")
                 if not (directory / "run.json").is_file():
                     if pending(card):
                         drain(card)  # an issue run's hook events (events.hook): nothing to reconcile
@@ -394,8 +404,6 @@ def flush(args=None):
             except ERRORS as error:
                 log(f"{card} flush: {error}")
         try:
-            from . import states  # lazy: states reads the board through status, which imports runs
-
             states.sweep()
         except Exception as error:  # noqa: BLE001 - the state check never stops a flush
             log(f"state check: {error}")

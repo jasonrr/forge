@@ -128,17 +128,18 @@ def snapshot(now=None):
     now = time.time() if now is None else now
     track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
     live = cards()
-    known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
+    known, waits, found, problems = {c["id"] for c in live}, progress.needs(decisions.open_requests()), [], []
     board, requests = {c["id"]: c for c in live}, states.grouped()
     for card, rec, file in records():
         if card not in known:
             continue
         try:
-            found.append(entry(card, rec, file, now, waits, board, requests))
+            found.append({**entry(card, rec, file, now, waits, board, requests), "problems": rec.get("problems") or []})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
+        problems += [{"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}} for p in rec.get("problems") or []]
     return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
-            "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live)}
+            "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live), "problems": problems}
 
 
 def main(args):

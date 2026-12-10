@@ -241,7 +241,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
     monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert list(run)[-7] == "release" and run["release"] is None
+    assert list(run)[-8] == "release" and run["release"] is None
 
 
 def test_a_released_run_carries_its_release(home, monkeypatch):
@@ -350,7 +350,7 @@ def test_an_archived_or_unreadable_run_is_left_out(home, capsys):
 def test_status_prints_one_object_with_the_api(home, capsys):
     assert cli.standalone(["status", "--json"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert list(out) == ["api", "backend", "runs", "requests", "reviews", "blocked"]
+    assert list(out) == ["api", "backend", "runs", "requests", "reviews", "blocked", "problems"]
     assert out["api"] == 3 and out["backend"] == "files"
 
 
@@ -394,7 +394,7 @@ def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
 def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
-    assert list(run)[-6:] == ["run_state", "problem", "actor", "why", "kind", "reply"]
+    assert list(run)[-7:] == ["run_state", "problem", "actor", "why", "kind", "reply", "problems"]
 
 def test_a_covered_run_says_who_acts_and_why(home):
     cid = working_run()

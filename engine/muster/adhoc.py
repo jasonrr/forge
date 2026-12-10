@@ -49,6 +49,7 @@ from . import (
     config,
     core,
     decisions,
+    effects,
     events,
     launcher,
     multiplexers,
@@ -61,6 +62,7 @@ from . import (
     runs,
     sandbox,
     sendback,
+    states,
     track,
 )
 
@@ -1031,6 +1033,19 @@ def recover(card, resend=False, adopt=False):
     try:
         with launcher.launch_lock(directory):
             run = runs.load(card)
+            if isinstance(state := run.get("state"), dict):  # a stuck move, or a once effect the human asks for again
+                lost = next((p for p in run.get("problems") or [] if p["kind"] == "lost" and p.get("redo")), None)
+                if state.get("next") or (resend and lost):
+                    ok = True
+                    if state.get("next"):
+                        states.write_state(card, next={**state["next"], "tries": 0})
+                        ok = states.finish(card)
+                    if resend and lost:
+                        effects.EFFECTS[lost["redo"]["effect"]][1](card, lost["redo"]["args"], lost["redo"]["n"])
+                        states.clear(card, "lost")
+                    if not ok:
+                        print(f"recover {card}: {states.stored(card)['next']['error']}", file=sys.stderr)
+                    return 0 if ok else 1
             step = "card"
             status = launcher.recoverable(card)
             if run.get("pipeline"):

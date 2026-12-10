@@ -26,7 +26,8 @@
       "actor": "human",
       "why": "a question waits for you",
       "kind": "sandboxed",
-      "reply": false
+      "reply": false,
+      "problems": []
     },
     {
       "card": "t_c0b1c2d3",
@@ -52,7 +53,8 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
-      "reply": false
+      "reply": false,
+      "problems": []
     },
     {
       "card": "t_f0a1b2c3",
@@ -78,7 +80,8 @@
       "actor": "human",
       "why": "the agent stopped and waits for your message · 1 of 4 tasks done",
       "kind": "full-access",
-      "reply": true
+      "reply": true,
+      "problems": []
     }
   ],
   "requests": [
@@ -102,5 +105,6 @@
   "reviews": [],
   "blocked": [
     {"card": "t_5e6f7a8b", "title": "Lens cap", "block_kind": "capability", "reason": "launch failed at pane: no window"}
-  ]
+  ],
+  "problems": []
 }
