@@ -272,6 +272,13 @@ def drain(card, wait=False):
                     continue  # a PR check, or the coordinator's wake: a later ask must not wait behind it
                 return True
             log(f"{card} {entry['event']}: delivered, ack {ack}")
+        if run and not pending(card):
+            from . import states  # lazy: see stuck
+
+            try:
+                states.clear(card, "outbox")  # nothing waits any more
+            except ERRORS as error:  # a busy lock: the next drain clears it
+                log(f"{card} outbox problem not cleared: {error}")
         for path in sent(card):
             entry = read_entry(card, path)
             if entry is None:

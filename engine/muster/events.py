@@ -385,12 +385,17 @@ def moved(card, froms, to, args, names):
     """states.move of the run (waiting up to 10 s for its lock) when its stored state is one of froms; else, or for a run
     with no stored state, the effects alone, as before stored states. A busy lock raises launcher.LaunchFailure and a move
     not finished raises CommandError: runs.drain keeps the saved event and the next flush tries again."""
-    if (states.stored(card) or {}).get("name") in froms:
-        if states.move(card, to, args, names, wait=10) is False:
-            raise core.CommandError(f"run {card}: the move to {to} is not finished; the next flush tries again")
-        return
-    for name in names:
-        states.EFFECTS[name][1](card, args, 0)
+    from . import runs  # lazy: runs imports this module
+
+    with decisions.run_lock(card, 10):  # the read of the stored state and the move are one step: a flush between them refuses it
+        if (states.stored(card) or {}).get("name") in froms:
+            if states.move(card, to, args, names, wait=10) is False:
+                raise core.CommandError(f"run {card}: the move to {to} is not finished; the next flush tries again")
+        else:
+            for name in names:
+                states.EFFECTS[name][1](card, args, 0)
+        if "open_wait" in names and not runs.wait_card(runs.run_dir(card)):  # the effect logs a failed open: the entry stays
+            raise core.CommandError(f"run {card}: no wait card opened; the next flush tries again")
 
 
 def move(event, git_dir, link, detail, key, ask=None, proposal=None, bridged=False):
