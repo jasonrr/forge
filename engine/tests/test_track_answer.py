@@ -144,7 +144,7 @@ def test_a_crashed_agent_stays_asking_for_gone(card, monkeypatch):
     """Review of #475: the parent watch's SIGTERM after a crash is no denial; gone() checks only working and asking."""
     from muster import track
     track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1", "pid": 2 ** 22 + 12345}, bridged=True)
-    monkeypatch.setattr(track, "alive", lambda pid: False)
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
     track.closed(card["card"], "s1")
     assert saved(card)["state"] == "asking"
 
