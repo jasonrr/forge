@@ -25,6 +25,9 @@ KNOWN = {
         (391, {"card": "done", "step": "build"}),
     "tests/test_crash_walk.py::test_build_finish_dies_between_the_run_card_and_the_wait_card":
         (391, {"card": "done", "step": "build"}),
+    # GitHub queues the tapped merge (auto-merge): the request ends done with outcome Merge queued, and no state fits
+    "tests/test_github_walk.py::test_probe[recommended-queued_then_checks_fail]":
+        (383, {"build": "queued"}),
 }
 ARTIFICIAL = {}
 
