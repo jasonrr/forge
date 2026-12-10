@@ -539,6 +539,8 @@ def move(card, to, args=None, effects=(), wait=0):
                 write_state(card, next=None)
             elif not finish(card):
                 return False
+            elif pending["to"] == to:  # the retried move was the cut-off one: it is done, not asked for again
+                return True
             state = stored(card)
         if not legal(state["name"], to):
             problem(card, "refused", f"{state['name']} > {to}")

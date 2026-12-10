@@ -119,6 +119,14 @@ def test_five_failures_stop_the_replay_until_recover(run):
     assert stored()["name"] == "working" and stored()["next"] is None and problems("failing") == []
 
 
+def test_a_retry_of_the_cut_off_move_finishes_it_and_asks_nothing_more(run):
+    PLAN["once_step"] = ["die"]
+    with pytest.raises(Died):
+        states.move(CARD, "working", {}, TWO)
+    assert states.move(CARD, "working", {}, ("checked_step",)) is True
+    assert stored()["name"] == "working" and stored()["count"] == 1 and problems("refused") == []
+
+
 def test_a_move_while_an_earlier_one_fails_leaves_next_as_it_was(run):
     PLAN["checked_step"] = ["raise", "raise"]
     assert states.move(CARD, "working", {}, TWO) is False
