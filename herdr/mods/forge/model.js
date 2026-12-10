@@ -461,7 +461,7 @@ export function drafts(porcelain) {
 // Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/paused: `gh search issues` rows
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}; `paused` rows add body, only their Branch line). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
-export const samePr = (a, b) => (a.id && b.id ? a.id === b.id : a.url === b.url); // GitHub's node id survives a repository rename, a url does not; a row without an id falls back to the url
+export const samePr = (a, b) => (a.card && b.card ? a.card === b.card : a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; each falls back to the next when a side lacks it
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
   const built = new Set(); // the issues an unmerged track closes: it is being built
@@ -486,7 +486,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   const spot = (m, run) => `${m}\n${(run.repo ?? run.clone ?? "").toLowerCase()}\n${run.branch}`;
   const shown = new Set(repos.flatMap((r) => r.tracks.filter((t) => t.run).map((t) => spot(r.on ?? "", t.run))));
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
-    if (shown.has(spot(m, run)) || ((covered(run) ? !runLive(run) : RUN_SETTLED.has(run.state)) && !asks(st.requests, run).length) || (run.pr && mergedPrs.some((x) => samePr(x, { url: run.pr })) && !asks(st.requests, run).some(releaseAsk))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
+    if (shown.has(spot(m, run)) || ((covered(run) ? !runLive(run) : RUN_SETTLED.has(run.state)) && !asks(st.requests, run).length) || (run.pr && mergedPrs.some((x) => samePr(x, { url: run.pr, card: run.card })) && !asks(st.requests, run).some(releaseAsk))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
     shown.add(spot(m, run));
     const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
     const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,
@@ -494,7 +494,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     t.group = group(t);
     items[t.group === "hold" ? "flight" : t.group].push(t);
     if (run.pr) {
-      seenPr.push({ url: run.pr }); // its gh search row is not drawn a second time
+      seenPr.push({ url: run.pr, card: run.card }); // its gh search row is not drawn a second time
       items.done = items.done.filter((it) => it.path || it.pr?.url !== run.pr); // nor the PR-only row of a worktree that is gone
     }
   }

@@ -393,12 +393,12 @@ test("openAgent gives back the adapter's result, and its failure", async () => {
 test("runMerged: asks GitHub for each run's own PR by URL, returns the merged ones as search rows, keeps a merged answer", async () => {
   const urls = ["https://github.com/o/r/pull/7", "https://github.com/o/r/pull/8"];
   const f = fake((cmd, args) => cmd === "gh" && args[0] === "pr" && args[1] === "view"
-    ? ok(args[2].endsWith("/7") ? { url: args[2], number: 7, title: "Bug", state: "MERGED", mergedAt: "2026-12-07T18:13:19Z", headRefName: "muster/0" } : { url: args[2], number: 8, title: "Open", state: "OPEN", mergedAt: null })
+    ? ok(args[2].endsWith("/7") ? { id: "PR_7", url: args[2], number: 7, title: "Bug", state: "MERGED", mergedAt: "2026-12-07T18:13:19Z", headRefName: "muster/0" } : { url: args[2], number: 8, title: "Open", state: "OPEN", mergedAt: null })
     : bad);
   const L = createLoader(f.A);
   L.repos = [{ root: "/r", on: null }];
   L.musterOf = () => ({ runs: urls.map((pr, i) => ({ branch: "muster/" + i, pr, card: "t_" + i })).concat([{ branch: "x", pr: null, card: "t_x" }]), requests: [] });
-  assert.deepEqual(await L.runMerged(), { rows: [{ repository: { name: "r", nameWithOwner: "o/r" }, id: undefined, card: "t_0", number: 7, title: "Bug", url: urls[0], closedAt: "2026-12-07T18:13:19Z", headRefName: "muster/0", run: true }], missing: 0 });
+  assert.deepEqual(await L.runMerged(), { rows: [{ repository: { name: "r", nameWithOwner: "o/r" }, id: "PR_7", card: "t_0", number: 7, title: "Bug", url: urls[0], closedAt: "2026-12-07T18:13:19Z", headRefName: "muster/0", run: true }], missing: 0 });
   assert.equal(f.calls.length, 2);
   const at = f.store.get("forge.gh.run-pr:t_0").at;
   f.store.set("forge.gh.run-pr:t_0", { ...f.store.get("forge.gh.run-pr:t_0"), at: at - 2 * load.GH_TTL });

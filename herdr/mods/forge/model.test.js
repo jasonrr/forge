@@ -1115,6 +1115,13 @@ test("a run whose PR is in the merged list leaves In progress, even past Done's 
   assert.equal(lane(homeGroups({ muster, now: Date.parse("2026-12-08T16:00:00Z") }), "flight").length, 1); // without the row: the bug this guards
 });
 import { askKey } from "./model.js";
+test("a settled run whose PR url changed (repository rename) leaves In progress, and its merged row shows once in Done", () => {
+  const run = { backend: "files", card: "t_1", repo: "new/x", clone: "/r", branch: "muster/5", state: "ended", text: "", pr: "https://github.com/old/x/pull/5", at: 1, tasks: null, blocked: null, release: null };
+  const row = { repository: { name: "x", nameWithOwner: "new/x" }, id: "PR_5", card: "t_1", number: 5, title: "Bug", url: "https://github.com/new/x/pull/5", closedAt: "2026-12-07T18:13:19Z", run: true };
+  const g = homeGroups({ merged: [row], muster: { "": { runs: [run], requests: [] } }, now: Date.parse("2026-12-08T16:00:00Z") }), lane = (k) => g.find((x) => x.key === k).items;
+  assert.deepEqual(lane("flight"), []);
+  assert.deepEqual(lane("done").map((t) => t.pr.url), [row.url]);
+});
 test("homeRow: a run's row keeps its key when its worktree path goes", () => {
   const it = { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files" } };
   assert.equal(homeRow("flight", it, 1e12).key, "run::t_1");
