@@ -16,6 +16,9 @@ KNOWN = {
     # step build, until the next flush repairs it
     "tests/test_orchestrator_build.py::test_a_stop_after_complete_still_opens_the_wait_card":
         (391, {"card": "done", "step": "build"}),
+    # GitHub queues the tapped merge (auto-merge): the request ends done with outcome Merge queued, and no state fits
+    "tests/test_github_walk.py::test_probe[recommended-queued_then_checks_fail]":
+        (383, {"build": "queued"}),
 }
 ARTIFICIAL = {}
 
