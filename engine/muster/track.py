@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import time
 from datetime import datetime
 from pathlib import Path
@@ -156,7 +157,7 @@ def reply(args):
     if target is None:
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
-    if not alive(target.get("pid")):  # the session's agent exited: an agent in that pane now is another one (#465)
+    if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
     try:
         mux = multiplexers.get(target["address"]["multiplexer"])
@@ -175,9 +176,9 @@ def reply(args):
         return say("Delivery could not be confirmed: look at the agent's terminal")
 
 
-def alive(pid):
-    """False only when the process is known to have exited; a session with no pid (Codex, an older file) counts as alive.
-    ponytail: a pid the system reused reads alive; compare the process start time if that is ever seen."""
+def alive(pid, started=None):
+    """False only when the process is known to have exited, or (given started, its start time) is another process now;
+    a session with no pid (Codex, an older file) counts as alive."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return True
     try:
@@ -186,7 +187,18 @@ def alive(pid):
         return False
     except (OSError, OverflowError, ValueError):  # PermissionError: it runs, as another user; a pid out of range: unknown
         pass
+    # ponytail: exact lstart compare can drift a second on Linux after clock changes; compare with 1 s tolerance if ever seen
+    if started and start_time(pid) != started:  # the system gave the pid to a new process (#469)
+        return False
     return True
+
+
+def start_time(pid):
+    """The process's start time as ps prints it (to the second); None when ps cannot say."""
+    try:
+        return core.run(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C", "TZ": "UTC0"}, timeout=10).strip()  # lstart text follows locale and zone; the hook and muster reply must print the same
+    except (core.CommandError, OSError):  # OSError: no ps on this machine
+        return None
 
 
 def session_name(payload):
@@ -248,7 +260,13 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
         saved["agent"] = payload.get("agent") or saved["agent"]
         saved["address"] = payload.get("address") or saved["address"]
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
+            changed = saved.get("pid") != payload["pid"]
             saved["pid"] = payload["pid"]  # the agent's process (hooks/track.sh): reply checks it still runs
+            started = start_time(payload["pid"])
+            if started:
+                saved["started"] = started
+            elif changed:
+                saved.pop("started", None)  # never one pid's start time beside another pid
         ask = saved["ask"]
         post = payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
         if event == "prompt":
@@ -334,12 +352,20 @@ def make(cwd):
         held = adhoc.branch_holder(repo, branch)
         if held and not is_ours(runs.load(held)):
             return None
+        nonce_file = git_dir / "muster-card.nonce"  # one per worktree: a reused branch name gets no archived card back (#456)
+        if not nonce_file.is_file():
+            tmp = nonce_file.with_name(nonce_file.name + ".tmp")
+            tmp.write_text(secrets.token_hex(8))
+            os.replace(tmp, nonce_file)
+        nonce = nonce_file.read_text().strip()
+        if held and runs.load(held).get("nonce") != nonce:
+            held = None  # a Full access card belongs to one git dir: a re-added worktree never takes the old card (#484)
         card = held or json.loads(core.kanban(
             "create", "--body", f"full access run {repo} {branch}\n{core.PROVENANCE}",
-            "--idempotency-key", f"track:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
+            "--idempotency-key", f"track:{repo}:{branch}:{nonce}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
-            "kind": KIND, "worktree": top, "made": time.time(),
+            "kind": KIND, "worktree": top, "made": time.time(), "nonce": nonce,
             "launch": {"clone": str(clone), "branch": branch, "base": base, "path": top}})
         session_dir(card).mkdir(parents=True, exist_ok=True)
         core.save_json(link, {"card": card, "repo": repo, "title": branch, "worktree": top, "base": base,

@@ -24,8 +24,8 @@ test("actOf gives each row its step", () => {
   const { f } = setup();
   assert.deepEqual(act(f, "backlog:#7"), { label: "Start", href: "/start?repo=%2Fr%2Fforge&issue=7" });
   assert.equal(act(f, "backlog:#7", { up: false }), null);
-  assert.equal(act(f, "run::c1"), null);
-  assert.equal(act(f, "run::c2"), null);
+  assert.equal(act(f, "run::c1:/r/forge"), null);
+  assert.equal(act(f, "run::c2:/r/forge"), null);
   assert.deepEqual(act(f, "t::/w/feat-x"), { label: "Start", post: "/next", fields: { key: "t::/w/feat-x", repo: "/r/forge", step: "Start" } });
   assert.deepEqual(act(f, "draft::/r/forge:web-home"), { label: "Plan", href: "/start?repo=%2Fr%2Fforge&draft=web-home" });
   assert.deepEqual(act(f, "t::/w/feat-x", { started: (k) => k === "t::/w/feat-x" }), { label: "Started", done: true });
