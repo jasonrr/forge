@@ -63,12 +63,14 @@ def gateway_up():
 
 def create(kind, run_card, rid=None, **fields):
     """Save a new request (`open` unless `status` says, e.g. a send-back already authorized on its card) and return it.
-    rid: a move's id (`<card>-m<n>`, no `:`): when that request exists it is returned and nothing is written."""
+    rid: a move's id (`<card>-m<n>`, no `:`): when that request exists, open or archived, it is returned and nothing
+    is written."""
     now, status = time.time(), fields.pop("status", "open")
     rid = rid or secrets.token_hex(8)
     path = root() / f"{rid}.json"
-    if path.is_file():
-        return json.loads(path.read_text())
+    for found in (path, root() / "archive" / f"{rid}.json"):
+        if found.is_file():
+            return json.loads(found.read_text())
     req = {**fields, "id": rid, "kind": kind, "run_card": run_card, "status": status, "created_at": now,
            "audit": [{"at": now, "step": status, "result": "created"}]}
     core.save_json(path, req)

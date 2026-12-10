@@ -7,6 +7,9 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.core as core
+import muster.decisions as decisions
+import muster.effects as effects
+import muster.events as events
 import muster.pipeline as pipeline
 import muster.release as release
 import muster.runs as runs
@@ -14,7 +17,10 @@ import muster.states as states
 from tests.test_orchestrator_build import asked, concluded, executes, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
-from tests.test_pipeline_loop import PR, advance, answer, pipe, settle, state, stuck  # noqa: F401 - pipe is a fixture
+from tests.test_pipeline_bug import asked as root_asked
+from tests.test_pipeline_bug import bug  # noqa: F401 - fixture
+from tests.test_pipeline_design import env  # noqa: F401 - fixture
+from tests.test_pipeline_loop import PR, advance, answer, pipe, requests, settle, state, stuck  # noqa: F401 - pipe is a fixture
 from tests.test_pipeline_runs import launch
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
@@ -117,3 +123,37 @@ def test_at_yolo_the_agent_s_merge_is_merging_then_merged(yb, monkeypatch):
     executes(yb, monkeypatch, "✅ Merged by itself\nx")
     advance(yb)
     assert same(yb["card"]) == "merged"
+
+
+class Died(BaseException):
+    """muster's process ends here: no except Exception runs."""
+
+
+def test_a_skip_by_the_orchestrator_at_conclude_keeps_who_skipped(br, monkeypatch):
+    to_conclude(br)
+    monkeypatch.setattr(pipeline, "record", lambda run, state: (_ for _ in ()).throw(pipeline.Unpushed("a push failed")))
+    passing(br)
+    settle(br)
+    [req] = [r for r in requests(br) if r["status"] == "open"]
+    decisions.transition(req["id"], ("open",), "answered", answer={"q": "Skip"}, answered_by="orchestrator")
+    advance(br)
+    assert same(br["card"]) == "finished-skipped" and state(br)["skipped_by"] == pipeline.WHO
+
+
+def test_fix_it_saves_the_design_in_its_move_before_the_plan_starts(bug, monkeypatch):
+    root_asked(bug)
+    answer(bug, "Fix it")
+    monkeypatch.setattr(pipeline, "goto", lambda run, state, step: (_ for _ in ()).throw(Died()))
+    with pytest.raises(Died):
+        advance(bug)
+    s = state(bug)
+    assert s["design"] == s["bug"] and s["note"] is None and s["request"] is None
+
+
+@pytest.mark.parametrize("now", ["done", "archived", "ready"])
+def test_set_card_ready_unblocks_only_a_blocked_card(monkeypatch, now):
+    called = []
+    monkeypatch.setattr(events, "status", lambda card: now)
+    monkeypatch.setattr(core, "kanban", lambda *a: called.append(a))
+    effects.EFFECTS["set_card"][1]("t_1", {"status": "ready"}, 1)
+    assert called == []

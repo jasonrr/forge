@@ -1004,10 +1004,16 @@ def repair(card):
 
 
 def move(run, state, to, args=None, names=()):
-    """states.move of the run to `to` with the effects names (muster/effects.py); args["patch"], the keys of the steps
-    record the move saves, is applied to state first."""
-    state.update((args or {}).get("patch") or {})
-    return states.move(run["card"], to, args or {}, names)
+    """states.move of the run to `to` with the effects names (muster/effects.py). args["patch"] is applied to state
+    first; with save_step, the patch it saves is every key of state the step changed since the steps record was saved
+    (a key it removed is saved None), never a whole copy."""
+    args = dict(args or {})
+    state.update(args.get("patch") or {})
+    if "save_step" in names:
+        disk = load(run["card"])
+        args["patch"] = {**{k: None for k in disk if k not in state},
+                         **{k: v for k, v in state.items() if k not in disk or disk[k] != v}}
+    return states.move(run["card"], to, args, names)
 
 
 def turn_ended(run, state):

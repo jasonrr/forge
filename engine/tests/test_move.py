@@ -156,6 +156,13 @@ def test_a_request_with_a_given_id_is_made_once():
     assert one == two and two["text"] == "a" and len(list(decisions.root().glob("c-m1*.json"))) == 1
 
 
+def test_a_request_with_a_given_id_is_found_in_the_archive_too():
+    one = decisions.create("question", CARD, rid="c-m2", text="a")
+    decisions.transition(one["id"], ("open",), "done")
+    two = decisions.create("question", CARD, rid="c-m2", text="b")
+    assert two["status"] == "done" and two["text"] == "a" and not (decisions.root() / "c-m2.json").exists()
+
+
 def test_status_lists_run_problems(standalone_home):
     config.load_file()
     from tests.test_status import adhoc_run, card

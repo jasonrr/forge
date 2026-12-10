@@ -28,7 +28,7 @@ def effect(kind):
 def set_card(card, args, n):
     """The run card to args["status"]: done (args "text" the summary, "wake" switches the run's mode first, as a
     pull request waiting for review does), blocked (from ready only: hermes routes a second same-kind block to triage;
-    "kind", default needs_input, and "text"), ready (unblocked) or archived."""
+    "kind", default needs_input, and "text"), ready (from blocked only) or archived."""
     from . import core, events  # lazy: see the module docstring
 
     status, now = args["status"], events.status(card)
@@ -43,7 +43,8 @@ def set_card(card, args, n):
         if now == "ready":
             core.kanban("block", "--kind", args.get("kind") or "needs_input", card, args["text"])
     elif status == "ready":
-        core.kanban("unblock", card)
+        if now == "blocked":
+            core.kanban("unblock", card)
     else:
         core.kanban("archive", card)
 
