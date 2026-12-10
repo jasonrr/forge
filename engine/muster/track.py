@@ -287,7 +287,7 @@ def closed(card, session):
         except (OSError, ValueError):
             return
         if saved.get("state") == "asking" and (saved.get("ask") or {}).get("held") and alive(saved.get("pid")):
-            saved.update(state="stopped", ask=None, at=max(saved.get("at") or 0, time.time()))
+            saved.update(state="stopped", ask=None)  # `at` stays: a newer time would make hooked drop the agent's next event
             core.save_json(path, saved)
 
 

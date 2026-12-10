@@ -162,7 +162,17 @@ def test_a_terminal_denial_beats_a_home_tap_not_yet_printed(card, monkeypatch, c
     hook(monkeypatch, card, "permission", **BASH)
     thread.join()
     assert decisions.load(seen["req"]["id"])["status"] == "stale" and printed(capsys) == []
-    assert saved(card)["state"] == "stopped" and saved(card)["at"] > time.time() - 60
+    assert saved(card)["state"] == "stopped"
+
+
+def test_closing_keeps_the_time_of_the_last_event(card, monkeypatch):
+    """Re-review of #475: pi and omp stop the hook on an allow too; the agent's next event, stamped before closed runs,
+    must still count."""
+    from muster import track
+    track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1", "at": 100.0}, bridged=True)
+    track.closed(card["card"], "s1")
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", at=101.0)
+    assert saved(card)["state"] == "working"
 
 
 def test_a_held_dialog_of_the_same_session_keeps_it_asking(card, monkeypatch):
