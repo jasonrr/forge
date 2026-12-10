@@ -272,7 +272,8 @@ def hooked(link, event, payload, closed=False, held=False, bridged=False):
 
 def closed(card, session):
     """Claude closed the session's held dialog (SIGTERM to its hook: a denial in the terminal, which interrupts the turn,
-    or Claude stopping): the session waits for the human, unless another held dialog of it is still open."""
+    or Claude stopping): the session waits for the human, unless another held dialog of it is still open. An agent whose
+    process is gone (a crash: track.sh's parent watch sends the SIGTERM) stays asking, so gone() still finds it."""
     from . import decisions  # lazy: decisions imports runs
 
     if any(r.get("run_card") == card and r.get("session") == session and r.get("kind") in ("question", "permission")
@@ -285,8 +286,8 @@ def closed(card, session):
             saved = json.loads(path.read_text())
         except (OSError, ValueError):
             return
-        if saved.get("state") == "asking" and (saved.get("ask") or {}).get("held"):
-            saved.update(state="stopped", ask=None)
+        if saved.get("state") == "asking" and (saved.get("ask") or {}).get("held") and alive(saved.get("pid")):
+            saved.update(state="stopped", ask=None, at=max(saved.get("at") or 0, time.time()))
             core.save_json(path, saved)
 
 

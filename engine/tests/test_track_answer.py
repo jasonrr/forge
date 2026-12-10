@@ -140,6 +140,31 @@ def test_a_denial_in_the_terminal_ends_the_asking_state(card, monkeypatch, capsy
     assert track.reply_to(runs.load(card["card"]), time.time()) is not None
 
 
+def test_a_crashed_agent_stays_asking_for_gone(card, monkeypatch):
+    """Review of #475: the parent watch's SIGTERM after a crash is no denial; gone() checks only working and asking."""
+    from muster import track
+    track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1", "pid": 2 ** 22 + 12345}, bridged=True)
+    monkeypatch.setattr(track, "alive", lambda pid: False)
+    track.closed(card["card"], "s1")
+    assert saved(card)["state"] == "asking"
+
+
+def test_a_terminal_denial_beats_a_home_tap_not_yet_printed(card, monkeypatch, capsys):
+    seen = {}
+
+    def act(req):
+        seen["req"] = req
+        decisions.transition(req["id"], ("open",), "answered", answer={"decision": "allow"})
+        bridge.TERMINATED.append(True)  # the SIGTERM lands before poll looks again
+
+    monkeypatch.setattr(bridge, "POLL", 0.3)
+    thread = when_open(act)
+    hook(monkeypatch, card, "permission", **BASH)
+    thread.join()
+    assert decisions.load(seen["req"]["id"])["status"] == "stale" and printed(capsys) == []
+    assert saved(card)["state"] == "stopped" and saved(card)["at"] > time.time() - 60
+
+
 def test_a_held_dialog_of_the_same_session_keeps_it_asking(card, monkeypatch):
     from muster import track
     track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1"}, bridged=True)

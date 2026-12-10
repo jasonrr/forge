@@ -94,7 +94,7 @@ def tool_sha(name, tool_input):
     return hashlib.sha256(json.dumps([name, tool_input], sort_keys=True).encode()).hexdigest()
 
 
-TERMINATED = []  # set by SIGTERM: the pane denied the dialog, or Claude is stopping (an allow sends none)
+TERMINATED = []  # set by SIGTERM: Claude's pane denied the dialog or Claude is stopping (an allow sends none); pi, omp: any answer there
 
 
 def wait(directory, link, payload, session=None):
@@ -151,8 +151,10 @@ def poll(rid, tool_input):
         if os.getppid() != parent:
             return  # Claude is gone
         if TERMINATED:
-            req, ended = decisions.transition(rid, ("open",), "stale", outcome="Ended in the pane: answered there, or the "
-                                                                              "session stopped. Nothing was sent from here.")
+            # From answered too: a Home tap not yet printed loses to the pane (nothing is printed after SIGTERM).
+            req, ended = decisions.transition(rid, ("open", "answered"), "stale",
+                                              outcome="Ended in the pane: answered there, or the session stopped. Nothing "
+                                                      "was sent from here.")
             if ended and (req.get("run") or {}).get("kind") == "full-access" and req.get("session"):
                 from . import track  # lazy: track is the Full access record; bridge serves every run kind
 
@@ -245,6 +247,7 @@ def started_at(payload):
 
 # The three sources of "the dialog ended", for a Full access approval (seen live, 2.1.341):
 # 1. SIGTERM to the held hook: a denial in the terminal (Esc or No), or Claude stopping. Exact (poll, TERMINATED).
+#    pi and omp (pi/extensions/track.ts) stop the hook on any answer in the terminal, an allow too.
 # 2. The held hook's own exit: an answer from Home or the chat. Exact (deliver).
 # 3. The dialog's own PostToolUse or PostToolUseFailure: an allow in the terminal. The one inferred case (settle, below);
 #    it errs by keeping the row until the tool ends.
