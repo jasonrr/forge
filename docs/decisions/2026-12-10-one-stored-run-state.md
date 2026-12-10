@@ -81,3 +81,4 @@ None.
 ## Deviations
 - T1 commit 225133e — deviation: `hooked` keeps a saved start time when `ps` fails for the same pid and drops it only when the pid changes; `start_time` also catches OSError (review p2s); `tests/test_runs.py`'s fake `core.run` takes `timeout=` and lets `ps` through — not fixed: none
 - T2 commit 50074d0 — deviation: a shared `samePr` (card, then node id, then url) also does the `homeGroups` match of a run to its merged pull request, so the rename fix reaches the run's row (review p2) — not fixed: none
+- review commit 80fabbe — deviation: `start_time` pins LC_ALL=C and TZ=UTC0; `tracks()` keeps a run on its worktree by PR number; the merged-list merge carries the run's card (`withRanCards`) — not fixed: https://github.com/jasonrr/forge/issues/483 https://github.com/jasonrr/forge/issues/484 https://github.com/jasonrr/forge/issues/485 https://github.com/jasonrr/forge/issues/486
