@@ -145,6 +145,37 @@ def test_a_reused_pid_is_not_the_agent(card, fake, monkeypatch, capsys):
     assert capsys.readouterr().out.strip().endswith("Not sent: the agent's session is gone")
 
 
+def ps_says(monkeypatch, answer):
+    real = core.run
+
+    def run(argv, **kw):
+        if argv[:1] != ["ps"]:
+            return real(argv, **kw)
+        if answer[0] is None:
+            raise core.CommandError("ps: exit 1")
+        return answer[0]
+    monkeypatch.setattr(core, "run", run)
+
+
+def test_a_failed_ps_keeps_the_start_time_of_the_same_pid_and_drops_it_for_a_new_one(card, fake, monkeypatch):
+    answer = ["Mon Dec  7 10:00:00 2026"]
+    ps_says(monkeypatch, answer)
+    waiting(monkeypatch, card, address=ADDRESS, pid=os.getpid())
+    answer[0] = None
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS, pid=os.getpid())
+    [session] = track.sessions(card["card"])
+    assert session["started"] == "Mon Dec  7 10:00:00 2026"
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", address=ADDRESS, pid=os.getppid())
+    [session] = track.sessions(card["card"])
+    assert "started" not in session
+
+
+def test_alive_is_false_when_ps_cannot_find_the_pid(monkeypatch):
+    ps_says(monkeypatch, [None])
+    assert track.alive(os.getpid(), "Mon Dec  7 10:00:00 2026") is False
+    assert track.alive(os.getpid()) is True
+
+
 def test_blocked_and_unconfirmed(card, fake, monkeypatch, capsys):
     waiting(monkeypatch, card, address=ADDRESS)
     fake.raises = multiplexers.Blocked("dialog")

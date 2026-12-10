@@ -187,6 +187,7 @@ def alive(pid, started=None):
         return False
     except (OSError, OverflowError, ValueError):  # PermissionError: it runs, as another user; a pid out of range: unknown
         pass
+    # ponytail: exact lstart compare can drift a second on Linux after clock changes; compare with 1 s tolerance if ever seen
     if started and start_time(pid) != started:  # the system gave the pid to a new process (#469)
         return False
     return True
@@ -196,7 +197,7 @@ def start_time(pid):
     """The process's start time as ps prints it (to the second); None when ps cannot say."""
     try:
         return core.run(["ps", "-o", "lstart=", "-p", str(pid)], timeout=10).strip()
-    except core.CommandError:
+    except (core.CommandError, OSError):  # OSError: no ps on this machine
         return None
 
 
@@ -246,11 +247,12 @@ def hooked(link, event, payload, closed=False, held=False):
         saved["agent"] = payload.get("agent") or saved["agent"]
         saved["address"] = payload.get("address") or saved["address"]
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
+            changed = saved.get("pid") != payload["pid"]
             saved["pid"] = payload["pid"]  # the agent's process (hooks/track.sh): reply checks it still runs
             started = start_time(payload["pid"])
             if started:
                 saved["started"] = started
-            else:
+            elif changed:
                 saved.pop("started", None)  # never one pid's start time beside another pid
         ask = saved["ask"]
         if event == "prompt":
