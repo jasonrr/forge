@@ -146,7 +146,8 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     signal.signal(signal.SIGTERM, mine)
     assert looked["run"] and len(looked["requests"]) == 1
     assert '"behavior": "allow"' in capsys.readouterr().out
-    hook(monkeypatch, wt, "prompt", "s1", hook_event_name="PostToolUse", tool_name="AskUserQuestion")
+    hook(monkeypatch, wt, "prompt", "s1", hook_event_name="PostToolUse", tool_name="AskUserQuestion",
+         tool_input={**QUESTION["tool_input"], "answers": {"Which color?": "Red"}})  # PostToolUse adds the answers
     seen(card, "working", "session")
 
     hook(monkeypatch, wt, "stop", "s1", address=ADDRESS)

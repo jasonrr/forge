@@ -74,6 +74,7 @@ for _ in $(seq 100); do [ -e "$MARK" ] && break; sleep 0.1; done
 [ -e "$MARK" ] || bad "muster not ended after its agent died"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"request_user_input_async\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ptu ask"
 fire PostToolUse "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptu prompt"
+fire PostToolUseFailure "{\"cwd\":\"$w\",\"tool_name\":\"Bash\"}"; [ "$(sed -n 1p "$log")" = "hook prompt" ] || bad "ptuf prompt"
 fire Ask "{\"cwd\":\"$w\"}"; [ "$(sed -n 1p "$log")" = "hook ask" ] || bad "ask"
 fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\"}"; sed -n 2p "$log" | jq -e '.agent=="codex"' >/dev/null || bad "codex agent"
 fire Stop "{\"cwd\":\"$w\",\"turn_id\":\"x\",\"agent\":\"mine\"}"; sed -n 2p "$log" | jq -e '.agent=="mine"' >/dev/null || bad "kept agent"
@@ -113,4 +114,8 @@ out="$(printf '{}' | PATH="$t/nojq" "$t/nojq/bash" "$here/track.sh" Stop 2>&1)";
 # hooks.json names exactly the six events
 jq -e '.hooks.PermissionRequest[0].hooks[0].timeout == 86400' "$here/hooks.json" >/dev/null || bad "hooks.json timeout"
 jq -e '.hooks | keys == ["PermissionRequest","PostToolUse","SessionEnd","SessionStart","Stop","UserPromptSubmit"]' "$here/hooks.json" >/dev/null || bad "hooks.json events"
+# a Claude-only event goes in claude-hooks.json, which only Claude's manifest names: Codex 0.175 knows no PostToolUseFailure
+jq -e '.hooks | keys == ["PostToolUseFailure"]' "$here/claude-hooks.json" >/dev/null || bad "claude-hooks.json events"
+jq -e '.hooks == "./hooks/claude-hooks.json"' "$here/../.claude-plugin/plugin.json" >/dev/null || bad "claude manifest hooks"
+jq -e 'has("hooks") | not' "$here/../.codex-plugin/plugin.json" >/dev/null || bad "codex manifest hooks"
 exit $fail

@@ -5,5 +5,6 @@
   "homepage": "https://github.com/jasonrr/forge",
   "repository": "https://github.com/jasonrr/forge",
   "license": "MIT",
-  "keywords": ["dev-loop", "skills", "agents", "herdr"]
+  "keywords": ["dev-loop", "skills", "agents", "herdr"],
+  "hooks": "./hooks/claude-hooks.json"
 }

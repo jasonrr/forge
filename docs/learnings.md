@@ -795,6 +795,15 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Claude runs a hook command through bash, which execs it → in `hooks/track.sh`, `$PPID` is the claude process (seen live, 2.1.340); pi's `send` goes through `bash -c`, so `pi/extensions/track.ts` sends its own `process.pid`.
 - `hooks/hooks.json` is shared with Codex, and Codex 0.175 knows no `PostToolUseFailure` (not in its binary) → check a Claude-only event against Codex before adding it to that file (PR #466 dropped it).
 
+## parallel-approvals (2026-12-10)
+
+- A denied Claude approval (Esc or "No") interrupts the whole turn: no hook fires, its parallel calls are dropped, no later tool starts and no Stop comes (seen live, 2.1.341) → a tool that ends or starts while a request is open is always a parallel one, never evidence of a denial; end a request only on the PostToolUse of its own tool and input, and on the next UserPromptSubmit (#457, #467). This corrects the "later tool" bullet above.
+- Another PreToolUse hook that rewrites a command (rtk turned `ls` into `rtk ls`) → PreToolUse carries the input before the rewrite, while PermissionRequest and PostToolUse carry it after (seen live, 2.1.341); so tie a PostToolUse to its PermissionRequest by tool and input, and never a PreToolUse's `tool_use_id` by input.
+- Home's Deny goes back as a hook decision, and Claude then goes on with the turn (unlike a denial in the terminal) → a held ask must end when its request ends, not only on its own tool's event (review of PR #475).
+- A Claude-only hook event → put it in `hooks/claude-hooks.json`, which `.claude-plugin/plugin.json`'s `hooks` field names; Claude loads it beside `hooks/hooks.json` (seen live, 2.1.341), and Codex's manifest names no hooks file, so Codex never reads it.
+- A request that goes stale is not a closed dialog ("Expired in the chat", a muster error) → only a delivered answer or the pane's own evidence means the dialog is gone (#476).
+- The three sources of "the dialog ended" for a Full access approval (seen live, 2.1.341, through hooks/track.sh): SIGTERM to the held hook within 0.1 s (a denial in the terminal, Esc or No: exact), the held hook's own exit (an answer from Home: exact), and the dialog's own PostToolUse (an allow in the terminal: the one inferred case, which keeps the row until the tool ends). An allow sends the hook nothing; when Claude dies, track.sh's parent watch ends muster within 2 s. Do not change these rules again unless a fault is seen twice in real use (comment above `bridge.settle`).
+- A SIGTERM to the held hook from track.sh's parent watch (Claude crashed) looks like a denial → check the agent's pid before marking the session stopped, or gone() never finds the dead agent; and never stamp a newer `at` on a session from a side path, or `hooked` drops the agent's next real event (review of PR #475).
 ## one-run-id (PR #481, 2026-12-10)
 
 - A run keeps the pull request url it saw when it opened → after a repository rename every url compare (worktree match, merged dedup, release word) splits one pull request into two rows; match by number inside a repo, else by card or node id.

@@ -104,7 +104,7 @@ def answer(run, now):
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
-# two parallel tool events; then only the multiplexer's own refusal (Blocked) stops the text.
+# an identical parallel call ends; then only the multiplexer's own refusal (Blocked) stops the text.
 REPLY = ("waiting", "working", "idle")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
@@ -206,6 +206,18 @@ def session_name(payload):
     return hashlib.sha256(name.encode()).hexdigest() if len(name) > 200 or re.search(r"/|\.\.", name) else name
 
 
+def fingerprint(name, spec):
+    """A tool and its input as one hash, as `hooked` compares them: an AskUserQuestion by its questions only, since its
+    PostToolUse input gains `answers` (docs/learnings.md), and any other input without its description."""
+    from .bridge import tool_sha  # lazy: bridge imports decisions, which imports runs
+
+    if isinstance(spec, dict) and "questions" in spec:
+        spec = spec["questions"]
+    elif isinstance(spec, dict):
+        spec = {k: v for k, v in spec.items() if k != "description"}  # Codex 0.175 adds it to the PermissionRequest only
+    return tool_sha(name, spec)
+
+
 def ask_of(payload):
     """The ask this event opens, as the session file keeps it."""
     given = payload.get("ask")
@@ -226,12 +238,13 @@ def ask_of(payload):
         detail = spec.get("command") or (json.dumps(spec) if spec else "")
         text, kind, options = f"{tool}: {detail}", "approval", []
     return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
-            "nowait": nowait, "tool": None if nowait else tool}
+            "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
 
 
-def hooked(link, event, payload, closed=False, held=False):
+def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
-    (bridge.settle). held: a held dialog of the session is still open after it."""
+    (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
+    (bridge.wait), so the request says whether its dialog is still open."""
     path = session_dir(link["card"]) / f"{session_name(payload)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "w") as lock:
@@ -255,17 +268,17 @@ def hooked(link, event, payload, closed=False, held=False):
             elif changed:
                 saved.pop("started", None)  # never one pid's start time beside another pid
         ask = saved["ask"]
+        post = payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
         if event == "prompt":
-            if saved["state"] == "asking" and held and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure"):
-                pass  # a tool ended while the held dialog stays open (an earlier identical call: #464)
-            elif (saved["state"] == "asking" and ask and ask.get("tool") and not closed
-                    and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
-                    and payload.get("tool_name") != ask["tool"] and not ask.get("passed")):
-                ask["passed"] = 1  # a parallel tool ended: the dialog is still open. A second one means it was denied
-            else:
+            if saved["state"] == "asking" and held and post:
+                pass  # a tool ended while the held dialog stays open: bridge.settle ends it only on its own tool (#457 #467)
+            elif (saved["state"] == "asking" and post and ask and ask.get("tool") and not ask.get("held") and not closed
+                    and ask.get("sha") != fingerprint(payload.get("tool_name"), payload.get("tool_input"))):
+                pass  # a dialog with no request (Codex, a subagent): only its own tool and input ends it
+            else:  # ponytail: a parallel tool that ends between a held ask and its request's creation ends it early
                 saved.update(state="working", ask=None, gone=False)
-        elif event == "ask":
-            saved.update(state="asking", ask=ask_of(payload))
+        elif event == "ask":  # a held ask whose request ended (Home's Deny: Claude goes on) is over at the next tool
+            saved.update(state="asking", ask={**ask_of(payload), **({"held": True} if bridged else {})})
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
                 saved["state"] = "stopped"
@@ -273,6 +286,27 @@ def hooked(link, event, payload, closed=False, held=False):
             saved.update(state="stopped", ask=None)
         core.save_json(path, saved)
     return 0
+
+
+def closed(card, session):
+    """Claude closed the session's held dialog (SIGTERM to its hook: a denial in the terminal, which interrupts the turn,
+    or Claude stopping): the session waits for the human, unless another held dialog of it is still open. An agent whose
+    process is gone (a crash: track.sh's parent watch sends the SIGTERM) stays asking, so gone() still finds it."""
+    from . import decisions  # lazy: decisions imports runs
+
+    if any(r.get("run_card") == card and r.get("session") == session and r.get("kind") in ("question", "permission")
+           for r in decisions.open_requests()):
+        return
+    path = session_dir(card) / f"{session}.json"
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            saved = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return
+        if saved.get("state") == "asking" and (saved.get("ask") or {}).get("held") and alive(saved.get("pid"), saved.get("started")):
+            saved.update(state="stopped", ask=None)  # `at` stays: a newer time would make hooked drop the agent's next event
+            core.save_json(path, saved)
 
 
 def git(cwd, *args):
