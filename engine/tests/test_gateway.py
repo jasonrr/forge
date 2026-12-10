@@ -333,6 +333,27 @@ def test_other_sends_a_force_reply_bound_to_the_question(hermes):
     assert telegram.T.adapter.edits[-1][2] == "Received ✓: typed words"
 
 
+def test_move_made_ids_parse_in_block_and_callback_data(monkeypatch):
+    from muster.channels import slack
+    seen = []
+
+    async def topic(query, rid):
+        seen.append(rid)
+
+    async def authorized(query):
+        pass
+
+    monkeypatch.setattr(telegram, "refuse_unless_in_topic", topic)
+    monkeypatch.setattr(telegram, "refuse_unless_authorized", authorized)
+    for rid in ("0123456789abcdef", "t_ab12cd34-m3"):
+        run(telegram.guard(fh.update(4242, 4242, data=f"cl:mu{rid}q0:0"), None))
+    assert seen == ["0123456789abcdef", "t_ab12cd34-m3"]
+    for rid in ("0123456789abcdef", "t_ab12cd34-m3"):
+        assert slack.BLOCK.fullmatch(f"mu:{rid}:0:choices").group(1) == rid
+        assert slack.BLOCK.fullmatch(f"mu:{rid}:approval").group(1) == rid
+    assert slack.BLOCK.fullmatch("mu:../x:0:text") is None
+
+
 def test_ask_for_text_without_a_bot_or_on_foreign_data_sends_nothing():
     app = fh.Application()
     run(telegram.ask_for_text(fh.Query(4242, 4242, "cl:mu00q0:other")))  # no bot yet

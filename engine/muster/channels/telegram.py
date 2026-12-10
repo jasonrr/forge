@@ -165,7 +165,7 @@ async def guard(update, context):
     """A tap on a muster clarify prompt: authorize it, and after Other send the reply prompt."""
     query = update.callback_query
     await refuse_unless_authorized(query)
-    found = re.match(r"cl:mu([0-9a-f]+)q", str(query.data))
+    found = re.match(rf"cl:mu({decisions.RID})q", str(query.data))
     if found:
         await refuse_unless_in_topic(query, found.group(1))
     if str(query.data).endswith(":other"):
@@ -187,7 +187,7 @@ async def ask_for_text(query):
     message to the bot only when it replies to the bot (privacy mode), and the Other button opens no reply box."""
     from telegram import ForceReply
 
-    found = re.fullmatch(r"cl:mu([0-9a-f]+)q(\d+):other", str(query.data))
+    found = re.fullmatch(rf"cl:mu({decisions.RID})q(\d+):other", str(query.data))
     if not found or T.bot is None:
         return
     rid, n = found.group(1), int(found.group(2))

@@ -118,6 +118,12 @@ def test_a_bad_id_exits_2(home, capsys):
     assert run(capsys, "decisions", "show", "0" * 16)[0] == 2
 
 
+def test_a_move_made_id_passes_the_id_check(home, capsys):
+    assert inbox.ID.fullmatch("t_ab12cd34-m3") and inbox.ID.fullmatch("0123456789abcdef")
+    assert not inbox.ID.fullmatch("../x-m3")
+    assert "hex" not in run(capsys, "decisions", "show", "t_ab12cd34-m3")[2]  # past the id check: no such request
+
+
 def test_show_prints_the_request(home, capsys):
     rid = question()["id"]
     assert json.loads(run(capsys, "decisions", "show", rid)[1])["id"] == rid
