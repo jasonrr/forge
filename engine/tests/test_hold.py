@@ -126,7 +126,7 @@ class Fake:
             raise AssertionError(argv)
         return ""
 
-    def run(self, argv, env=None):
+    def run(self, argv, env=None, timeout=300):
         self.calls.append(argv)
         out = self.world.handle(argv)
         if out is not None:

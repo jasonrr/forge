@@ -202,6 +202,20 @@ def note(card, path, entry, error):
             core.save_json(path, {**entry, "error": text})
 
 
+OUTBOX_AGE = 600  # seconds a saved event may fail before it is a run problem
+
+
+def stuck(card, entry):
+    """A saved event that failed and is older than OUTBOX_AGE is a run problem (posted once, by its text)."""
+    from . import states  # lazy: see flush
+
+    if time.time() - entry.get("at", time.time()) > OUTBOX_AGE:
+        try:
+            states.problem(card, "outbox", f"{entry['event']} waits since {entry['at']}")
+        except ERRORS as error:  # a busy lock: the next flush records it
+            log(f"{card} outbox problem: {error}")
+
+
 def read_entry(card, path):
     """A saved event, or None after dropping a file a crash cut short (or that is no event): it would wedge the queue."""
     try:
@@ -253,6 +267,7 @@ def drain(card, wait=False):
                 return True
             except ERRORS as error:
                 note(card, path, entry, error)
+                stuck(card, entry)
                 if entry["event"] in ("stop", "design"):
                     continue  # a PR check, or the coordinator's wake: a later ask must not wait behind it
                 return True

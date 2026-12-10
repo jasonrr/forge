@@ -238,7 +238,7 @@ def merge_cut(recommended_run, monkeypatch):
     """A Merge tap whose process died inside `gh pr merge`, before GitHub merged: the request is left executing."""
     real = core.run
 
-    def run_(argv, env=None):
+    def run_(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "merge"]:
             raise Died("muster died in gh pr merge")
         return real(argv, env=env)

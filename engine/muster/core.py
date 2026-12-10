@@ -250,12 +250,12 @@ def run(argv, env=None, timeout=300, cwd=None):
     return stdout
 
 
-def kanban(*args):
+def kanban(*args, timeout=300):
     if config.standalone:
         from . import files_backend
 
         return files_backend.call(config.settings["board"], list(args))
-    return run(["hermes", "kanban", "--board", config.settings["board"], *args])
+    return run(["hermes", "kanban", "--board", config.settings["board"], *args], timeout=timeout)
 
 
 def prepare_env():

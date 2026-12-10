@@ -59,7 +59,7 @@ def w(request, board, clone, srt, tmp_path, monkeypatch):
          "pr": {"url": URL, "state": "OPEN", "isDraft": False, "mergeable": "CONFLICTING", "baseRefName": "main"},
          "gh": [], "crash": None}
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[3:] == ["remote", "get-url", "origin"]:
             return "git@github.com:o/r.git\n"
         if argv[0] == "gh" and argv[1] == "pr":

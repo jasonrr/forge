@@ -50,7 +50,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import bridge, cards, claude, config, core, decisions, launcher, progress, track
+from . import bridge, cards, claude, config, core, decisions, launcher, progress, states, track
 from .cards import expect, status  # this module's callers read them here
 
 STALE_CLAIM = 120  # s: an empty wait marker this old is from a hook killed at its 30 s timeout
@@ -381,6 +381,18 @@ def propose(card, file, **issue):
     return 0
 
 
+def moved(card, froms, to, args, names):
+    """states.move of the run (waiting up to 10 s for its lock) when its stored state is one of froms; else, or for a run
+    with no stored state, the effects alone, as before stored states. A busy lock raises launcher.LaunchFailure and a move
+    not finished raises CommandError: runs.drain keeps the saved event and the next flush tries again."""
+    if (states.stored(card) or {}).get("name") in froms:
+        if states.move(card, to, args, names, wait=10) is False:
+            raise core.CommandError(f"run {card}: the move to {to} is not finished; the next flush tries again")
+        return
+    for name in names:
+        states.EFFECTS[name][1](card, args, 0)
+
+
 def move(event, git_dir, link, detail, key, ask=None, proposal=None, bridged=False):
     """This event's moves, each read back. Returns a report line; raises when a move did not land."""
     if event == "proposal":
@@ -394,21 +406,18 @@ def move(event, git_dir, link, detail, key, ask=None, proposal=None, bridged=Fal
     card = link["card"]
     now = status(card)
     if event == "session-end" and now == "ready":
-        core.switch_mode(card, "wake", "notify+wake")  # a completion that switched it, then failed: this block pings
-        core.kanban("block", "--kind", "needs_input", card,
-                    "The agent's session ended before it opened a pull request.")
-        expect(card, "blocked", event)
+        moved(card, ("working",), "asking", {"status": "blocked", "ping": True, "event": event,
+                                             "text": "The agent's session ended before it opened a pull request."},
+              ["set_card"])
         return f"{event}: card {card} ready -> blocked"
     if event == "done":
         if now in ("ready", "blocked"):
             # One line: the board keeps a completion's first summary line only. The agent reports done
             # right after opening its pull request; nothing here has merged or deployed it. No ping: the status
             # message says the review started, and a ping would stay in the thread after the decision card.
-            core.switch_mode(card, "notify+wake", "wake")
-            core.kanban("complete", card, "--summary",
-                        progress.opened(detail))
-            expect(card, "done", event)
-            progress.touch(card, "review", detail)
+            moved(card, ("working",), "finished",
+                  {"status": "done", "wake": True, "text": progress.opened(detail), "name": "review", "url": detail,
+                   "at": time.time()}, ["set_card", "touch"])
         elif now != "done":
             raise core.CommandError(f"done: card {card} is {now}; complete it by hand")
         else:  # already done: a revision after a send-back goes back to review

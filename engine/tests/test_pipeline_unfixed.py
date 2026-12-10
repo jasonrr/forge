@@ -29,13 +29,13 @@ URL = "https://github.com/o/r/issues/7"
 def test_open_issue_asks_gh_as_the_publishing_login_and_returns_the_url(monkeypatch):
     calls = []
     monkeypatch.setattr(publish, "bot_env", lambda: {"GH": "bot"})
-    monkeypatch.setattr(core, "run", lambda argv, env=None: calls.append((argv, env)) or f"Creating issue in o/r\n\n{URL}\n")
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: calls.append((argv, env)) or f"Creating issue in o/r\n\n{URL}\n")
     assert publish.open_issue(RUN, "[p2] t", "body") == URL
     assert calls == [(["gh", "issue", "create", "-R", "o/r", "--title", "[p2] t", "--body", "body"], {"GH": "bot"})]
 
 
 def test_open_issue_without_a_url_is_a_failure(monkeypatch):
-    monkeypatch.setattr(core, "run", lambda argv, env=None: "\n")
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: "\n")
     with pytest.raises(core.CommandError, match="printed no issue URL"):
         publish.open_issue(RUN, "t", "b")
 
@@ -61,7 +61,7 @@ def test_issue_comment_asks_gh_as_the_publishing_login_once_per_marker(monkeypat
     calls, posted = [], []
     monkeypatch.setattr(publish, "bot_env", lambda: {"GH": "bot"})
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         calls.append((argv, env))
         if argv[2] == "view":
             return json.dumps({"comments": [{"body": body} for body in posted]})

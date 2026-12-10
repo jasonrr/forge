@@ -362,7 +362,7 @@ def blind_after_merge(world, monkeypatch):
     """GitHub merges, then every `gh pr view` fails until the returned function is called."""
     real, blind = world.run, []
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "view"] and blind:
             world.calls.append((argv, env))
             raise core.CommandError("gh pr view: exit 1\nHTTP 502")

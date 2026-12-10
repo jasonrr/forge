@@ -57,7 +57,7 @@ def env(board, clone, srt, tmp_path, monkeypatch):
     p["design"].write_text(DESIGN)
     real_run, inner = core.run, sandbox.run
 
-    def fake_run(argv, env=None):
+    def fake_run(argv, env=None, timeout=300):
         if argv[:2] == ["git", "-C"] and argv[3:4] == ["show"]:
             copy = p["origin_plan"] if "/docs/plans/" in argv[4] or ":docs/plans/" in argv[4] else p["origin"]
             if copy is None:

@@ -33,7 +33,7 @@ def board(tmp_path, monkeypatch):
     state = {"cards": {"t_abc123": "ready"}, "blocks": {}, "keys": {}, "calls": [], "flaky": 0, "git_dir": git_dir,
              "fail": {}, "mode": "notify+wake", "modes": {}, "on_create": None, "head": "muster/397", "comments": {}, "bodies": {}}
 
-    def fake_run(argv):
+    def fake_run(argv, timeout=300):
         state["calls"].append(argv)
         if argv[0] == "git":
             return f"{git_dir}\n"
@@ -355,7 +355,7 @@ def test_a_wait_card_whose_block_failed_is_archived_when_the_agent_resumes(board
 
 def test_a_block_the_board_ignored_is_read_back_and_logged_not_taken_for_done(board, monkeypatch):
     real = core.run
-    monkeypatch.setattr(core, "run", lambda argv: "" if argv[4:5] == ["block"] else real(argv))  # accepted, not applied
+    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["block"] else real(argv, timeout=timeout))  # accepted, not applied
     assert hook(monkeypatch, "notification") == 0
     assert board["cards"]["t_wait1"] == "ready"
     assert "card t_wait1 read back ready, wanted blocked" in events.log_path().read_text()
@@ -364,7 +364,7 @@ def test_a_block_the_board_ignored_is_read_back_and_logged_not_taken_for_done(bo
 def test_an_archive_the_board_ignored_is_read_back_and_keeps_the_wait_open_for_a_retry(board, monkeypatch):
     hook(monkeypatch, "notification")
     real = core.run
-    monkeypatch.setattr(core, "run", lambda argv: "" if argv[4:5] == ["archive"] else real(argv))
+    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["archive"] else real(argv, timeout=timeout))
     assert hook(monkeypatch, "prompt") == 0
     assert "card t_wait1 read back blocked, wanted archived" in events.log_path().read_text()
     assert (board["git_dir"] / core.WAIT_KIND).read_text() == "t_wait1"  # still recorded: the flush closes it
@@ -375,7 +375,7 @@ def test_an_archive_the_board_ignored_is_read_back_and_keeps_the_wait_open_for_a
 
 def test_a_session_end_block_the_board_ignored_is_read_back_and_logged(board, monkeypatch):
     real = core.run
-    monkeypatch.setattr(core, "run", lambda argv: "" if argv[4:5] == ["block"] else real(argv))
+    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["block"] else real(argv, timeout=timeout))
     assert hook(monkeypatch, "session-end") == 0
     assert board["cards"]["t_abc123"] == "ready"
     assert "card t_abc123 read back ready, wanted blocked" in events.log_path().read_text()
@@ -384,7 +384,7 @@ def test_a_session_end_block_the_board_ignored_is_read_back_and_logged(board, mo
 def test_a_complete_the_board_ignored_fails_done_and_marks_no_review(board, monkeypatch, capsys):
     progress.launched("t_abc123", "/launch", "sha")
     real = core.run
-    monkeypatch.setattr(core, "run", lambda argv: "" if argv[4:5] == ["complete"] else real(argv))
+    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["complete"] else real(argv, timeout=timeout))
     assert done(PR) == 1
     assert "card t_abc123 read back ready, wanted done" in capsys.readouterr().err
     assert board["cards"]["t_abc123"] == "ready" and not (activity() / "review").exists()
@@ -592,8 +592,8 @@ def test_an_issue_run_event_is_saved_before_any_kanban_move(board, monkeypatch):
     """A hook killed mid-move must leave its event for the flush."""
     seen = []
     real = core.run
-    monkeypatch.setattr(core, "run", lambda argv: (seen.append(len(runs.pending("t_abc123"))) if argv[4:5] == ["block"]
-                                                    else None) or real(argv))
+    monkeypatch.setattr(core, "run", lambda argv, timeout=300: (
+        seen.append(len(runs.pending("t_abc123"))) if argv[4:5] == ["block"] else None) or real(argv, timeout=timeout))
     assert hook(monkeypatch, "session-end") == 0
     assert seen == [1]
     assert runs.pending("t_abc123") == []
@@ -756,7 +756,7 @@ def test_a_failed_wake_keeps_the_proposal_armed_and_a_later_question_lands(board
 
 def test_a_wake_the_board_ignored_stays_queued_and_is_logged(board, monkeypatch, tmp_path):
     real = core.run
-    monkeypatch.setattr(core, "run", lambda argv: "" if argv[4:5] == ["complete"] else real(argv))
+    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["complete"] else real(argv, timeout=timeout))
     assert propose(tmp_path, "the plan") == 0
     assert "card t_design1 read back ready, wanted done" in core.log_path("runs").read_text()
     assert [p.name.split("-", 1)[1] for p in runs.pending("t_abc123")] == ["design.json"]
@@ -764,7 +764,7 @@ def test_a_wake_the_board_ignored_stays_queued_and_is_logged(board, monkeypatch,
 
 def test_a_proposal_comment_the_board_ignored_is_reported_and_not_armed(board, monkeypatch, tmp_path, capsys):
     real = core.run
-    monkeypatch.setattr(core, "run", lambda argv: "" if argv[4:5] == ["comment"] else real(argv))
+    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["comment"] else real(argv, timeout=timeout))
     assert propose(tmp_path, "the plan") == 1
     assert "did not read back on run card t_abc123" in capsys.readouterr().err
     assert not (events.proposals("t_abc123") / "armed").exists()

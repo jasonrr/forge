@@ -14,7 +14,7 @@ from tests.fake_orca import OrcaWorld
 def world(tmp_path, monkeypatch):
     w = OrcaWorld(tmp_path)
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         out = w.handle(argv)
         if out is None:
             raise AssertionError(argv)

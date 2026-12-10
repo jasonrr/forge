@@ -340,7 +340,7 @@ def test_a_broken_repo_reading_the_lenses_is_logged(tmp_path, logged):
 
 
 def test_a_failed_git_call_reading_the_lenses_is_logged(monkeypatch, logged):
-    def fail(argv, env=None):
+    def fail(argv, env=None, timeout=300):
         raise core.CommandError("git --git-dir /x: exit 128\nfatal: unable to read tree 0123abc")
     monkeypatch.setattr(core, "run", fail)
     run = {"card": "t_lens02", "base": "main", "tree_git_dir": "/x/.git", "worktree": "/x"}
@@ -352,7 +352,7 @@ def test_a_failed_git_call_reading_the_lenses_is_logged(monkeypatch, logged):
     "fatal: path 'docs/review-lenses.md' does not exist in 'origin/main'",
     "fatal: path 'docs/review-lenses.md' exists on disk, but not in 'origin/main'"])
 def test_both_git_wordings_for_a_missing_lenses_file_are_silent(monkeypatch, logged, stderr):
-    def fail(argv, env=None):
+    def fail(argv, env=None, timeout=300):
         raise core.CommandError(f"git --git-dir /x: exit 128\n{stderr}")
     monkeypatch.setattr(core, "run", fail)
     run = {"card": "t_lens03", "base": "main", "tree_git_dir": "/x/.git", "worktree": "/x"}
@@ -364,7 +364,7 @@ def test_git_reads_the_lenses_in_the_c_locale(monkeypatch, logged):
     seen = []
     monkeypatch.setenv("LANG", "de_DE.UTF-8")
     monkeypatch.setenv("LC_MESSAGES", "de_DE.UTF-8")
-    monkeypatch.setattr(core, "run", lambda argv, env=None: seen.append(env) or "- care: be kind\n")
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: seen.append(env) or "- care: be kind\n")
     run = {"card": "t_lens04", "base": "main", "tree_git_dir": "/x/.git", "worktree": "/x"}
     assert pipeline.review_lenses(run) == "- care: be kind\n"
     [env] = seen

@@ -240,7 +240,7 @@ def removing(request, tmp_path, monkeypatch):
     world = request.getfixturevalue("world")
     gh, inner = Fails("fatal: cannot remove the worktree: busy", "sh -c git worktree remove"), world.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:2] == ["sh", "-c"] and "worktree remove" in argv[2]:
             world.calls.append(argv)
             return gh(argv)

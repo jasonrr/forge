@@ -44,7 +44,7 @@ def outside(request, board, tmp_path, monkeypatch):
     git(tmp_path, "clone", "-q", "-b", "fix/x", str(origin), str(other))
     fake = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[0] != "git":
             return fake(argv, env)
         board["calls"].append(argv)

@@ -194,7 +194,7 @@ class World:
             return ""
         raise AssertionError(argv)
 
-    def run(self, argv, env=None):
+    def run(self, argv, env=None, timeout=300):
         if argv[:4] == ["hermes", "kanban", "--board", config.settings["board"]]:
             return self.kanban(argv)
         self.calls.append((argv, env))
@@ -523,7 +523,7 @@ def ready_first(world, monkeypatch, lag=0, error=None, unknown=0, unreadable=Fal
     monkeypatch.setattr(publish, "ready", ready)
     plain = world.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "view"] and readies and not error:
             left[0] -= 1
             world.pr["isDraft"] = left[0] > 0
@@ -661,7 +661,7 @@ def test_a_queued_merge_is_reported_as_queued(world, monkeypatch):
     world.merges_on_call = False
     orig = world.run
 
-    def queue(argv, env=None):
+    def queue(argv, env=None, timeout=300):
         out = orig(argv, env)
         if argv[:3] == ["gh", "pr", "merge"]:
             world.pr["autoMergeRequest"] = {"enabledAt": "now"}
@@ -766,7 +766,7 @@ def unreadable(world, monkeypatch, how):
     """GitHub cannot answer the pull request read: gh missing, gh failing, or an answer that is not JSON."""
     real = world.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "view"]:
             if how == "missing":
                 raise FileNotFoundError(2, "No such file or directory: 'gh'")
@@ -868,7 +868,7 @@ def test_the_herdr_prompt_call_is_the_documented_one(world, monkeypatch):
     seen_argv = []
     orig = world.run
 
-    def spy(argv, env=None):
+    def spy(argv, env=None, timeout=300):
         seen_argv.append(argv)
         return orig(argv, env)
 
@@ -1114,7 +1114,7 @@ def merges_another_head_then_raises(world, monkeypatch):
     """Someone pushed B and merged it on GitHub while the pinned merge of A ran; gh then exits non-zero."""
     real = world.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "merge"]:
             world.calls.append((argv, env))
             world.pr.update(state="MERGED", headRefOid="b" * 40, mergeCommit={"oid": "c" * 40})

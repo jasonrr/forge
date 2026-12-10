@@ -15,7 +15,7 @@ def w(tmp_path, monkeypatch):
     """test_launch's world fixture on OrcaWorld, with multiplexer orca."""
     world = OrcaWorld(tmp_path)
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         out = world.handle(argv)
         if out is None:
             raise AssertionError(argv)

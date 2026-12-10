@@ -41,7 +41,7 @@ def board(tmp_path, monkeypatch):
     monkeypatch.setattr(runs, "last_event", lambda card: state["events"].get(card, 0))
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
-    def fake_run(argv, env=None):
+    def fake_run(argv, env=None, timeout=300):
         state["calls"].append(argv)
         if argv[:1] == ["git"]:
             if argv[3:] == ["rev-parse", "HEAD"]:
@@ -457,7 +457,7 @@ def clone(board, tmp_path, monkeypatch):
     world = board["world"] = World(tmp_path)
     world.on_submit = lambda text: None
 
-    def fake_run(argv, env=None):
+    def fake_run(argv, env=None, timeout=300):
         if argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]:
             board["calls"].append(argv)
             return f"git@github.com:{board.get('origin', 'o/r')}.git\n"
@@ -708,10 +708,10 @@ def test_an_unverifiable_stop_does_not_hold_up_a_later_ask(board, run1, monkeypa
 def test_a_pane_that_no_longer_runs_claude_ends_the_session(board, run1, monkeypatch):
     real = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["herdr", "agent", "get"]:
             return json.dumps({"result": {"agent": {"agent_status": "unknown"}}})
-        return real(argv)
+        return real(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     runs.flush()
     assert board["cards"] == {CARD: "blocked"}
@@ -722,10 +722,10 @@ def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, 
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": "codex"}})
     real = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["herdr", "agent", "get"]:
             return json.dumps({"result": {"agent": {"agent": shown, "agent_status": "working", "state_change_seq": 1}}})
-        return real(argv)
+        return real(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     runs.flush()
     assert board["cards"] == {CARD: after}
@@ -742,10 +742,10 @@ def test_queued_prompts_collapse_to_one(board, run1, monkeypatch):
 def test_a_killed_launch_still_blocks_its_card(board, clone, monkeypatch):
     real = core.run
 
-    def run(argv):
+    def run(argv, timeout=300):
         if argv[:3] == ["herdr", "agent", "start"]:
             raise KeyboardInterrupt
-        return real(argv)
+        return real(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     with pytest.raises(KeyboardInterrupt):
         launch(clone)
@@ -1223,7 +1223,7 @@ def issue_run(board, monkeypatch, tmp_path):
     board["hc"] = AUTH
     inner = core.run
 
-    def run(argv):
+    def run(argv, timeout=300):
         if argv[:2] == ["hc", "get"]:
             board["calls"].append(argv)
             if board["hc"] is None:  # the pane closed
@@ -1232,7 +1232,7 @@ def issue_run(board, monkeypatch, tmp_path):
                                "status_ms": 5, "labels": {}, "foreground": {"argv": ["claude"], "cwd": str(worktree)}})
         if argv[:1] == ["git"] and argv[-1] == "--absolute-git-dir":
             return f"{git_dir}\n"
-        return inner(argv)
+        return inner(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     return {"git_dir": git_dir, "record": record}
 
@@ -1381,7 +1381,7 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
     core.save_json(core.intake_dir() / card / "launch.json", {"card": card, "repo": "o/r", "issue": 220, "launch": {
         "pane": "p", "path": str(worktree), "multiplexer": "herdr-core", "name": "p"}})
 
-    def run(argv):
+    def run(argv, timeout=300):
         if argv[:2] == ["hc", "get"]:
             return json.dumps({"address": "t1", "name": "p", "state": "live", "status": AUTH, "status_ms": 5,
                                "labels": {}, "foreground": {"argv": ["claude"], "cwd": str(worktree)}})

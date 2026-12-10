@@ -28,7 +28,8 @@ def effect(kind):
 def set_card(card, args, n):
     """The run card to args["status"]: done (args "text" the summary, "wake" switches the run's mode first, as a
     pull request waiting for review does), blocked (from ready only: hermes routes a second same-kind block to triage;
-    "kind", default needs_input, and "text"), ready (from blocked only) or archived."""
+    "kind", default needs_input, "text"; "ping" switches a wake-only run to notify+wake first, "event" reads the
+    block back), ready (from blocked only) or archived."""
     from . import core, events  # lazy: see the module docstring
 
     status, now = args["status"], events.status(card)
@@ -37,16 +38,20 @@ def set_card(card, args, n):
     if status == "done":
         if args.get("wake"):
             core.switch_mode(card, "notify+wake", "wake")
-        core.kanban("complete", card, "--summary", args["text"])
+        core.kanban("complete", card, "--summary", args["text"], timeout=60)
         events.expect(card, "done", "complete")
     elif status == "blocked":
         if now == "ready":
-            core.kanban("block", "--kind", args.get("kind") or "needs_input", card, args["text"])
+            if args.get("ping"):  # the block pings the human: a wake-only run switches first
+                core.switch_mode(card, "wake", "notify+wake")
+            core.kanban("block", "--kind", args.get("kind") or "needs_input", card, args["text"], timeout=60)
+            if args.get("event"):
+                events.expect(card, "blocked", args["event"])
     elif status == "ready":
         if now == "blocked":
-            core.kanban("unblock", card)
+            core.kanban("unblock", card, timeout=60)
     else:
-        core.kanban("archive", card)
+        core.kanban("archive", card, timeout=60)
 
 
 @effect("checked")

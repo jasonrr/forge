@@ -151,7 +151,7 @@ def completion(pr):
 
 
 def complete(run, pr):
-    apply(run["card"], *completion(pr))
+    events.moved(run["card"], ("working",), "finished", *completion(pr))
     return run["card"]
 
 
@@ -189,7 +189,10 @@ def close_note_wait(run, directory, event, always=False):
     question's wait is not the note's, so a turn end does not close it."""
     notes = (STALLED, note_text(run["role"])) if run.get("role") else (STALLED,)
     if always or wait_says(directory, *notes):
-        events.close_wait(directory, event)
+        if events.status(run["card"]) == "done":  # a role that asked during a revision goes on with it
+            events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
+        else:
+            events.close_wait(directory, event)
 
 
 def stalled(run, directory, entry, why):
@@ -262,8 +265,9 @@ def deliver(run, entry):
                     # Issue 161: the run card is done, so no idle page follows (reconcile). The role's own note is a
                     # wait, as on a first build's idle page. One card: a later event finds the marker.
                     progress.touch(card, "blocked")  # progress.state reads it
-                    events.open_wait(directory, as_link(run),
-                                     f"{note_text(role)}{core.display(reason).rstrip('.')}.", entry["key"])
+                    events.moved(card, ("revising",), "asking",
+                                 {"detail": f"{note_text(role)}{core.display(reason).rstrip('.')}.", "key": entry["key"]},
+                                 ["open_wait"])
                     return runs.wait_card(directory) or card
                 return card
             close_note_wait(run, directory, event)  # a verified revision is not blocked
@@ -291,10 +295,9 @@ def deliver(run, entry):
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
     if run_card_status == "ready":
-        core.switch_mode(card, "wake", "notify+wake")  # a completion that switched it, then failed: this block pings
-        core.kanban("block", "--kind", "needs_input", card,
-                    f"The agent's session ended without a finished pull request: {why}.")
-        events.expect(card, "blocked", event)
+        events.moved(card, ("working",), "asking", {"status": "blocked", "ping": True, "event": event,
+                                                    "text": f"The agent's session ended without a finished pull request: {why}."},
+                     ["set_card"])
     return card
 
 
@@ -645,7 +648,7 @@ def report_completion(result):
 
 
 def complete_report(run, result):
-    apply(run["card"], *report_completion(result))
+    events.moved(run["card"], ("working",), "finished", *report_completion(result))
     return run["card"]
 
 

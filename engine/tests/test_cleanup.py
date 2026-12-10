@@ -109,7 +109,7 @@ class World:
         rows += self.extra_ps
         return "".join(f"{pid:>6} {ppid:>6} {command}\n" for pid, ppid, command in rows)
 
-    def run(self, argv, env=None):
+    def run(self, argv, env=None, timeout=300):
         self.calls.append(argv)
         for prefix in self.fail_on:
             if tuple(argv[:len(prefix)]) == prefix:
@@ -1869,7 +1869,7 @@ def test_a_bundle_that_does_not_read_back_keeps_the_worktree(world, monkeypatch,
     finished_with_work(world)
     real = world.run
 
-    def wrong(argv, env=None):
+    def wrong(argv, env=None, timeout=300):
         out = real(argv, env)
         return "0" * 40 + "\n" + out if argv[-1].endswith("wip^3^{tree}") else out
     monkeypatch.setattr(core, "run", wrong)
