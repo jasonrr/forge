@@ -628,6 +628,37 @@ def clear(card, kind):
                 told_path(card).unlink(missing_ok=True)
 
 
+def settle(card, cards):
+    """What each flush does for a run with a stored state, before its other work. Finishes a move cut off (next set;
+    LaunchFailure: the next flush). Moves a run still stored launching to working when it did launch (a kill between
+    the two saves). Compares the stored name with the one the records read: a difference on a live run is a run problem
+    of kind "differs", cleared when they agree again. cards: board(), read once per flush."""
+    from . import launcher, runs  # lazy: see told_path
+
+    try:
+        state = stored(card)
+        if state is None or state.get("name") is None:
+            return
+        if state.get("next") is not None:
+            finish(card)
+            state = stored(card)
+        if state["next"] is not None:
+            return
+        if state["name"] == "launching" and runs.load(card).get("launched"):
+            move(card, "working")
+            state = stored(card)
+        if state["next"] is not None or next(s["actor"] for s in STATES if s["name"] == state["name"]) is None:
+            return  # an end state is not compared: its records are cleaned up
+        got = check(card, cards, time.time(), None, confirm=False)
+        read = name(got[3], 0)[0] if got and got[3] else None
+        if read is not None and read != state["name"]:
+            problem(card, "differs", f"stored {state['name']}, read {read}")
+        else:
+            clear(card, "differs")
+    except launcher.LaunchFailure:
+        return
+
+
 def adopt(card):
     """Give a Sandboxed run that was live at the deploy its first stored state, read from its records: None, with an
     unread problem, when no single row fits. Skipped while another holder has the lock: the next flush adopts it."""

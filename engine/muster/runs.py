@@ -12,6 +12,7 @@ replays them through events.replay.
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import sqlite3
@@ -387,6 +388,7 @@ def flush(args=None):
             return 0
         os.utime(lock.fileno())  # status reads this file's time as the last flush
         issue_runs()
+        board = functools.cache(states.board)  # one read for the pass
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
@@ -401,6 +403,10 @@ def flush(args=None):
                     continue
                 if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
                     continue
+                try:  # a cut-off move finished, a stored launching run moved on, stored and read compared
+                    states.settle(card, board())
+                except Exception as error:  # noqa: BLE001 - the state work never stops a flush
+                    log(f"{card} settle: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
                 # can still be sent back, so its files are what queues work again.
                 events.drain(directory)

@@ -240,3 +240,41 @@ def test_a_cleared_problem_is_told_again(run):
     assert "problem:refused:x" not in states.told(CARD)
     states.problem(CARD, "refused", "x")
     assert len(problems("refused")) == 1 and len(told()) == 2
+
+
+PENDING = {"to": "working", "args": {}, "n": 1, "effects": ["checked_step"], "done": [], "tries": 0, "error": None}
+
+
+def test_the_flush_finishes_a_cut_off_move_of_a_role_run(run):
+    states.write_state(CARD, name="launching", next=PENDING)
+    runs.flush()
+    assert stored()["name"] == "working" and stored()["next"] is None and SEEN[0][0] == "checked_step"
+
+
+def test_the_flush_finishes_a_cut_off_move_of_a_closed_run(run):
+    with steps.lock(CARD):
+        runs.patch(CARD, closed=True)
+    states.write_state(CARD, name="launching", next=PENDING)
+    runs.flush()
+    assert stored()["name"] == "working" and stored()["next"] is None
+
+
+def test_the_flush_moves_a_run_stored_launching_after_its_launch_was_saved(run):
+    assert stored()["name"] == "launching" and runs.load(CARD)["launched"] and stored()["next"] is None
+    runs.flush()
+    assert stored()["name"] == "working" and stored()["count"] == 1
+    assert states.move(CARD, "stopped") is True  # a later stop is no longer refused
+
+
+def test_settle_tells_a_difference_and_clears_it_when_the_records_agree(run):
+    states.write_state(CARD, name="working", next=None)
+    run["cards"][CARD] = "blocked"  # a role run that launched and is blocked reads asking
+    states.settle(CARD, states.board())
+    assert [p["text"] for p in problems("differs")] == ["stored working, read asking"]
+    run["cards"][CARD] = "ready"
+    states.settle(CARD, states.board())
+    assert problems("differs") == []
+    states.write_state(CARD, name="gone", next=None)  # an end state is not compared
+    run["cards"][CARD] = "blocked"
+    states.settle(CARD, states.board())
+    assert problems("differs") == []
