@@ -799,3 +799,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A run keeps the pull request url it saw when it opened → after a repository rename every url compare (worktree match, merged dedup, release word) splits one pull request into two rows; match by number inside a repo, else by card or node id.
 - `ps -o lstart=` prints in the caller's locale and time zone → a stored start time compared as text needs LC_ALL=C and TZ pinned on both the write and the read.
+- Review triage filed the rest of this PR's own fault as new issues → the PR closed 4 and opened 4, and was sent back; a repeat of the same fault in the same files is fixed on the branch.
+- A fallback match by PR number defaulted the row's repository to the run's own → it matched any repository's PR with that number; a number match needs the row's repository known independently.
