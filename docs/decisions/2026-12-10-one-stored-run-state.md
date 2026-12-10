@@ -77,3 +77,6 @@ The plan lists each effect of each row of `MOVES` against this table.
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commit 225133e — deviation: `hooked` keeps a saved start time when `ps` fails for the same pid and drops it only when the pid changes; `start_time` also catches OSError (review p2s); `tests/test_runs.py`'s fake `core.run` takes `timeout=` and lets `ps` through — not fixed: none
