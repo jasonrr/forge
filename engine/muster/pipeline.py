@@ -2417,6 +2417,8 @@ def build_merge(run, state, ans):
     if merged is None:
         return
     if merged:  # merged by its request (maybe before a crash), or by a person while the question waited
+        if req is not None and req["status"] == "executing":
+            decisions.recover(req)  # cut off after GitHub merged: the request ends done before the move to merged
         return build_done(run, state, None, ans, merged=True, ask=False)
     if req is None:  # a repeat after a crash finds its request first: GitHub reads UNKNOWN on a PR it merged
         try:

@@ -219,13 +219,10 @@ def land(run, state):
 def end(run, state, landed=False):
     """Archived, not done: no pull request of its own waits for a review, and a head that conflicts again gets a new
     run. cleanup removes what remove could not."""
-    pipeline.close_sessions(run, state)
-    for req in decisions.for_run_card(run["card"], "question"):
-        decisions.transition(req["id"], ("open", "answered"), "stale", outcome=GONE)
-    pipeline.answered(run, state)
-    core.kanban("archive", run["card"])
-    state["step"] = "finished"
-    pipeline.save(run["card"], state)
+    asks = [[r["id"], ["open", "answered"], "stale", {"outcome": GONE}]
+            for r in decisions.for_run_card(run["card"], "question") if r["status"] in ("open", "answered")]
+    pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": "finished"}},
+                      ["close_sessions", "end_request", "set_card"])
     remove(run, None if landed else state)
 
 

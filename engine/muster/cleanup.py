@@ -90,7 +90,21 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, config, conversation, core, decisions, events, launcher, multiplexers, pi, release, runs, track
+from . import (
+    cards,
+    config,
+    conversation,
+    core,
+    decisions,
+    events,
+    launcher,
+    multiplexers,
+    pi,
+    release,
+    runs,
+    states,
+    track,
+)
 from .multiplexers import NotReady
 
 
@@ -814,8 +828,7 @@ def retired(run_card, reason, comment):
     if not any((c.get("body") or "").startswith(f"retired {run_card}:") for c in shown):
         core.kanban("comment", run_card, comment)
     pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
-    if events.status(run_card) != "archived":
-        core.kanban("archive", run_card)
+    states.move(run_card, "gone", {"status": "archived"}, ["set_card"])  # any > gone; no stored state: set_card alone
     mark_retired(run_card, reason, archived=True)
 
 

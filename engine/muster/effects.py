@@ -50,6 +50,16 @@ def set_card(card, args, n):
 
 
 @effect("checked")
+def end_request(card, args, n):
+    """Each [rid, froms, to, fields] of args["end"]: the request moved to `to` with fields, only from one of froms
+    (decisions.transition), so a replay finds it moved and leaves it."""
+    from . import decisions  # lazy: see the module docstring
+
+    for rid, froms, to, fields in args["end"]:
+        decisions.transition(rid, tuple(froms), to, **fields)
+
+
+@effect("checked")
 def make_request(card, args, n):
     """decisions.create(args["request"] without its "kind"), id <card>-m<n>, so a replay finds the first. With
     "save_as", its id goes into that key of the steps record."""

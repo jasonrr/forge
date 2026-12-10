@@ -309,9 +309,10 @@ def test_a_death_after_the_merge_records_it_merged_as_github_reads_it(yb, monkey
     with pytest.raises(RuntimeError):
         advance(yb)
     advance(yb)
-    [req] = builds(yb)
-    assert req["status"] == "executing" and state(yb)["step"] == "finished"
+    [req] = builds(yb)  # recovered as GitHub reads it before the move to merged: stored and read agree
+    assert req["status"] == "done" and req["outcome"].startswith("✅ Merged") and state(yb)["step"] == "finished"
     assert state(yb)["build_outcome"]["merged"] is True and logged(yb)[-1]["applied"] is True
+    assert runs.load(yb["card"])["state"]["name"] == "merged"
 
 
 def test_a_merge_github_cannot_read_back_waits_then_is_recorded_once_confirmed(yb, monkeypatch):

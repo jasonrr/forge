@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import cards, config, core, events, launcher, multiplexers, progress, sendback
+from . import cards, config, core, events, launcher, multiplexers, progress, sendback, states
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
@@ -71,8 +71,8 @@ def create(kind, run_card, rid=None, **fields):
     for found in (path, root() / "archive" / f"{rid}.json"):
         if found.is_file():
             return json.loads(found.read_text())
-    req = {**fields, "id": rid, "kind": kind, "run_card": run_card, "status": status, "created_at": now,
-           "audit": [{"at": now, "step": status, "result": "created"}]}
+    req = {**fields, "id": rid, "kind": kind, "run_card": run_card, "status": status,
+           "created_at": fields.get("created_at", now), "audit": [{"at": now, "step": status, "result": "created"}]}
     core.save_json(path, req)
     return req
 
@@ -289,12 +289,20 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
         f"{why} run card {run_card} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
         f"🔍 {progress.pr_name(url)} updated · {who()} is re-reviewing it. Nothing to decide yet; nothing is merged or "
         f"deployed. {url}")
+    builds = [r for r in for_run_card(run_card, "build") if r["status"] == "open"]
+    stale = [[r["id"], ["open"], "stale", {"outcome": f"Superseded: the pull request has new commits; {who()} reviews "
+                                                      "them next."}]
+             for r in builds if r.get("head") != head]  # a recommendation for this head is the current one: keep it
+    name = (states.stored(run_card) or {}).get("name")
+    if name == "revising" or name == "recommended" and stale and len(stale) == len(builds):
+        # the move to finished: a replay after the card was made still touches review, which ends the revision
+        states.move(run_card, "finished", {"end": stale, "name": "review", "url": url, "at": time.time()},
+                    ["touch", "end_request"], TAP_WAIT)
+        return card
     if ended:
         progress.touch(run_card, "review", url)  # only when the card is made: a replay keeps "since"
-    for old in for_run_card(run_card, "build"):  # a recommendation for this head is the current one: keep it
-        if old["status"] == "open" and old.get("head") != head:
-            transition(old["id"], ("open",), "stale", outcome="Superseded: the pull request has new commits; "
-                                                               f"{who()} reviews them next.")
+    for rid, froms, to, fields in stale:
+        transition(rid, tuple(froms), to, **fields)
     return card
 
 
@@ -367,7 +375,7 @@ def obsolete(req):
                 sent = sendback.delivered(for_run_card(req["run_card"], "feedback"))
                 review_card(req["run_card"], req["run"], req["pr"], pr["headRefOid"], 1 + len(sent),
                             "The pull request moved: a commit was pushed with no send-back.")
-            except (OSError, ValueError, core.CommandError) as caught:  # kept open: the next check posts it
+            except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:  # kept open: the next check
                 core.log("decisions", f"{req['id']}: no review card for the moved head yet: {caught}")
                 return None
         if why and req["run"].get("kind") == "full-access":
@@ -575,7 +583,7 @@ def recommend(args):
             print("this head's merge was already answered; the new text was ignored", file=sys.stderr)
             print(old["id"])
             return 0
-    req = create("build", args.run_card, run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
+    fields = dict(run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
                  summary=summary, feedback=feedback,
                  activation=activation, cycle=1 + sent, proposal=None, wait=None, actions=order,
                  choices=[[labels[a] for a in order]], recommended=args.choice,
@@ -586,8 +594,22 @@ def recommend(args):
                  **({"release": {"ask": "merge", "repo": run["repo"], "branch": branch, "sha": None, "changes": []}}
                     if after else {}),
                  **({"status": "answered", "answer": {"action": "merge", "by": "rule"}} if word == "merge" else {}))
+    if withdrawn or (states.stored(args.run_card) or {}).get("name") not in (None, "finished", "finished-skipped"):
+        req = create("build", args.run_card, **fields)  # recommended already: the new card replaces the old, no move
+        progress.touch(args.run_card, "recommended")
+    else:
+        try:
+            done = states.move(args.run_card, "recommended", {"request": {"kind": "build", **fields},
+                                                              "name": "recommended", "at": time.time()},
+                               ["make_request", "touch"], TAP_WAIT)
+        except launcher.LaunchFailure:
+            done = False
+        if done is False:
+            print(f"recommend: the run is busy, or its move to recommended was refused (stored state "
+                  f"{(states.stored(args.run_card) or {}).get('name')}); try again in a minute", file=sys.stderr)
+            return 1
+        req = for_run_card(args.run_card, "build")[0]
     stale_others(args.run_card, ("build",), req["id"], "superseded by a newer recommendation")
-    progress.touch(args.run_card, "recommended")
     print(req["id"])
     return 0
 
@@ -731,10 +753,89 @@ def fail(rid, why, to="failed"):
     return transition(rid, ("answered", "executing"), to, outcome=redact(" ".join(str(why).split()))[:500])
 
 
+TAP_WAIT = 10  # s a tap waits for its run's launch lock before it is refused busy
+SETTLE_WAIT = 60  # s a move after GitHub merged waits: the request stays executing when it cannot move
+BUSY_TAP = "busy: another step of this run is running; tap again in a minute"
+
+
+def run_lock(card, wait=0):
+    """The run's launch lock, or nothing for a run with no run.json (an issue run: launch_lock would make its folder)."""
+    from . import runs  # runs imports events, which imports decisions
+
+    if not (runs.run_dir(card) / "run.json").is_file():
+        return contextlib.nullcontext()
+    return states.lock(card, wait)
+
+
+def moved(req, froms, to, end, fields, args=None, names=(), wait=0, ends=()):
+    """End the request (from one of froms to `end`, with fields) and the requests of ends ([rid, froms, to, fields]) as
+    the first effect of its run's move to `to`, then names' effects: True when this call moved it. Under the run's lock
+    a cut-off move is finished and the request read again first, so a second mover from an older read makes neither the
+    move nor its effects (#410). A run with no stored state runs the effects with no move (states.move's None). Raises
+    launcher.LaunchFailure when the lock stays busy for wait seconds."""
+    card = req["run_card"]
+    with run_lock(card, wait):
+        if (states.stored(card) or {}).get("next"):
+            states.finish(card)
+        if load(req["id"])["status"] not in froms:
+            return False
+        done = states.move(card, to, {**(args or {}), "end": [[req["id"], list(froms), end, fields], *ends]},
+                           ["end_request", *names], wait)
+        return done is not False and load(req["id"])["status"] == end
+
+
+def settled(req, froms, end, fields, to, when, args=None, names=(), wait=SETTLE_WAIT, ends=()):
+    """moved() when the run's stored state is one of `when` (or it has none); else the requests end and names' effects
+    run with no move, as before stored states: a run another step owns (piped), or one whose stored state the records
+    left behind, which the comparison of stored and read states tells. True when this call ended the request."""
+    card = req["run_card"]
+    if (states.stored(card) or {}).get("name") in when:  # none: no lock to serialize movers, transition's own guard does
+        return moved(req, froms, to, end, fields, args, names, wait, ends)
+    if not transition(req["id"], froms, end, **fields)[1]:
+        return False
+    for rid, old, new, more in ends:
+        transition(rid, tuple(old), new, **more)
+    for name in names:
+        states.EFFECTS[name][1](card, args or {}, 0)
+    return True
+
+
+def piped(card):
+    """True while the run's pipeline is at its build step: pipeline.build_finish makes the run's move out of merging, so a
+    merge's request ends with no move of its own."""
+    from . import pipeline  # pipeline imports decisions
+
+    try:
+        return pipeline.exists(card) and pipeline.load(card).get("step") == "build"
+    except (OSError, ValueError, KeyError):
+        return False
+
+
+def tapped(req, end, fields, to, when):
+    """A tap's first move, settled() from answered: True when made. Busy past TAP_WAIT, or refused by the run's stored
+    state, the tap fails with why and the same card follows open, so the human taps again. False then, and when another
+    mover took the request."""
+    try:
+        if settled(req, ("answered",), end, fields, to, when, wait=TAP_WAIT):
+            return True
+        if load(req["id"])["status"] != "answered":
+            return False
+        why = (f"refused: this run cannot move to {to} now (stored state "
+               f"{(states.stored(req['run_card']) or {}).get('name')}); see its problems in muster status")
+    except launcher.LaunchFailure:
+        why = BUSY_TAP
+    if fail(req["id"], why)[1]:
+        fresh(req)
+    return False
+
+
 def execute(rid, boot=""):
-    """Carry out an `answered` build or feedback request. Never raises: anything that goes wrong is `failed`."""
+    """Carry out an `answered` build or feedback request. Never raises: anything that goes wrong is `failed`, except a
+    run's lock that stayed busy after the act (launcher.LaunchFailure): the request stays as it is, for recover."""
     try:
         _execute(rid, boot)
+    except launcher.LaunchFailure as caught:
+        core.log("decisions", f"execute {rid}: {caught}")
     except Exception as caught:  # noqa: BLE001 - a worker error must end the request, not vanish
         core.log("decisions", f"execute {rid}: {caught!r}")
         fail(rid, caught)
@@ -744,6 +845,8 @@ def recover(req):
     """Settle a request left `executing` by an earlier boot by reading the world back; never repeats an effect."""
     try:
         _recover(req)
+    except launcher.LaunchFailure as caught:  # the run's lock stayed busy: the next pass recovers it
+        core.log("decisions", f"recover {req['id']}: {caught}")
     except Exception as caught:  # noqa: BLE001
         core.log("decisions", f"recover {req['id']}: {caught!r}")
         fail(req["id"], f"interrupted; {caught}")
@@ -781,8 +884,8 @@ def _execute(rid, boot):
         _design(req, boot)
     elif req["kind"] == "build":
         if text is None and action == "nothing":
-            transition(rid, ("answered",), "done", outcome="⏸ Left open\nNothing was merged; the pull request stays "
-                                                           "open on GitHub.")
+            tapped(req, "done", {"outcome": "⏸ Left open\nNothing was merged; the pull request stays open on GitHub."},
+                   "finished", ("recommended",))
         elif text is not None or action == "send-back":
             req, ok = transition(rid, ("answered",), "executing", executing_boot=boot,
                                  intent={"action": "send-back", "head": req["head"]})
@@ -1027,7 +1130,7 @@ def _feedback_from_build(req, boot=""):
     elif base:
         text = base
     else:
-        fail(req["id"], "no feedback was proposed; reply to the message with your instructions")
+        given_up(req, "no feedback was proposed; reply to the message with your instructions")
         return
     made = [r for r in for_run_card(req["run_card"], "feedback") if r.get("source") == req["id"]]
     if not made and "hints" not in req:  # a card from before #58 never showed its feedback: confirm it first
@@ -1045,7 +1148,7 @@ def _feedback_from_build(req, boot=""):
                             "follows below to try again")
             return
         if why:
-            fail(req["id"], f"{why}. Nothing was sent")
+            given_up(req, f"{why}. Nothing was sent")
             return
         fb = make_feedback(req, text, source=req["id"], status="answered", answer={"action": "send"})
         execute(fb["id"], boot)  # never raises: anything that goes wrong ends the feedback request failed
@@ -1058,14 +1161,26 @@ def _feedback_from_build(req, boot=""):
     else:  # a recovery: the send was interrupted, and its own recovery confirms it or offers a retry
         outcome = ("⏳ Sending\nMuster was interrupted while sending your feedback. The run's status line shows when "
                    "it arrives; if it can't be confirmed, a retry appears below.")
-    transition(req["id"], ("executing",), "done", outcome=outcome, resolved=text)
+    settled(req, ("executing",), "done", {"outcome": outcome, "resolved": text}, "finished", ("recommended",))
+
+
+def given_up(req, why):
+    """fail(), as the run's move recommended > finished: the build request it stood on ends with nothing done."""
+    return settled(req, ("answered", "executing"), "failed", {"outcome": redact(" ".join(str(why).split()))[:500]},
+                   "finished", ("recommended",))
+
+
+def merging(card):
+    """The stored states a merge's end moves from: none while the pipeline's build step owns its moves (piped)."""
+    return () if piped(card) else ("merging",)
 
 
 def _merge(req, boot):
     rid, head = req["id"], req["head"]
-    req, ok = transition(rid, ("answered",), "executing", executing_boot=boot, intent={"action": "merge", "head": head})
-    if not ok:
+    if not tapped(req, "executing", {"executing_boot": boot, "intent": {"action": "merge", "head": head}}, "merging",
+                  () if piped(req["run_card"]) else ("recommended",)):
         return
+    req = load(rid)
     by = (req.get("answer") or {}).get("by")
     by_rule = by in BY_ITSELF
 
@@ -1175,7 +1290,8 @@ def _merge(req, boot):
             if own:
                 transition(rid, ("executing",), "done", outcome=f"Merged {progress.pr_name(req['pr'])}")
                 return
-            transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head, run["repo"]), head))
+            settled(req, ("executing",), "done", {"outcome": merged(req, *activate(req, head, run["repo"]), head)},
+                    "merged", merging(req["run_card"]))
             if draft_ok:
                 complete_skipped(req)
             if by_rule:
@@ -1208,10 +1324,15 @@ def complete_skipped(req):
 
 
 def fresh(req, why=None, waits=None):
-    """The same build card again, open, for a tap that could not act: the human decides again from it. It does not
-    carry the merge rule: its rule paragraph goes, and `why` the rule did not merge it, when given, ends the card
-    instead. With `waits`, the rule's wait comes back: the card waits for its checks again ("it merges without a tap
-    once {waits}"), from when the first one began, so release.WAIT_MAX still bounds the whole wait."""
+    """The same build card again, open, for a tap that could not act: the human decides again from it."""
+    return create("build", req["run_card"], **{k: v for k, v in fresh_request(req, why, waits).items() if k != "kind"})
+
+
+def fresh_request(req, why=None, waits=None):
+    """fresh's request, as make_request takes it. It does not carry the merge rule: its rule paragraph goes, and `why`
+    the rule did not merge it, when given, ends the card instead. With `waits`, the rule's wait comes back: the card
+    waits for its checks again ("it merges without a tap once {waits}"), from when the first one began, so
+    release.WAIT_MAX still bounds the whole wait."""
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
         "actions", "choices", "questions", "recommended", "hints", "release") if k in req}
@@ -1220,19 +1341,24 @@ def fresh(req, why=None, waits=None):
             {"state": "ask", "why": why} if why else None)
     if fields.get("questions"):
         fields["questions"] = reruled(req, rule)
-    if not waits:
-        return create("build", req["run_card"], **fields)
-    card = create("build", req["run_card"], rule=rule, **fields)
-    return update(card["id"], created_at=req.get("created_at", card["created_at"]))
+    if waits:
+        fields.update(rule=rule, **({"created_at": req["created_at"]} if "created_at" in req else {}))
+    return {"kind": "build", **fields}
 
 
 def handed_back(req, why, lead="Not merged by itself"):
     """A merge the rule owned did not happen. That request was never shown to anyone, so its failure is not enough: the
-    same card follows, open and saying why, and the human's tap decides. Only the call that moves the request makes
-    the card: a second mover, working from an older read, makes none."""
+    same card follows, open and saying why, and the human's tap decides."""
     why = redact(" ".join(str(why).split()))[:300].rstrip(".")
-    if fail(req["id"], f"{lead}: {why}. A fresh card follows for your tap")[1]:
-        fresh(req, why)
+    back(req, f"{lead}: {why}. A fresh card follows for your tap", fresh_request(req, why))
+
+
+def back(req, why, request, to="failed"):
+    """A merge that did not happen: the request ends (failed, or stale) and the same card follows open, as one move of
+    the run, merging > recommended, the card with the move's id. Only the call that moves the request makes the card: a
+    second mover, working from an older read, makes none (#410)."""
+    settled(req, ("answered", "executing"), to, {"outcome": redact(" ".join(str(why).split()))[:500]}, "recommended",
+            merging(req["run_card"]), {"request": request}, ["make_request"])
 
 
 def unconfirmed(req):
@@ -1254,17 +1380,15 @@ def rewait(req, why):
     """A merge the rule owns, or a tap on a card that said it merges once its checks pass, found GitHub still working
     out its checks (release.checks reads that as "wait"). Not merged yet, and not handed to the tap for good: the same
     card follows, waiting for its checks again, and the pass judges it as it judges any card that waits."""
-    if fail(req["id"], f"Not merged yet: {why}. A fresh card waits for its checks", to="stale")[1]:
-        fresh(req, waits=why)
+    back(req, f"Not merged yet: {why}. A fresh card waits for its checks", fresh_request(req, waits=why), "stale")
 
 
 def retap(req):
     """A tap GitHub could not judge: its merge state was still UNKNOWN after the re-reads (issue 150). Nothing was
     merged and nothing failed, so the request ends stale, not failed, and the same card follows, open with its
     buttons and its "needs your tap" paragraph, as rewait's follows for a card that waits."""
-    if fail(req["id"], "Not merged yet: GitHub is still working out whether this pull request can merge. The same "
-                       "card follows: tap it again in a moment", to="stale")[1]:
-        fresh(req, (req.get("rule") or {}).get("why"))
+    back(req, "Not merged yet: GitHub is still working out whether this pull request can merge. The same card "
+              "follows: tap it again in a moment", fresh_request(req, (req.get("rule") or {}).get("why")), "stale")
 
 
 def ruled_notice(req, head):
@@ -1396,15 +1520,18 @@ def reconcile(req):
     sha, evidence = req.get("prompt_sha"), (req.get("run") or {}).get("evidence_dir")
     if req.get("kind") != "feedback" or req.get("status") != "open" or not sha or not evidence:
         return False
-    return launcher.seen(evidence, sha) and delivered(transition(req["id"], ("open",), "done", outcome=DELIVERED))
+    return launcher.seen(evidence, sha) and delivered(req, ("open",))
 
 
-def delivered(moved):
-    """A transition's (request, ok): on ok, the run's status message learns the revision is pending. Returns ok."""
-    req, ok = moved
-    if ok:
-        progress.touch(req["run_card"], "revision")
-    return ok
+def delivered(req, froms):
+    """The feedback request reached the agent: done (from froms), and the run's status message learns the revision is
+    pending. On a run at recommended that is one move, recommended > revising, which ends the build request the send-back
+    came from too. True when this call ended the request."""
+    ends, src = [], req.get("source")
+    if src and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
+        ends = [[src, ["executing"], "done", {"outcome": DELIVERED, "resolved": req.get("resolved")}]]
+    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended",),
+                   {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
 BUSY = ("working", "blocked")  # an agent in one of these is not typed to
@@ -1461,7 +1588,7 @@ def _send(req, boot):
     if why:
         _retry(req, why)
         return
-    delivered(transition(rid, ("executing",), "done", outcome=DELIVERED))
+    delivered(req, ("executing",))
 
 
 def _recover(req):
@@ -1481,7 +1608,8 @@ def _recover(req):
             pr = None
         if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
             head = pr.get("headRefOid")
-            transition(rid, ("executing",), "done", outcome=merged(req, *activate(req, head), head))
+            settled(req, ("executing",), "done", {"outcome": merged(req, *activate(req, head), head)}, "merged",
+                    merging(req["run_card"]))
             if skipped_pipeline(req["run_card"]):
                 complete_skipped(req)
             if by_rule:
@@ -1505,7 +1633,8 @@ def _recover(req):
             fail(rid, "interrupted; not merged (could not read the pull request)")
             return
         if pr.get("state") == "OPEN" and pr.get("headRefOid") == req["head"]:  # unchanged: the human may click again
-            fresh(req)
+            back(req, "interrupted; not merged", fresh_request(req))
+            return
         fail(rid, "interrupted; not merged")
     else:
         sha = (req.get("intent") or {}).get("prompt_sha")
@@ -1513,6 +1642,6 @@ def _recover(req):
         if not sha or not evidence:
             fail(rid, "interrupted; cannot confirm delivery")
         elif launcher.seen(evidence, sha):
-            delivered(transition(rid, ("executing",), "done", outcome=DELIVERED))
+            delivered(req, ("executing",))
         else:
             _retry(req, "Interrupted: delivery could not be confirmed")
