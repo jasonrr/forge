@@ -273,11 +273,16 @@ def rereview(run_card, run=None, again=False):
         return None, why
     head = pr["headRefOid"]
     if head == sent[0].get("head"):
-        if again:
-            return review_card(run_card, run, pr["url"], head, 1 + len(sent),
-                               "Sent back, and its agent stopped with no new commit.", again=True), None
-        return None, f"no new commits since the reviewed head {head[:7]}"
-    return review_card(run_card, run, pr["url"], head, 1 + len(sent), "Revised after a send-back."), None
+        if not again:
+            return None, f"no new commits since the reviewed head {head[:7]}"
+        why, more = "Sent back, and its agent stopped with no new commit.", {"again": True}
+    else:
+        why, more = "Revised after a send-back.", {}
+    try:
+        return review_card(run_card, run, pr["url"], head, 1 + len(sent), why, **more), None
+    except core.LaunchError as caught:  # the run's lock is busy: the next pass looks again
+        core.log("decisions", f"rereview {run_card}: {caught}")
+        return None, f"{BUSY_RUN}: {caught}"
 
 
 def review_card(run_card, run, url, head, cycle, why, again=False):
@@ -756,6 +761,7 @@ def fail(rid, why, to="failed"):
 TAP_WAIT = 10  # s a tap waits for its run's launch lock before it is refused busy
 SETTLE_WAIT = 60  # s a move after GitHub merged waits: the request stays executing when it cannot move
 BUSY_TAP = "busy: another step of this run is running; tap again in a minute"
+BUSY_RUN = "busy: the run's lock is held"  # rereview's why: no answer yet, the next pass looks again
 
 
 def run_lock(card, wait=0):
@@ -836,9 +842,16 @@ def execute(rid, boot=""):
         _execute(rid, boot)
     except launcher.LaunchFailure as caught:
         core.log("decisions", f"execute {rid}: {caught}")
+        req = load(rid)
+        if req["status"] == "executing" and (req.get("intent") or {}).get("action") == "merge":
+            unconfirmed(req)  # it may have merged: release.merges reads it back on its next pass, this boot alive or not
     except Exception as caught:  # noqa: BLE001 - a worker error must end the request, not vanish
         core.log("decisions", f"execute {rid}: {caught!r}")
-        fail(rid, caught)
+        req = load(rid)
+        if req["status"] == "executing" and handing(req):
+            back(req, f"Not merged: {caught}. A fresh card follows for your tap", fresh_request(req))
+        else:
+            fail(rid, caught)
 
 
 def recover(req):
@@ -1170,6 +1183,13 @@ def given_up(req, why):
                    "finished", ("recommended",))
 
 
+def handing(req):
+    """True when a merge that did not happen goes back to the human as a fresh card: its run stands stored at merging
+    and the pipeline's build step does not own the move."""
+    return (req.get("intent") or {}).get("action") == "merge" and merging(req["run_card"]) == ("merging",) and (
+        states.stored(req["run_card"]) or {}).get("name") == "merging"
+
+
 def merging(card):
     """The stored states a merge's end moves from: none while the pipeline's build step owns its moves (piped)."""
     return () if piped(card) else ("merging",)
@@ -1185,7 +1205,7 @@ def _merge(req, boot):
     by_rule = by in BY_ITSELF
 
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
-        if by_rule or refused:  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
+        if by_rule or refused or handing(req):  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:
             fail(rid, why)

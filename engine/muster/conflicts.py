@@ -204,7 +204,12 @@ def land(run, state):
     except core.LaunchError as error:
         return pipeline.stop(run, state, adhoc.said(error))
     cycle = 1 + len(sendback.delivered(decisions.for_run_card(lands["card"], "feedback")))
-    decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle, "Its merge conflicts are resolved.")
+    try:
+        decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle,
+                              "Its merge conflicts are resolved.")
+    except core.LaunchError as error:  # the finished run's lock is busy: the next flush lands again, an up-to-date push
+        runs.log(f"{run['card']} conflicts: no review card yet: {error}")
+        return
     # The review card only wakes an agent. This one only pings the human, who may have no agent there.
     pr = progress.pr_name(lands["pr"])
     cards.post(

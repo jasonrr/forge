@@ -3,6 +3,7 @@ refused Merge, a send back, Release now and cleanup, the stored state is the sta
 left half done."""
 
 import muster.decisions as decisions
+import muster.launcher as launcher
 import muster.release as release
 import muster.runs as runs
 from tests import steps
@@ -100,5 +101,38 @@ def test_a_tap_while_the_run_is_busy_fails_and_the_card_follows(recommended_run,
         req = tap(recommended_run, "merge")
     assert req["status"] == "failed" and req["outcome"] == decisions.BUSY_TAP
     assert recommended_run["gh"].observed == []  # nothing was merged
+    assert same(recommended_run["card"]) == "recommended"
+    assert len([r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]) == 1
+
+
+def test_a_merge_whose_move_to_merged_finds_the_lock_busy_is_finished_by_the_next_release_pass(recommended_run,
+                                                                                               monkeypatch):
+    real, raised = decisions.moved, []
+
+    def moved(req, froms, to, *a, **k):
+        if to == "merged" and not raised:
+            raised.append(to)
+            raise launcher.LaunchFailure("busy", "another launch or recover of this card is running")
+        return real(req, froms, to, *a, **k)
+    monkeypatch.setattr(decisions, "moved", moved)
+    req = tap(recommended_run, "merge")
+    assert raised and req["status"] == "executing" and recommended_run["gh"].prs[PR]["state"] == "MERGED"
+    release.merges()  # the same boot is alive: the pass reads GitHub back all the same
+    assert decisions.load(req["id"])["status"] == "done"
+    assert same(recommended_run["card"]) == "merged"
+
+
+def test_a_merge_its_refusal_check_stops_hands_the_card_back(recommended_run):
+    recommended_run["gh"].prs[PR]["isDraft"] = True  # made a draft after the review
+    req = tap(recommended_run, "merge")
+    assert req["status"] == "failed" and recommended_run["gh"].observed == []
+    assert same(recommended_run["card"]) == "recommended"
+    assert len([r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]) == 1
+
+
+def test_a_merge_that_raises_hands_the_card_back(recommended_run, monkeypatch):
+    monkeypatch.setattr(decisions, "refusal", lambda *a, **k: (_ for _ in ()).throw(RuntimeError("a bug")))
+    req = tap(recommended_run, "merge")
+    assert req["status"] == "failed" and recommended_run["gh"].observed == []
     assert same(recommended_run["card"]) == "recommended"
     assert len([r for r in decisions.for_run_card(recommended_run["card"], "build") if r["status"] == "open"]) == 1

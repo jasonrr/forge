@@ -274,7 +274,7 @@ def deliver(run, entry):
         review, why = decisions.rereview(card, run, again=event == "stalled" and entry.get("again", False))
         if why:
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
-            if event == "stalled":
+            if event == "stalled" and not why.startswith(decisions.BUSY_RUN):  # busy: the next flush's revised()
                 return stalled(run, directory, entry, why)
         if review:
             close_note_wait(run, directory, event)  # a revision under review is not stalled
@@ -436,6 +436,8 @@ def revised(run):
                 events.close_wait(runs.run_dir(card), "revised")
             return
         runs.log(f"{card} revised: no re-review yet: {why}")
+        if why.startswith(decisions.BUSY_RUN):
+            return  # the next flush looks again
     stall(run, sent, agent)
 
 
