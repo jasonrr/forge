@@ -16,6 +16,15 @@ KNOWN = {
     # step build, until the next flush repairs it
     "tests/test_orchestrator_build.py::test_a_stop_after_complete_still_opens_the_wait_card":
         (391, {"card": "done", "step": "build"}),
+    # the crash walk: muster dies after the run card is complete and before conclude_step or build_finish saves the step
+    "tests/test_crash_walk.py::test_conclude_dies_between_the_run_card_and_the_step":
+        (391, {"card": "done", "step": "work"}),
+    "tests/test_crash_walk.py::test_conclude_dies_between_the_run_card_and_the_review_activity":
+        (391, {"card": "done", "step": "work"}),
+    "tests/test_crash_walk.py::test_build_finish_dies_between_the_run_card_and_the_step":
+        (391, {"card": "done", "step": "build"}),
+    "tests/test_crash_walk.py::test_build_finish_dies_between_the_run_card_and_the_wait_card":
+        (391, {"card": "done", "step": "build"}),
     # GitHub queues the tapped merge (auto-merge): the request ends done with outcome Merge queued, and no state fits
     "tests/test_github_walk.py::test_probe[recommended-queued_then_checks_fail]":
         (383, {"build": "queued"}),
