@@ -196,13 +196,13 @@ def session_name(payload):
 
 def fingerprint(name, spec):
     """A tool and its input as one hash, as `hooked` compares them: an AskUserQuestion by its questions only, since its
-    PostToolUse input gains `answers` (docs/learnings.md), and a shell command by its command only."""
+    PostToolUse input gains `answers` (docs/learnings.md), and any other input without its description."""
     from .bridge import tool_sha  # lazy: bridge imports decisions, which imports runs
 
     if isinstance(spec, dict) and "questions" in spec:
         spec = spec["questions"]
-    elif isinstance(spec, dict) and isinstance(spec.get("command"), str):
-        spec = spec["command"]  # Codex 0.175 adds a description to the PermissionRequest's input only
+    elif isinstance(spec, dict):
+        spec = {k: v for k, v in spec.items() if k != "description"}  # Codex 0.175 adds it to the PermissionRequest only
     return tool_sha(name, spec)
 
 

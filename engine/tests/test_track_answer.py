@@ -187,6 +187,7 @@ def test_an_unheld_approval_ends_on_its_own_command(card, monkeypatch):
     hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", agent="codex",
          tool_input={"command": "touch x", "description": "make x"})
     post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"}, agent="codex")
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "touch x", "timeout": 5}, agent="codex")
     assert saved(card)["state"] == "asking"
     post(monkeypatch, card, tool_name="Bash", tool_input={"command": "touch x"}, agent="codex")
     assert saved(card)["state"] == "working"
