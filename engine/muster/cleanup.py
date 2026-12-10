@@ -831,7 +831,10 @@ def mark_retired(run_card, reason, *, archived=False):
                 rec["retired"] = {"reason": reason, "at": int(clock())}
             if archived:
                 rec["retired"]["archived"] = True
-            core.save_json(record, rec)
+            if record.name == "run.json":
+                runs.patch(run_card, retired=rec["retired"])
+            else:
+                core.save_json(record, rec)
 
 
 def retirement_complete(run_card):

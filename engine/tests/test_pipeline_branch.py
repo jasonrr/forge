@@ -13,6 +13,7 @@ import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
+from tests import steps
 from tests.test_pipeline_loop import (
     PR,
     advance,
@@ -148,7 +149,7 @@ def test_a_crash_midway_starts_only_the_missing_reviewers(br):
     s = state(br)
     first, seq = s["sessions"][0], s["seq"]
     s["sessions"] = [first]
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     advance(br)
     s = state(br)
     assert s["sessions"][0] == first and s["sessions"][1]["tab"] == "branch-invariants" and s["seq"] == seq + 1
@@ -310,7 +311,7 @@ def test_all_tasks_skipped_skips_the_branch_review(br):
     s = state(br)
     for t in s["tasks"]:
         t["state"] = "skipped"
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     advance(br)
     assert state(br)["step"] == "conclude" and state(br)["sessions"] == [] and state(br)["lenses"] == []
     advance(br)
@@ -324,7 +325,7 @@ def test_a_crash_after_the_block_finishes(br):
     s = state(br)
     for t in s["tasks"]:
         t["state"] = "skipped"
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     advance(br)
     core.kanban("block", "--kind", "needs_input", br["card"], "x")  # then a crash before the save
     advance(br)
@@ -352,7 +353,7 @@ def test_a_crash_between_complete_and_the_save_finishes(br):
     settle(br)
     s = state(br)
     s["step"] = "conclude"
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     advance(br)
     assert state(br)["step"] == "finished" and br["completed"] == [PR] and br["ready"] == 1
 
@@ -485,7 +486,7 @@ def design_run(p):
     """The pipe run made to look like a --design run. Returns what record should remove and add."""
     s = state(p)
     s["design"] = "x.md"
-    pipeline.save(p["card"], s)
+    steps.save(p["card"], s)
     core.save_json(runs.run_dir(p["card"]) / "run.json", {k: v for k, v in run(p).items() if k != "plan"})
     return ["docs/plans/x.md"], ["docs/decisions/x.md"]
 
@@ -494,7 +495,7 @@ def run_keys(p):
     """The same, with the paths named by run.json."""
     core.save_json(runs.run_dir(p["card"]) / "run.json",
                    {**run(p), "plan": "docs/plans/p.md", "design": "docs/decisions/x.md"})
-    pipeline.save(p["card"], {**state(p), "plan_committed": True})  # these tests start after the plan commit
+    steps.save(p["card"], {**state(p), "plan_committed": True})  # these tests start after the plan commit
     return ["docs/plans/p.md"], ["docs/decisions/x.md"]
 
 
@@ -534,7 +535,7 @@ def test_a_replayed_conclude_writes_no_second_bullet(br, monkeypatch):
     finished(br)
     s = state(br)
     s["step"] = "conclude"
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     br["board"]["cards"][br["card"]] = "ready"
     settle(br)
     assert br["ready"] == 2  # the conclude ran again
@@ -814,7 +815,7 @@ def test_a_state_from_before_the_reviewed_head_is_never_clean(br):
     to_conclude(br)
     s = state(br)
     del s["reviewed_head"]
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     headed(br)
     settle(br)
     assert state(br)["verdict"]["clean"] is False
@@ -834,7 +835,7 @@ def test_a_crash_midway_keeps_the_head_the_first_reviewer_read(br):
     started = br["head"]
     s = state(br)
     s["sessions"] = s["sessions"][:1]
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     br["head"] = "c" * 40
     advance(br)
     assert state(br)["reviewed_head"] == started
@@ -866,7 +867,7 @@ def test_a_run_with_findings_put_in_an_issue_at_a_round_limit_is_never_clean(br)
     s = state(br)
     s["tasks"][0].update(issue="https://github.com/o/r/issues/1", issue_findings=[[{
         "severity": "p2", "verdict": "real", "where": "a.py:1", "summary": "x", "scenario": "it breaks"}]])
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     reviewed(br, (), ())
     headed(br)
     settle(br)

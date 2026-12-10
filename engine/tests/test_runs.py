@@ -22,6 +22,7 @@ import muster.multiplexers as multiplexers
 import muster.progress as progress
 import muster.pulls as pulls
 import muster.runs as runs
+from tests import steps
 from tests.fake_herdr import World
 
 CARD = "t_run1"
@@ -484,7 +485,7 @@ def test_launch_registers_and_subscribes_before_any_herdr_call(board, clone):
     assert core.PROVENANCE in create[create.index("--body") + 1]
     saved = json.loads((runs.run_dir(card) / "run.json").read_text())
     worktree = str(launcher.worktree_path(clone["path"].resolve(), "fix/x"))
-    assert saved == run and {k: v for k, v in run.items() if k != "launch"} == {
+    assert saved == {k: v for k, v in run.items() if k != "state"} and {k: v for k, v in run.items() if k != "launch"} == {
         "card": card, "repo": "o/r", "clone": str(clone["path"].resolve()), "branch": "fix/x", "base": "main",
         "title": "Fix the thing", "workspace": "w1", "worktree": worktree, "pane": "w1:p2", "launched": True,
         "state": "working"}
@@ -811,7 +812,7 @@ def test_recover_refuses_while_another_recover_holds_the_run(board, clone, capsy
     with pytest.raises(core.LaunchError):
         launch(clone)
     before = len(board["calls"])
-    with launcher.launch_lock(runs.run_dir("t_wait1")):
+    with steps.elsewhere(runs.run_dir("t_wait1")):
         assert recover("t_wait1") == 1
     assert "another launch or recover" in capsys.readouterr().err
     assert board["calls"][before:] == []
@@ -965,7 +966,7 @@ def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
     board.update(agent="idle", prs=[PR])
     runs.flush()
     board["cursor"] = board["seq"]
-    with launcher.launch_lock(run1):
+    with steps.elsewhere(run1):
         runs.flush()
     assert json.loads((run1 / "run.json").read_text()).get("closed") is None
     assert "another launch or recover" in runs.log_path().read_text()
@@ -1611,7 +1612,7 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
     board["cards"]["t_walled"] = "done"
     for name in ("pi-agent-1", "omp-2"):
         (d / name).mkdir()
-    cleanup.retired("t_walled", "merged", "retired t_walled: merged")
+    cleanup.retire("t_walled", "merged", "retired t_walled: merged")  # retire takes the lock retired's caller holds
     assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
     assert board["cards"]["t_walled"] == "archived"
 
@@ -1651,7 +1652,8 @@ def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind
         "write": staticmethod(lambda hook, file, contract, cwd: written.append(Path(file).name)),
         "SESSION_CREDENTIAL": name in ("pi", "omp")}))
     monkeypatch.setattr(launcher, "ensure", lambda rec, save, directory, prepare, hook: prepare(rec, d) and "working")
-    pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
+    with launcher.launch_lock(d):
+        pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
     assert written == files
 
 
@@ -1688,7 +1690,7 @@ def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, mon
     own = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
     asked = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])  # the session's
     state = {"request": own["id"]}
-    pipeline.save("t_walled", state)
+    steps.save("t_walled", state)
     later = int(time.time() * 1000 + 60_000) * 1_000_000  # the role names its own file: any time it likes
     event_file(d, later, "prompt", {"hook_event_name": "UserPromptSubmit"})
     events.drain(d)

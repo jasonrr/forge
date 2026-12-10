@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 import signal
+import threading
 
 import pytest
 
@@ -310,13 +311,21 @@ def test_a_concurrent_retry_is_refused_not_queued(world):
     signal.alarm(10)  # a blocking flock would hang the run, not fail it
     try:
         with launcher.launch_lock(world.dir):
-            with pytest.raises(launcher.LaunchFailure, match="another launch") as caught:
-                with launcher.launch_lock(world.dir):
-                    pass
+            caught = []  # the same thread takes it again (re-entrant): another thread is the concurrent retry
+
+            def retry():
+                try:
+                    with launcher.launch_lock(world.dir):
+                        pass
+                except launcher.LaunchFailure as error:
+                    caught.append(error)
+            other = threading.Thread(target=retry)
+            other.start()
+            other.join()
     finally:
         signal.alarm(0)
         signal.signal(signal.SIGALRM, before)
-    assert caught.value.kind == "busy"
+    assert [e.kind for e in caught] == ["busy"] and "another launch" in str(caught[0])
     with launcher.launch_lock(world.dir):  # released: the next one runs
         pass
 

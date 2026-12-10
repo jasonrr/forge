@@ -1,6 +1,6 @@
 """pipeline: a plan run as walled sessions, one task at a time. The pure part reads what an agent or a person wrote
 (a plan, a findings file) and writes for one (briefs, the pull request body, comments); the controller part keeps
-pipeline.json and the sessions, and the flush calls advance() once a minute.
+the steps record (run.json's "pipeline_state") and the sessions, and the flush calls advance() once a minute.
 
 Locking: every caller of begin, start_session, ensure_sessions and close_sessions holds launcher.launch_lock of the
 run's folder (one launch or recover of a record at a time); those four never take it themselves."""
@@ -615,16 +615,30 @@ def with_deviations(text, bullets):
     return "\n".join(lines[:start] + [""] + body + ([""] + lines[end:] if lines[end:] else [])) + "\n"
 
 
-def path(card):
-    return runs.run_dir(card) / "pipeline.json"
-
-
 def load(card):
-    return json.loads(path(card).read_text())
+    """The steps record, from run.json. FileNotFoundError when the run has none."""
+    state = runs.load(card).get("pipeline_state")
+    if state is None:
+        raise FileNotFoundError(f"run {card} has no steps record")
+    return state
+
+
+def exists(card):
+    try:
+        return "pipeline_state" in runs.load(card)
+    except (OSError, ValueError):
+        return False
 
 
 def save(card, state):
-    core.save_json(path(card), state)
+    """The steps record into run.json. The caller holds the run's launch lock."""
+    runs.save_steps(card, state)
+    copy(card, state)
+
+
+def copy(card, state):
+    # ponytail: copy for going back to the old code; removed when the stored state becomes the truth (#388)
+    core.save_json(runs.run_dir(card) / "pipeline.json", state)
 
 
 def new_state(tasks, design=None, bug=None):
@@ -679,7 +693,7 @@ def ensure_sessions(run, state):
         if own(rec):
             run["launch"] = rec
             run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
-        core.save_json(directory / "run.json", run)
+        runs.patch(card, **{k: run[k] for k in adhoc.LAUNCH_KEYS if k in run})
         save(card, state)
 
     def hook_of(rec):  # issue 174: the orchestrator's hooks name it, so its session end is never a step's
@@ -914,7 +928,7 @@ def set_verify(run, state):
     """run["verify"] is every done task's check, never a skipped task's: the branch fix and the standby coder."""
     verifies = dict.fromkeys(t["verify"] for t in state["tasks"] if t["state"] == "done")
     run["verify"] = " && ".join(f"( {v} )" for v in verifies)
-    core.save_json(runs.run_dir(run["card"]) / "run.json", run)
+    runs.patch(run["card"], verify=run["verify"])
 
 
 def advance(run):
@@ -1173,7 +1187,7 @@ def accept_plan(run, state, found):
         runs.log(f"{card} pipeline: plan link or review notes not posted yet: {error}")
         return
     run["verify"] = tasks[0]["verify"]  # first: a crash after it leaves a planning run whose unused verify is right
-    core.save_json(runs.run_dir(card) / "run.json", run)
+    runs.patch(card, verify=run["verify"])
     (runs.run_dir(card) / "plan.md").write_text(text)
     state.update(tasks=tasks, at=0, feedback=None, note=None, plan_recheck=None)
     goto(run, state, "coder")
@@ -1184,7 +1198,7 @@ def coder_step(run, state):
     task = state["tasks"][state["at"]]
     if run["verify"] != task["verify"]:
         run["verify"] = task["verify"]
-        core.save_json(directory / "run.json", run)
+        runs.patch(card, verify=run["verify"])
     walls = contract(run, "coder")
     if (reason := adhoc.blocked_reason(walls)) is not None:
         return stop(run, state, f"the coder is blocked: {reason}", "coder-blocked")
@@ -1637,7 +1651,7 @@ def fix_it(run, state):
     (directory / "design.md").write_text(root_design(heading, (directory / "root-cause.md").read_text(),
                                                      (directory / "repro.sh").read_text(), note, _who(state)))
     run.update(role="coder", verify="true", design=f"docs/decisions/{name}")  # verify: unused until the plan names one
-    core.save_json(directory / "run.json", run)
+    runs.patch(run["card"], role=run["role"], verify=run["verify"], design=run["design"])
     state.update(design=name, note=None, feedback=None)
     answered(run, state)
     goto(run, state, "plan")
@@ -1737,7 +1751,7 @@ def next_task(run, state):
     if state["at"] == len(tasks):
         return finish_tasks(run, state)
     run["verify"] = tasks[state["at"]]["verify"]
-    core.save_json(runs.run_dir(run["card"]) / "run.json", run)
+    runs.patch(run["card"], verify=run["verify"])
     goto(run, state, "coder")
 
 

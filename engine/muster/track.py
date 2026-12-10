@@ -303,6 +303,7 @@ def make(cwd):
         card = held or json.loads(core.kanban(
             "create", "--body", f"full access run {repo} {branch}\n{core.PROVENANCE}",
             "--idempotency-key", f"track:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
+        # A Full access run's own new record, under runs/launch.lock: not runs.patch, which is for a Sandboxed run.
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
             "kind": KIND, "worktree": top, "made": time.time(),
@@ -408,11 +409,12 @@ def end(card, reason):
     """Archive the card of a run that is over. Removes nothing outside runs/<card>/: no worktree, branch or terminal."""
     from . import cleanup, decisions  # lazy: both import runs
 
-    cleanup.mark_retired(card, reason)
-    decisions.stale_others(card, ("build",), None, "the run ended")
-    if launcher.card_status(card) != "archived":
-        core.kanban("archive", card)
-    cleanup.mark_retired(card, reason, archived=True)
+    with launcher.launch_lock(runs.run_dir(card)):  # mark_retired writes run.json under it
+        cleanup.mark_retired(card, reason)
+        decisions.stale_others(card, ("build",), None, "the run ended")
+        if launcher.card_status(card) != "archived":
+            core.kanban("archive", card)
+        cleanup.mark_retired(card, reason, archived=True)
 
 
 def gone(card, path, now):

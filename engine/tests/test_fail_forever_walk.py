@@ -272,7 +272,8 @@ def posts(monkeypatch):
 
 @pytest.fixture
 def orphan(board, clone, srt, tmp_path, monkeypatch):
-    """A --plan launch whose write of run.json fails (a full disk): pipeline.json is saved, run.json is not (#380)."""
+    """A --plan launch whose write of run.json fails (a full disk), with the pipeline.json the old code saved before it
+    (#380): run.json now holds the steps record, so only a run folder from before can still be an orphan."""
     import muster.adhoc as adhoc
     from tests.test_pipeline_loop import PLAN, fakes
 
@@ -291,7 +292,8 @@ def orphan(board, clone, srt, tmp_path, monkeypatch):
     except OSError:
         pass
     monkeypatch.setattr(core, "save_json", real)
-    [p["card"]] = [d.name for d in runs.runs_dir().iterdir() if (d / "pipeline.json").is_file()]
+    [p["card"]] = [d.name for d in runs.runs_dir().iterdir() if d.is_dir()]
+    core.save_json(runs.run_dir(p["card"]) / "pipeline.json", {"step": "coder", "tasks": []})  # the old code's write
     if (runs.run_dir(p["card"]) / "run.json").exists():
         raise RuntimeError("the setup saved run.json")
     p["posts"] = posts(monkeypatch)

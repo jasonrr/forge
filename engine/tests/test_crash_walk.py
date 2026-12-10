@@ -16,7 +16,7 @@ fault.
 
 | probe                                                  | result | issue |
 |--------------------------------------------------------|--------|-------|
-| launch_run: pipeline.json, then run.json               | fault  | #380  |
+| launch_run: run.json, then the pipeline.json copy      | holds  |       |
 | conclude_step: run card done, then the step saved      | fault  | #391  |
 | conclude_step: run card done, then the review activity | fault  | #391  |
 | build_finish: run card done, then the step saved       | fault  | #391  |
@@ -28,14 +28,14 @@ fault.
 | settle_failed: deploy left, then request done          | holds  |       |
 | settle_failed: new question, then the release record   | holds  |       |
 
-After the next flush: the #380 orphan stays; each #391 mix is repaired (pipeline.advance saves the step finished); the
+After the next flush: each #391 mix is repaired (pipeline.advance saves the step finished); the
 #410 second open build card appears only then.
 
 Seen, but not a fault by the two checks above: handed_back's death leaves no open build request, so the refused Merge
 has no card for the human and the run reads finished (the hole of #378); the send-back's death loses the revision time,
 so after the flush the run reads finished (build sent-back, revising no) while its agent revises.
 
-half-written faults: 6
+half-written faults: 5
 """
 import subprocess
 
@@ -148,10 +148,8 @@ def launching(board, clone, srt, tmp_path, monkeypatch):
     return p
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="issue #380: a death after pipeline.json and before run.json leaves an orphan run")
-def test_launch_dies_between_pipeline_json_and_run_json(launching, monkeypatch):
-    die_once(monkeypatch, core, "save_json", lambda path, *a, **k: path.name == "run.json")
+def test_launch_dies_between_run_json_and_the_pipeline_json_copy(launching, monkeypatch):
+    die_once(monkeypatch, core, "save_json", lambda path, *a, **k: path.name == "pipeline.json")
     crash(adhoc.launch_run, launching["clone"], "fix/x", "Build it", None, plan=launching["plan"])
     [launching["card"]] = launching["board"]["cards"]
     held(launching)

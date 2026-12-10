@@ -137,8 +137,9 @@ def live(repo, card=None):
             break
         other = file.parent.name
         try:
-            step = json.loads((file.parent / "pipeline.json").read_text()).get("step")
-            if step in ("finished", "stopped", "left") or events.status(other) == "archived":
+            if not isinstance(rec.get("pipeline_state"), dict):  # no steps record, or one that is none
+                continue
+            if runs.step(rec) in ("finished", "stopped", "left") or events.status(other) == "archived":
                 continue
         except FAILURES:
             continue

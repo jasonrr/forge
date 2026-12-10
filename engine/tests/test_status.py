@@ -23,6 +23,7 @@ from muster import (
     status,
     track,
 )
+from tests import steps
 
 REAL = states.notify  # the fixture state_problems replaces it per test
 
@@ -52,7 +53,7 @@ def adhoc_run(cid, branch="feat/status-json", **fields):
 def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
     card(cid)
     adhoc_run(cid, pipeline=True, role="coder", worktree="/w/tree")
-    pipeline.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
+    steps.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
 
 def full_access_run(cid, tree="/tmp"):
@@ -71,7 +72,7 @@ def launch(cid):
 
 def held(cid):
     """The pipeline run waits on a question of its own."""
-    pipeline.save(cid, {**pipeline.load(cid), "request": ask(cid)["id"]})
+    steps.save(cid, {**pipeline.load(cid), "request": ask(cid)["id"]})
 
 
 def issue_run(cid):
@@ -377,7 +378,7 @@ def test_a_pipeline_run_nothing_has_flushed_for_five_minutes_says_so(home):
 
 def working_run(cid="t_w1"):
     pipeline_run(cid)
-    pipeline.save(cid, {"step": "coder", "tasks": [{"state": "pending"}]})
+    steps.save(cid, {"step": "coder", "tasks": [{"state": "pending"}]})
     launch(cid)
     return cid
 
@@ -430,7 +431,7 @@ def test_a_told_stuck_session_run_shows_no_problem_but_a_finished_one_does(home,
     assert states.told(cid)
     assert status.snapshot(now)["runs"][0]["problem"] is None
     card(cid, "done")
-    pipeline.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    steps.save(cid, {"step": "finished", "pr": "u", "tasks": []})
     d = progress.activity(cid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "review").write_text("")

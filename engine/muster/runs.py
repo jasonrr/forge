@@ -46,14 +46,75 @@ def ended(run_card, standing):
     skipped work (states.py: stopped, finished-skipped)."""
     if standing == "blocked":
         try:
-            return json.loads((run_dir(run_card) / "pipeline.json").read_text()).get("step") in ("stopped", "finished")
+            return step(load(run_card)) in ("stopped", "finished")
         except (OSError, ValueError):
             return False
     return standing == "done"
 
 
+def step(run):
+    """The step of a run's steps record; None when it has none, or one that is no record."""
+    state = run.get("pipeline_state")
+    return state.get("step") if isinstance(state, dict) else None
+
+
 def load(card):
     return json.loads((run_dir(card) / "run.json").read_text())
+
+
+OWNED = ("pipeline_state", "state", "problems")  # pipeline.save writes the first, muster.states the other two
+
+
+def locked(card):
+    if not launcher.holds(run_dir(card)):
+        raise AssertionError(f"run {card}: run.json written outside its launch lock")
+
+
+def patch(card, drop=(), **keys):
+    """Set keys of run.json and remove those in drop, on what the disk holds now: a key another writer changed since
+    the caller loaded the run is kept. The caller holds the run's launch lock."""
+    locked(card)
+    if owned := [k for k in (*keys, *drop) if k in OWNED]:
+        raise ValueError(f"run {card}: {', '.join(owned)} is not written by runs.patch")
+    run = {k: v for k, v in {**load(card), **keys}.items() if k not in drop}
+    core.save_json(run_dir(card) / "run.json", run)
+    return run
+
+
+def save_steps(card, state):
+    """pipeline.save's write: the steps record into run.json. The caller holds the run's launch lock."""
+    locked(card)
+    core.save_json(run_dir(card) / "run.json", {**load(card), "pipeline_state": state})
+
+
+def create(card, run):
+    """The first write of a new run's run.json. The caller holds the run's launch lock."""
+    locked(card)
+    if (run_dir(card) / "run.json").exists():
+        raise FileExistsError(f"run {card} exists")
+    core.save_json(run_dir(card) / "run.json", run)
+
+
+def fold(card):
+    """Bring in a pipeline.json the old code wrote after run.json (or before run.json had its steps record). It never
+    removes pipeline.json; a torn one, or one with no run.json, is left for states.check to tell."""
+    directory = run_dir(card)
+    old, new = directory / "pipeline.json", directory / "run.json"
+    try:
+        with launcher.launch_lock(directory):
+            if not (old.is_file() and new.is_file()):
+                return
+            run = load(card)
+            if "pipeline_state" in run and old.stat().st_mtime <= new.stat().st_mtime:
+                return
+            try:
+                state = json.loads(old.read_text())
+            except ValueError:
+                return
+            core.save_json(new, {**run, "pipeline_state": state})
+            log(f"{card}: pipeline.json folded into run.json")
+    except launcher.LaunchFailure:
+        return  # busy: the next flush folds it
 
 
 def enqueue(card, event, detail, **issue):
@@ -297,6 +358,7 @@ def flush(args=None):
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
+                fold(card)  # before anything reads the run
                 if not (directory / "run.json").is_file():
                     if pending(card):
                         drain(card)  # an issue run's hook events (events.hook): nothing to reconcile
@@ -324,7 +386,7 @@ def flush(args=None):
                 drain(card)
                 if closed(card):
                     with launcher.launch_lock(directory):  # relaunch saves run.json under it; busy: the next flush
-                        core.save_json(directory / "run.json", {**load(card), "closed": True})
+                        patch(card, closed=True)
             except ERRORS as error:
                 log(f"{card} flush: {error}")
         try:

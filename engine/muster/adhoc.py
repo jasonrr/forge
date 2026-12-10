@@ -325,7 +325,7 @@ def reconcile(run):
 
         def flag(on):
             with launcher.launch_lock(directory):  # a recover saves run.json under it
-                core.save_json(directory / "run.json", {**runs.load(card), "multiplexer_blocked": on})
+                runs.patch(card, multiplexer_blocked=on)
         runs.multiplexer_block(card, directory, agent, run.get("multiplexer_blocked"), flag)
         return
     if state not in launcher.READY:
@@ -635,6 +635,11 @@ def complete_report(run, result):
     return card
 
 
+# The keys of run.json a launch step changes (relaunch, pipeline.ensure_sessions); role_prepare sets the git ones. The
+# launch's outcome ("state") is only in the returned run: run.json's "state" is the run state, which muster.states writes.
+LAUNCH_KEYS = ("launch", "workspace", "worktree", "pane", "launched", "tree_git_dir", "git_dir", "git_pointer")
+
+
 def relaunch(run, prepare_text):
     """Every launch step after the card and its subscription, safe to repeat: the run with its pane."""
     card, directory = run["card"], runs.run_dir(run["card"])
@@ -643,7 +648,7 @@ def relaunch(run, prepare_text):
     def save(rec):
         run["launch"] = rec
         run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
-        core.save_json(directory / "run.json", run)
+        runs.patch(card, **{k: run[k] for k in LAUNCH_KEYS if k in run})
 
     def prepare(rec, git_dir):
         run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
@@ -837,82 +842,85 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if why:
         launcher.note(rec, why)
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
-    with open(runs.runs_dir() / "launch.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
-        card = card or (intake.issue_card(repo, issue) if issue is not None else None)
-        if card and (launcher.card_status(card) != "ready" or (runs.run_dir(card) / "run.json").exists()):
-            raise core.LaunchError(f"{repo}#{issue} already has run {card}")
-        # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
-        held = branch_holder(repo, branch)
-        if held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):
-            track.end(held, "a Sandboxed run took the branch")
+    with contextlib.ExitStack() as held_lock:  # the run's launch lock, from its first write to its launch
+        with open(runs.runs_dir() / "launch.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
+            card = card or (intake.issue_card(repo, issue) if issue is not None else None)
+            if card and (launcher.card_status(card) != "ready" or (runs.run_dir(card) / "run.json").exists()):
+                raise core.LaunchError(f"{repo}#{issue} already has run {card}")
+            # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
             held = branch_holder(repo, branch)
-        if held:
-            raise core.LaunchError(f"{repo} {branch} already has run {held} ({launcher.card_status(held)}); "
-                                   f"use a new branch, or `{config.muster_name()} recover {held}`")
-        if card:  # the card that waited for this run
-            directory = runs.run_dir(card)
-            directory.mkdir(parents=True, exist_ok=True)
-        else:
-            before = int(time.time())
-            task = json.loads(core.kanban(
-                "create", "--body", f"ad-hoc run {repo} {branch}\n{core.PROVENANCE}",
-                "--idempotency-key", f"run:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", title))
-            card, directory = task["id"], runs.run_dir(task["id"])
-            # A card made before this call, or in the same second by a launch that already registered it.
-            if task["created_at"] < before or (directory / "run.json").exists():
-                raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
-                                       f"use a new branch, or `{config.muster_name()} recover {card}`")
-        rec.update(owner=card, settings=str(directory / "settings.json"))
-        run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
-               "launch": rec}
-        if issue is not None:
-            run["issue"] = issue
-        if deploy is not None:
-            run["deploy"] = deploy
-        if mode is not None:
-            run["mode"] = mode
-        if lands is not None:
-            run["lands"] = lands
-        if role:
-            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
-            run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
-        if tasks is not None:  # before run.json, the commit point: never a pipeline run without its state
-            run["pipeline"] = True
-            # run state: none fits a pipeline.json with no run.json (muster/states.py tells it as "orphan"), issue #380
-            pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None,
-                                                   bug=bug_name if bug is not None else None))
-            if plan:
-                run["plan"] = f"docs/plans/{plan_name}"
-                (directory / "plan.md").write_text(plan_text)  # audit copy, and what pipeline.place_docs writes
-            if design_name:
-                run["design"] = f"docs/decisions/{design_name}"
-                (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
-        core.save_json(directory / "run.json", run)
-        (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
-    step = "subscribe"
-    try:
-        with launcher.launch_lock(directory):
+            if held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):
+                track.end(held, "a Sandboxed run took the branch")
+                held = branch_holder(repo, branch)
+            if held:
+                raise core.LaunchError(f"{repo} {branch} already has run {held} ({launcher.card_status(held)}); "
+                                       f"use a new branch, or `{config.muster_name()} recover {held}`")
+            if card:  # the card that waited for this run
+                directory = runs.run_dir(card)
+                directory.mkdir(parents=True, exist_ok=True)
+            else:
+                before = int(time.time())
+                task = json.loads(core.kanban(
+                    "create", "--body", f"ad-hoc run {repo} {branch}\n{core.PROVENANCE}",
+                    "--idempotency-key", f"run:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", title))
+                card, directory = task["id"], runs.run_dir(task["id"])
+                # A card made before this call, or in the same second by a launch that already registered it.
+                if task["created_at"] < before or (directory / "run.json").exists():
+                    raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
+                                           f"use a new branch, or `{config.muster_name()} recover {card}`")
+            held_lock.enter_context(launcher.launch_lock(directory))
+            rec.update(owner=card, settings=str(directory / "settings.json"))
+            run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
+                   "launch": rec}
+            if issue is not None:
+                run["issue"] = issue
+            if deploy is not None:
+                run["deploy"] = deploy
+            if mode is not None:
+                run["mode"] = mode
+            if lands is not None:
+                run["lands"] = lands
+            if role:
+                rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
+                run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
+            steps = None
+            if tasks is not None:  # in run.json, the commit point: never a pipeline run without its state
+                run["pipeline"] = True
+                steps = pipeline.new_state(tasks, design=design_name if design else None,
+                                           bug=bug_name if bug is not None else None)
+                if plan:
+                    run["plan"] = f"docs/plans/{plan_name}"
+                    (directory / "plan.md").write_text(plan_text)  # audit copy, and what pipeline.place_docs writes
+                if design_name:
+                    run["design"] = f"docs/decisions/{design_name}"
+                    (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
+            runs.create(card, run if steps is None else {**run, "pipeline_state": steps})
+            if steps is not None:
+                pipeline.copy(card, steps)
+            (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
+        step = "subscribe"
+        try:
             launcher.topic(card, repo, title, issue=issue, branch=branch)  # never raises; the subscription names the topic
             core.subscribe(card, card)
             step = "launch"
             if tasks is not None:
                 pipeline.begin(run, pipeline.load(card))
-                run = runs.load(card)
+                run = {**runs.load(card), "state": run.get("state")}  # the launch's outcome, which run.json does not keep
             else:
                 run = relaunch(run, text)
-    except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
-        step = run["launch"].get("phase") or step if step == "launch" else step
-        reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
-        try:
-            launcher.report_failure(card, step, error)
-        except runs.ERRORS as block_error:
-            reason += f"; could not block {card}: {' '.join(str(block_error).split())}"
-        if not isinstance(error, runs.ERRORS):
-            raise
-        raise core.LaunchError(reason) from None
-    take_drafts(run)
-    return run
+        except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
+            step = run["launch"].get("phase") or step if step == "launch" else step
+            reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
+            try:
+                launcher.report_failure(card, step, error)
+            except runs.ERRORS as block_error:
+                reason += f"; could not block {card}: {' '.join(str(block_error).split())}"
+            if not isinstance(error, runs.ERRORS):
+                raise
+            raise core.LaunchError(reason) from None
+        take_drafts(run)
+        return run
 
 
 def take_drafts(run):
@@ -1037,7 +1045,7 @@ def recover(card, resend=False, adopt=False):
                         rec["adopt"] = rec.get("adopt", False) or adopt
                 pipeline.ensure_sessions(run, state)
                 run["launched"] = True  # a crash between "prompt delivered" and this save left nothing to advance it
-                core.save_json(directory / "run.json", run)
+                runs.patch(card, launched=True)
                 if status == "blocked":
                     core.kanban("unblock", card)
                 take_drafts(run)

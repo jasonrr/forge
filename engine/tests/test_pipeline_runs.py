@@ -13,6 +13,7 @@ import muster.launcher as launcher
 import muster.multiplexers as multiplexers
 import muster.pipeline as pipeline
 import muster.runs as runs
+from tests import steps
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, calls, clone, fire  # noqa: F401 - fixtures
 
@@ -65,7 +66,8 @@ def test_a_plan_launches_a_pipeline_run_and_its_first_coder_session(board, clone
     run = launch(clone, tmp_path)
     directory = runs.run_dir(run["card"])
     saved = json.loads((directory / "run.json").read_text())
-    assert saved == run and run["pipeline"] is True and run["role"] == "coder"
+    assert saved == {k: v for k, v in run.items() if k != "state"} and run["state"] == "working"  # the launch's outcome
+    assert run["pipeline"] is True and run["role"] == "coder"
     assert run["verify"] == "pytest -q tests/test_1.py" and run["launched"] is True
     state = pipeline.load(run["card"])
     assert [t["state"] for t in state["tasks"]] == ["pending", "pending"]
@@ -85,7 +87,7 @@ def test_a_plan_launches_a_pipeline_run_and_its_first_coder_session(board, clone
     assert len(calls(board, "comment")) == 1
 
 
-def test_the_state_file_exists_before_run_json_is_saved(board, clone, srt, tmp_path, monkeypatch):
+def test_a_run_json_that_fails_to_save_leaves_no_steps_record(board, clone, srt, tmp_path, monkeypatch):
     real = core.save_json
 
     def save(path, data):
@@ -96,8 +98,8 @@ def test_the_state_file_exists_before_run_json_is_saved(board, clone, srt, tmp_p
     with pytest.raises(OSError):
         launch(clone, tmp_path)
     [card] = [c for c in board["cards"]]
-    assert pipeline.path(card).is_file() and (runs.run_dir(card) / "plan.md").is_file()
-    assert not (runs.run_dir(card) / "run.json").exists()
+    assert (runs.run_dir(card) / "plan.md").is_file()  # the steps record is in run.json: no half run (#380)
+    assert not (runs.run_dir(card) / "run.json").exists() and not (runs.run_dir(card) / "pipeline.json").exists()
 
 
 def test_a_second_session_opens_its_own_tab_with_the_reviewers_wall_and_both_close(board, clone, srt, tmp_path):
@@ -134,7 +136,8 @@ def test_a_tab_that_will_not_close_does_not_stop_the_others(board, clone, srt, t
         real(pane)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(multiplexers.get("herdr"), "close_tab", close)
-        pipeline.close_sessions(run, state)
+        with launcher.launch_lock(runs.run_dir(card)):
+            pipeline.close_sessions(run, state)
     assert board["world"].panes.get(run["pane"]) is None and state["sessions"] == []
 
 
@@ -183,7 +186,7 @@ def test_advance_does_nothing_before_the_launch_finished_or_while_the_lock_is_he
     run = runs.load(card)
     monkeypatch.setattr(pipeline, "ensure_sessions", lambda run, state: pytest.fail("advanced"))
     pipeline.advance({**run, "launched": False})
-    with launcher.launch_lock(runs.run_dir(card)):
+    with steps.elsewhere(runs.run_dir(card)):
         pipeline.advance(run)
 
 

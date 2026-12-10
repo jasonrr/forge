@@ -13,6 +13,7 @@ import os
 import re
 import sqlite3
 import subprocess
+import threading
 import time
 from pathlib import Path
 
@@ -76,6 +77,7 @@ def setup_trouble(step, error):
 #   evidence                                        the last diagnostics, newest last
 #   adopt, resend                                   set only by a person's --adopt / --resend
 
+HELD = {}  # (resolved directory, thread id) -> depth of launch_lock held there
 AGENT_NAME = re.compile(r"[a-z][a-z0-9_-]{0,31}")  # herdr's rule for agent names
 OWNER_FILE = "muster-launch-owner.json"
 
@@ -150,15 +152,41 @@ def pull_requests(repo, branch):
 
 
 @contextlib.contextmanager
-def launch_lock(directory):
-    """One launch or recover of a record at a time; a second one is refused, never queued."""
+def launch_lock(directory, wait=0):
+    """One launch or recover of a record at a time; a second one is refused, never queued. Re-entrant in one thread:
+    a step that holds it can call code that takes it again. wait: seconds to try again, every 0.2 s, while another
+    process holds it."""
+    key = (str(Path(directory).resolve()), threading.get_ident())
+    if key in HELD:
+        HELD[key] += 1
+        try:
+            yield
+        finally:
+            HELD[key] -= 1
+            if not HELD[key]:
+                del HELD[key]
+        return
     Path(directory).mkdir(parents=True, exist_ok=True)
     with open(Path(directory) / "launch.lock", "w") as lock:
+        deadline = time.monotonic() + wait
+        while True:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                if time.monotonic() >= deadline:
+                    raise LaunchFailure("busy", "another launch or recover of this card is running") from None
+                time.sleep(0.2)
+        HELD[key] = 1
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            raise LaunchFailure("busy", "another launch or recover of this card is running") from None
-        yield
+            yield
+        finally:
+            del HELD[key]
+
+
+def holds(directory):
+    """Whether this thread holds the launch lock of directory."""
+    return (str(Path(directory).resolve()), threading.get_ident()) in HELD
 
 
 # How Claude Code hands a long paste to UserPromptSubmit (sessions 43300d37, dae8bcbc): this exact shape only.

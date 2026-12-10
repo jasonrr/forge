@@ -17,6 +17,7 @@ import muster.core as core
 import muster.intake as intake
 import muster.launcher as launcher
 from muster import config
+from tests import steps
 from tests.fake_herdr import World
 
 REPO = "Radical-Candor-LLC/radicalcandorai"
@@ -761,7 +762,7 @@ def test_recover_refuses_a_session_that_ended_after_its_launch(failed, capsys):
 
 
 def test_recover_waits_behind_a_concurrent_one_and_sends_nothing_twice(failed, capsys):
-    with launcher.launch_lock(core.intake_dir() / "t_abc123"):
+    with steps.elsewhere(core.intake_dir() / "t_abc123"):
         assert recover("t_abc123") == 1
     assert "another launch or recover" in capsys.readouterr().err
     assert not failed.since("herdr") and not failed.comments()

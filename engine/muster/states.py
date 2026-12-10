@@ -235,10 +235,10 @@ def read(card, board, requests=None):
         run = json.loads((directory / "run.json").read_text())
     except FileNotFoundError:
         run = None
-    pj = pipeline.load(card) if pipeline.path(card).is_file() else None
+    pj = pipeline.load(card) if pipeline.exists(card) else None
     reqs = decisions.for_run_card(card) if requests is None else requests.get(card, [])
     times = progress.mtimes(card)
-    files = [directory / "run.json", pipeline.path(card)]
+    files = [directory / "run.json", directory / "pipeline.json"]  # the old code's file: an orphan's age
     for r in reqs:
         live = decisions.root() / f"{r['id']}.json"
         files.append(live if live.is_file() else decisions.root() / "archive" / f"{r['id']}.json")
@@ -387,7 +387,7 @@ def check(card, board, now, requests=None, confirm=True):
     rec = read(card, board, requests)
     age = now - rec["changed"]
     if rec["run"] is None:
-        if rec["pipeline"] is None:
+        if not (runs.run_dir(card) / "pipeline.json").is_file():  # left by the old code (#380)
             return None
         return None, None, "orphan" if age >= SETTLE else None, {}, age
     found = facts(rec)

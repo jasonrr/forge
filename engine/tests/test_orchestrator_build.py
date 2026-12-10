@@ -14,6 +14,7 @@ import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.sendback as sendback
+from tests import steps
 from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_orchestrator_hold import answers, logged, orch  # noqa: F401
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
@@ -157,7 +158,7 @@ def test_a_second_send_back_is_the_human_s(yb, monkeypatch):
     concluded(yb)
     s = state(yb)
     s["sent_back"] = True
-    pipeline.save(yb["card"], s)
+    steps.save(yb["card"], s)
     advance(yb)
     answers(yb, 1, choice="send-back", note="rename x", reason="a name")
     advance(yb)
@@ -199,9 +200,10 @@ def test_auto_closes_the_orchestrator_before_the_card_completes(br, monkeypatch)
     wrapped = adhoc.complete
     monkeypatch.setattr(adhoc, "complete", lambda run, pr: (order.append("complete"), wrapped(run, pr))[1])
     s = state(br)
-    pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
+    with steps.lock(br["card"]):
+        pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
     s["orchestrator"]["open"] = False  # its turn is over
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     pane = state(br)["orchestrator"]["pane"]
     (runs.run_dir(br["card"]) / pipeline.ORCHESTRATOR_LOG).write_text(json.dumps(
         {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")

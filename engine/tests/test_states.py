@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from muster import config, core, decisions, files_backend, pipeline, progress, release, runs, states, status
+from tests import steps
 from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
 
 REAL = states.notify
@@ -192,7 +193,7 @@ def test_facts_of_a_working_pipeline_run(home):
 def test_ask_is_human_then_agent_when_held(home):
     cid = piped()
     req = ask(cid)
-    pipeline.save(cid, {**pipeline.load(cid), "request": req["id"]})
+    steps.save(cid, {**pipeline.load(cid), "request": req["id"]})
     assert facts_of(cid)["ask"] == "human"
     decisions.update(req["id"], holder="orchestrator")
     assert facts_of(cid)["ask"] == "agent"
@@ -225,7 +226,7 @@ def test_card_facts(home):
 
 def test_unknown_step_passes_through(home):
     cid = piped()
-    pipeline.save(cid, {**pipeline.load(cid), "step": "brand-new"})
+    steps.save(cid, {**pipeline.load(cid), "step": "brand-new"})
     assert facts_of(cid)["step"] == "brand-new"
 
 
@@ -264,14 +265,14 @@ def test_build_none_waiting_and_newest(home):
     assert facts_of(cid)["build"] == "open"
     request(cid, "failed", created=3)
     assert facts_of(cid)["build"] == "ended"
-    pipeline.save(cid, {**pipeline.load(cid), "merging": True})
+    steps.save(cid, {**pipeline.load(cid), "merging": True})
     assert facts_of(cid)["build"] == "waiting"
 
 
 def test_an_executing_merge_shows_while_the_run_s_own_agent_merges(home):
     """pipeline.build_merge saves merging before it executes the merge request: the request, executing, is what shows."""
     cid = piped()
-    pipeline.save(cid, {**pipeline.load(cid), "step": "build", "merging": {"choice": "merge"}})
+    steps.save(cid, {**pipeline.load(cid), "step": "build", "merging": {"choice": "merge"}})
     request(cid, "answered", created=1, answer={"action": "merge", "by": "orchestrator"})
     assert facts_of(cid)["build"] == "waiting"
     request(cid, "executing", created=2, intent={"action": "merge"})
@@ -316,14 +317,14 @@ def test_change_fact(home, monkeypatch, state, want):
 def test_read_without_run_json_and_changed(home):
     cid = "t_p2"
     card(cid)
-    pipeline.save(cid, {"step": "review", "tasks": []})
+    core.save_json(runs.run_dir(cid) / "pipeline.json", {"step": "review", "tasks": []})  # the old code's orphan (#380)
     rec = states.read(cid, board())
-    assert rec["run"] is None and rec["pipeline"]["step"] == "review"
+    assert rec["run"] is None and rec["pipeline"] is None
     req = request(cid, "open")
     d = progress.activity(cid)
     d.mkdir(parents=True)
     (d / "tool").write_text("")
-    os.utime(pipeline.path(cid), (100, 100))
+    os.utime(runs.run_dir(cid) / "pipeline.json", (100, 100))
     os.utime(d / "tool", (300, 300))
     os.utime(decisions.root() / f"{req['id']}.json", (200, 200))
     assert states.read(cid, board())["changed"] == 300
@@ -443,7 +444,7 @@ def test_confirm_false_reads_no_multiplexer(home, monkeypatch):
 def test_a_finished_run_is_stuck_for_the_coordinator_without_a_live_check(home, state_problems, monkeypatch):
     cid = piped()
     card(cid, "done")
-    pipeline.save(cid, {"step": "finished", "pr": "u", "tasks": []})
+    steps.save(cid, {"step": "finished", "pr": "u", "tasks": []})
     d = progress.activity(cid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "review").write_text("")
@@ -471,7 +472,7 @@ def test_a_retired_run_is_not_read(home, monkeypatch):
 def test_a_pipeline_with_no_run_record_is_an_orphan(home, state_problems):
     cid = "t_0b000001"
     card(cid)
-    pipeline.save(cid, {"step": "review", "tasks": []})
+    core.save_json(runs.run_dir(cid) / "pipeline.json", {"step": "review", "tasks": []})  # the old code's orphan (#380)
     states.sweep(changed(cid) + 1)
     assert state_problems == []
     states.sweep(changed(cid) + 121)
@@ -544,7 +545,7 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
 
 
 DIFFERENCES = {375: "pipeline.py", 376: "progress.py", 379: "release.py",
-               380: "adhoc.py", 381: "pipeline.py", 382: "pipeline.py", 383: "decisions.py", 384: "decisions.py",
+               381: "pipeline.py", 382: "pipeline.py", 383: "decisions.py", 384: "decisions.py",
                385: "pipeline.py", 386: "pipeline.py", 391: "pipeline.py",
                397: "adhoc.py"}
 
