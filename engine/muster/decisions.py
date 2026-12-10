@@ -800,11 +800,17 @@ def settled(req, froms, end, fields, to, when, args=None, names=(), wait=SETTLE_
     card = req["run_card"]
     if (states.stored(card) or {}).get("name") in when:  # none: no lock to serialize movers, transition's own guard does
         return moved(req, froms, to, end, fields, args, names, wait, ends)
+    unrecorded = states.stored(card) is None
+    if unrecorded:  # a crash between the two must leave the new card, not nothing: its request is found executing again
+        if load(req["id"])["status"] not in froms:
+            return False
+        for name in names:
+            states.EFFECTS[name][1](card, args or {}, 0)
     if not transition(req["id"], froms, end, **fields)[1]:
         return False
     for rid, old, new, more in ends:
         transition(rid, tuple(old), new, **more)
-    for name in names:
+    for name in names if not unrecorded else ():
         states.EFFECTS[name][1](card, args or {}, 0)
     return True
 
@@ -1664,7 +1670,7 @@ def _recover(req):
         if pr.get("state") == "OPEN" and pr.get("headRefOid") == req["head"]:  # unchanged: the human may click again
             back(req, "interrupted; not merged", fresh_request(req))
             return
-        fail(rid, "interrupted; not merged")
+        not_merged(req, "interrupted; not merged")  # the move merging > finished, as the unreadable path makes it
     else:
         sha = (req.get("intent") or {}).get("prompt_sha")
         evidence = run_of(req["run_card"]).get("evidence_dir")

@@ -1183,6 +1183,14 @@ def test_recover_a_merge_that_did_not_fails_and_offers_a_fresh_build_request(wor
     assert fresh["questions"] == req["questions"] and "answer" not in fresh and "presented" not in fresh
 
 
+def test_a_crash_after_the_fresh_card_of_a_run_with_no_stored_state_leaves_the_card(world, monkeypatch):
+    req = executing(world, "merge")
+    monkeypatch.setattr(decisions, "transition", lambda *a, **k: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with pytest.raises(KeyboardInterrupt):
+        decisions.back(req, "interrupted; not merged", decisions.fresh_request(req))
+    assert [r["status"] for r in decisions.for_run_card("t_1", "build")].count("open") == 1
+
+
 def test_recover_a_merge_whose_head_moved_offers_no_fresh_request(world):
     world.pr["headRefOid"] = "b" * 40
     req = executing(world, "merge")

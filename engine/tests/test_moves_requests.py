@@ -149,6 +149,13 @@ def test_a_recover_that_cannot_read_github_ends_finished(merge_cut, monkeypatch)
     assert same(merge_cut["card"]) == "finished"
 
 
+def test_a_recover_with_the_pull_request_closed_ends_finished(merge_cut):
+    merge_cut["gh"].prs[PR]["state"] = "CLOSED"
+    decisions.recover(merge_cut["req"])
+    assert decisions.load(merge_cut["req"]["id"])["status"] == "failed"
+    assert same(merge_cut["card"]) == "finished"
+
+
 def test_a_send_back_retried_after_a_failed_delivery_stores_revising(ship, tmp_path, monkeypatch):
     """#488: finished > revising, through states.move."""
     finished_run(ship)
