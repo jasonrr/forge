@@ -19,7 +19,7 @@ docs/decisions/2026-12-07-one-run-state.md). A fault that is not shown to match 
 you open a new issue for it, compare it with the five issues above.
 
 What each probe saw, in 10 passes:
-- tick, accept plan, conclude, parked findings: gh is called on each of the 10 flushes. Each failure is only logged.
+- tick, accept plan, conclude, unfixed findings: gh is called on each of the 10 flushes. Each failure is only logged.
   The run reads "working" with no problem.
 - send-back: the Send tap fails once. Muster then opens a new "Send this to the agent?" request, and nothing retries it.
   But the request does not say that the agent's session is gone, so each new Send tap fails the same way.
@@ -35,7 +35,7 @@ What each probe saw, in 10 passes:
 | test_gh_fails_in_tick                   | fault  | #382                                      |
 | test_gh_fails_in_accept_plan            | fault  | #382                                      |
 | test_gh_fails_in_conclude               | fault  | #382                                      |
-| test_gh_fails_while_findings_are_parked | fault  | new (same shape as #382, in file_unfixed) |
+| test_gh_fails_while_unfixed_findings_are_filed | fault  | new (same shape as #382, in file_unfixed) |
 | test_send_back_to_a_gone_agent          | fault  | #384                                      |
 | test_herdr_core_worktree_removal_fails  | fault  | new                                       |
 | test_orphan_notice_in_standalone        | fault  | new (the orphan itself is #380)           |
@@ -172,23 +172,23 @@ def test_gh_fails_in_conclude(concluding):
 
 
 @pytest.fixture
-def parked(pipe, issues, monkeypatch):
+def unfixed(pipe, issues, monkeypatch):
     """Task 1 reached its round limit with a p2: the findings went into an issue, and gh cannot post the pull request
     comment that links it."""
     gh = pipe["gh"] = Fails("HTTP 502 unfixed-comment")
     monkeypatch.setattr(publish, "comment", gh)
     at_the_limit(pipe, "p2")
     if len(issues) != 1 or state(pipe)["tasks"][0]["state"] != "pending" or not gh.calls:
-        raise RuntimeError(f"the setup did not park the findings: {issues} {state(pipe)['tasks'][0]}")
+        raise RuntimeError(f"the setup did not file the findings: {issues} {state(pipe)['tasks'][0]}")
     at(pipe["card"], "working")
     gh.calls = 0
     return pipe
 
 
-@fault("new", "the comment that links parked findings retries every flush and status shows nothing")
-def test_gh_fails_while_findings_are_parked(parked):
+@fault("new", "the comment that links unfixed findings retries every flush and status shows nothing")
+def test_gh_fails_while_unfixed_findings_are_filed(unfixed):
     flush()
-    told(parked["card"], parked["gh"].words, parked["gh"].calls)
+    told(unfixed["card"], unfixed["gh"].words, unfixed["gh"].calls)
 
 
 # -- a send-back to an agent whose session is gone ---------------------------------------------------------------------
