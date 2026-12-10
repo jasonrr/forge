@@ -923,7 +923,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             step = "launch"
             if tasks is not None:
                 pipeline.begin(run, pipeline.load(card))  # its first session saves launched
-                states.move(card, "working")
+                if runs.load(card).get("launched"):  # stored working only once the records read it
+                    states.move(card, "working")
                 run = {**runs.load(card), "state": run.get("state")}  # the launch's outcome, which run.json does not keep
             else:
                 run = relaunch(run, text)

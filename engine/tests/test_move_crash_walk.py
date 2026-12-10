@@ -1,0 +1,94 @@
+"""move crash walk: muster dies at every kill point of every move of states.MOVES, made by its walk in
+tests/test_state_walk.py. Point 0 is right after the move's next is saved; point i right after effect i and its done
+save. After each death one flush (runs.flush, then inbox.sweep) finishes the move: the stored state then names the
+state the records read, next is null, and the run has no second open request of one kind.
+
+A pair with no move through states.move fails its point 0: the code makes that move with no stored next to finish.
+"""
+import inspect
+
+import pytest
+
+import muster.states as states
+from tests import test_state_walk
+from tests.test_crash_walk import Died, again, one
+from tests.test_orchestrator_build import yb  # noqa: F401 - fixtures the walks use, and the fixtures they use
+from tests.test_pipeline_branch import br  # noqa: F401
+from tests.test_pipeline_bug import bug  # noqa: F401
+from tests.test_pipeline_design import env  # noqa: F401
+from tests.test_pipeline_loop import pipe  # noqa: F401
+from tests.test_role_runs import srt  # noqa: F401
+from tests.test_runs import board, clone  # noqa: F401
+from tests.test_state_walk import not_live, recommended_run, rship, ship, skipped, stopped, yship  # noqa: F401
+
+PAIRS = sorted({(a, b) for a, b, _ in states.MOVES})
+KILLS = range(9)
+KNOWN = {  # pair -> the issue: the code makes this move with no states.move, so its point 0 is xfail(strict)
+    ("any", "gone"): "#480: the human archives the run card by hand; no code of muster's makes the move",
+    ("working", "working"): "#480: pipeline.advance starts the next step with no move",
+}
+CASES = [pytest.param(pair, k, id=f"{'-'.join(pair)}-{k}", marks=[pytest.mark.xfail(
+    strict=True, raises=AssertionError, reason=KNOWN[pair])] if k == 0 and pair in KNOWN else [])
+    for pair in PAIRS for k in KILLS]
+POINT_ZERO = {}  # pair -> "killed", or the reason its point 0 was skipped
+
+
+def killer(monkeypatch, a, b, k):
+    """Patch states.finish to raise Died at kill point k of the first move a -> b. Returns the card it killed, in a list."""
+    real_finish, real_write = states.finish, states.write_state
+    killed = []
+
+    def finish(card):
+        state = states.stored(card) or {}
+        pending = state.get("next")
+        if killed or pending is None or pending["to"] != b or a not in ("any", state.get("name")):
+            return real_finish(card)
+        if k == 0:
+            killed.append(card)
+            raise Died("muster died after next was saved")
+
+        def write_state(card_, **fields):
+            real_write(card_, **fields)
+            nxt = fields.get("next")
+            if card_ == card and nxt and "inflight" not in nxt and len(nxt["done"]) == k:
+                killed.append(card)
+                raise Died(f"muster died after effect {k}")
+        monkeypatch.setattr(states, "write_state", write_state)
+        try:
+            return real_finish(card)
+        finally:
+            monkeypatch.setattr(states, "write_state", real_write)
+    monkeypatch.setattr(states, "finish", finish)
+    return killed
+
+
+@pytest.mark.parametrize(("pair", "k"), CASES)
+def test_a_death_at_each_kill_point_is_finished_by_the_next_flush(pair, k, request, monkeypatch):
+    if why := test_state_walk.NOT_WALKED.get(pair) or test_state_walk.DIFFERS.get(pair):
+        if k == 0:
+            POINT_ZERO[pair] = str(why)
+        pytest.skip(str(why))
+    walk = getattr(test_state_walk, test_state_walk.WALKED[pair])
+    args = {name: request.getfixturevalue(name) for name in inspect.signature(walk).parameters}
+    killed = killer(monkeypatch, *pair, k)
+    try:
+        walk(**args)
+    except Died:
+        pass
+    if not killed:
+        assert k, f"{walk.__name__} never made the move {pair[0]} > {pair[1]} through states.move"
+        pytest.skip("past the move's last effect")
+    if k == 0:
+        POINT_ZERO[pair] = "killed"
+    [card] = killed
+    again()
+    stored = states.stored(card)
+    read = states.name(states.facts(states.read(card, states.board())), 0)[0]
+    assert (stored["name"], stored["next"]) == (read, None), (stored, read)
+    one({"card": card})
+
+
+def test_zz_every_move_has_a_kill_point():
+    allowed = {**test_state_walk.NOT_WALKED, **test_state_walk.DIFFERS, **KNOWN}
+    bad = {p: POINT_ZERO.get(p, "not killed") for p in PAIRS if POINT_ZERO.get(p) != "killed" and p not in allowed}
+    assert not bad, bad

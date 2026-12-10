@@ -77,6 +77,23 @@ def make_request(card, args, n):
 
 
 @effect("checked")
+def merge_request(card, args, n):
+    """Carry out the build request make_request made (id <card>-m<n>, or the newest by its head and answer), as
+    decisions.execute does, only while it is still answered and GitHub does not read its pull request merged: a replay
+    finds it executing or ended, and decisions.recover settles one a death left executing."""
+    import os
+
+    from . import decisions, pipeline  # lazy: see the module docstring
+
+    want = args["request"]
+    req = next((r for r in decisions.for_run_card(card, "build") if r["id"] == f"{card}-m{n}" or not n and
+                r.get("head") == want["head"] and r.get("answer") == want["answer"]), None)
+    if req is None or req["status"] != "answered" or pipeline.merged_on_github(req["pr"]) is not False:
+        return
+    decisions.execute(req["id"], f"cli:{os.getpid()}")  # never raises; a failed merge comes back as a fresh card
+
+
+@effect("checked")
 def open_wait(card, args, n):
     """A wait card, as events.open_wait opens one (its marker, claimed by exclusive create, is the check): "detail",
     "key" (default <card>:pipeline:<the steps record's request>), "bridged". A wait card that fails to open is

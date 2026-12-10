@@ -937,6 +937,8 @@ def advance(run):
     multiplexer or git failure does (runs.flush logs it), and the next flush tries again."""
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched"):  # the launch command is still at work, or failed and blocked the card
+        with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
+            states.finish(card)  # a cut-off launching > launch-failed
         if run.get("lands") and events.status(card) == "ready":  # a flush launches these, and that one was killed
             core.subscribe(card, card)
             adhoc.recover(card)
@@ -2437,12 +2439,11 @@ def build_merge(run, state, ans):
             "questions": [{"text": f"The run's orchestrator chose to merge {pr}: {ans['reason']}", "header": BUILD_HEADER,
                            "multi": False, "options": [{"label": "Merge", "description": ""}]}],
             "rule": {"state": "merge", "why": None}, "status": "answered",
-            "answer": {"action": "merge", "by": "orchestrator"}}}, ["make_request"])
+            "answer": {"action": "merge", "by": "orchestrator"}}}, ["make_request", "merge_request"])
         req = next((r for r in decisions.for_run_card(run["card"], "build") if r.get("head") == head
                     and (r.get("answer") or {}).get("by") == "orchestrator"), None)
         if req is None:
             return  # the move is refused or not finished: the next flush tries again
-        decisions.execute(req["id"], f"cli:{os.getpid()}")  # never raises; a failed merge comes back as a fresh card
         merged = merged_on_github(pr)
         if merged is None:
             return

@@ -301,12 +301,15 @@ def test_a_death_after_the_merge_records_it_merged_as_github_reads_it(yb, monkey
     answers(yb, 1, choice="merge", reason="small and tested")
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
 
+    class Died(BaseException):  # a killed process: no handler of muster's runs (the merge is an effect of the move)
+        pass
+
     def execute(rid, boot=""):  # gh merged it, then muster died before the request was done
         decisions.transition(rid, ("answered",), "executing")
         yb["github"] = "MERGED"
-        raise RuntimeError("muster died")
+        raise Died("muster died")
     monkeypatch.setattr(decisions, "execute", execute)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(Died):
         advance(yb)
     advance(yb)
     [req] = builds(yb)  # recovered as GitHub reads it before the move to merged: stored and read agree
