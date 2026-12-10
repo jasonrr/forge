@@ -32,6 +32,7 @@ from . import (
     runs,
     sandbox,
     sendback,
+    states,
 )
 
 # The models the pipeline itself starts sessions with, whatever the plan says (adhoc.launch_run checks both).
@@ -946,6 +947,8 @@ def advance(run):
         except launcher.LaunchFailure:  # busy: a launch, recover or earlier flush holds it; the next flush tries
             return
         run = runs.load(card)  # loaded by the flush before the lock: a recover may have saved a newer one since
+        if not states.finish(card):  # a move cut off or failing: nothing else until it is done
+            return
         state = load(card)
         if state["step"] in ("finished", "stopped", "left"):
             return
@@ -954,12 +957,6 @@ def advance(run):
         status = events.status(card)
         if state["step"] == "build" and state.get("build_outcome"):
             return build_finish(run, state)  # a crash or a failure in build_done, before the run was finished
-        # run state: none fits card done with step conclude or build
-        # (muster/states.py); this repairs it a flush later, issue #391
-        if state["step"] in ("conclude", "build") and (status == "done" or status == "blocked" and skipped(state)):
-            state["step"] = "finished"  # a crash after complete or the block, before this save
-            save(card, state)
-            return
         # run state: none fits a run card moved by hand mid-run (muster/states.py); the run freezes here, issue #381
         if status != "ready":
             return
@@ -991,6 +988,26 @@ def advance(run):
             return stop(run, state, f"a session did not start: {adhoc.said(error)}", "session")
         if turn_ended(run, state):
             STEPS[state["step"]](run, state)
+
+
+def repair(card):
+    """A run the old code half wrote, before it had a stored state (states.adopt calls this under the lock): the run
+    card completed, or blocked with work skipped, while the step is still conclude or build. The old code died
+    between the two writes; the step is saved finished."""
+    if not exists(card):
+        return
+    state = load(card)
+    status = events.status(card)
+    if state["step"] in ("conclude", "build") and (status == "done" or status == "blocked" and skipped(state)):
+        state["step"] = "finished"
+        save(card, state)
+
+
+def move(run, state, to, args=None, names=()):
+    """states.move of the run to `to` with the effects names (muster/effects.py); args["patch"], the keys of the steps
+    record the move saves, is applied to state first."""
+    state.update((args or {}).get("patch") or {})
+    return states.move(run["card"], to, args or {}, names)
 
 
 def turn_ended(run, state):
@@ -1494,15 +1511,16 @@ def record(run, state):
 
 def conclude_step(run, state):
     """Hand the pull request back: finished as a build is, or left a draft on a blocked card when work was skipped.
-    The outside move comes first and reads the card's status, so a crash before the save is repaired by advance. At
-    yolo a clean finish goes to the step "build" first, with the card still ready, and build_done completes it. Every
-    other end closes the orchestrator before the card completes: a closed run gets no more flushes."""
+    The card and the step change in one move, which the next flush finishes when a crash cuts it. At yolo a clean
+    finish goes to the step "build" first, with the card still ready, and build_done completes it. Every other end
+    closes the orchestrator before the card completes: a closed run gets no more flushes."""
     card = run["card"]
     if what := skipped(state):
         close_orchestrator(run, state)
-        if events.status(card) == "ready":
-            core.kanban("block", "--kind", "needs_input", card, f"The pipeline finished with {what} skipped, so the "
-                        f"pull request stays a draft: {state['pr'] or 'none was opened.' + saved(card)}")
+        move(run, state, "finished-skipped", {
+            "status": "blocked", "patch": {"step": "finished"},
+            "text": f"The pipeline finished with {what} skipped, so the pull request stays a draft: "
+                    f"{state['pr'] or 'none was opened.' + saved(card)}"}, ["set_card", "save_step"])
     else:
         try:
             record(run, state)
@@ -1528,13 +1546,13 @@ def conclude_step(run, state):
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
         if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), BUILD_HEADER, None):
-            state["step"] = "build"  # build_step asks the orchestrator; build_done completes the card
-            save(card, state)
+            # build_step asks the orchestrator; build_done completes the card
+            move(run, state, "deciding-merge", {"patch": {"step": "build"}}, ["save_step"])
             return
         close_orchestrator(run, state)
-        adhoc.complete(run, pr)  # the standby session stays open: it is run["launch"], the pane a send-back reaches
-    state["step"] = "finished"
-    save(card, state)
+        # the standby session stays open: it is run["launch"], the pane a send-back reaches
+        args, names = adhoc.completion(pr)
+        move(run, state, "finished", {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
 
 
 def debug_step(run, state):
@@ -1598,18 +1616,27 @@ def ask_root_cause(run, state):
                         {"label": "Leave it", "description": "End here. Nothing is built."}]
             released = {"release": {"ask": "not-live", "repo": deploy["repo"], "branch": deploy["branch"],
                                     "sha": deploy["sha"], "changes": []}} if deploy else {}
-            req = decisions.create(
-                "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
-                run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-                questions=[{"text": text, "own_pick": pick, "header": ROOT_HEADER, "multi": False, "options": options}],
-                choices=[(["Roll back"] if back else []) + ROOT_CHOICES], **released)
-        state.update(request=req["id"], why="the root cause is ready to read")
-        save(card, state)
+            args = {"save_as": "request", "request": {
+                "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
+                "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
+                "questions": [{"text": text, "own_pick": pick, "header": ROOT_HEADER, "multi": False, "options": options}],
+                "choices": [(["Roll back"] if back else []) + ROOT_CHOICES], **released}}
+            names, quiet = ["save_step", "make_request"], held
+        else:
+            args = {"patch": {"request": req["id"]}}
+            names, quiet = ["save_step"], bool(req.get("holder")) or req["status"] == "answered"
+        args["patch"] = {**args.get("patch", {}), "why": "the root cause is ready to read"}
+        move(run, state, "asking", {**args, "detail": wait_detail(run, state), "bridged": True},
+             names + ([] if quiet else ["open_wait"]))
+        state.update(load(card))  # the request's id, which the move saved
+        if not state["request"]:
+            return  # the move is refused or not finished: the next flush tries again
+        req = decisions.load(state["request"])
         if req["status"] == "answered":
             answer(run, state)
-            return
-        if req.get("holder") and orchestrated(run, state, req, None):
-            return
+        elif req.get("holder") and not orchestrated(run, state, req, None):
+            page(run, state)
+        return
     page(run, state)
 
 
@@ -1622,13 +1649,11 @@ def root_kind(decision):
 
 
 def leave(run, state):
-    """Nothing is built: the card completes as a debugger run's does (adhoc.complete_report reads the status first)."""
-    close_sessions(run, state)
+    """Nothing is built: the card completes as a debugger run's does (adhoc.report_completion)."""
     close_orchestrator(run, state)
-    adhoc.complete_report(run, {"report": str(runs.run_dir(run["card"]) / "root-cause.md")})
+    args, names = adhoc.report_completion({"report": str(runs.run_dir(run["card"]) / "root-cause.md")})
     # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
-    state["step"] = "left"
-    answered(run, state)
+    answered(run, state, "dismissed", {**args, "patch": {"step": "left"}}, ["close_sessions", *names])
 
 
 def root_design(heading, cause, repro, note=None, who="the human"):
@@ -1691,10 +1716,9 @@ def file_unfixed(run, state, task, found):
     findings go into one GitHub issue, its link into a pull request comment and the task's Deviations bullet, and
     the task is ticked. task["issue"] is the issue's URL and task["issue_findings"] every list of findings filed in
     it, each saved before anything else is done, so a repeat files nothing twice. A task can come here again with
-    other findings (a stop after the issue was opened, then Retry): those are added to the same issue as a comment,
-    and each filing has its own pull request comment.
-    ponytail: a crash between gh's call and that save files the same findings again on the next flush; read the
-    issue back first if that ever happens."""
+    other findings (a stop after the issue was opened, then Retry): those are added to the same issue as a comment
+    whose marker is read back first, and each filing has its own pull request comment. A crash between gh's issue
+    create and that save opens a second issue on the next flush: an issue cannot be searched reliably."""
     n = task["n"]
     filed = task.setdefault("issue_findings", [])
     try:
@@ -1702,7 +1726,7 @@ def file_unfixed(run, state, task, found):
             if task.get("issue"):
                 publish.issue_comment(run, task["issue"], comment(
                     f"After one more fix round the review of task {n} reported these. None is a p1, so the build went "
-                    "on without fixing them.", found))
+                    "on without fixing them.", found), f"task-{n}-unfixed-{len(filed) + 1}")
             else:
                 pr = publish.pr_url(run)
                 if pr is None:
@@ -1850,8 +1874,7 @@ def stop(run, state, why, code=None, unpushed=False):
             save(card, state)  # the decision is saved first, as a human's is: a crash here repeats the retry, once
             return act(run, state)
         why, again = why + " (muster already retried this step once)", True
-    state.update(why=why, code=code, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip)
-    save(card, state)
+    state.update(why=why, code=code, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip); saved by the move
     klass = orchestrator.classify(code, unpushed)
     held, note = holds(run, state, QUESTION_HEADER, klass)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
@@ -1872,16 +1895,20 @@ def stop(run, state, why, code=None, unpushed=False):
         if not lands.can_skip(run):
             del options[1]  # half a merge is no merge
         # No core.display: the channel applies it to question text itself (channels/shared.py).
-        req = decisions.create(
-            "question", card, held=True, wait=None, **({"holder": "orchestrator"} if held else {}),
-            run={"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            questions=[{"text": text, "own_pick": pick, "header": QUESTION_HEADER, "multi": False, "options": options}],
-            choices=[[o["label"] for o in options]])
-    state["request"] = req["id"]
-    save(card, state)
-    if req.get("holder") and orchestrated(run, state, req, klass):
-        return
-    page(run, state)
+        args = {"save_as": "request", "patch": {}, "request": {
+            "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
+            "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
+            "questions": [{"text": text, "own_pick": pick, "header": QUESTION_HEADER, "multi": False, "options": options}],
+            "choices": [[o["label"] for o in options]]}}
+        names, holder = ["save_step", "make_request"], held
+    else:
+        args, names, holder = {"patch": {"request": req["id"]}}, ["save_step"], bool(req.get("holder"))
+    args["patch"].update(why=why, code=code, unpushed=unpushed)
+    move(run, state, "asking", {**args, "detail": wait_detail(run, state), "bridged": True},
+         names + ([] if holder else ["open_wait"]))
+    state.update(load(card))  # the request's id, which the move saved
+    if state["request"] and holder and not orchestrated(run, state, decisions.load(state["request"]), klass):
+        page(run, state)
 
 
 def page(run, state):
@@ -1891,12 +1918,17 @@ def page(run, state):
         if decisions.load(state["request"]).get("holder"):
             return  # the orchestrator holds it
     try:  # bridged: when muster's gateway shows the question itself, the wait card pings no one a second time
-        events.open_wait(runs.run_dir(card), adhoc.as_link(run),
-                         "The root cause is ready to read: fix it or leave it." if state["step"] == "root-cause"
-                         else f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}",
+        events.open_wait(runs.run_dir(card), adhoc.as_link(run), wait_detail(run, state),
                          f"{card}:pipeline:{state['request']}", bridged=True)
     except runs.ERRORS as error:  # the request is saved and stands
         runs.log(f"{card} pipeline: no wait card: {error}")
+
+
+def wait_detail(run, state):
+    """The wait card's text for the run's question."""
+    if state["step"] == "root-cause":
+        return "The root cause is ready to read: fix it or leave it."
+    return f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}"
 
 
 def answer(run, state):
@@ -1908,9 +1940,7 @@ def answer(run, state):
     except FileNotFoundError:
         req = None
     if req is None or req["status"] not in ("open", "answered"):
-        state["request"] = state["why"] = state["code"] = None
-        events.close_wait(runs.run_dir(card), "pipeline")
-        save(card, state)
+        answered(run, state)
         return True
     if req["status"] == "open":
         if req.get("holder"):
@@ -1980,19 +2010,17 @@ def skip(run, state):
         answered(run, state)  # first: a replayed decision would skip task 1, and a stop would re-page the old request
         return accept_plan(run, state, [])
     if state["step"] == "conclude" and state.get("unpushed"):  # the branch review ran: nothing is skipped or discarded
-        if events.status(run["card"]) == "ready":
-            core.kanban("block", "--kind", "needs_input", run["card"], "The plan removal and Deviations record "
-                        f"{state['unpushed']}, so the pull request stays a draft: {state['pr']}")
-        state["step"] = "finished"
-        return answered(run, state)
+        text = (f"The plan removal and Deviations record {state['unpushed']}, so the pull request stays a draft: "
+                f"{state['pr']}")
+        answered(run, state)
+        return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
+                    ["set_card", "save_step"])
     branch = state["step"] not in TASK_STEPS
     if not branch or state["step"] == "branch-fix":
         try:
             publish.discard(run)
         except core.LaunchError as error:  # never go on over dirty files
-            events.close_wait(runs.run_dir(run["card"]), "pipeline")
-            state["decision"] = state["request"] = None
-            save(run["card"], state)
+            answered(run, state)
             return stop(run, state, f"could not skip: {adhoc.said(error)}")
     if branch:
         state["branch_skipped"] = True
@@ -2027,18 +2055,16 @@ def halt(run, state):
         from . import release  # lazy: release imports adhoc
 
         release.unfound(run["deploy"], "the debugger was stopped before it found one")
-    close_sessions(run, state)
     close_orchestrator(run, state)
-    if events.status(card) == "ready":
-        pr = lands.stopped_says(run) or (f"The pull request stays a draft: {state['pr']}" if state["pr"] else
-                                         "No pull request was opened." + saved(card))
-        core.kanban("block", "--kind", "needs_input", card, f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}")
-    if run.get("lands"):
+    pr = lands.stopped_says(run) or (f"The pull request stays a draft: {state['pr']}" if state["pr"] else
+                                     "No pull request was opened." + saved(card))
+    answered(run, state, "stopped", {
+        "status": "blocked", "patch": {"step": "stopped"},
+        "text": f"The pipeline was stopped by {_who(state)} at {where(state)}. {pr}"}, ["close_sessions", "set_card"])
+    if run.get("lands"):  # after the move: a copy left behind is cleanup's
         from . import conflicts  # lazy: conflicts imports pipeline
 
         conflicts.remove(run, state)
-    state["step"] = "stopped"
-    answered(run, state)
 
 
 def retry(run, state):
@@ -2071,12 +2097,13 @@ def retry(run, state):
     goto(run, state, step)
 
 
-def answered(run, state):
+def answered(run, state, to="working", args=None, names=()):
     """The common ending of an answer, after the action's own saved changes and before goto or next_task, whose
-    crash windows advance repairs."""
-    events.close_wait(runs.run_dir(run["card"]), "pipeline")
-    state.update(request=None, why=None, code=None, decision=None, by=None)
-    save(run["card"], state)
+    crash windows advance repairs: the move out of asking, with names' effects, then the wait card closed and the
+    answer's keys cleared (with args["patch"])."""
+    args = {**(args or {}), "event": "pipeline"}
+    args["patch"] = {**dict.fromkeys(("request", "why", "code", "decision", "by")), **args.get("patch", {})}
+    move(run, state, to, args, [*names, *(e for e in ("close_wait", "save_step") if e not in names)])
 
 
 ORCHESTRATOR_LOG = "orchestrator.jsonl"
@@ -2395,13 +2422,18 @@ def build_merge(run, state, ans):
         if word != "merge":
             return build_done(run, state, why if word == "ask" else
                               f"its checks did not settle within {release.WAIT_MAX // 60} minutes", ans)
-        req = decisions.create(
-            "build", run["card"], run=decisions.run_of(run["card"]), head=head, base=run["base"], pr=pr,
-            review=ans["reason"], summary=None, feedback=None, activation=None, cycle=1, proposal=None, wait=None,
-            actions=["merge"], choices=[["Merge"]], recommended="merge", hints=[],
-            questions=[{"text": f"The run's orchestrator chose to merge {pr}: {ans['reason']}", "header": BUILD_HEADER,
-                        "multi": False, "options": [{"label": "Merge", "description": ""}]}],
-            rule={"state": "merge", "why": None}, status="answered", answer={"action": "merge", "by": "orchestrator"})
+        move(run, state, "merging", {"request": {
+            "kind": "build", "run": decisions.run_of(run["card"]), "head": head, "base": run["base"], "pr": pr,
+            "review": ans["reason"], "summary": None, "feedback": None, "activation": None, "cycle": 1, "proposal": None,
+            "wait": None, "actions": ["merge"], "choices": [["Merge"]], "recommended": "merge", "hints": [],
+            "questions": [{"text": f"The run's orchestrator chose to merge {pr}: {ans['reason']}", "header": BUILD_HEADER,
+                           "multi": False, "options": [{"label": "Merge", "description": ""}]}],
+            "rule": {"state": "merge", "why": None}, "status": "answered",
+            "answer": {"action": "merge", "by": "orchestrator"}}}, ["make_request"])
+        req = next((r for r in decisions.for_run_card(run["card"], "build") if r.get("head") == head
+                    and (r.get("answer") or {}).get("by") == "orchestrator"), None)
+        if req is None:
+            return  # the move is refused or not finished: the next flush tries again
         decisions.execute(req["id"], f"cli:{os.getpid()}")  # never raises; a failed merge comes back as a fresh card
         merged = merged_on_github(pr)
         if merged is None:
@@ -2444,20 +2476,19 @@ def build_done(run, state, why, ans=None, merged=False, ask=True):
 
 
 def build_finish(run, state):
-    """build_done's steps from the saved outcome. Each is safe to repeat: advance runs this again while the step is
-    still build, even with the card done."""
+    """build_done's steps from the saved outcome, the card and the step in one move. advance runs this again while the
+    step is still build: a crash before the move began."""
     card, out = run["card"], state["build_outcome"]
     why, ans = out["why"], out["ans"]
     close_orchestrator(run, state)
-    adhoc.complete(run, {"url": state["pr"], "state": "MERGED" if out["merged"] else "OPEN"})
-    if why and out["ask"]:
-        try:
-            events.open_wait(runs.run_dir(card), adhoc.as_link(run), detail=orchestrator.lines(why, ans),
-                             key=f"{card}:pipeline:build")
-        except runs.ERRORS as error:  # the comment and the coordinator's review still stand
-            runs.log(f"{card} pipeline: no wait card for the Build question: {error}")
-    state["step"] = "finished"
-    save(card, state)
+    args, names = adhoc.completion({"url": state["pr"], "state": "MERGED" if out["merged"] else "OPEN"})
+    if why and out["ask"]:  # a wait card that fails to open is logged: the comment and the coordinator's review stand
+        args.update(detail=orchestrator.lines(why, ans), key=f"{card}:pipeline:build")
+        names.append("open_wait")
+    to = "finished"
+    if (states.stored(card) or {}).get("name") == "merging":  # its own agent chose to merge: merged, or handed back
+        to = "merged" if out["merged"] else "recommended"
+    move(run, state, to, {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
 
 
 def land_step(run, state):

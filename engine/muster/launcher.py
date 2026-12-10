@@ -17,7 +17,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import config, core, multiplexers, pulls
+from . import config, core, multiplexers, pulls, states
 from .multiplexers import DELIVERED, READY
 
 
@@ -580,7 +580,10 @@ def report_failure(card, step, error):
     except (core.CommandError, ValueError, KeyError, TypeError):
         status = "ready"  # unreadable: try the block; hermes itself refuses a card that is not ready
     if status == "ready":
-        core.kanban("block", "--kind", "capability", card, text)
+        if (states.stored(card) or {}).get("name") == "launching":
+            states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_card"])
+        else:
+            core.kanban("block", "--kind", "capability", card, text)
     else:
         core.kanban("comment", card, "Recovery failed again. " + text)
 

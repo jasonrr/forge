@@ -19,3 +19,98 @@ def effect(kind):
         EFFECTS[fn.__name__] = (kind, fn)
         return fn
     return register
+
+
+# The effects of the pipeline's moves (muster/pipeline.py, adhoc.launch_run and adhoc.recover). Each reads first.
+
+
+@effect("checked")
+def set_card(card, args, n):
+    """The run card to args["status"]: done (args "text" the summary, "wake" switches the run's mode first, as a
+    pull request waiting for review does), blocked (from ready only: hermes routes a second same-kind block to triage;
+    "kind", default needs_input, and "text"), ready (unblocked) or archived."""
+    from . import core, events  # lazy: see the module docstring
+
+    status, now = args["status"], events.status(card)
+    if now == status:
+        return
+    if status == "done":
+        if args.get("wake"):
+            core.switch_mode(card, "notify+wake", "wake")
+        core.kanban("complete", card, "--summary", args["text"])
+        events.expect(card, "done", "complete")
+    elif status == "blocked":
+        if now == "ready":
+            core.kanban("block", "--kind", args.get("kind") or "needs_input", card, args["text"])
+    elif status == "ready":
+        core.kanban("unblock", card)
+    else:
+        core.kanban("archive", card)
+
+
+@effect("checked")
+def make_request(card, args, n):
+    """decisions.create(args["request"] without its "kind"), id <card>-m<n>, so a replay finds the first. With
+    "save_as", its id goes into that key of the steps record."""
+    from . import decisions  # lazy: see the module docstring
+
+    fields = dict(args["request"])
+    req = decisions.create(fields.pop("kind"), card, rid=f"{card}-m{n}" if n else None, **fields)
+    if args.get("save_as"):
+        save_step(card, {"patch": {args["save_as"]: req["id"]}}, n)
+
+
+@effect("checked")
+def open_wait(card, args, n):
+    """A wait card, as events.open_wait opens one (its marker, claimed by exclusive create, is the check): "detail",
+    "key" (default <card>:pipeline:<the steps record's request>), "bridged". A wait card that fails to open is
+    logged: the request stands, and the pipeline's page opens it at the next flush."""
+    from . import adhoc, events, pipeline, runs  # lazy: see the module docstring
+
+    key = args.get("key") or f"{card}:pipeline:{pipeline.load(card)['request']}"
+    try:
+        events.open_wait(runs.run_dir(card), adhoc.as_link(runs.load(card)), detail=args.get("detail"), key=key,
+                         **({"bridged": True} if args.get("bridged") else {}))
+    except runs.ERRORS as error:
+        runs.log(f"{card} move {n}: no wait card: {error}")
+
+
+@effect("checked")
+def close_wait(card, args, n):
+    """Archive the wait card in the run's marker, when there is one."""
+    from . import events, runs  # lazy: see the module docstring
+
+    events.close_wait(runs.run_dir(card), args.get("event") or "move")
+
+
+@effect("checked")
+def touch(card, args, n):
+    """The activity file args["name"] (review or revision), with args "url" as its text, unless it changed at or after
+    args["at"], the time the move was asked for."""
+    from . import progress  # lazy: see the module docstring
+
+    path = progress.activity(card) / args["name"]
+    if path.is_file() and path.stat().st_mtime >= args["at"]:
+        return
+    progress.touch(card, args["name"], args.get("url"))
+
+
+@effect("checked")
+def save_step(card, args, n):
+    """args["patch"] into the steps record as it is now: a patch, so a session record saved since the move is kept."""
+    from . import pipeline  # lazy: see the module docstring
+
+    state = pipeline.load(card)
+    if any(state.get(k, object()) != v for k, v in args["patch"].items()):
+        pipeline.save(card, {**state, **args["patch"]})
+
+
+@effect("checked")
+def close_sessions(card, args, n):
+    """Close the tabs of the step's sessions that are still recorded, then clear them."""
+    from . import pipeline, runs  # lazy: see the module docstring
+
+    state = pipeline.load(card)
+    if state["sessions"]:
+        pipeline.close_tabs(runs.load(card), state["sessions"])
+        pipeline.save(card, {**state, "sessions": []})

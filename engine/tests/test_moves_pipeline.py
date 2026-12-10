@@ -1,0 +1,119 @@
+"""The pipeline's steps change a plan run only through states.move: after every pipeline.advance the stored state is the
+state its records read (computed as conftest's look does), and no move is left half done."""
+
+import time
+
+import pytest
+
+import muster.adhoc as adhoc
+import muster.core as core
+import muster.pipeline as pipeline
+import muster.release as release
+import muster.runs as runs
+import muster.states as states
+from tests.test_orchestrator_build import asked, concluded, executes, yb  # noqa: F401 - yb is a fixture
+from tests.test_orchestrator_hold import answers
+from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
+from tests.test_pipeline_loop import PR, advance, answer, pipe, settle, state, stuck  # noqa: F401 - pipe is a fixture
+from tests.test_pipeline_runs import launch
+from tests.test_role_runs import srt  # noqa: F401 - fixture
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
+
+
+def read(card):
+    got = states.check(card, states.board(), time.time(), None, confirm=False)
+    return states.name(got[3], 0)[0]
+
+
+def same(card):
+    stored = runs.load(card)["state"]
+    assert stored["next"] is None, stored
+    assert stored["name"] == read(card)
+    return stored["name"]
+
+
+@pytest.fixture(autouse=True)
+def compared(monkeypatch):
+    """Every pipeline.advance of a test here ends with the stored state equal to the read one."""
+    real = pipeline.advance
+
+    def advance_(run):
+        try:
+            return real(run)
+        finally:
+            same(run["card"])
+    monkeypatch.setattr(pipeline, "advance", advance_)
+
+
+def test_a_launch_stores_working(pipe):
+    assert same(pipe["card"]) == "working" and runs.load(pipe["card"])["state"]["count"] == 1
+
+
+def test_a_failed_launch_stores_launch_failed_and_recover_stores_working(board, clone, srt, tmp_path, monkeypatch):
+    begin = pipeline.begin
+    monkeypatch.setattr(pipeline, "begin", lambda run, state: (_ for _ in ()).throw(core.CommandError("herdr down")))
+    with pytest.raises(core.LaunchError):
+        launch(clone, tmp_path)
+    [card] = board["cards"]
+    assert same(card) == "launch-failed"
+    monkeypatch.setattr(pipeline, "begin", begin)
+    assert adhoc.recover(card) == 0
+    assert same(card) == "working"
+
+
+def test_a_stop_asks_and_a_retry_works_again(pipe):
+    stuck(pipe)
+    assert same(pipe["card"]) == "asking"
+    answer(pipe, "Retry")
+    advance(pipe)
+    assert same(pipe["card"]) == "working" and state(pipe)["request"] is None
+
+
+def test_a_skip_works_on_with_the_next_task(pipe):
+    stuck(pipe)
+    answer(pipe, "Skip")
+    advance(pipe)
+    assert same(pipe["card"]) == "working" and state(pipe)["at"] == 1
+
+
+def test_stop_the_pipeline_stops_the_run(pipe):
+    stuck(pipe)
+    answer(pipe, "Stop the pipeline")
+    advance(pipe)
+    assert same(pipe["card"]) == "stopped" and state(pipe)["step"] == "stopped"
+
+
+def test_conclude_finishes_the_run(br):
+    to_conclude(br)
+    br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
+    settle(br)
+    assert same(br["card"]) == "finished" and state(br)["step"] == "finished"
+
+
+def test_a_skip_at_conclude_finishes_the_run_skipped(br, monkeypatch):
+    to_conclude(br)
+    monkeypatch.setattr(pipeline, "record", lambda run, state: (_ for _ in ()).throw(pipeline.Unpushed("a push failed")))
+    passing(br)
+    settle(br)
+    assert same(br["card"]) == "asking"
+    answer(br, "Skip")
+    advance(br)
+    assert same(br["card"]) == "finished-skipped"
+
+
+def test_at_yolo_a_clean_finish_decides_the_merge_then_finishes(yb):
+    concluded(yb)
+    assert same(yb["card"]) == "deciding-merge"
+    advance(yb)
+    answers(yb, 1, choice="nothing", reason="fine as it is")
+    advance(yb)
+    assert same(yb["card"]) == "finished"
+
+
+def test_at_yolo_the_agent_s_merge_is_merging_then_merged(yb, monkeypatch):
+    asked(yb)
+    answers(yb, 1, choice="merge", reason="small and tested")
+    monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
+    executes(yb, monkeypatch, "✅ Merged by itself\nx")
+    advance(yb)
+    assert same(yb["card"]) == "merged"

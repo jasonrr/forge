@@ -5,9 +5,9 @@ import json
 
 import pytest
 
-import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
+import muster.effects as effects
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.publish as publish
@@ -197,8 +197,9 @@ def test_auto_closes_the_orchestrator_before_the_card_completes(br, monkeypatch)
     order = []
     monkeypatch.setattr(publish, "comment", lambda run, text, marker: (br["comments"].append((marker, text)),
                                                                       order.append(marker)))
-    wrapped = adhoc.complete
-    monkeypatch.setattr(adhoc, "complete", lambda run, pr: (order.append("complete"), wrapped(run, pr))[1])
+    kind, wrapped = effects.EFFECTS["set_card"]
+    monkeypatch.setitem(effects.EFFECTS, "set_card", (kind, lambda card, args, n: (
+        order.append("complete" if args["status"] == "done" else args["status"]), wrapped(card, args, n))[1]))
     s = state(br)
     with steps.lock(br["card"]):
         pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
@@ -230,15 +231,15 @@ def test_through_runs_flush_at_yolo(yb):
 
 
 def completes_once_failing(p, monkeypatch):
-    """adhoc.complete fails the first time it is called ("kanban busy"), as a muster death there would."""
-    real, calls = adhoc.complete, []
+    """The run card's completion fails the first time ("kanban busy"): the move is finished by the next flush."""
+    (kind, real), calls = effects.EFFECTS["set_card"], []
 
-    def complete(run, pr):
-        calls.append(pr)
+    def set_card(card, args, n):
+        calls.append(args)
         if len(calls) == 1:
             raise core.CommandError("kanban busy")
-        return real(run, pr)
-    monkeypatch.setattr(adhoc, "complete", complete)
+        return real(card, args, n)
+    monkeypatch.setitem(effects.EFFECTS, "set_card", (kind, set_card))
 
 
 @pytest.mark.parametrize("choice, fields", [("ask", {"reason": "needs a person"}),
@@ -247,8 +248,8 @@ def test_a_failed_complete_never_asks_the_build_question_again(yb, monkeypatch, 
     asked(yb)
     answers(yb, 1, choice=choice, **fields)
     completes_once_failing(yb, monkeypatch)
-    with pytest.raises(core.CommandError):
-        advance(yb)
+    advance(yb)
+    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["error"] == "set_card: kanban busy"
     advance(yb)
     assert state(yb).get("asked") == 1 and not (runs.run_dir(yb["card"]) / "orchestrator" / "question-2.md").exists()
     assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["completed"] == [PR]
@@ -266,8 +267,9 @@ def test_a_stop_after_complete_still_opens_the_wait_card(yb, monkeypatch):
             raise RuntimeError("muster died")
         return real(*a, **kw)
     monkeypatch.setattr(pipeline.events, "open_wait", open_wait)
-    with pytest.raises(RuntimeError):
-        advance(yb)
+    advance(yb)  # the move to finished fails at its wait card, after the run card completed
+    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["done"] == ["set_card", "close_wait",
+                                                                                                "touch"]
     advance(yb)
     assert state(yb)["step"] == "finished" and len(yb["waits"]) == 1
     assert yb["waits"][0]["detail"].startswith("The run's orchestrator did not answer this")

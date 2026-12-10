@@ -136,21 +136,29 @@ def as_link(run):
     return {k: v for k, v in run.items() if k != "issue"}
 
 
+def completion(pr):
+    """The args and effects (muster/effects.py) that complete a run card with its pull request: the pipeline's move to
+    finished runs them, and complete() runs them for any other run."""
+    merged = pr["state"] == "MERGED"
+    # One line (the board keeps a completion's first summary line only), stating only what gh said.
+    # Provenance stays on the card's links comment and in run.json.
+    # No ping for an open one: the status message says the review started (as events.move done).
+    args = {"status": "done", "text": f"Merged: {pr['url']} (not checked live)" if merged else progress.opened(pr["url"]),
+            "wake": not merged, "event": "complete"}
+    if merged:  # merged is no longer waiting for a review
+        return args, ["set_card", "close_wait"]
+    return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_card", "close_wait", "touch"]
+
+
 def complete(run, pr):
-    card = run["card"]
-    if events.status(card) != "done":
-        # One line (the board keeps a completion's first summary line only), stating only what gh said.
-        # Provenance stays on the card's links comment and in run.json.
-        summary = (f"Merged: {pr['url']} (not checked live)" if pr["state"] == "MERGED"
-                   else progress.opened(pr["url"]))
-        if pr["state"] != "MERGED":  # no ping: the status message says the review started (as events.move done)
-            core.switch_mode(card, "notify+wake", "wake")
-        core.kanban("complete", card, "--summary", summary)
-        events.expect(card, "done", "complete")
-    events.close_wait(runs.run_dir(card), "complete")
-    if pr["state"] != "MERGED":  # merged is no longer waiting for a review
-        progress.touch(card, "review", pr["url"])
-    return card
+    apply(run["card"], *completion(pr))
+    return run["card"]
+
+
+def apply(card, args, names):
+    """The effects named, in order, recorded in no move: for a run whose step makes no move."""
+    for name in names:
+        effects.EFFECTS[name][1](card, args, 0)
 
 
 def clear_dead_claim(directory):
@@ -626,15 +634,17 @@ def finish(run):
     return verify(run)
 
 
+def report_completion(result):
+    """The args and effects of a run that ends in a report, not a pull request: the card completes with the report's
+    path, and pings."""
+    return ({"status": "done", "event": "complete", "text": f"Root cause written: {result['report']} "
+                                                            f"(the agent wrote repro.sh: read it before you run it)"},
+            ["set_card", "close_wait"])
+
+
 def complete_report(run, result):
-    """A run that ends in a report, not a pull request: the card completes with the report's path, and pings."""
-    card = run["card"]
-    if events.status(card) != "done":
-        core.kanban("complete", card, "--summary", f"Root cause written: {result['report']} "
-                                                   f"(the agent wrote repro.sh: read it before you run it)")
-        events.expect(card, "done", "complete")
-    events.close_wait(runs.run_dir(card), "complete")
-    return card
+    apply(run["card"], *report_completion(result))
+    return run["card"]
 
 
 # The keys of run.json a launch step changes (relaunch, pipeline.ensure_sessions); role_prepare sets the git ones. The
@@ -897,7 +907,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 if design_name:
                     run["design"] = f"docs/decisions/{design_name}"
                     (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
-            runs.create(card, run if steps is None else {**run, "pipeline_state": steps})
+            runs.create(card, run if steps is None else states.start(card, {**run, "pipeline_state": steps}))
             if steps is not None:
                 pipeline.copy(card, steps)
             (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
@@ -907,7 +917,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             core.subscribe(card, card)
             step = "launch"
             if tasks is not None:
-                pipeline.begin(run, pipeline.load(card))
+                pipeline.begin(run, pipeline.load(card))  # its first session saves launched
+                states.move(card, "working")
                 run = {**runs.load(card), "state": run.get("state")}  # the launch's outcome, which run.json does not keep
             else:
                 run = relaunch(run, text)
@@ -1065,7 +1076,9 @@ def recover(card, resend=False, adopt=False):
                 pipeline.ensure_sessions(run, state)
                 run["launched"] = True  # a crash between "prompt delivered" and this save left nothing to advance it
                 runs.patch(card, launched=True)
-                if status == "blocked":
+                if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
+                    states.move(card, "working", {"status": "ready"}, ["set_card"])
+                elif status == "blocked":
                     core.kanban("unblock", card)
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))

@@ -13,6 +13,7 @@ import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
+import muster.states as states
 from tests import steps
 from tests.test_pipeline_loop import (
     PR,
@@ -70,12 +71,12 @@ def br(pipe, monkeypatch):
         file = Path(run["worktree"]) / path
         return file.read_text() if file.is_file() else None
     monkeypatch.setattr(pipeline, "committed", committed)
-    real = adhoc.complete
+    real = adhoc.completion
 
-    def complete(run, pr):
+    def completion(pr):  # what the move to finished completes the card with
         pipe["completed"].append(pr["url"])
-        return real(run, pr)
-    monkeypatch.setattr(adhoc, "complete", complete)
+        return real(pr)
+    monkeypatch.setattr(adhoc, "completion", completion)
     return pipe
 
 
@@ -321,15 +322,24 @@ def test_all_tasks_skipped_skips_the_branch_review(br):
     assert state(br)["step"] == "finished" and br["ready"] == 0
 
 
-def test_a_crash_after_the_block_finishes(br):
+def old_run(p):
+    """The run as the old code wrote it: no stored state (states.adopt gives it one, after pipeline.repair)."""
+    with steps.lock(p["card"]):
+        runs.save_key(p["card"], "state", None)
+
+
+def test_an_old_run_cut_after_the_block_is_finished_when_adopted(br):
     s = state(br)
     for t in s["tasks"]:
         t["state"] = "skipped"
     steps.save(br["card"], s)
+    old_run(br)
     advance(br)
-    core.kanban("block", "--kind", "needs_input", br["card"], "x")  # then a crash before the save
-    advance(br)
+    assert state(br)["step"] == "conclude"
+    core.kanban("block", "--kind", "needs_input", br["card"], "x")  # then the old code died before the save
+    states.adopt(br["card"])
     assert state(br)["step"] == "finished" and len(calls(br["board"], "block")) == 1
+    assert runs.load(br["card"])["state"]["name"] == "finished-skipped"
 
 
 def test_a_draft_stops_and_retry_starts_a_fresh_standby_session(br):
@@ -347,15 +357,17 @@ def test_a_draft_stops_and_retry_starts_a_fresh_standby_session(br):
     assert br["completed"] == [PR] and state(br)["step"] == "finished" and br["ready"] == 2
 
 
-def test_a_crash_between_complete_and_the_save_finishes(br):
+def test_an_old_run_cut_between_complete_and_the_save_is_finished_when_adopted(br):
     to_conclude(br)
     passing(br)
     settle(br)
     s = state(br)
-    s["step"] = "conclude"
+    s["step"] = "conclude"  # the old code completed the card, then died before this save
     steps.save(br["card"], s)
-    advance(br)
+    old_run(br)
+    states.adopt(br["card"])
     assert state(br)["step"] == "finished" and br["completed"] == [PR] and br["ready"] == 1
+    assert runs.load(br["card"])["state"]["name"] == "finished"
 
 
 def test_skip_in_the_branch_fix_discards_and_blocks(br):
@@ -537,6 +549,8 @@ def test_a_replayed_conclude_writes_no_second_bullet(br, monkeypatch):
     s["step"] = "conclude"
     steps.save(br["card"], s)
     br["board"]["cards"][br["card"]] = "ready"
+    with steps.lock(br["card"]):  # as the records now are: the move to finished not made
+        states.write_state(br["card"], name="working")
     settle(br)
     assert br["ready"] == 2  # the conclude ran again
     text = design.read_text()

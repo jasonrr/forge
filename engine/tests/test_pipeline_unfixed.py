@@ -1,6 +1,8 @@
 """pipeline unfixed: at the round limit with no p1 open, muster puts the open findings in an issue and goes on
 (docs/decisions/2026-11-30-fewer-stops.md, change 2)."""
 
+import json
+
 import pytest
 
 from muster import core, pipeline, publish
@@ -55,12 +57,22 @@ def test_a_task_with_unfixed_findings_deviations_bullet_names_the_issue_before_i
     assert plain.endswith(f"— not fixed: {URL}")
 
 
-def test_issue_comment_asks_gh_as_the_publishing_login(monkeypatch):
-    calls = []
+def test_issue_comment_asks_gh_as_the_publishing_login_once_per_marker(monkeypatch):
+    calls, posted = [], []
     monkeypatch.setattr(publish, "bot_env", lambda: {"GH": "bot"})
-    monkeypatch.setattr(core, "run", lambda argv, env=None: calls.append((argv, env)) or "")
-    publish.issue_comment(RUN, URL, "more")
-    assert calls == [(["gh", "issue", "comment", URL, "-R", "o/r", "--body", "more"], {"GH": "bot"})]
+
+    def run(argv, env=None):
+        calls.append((argv, env))
+        if argv[2] == "view":
+            return json.dumps({"comments": [{"body": body} for body in posted]})
+        posted.append(argv[-1])
+        return ""
+    monkeypatch.setattr(core, "run", run)
+    publish.issue_comment(RUN, URL, "more", "task-1-unfixed-2")
+    publish.issue_comment(RUN, URL, "more", "task-1-unfixed-2")  # a replay: muster died before it saved the filing
+    view = (["gh", "issue", "view", URL, "-R", "o/r", "--json", "comments"], {"GH": "bot"})
+    assert calls == [view, (["gh", "issue", "comment", URL, "-R", "o/r", "--body",
+                             "more\n\n<!-- muster:task-1-unfixed-2 -->"], {"GH": "bot"}), view]
 
 
 
@@ -70,7 +82,7 @@ def issues(pipe, monkeypatch):
     pipe["issue_error"] makes open_issue fail."""
     made = []
     pipe["added"] = []
-    monkeypatch.setattr(publish, "issue_comment", lambda run, url, text: pipe["added"].append((url, text)))
+    monkeypatch.setattr(publish, "issue_comment", lambda run, url, text, marker: pipe["added"].append((url, text)))
 
     def open_issue(run, title, text):
         if pipe.get("issue_error"):

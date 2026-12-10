@@ -66,7 +66,8 @@ def test_a_plan_launches_a_pipeline_run_and_its_first_coder_session(board, clone
     run = launch(clone, tmp_path)
     directory = runs.run_dir(run["card"])
     saved = json.loads((directory / "run.json").read_text())
-    assert saved == {k: v for k, v in run.items() if k != "state"} and run["state"] == "working"  # the launch's outcome
+    assert {k: v for k, v in saved.items() if k != "state"} == {k: v for k, v in run.items() if k != "state"}
+    assert run["state"] == "working" and saved["state"]["name"] == "working"  # the launch's outcome, the stored state
     assert run["pipeline"] is True and run["role"] == "coder"
     assert run["verify"] == "pytest -q tests/test_1.py" and run["launched"] is True
     state = pipeline.load(run["card"])

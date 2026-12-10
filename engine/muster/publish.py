@@ -249,10 +249,13 @@ def open_issue(run, title, text):
     return lines[-1].strip()
 
 
-def issue_comment(run, url, text):
-    """One more comment on an issue of the run's repository, by the login that publishes. Not safe to repeat: the
-    caller saves that it was made before anything else can fail."""
-    core.run(["gh", "issue", "comment", url, "-R", run["repo"], "--body", text], env=bot_env())
+def issue_comment(run, url, text, marker):
+    """One more comment on an issue of the run's repository, by the login that publishes. Once per marker: a replay
+    reads the issue's comments back first (#258)."""
+    line = f"<!-- muster:{marker} -->"
+    seen = json.loads(core.run(["gh", "issue", "view", url, "-R", run["repo"], "--json", "comments"], env=bot_env()))
+    if not any(c["body"].rstrip().endswith(line) for c in seen["comments"]):
+        core.run(["gh", "issue", "comment", url, "-R", run["repo"], "--body", f"{text}\n\n{line}"], env=bot_env())
 
 
 def ready(run):

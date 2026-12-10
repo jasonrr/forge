@@ -14,6 +14,7 @@ import muster.pipeline as pipeline
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.states as states
 from tests import steps
 from tests.test_pipeline_loop import (
     PLAN,
@@ -609,6 +610,8 @@ def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, mon
     s.update(plan_skipped=True, request=None, why=None, decision=None)  # the crash: after answered, before the accept
     steps.save(dz["card"], s)
     pipeline.events.close_wait(runs.run_dir(dz["card"]), "pipeline")  # as answered did
+    with steps.lock(dz["card"]):  # and its move to working
+        states.write_state(dz["card"], name="working")
     accept, failing = publish.publish, {"on": True}
 
     def flaky(run, message=None, draft=False, pr_body=None):
@@ -634,6 +637,8 @@ def test_a_skipped_plan_review_is_accepted_whatever_its_reviewers_left(dz):
     s.update(plan_skipped=True, request=None, why=None, decision=None)  # the crash: after answered, before the accept
     steps.save(dz["card"], s)
     pipeline.events.close_wait(runs.run_dir(dz["card"]), "pipeline")  # as answered did
+    with steps.lock(dz["card"]):  # and its move to working
+        states.write_state(dz["card"], name="working")
     note = Path(pipeline.contract(run(dz), "reviewer")["blocked"])
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("no network here\n")  # left by a reviewer of the review the human skipped

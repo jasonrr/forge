@@ -394,17 +394,24 @@ def test_a_fourth_failure_asks_the_human_once(pipe):
     assert "Task 1 of 2, *Do part one*" in req["questions"][0]["text"]
     assert "still failing after 3 fix rounds" in req["questions"][0]["text"]
     assert s["request"] == req["id"] and s["step"] == "coder" and len(s["sessions"]) == 1
-    assert pipe["waits"][-1] == {"bridged": True} and pipe["board"]["cards"]["t_wait2"] == "blocked"
+    assert pipe["waits"][-1]["bridged"] is True and pipe["board"]["cards"]["t_wait2"] == "blocked"
     advance(pipe)
     settle(pipe)
     assert len(requests(pipe)) == 1 and state(pipe)["seq"] == seq
 
 
-def test_a_request_left_by_a_crash_is_adopted(pipe):
+def old_run(p):
+    """The run as the old code wrote it, with no stored state: its moves run their effects unrecorded."""
+    with steps.lock(p["card"]):
+        runs.save_key(p["card"], "state", None)
+
+
+def test_a_request_left_by_an_old_crash_is_adopted(pipe):
     stuck(pipe)
     s = state(pipe)
-    rid, s["request"] = s["request"], None
+    rid, s["request"] = s["request"], None  # the old code died between the request and this save
     steps.save(pipe["card"], s)
+    old_run(pipe)
     advance(pipe)
     assert [r["id"] for r in requests(pipe)] == [rid] and state(pipe)["request"] == rid
 
@@ -690,6 +697,7 @@ def test_a_stop_never_adopts_an_answered_request(pipe):
     s = state(pipe)
     s["request"] = None  # an older stop's answer left behind
     steps.save(pipe["card"], s)
+    old_run(pipe)
     with launcher.launch_lock(runs.run_dir(pipe["card"])):
         pipeline.stop(run(pipe), state(pipe), "something else")
     new = state(pipe)["request"]

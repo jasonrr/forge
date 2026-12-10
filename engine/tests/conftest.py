@@ -215,6 +215,8 @@ def state_problems(monkeypatch, request):
                     raise Unknown(card) from e
 
         def see(card):
+            if (states.stored(card) or {}).get("next"):
+                return  # a move cut off: its records are half written until the next flush finishes it
             try:
                 got = states.check(card, Known(states.board()), time.time(), None, confirm=False)
             except Unknown:
