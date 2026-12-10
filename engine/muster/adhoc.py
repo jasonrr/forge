@@ -516,7 +516,9 @@ def role_prepare(run, path, git_dir):
     # The role's shell commands find the worktree's tools first, as the verify command does (sandbox.env). Through
     # Claude Code's CLAUDE_ENV_FILE, not the pane's PATH: that would let a repo's node_modules/.bin/claude replace
     # Claude itself, outside the wall. Muster's folder: the role cannot change it.
-    tools = ":".join(f"{path}/{tool}" for tool in sandbox.TOOLS)
+    # Then the system folders in sandbox.env's order: with /bin first, bash is macOS's 3.2, which needs a writable /tmp
+    # for each here-document, so a test that passes muster's verify failed in the role's own shell.
+    tools = ":".join([*(f"{path}/{tool}" for tool in sandbox.TOOLS), *sandbox.SYSTEM])
     # TMPDIR too: Claude Code sets its own on every Bash command, outside the wall, and only this file runs after it.
     (directory / "env.sh").write_text(f'export PATH={shlex.quote(tools)}:"$PATH"\n'
                                       f'export TMPDIR={shlex.quote(str(directory / "cache" / "tmp"))}\n')
