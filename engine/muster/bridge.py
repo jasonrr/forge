@@ -7,8 +7,9 @@ dialog to decide, so every failure path prints nothing: muster never allows on e
 nobody answers in PERMISSION_DEADLINE gets an explicit deny (Hermes's own approvals.timeout usually denies first).
 
 How a request ends without a channel answer, all from Claude itself:
-- the pane answers a permission prompt first (or the session stops): Claude sends the hook SIGTERM (seen live,
-  2.1.295); not for an AskUserQuestion (2.1.302, #42): its PostToolUse, or the next prompt, ends it (settle);
+- the pane denies a permission prompt (Esc or No), or Claude stops: Claude sends the hook SIGTERM within 0.1 s (seen
+  live, 2.1.341). An allow in the pane sends nothing: the dialog's own PostToolUse ends it (settle); so does an answer
+  to an AskUserQuestion (2.1.302, #42);
 - the hook dies outright: it stops writing `alive`, and the gateway stales the request after ALIVE_MAX.
 
 A subagent's prompt (the payload names `agent_id`) differs: Claude shows its dialog only after this hook
@@ -93,7 +94,7 @@ def tool_sha(name, tool_input):
     return hashlib.sha256(json.dumps([name, tool_input], sort_keys=True).encode()).hexdigest()
 
 
-TERMINATED = []  # set by SIGTERM: Claude closed the dialog (answered in the pane) or is stopping
+TERMINATED = []  # set by SIGTERM: the pane denied the dialog, or Claude is stopping (an allow sends none)
 
 
 def wait(directory, link, payload, session=None):
@@ -150,8 +151,12 @@ def poll(rid, tool_input):
         if os.getppid() != parent:
             return  # Claude is gone
         if TERMINATED:
-            decisions.transition(rid, ("open",), "stale", outcome="Ended in the pane: answered there, or the session "
-                                                                  "stopped. Nothing was sent from here.")
+            req, ended = decisions.transition(rid, ("open",), "stale", outcome="Ended in the pane: answered there, or the "
+                                                                              "session stopped. Nothing was sent from here.")
+            if ended and (req.get("run") or {}).get("kind") == "full-access" and req.get("session"):
+                from . import track  # lazy: track is the Full access record; bridge serves every run kind
+
+                track.closed(req["run_card"], req["session"])  # a denial interrupts the turn: no event follows (#474)
             return
         try:
             req = decisions.load(rid)
@@ -238,6 +243,13 @@ def started_at(payload):
     return float(payload.get("at") or time.time()) - took / 1000
 
 
+# The three sources of "the dialog ended", for a Full access approval (seen live, 2.1.341):
+# 1. SIGTERM to the held hook: a denial in the terminal (Esc or No), or Claude stopping. Exact (poll, TERMINATED).
+# 2. The held hook's own exit: an answer from Home or the chat. Exact (deliver).
+# 3. The dialog's own PostToolUse or PostToolUseFailure: an allow in the terminal. The one inferred case (settle, below);
+#    it errs by keeping the row until the tool ends.
+# Plus UserPromptSubmit and Stop, which no open dialog lets happen. Do not change these rules again unless a fault is
+# seen twice in real use (#454, #466, #475).
 def settle(run_card, payload, before=None, keep=None, session=None):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
     and the waiting hook, seeing it no longer open, returns printing nothing. Only `open` moves: an `answered` one
@@ -254,7 +266,7 @@ def settle(run_card, payload, before=None, keep=None, session=None):
       permission request (PostToolUse: done, "Answered in the pane"; PostToolUseFailure: stale, ENDED). Its input is
       the one the PermissionRequest saw, even after another hook rewrote the command (seen live, 2.1.341). Any other
       tool is a parallel one, which can end, or start, while the dialog is open (#457, #467). A denial in the pane
-      fires no hook and interrupts the turn, so no tool follows it: the next UserPromptSubmit ends the request. An
+      fires no hook event and interrupts the turn: its SIGTERM ends the request (poll) and the ask (track.closed). An
       identical call that started before the request (#464) ends nothing; with no duration_ms that is not checked.
     - UserPromptSubmit: no prompt is typed while a main-agent dialog is up, so the run's open main-agent questions
       and permission prompts are stale (an Esc fires neither event above). A subagent's dialog shows only after its
@@ -272,7 +284,7 @@ def settle(run_card, payload, before=None, keep=None, session=None):
                 return "stale", "Ended: the builder moved on in the pane. Nothing was sent."
             return None
     elif event in ("PostToolUse", "PostToolUseFailure") and session and not payload.get("agent_id") and not claude.ask(payload):
-        # Claude 2.1.340 sends no SIGTERM when the pane answers an approval, and no event when it denies one.
+        # An allow in the pane sends no SIGTERM and no event of its own (2.1.341): only its PostToolUse shows it ended.
         same, started = tool_sha(payload.get("tool_name"), payload.get("tool_input")), started_at(payload)
 
         def verdict(r):
