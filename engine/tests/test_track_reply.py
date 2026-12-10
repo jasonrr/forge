@@ -170,6 +170,13 @@ def test_a_failed_ps_keeps_the_start_time_of_the_same_pid_and_drops_it_for_a_new
     assert "started" not in session
 
 
+def test_ps_runs_in_a_fixed_locale_and_time_zone(monkeypatch):
+    seen = []
+    monkeypatch.setattr(core, "run", lambda argv, **kw: seen.append(kw.get("env")) or "Mon Dec  7 10:00:00 2026")
+    track.start_time(os.getpid())
+    assert seen[0]["LC_ALL"] == "C" and seen[0]["TZ"] == "UTC0" and seen[0]["PATH"] == os.environ["PATH"]
+
+
 def test_alive_is_false_when_ps_cannot_find_the_pid(monkeypatch):
     ps_says(monkeypatch, [None])
     assert track.alive(os.getpid(), "Mon Dec  7 10:00:00 2026") is False

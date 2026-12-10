@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, replyArgv } from "./model.js";
+import { withRanCards, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, replyArgv } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -765,6 +765,19 @@ test("tracks: a finished run, or a run of another PR, does not claim a new track
   assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }] }).run, null); // the track's own PR is another url
   assert.equal(tr({ runs: [{ ...RUN, pr: input().prs[0].url }] }).run.card, "t_1");
   assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }], prs: [] }).run.card, "t_1"); // no PR on the track: nothing to compare
+});
+test("tracks: a renamed repository's run keeps its worktree by pull request number", () => {
+  const n = input().prs[0].number, tr = (pr) => tracks(input({ root: "/r", nwo: "me/r", runs: [{ ...RUN, pr }] })).find((t) => t.branch === "feat/ring");
+  assert.equal(tr(`https://github.com/old/x/pull/${n}`).run.card, "t_1");
+  assert.equal(tr(`https://github.com/old/x/pull/${n + 1}`).run, null);
+});
+test("withRanCards: an own merged row that a run made takes the run's card, so a renamed repository's run leaves In progress", () => {
+  const own = [{ id: "PR_7", url: "https://github.com/new/x/pull/7", number: 7 }, { id: "PR_1", url: "u/1" }];
+  const ran = [{ id: "PR_7", card: "t_1", url: "https://github.com/old/x/pull/7", run: true }, { id: "PR_2", card: "t_2", url: "u/2" }];
+  const merged = withRanCards(own, ran);
+  assert.deepEqual(merged.map((p) => [p.url, p.card ?? null]), [["https://github.com/new/x/pull/7", "t_1"], ["u/1", null], ["u/2", "t_2"]]);
+  const g = homeGroups({ repos: [], merged, now: Date.now(), muster: { "": { runs: [{ ...RUN, state: "ended", pr: "https://github.com/old/x/pull/7" }], requests: [] } } });
+  assert.equal(g.flatMap((x) => x.items).filter((i) => i.run).length, 0);
 });
 test("words a person reads: the mod never says ad hoc, supervised, walled or grade", () => {
   for (const f of ["model.js", "main.js", "ui.js", "load.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)

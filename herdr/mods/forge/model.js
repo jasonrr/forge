@@ -365,7 +365,7 @@ export function tracks(input) {
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
-      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r) && !(r.pr && pr && r.pr !== pr.url) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
+      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r) && !(r.pr && pr && (/\/pull\/(\d+)/.exec(r.pr)?.[1] ?? r.pr) !== (/\/pull\/\d+/.test(r.pr) ? String(pr.number) : pr.url)) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
       agents: (input.agents ?? []).filter((a) => { const f = labelTrack(input.worktrees, a.track) ?? a.cwd; return f && under(f, w.path); }),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
@@ -461,6 +461,7 @@ export function drafts(porcelain) {
 // Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/paused: `gh search issues` rows
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}; `paused` rows add body, only their Branch line). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
+export const withRanCards = (own, ran) => [...own.map((o) => { const p = ran.find((x) => samePr(o, x)); return p?.card ? { ...o, card: p.card } : o; }), ...ran.filter((p) => !own.some((o) => samePr(o, p)))]; // an own row that a run made takes the run's card, so Home matches it to the run after a repository rename
 export const samePr = (a, b) => (a.card && b.card ? a.card === b.card : a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; each falls back to the next when a side lacks it
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };

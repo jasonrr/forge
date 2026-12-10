@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { samePr, cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, sameRepo } from "./model.js";
+import { withRanCards, samePr, cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, sameRepo } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -206,7 +206,7 @@ export function createLoader(A) {
         this.repos = out;
         const { rows: ran, missing } = await this.runMerged(); // a run's PR is opened by the run's bot account, so the @me search never finds it merged
         const own = merged ?? this.found.merged.filter((p) => !p.run);
-        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: [...own, ...ran.filter((p) => !own.some((o) => samePr(o, p)))] };
+        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: withRanCards(own, ran) };
         this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : missing ? "gh could not read a run's pull request — a run's row may be stale" : null;
         const meBy = {};
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential

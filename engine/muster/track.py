@@ -196,7 +196,7 @@ def alive(pid, started=None):
 def start_time(pid):
     """The process's start time as ps prints it (to the second); None when ps cannot say."""
     try:
-        return core.run(["ps", "-o", "lstart=", "-p", str(pid)], timeout=10).strip()
+        return core.run(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C", "TZ": "UTC0"}, timeout=10).strip()  # lstart text follows locale and zone; the hook and muster reply must print the same
     except (core.CommandError, OSError):  # OSError: no ps on this machine
         return None
 
