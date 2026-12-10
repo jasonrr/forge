@@ -286,3 +286,18 @@ def test_settle_tells_a_difference_and_clears_it_when_the_records_agree(run):
     run["cards"][CARD] = "blocked"
     states.settle(CARD, states.board())
     assert problems("differs") == []
+
+
+@pytest.mark.parametrize("name", ["gone", "recommended"])
+def test_the_release_pass_leaves_a_run_whose_move_is_not_legal(run, name):
+    from muster import release
+    states.write_state(CARD, name=name, next=None)
+    release.follow_states({"repo": "o/r", "changes": [{"card": CARD, "state": "merged"}]})
+    assert stored()["name"] == name and problems() == []
+
+
+def test_the_release_pass_still_moves_a_run_whose_move_is_legal(run):
+    from muster import release
+    states.write_state(CARD, name="merged", next=None)
+    release.follow_states({"repo": "o/r", "changes": [{"card": CARD, "state": "deploying"}]})
+    assert stored()["name"] == "releasing"
