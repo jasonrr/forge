@@ -13,6 +13,7 @@ import muster.core as core
 import muster.launcher as launcher
 import muster.pipeline as pipeline
 import muster.runs as runs
+import muster.states as states
 from tests.test_pipeline_loop import pipe  # noqa: F401 - fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import CARD, RUN, board, clone  # noqa: F401 - fixtures
@@ -89,6 +90,28 @@ def test_fold_leaves_a_torn_pipeline_json_and_an_orphan(board):
     core.save_json(directory / "run.json", OLD)
     runs.fold(CARD)
     assert "pipeline_state" not in runs.load(CARD) and (directory / "pipeline.json").read_text() == "{torn"
+
+
+def test_fold_skips_same_content_and_missing_files(board, monkeypatch):
+    directory = runs.run_dir(CARD)
+    core.save_json(directory / "run.json", {**OLD, "pipeline_state": {"step": "coder"}})
+    core.save_json(directory / "pipeline.json", {"step": "coder"})  # the copy is newer, with the same content
+    later = (directory / "run.json").stat().st_mtime + 10
+    os.utime(directory / "pipeline.json", (later, later))
+    writes = []
+    monkeypatch.setattr(core, "save_json", lambda *a: writes.append(a))
+    runs.fold(CARD)
+    assert writes == []
+    gone = runs.run_dir("t_gone")  # no folder, no files: fold must not make one
+    runs.fold("t_gone")
+    assert not gone.exists()
+
+
+def test_states_check_survives_a_non_dict_pipeline_state(board):
+    directory = runs.run_dir(CARD)
+    core.save_json(directory / "run.json", {**OLD, "pipeline_state": "{torn"})
+    assert not pipeline.exists(CARD)
+    states.check(CARD, {}, 10**10)
 
 
 def test_launch_lock_waits_for_another_process(tmp_path):

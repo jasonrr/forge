@@ -625,7 +625,7 @@ def load(card):
 
 def exists(card):
     try:
-        return "pipeline_state" in runs.load(card)
+        return isinstance(runs.load(card).get("pipeline_state"), dict)
     except (OSError, ValueError):
         return False
 

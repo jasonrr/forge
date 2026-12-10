@@ -97,19 +97,23 @@ def create(card, run):
 
 def fold(card):
     """Bring in a pipeline.json the old code wrote after run.json (or before run.json had its steps record). It never
-    removes pipeline.json; a torn one, or one with no run.json, is left for states.check to tell."""
+    removes pipeline.json; a torn one, or one with no run.json, is left for states.check to tell. Going back to the old
+    code is safe only when an old step writes pipeline.json after run.json; one that writes run.json last makes run.json
+    the newer file and the fold is skipped."""
     directory = run_dir(card)
     old, new = directory / "pipeline.json", directory / "run.json"
+    if not (old.is_file() and new.is_file()):
+        return  # no lock: launch_lock would make the folder
     try:
         with launcher.launch_lock(directory):
             if not (old.is_file() and new.is_file()):
                 return
             run = load(card)
-            if "pipeline_state" in run and old.stat().st_mtime <= new.stat().st_mtime:
-                return
             try:
                 state = json.loads(old.read_text())
             except ValueError:
+                return
+            if "pipeline_state" in run and (state == run["pipeline_state"] or old.stat().st_mtime <= new.stat().st_mtime):
                 return
             core.save_json(new, {**run, "pipeline_state": state})
             log(f"{card}: pipeline.json folded into run.json")
