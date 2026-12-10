@@ -134,7 +134,7 @@ def test_an_archive_drops_a_stuck_move(run):
     assert states.move(CARD, "gone", {}, ()) is True
     assert stored()["name"] == "gone" and stored()["next"] is None
     [dropped] = problems("dropped")
-    assert dropped["text"] == "move to working dropped for gone: checked_step: gh down"
+    assert dropped["text"] == "move 1 to working dropped for gone: checked_step: gh down"
 
 
 def test_a_run_with_no_stored_state_runs_its_effects_unrecorded(run):
@@ -195,3 +195,41 @@ def test_every_effect_has_a_kind():
     assert all(kind in ("checked", "once") for kind, _ in effects.EFFECTS.values())
     with pytest.raises(ValueError):
         effects.effect("checked")(checked_step)
+
+
+def test_a_move_on_a_card_with_no_run_json_runs_its_effects_unrecorded(run):
+    assert states.move("t_intake", "working", {}, TWO) is None
+    assert [(s[0], s[2]) for s in SEEN] == [("checked_step", 0), ("once_step", 0)]
+    assert not runs.run_dir("t_intake").exists()
+
+
+def test_two_cut_off_moves_are_two_lost_problems_and_resend_does_both(run):
+    PLAN["once_step"] = ["die", "die"]
+    for to in ("working", "working"):
+        with pytest.raises(Died):
+            states.move(CARD, to, {"to": to}, TWO)
+        assert states.finish(CARD) is True
+    assert [p["redo"]["n"] for p in problems("lost")] == [1, 2]
+    assert adhoc.recover(CARD, resend=True) == 0
+    assert [(s[0], s[2]) for s in SEEN][-2:] == [("once_step", 1), ("once_step", 2)] and problems("lost") == []
+
+
+def test_resend_reports_and_resends_a_once_effect_cut_off_before_any_finish(run):
+    PLAN["once_step"] = ["die"]
+    with pytest.raises(Died):
+        states.move(CARD, "working", {}, TWO)
+    assert adhoc.recover(CARD, resend=True) == 0
+    assert [s[0] for s in SEEN] == ["checked_step", "once_step", "once_step"]
+    assert problems("lost") == [] and stored()["name"] == "working"
+
+
+def test_a_cleared_problem_is_told_again(run):
+    def told():
+        return [c for c in run["calls"] if c[4:5] == ["create"] and "problem:refused:x" in c]
+    states.problem(CARD, "refused", "x")
+    states.problem(CARD, "refused", "x")
+    assert len(problems("refused")) == 1 and len(told()) == 1
+    states.clear(CARD, "refused")
+    assert "problem:refused:x" not in states.told(CARD)
+    states.problem(CARD, "refused", "x")
+    assert len(problems("refused")) == 1 and len(told()) == 2

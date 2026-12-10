@@ -1034,14 +1034,18 @@ def recover(card, resend=False, adopt=False):
         with launcher.launch_lock(directory):
             run = runs.load(card)
             if isinstance(state := run.get("state"), dict):  # a stuck move, or a once effect the human asks for again
-                lost = next((p for p in run.get("problems") or [] if p["kind"] == "lost" and p.get("redo")), None)
+                lost = [p for p in run.get("problems") or [] if p["kind"] == "lost" and p.get("redo")]
+                # A stored move to finish is the whole recover: no launch is resumed, so recoverable() is not asked.
                 if state.get("next") or (resend and lost):
                     ok = True
                     if state.get("next"):
                         states.write_state(card, next={**state["next"], "tries": 0})
                         ok = states.finish(card)
+                        # finish tells of a once effect cut off before it was reported: read the problems again
+                        lost = [p for p in runs.load(card).get("problems") or [] if p["kind"] == "lost" and p.get("redo")]
                     if resend and lost:
-                        effects.EFFECTS[lost["redo"]["effect"]][1](card, lost["redo"]["args"], lost["redo"]["n"])
+                        for p in lost:
+                            effects.EFFECTS[p["redo"]["effect"]][1](card, p["redo"]["args"], p["redo"]["n"])
                         states.clear(card, "lost")
                     if not ok:
                         print(f"recover {card}: {states.stored(card)['next']['error']}", file=sys.stderr)

@@ -485,10 +485,14 @@ def lock(card, wait=0):
 
 
 def stored(card):
-    """run.json's state, or None for a run that has none (an old run's launch outcome string counts as none)."""
+    """run.json's state, or None for a run that has none: no run.json (an intake record, an issue run), or an old run's
+    launch outcome string."""
     from . import runs  # lazy: see told_path
 
-    got = runs.load(card).get("state")
+    try:
+        got = runs.load(card).get("state")
+    except FileNotFoundError:
+        return None
     return got if isinstance(got, dict) else None
 
 
@@ -513,6 +517,12 @@ def move(card, to, args=None, effects=(), wait=0):
     """Move the run to `to`, running effects (names of effects.EFFECTS) in order: next is saved before the first, so a
     move cut off is finished by finish(). True once moved, False when refused or not finished yet, None for a run with
     no stored state (its effects ran, nothing recorded). Raises launcher.LaunchFailure when the lock stays busy."""
+    from . import runs  # lazy: see told_path
+
+    if not (runs.run_dir(card) / "run.json").is_file():  # no lock: launch_lock would make the folder
+        for name in effects:
+            EFFECTS[name][1](card, args or {}, 0)
+        return None
     with lock(card, wait):
         state = stored(card)
         if state is None or state.get("name") is None:
@@ -521,7 +531,7 @@ def move(card, to, args=None, effects=(), wait=0):
             return None
         if (pending := state.get("next")) is not None:
             if to in ("gone", "stopped"):  # a stuck move never blocks an archive, a cleanup or a stop
-                problem(card, "dropped", f"move to {pending['to']} dropped for {to}: {pending['error']}")
+                problem(card, "dropped", f"move {pending['n']} to {pending['to']} dropped for {to}: {pending['error']}")
                 write_state(card, next=None)
             elif not finish(card):
                 return False
@@ -544,7 +554,7 @@ def finish(card):
         if pending["tries"] >= TRIES:
             return False
         if lost := pending.pop("inflight", None):
-            problem(card, "lost", f"{lost} of the move to {pending['to']} may not have happened; muster recover {card} "
+            problem(card, "lost", f"{lost} of move {pending['n']} to {pending['to']} may not have happened; muster recover {card} "
                                   f"--resend does it again", redo={"effect": lost, "args": pending["args"], "n": pending["n"]})
             write_state(card, next=pending)
         for name in [e for e in pending["effects"] if e not in pending["done"]]:
@@ -565,7 +575,7 @@ def finish(card):
                     pending["inflight"] = name  # it may have happened: at most once
                 write_state(card, next=pending)
                 if pending["tries"] >= TRIES:
-                    problem(card, "failing", f"the move to {pending['to']} failed {pending['tries']} times, last "
+                    problem(card, "failing", f"move {pending['n']} to {pending['to']} failed {pending['tries']} times, last "
                                              f"{pending['error']}; muster recover {card} tries it again")
                 return False
         write_state(card, name=pending["to"], since=time.time(), count=pending["n"], next=None)
@@ -601,13 +611,17 @@ def problem(card, kind, text, redo=None):
 
 
 def clear(card, kind):
-    """Remove the run problems of one kind."""
+    """Remove the run problems of one kind, and their keys from told(): the same problem again is told again."""
     from . import runs  # lazy: see told_path
 
     with lock(card):
         found = runs.load(card).get("problems") or []
-        if any(p["kind"] == kind for p in found):
+        if gone := {f"problem:{kind}:{p['text']}" for p in found if p["kind"] == kind}:
             runs.save_key(card, "problems", [p for p in found if p["kind"] != kind])
+            if kept := told(card) - gone:
+                told_path(card).write_text("".join(k + "\n" for k in sorted(kept)))
+            else:
+                told_path(card).unlink(missing_ok=True)
 
 
 def adopt(card):
