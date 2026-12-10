@@ -797,3 +797,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## one-stored-run-state (PR #482, 2026-12-10)
 - A plan that makes one function the only writer of a key (`runs.patch` refuses `state`) must first grep for every current writer of that key name → `relaunch` and `ensure_sessions` already saved a different `state` (a launch outcome string), and the builder had to drop it mid-task.
+- A move spec that says what a once effect does when it is cut off must also say what it does when it raises → the plan left it open, and the builder chose at most once (`lost`), not a retry.
