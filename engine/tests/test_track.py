@@ -53,7 +53,8 @@ def test_make_records_the_run(board, tree):
     assert runs.load(card) | {"made": None} == {
         "card": card, "repo": "o/r", "clone": str(tree["main"]), "branch": "feat/x", "base": "main",
         "title": "feat/x", "kind": "full-access", "worktree": top,
-        "launch": {"clone": str(tree["main"]), "branch": "feat/x", "base": "main", "path": top}, "made": None}
+        "launch": {"clone": str(tree["main"]), "branch": "feat/x", "base": "main", "path": top}, "made": None,
+        "nonce": runs.load(card)["nonce"]}
     link = json.loads((tree["main"] / ".git" / "worktrees" / "wt" / "muster-card.json").read_text())
     assert link == {"card": card, "repo": "o/r", "title": "feat/x", "worktree": top, "base": "main",
                     "branch": "feat/x", "kind": "full-access"}
@@ -71,6 +72,16 @@ def test_a_new_worktree_on_the_same_branch_gets_a_new_card(board, tree):
     new = track.make(wt2.resolve())
     assert new != card and len(board["cards"]) == 2
     assert track.make(wt2.resolve()) == new
+
+
+def test_a_new_worktree_on_the_same_branch_while_the_old_card_is_live_gets_a_new_card(board, tree):
+    card = track.make(tree["wt"])  # not archived: branch_holder still names it (#484)
+    sh("git", "-C", str(tree["main"]), "worktree", "remove", "--force", str(tree["wt"]))
+    wt2 = tree["main"].parent / "wt2"
+    sh("git", "-C", str(tree["main"]), "worktree", "add", str(wt2), "feat/x")
+    new = track.make(wt2.resolve())
+    assert new and new != card and len(board["cards"]) == 2
+    assert runs.load(new)["nonce"] != runs.load(card)["nonce"]
 
 
 def test_an_unreadable_link_is_made_again(board, tree):

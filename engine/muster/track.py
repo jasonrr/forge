@@ -324,12 +324,14 @@ def make(cwd):
             tmp.write_text(secrets.token_hex(8))
             os.replace(tmp, nonce_file)
         nonce = nonce_file.read_text().strip()
+        if held and runs.load(held).get("nonce") != nonce:
+            held = None  # a Full access card belongs to one git dir: a re-added worktree never takes the old card (#484)
         card = held or json.loads(core.kanban(
             "create", "--body", f"full access run {repo} {branch}\n{core.PROVENANCE}",
             "--idempotency-key", f"track:{repo}:{branch}:{nonce}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
-            "kind": KIND, "worktree": top, "made": time.time(),
+            "kind": KIND, "worktree": top, "made": time.time(), "nonce": nonce,
             "launch": {"clone": str(clone), "branch": branch, "base": base, "path": top}})
         session_dir(card).mkdir(parents=True, exist_ok=True)
         core.save_json(link, {"card": card, "repo": repo, "title": branch, "worktree": top, "base": base,
