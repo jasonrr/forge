@@ -365,7 +365,7 @@ export function tracks(input) {
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,
-      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r) && !(r.pr && pr && (/\/pull\/(\d+)/.exec(r.pr)?.[1] ?? r.pr) !== (/\/pull\/\d+/.test(r.pr) ? String(pr.number) : pr.url)) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
+      run: (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(), // a finished run, or one of another PR, is an earlier track that reused the branch name
       agents: (input.agents ?? []).filter((a) => { const f = labelTrack(input.worktrees, a.track) ?? a.cwd; return f && under(f, w.path); }),
       closes: closed(`${pr?.body ?? ""}\n${d.designText ?? ""}`),
       issues: linked(`${pr?.body ?? ""}\n${(d.designText ?? "").split("\n").filter((l) => /\b(issue|closes|fixes|resolves|from|deferred)\b/i.test(l)).join("\n")}`), // design prose mentions many #n; only issue-talking lines count
@@ -462,18 +462,22 @@ export function drafts(porcelain) {
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}; `paused` rows add body, only their Branch line). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
 export const withRanCards = (own, ran) => [...own.map((o) => { const p = ran.find((x) => samePr(o, x)); return p?.card ? { ...o, card: p.card } : o; }), ...ran.filter((p) => !own.some((o) => samePr(o, p)))]; // an own row that a run made takes the run's card, so Home matches it to the run after a repository rename
-export const samePr = (a, b) => (a.card && b.card ? a.card === b.card : a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; each falls back to the next when a side lacks it
+export const samePr = (a, b) => (!!a.card && a.card === b.card) || (a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; a card match decides, else the node id, else the url
+const prNumber = (url) => /\/pull\/(\d+)/.exec(url ?? "")?.[1] ?? null;
+// Does this pull request belong to this run: by card, else node id, else url, else its number inside the same repository (nwo: the pull request's repository; the run's own when not given).
+export const runPr = (pr, run, nwo = run.repo) => !!pr && (samePr(pr, { url: run.pr, card: run.card }) || (prNumber(pr.url) != null && prNumber(pr.url) === prNumber(run.pr) && sameRepo(run.repo, nwo)));
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
   const built = new Set(); // the issues an unmerged track closes: it is being built
   const taken = new Set(), seenPr = [], byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
   const withPath = repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr)); // a PR that has a worktree anywhere: that row wins over PR-only copies
-  const rel = new Map(Object.values(muster ?? {}).flatMap((st) => (st?.runs ?? []).filter((r) => r.pr && r.release).map((r) => [r.pr, r.release.state]))); // by pull request: a track with no worktree, or whose run finished, has no run to read it from
+  const released = Object.values(muster ?? {}).flatMap((st) => (st?.runs ?? []).filter((r) => r.pr && r.release));
+  const rel = (pr, nwo) => released.find((r) => runPr(pr, r, nwo ?? r.repo))?.release.state; // by pull request: a track with no worktree, or whose run finished, has no run to read it from
   for (const r of [...repos].sort((a, b) => (a.on == null ? 0 : 1) - (b.on == null ? 0 : 1))) { // this computer's copy first, so it wins a duplicate
     const repo = r.root.split("/").pop();
     for (const t of r.tracks) {
       if (!t.path && t.pr?.url && (seenPr.some((x) => samePr(x, t.pr)) || withPath.some((x) => samePr(x, t.pr)))) continue; // the same PR-only Done item from another machine's copy of the repo
-      items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null, release: t.run?.release?.state ?? rel.get(t.pr?.url) ?? null });
+      items[t.group === "hold" ? "flight" : t.group].push({ ...t, repo, root: r.root, on: r.on ?? null, release: t.run?.release?.state ?? rel(t.pr, r.nwo) ?? null });
       if (t.pr?.url) seenPr.push(t.pr);
       if (!t.merged && r.nwo) for (const n of t.issues) taken.add(`${r.nwo}#${n}`.toLowerCase());
       if (!t.merged && r.nwo) for (const n of t.closes ?? []) built.add(`${r.nwo}#${n}`.toLowerCase());
@@ -496,7 +500,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     items[t.group === "hold" ? "flight" : t.group].push(t);
     if (run.pr) {
       seenPr.push({ url: run.pr, card: run.card }); // its gh search row is not drawn a second time
-      items.done = items.done.filter((it) => it.path || it.pr?.url !== run.pr); // nor the PR-only row of a worktree that is gone
+      items.done = items.done.filter((it) => it.path || !runPr(it.pr, run, it.repository?.nameWithOwner ?? at?.nwo)); // nor the PR-only row of a worktree that is gone
     }
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const v of st?.needed ?? []) { // a labelled issue that waits for a design: the person starts it
@@ -516,7 +520,7 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   for (const p of merged) {
     const ms = Date.parse(p.closedAt);
     if (seenPr.some((x) => samePr(x, p)) || !(now - ms <= DONE_WINDOW_MS)) continue;
-    items.done.push({ path: null, branch: null, pr: { ...p, state: "MERGED", mergedAt: p.closedAt }, repo: p.repository?.name ?? "", root: byNwo.get(p.repository?.nameWithOwner)?.root ?? null, on: null, agents: [], issues: [], at: ms / 1000, merged: true, group: "done", release: rel.get(p.url) ?? null });
+    items.done.push({ path: null, branch: null, pr: { ...p, state: "MERGED", mergedAt: p.closedAt }, repo: p.repository?.name ?? "", root: byNwo.get(p.repository?.nameWithOwner)?.root ?? null, on: null, agents: [], issues: [], at: ms / 1000, merged: true, group: "done", release: rel(p, p.repository?.nameWithOwner) ?? null });
   }
   const rank = (it) => (it.group === "flight" ? 0 : it.draft ? 1 : 2); // agent-backed, then drafts, then no-agent
   items.flight.sort((a, b) => rank(a) - rank(b) || (rank(a) === 0 ? b.at - a.at : rank(a) === 2 ? a.at - b.at : 0));
@@ -559,7 +563,7 @@ export function homeRow(lane, it, now = Date.now()) {
     const deploy = ["deploying", "not-live"].includes(it.run.release?.state) ? it.run.release.deploy : null; // the release's own state: an open request makes the run read "waiting"
     const rel = it.requests?.find((q) => q.release && ["waiting", "release"].includes(q.release.ask) && (q.release.changes?.length ?? 0) > 1)?.release;
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
-    return { key: `run:${it.on ?? ""}:${it.run.card}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
+    return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
       ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(...carries) : meta(...runLine(it)), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], reply: it.run.reply && it.run.backend === "files" ? it.run.card : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
