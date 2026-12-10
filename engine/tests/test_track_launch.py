@@ -25,6 +25,15 @@ def test_a_launch_ends_the_record_of_a_removed_worktree(board, clone, tmp_path, 
     assert [r["card"] for r in status.snapshot()["runs"]] == [run["card"]]
 
 
+def test_a_launch_ends_every_gone_record_of_the_branch(board, clone, tmp_path):  # noqa: F811
+    full_access(board, tmp_path / "gone")
+    board["cards"]["t_fa0"] = "ready"  # a second Full access card of the branch (a re-added worktree), also gone
+    core.save_json(runs.run_dir("t_fa0") / "run.json", {**runs.load(CARD), "card": "t_fa0", "worktree": str(tmp_path / "gone0")})
+    run = launch(clone)
+    assert run["card"] not in (CARD, "t_fa0")
+    assert {launcher.card_status(c) for c in (CARD, "t_fa0")} == {"archived"}
+
+
 def test_a_launch_leaves_the_record_while_its_worktree_is_there(board, clone, tmp_path):  # noqa: F811
     (tmp_path / "wt").mkdir()
     full_access(board, tmp_path / "wt")

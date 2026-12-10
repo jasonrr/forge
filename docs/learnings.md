@@ -794,3 +794,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - An approval denied in Claude's terminal fires no hook at all (no PostToolUse, PostToolUseFailure or PermissionDenied; hooks reference), and the running call is not in the transcript yet → the only evidence is a later tool that started after the dialog opened: event time less `duration_ms` (which leaves out the dialog) after the request's `created_at` (`bridge.started_at`).
 - Claude runs a hook command through bash, which execs it → in `hooks/track.sh`, `$PPID` is the claude process (seen live, 2.1.340); pi's `send` goes through `bash -c`, so `pi/extensions/track.ts` sends its own `process.pid`.
 - `hooks/hooks.json` is shared with Codex, and Codex 0.175 knows no `PostToolUseFailure` (not in its binary) → check a Claude-only event against Codex before adding it to that file (PR #466 dropped it).
+
+## one-run-id (PR #481, 2026-12-10)
+
+- A run keeps the pull request url it saw when it opened → after a repository rename every url compare (worktree match, merged dedup, release word) splits one pull request into two rows; match by number inside a repo, else by card or node id.
+- `ps -o lstart=` prints in the caller's locale and time zone → a stored start time compared as text needs LC_ALL=C and TZ pinned on both the write and the read.
+- Review triage filed the rest of this PR's own fault as new issues → the PR closed 4 and opened 4, and was sent back; a repeat of the same fault in the same files is fixed on the branch.
+- A fallback match by PR number defaulted the row's repository to the run's own → it matched any repository's PR with that number; a number match needs the row's repository known independently.
