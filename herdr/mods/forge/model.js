@@ -464,15 +464,15 @@ export function drafts(porcelain) {
 export const withRanCards = (own, ran) => [...own.map((o) => { const p = ran.find((x) => samePr(o, x)); return p?.card ? { ...o, card: p.card } : o; }), ...ran.filter((p) => !own.some((o) => samePr(o, p)))]; // an own row that a run made takes the run's card, so Home matches it to the run after a repository rename
 export const samePr = (a, b) => (!!a.card && a.card === b.card) || (a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; a card match decides, else the node id, else the url
 const prNumber = (url) => /\/pull\/(\d+)/.exec(url ?? "")?.[1] ?? null;
-// Does this pull request belong to this run: by card, else node id, else url, else its number inside the same repository (nwo: the pull request's repository; the run's own when not given).
-export const runPr = (pr, run, nwo = run.repo) => !!pr && (samePr(pr, { url: run.pr, card: run.card }) || (prNumber(pr.url) != null && prNumber(pr.url) === prNumber(run.pr) && sameRepo(run.repo, nwo)));
+// Does this pull request belong to this run: by card, else node id, else url, else its number inside the same repository (nwo: the pull request's repository; with none known, the number alone never matches).
+export const runPr = (pr, run, nwo) => !!pr && (samePr(pr, { url: run.pr, card: run.card }) || (prNumber(pr.url) != null && prNumber(pr.url) === prNumber(run.pr) && sameRepo(run.repo, nwo)));
 export function homeGroups({ repos = [], assigned = [], paused = [], merged = [], muster = {}, now = Date.now() }) {
   const items = { needs: [], flight: [], planned: [], done: [] };
   const built = new Set(); // the issues an unmerged track closes: it is being built
   const taken = new Set(), seenPr = [], byNwo = new Map(repos.filter((r) => r.nwo).sort((a, b) => (a.on == null) - (b.on == null)).map((r) => [r.nwo, r])); // a repo on this computer wins over a same-nwo remote one: Map keeps the last, so sort it last
   const withPath = repos.flatMap((r) => r.tracks.filter((t) => t.path && t.pr?.url).map((t) => t.pr)); // a PR that has a worktree anywhere: that row wins over PR-only copies
   const released = Object.values(muster ?? {}).flatMap((st) => (st?.runs ?? []).filter((r) => r.pr && r.release));
-  const rel = (pr, nwo) => released.find((r) => runPr(pr, r, nwo ?? r.repo))?.release.state; // by pull request: a track with no worktree, or whose run finished, has no run to read it from
+  const rel = (pr, nwo) => released.find((r) => runPr(pr, r, nwo))?.release.state; // by pull request: a track with no worktree, or whose run finished, has no run to read it from
   for (const r of [...repos].sort((a, b) => (a.on == null ? 0 : 1) - (b.on == null ? 0 : 1))) { // this computer's copy first, so it wins a duplicate
     const repo = r.root.split("/").pop();
     for (const t of r.tracks) {
@@ -493,14 +493,14 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
   for (const [m, st] of Object.entries(muster ?? {})) for (const run of [...(st?.runs ?? [])].sort((a, b) => b.at - a.at)) { // newest first
     if (shown.has(spot(m, run)) || ((covered(run) ? !runLive(run) : RUN_SETTLED.has(run.state)) && !asks(st.requests, run).length) || (run.pr && mergedPrs.some((x) => samePr(x, { url: run.pr, card: run.card })) && !asks(st.requests, run).some(releaseAsk))) continue; // a track or a newer run already shows this branch. Settled with no request, or merged with no release request: Done shows the PR
     shown.add(spot(m, run));
-    const at = repos.find((r) => (r.on ?? "") === m && (r.root === run.clone || sameRepo(r.nwo, run.repo)));
+    const here = repos.filter((r) => (r.on ?? "") === m), at = here.find((r) => r.root === run.clone) ?? here.find((r) => sameRepo(r.nwo, run.repo)); // the clone that made the run first
     const t = { path: null, branch: run.branch, slug: run.branch.replace(/^[^/]+\//, ""), design: null, plan: null, pr: null, agents: [], issues: [], at: run.at, ahead: null, merged: false,
       run, requests: asks(st.requests, run), progress: { done: 0, total: 0 }, repo: (run.repo ?? at?.root ?? "").split("/").pop(), root: at?.root ?? null, on: m || null };
     t.group = group(t);
     items[t.group === "hold" ? "flight" : t.group].push(t);
     if (run.pr) {
       seenPr.push({ url: run.pr, card: run.card }); // its gh search row is not drawn a second time
-      items.done = items.done.filter((it) => it.path || !runPr(it.pr, run, it.repository?.nameWithOwner ?? at?.nwo)); // nor the PR-only row of a worktree that is gone
+      items.done = items.done.filter((it) => it.path || !runPr(it.pr, run, it.repository?.nameWithOwner ?? repos.find((r) => r.root === it.root)?.nwo)); // nor the PR-only row of a worktree that is gone
     }
   }
   for (const [m, st] of Object.entries(muster ?? {})) for (const v of st?.needed ?? []) { // a labelled issue that waits for a design: the person starts it

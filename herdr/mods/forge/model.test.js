@@ -1149,6 +1149,20 @@ test("homeGroups: a renamed repository's Done row shows the run's release word, 
   assert.deepEqual(c.find((x) => x.key === "done").items, []); // the run's own row shows it
   assert.equal(c.find((x) => x.key === "flight").items.length, 1);
 });
+test("homeGroups: a pull request of another repository with the same number is not the run's", () => {
+  const run = { backend: "files", card: "t_1", repo: "a/x", clone: "/a", branch: "muster/5", state: "working", text: "", pr: "https://github.com/a/x/pull/5", at: 1, tasks: null, blocked: null, release: { state: "live" } };
+  const own = { path: null, branch: "other", pr: { id: "PR_B", number: 5, title: "B", url: "https://github.com/b/y/pull/5", state: "MERGED" }, merged: true, group: "done", at: 1, issues: [], agents: [], slug: "o", run: null };
+  const g = homeGroups({ repos: [{ root: "/b", on: null, nwo: "b/y", tracks: [own] }], muster: { "": { runs: [run], requests: [] } }, now: 1e12 });
+  const done = g.find((x) => x.key === "done").items;
+  assert.deepEqual(done.map((t) => [t.pr.url, t.release]), [[own.pr.url, null]]);
+  const ended = { ...run, state: "ended" }, h = homeGroups({ repos: [{ root: "/b", on: null, nwo: "b/y", tracks: [own] }], muster: { "": { runs: [ended], requests: [] } }, now: 1e12 });
+  assert.equal(h.find((x) => x.key === "done").items[0].release, null);
+});
+test("homeGroups: a muster-only run row takes the clone that made the run, not the first clone of the repository", () => {
+  const run = { backend: "files", card: "t_1", repo: "o/x", clone: "/b", branch: "muster/5", state: "working", text: "", pr: null, at: 1, tasks: null, blocked: null, release: null };
+  const g = homeGroups({ repos: [{ root: "/a", on: null, nwo: "o/x", tracks: [] }, { root: "/b", on: null, nwo: "o/x", tracks: [] }], muster: { "": { runs: [run], requests: [] } }, now: 1e12 });
+  assert.equal(g.find((x) => x.key === "flight").items[0].root, "/b");
+});
 test("homeRow: two clones' rows of one run have different keys", () => {
   const it = { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files" } };
   assert.notEqual(homeRow("flight", { ...it, root: "/a" }, 1e12).key, homeRow("flight", { ...it, root: "/b" }, 1e12).key);
