@@ -60,9 +60,21 @@ def test_git_worktrees_reads_the_porcelain_main_first_unlinked_with_short_branch
                  "worktree /w/d\nHEAD c\ndetached\n")
     monkeypatch.setattr(multiplexers.core, "run", lambda argv: porcelain)
     assert multiplexers.git_worktrees("/c") == [
-        {"path": "/c", "branch": "main", "is_linked_worktree": False},
-        {"path": "/w/x", "branch": "fix/x", "is_linked_worktree": True},
-        {"path": "/w/d", "branch": None, "is_linked_worktree": True}]
+        {"path": "/c", "branch": "main", "locked": None, "prunable": None, "is_linked_worktree": False},
+        {"path": "/w/x", "branch": "fix/x", "locked": None, "prunable": None, "is_linked_worktree": True},
+        {"path": "/w/d", "branch": None, "locked": None, "prunable": None, "is_linked_worktree": True}]
+
+
+def test_git_worktrees_keeps_gits_locked_and_prunable_lines(monkeypatch):
+    """Real git 2.54's lines: `locked`, `locked <reason>`, and `prunable <reason>` for a folder deleted by hand."""
+    porcelain = ("worktree /c\nHEAD a\nbranch refs/heads/main\n\n"
+                 "worktree /w/a\nHEAD a\nbranch refs/heads/a\nlocked\n\n"
+                 "worktree /w/b\nHEAD a\nbranch refs/heads/b\nlocked held by me\n\n"
+                 "worktree /w/d\nHEAD a\nbranch refs/heads/d\nprunable gitdir file points to non-existent location\n")
+    monkeypatch.setattr(multiplexers.core, "run", lambda argv: porcelain)
+    found = {w["path"]: (w["locked"], w["prunable"]) for w in multiplexers.git_worktrees("/c")}
+    assert found == {"/c": (None, None), "/w/a": ("", None), "/w/b": ("held by me", None),
+                     "/w/d": (None, "gitdir file points to non-existent location")}
 
 
 @pytest.mark.parametrize("command, expect", [

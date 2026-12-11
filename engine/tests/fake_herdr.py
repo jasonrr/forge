@@ -153,6 +153,17 @@ class World:
 
     def git(self, where, args):
         wt = self.worktrees.get(where)
+        if args == ["worktree", "list", "--porcelain"]:  # git's lines: `locked [<reason>]`, `prunable <reason>`
+            out = f"worktree {where}\nHEAD sha\nbranch refs/heads/main\n\n"
+            for p, w in self.worktrees.items():
+                if w["clone"] == where:
+                    out += f"worktree {p}\nHEAD sha\nbranch refs/heads/{w['branch']}\n"
+                    if w.get("locked") is not None:
+                        out += f"locked {w['locked']}".rstrip() + "\n"
+                    if w.get("prunable"):
+                        out += "prunable gitdir file points to non-existent location\n"
+                    out += "\n"
+            return out
         if args[:1] == ["fetch"]:
             return ""
         if args == ["symbolic-ref", "refs/remotes/origin/HEAD"]:

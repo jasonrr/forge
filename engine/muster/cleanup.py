@@ -193,8 +193,28 @@ def logged(line):
     core.log("cleanup", core.SECRET.sub("[redacted]", line))
 
 
+FACTS = ("locked", "prunable")  # what git's own listing says of a worktree (multiplexers.git_worktrees)
+
+
 def listed(clone, multiplexer):
-    return [w for w in multiplexer.worktrees(clone) if w.get("is_linked_worktree")]
+    """The multiplexer's linked worktrees of the clone, each with git's `locked` and `prunable` facts, asked of git
+    when the multiplexer's own listing lacks them (herdr's). A prunable entry, a folder deleted by hand that git still
+    lists, is gone: it is left out. Cleanup never runs `git worktree prune`: it writes the clone's git dir."""
+    found = [w for w in multiplexer.worktrees(clone) if w.get("is_linked_worktree")]
+    if any(not all(k in w for k in FACTS) for w in found):
+        said = {os.path.realpath(w["path"]): w for w in multiplexers.git_worktrees(clone)}
+        found = [w if all(k in w for k in FACTS) else with_facts(w, said) for w in found]
+    return [w for w in found if w.get("prunable") is None]
+
+
+def with_facts(wt, said):
+    """The multiplexer's entry with git's facts, matched by real path: a symlinked or trailing-slash spelling names the
+    same folder. An entry git does not list is `unlisted`: its facts are unknown, so its check keeps it."""
+    path = wt.get("path")
+    mine = said.get(os.path.realpath(path)) if isinstance(path, str) and path else None
+    if mine is None:
+        return {**wt, "locked": None, "prunable": None, "unlisted": True}
+    return {**wt, **{k: mine[k] for k in FACTS}}
 
 
 def find(clone, path, multiplexer):
@@ -309,6 +329,21 @@ def clear(link, clone, copies):
     return backup
 
 
+def submodules(path):
+    """Why git refuses to remove this worktree without --force, or None. git 2.54 refuses (validate_no_submodules in
+    builtin/worktree.c) when a submodule in the worktree's index is checked out (its folder has a `.git`), or when the
+    worktree's own git dir has a `modules` folder. A `.gitmodules` file alone, or submodules never initialised, do not
+    stop it."""
+    for entry in git(path, "ls-files", "--stage", "-z").split("\0"):
+        mode, _, name = entry.partition("\t")
+        if mode.startswith("160000 ") and os.path.lexists(Path(path, name, ".git")):
+            return f"submodule {name} is checked out"
+    modules = Path(git(path, "rev-parse", "--absolute-git-dir").strip(), "modules")
+    if modules.is_dir():
+        return f"its git dir holds submodules ({modules})"
+    return None
+
+
 def unpreservable(path, rest):
     """Why preserve() could not keep the checkout faithfully, from these `git status --porcelain` lines and the index's
     flags, or None."""
@@ -348,10 +383,29 @@ def snapshot(path, scratch):
     return found, [rel for rel in listing.split("\0") if rel]
 
 
+def earlier_backup(link, ids, untracked):
+    """A finished backup of this checkout that holds exactly these ids, its bundle intact, or None. A removal that
+    failed after preserve() tries again each quiet window: an unchanged checkout needs no second backup (#255)."""
+    root, name = backups_dir(), Path(link["worktree"]).name
+    if not root.is_dir():
+        return None
+    for folder in sorted(root.iterdir(), reverse=True):
+        if folder.name.startswith(".") or not folder.name.endswith(f"-{name}"):
+            continue
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            made = json.loads((folder / "manifest.json").read_text())
+            if ((made.get("worktree"), made.get("branch"), made.get("ids"), made.get("untracked"))
+                    == (link["worktree"], link["branch"], ids, untracked)
+                    and hashlib.sha256((folder / "repo.bundle").read_bytes()).hexdigest() == made.get("bundle_sha256")):
+                return folder
+    return None
+
+
 def preserve(link):
     """Keep everything removing the checkout would lose, but what git ignores, outside the repository: a bundle of
     HEAD's history and of a commit shaped as `git stash push -u` makes, fetched back into an empty repository to check
     every id, and a manifest with the one restore command. Read again after: any change keeps the checkout.
+    An earlier backup that holds exactly this checkout is returned, and nothing new is written.
     The backup's path; on a failure no backup."""
     path, branch = link["worktree"], link["branch"]
     final = backups_dir() / f"{int(clock())}-{Path(path).name}"
@@ -359,6 +413,10 @@ def preserve(link):
     tmp.mkdir(parents=True, mode=0o700)
     try:
         ids, untracked = snapshot(path, tmp)
+        kept = earlier_backup(link, ids, untracked)
+        if kept:
+            shutil.rmtree(tmp)
+            return kept
         who = ["-c", "user.name=muster", "-c", "user.email=muster@localhost", "commit-tree"]
         head = ids["head"]
         index = git(path, *who, ids["index"], "-p", head, "-m", f"index on {branch}").strip()
@@ -1020,12 +1078,23 @@ def coding_target(name, repo, clone, path, link=None, record=None, run_card=None
 
     def check(now):
         wt = find(clone, path, multiplexer)
+        if wt.get("unlisted"):  # git's facts are unknown: never back it up or end its terminals on a guess
+            raise NotReady(f"git does not list {path} as a worktree of {clone}, so cleanup cannot ask git about it")
+        reason = wt.get("locked")
+        if reason is not None:  # git refuses to remove it: never back it up or end its terminals first
+            raise NotReady(f"git has the worktree locked{f' ({reason})' if reason else ''}; "
+                           f"run `git worktree unlock` on it to let cleanup remove it")
         if link is None:
             held.clear()
             held.update(intake_link(repo, wt, multiplexer))
         fingerprint, warning, gate, copies[:], why, keep[0] = coding(held, wt, now, clone, run_card or card_of(held),
                                                                      multiplexer=multiplexer)
         retire[:] = [why] if why else []
+        if gate is None and warning is None and not why and not keep[0]:
+            refused = submodules(path)
+            if refused:  # git would refuse the removal only after remove() deleted copies and ended terminals
+                raise NotReady(f"git removes the checkout only with --force: {refused}; cleanup forces only a "
+                               f"checkout it has backed up")
         return fingerprint, warning, gate
 
     def remove():
@@ -1069,6 +1138,13 @@ def targets(dry=False):
             if not wt.get("path"):  # a malformed herdr entry: name it, keep going
                 say(f"{repo}: {wt.get('path')}: kept, herdr lists no path")
                 failed = True
+                continue
+            if (wt.get("locked") is not None or wt.get("unlisted")) and not os.path.isdir(wt["path"]):
+                # Its folder is gone and git keeps it (locked) or does not list it, so no git command runs in it.
+                # Its check says why it is kept, and tells the human when overdue: no pass fails on it (#255).
+                paths.add(wt["path"])
+                found.append(coding_target(f"{repo}#{branch[len(prefix):]}", repo, clone, wt["path"],
+                                           multiplexer=discover))
                 continue
             try:
                 card_file = Path(git(wt["path"], "rev-parse", "--absolute-git-dir").strip(), core.CARD_FILE)

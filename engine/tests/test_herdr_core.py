@@ -47,7 +47,8 @@ def test_worktrees_are_open_at_their_path(w):
     p = str(w.tmp / "wt" / "b")
     w.worktree(w.clone, "b", p)
     found = {wt["path"]: wt for wt in herdr_core.worktrees(w.clone)}
-    assert found[p] == {"path": p, "branch": "b", "open_workspace_id": p, "is_linked_worktree": True}
+    assert found[p] == {"path": p, "branch": "b", "open_workspace_id": p, "is_linked_worktree": True,
+                        "locked": None, "prunable": None}
     assert found[str(w.clone)]["is_linked_worktree"] is False
 
 
