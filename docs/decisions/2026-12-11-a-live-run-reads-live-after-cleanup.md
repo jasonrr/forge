@@ -107,3 +107,8 @@ echo "repro: the test did not run as planned (pytest exit $code); this says noth
 ## A note from the run's orchestrator
 
 On `engine/muster/progress.py:257`, add `and not (covered and said)`. Do not use plain `and not covered`: a merged run with no release must keep its `see Activate card` line. Add a test to `engine/tests/test_status.py` that records cleanup on a run with a stored state and a release. Cover `live`, and also the other wrong rows in the report (`not-released`, `not-live`, `merged` with a held release). Cover a merged run with no release, which must not change. Do not change the words for a held release: that is a separate fault.
+
+## Deviations
+
+- T1 commit eefff37 — deviation: none — not fixed: none
+- T2 commit 3f7ef11 — deviation: none — not fixed: none
