@@ -512,3 +512,20 @@ def test_a_new_worktree_on_the_reused_branch_name_is_not_the_old_run_s(home, tmp
     subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", str(wt), "feat/x"], check=True)
     assert one(FULL)["worktree_own"] is False
     assert list(one(FULL))[-2:] == ["problems", "worktree_own"]
+
+
+def test_hung_worktrees_cost_one_wait_in_all_not_one_each(home, tmp_path, monkeypatch):
+    """A dead mount holds many worktrees: their git calls run side by side, so the status poll waits for the slowest, not the sum."""
+    cids = [f"t_{n:08x}" for n in range(6)]
+    for cid in cids:
+        full_access_run(cid, tree=str(tmp_path))
+
+    def slow(path):
+        time.sleep(0.5)
+        raise core.CommandError("git -C x: no answer in 5 s")
+
+    monkeypatch.setattr(launcher, "owner_of", slow)
+    start = time.monotonic()
+    runs_found = status.snapshot()["runs"]
+    assert [r["worktree_own"] for r in runs_found] == [False] * 6 and len(runs_found) == 6
+    assert time.monotonic() - start < 2  # in series: 6 x 0.5 = 3 s

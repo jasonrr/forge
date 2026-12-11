@@ -4,12 +4,14 @@ reviewed pull request's checks, when the sweep has left none or an old one."""
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs, track
 
 LASTING = ("failing", "orphan", "open-agent")  # kinds shown for a card that is not on the board
 OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status, so a hung worktree must not stall it
+OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
 
 
 def cards(comments=True):  # comments=False reads no card: the blocked reasons are the one per-card read
@@ -167,11 +169,14 @@ def snapshot(now=None):
             problems += [row(card, p) for p in rec.get("problems") or [] if p.get("kind") in LASTING]
             continue
         try:
-            got = entry(card, rec, file, now, waits, board, requests)
-            found.append({**got, "problems": rec.get("problems") or [], "worktree_own": worktree_own(card, got["worktree"])})
+            found.append({**entry(card, rec, file, now, waits, board, requests), "problems": rec.get("problems") or []})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
         problems += [row(card, p) for p in rec.get("problems") or []]
+    if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each
+        with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
+            for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
+                run["worktree_own"] = own  # the last key, after problems
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
             got = json.loads(file.read_text())
