@@ -3,6 +3,8 @@
 import argparse
 
 import muster.adhoc as adhoc
+import muster.core as core
+import muster.intake as intake
 import muster.runs as runs
 import muster.states as states
 import muster.status as status
@@ -71,3 +73,11 @@ def test_a_stored_name_no_row_has_is_shown_as_read(br, monkeypatch):
     by_hand(card, "nonsense")
     assert row(card, monkeypatch)["run_state"] == "working"
 
+
+def test_recover_state_of_a_card_with_no_run_record_is_refused(monkeypatch, capsys):
+    monkeypatch.setattr(intake, "start", lambda: None)
+    monkeypatch.setattr(core, "board_exists", lambda: None)
+    core.lock_path("tick").parent.mkdir(parents=True, exist_ok=True)
+    args = argparse.Namespace(card="t_none", resend=False, adopt=False, state="stopped")
+    assert intake.recover(args) == 1
+    assert "muster recover: t_none: --state needs a run with a stored state" in capsys.readouterr().err
