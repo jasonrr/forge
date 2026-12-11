@@ -4,10 +4,14 @@ reviewed pull request's checks, when the sweep has left none or an old one."""
 
 import json
 import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs, track
 
 LASTING = ("failing", "orphan", "open-agent")  # kinds shown for a card that is not on the board
+OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status, so a hung worktree must not stall it
+OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
 
 
 def cards(comments=True):  # comments=False reads no card: the blocked reasons are the one per-card read
@@ -132,6 +136,29 @@ def fill_checks(now):
     return asked
 
 
+def worktree_own(card, path):
+    """True when the run's recorded worktree exists and its git dir's card mark names this card: the launch's owner
+    mark (launcher.OWNER_FILE, the check launcher.take_worktree makes) or a Full access run's link (core.CARD_FILE,
+    the check track.make makes). `git worktree remove` deletes the git dir, so a new worktree on a reused branch name,
+    even at the same path, has neither mark for the old card (#504). Its one git call takes at most OWN_WAIT s."""
+    from . import launcher  # lazy: launcher imports states, and states imports status
+
+    if not path or not Path(path).is_dir():
+        return False
+    try:
+        with core.limited(OWN_WAIT):
+            git_dir, owner = launcher.owner_of(path)
+    except (core.CommandError, OSError, ValueError):
+        return False
+    if isinstance(owner, dict) and owner.get("owner") == card:
+        return True
+    try:
+        link = json.loads((git_dir / core.CARD_FILE).read_text())
+    except (OSError, ValueError):
+        return False
+    return isinstance(link, dict) and link.get("card") == card
+
+
 def snapshot(now=None):
     from . import states  # lazy: states imports status
 
@@ -152,6 +179,10 @@ def snapshot(now=None):
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
         problems += [row(card, p) for p in rec.get("problems") or []]
+    if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each
+        with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
+            for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
+                run["worktree_own"] = own  # the last key, after problems
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
             got = json.loads(file.read_text())

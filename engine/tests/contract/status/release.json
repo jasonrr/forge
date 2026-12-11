@@ -33,7 +33,8 @@
       "why": null,
       "kind": "sandboxed",
       "reply": false,
-      "problems": []
+      "problems": [],
+      "worktree_own": false
     },
     {
       "card": "t_rel2",
@@ -66,7 +67,8 @@
       "why": null,
       "kind": "sandboxed",
       "reply": false,
-      "problems": []
+      "problems": [],
+      "worktree_own": false
     },
     {
       "card": "t_rel3",
@@ -99,7 +101,8 @@
       "why": null,
       "kind": "sandboxed",
       "reply": false,
-      "problems": []
+      "problems": [],
+      "worktree_own": false
     }
   ],
   "requests": [

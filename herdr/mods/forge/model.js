@@ -90,6 +90,9 @@ export const releaseWord = (state) => ({ held: "held for later", deploying: "dep
 export const runLive = (r) => covered(r) ? r.actor === "human" || ACTS.has(r.actor) : !!r && (RUN_FLIGHT.has(r.state) || r.state === "waiting" || !!r.blocked); // engine states that mean work is going on. `waiting` needs the human. turn, ended, reviewed, finished decide nothing here
 // runLive, except that a merged run is history unless its release is still deploying: the engine keeps that worktree, so no "Remove worktree" there.
 const over = (r, pr = null, head = 0) => (covered(r) ? !runLive(r) && !pr && head > 0 && head > r.at : r.state === "finished"); // a run that ended claims no track: an old-builder run that finished; a covered run nobody acts on claims no track only when the track has no pull request and the worktree's HEAD is newer than the run's last activity: a later track that reused the branch name. ponytail: commit time, like stale() above; HEAD unknown keeps the run
+// A run with a run state claims a worktree only when the engine says that worktree's git dir names its card (status key worktree_own, #504):
+// a new worktree on a reused branch name is not the old run's, whatever the commit times say. null (an engine that prints no worktree_own) and a run with no run state keep the rules below.
+const claims = (r) => !covered(r) || r.worktreeOwn !== false;
 export const ownsTree = (r, merged) => runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
 const asks = (requests, run) => (requests ?? []).filter((q) => q.run_card === run.card && q.backend === run.backend);
@@ -176,6 +179,7 @@ command -v hermes >/dev/null 2>&1 && [ -d "\${HERMES_HOME:-$HOME/.hermes}/plugin
 exit 0`;
 // One backend's status as plain data, every run and request tagged with that backend. { ok: false, error }: this Forge cannot read it.
 // lockedIn: only an explicit true counts, so a status that leaves the key out is never shown as shut in.
+// worktreeOwn: the engine's worktree_own when it prints a boolean; null when it prints none (an engine older than #504), which keeps the rules tracks() had before.
 export function runs(status, backend) {
   if (!status || typeof status !== "object") return { ok: false, error: "status printed no JSON object" };
   if (status.api !== MUSTER_API) return { ok: false, error: `it speaks surface API ${status.api ?? "?"} and this Forge reads ${MUSTER_API}: update forge` };
@@ -184,7 +188,8 @@ export function runs(status, backend) {
   const rs = list(status.runs).filter((r) => r && str(r.card) && str(r.branch)).map((r) => ({
     backend, card: r.card, repo: str(r.repo), clone: str(r.clone), branch: r.branch, worktree: str(r.worktree), agent: str(r.agent),
     lockedIn: r.locked_in === true, role: str(r.role),
-    kind: str(r.kind), reply: r.reply === true, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
+    kind: str(r.kind), reply: r.reply === true,
+    worktreeOwn: typeof r.worktree_own === "boolean" ? r.worktree_own : null, state: String(r.state ?? "").split(":")[0], text: str(r.text) ?? "", step: str(r.step), runState: str(r.run_state), actor: str(r.actor), why: str(r.why),
     tasks: r.tasks?.total > 0 ? { done: Number(r.tasks.done) || 0, total: Number(r.tasks.total) } : null,
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
     base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy) } : null,
@@ -363,8 +368,9 @@ export function tracks(input) {
     const mine = (input.prs ?? []).filter((p) => p.headRefName === w.branch);
     const at = input.ages?.[w.path] ?? 0; // HEAD's commit time
     const stale = (p) => at > 0 && p.mergedAt && at > Date.parse(p.mergedAt) / 1000; // a merged PR older than this worktree's HEAD: an earlier track that reused the branch name. Equal: HEAD is the merge commit itself (pulled after a merge-commit merge) — still this PR. ponytail: commit time, not ancestry; a worktree that pulls main after its own merge reads as fresh
-    const pr = w.branch ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p)) ?? null : null; // a paused track's closed draft PR is history, not state
-    const run = (() => { const r = w.branch ? runFor(input.runs, { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r, pr, at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
+    const disowned = (p) => { const rs = (input.runs ?? []).filter(covered), of = (r) => runPr(p, r, input.nwo) || (!r.pr && !!w.branch && !!runFor([r], { root: input.root, nwo: input.nwo }, w.branch)); return rs.some((r) => !claims(r) && of(r)) && !rs.some((r) => claims(r) && of(r)); }; // the merged pull request of a run that does not own this worktree: an earlier track that reused the branch name; a run that prints no pr is matched by its branch
+    const pr = w.branch ? mine.find((p) => p.state === "OPEN") ?? mine.find((p) => p.state === "MERGED" && !stale(p) && !disowned(p)) ?? null : null; // a paused track's closed draft PR is history, not state
+    const run = (() => { const r = w.branch ? runFor((input.runs ?? []).filter(claims), { root: input.root, nwo: input.nwo }, w.branch) : null; return r && !over(r, pr, at) && !(r.pr && pr && !(prNumber(r.pr) ? prNumber(r.pr) === String(pr.number) : r.pr === pr.url)) ? r : null; })(); // a finished run, or one of another PR, is an earlier track that reused the branch name
     const t = {
       path: w.path, branch: w.branch ?? "(detached)", slug: w.branch ? w.branch.replace(/^[^/]+\//, "") : w.path.split("/").filter(Boolean).pop(),
       design: d.design ?? null, plan: d.plan ?? null, pr,

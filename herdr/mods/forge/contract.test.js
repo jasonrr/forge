@@ -73,7 +73,7 @@ test("agents: pickAgent, the kind keys in model.js and the plan skill agree with
 
 test("status: the fixtures carry the version and the keys Home reads", () => {
   const REQ_TAIL = ["tool", "checks", "release"];
-  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release", "run_state", "problem", "actor", "why", "kind", "reply", "problems"];
+  const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release", "run_state", "problem", "actor", "why", "kind", "reply", "problems", "worktree_own"];
   const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
   for (const name of ["files.json", "hermes.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));
@@ -84,6 +84,7 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
     for (const r of s.runs) {
       assert.deepEqual(Object.keys(r), RUN, name);
       assert.ok(typeof r.locked_in === "boolean" && (r.locked_in || r.role === null) && kinds.includes(r.agent) && !r.state.includes(":"));
+      assert.equal(typeof r.worktree_own, "boolean", name);
     }
   }
   assert.notEqual(JSON.parse(fixture("status", "unknown-api.json")).api, 3);

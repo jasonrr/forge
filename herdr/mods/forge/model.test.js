@@ -727,6 +727,37 @@ test("covered run nobody acts on, its bot pull request in no list: the worktree 
   const stopped = track({ runState: "stopped", actor: null, pr: undefined });
   assert.notEqual(stopped.run, null); assert.equal(stopped.group, "done");
 });
+test("runs: worktree_own is true or false only when the status prints a boolean; an older engine that leaves it out gives null", () => {
+  const own = (v) => runs({ api: 3, runs: [{ card: "t_1", branch: "feat/x", worktree_own: v }], requests: [] }, "files").runs[0].worktreeOwn;
+  assert.equal(own(true), true); assert.equal(own(false), false); assert.equal(own(undefined), null); assert.equal(own("yes"), null);
+});
+test("a new worktree on a reused branch name is not the old run's: no run, no merged pull request, no Remove worktree (#504)", () => {
+  const path = "/wt/forge/feat-x", url = "https://github.com/o/r/pull/9";
+  const merged = Date.parse("2026-12-01T10:00:00Z") / 1000, now = Date.parse("2026-12-02T10:00:00Z");
+  const oldRun = { backend: "files", card: "t_old", repo: "o/r", clone: "/r", branch: "feat/x", worktree: path, kind: "full-access", state: "live", runState: "live",
+    actor: null, why: "live", text: "", pr: url, title: "X", at: merged + 3600, release: null, worktreeOwn: false }; // the engine touched the run after the merge
+  const oldPr = { id: "PR_9", number: 9, url, state: "MERGED", headRefName: "feat/x", mergedAt: new Date(merged * 1000).toISOString(), body: "", title: "X" };
+  const track = (head, run = oldRun) => tracks({ worktrees: [{ path: "/r", branch: "main", main: true }, { path, branch: "feat/x", main: false }],
+    prs: [oldPr], runs: [run], requests: [], agents: [], ages: { [path]: head }, ahead: { [path]: 0 }, now, root: "/r", nwo: "o/r" })[0];
+  for (const head of [merged, merged + 600]) { // HEAD is the old run's own squash commit; HEAD is a newer main tip, still older than the run's last activity
+    const t = track(head);
+    assert.equal(t.run, null, String(head)); assert.equal(t.pr, null); assert.equal(t.merged, false);
+    assert.notEqual(t.group, "done"); assert.notEqual(nextStep(t).kind, "remove");
+  }
+  const mine = track(merged, { ...oldRun, worktreeOwn: true }); // the same facts, and the engine says the worktree is the run's
+  assert.equal(mine.run.card, "t_old"); assert.equal(mine.pr.number, 9); assert.equal(mine.merged, true); assert.equal(nextStep(mine).kind, "remove");
+  const older = track(merged, { ...oldRun, worktreeOwn: null }); // an engine older than worktree_own: today's rules, unchanged
+  assert.equal(older.run.card, "t_old"); assert.equal(older.merged, true);
+});
+test("a disowned run with no pr of its own still disowns the merged pull request on its branch (#504)", () => {
+  const path = "/wt/forge/feat-x", url = "https://github.com/o/r/pull/9", merged = Date.parse("2026-12-01T10:00:00Z") / 1000;
+  const run = { backend: "files", card: "t_old", repo: "o/r", clone: "/r", branch: "feat/x", worktree: path, kind: "full-access", state: "merged", runState: "merged",
+    actor: null, why: "merged", text: "", pr: null, title: "X", at: merged + 3600, release: null, worktreeOwn: false };
+  const pr = { id: "PR_9", number: 9, url, state: "MERGED", headRefName: "feat/x", mergedAt: new Date(merged * 1000).toISOString(), body: "", title: "X" };
+  const t = tracks({ worktrees: [{ path: "/r", branch: "main", main: true }, { path, branch: "feat/x", main: false }], prs: [pr], runs: [run], requests: [], agents: [],
+    ages: { [path]: merged }, ahead: { [path]: 0 }, now: merged * 1000 + 86400000, root: "/r", nwo: "o/r" })[0];
+  assert.equal(t.run, null); assert.equal(t.pr, null); assert.equal(t.merged, false); assert.notEqual(nextStep(t).kind, "remove");
+});
 test("runLive: a run whose agent is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
   for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
   for (const state of ["ended", "turn", "reviewed", "finished"]) assert.equal(runLive({ state, blocked: null }), false, state);

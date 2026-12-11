@@ -27,7 +27,8 @@
       "why": null,
       "kind": "sandboxed",
       "reply": false,
-      "problems": []
+      "problems": [],
+      "worktree_own": false
     }
   ],
   "requests": [],
