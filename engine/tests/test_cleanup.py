@@ -1919,14 +1919,14 @@ def test_a_change_right_after_the_backup_keeps_the_worktree_and_the_backup(world
     assert backup_of(world) and "changed right after preservation" in capsys.readouterr().out
 
 
-def test_cleanup_interrupted_after_the_backup_preserves_again_and_removes(world):
+def test_cleanup_interrupted_after_the_backup_keeps_that_backup_and_removes(world):
     finished_with_work(world)
     world.fail_on = {("herdr", "worktree", "remove")}  # killed between the backup and the remove
     window(world)
     assert world.removed is False and len(list(cleanup.backups_dir().iterdir())) == 1
     world.fail_on = set()
     window(world)
-    assert world.removed and len(list(cleanup.backups_dir().iterdir())) == 2
+    assert world.removed and len(list(cleanup.backups_dir().iterdir())) == 1  # the checkout did not change
 
 
 def conflict(world, main):
@@ -2238,3 +2238,21 @@ def test_a_clean_checkout_whose_submodules_were_never_initialised_is_removed(wor
     world.head_sha = world.pulls[0]["head"]["sha"] = git(world.path, "rev-parse", "HEAD").strip()
     window(world)
     assert world.removed and len(removes(world)) == 1 and not os.path.exists(world.path)
+
+
+def test_two_failing_passes_make_one_backup(world):
+    finished_with_work(world)  # finished work: preserve() backs it up, then removal with --force
+    world.fail_on = {("herdr", "worktree", "remove")}
+    window(world)
+    assert len(backups()) == 1
+    window(world)  # the next quiet window tries again, and fails again
+    assert len(backups()) == 1
+
+
+def test_a_checkout_that_changed_after_a_failed_removal_is_backed_up_again(world):
+    finished_with_work(world)
+    world.fail_on = {("herdr", "worktree", "remove")}
+    window(world)
+    put(world.path, "notes.txt", "more notes\n")
+    window(world)
+    assert len(backups()) == 2

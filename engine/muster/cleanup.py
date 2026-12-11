@@ -383,10 +383,29 @@ def snapshot(path, scratch):
     return found, [rel for rel in listing.split("\0") if rel]
 
 
+def earlier_backup(link, ids, untracked):
+    """A finished backup of this checkout that holds exactly these ids, its bundle intact, or None. A removal that
+    failed after preserve() tries again each quiet window: an unchanged checkout needs no second backup (#255)."""
+    root, name = backups_dir(), Path(link["worktree"]).name
+    if not root.is_dir():
+        return None
+    for folder in sorted(root.iterdir(), reverse=True):
+        if folder.name.startswith(".") or not folder.name.endswith(f"-{name}"):
+            continue
+        with contextlib.suppress(OSError, ValueError, AttributeError):
+            made = json.loads((folder / "manifest.json").read_text())
+            if ((made.get("worktree"), made.get("branch"), made.get("ids"), made.get("untracked"))
+                    == (link["worktree"], link["branch"], ids, untracked)
+                    and hashlib.sha256((folder / "repo.bundle").read_bytes()).hexdigest() == made.get("bundle_sha256")):
+                return folder
+    return None
+
+
 def preserve(link):
     """Keep everything removing the checkout would lose, but what git ignores, outside the repository: a bundle of
     HEAD's history and of a commit shaped as `git stash push -u` makes, fetched back into an empty repository to check
     every id, and a manifest with the one restore command. Read again after: any change keeps the checkout.
+    An earlier backup that holds exactly this checkout is returned, and nothing new is written.
     The backup's path; on a failure no backup."""
     path, branch = link["worktree"], link["branch"]
     final = backups_dir() / f"{int(clock())}-{Path(path).name}"
@@ -394,6 +413,10 @@ def preserve(link):
     tmp.mkdir(parents=True, mode=0o700)
     try:
         ids, untracked = snapshot(path, tmp)
+        kept = earlier_backup(link, ids, untracked)
+        if kept:
+            shutil.rmtree(tmp)
+            return kept
         who = ["-c", "user.name=muster", "-c", "user.email=muster@localhost", "commit-tree"]
         head = ids["head"]
         index = git(path, *who, ids["index"], "-p", head, "-m", f"index on {branch}").strip()
