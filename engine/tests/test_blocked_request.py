@@ -1,11 +1,13 @@
 """A blocked small job asks: its coder's BLOCKED.md becomes a held question, and the human's answer reaches the pane (#436)."""
 
 import json
+import os
 import time
 
 import pytest
 
-from muster import adhoc, core, decisions, gateway, runs, states, status
+from muster import adhoc, core, decisions, events, gateway, progress, runs, states, status
+from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import CARD, board, calls, run1  # noqa: F401 - board, run1: fixtures
 
@@ -17,14 +19,19 @@ def asked(board, coder, monkeypatch):  # noqa: F811 - board, coder: fixtures
     """The coder wrote a note and stopped, and the idle clock ran out: the request is open."""
     monkeypatch.setattr(core, "display", lambda text, prose=False: text)
     (coder["tree"] / "BLOCKED.md").write_text(NOTE)
-    run = runs.load(CARD)
-    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
+    with_launch()
     board["agent"] = "idle"
     runs.flush()
     idle = coder["dir"] / "idle.json"
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - adhoc.IDLE_AFTER - 1}))
     runs.flush()
     runs.flush()
+
+
+def with_launch():
+    """run.json keeps the pane under launch, as a launched run does (decisions.run_of reads it)."""
+    run = runs.load(CARD)
+    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
 
 
 def blocked(status_=None):
@@ -94,3 +101,108 @@ def test_a_run_that_left_asking_another_way_keeps_no_request(board, coder, monke
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # the human typed in the pane
     runs.flush()
     assert states.stored(CARD)["name"] == "working" and [r["status"] for r in blocked()] == ["stale"]
+
+
+def test_a_stop_tapped_after_a_prompt_moved_the_run_still_archives_it(board, coder, typed, monkeypatch):
+    asked(board, coder, monkeypatch)
+    [req] = blocked("open")
+    states.write_state(CARD, name="working")  # a prompt hook moved the run; the bridge has not ended the request yet
+    answer(req, "Stop")
+    runs.flush()
+    assert states.stored(CARD)["name"] == "gone" and [r["status"] for r in blocked()] == ["done"]
+
+
+def test_the_typed_word_stop_is_typed_not_a_stop(board, coder, typed, monkeypatch):
+    asked(board, coder, monkeypatch)
+    [req] = blocked("open")
+    decisions.answer_part(req["id"], 0, ["Stop", None], 1, lambda parts: gateway.compose(req, parts))  # typed, no option chosen
+    runs.flush()
+    assert typed == ["Stop"] and states.stored(CARD)["name"] == "working"
+
+
+def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(board, coder, monkeypatch):
+    asked(board, coder, monkeypatch)
+    [req] = blocked("open")
+    states.write_state(CARD, name="working")
+    events.close_wait(runs.run_dir(CARD), "prompt")
+    monkeypatch.setattr(adhoc.launcher, "seen", lambda evidence, sha: True)
+    answer(req, "Take A")
+    runs.flush()
+    [done] = blocked()
+    assert done["status"] == "done" and done["outcome"] == adhoc.SENT
+
+
+def test_a_kill_after_the_pane_took_the_answer_finishes_the_move_without_typing_again(board, coder, monkeypatch):
+    asked(board, coder, monkeypatch)
+    [req] = blocked("open")
+    seen = []
+    monkeypatch.setattr(adhoc.launcher, "seen", lambda evidence, sha: bool(seen))  # the hook's evidence, once typed
+    monkeypatch.setattr(decisions.time, "sleep", lambda s: None)
+    typed_text = []
+    monkeypatch.setattr(decisions.multiplexers, "of", lambda run: type("M", (), {
+        "NAME": "fake", "agent": lambda self, pane: {"agent": "claude", "agent_status": "idle"},
+        "prompt": lambda self, pane, text: typed_text.append(text) or seen.append(1)})())
+    answer(req, "Take A")
+    real, failed = adhoc.events.moved, []
+
+    def killed_once(*a, **k):
+        if not failed:
+            failed.append(1)
+            raise core.CommandError("killed")
+        return real(*a, **k)
+    monkeypatch.setattr(adhoc.events, "moved", killed_once)
+    runs.flush()  # typed, the move not done
+    assert typed_text == ["Take A"] and states.stored(CARD)["name"] == "asking"
+    runs.flush()
+    assert typed_text == ["Take A"] and states.stored(CARD)["name"] == "working"
+    assert [r["status"] for r in blocked()] == ["done"]
+
+
+def test_a_run_with_no_blocked_request_reads_no_decisions(board, coder, monkeypatch):
+    reads = []
+    monkeypatch.setattr(adhoc, "blocked_questions", lambda *a, **k: reads.append(a) or [])
+    runs.flush()
+    assert reads == [] and "blocked_request" not in runs.load(CARD)
+
+
+def test_the_mark_is_dropped_when_the_request_ends(board, coder, typed, monkeypatch):
+    asked(board, coder, monkeypatch)
+    assert runs.load(CARD)["blocked_request"]
+    answer(blocked("open")[0], "Stop")
+    runs.flush()
+    assert "blocked_request" not in runs.load(CARD)
+    reads = []
+    monkeypatch.setattr(adhoc, "blocked_questions", lambda *a, **k: reads.append(a) or [])
+    runs.flush()  # a gone run does no read
+    assert reads == []
+
+
+def test_a_sent_back_coder_that_writes_a_note_asks_the_human_and_the_answer_resumes_the_revision(note, typed, monkeypatch):
+    def pane_takes(rid, run, text):  # the pane's prompt hook marks the typed words, as the real one does
+        typed.append(text)
+        progress.touch(CARD, "prompt")
+        os.utime(progress.activity(CARD) / "prompt", (time.time() + 5,) * 2)
+    monkeypatch.setattr(decisions, "type_prompt", pane_takes)
+    with_launch()
+    states.write_state(CARD, name="revising", since=time.time(), count=3, next=None)
+    note.write_text(NOTE)
+    flush_stop(monkeypatch)
+    [req] = blocked("open")
+    assert states.stored(CARD)["name"] == "asking" and req["held"] and not req.get("holder")
+    assert "Stuck on: two readers disagree" in req["questions"][0]["text"]
+    runs.flush()  # never two
+    assert len(blocked()) == 1
+    answer(req, "Take A")
+    runs.flush()
+    assert typed == ["Take A"] and states.stored(CARD)["name"] == "revising" and [r["status"] for r in blocked()] == ["done"]
+    note.unlink()  # the agent goes on: its note is gone
+
+
+def test_a_sent_back_coder_in_yolo_mode_still_asks_the_human(note, monkeypatch):
+    run = runs.load(CARD)
+    core.save_json(runs.run_dir(CARD) / "run.json", {**run, "mode": "yolo"})
+    states.write_state(CARD, name="revising", since=time.time(), count=3, next=None)
+    note.write_text(NOTE)
+    flush_stop(monkeypatch)
+    [req] = blocked("open")
+    assert not req.get("holder")

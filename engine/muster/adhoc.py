@@ -641,34 +641,66 @@ def blocked_questions(card, *statuses):
             and r["questions"][0].get("header") == BLOCKED_HEADER]
 
 
+def mark_blocked(card, on):
+    """run.json's `blocked_request`: the run has a Blocked request not yet ended, so the flush reads decisions for it
+    (answer_blocked) and for no other run."""
+    with launcher.launch_lock(runs.run_dir(card)):  # a recover saves run.json under it
+        if on:
+            runs.patch(card, blocked_request=True)
+        else:
+            runs.patch(card, drop=("blocked_request",))
+
+
 def with_blocked_request(run, args, names):
     """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
     open or answered. Checked here, not in the effect: a replayed move makes a request with a new id."""
     if run.get("pipeline") or not run.get("role") or blocked_questions(run["card"], "open", "answered"):
         return args, names
     request = blocked_request(run, roles.resolve(run))
-    return (args, names) if request is None else ({**args, "request": request}, [*names, "make_request"])
+    if request is None:
+        return args, names
+    mark_blocked(run["card"], True)  # before the move: a crash between leaves a mark the flush clears if no request came
+    return {**args, "request": request}, [*names, "make_request"]
 
 
 def answer_blocked(run):
-    """The flush's look at a role run's Blocked question: an answered one is acted on, and one a run that is no longer
-    asking still holds ends stale (a prompt typed in the pane closes the wait, never the request)."""
+    """The flush's look at a role run's Blocked question, for a run marked blocked_request only. An answer is acted on:
+    Stop (tapped, whatever the stored state) archives the run, words are typed into the pane while the run is still
+    asking. Any other question or answer a run that left asking holds ends stale (a prompt typed in the pane closes the
+    wait, never the request); a typed answer the agent already saw ends sent."""
     card = run["card"]
     asked = blocked_questions(card, "open", "answered")
     stored = states.stored(card) or {}
-    if not asked or stored.get("next"):
+    if not asked:
+        mark_blocked(card, False)
         return
-    if stored.get("name") != "asking":
-        for req in asked:
-            decisions.transition(req["id"], ("open", "answered"), "stale", outcome="The run is no longer waiting on its note.")
+    if stored.get("next"):
         return
+    name = stored.get("name")
     req = next((r for r in asked if r["status"] == "answered"), None)
-    if req is None:
+    value = str(next(iter(req["answer"].values()))) if req else None
+    tapped = req is not None and ((req.get("partial") or {}).get("0") or [None, None])[1] is not None  # not typed words
+    if name == "gone":
+        for r in asked:
+            decisions.transition(r["id"], ("open", "answered"), "stale", outcome="The run is archived.")
+        mark_blocked(card, False)
         return
-    value = str(next(iter(req["answer"].values())))
-    if value == STOP:
-        events.moved(card, ("asking",), "gone", {"status": "archived"}, ["set_card", "close_wait"])
+    if req is not None and value == STOP and tapped:
+        events.moved(card, ("asking", "working", "revising"), "gone", {"status": "archived"}, ["set_card", "close_wait"])
         outcome = STOPPED
+    elif name != "asking":
+        sha = hashlib.sha256((value or "").encode()).hexdigest()
+        seen = req is not None and launcher.seen(decisions.run_of(card)["evidence_dir"], sha)
+        for r in asked:  # the agent saw a typed answer and a hook moved the run before the move landed: it was sent
+            if r is req and seen:
+                decisions.transition(r["id"], ("answered",), "done", outcome=SENT)
+            else:
+                decisions.transition(r["id"], ("open", "answered"), "stale",
+                                     outcome="The run is no longer waiting on its note.")
+        mark_blocked(card, False)
+        return
+    elif req is None:
+        return
     else:
         why = decisions.type_prompt(req["id"], decisions.run_of(card), value)
         if why:  # the copy has its own id from this one's, so a kill between the two makes no second
@@ -683,6 +715,7 @@ def answer_blocked(run):
                      {"event": "answer"}, ["close_wait"])
         outcome = SENT
     decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
+    mark_blocked(card, False)
 
 
 def finish(run):
