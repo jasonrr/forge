@@ -408,6 +408,71 @@ def test_an_agent_that_moves_restarts_the_idle_clock(board, run1):
     assert not idle.exists()
 
 
+def closed_under_the_idle_page(board, run1):
+    """The idle page opened, then its pull request closed: muster closed the page. Returns ten_minutes_on()."""
+    board.update(agent="idle", prs=[PR], dirty=" M a.py\n")
+    idle = run1 / "idle.json"
+
+    def ten_minutes_on():
+        idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
+        runs.flush()
+        runs.flush()
+
+    runs.flush()
+    ten_minutes_on()
+    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
+    closed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))  # after the page opened
+    board["prs"] = [PR | {"state": "CLOSED", "closedAt": closed_at}]
+    runs.flush()
+    assert board["cards"]["t_wait1"] == "archived" and not (run1 / "muster-wait").exists()
+    return ten_minutes_on
+
+
+def test_a_reopened_pull_request_is_paged_again(board, run1):
+    """Issue #225: the pull request closed under the idle page and opened again, and the agent never moved."""
+    ten_minutes_on = closed_under_the_idle_page(board, run1)
+    ten_minutes_on()
+    assert board["blocks"] == {"t_wait1": 1}  # nobody is asked while it stays closed
+    board["prs"] = [PR]  # the human reopens it
+    ten_minutes_on()
+    assert board["cards"]["t_wait2"] == "blocked" and board["blocks"] == {"t_wait1": 1, "t_wait2": 1}
+    assert block_text(board, "t_wait2") == ("The agent has been idle for 10 minutes and is not finished: "
+                                            "some changes are not committed.")
+    ten_minutes_on()
+    assert board["blocks"] == {"t_wait1": 1, "t_wait2": 1}  # once per reopen
+
+
+def test_a_failed_github_read_delays_the_page_of_a_reopened_pull_request(board, run1):
+    """Unknown is not closed and not open: no page, and the next flush asks again."""
+    ten_minutes_on = closed_under_the_idle_page(board, run1)
+    board.update(prs=[PR], gh_fail=2)
+    ten_minutes_on()  # two flushes, one failed read each
+    assert board["gh_fail"] == 0 and board["blocks"] == {"t_wait1": 1} and files(run1, "outbox") == []
+    runs.flush()
+    assert board["blocks"] == {"t_wait1": 1, "t_wait2": 1}
+
+
+def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page(board, run1):
+    """Only a pull request that closed this run's own page holds the next one (issue #504: a branch name comes back)."""
+    board.update(agent="idle", prs=[PR | {"state": "MERGED", "headRefOid": "old", "closedAt": "2026-01-01T00:00:00Z"}])
+    runs.flush()
+    idle = run1 / "idle.json"
+    idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
+    runs.flush()
+    runs.flush()
+    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"} and board["blocks"] == {"t_wait1": 1}
+
+
+def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(board, run1):
+    """The clock file of a sent-back run says that its agent was nudged: an archived run card keeps it."""
+    board["cards"][CARD] = "archived"
+    clock = {"request": "d1", "seq": 1, "since": 1, "nudged": True, "delivered": True, "paged": False}
+    core.save_json(run1 / "idle.json", clock)
+    runs.enqueue(CARD, "ended", "the pull request was merged or closed")
+    runs.drain(CARD)
+    assert files(run1, "outbox") == [] and json.loads((run1 / "idle.json").read_text()) == clock
+
+
 def test_missed_callback_a_gone_pane_blocks_the_run_card(board, run1):
     board["agent"] = None
     runs.flush()
