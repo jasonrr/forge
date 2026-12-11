@@ -46,3 +46,7 @@ NODE_OPTIONS="--require $here/slow-ack.cjs" SLOW_ACK_MS="${SLOW_ACK_MS:-3500}" \
 ## A note from the run's orchestrator
 
 Change only the test fake. In show/show.test.mjs, make the fake `ack` a shell script that runs `cp "$FORGE_SHOW_DIR/request.json" "$FORGE_SHOW_DIR/ack.json"` instead of a `#!/usr/bin/env node` program. Do it in both `rig` (line 123) and `watchRig` (line 791) in the same PR. Do not change the 3000 ms `mod.open` limit in show/show.mjs. Run `node --test show/*.test.mjs` to show all pass.
+
+## Deviations
+
+- T1 commit 1721141 — deviation: none — not fixed: none
