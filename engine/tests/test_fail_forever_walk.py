@@ -43,6 +43,8 @@ What each probe saw, in 10 passes:
 | test_hold_reminder_read_back_fails      | holds  | none                                      |
 
 Fixed by docs/decisions/2026-12-11-a-failure-that-repeats-tells-the-human.md: seen() also reads the top-level problems list of status.
+The conclude probe's note above was wrong: its old setup never reached publish.ready (0 calls); its fixture now checks
+that gh was called, as ticking and accepting do.
 """
 import argparse
 import json
