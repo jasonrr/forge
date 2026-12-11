@@ -128,7 +128,9 @@ def notice(run_card, key, title, line):
 
 
 OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
+# LATER: no new request offers it; one made before Don't release was on both requests can still be open and tapped
 HEADER, NOW, LATER, DONT = "Release", "Release now", "Hold for later", "Don't release"
+DONT_MEANS = "Nothing is released. This request closes and does not come back for these changes."
 SHOWN = 20  # commits a request lists; the rest are counted
 DEPLOY_WAIT = 60 * 60  # s from the release to a passing check before it counts as failed
 RUN_GRACE = 5 * 60  # s to wait for a deploy run to appear; also the least time three failed checks span
@@ -360,8 +362,8 @@ def ask(repo, rec, change):
         checked = " and is checked live" if config.repo_value("live_check", repo) else ""
         options = [{"label": NOW,
                     "description": f"Moves {branch} to {base} as of PR #{n}. The deploy starts{checked}."},
-                   {"label": LATER, "description": "Nothing is released. It waits with the other held changes."}]
-        req = question(repo, rec, change, "release", entries, text, options, [[NOW, LATER]], refused=refused)
+                   {"label": DONT, "description": DONT_MEANS}]
+        req = question(repo, rec, change, "release", entries, text, options, [[NOW, DONT]], refused=refused)
     change.update(state="asked", request=req["id"])
     save(rec)
     roll_up(rec, change, req)
@@ -398,7 +400,7 @@ def roll_up(rec, change, req, rolled=("merged", "asked")):
     if req["status"] != "open" or moved(rec, req):
         return
     carried = {e["sha"] for e in req["release"]["changes"]} - {change["sha"]}
-    outcome = f"Out of date\nThe request for PR #{change['number']} carries it now."
+    outcome = CARRIED.format(n=change["number"])
     for c in rec["changes"]:
         if c is change or c["sha"] not in carried or c["decision"] or c["state"] not in rolled:
             continue
@@ -508,8 +510,7 @@ def standing(repo, rec, refused=None):
             text = f"The last release was refused: {refused}. {rec['branch']} is unchanged.\n\n" + text
         options = [{"label": NOW, "description": f"Moves {rec['branch']} to {rec['base']} as of PR "
                                                  f"#{newest['number']}."},
-                   {"label": DONT, "description": "Nothing is released. This request closes and does not come back "
-                                                  "for these changes."}]
+                   {"label": DONT, "description": DONT_MEANS}]
         req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW, DONT]], refused=refused)
     rec.update(standing=req["id"], refused=None)
     save(rec)
@@ -530,6 +531,7 @@ def after_merge(run):
 RELEASING = "🚀 Releasing\n{branch} moves to {base} as of PR #{n}."
 HELD = "⏸ Held for later\nIt waits with the other held changes."
 NOT_RELEASED = "Not released\nIt closes. A later release carries these too."
+CARRIED = "Out of date\nThe request for PR #{n} carries it now."
 
 
 def end(rid, outcome):
@@ -547,6 +549,46 @@ def hold(repo, rec, change):
     standing(repo, rec)
 
 
+def remember(rec, req):
+    """Keep the commits a Don't release answer was shown, so decline can finish after a crash with no request to read.
+    The caller saves. ponytail: never pruned, a few commit ids for each answer; rebind empties it."""
+    rec["declined"] = sorted({*rec.get("declined", ()), *(e["sha"] for e in req["release"]["changes"])})
+
+
+def tapped_now(rec, rid):
+    """The commits a Release now tap on the request `rid` was shown, while its settle step has not acted on it: empty
+    with no such tap. Any other answer releases nothing, so it does not stop a Don't release."""
+    req, value = answered(rid)
+    return {e["sha"] for e in req["release"]["changes"]} if value == NOW and not moved(rec, req) else set()
+
+
+def decline(rec, change):
+    """Finish a saved Don't release on an asked change's own request: that change, and each waiting change the request
+    listed, is unreleased, so no request asks about them again. A Release now tap that reached an older request first
+    (an asked change's own, or the standing one) stands: what that request showed is left to settle_asked or
+    settle_standing. Replayed after a crash from the record alone."""
+    end(change["request"], NOT_RELEASED)
+    outcome, listed = CARRIED.format(n=change["number"]), set(rec["declined"])
+    if rec["standing"] and {c["sha"] for c in rec["changes"] if c["state"] == "held"} <= listed:
+        closed(rec["standing"], outcome)  # closed first, so no tap can land after the next line; settle_standing clears it
+    going = tapped_now(rec, rec["standing"]) if rec["standing"] else set()
+    for c in rec["changes"]:
+        if c is change or c["sha"] not in listed or c["decision"] or c["state"] not in ("asked", "held"):
+            continue
+        if c["state"] == "held" and c["sha"] in going:
+            continue
+        if c["state"] == "asked" and c["request"]:
+            closed(c["request"], outcome)
+            if tapped_now(rec, c["request"]):
+                continue
+            end(c["request"], outcome)  # another answer reached it first: it releases nothing either
+        c.update(state="unreleased", request=None)
+    change.update(state="unreleased", decision=None)
+    if all(c["state"] != "held" for c in rec["changes"]):
+        rec["refused"] = None  # as standing() does when nothing is held: the next request does not say an old refusal
+    save(rec)
+
+
 def settle_asked(repo, rec, change):
     """Act on the answer to one change's request. Each answer is saved as `decision` before it is performed."""
     releasing = RELEASING.format(branch=rec["branch"], base=rec["base"], n=change["number"])
@@ -556,7 +598,7 @@ def settle_asked(repo, rec, change):
     req, value = answered(change["request"])
     if req is not None and value is None:
         return
-    if value == NOW and moved(rec, req):
+    if value in (NOW, DONT) and moved(rec, req):
         decisions.transition(req["id"], ("answered",), "done", outcome=f"Out of date\n{rec['branch']} is the deploy "
                                                                        "branch now. A new request follows.")
         change.update(state="merged", request=None)
@@ -565,14 +607,19 @@ def settle_asked(repo, rec, change):
         change["decision"] = "release"
         save(rec)
         end(req["id"], releasing)
-    elif value == LATER:
+    elif value == DONT:
+        change["decision"] = "dont"
+        remember(rec, req)
+        save(rec)
+        decline(rec, change)
+    elif value == LATER:  # a request made before Don't release was on both requests
         change["decision"] = "hold"
         save(rec)
         hold(repo, rec, change)
     else:
         if req is not None:
             decisions.transition(req["id"], ("answered",), "done",
-                                 outcome="Not understood\nTap Release now or Hold for later.")
+                                 outcome=f"Not understood\nTap {' or '.join(req['choices'][0])}.")
         change.update(state="merged", request=None)
         save(rec)
 
@@ -854,18 +901,18 @@ def decided(repo, rec):
 
 
 def rebind(rec, branch):
-    """The deploy branch configured now. When it changed, a saved release decision and a move a crash cut short were
-    approved for the old one and move nothing: an asked change is asked again, a held one waits for the standing
-    request made for the new branch. The record's branch is the one every saved decision was made for."""
+    """The deploy branch configured now. When it changed, a saved decision (Release now or Don't release) and a move a
+    crash cut short were made for the old one and do nothing: an asked change is asked again, a held one waits for the
+    standing request made for the new branch. The record's branch is the one every saved decision was made for."""
     if rec["branch"] and rec["branch"] != branch:
         for c in rec["changes"]:
-            if c["decision"] == "release":
+            if c["decision"] in ("release", "dont"):
                 c["decision"] = None
                 if c["state"] == "asked":
                     if c["request"]:
                         stale(c["request"], f"Out of date\n{branch} is the deploy branch now. A new request follows.")
                     c.update(state="merged", request=None)
-        rec.update(moving=None, branch=branch)
+        rec.update(moving=None, branch=branch, declined=[])
         save(rec)
     rec["branch"] = branch
 
@@ -894,6 +941,8 @@ def releases():
             for change in rec["changes"]:
                 if change["decision"] == "hold":
                     hold(repo, rec, change)
+                elif change["decision"] == "dont":
+                    decline(rec, change)
             discover(repo, rec)
             for change in rec["changes"]:
                 if change["state"] == "asked" and change["decision"] in (None, "release"):

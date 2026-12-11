@@ -265,5 +265,5 @@ def test_release_requests(cards, monkeypatch):
         # the fixture's patched title is "Make Muster docs a manual"; "answers the agent" is the hint every card has
         text = cards.shown[name].replace("Make Muster docs a manual", "").replace("answers the agent", "")
         assert not re.search(r"muster|the builder", text, re.I), name
-    for label in ("Release now", "Hold for later", "Roll back", "Leave it"):
+    for label in ("Release now", "Don't release", "Roll back", "Leave it"):
         assert any(f"[ {label} ]" in text for text in cards.shown.values()), label

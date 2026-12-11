@@ -7,11 +7,11 @@
 │ • PR #230 Rename the report tab
 │
 │ • Release now: Moves production to main as of PR #231. The deploy starts.
-│ • Hold for later: Nothing is released. It waits with the other held changes.
+│ • Don't release: Nothing is released. This request closes and does not come back for these changes.
 │
 │ Pick one, or type your own answer below. Typing here answers the agent; a thread reply goes to the
 │ coordinator.
 │
-│ [ Release now ]  [ Hold for later ]
+│ [ Release now ]  [ Don't release ]
 │
 │ Your own words: [ … ]

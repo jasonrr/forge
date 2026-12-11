@@ -488,8 +488,14 @@ def merged_and_asked(gh, card, number, title="Export CSV"):
     return changes()[number]["request"]
 
 
+def answer_later(rid):
+    """Hold for later, tapped on a request made before Don't release was on both requests: still open, still taken."""
+    decisions.update(rid, choices=[[release.NOW, release.LATER]])
+    answer(rid, release.LATER)
+
+
 def held(gh, card, number, title="Export CSV"):
-    answer(merged_and_asked(gh, card, number, title), release.LATER)
+    answer_later(merged_and_asked(gh, card, number, title))
     release.releases()
 
 
@@ -533,7 +539,7 @@ def test_a_merged_run_is_enrolled_once_and_asked(shipped):
     [req] = opened("t_1")
     assert req["id"] == change["request"]
     assert req["kind"] == "question" and req["held"] is True
-    assert req["questions"][0]["header"] == "Release" and req["choices"] == [["Release now", "Hold for later"]]
+    assert req["questions"][0]["header"] == "Release" and req["choices"] == [["Release now", "Don't release"]]
     assert req["release"] == {"ask": "release", "repo": "o/r", "branch": "production", "sha": "c7",
                               "changes": [{"number": 7, "title": "Export CSV", "sha": "c7"}]}
     assert req["questions"][0]["text"].startswith("PR #7 is merged into main. Release it to production now?")
@@ -572,7 +578,7 @@ def test_the_request_names_everything_a_release_would_carry(shipped):
 
 def test_hold_for_later_collects_into_one_standing_request(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
-    answer(rid, release.LATER)
+    answer_later(rid)
     release.releases()
     req = decisions.load(rid)
     assert req["status"] == "done" and req["outcome"].startswith("⏸ Held for later")
@@ -733,7 +739,7 @@ def test_a_typed_note_is_not_an_answer(shipped):
     answer(rid, "maybe tomorrow")
     release.releases()
     req = decisions.load(rid)
-    assert req["status"] == "done" and req["outcome"].startswith("Not understood")
+    assert req["status"] == "done" and req["outcome"] == "Not understood\nTap Release now or Don't release."
     release.releases()
     [again] = opened("t_1")
     assert again["id"] != rid and changes()[7] == {**changes()[7], "state": "asked", "request": again["id"]}
@@ -797,7 +803,7 @@ def refusing_compare(gh, times, skip=0):
 
 def test_a_standing_request_that_could_not_be_made_is_made_on_a_later_pass(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
-    answer(rid, release.LATER)
+    answer_later(rid)
     refusing_compare(shipped, 1)
     release.releases()
     assert changes()[7]["state"] == "held" and release.load("o/r")["standing"] is None
@@ -821,7 +827,7 @@ def test_a_standing_request_answered_with_a_note_is_made_again_after_a_failure(s
                                                      ("hold", release.LATER, "⏸ Held for later")])
 def test_a_crash_after_the_decision_was_saved_ends_its_request(shipped, decision, said, outcome):
     rid = merged_and_asked(shipped, "t_1", 7)
-    answer(rid, said)
+    answer_later(rid) if said == release.LATER else answer(rid, said)
     rec = release.load("o/r")
     rec["changes"][0]["decision"] = decision
     release.save(rec)
@@ -832,7 +838,7 @@ def test_a_crash_after_the_decision_was_saved_ends_its_request(shipped, decision
 
 def test_a_pull_request_that_cannot_be_read_does_not_stop_the_repo(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
-    answer(rid, release.LATER)
+    answer_later(rid)
     finished(shipped, "t_2", 8)  # its pull request is unknown to gh: every read fails
     finished(shipped, "t_3", 9, "Import CSV")
     shipped.merge(9, "Import CSV")
@@ -891,7 +897,7 @@ def test_a_crash_between_a_hold_and_its_standing_request_rebuilds_it(shipped):
     held(shipped, "t_1", 7)
     first = release.load("o/r")["standing"]
     rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
-    answer(rid, release.LATER)
+    answer_later(rid)
     decisions.transition(rid, ("answered",), "done", outcome="⏸ Held for later")
     rec = release.load("o/r")
     next(c for c in rec["changes"] if c["number"] == 9).update(state="held", decision=None)
@@ -1229,7 +1235,7 @@ def test_release_now_on_the_rolled_up_request_releases_all_it_listed(shipped):
 
 def test_hold_for_later_on_the_rolled_up_request_makes_one_standing_request_for_both(shipped):
     merged_and_asked(shipped, "t_1", 7)
-    answer(merged_and_asked(shipped, "t_2", 9, "Import CSV"), release.LATER)
+    answer_later(merged_and_asked(shipped, "t_2", 9, "Import CSV"))
     release.releases()
     [req] = releases_open()
     assert req["id"] == release.load("o/r")["standing"] and req["release"]["sha"] == "c9"
@@ -1274,7 +1280,7 @@ def test_a_tap_that_reached_the_standing_request_first_releases_only_what_it_sho
     assert [r["id"] for r in releases_open()] == [changes()[9]["request"]]
 
 
-@pytest.mark.parametrize("said", [release.LATER, release.NOW])
+@pytest.mark.parametrize("said", [release.LATER, release.NOW, release.DONT])
 def test_a_refusal_while_a_newer_request_is_open_is_said_once_and_never_after_a_release(shipped, monkeypatch, said):
     first = merged_and_asked(shipped, "t_1", 7)
     answer(first, release.NOW)
@@ -1288,11 +1294,14 @@ def test_a_refusal_while_a_newer_request_is_open_is_said_once_and_never_after_a_
     assert [r["id"] for r in releases_open()] == [second] and release.load("o/r")["standing"] is None
     assert release.load("o/r")["refused"] == "production has commits main does not"
     shipped.branches["production"] = ["c0"]
-    answer(second, said)
+    answer_later(second) if said == release.LATER else answer(second, said)
     release.releases()
     assert release.load("o/r")["refused"] is None
     if said == release.LATER:
         assert standing_text().startswith("The last release was refused: production has commits main does not.")
+    elif said == release.DONT:  # the next merge's request does not say the refusal again
+        third = merged_and_asked(shipped, "t_3", 11, "Search")
+        assert decisions.load(third)["questions"][0]["text"].startswith("PR #11 is merged into main.")
     else:
         assert [argv for argv, _ in patches(shipped)] == [patch_to("c9")] and changes()[7]["state"] == "deploying"
 
@@ -1324,7 +1333,7 @@ def test_hold_for_later_on_the_newer_of_two_open_requests_closes_the_older(shipp
     monkeypatch.setattr(release, "roll_up", lambda *a, **kw: None)  # the crash: #9's request saved, nothing closed
     second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
     monkeypatch.setattr(release, "roll_up", roll_up)
-    answer(second, release.LATER)  # tapped before a pass finished the roll up
+    answer_later(second)  # tapped before a pass finished the roll up
     release.releases()
     [req] = releases_open()
     assert req["id"] == release.load("o/r")["standing"] and [e["sha"] for e in req["release"]["changes"]] == ["c7", "c9"]
@@ -2779,3 +2788,199 @@ def test_by_branch_is_the_newest_of_what_pulls_names(monkeypatch):
                         lambda repo, branch, env=None: asked.append((repo, branch)) or [{"number": 3}, {"number": 8}])
     assert release.by_branch("o/r", "feat/x") == {"number": 8}
     assert release.by_branch("o/r", None) is None and asked == [("o/r", "feat/x")]
+
+
+# -- Don't release on the request a merge makes (#529) -------------------------------------------------------------
+
+
+def test_dont_release_after_a_merge_closes_it_and_no_request_follows(shipped):
+    first = merged_and_asked(shipped, "t_1", 7)
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")  # it lists #7 too, which waits as held
+    assert decisions.load(rid)["choices"] == [[release.NOW, release.DONT]]
+    answer(rid, release.DONT)
+    for _ in range(3):
+        release.releases()
+        assert releases_open() == [] and release.load("o/r")["standing"] is None
+    req = decisions.load(rid)
+    assert (req["status"], req["outcome"]) == ("done", release.NOT_RELEASED)
+    assert decisions.load(first)["status"] == "stale" and patches(shipped) == []
+    assert [(changes()[n]["state"], changes()[n]["decision"]) for n in (7, 9)] == [("unreleased", None)] * 2
+    newer = merged_and_asked(shipped, "t_3", 11, "Search")  # the next merge lists them, and its release carries them
+    assert [e["sha"] for e in decisions.load(newer)["release"]["changes"]] == ["c7", "c9", "c11"]
+    answer(newer, release.NOW)
+    release.releases()
+    assert [changes()[n]["state"] for n in (7, 9, 11)] == ["deploying"] * 3
+
+
+def test_dont_release_after_a_merge_covers_a_change_a_refused_release_held(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    shipped.untested.add("c7")
+    answer(rid, release.NOW)
+    release.releases()  # refused: held with no Hold for later, and the standing request says why
+    assert changes()[7]["state"] == "held" and release.load("o/r")["standing"]
+    answer(merged_and_asked(shipped, "t_2", 9, "Import CSV"), release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == changes()[9]["state"] == "unreleased" and opened() == []
+
+
+@pytest.mark.parametrize("ended", [False, True])
+def test_a_crash_after_dont_release_was_saved_finishes_it(shipped, monkeypatch, ended):
+    merged_and_asked(shipped, "t_1", 7)
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    answer(rid, release.DONT)
+
+    def crash(at, outcome):
+        if ended:
+            decisions.transition(at, ("answered",), "done", outcome=outcome)
+        raise RuntimeError("crash")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "end", crash)
+        release.releases()
+    assert (changes()[9]["state"], changes()[9]["decision"]) == ("asked", "dont")  # saved before the request ended
+    assert decisions.load(rid)["status"] == ("done" if ended else "answered")
+    release.releases()
+    assert (decisions.load(rid)["status"], decisions.load(rid)["outcome"]) == ("done", release.NOT_RELEASED)
+    assert [(changes()[n]["state"], changes()[n]["decision"]) for n in (7, 9)] == [("unreleased", None)] * 2
+    assert opened() == [] and release.load("o/r")["standing"] is None
+
+
+@pytest.mark.parametrize("saved", [False, True])
+def test_dont_release_for_a_deploy_branch_that_changed_asks_about_the_new_one(shipped, monkeypatch, saved):
+    shipped.branches["staging"] = ["c0"]
+    rid = merged_and_asked(shipped, "t_1", 7)
+    answer(rid, release.DONT)
+    if saved:  # a crash after the answer was saved, then the deploy branch changed
+        with monkeypatch.context() as patch:
+            patch.setattr(release, "decline", lambda rec, change: None)
+            release.releases()
+        assert changes()[7]["decision"] == "dont"
+    config.settings.update(deploy_branch=["o/r=staging"])
+    release.releases()
+    assert decisions.load(rid)["outcome"].startswith("Out of date")
+    new = decisions.load(changes()[7]["request"])
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("asked", None)
+    assert (new["id"] != rid, new["status"], new["release"]["branch"]) == (True, "open", "staging")
+
+
+def test_a_release_tap_that_reached_the_older_request_first_stands_after_dont_release_on_the_newer(shipped, monkeypatch):
+    first = merged_and_asked(shipped, "t_1", 7)
+    answer(first, release.NOW)
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "settle_asked", lambda repo, rec, change: None)  # the tap lands after its settle step
+        second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    rec = release.load("o/r")
+    rec["changes"].reverse()  # the newer one is settled first
+    release.save(rec)
+    answer(second, release.DONT)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("deploying", "unreleased") and opened() == []
+
+
+@pytest.mark.parametrize("ended", [True, False])
+def test_a_release_tap_that_reached_the_standing_request_first_stands_after_dont_release(shipped, monkeypatch, ended):
+    shipped.untested.add("c7")
+    answer(merged_and_asked(shipped, "t_1", 7), release.NOW)
+    release.releases()  # refused: #7 is held, and the standing request asks about it
+    shipped.untested.clear()
+    standing = release.load("o/r")["standing"]
+    answer(standing, release.NOW)
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "settle_standing", lambda repo, rec: None)  # the tap lands after its settle step
+        merged_and_asked(shipped, "t_2", 8, "Search")
+        newest = merged_and_asked(shipped, "t_3", 9, "Import CSV")  # it lists #7 and #8
+    assert [changes()[n]["state"] for n in (7, 8, 9)] == ["held", "held", "asked"]
+    answer(newest, release.DONT)
+    if not ended:  # a crash right after the answer was saved
+        with monkeypatch.context() as patch:
+            patch.setattr(release, "end", lambda rid, outcome: 1 / 0)
+            release.releases()
+        assert decisions.load(standing)["status"] == "answered" and changes()[9]["decision"] == "dont"
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]  # what the tap showed, and nothing newer
+    assert [changes()[n]["state"] for n in (7, 8, 9)] == ["deploying", "unreleased", "unreleased"]
+    assert decisions.load(standing)["outcome"].startswith("🚀 Releasing") and opened() == []
+
+
+def test_a_release_tap_on_the_standing_request_stands_when_the_newer_request_lists_less(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    rec = release.load("o/r")
+    rec["changes"].append({**rec["changes"][0], "card": "t_x", "number": 5, "sha": "c5", "title": "Hand release",
+                           "merged_at": "2000-01-01T00:00:00Z"})  # held, and on no list: production has it already
+    release.save(rec)
+    answer(release.load("o/r")["standing"], release.NOW)
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "settle_standing", lambda repo, rec: None)  # the tap lands after its settle step
+        newer = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    answer(newer, release.DONT)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("deploying", "unreleased") and opened() == []
+
+
+@pytest.mark.parametrize("said", [release.LATER, release.DONT, "maybe tomorrow"])
+def test_another_answer_on_an_older_request_does_not_stop_dont_release_on_the_newer(shipped, monkeypatch, said):
+    first = merged_and_asked(shipped, "t_1", 7)
+    answer(first, said)
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "settle_asked", lambda repo, rec, change: None)  # the answer lands after its settle step
+        second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    rec = release.load("o/r")
+    rec["changes"].reverse()  # the newer one is settled first
+    release.save(rec)
+    answer(second, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == changes()[9]["state"] == "unreleased" and opened() == []
+    assert decisions.load(first)["status"] == "done"
+
+
+@pytest.mark.parametrize("said", [release.DONT, "maybe tomorrow"])
+def test_another_answer_on_the_standing_request_does_not_stop_dont_release_on_the_newer(shipped, monkeypatch, said):
+    held(shipped, "t_1", 7)
+    standing = release.load("o/r")["standing"]
+    answer(standing, said)
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "settle_standing", lambda repo, rec: None)  # the answer lands after its settle step
+        newer = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    answer(newer, release.DONT)
+    release.releases()
+    assert changes()[7]["state"] == changes()[9]["state"] == "unreleased" and opened() == []
+    assert decisions.load(standing)["status"] == "done" and release.load("o/r")["standing"] is None
+
+
+def test_dont_release_closes_a_standing_request_a_crash_left_open(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    standing = release.load("o/r")["standing"]
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "roll_up", lambda *a, **kw: None)  # the crash: #9's request saved, nothing closed
+        newer = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    answer(newer, release.DONT)
+    release.releases()
+    assert decisions.load(standing)["outcome"] == "Out of date\nThe request for PR #9 carries it now."
+    assert changes()[7]["state"] == changes()[9]["state"] == "unreleased" and opened() == []
+
+
+def test_dont_release_on_the_newer_of_two_open_requests_closes_the_older(shipped, monkeypatch):
+    first = merged_and_asked(shipped, "t_1", 7)
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "roll_up", lambda *a, **kw: None)  # the crash: #9's request saved, nothing closed
+        second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    rec = release.load("o/r")
+    rec["changes"].reverse()  # the newer one is settled first
+    release.save(rec)
+    answer(second, release.DONT)
+    release.releases()
+    assert decisions.load(first)["status"] == "stale" and opened() == []
+    assert changes()[7]["state"] == changes()[9]["state"] == "unreleased"
+
+
+def test_dont_release_on_an_older_request_leaves_the_newer_one_open(shipped, monkeypatch):
+    first = merged_and_asked(shipped, "t_1", 7)
+    answer(first, release.DONT)
+    with monkeypatch.context() as patch:
+        patch.setattr(release, "settle_asked", lambda repo, rec, change: None)  # the tap lands after its settle step
+        second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    release.releases()
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("unreleased", "asked")
+    assert [r["id"] for r in opened()] == [second]
