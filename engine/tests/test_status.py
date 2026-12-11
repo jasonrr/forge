@@ -459,3 +459,21 @@ def test_a_state_check_that_raises_still_returns_the_entry(home, monkeypatch):
     monkeypatch.setattr(states, "check", boom)
     run = one(cid)
     assert run["run_state"] is None and run["problem"] is None
+
+
+def test_a_run_is_dated_no_earlier_than_its_last_state_move(home):
+    cid = working_run()
+    folder = progress.activity(cid)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "review").write_text("u")
+    old = time.time() - 8 * 86400
+    for file in folder.iterdir():
+        os.utime(file, (old, old))
+    since = time.time()
+    states.write_state(cid, since=since)
+    assert one(cid)["updated_at"] == int(since)
+
+
+def test_moved_at_is_zero_for_a_run_with_no_state_dict():
+    assert status.moved_at({}) == 0 and status.moved_at({"state": "launched"}) == 0
+    assert status.moved_at({"state": {"since": 1234.9}}) == 1234

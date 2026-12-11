@@ -1197,6 +1197,18 @@ def test_revising_to_merged_outside(revising_run):
     merged_outside(revising_run)
 
 
+@walks("stopped", "merged")
+def test_stopped_to_merged_outside(stopped, monkeypatch):
+    github(stopped, monkeypatch)
+    card = stopped["card"]
+    assert release.pr_of(card, runs.load(card)) == PR  # its draft
+    stopped["gh"].prs[PR]["isDraft"] = True
+    now = time.time()
+    monkeypatch.setattr(states.time, "time", lambda: now + 600 - now % 600)  # a stopped run reads GitHub every tenth minute
+    merged_outside(stopped)
+    assert not [r for r in builds(stopped) if r["status"] in ("open", "answered")]
+
+
 @walks("merging", "finished")
 def test_merging_to_finished(recommended_run):
     from tests.test_moves_requests import test_a_merge_its_refusal_check_stops_ends_finished as walk

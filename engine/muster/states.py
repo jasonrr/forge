@@ -50,7 +50,8 @@ STATES = [
         # a role that revises after a send back and ends blocked: the run card stays done and a wait card asks the human
         {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("human", "agent"),
          "change": ("none",)}),
-    row("stopped", None, None, {"kind": PIPE, "card": ("blocked",), "step": ("stopped",)}),
+    row("stopped", None, None, {"kind": PIPE, "card": ("blocked",), "step": ("stopped",),
+                                "build": tuple(b for b in FACTS["build"] if b != "merged")}),
     row("recorded", None, None, unbuilt=385),
     row("dismissed", None, None, {"kind": ("P", "D"), "card": ("done",), "step": ("left",)}),
     row("deciding-merge", "agent", 600,
@@ -68,7 +69,8 @@ STATES = [
         {"kind": ("P",), "card": ("ready",), "step": ("build",), "build": ("executing", "queued"), "change": ("none",)}),
     row("merged", "human", None,
         {"card": HELD, "step": AFTER, "build": ("merged",), "change": ("none",)},
-        {"card": HELD, "step": AFTER, "change": ("waiting", "rolled-back")}),
+        {"card": HELD, "step": AFTER, "change": ("waiting", "rolled-back")},
+        {"kind": PIPE, "card": ("blocked",), "step": ("stopped",), "build": ("merged",)}),  # a stopped run's draft merged by hand (#499)
     row("not-released", None, None, {"card": HELD, "step": AFTER, "change": ("unreleased",)}),
     # twice release.DEPLOY_WAIT: the release pass has its own limit first, so this tells only when that pass itself is not running
     row("releasing", "engine", 7200, {"card": HELD, "step": AFTER, "change": ("deploying",)}),
@@ -147,6 +149,7 @@ MOVES = [
     ("finished-skipped", "merged", MERGED_OUTSIDE),
     ("revising", "merged", MERGED_OUTSIDE),
     ("recommended", "merged", MERGED_OUTSIDE),
+    ("stopped", "merged", MERGED_OUTSIDE),
     ("finished", "gone", "The cleanup pass's own rules."),
     ("finished-skipped", "gone", "The cleanup pass's own rules."),
     ("stopped", "gone", "The cleanup pass's own rules."),
@@ -817,6 +820,7 @@ def settle(card, cards):
 
 
 ASKS = ("recommended", "finished", "finished-skipped", "revising")  # stored states whose pull request outside() reads
+ENDED_ASKS = ("stopped",)  # end states whose pull request can still merge by hand: read at the slow cadence only (#499)
 OUTSIDE = "outside muster"  # in the text of each problem outside() records
 
 
@@ -824,14 +828,17 @@ def outside(card, cards):
     """Changes no step of muster's made, read once a flush (design: "Changes no step made"). The run card archived by
     hand is the move any > gone. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
     request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem, and the stored state stays; it is
-    cleared once the pull request is open again. cards: board(), read once per flush."""
+    cleared once the pull request is open again. An end state is skipped, except one of ENDED_ASKS (a stopped run whose
+    draft a person merged, #499): read every tenth minute, and only a merge acts (its draft closed is how it ends).
+    cards: board(), read once per flush."""
     from . import cards as cards_  # lazy: see told_path; renamed, the parameter is cards
     from . import core, pulls, release, runs
 
     state = stored(card)
     if state is None or state.get("name") is None:
         return  # no stored state, or unread
-    if next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
+    ended = state["name"] in ENDED_ASKS
+    if not ended and next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
         return  # an end state (a name no row has is not one)
     if (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
         try:  # confirmed by one read of the card itself: gone is an end, and a board read can miss a card
@@ -845,13 +852,13 @@ def outside(card, cards):
         return  # a move cut off: settle finishes it first
     run = runs.load(card)
     queued = state["name"] == "merging" and facts(read(card, cards))["build"] == "queued"  # never during a Merge tap
-    url = release.pr_of(card, run) if state["name"] in ASKS or queued else None
+    url = release.pr_of(card, run) if state["name"] in ASKS + ENDED_ASKS or queued else None
     if not url:
         return
     now = time.time()
     # ponytail: one gh call a flush for a recommended run, and for the others in their first hour; then every tenth
-    # minute. A webhook would be the upgrade.
-    if state["name"] not in ("recommended", "merging") and now - state["since"] >= 3600 and int(now // 60) % 10:
+    # minute, and for an ended run always every tenth minute; a queued merge is read each flush. A webhook would be the upgrade.
+    if (ended or state["name"] not in ("recommended", "merging") and now - state["since"] >= 3600) and int(now // 60) % 10:
         return
     try:
         found = pulls.of_branch(run["repo"], run["launch"]["branch"])
@@ -872,6 +879,8 @@ def outside(card, cards):
                 clear(card, "refused", OUTSIDE)
         elif queued:
             queue_ended(card, mine)
+        elif ended:
+            return  # a stopped run's draft closed, or a newer pull request: the run is meant to end
         elif newest["number"] != number:
             problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is "
                                      "on the branch; archive the run")
