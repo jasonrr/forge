@@ -40,3 +40,8 @@ No new MOVES row.
 ## Open questions
 
 None. Approved 2026-12-11: reuse the held question, Stop archives the run card, the two extra buttons cut, and no orchestrator first for a handback.
+
+## Deviations
+
+- T1 commit 11905dd — deviation: the handback branch (revising > asking) got the request in T1 too; answer_blocked ends a request stale when the run left asking (a prompt typed in the pane), so cleanup is never blocked; the retry copy's id is a hash of the original id plus "-retry" (the 16-hex id format) — not fixed: none
+- T2 commit d7d299a — deviation: review fixes in the same commit: run.json carries blocked_request: true while a Blocked request is not ended, so the flush reads decisions only for such a run; a tapped Stop archives from asking, working or revising; typed "Stop" is typed into the pane (partial tells a tap from text); an answer already typed ends "Sent", not stale. No test runs the real type_prompt for a non-pipeline coder (the only pane fake is the pipeline walk's): the crash-resume test fakes the multiplexer and launcher.seen — not fixed: none
