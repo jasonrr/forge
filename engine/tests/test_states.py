@@ -310,6 +310,17 @@ def test_review_is_due_with_a_review_file_unless_resolved(home):
     assert facts_of(cid)["review"] == "none"
 
 
+def test_review_is_not_due_once_cleanup_recorded_the_merge_of_a_run_with_no_topic(home):
+    """#501: a run with no conversation file has its merge recorded in its activity folder (progress.mark_resolved)."""
+    cid = piped()
+    d = progress.activity(cid)
+    d.mkdir(parents=True)
+    (d / "review").write_text("")
+    assert facts_of(cid)["review"] == "due"
+    progress.mark_resolved(cid, 1)
+    assert facts_of(cid)["review"] == "none"
+
+
 def test_revising(home):
     cid = piped()
     d = progress.activity(cid)

@@ -334,6 +334,19 @@ def test_a_role_run_is_locked_in_and_the_old_builder_is_not(home):
     assert (one(OLD)["locked_in"], one(OLD)["role"]) == (False, None)
 
 
+def test_an_old_builder_run_whose_merge_cleanup_recorded_prints_finished(home):
+    """#501: the row Home reads. No run state, no topic; cleanup recorded the merge."""
+    card(OLD, "done")
+    adhoc_run(OLD)
+    progress.launched(OLD, runs.run_dir(OLD), "x")
+    progress.touch(OLD, "review", "https://github.com/jasonrr/forge/pull/70")
+    assert one(OLD)["state"] != "finished"
+    progress.mark_resolved(OLD, time.time())
+    run = one(OLD)
+    assert (run["run_state"], run["actor"], run["why"]) == (None, None, None)
+    assert (run["state"], run["text"]) == ("finished", "✅ Finished · PR #70 merged")
+
+
 def test_an_issue_run_is_read_from_intake(home):
     card("t_220")
     issue_run("t_220")

@@ -181,6 +181,31 @@ def test_finished_only_once_the_work_resolved():
     assert state(ref={"state": "closing", "resolved_at": 5})[1] == "✅ Finished · PR #9 merged"
 
 
+def test_a_run_with_no_topic_reads_finished_once_cleanup_recorded_the_merge():
+    """#501: with topics off a run has no conversation file; cleanup records the merge in its activity folder."""
+    launched()
+    at("review", NOW - 600, "https://github.com/o/r/pull/9")
+    assert progress.resolved_at(L) is None and state()[0] != "finished"
+    progress.mark_resolved(L, 5)
+    assert progress.resolved_at(L) == 5
+    assert state() == ("finished", "✅ Finished · PR #9 merged", True)
+    assert progress.resolved_at(L, {"state": "closing", "resolved_at": 7}) == 7  # a topic's own time wins
+
+
+def test_the_resolved_record_makes_a_missing_activity_folder():
+    assert not progress.activity(L).is_dir()
+    progress.mark_resolved(L, 5)
+    assert progress.resolved_at(L) == 5
+
+
+def test_the_reviewed_pull_request_is_read_from_the_review_record():
+    assert progress.reviewed_pr(L) is None
+    at("review", NOW - 600, "https://github.com/o/r/pull/9")
+    assert progress.reviewed_pr(L) == 9
+    at("review", NOW - 60, "")
+    assert progress.reviewed_pr(L) is None
+
+
 def test_a_resolved_runs_final_line_is_history_and_points_at_its_activate_card():
     launched()
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
