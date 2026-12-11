@@ -259,7 +259,7 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
      install, update or deploy docs. Every new setting, script or cron entry, hook, migration, dependency, and every
      change the gateway loads (a restart) needs a step; each step says who runs it; Verify live and Rollback are
      there. A missing or wrong section is a send-back, unless you correct a small gap in your own handoff and say so
-     in the review.
+     in the review. On a run with `"locked_in": true` it is never a send-back: write the steps in your own handoff.
    - Write the activation handoff to a file (at most 1500 characters): Merge triggers, Steps, Who, Verify live and
      Rollback, as checked, marking what you verified yourself apart from what the agent claims; or `none: <why>`
      only when there is nothing to run or check. Muster puts it on an Activate card when the change merges.
@@ -280,6 +280,10 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
    - Choose exactly one: `merge` (the change is right and checks pass), `send-back` (concrete revisions
      are needed; write them as actionable instructions to a separate feedback file), or `nothing`
      (leave the pull request as it is, for a stated reason). "Review X" is not a recommendation.
+   - For a run with `"locked_in": true`, the feedback file asks only for what the coder can do while shut in: a
+     change to files in its worktree, and commands that need no network, no Hermes and no GitHub login. The
+     coder cannot edit the pull request (title, body, labels) and cannot run a check that needs Hermes. CI is
+     the check with Hermes: read its result yourself, and do not ask the coder to run it.
    - Record it, using the head sha you reviewed:
 
      ```bash

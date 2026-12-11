@@ -14,7 +14,21 @@ import pytest
 from muster import hermes_private
 
 HERMES = Path(os.environ.get("HERMES_AGENT_DIR") or Path.home() / ".hermes" / "hermes-agent")
-pytestmark = pytest.mark.skipif(not HERMES.is_dir(), reason=f"no Hermes checkout at {HERMES}")
+
+
+def readable(path):
+    """True when the folder can be listed. A hidden folder exists, but listing it raises PermissionError."""
+    try:
+        os.listdir(path)
+    except OSError:
+        return False
+    return True
+
+
+@pytest.fixture(autouse=True)
+def _needs_hermes(request):
+    if request.function is not test_readable_is_false_for_a_folder_that_cannot_be_listed and not readable(HERMES):
+        pytest.skip(f"no readable Hermes checkout at {HERMES}")
 
 
 def params(path, name):
@@ -137,3 +151,15 @@ def test_the_telegram_file_send_shell_send_document_relies_on_is_unchanged():
 def test_the_redactor_send_document_uses_still_takes_force():
     assert params("agent/redact.py", "redact_sensitive_text")[0][0] == "text"
     assert "force" in params("agent/redact.py", "redact_sensitive_text")[1]
+
+
+def test_readable_is_false_for_a_folder_that_cannot_be_listed(tmp_path):
+    folder = tmp_path / "hidden"
+    folder.mkdir()
+    os.chmod(folder, 0)
+    try:
+        assert readable(folder) is False
+    finally:
+        os.chmod(folder, 0o700)
+    assert readable(tmp_path) is True
+    assert readable(tmp_path / "missing") is False

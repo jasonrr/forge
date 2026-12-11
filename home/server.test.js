@@ -9,6 +9,14 @@ import { tracks, homeRow } from "../herdr/mods/forge/model.js";
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const mk = (f) => createApp({ core: f.core, A: f.A, auto: false, script: "/x/dev-loop.sh" });
 
+// #363: a sandbox may forbid a local port. Only EPERM and EACCES mean "cannot"; any other error fails loudly.
+const noPort = await new Promise((resolve, reject) => {
+  const s = net.createServer();
+  s.once("error", (e) => (e.code === "EPERM" || e.code === "EACCES" ? resolve(true) : reject(e)));
+  s.listen(0, "127.0.0.1", () => s.close(() => resolve(false)));
+});
+const portless = { skip: noPort && "no local port can be opened here (a sandbox); CI runs this test" };
+
 test("esc escapes the five characters", () => {
   assert.equal(esc('<a href="x">&\''), "&lt;a href=&quot;x&quot;&gt;&amp;&#39;");
 });
@@ -114,7 +122,7 @@ test("no multiplexer: the page says so", async () => {
 
 const app = async (req) => (req.path === "/nope" ? { status: 404, body: "no" } : { status: 200, body: "ok" });
 
-test("serve: one server on 127.0.0.1 behind the lock", async () => {
+test("serve: one server on 127.0.0.1 behind the lock", portless, async () => {
   const s = await serve({ port: 0, allow: [], origin: "", app });
   try {
     assert.equal(s.servers.length, 1);
@@ -128,7 +136,7 @@ test("serve: one server on 127.0.0.1 behind the lock", async () => {
   } finally { await s.close(); }
 });
 
-test("serve: a tailnet port that needs a login from the allow list", async () => {
+test("serve: a tailnet port that needs a login from the allow list", portless, async () => {
   const s = await serve({ port: 0, allow: ["Me@Example.com"], origin: "https://m.example.ts.net:8802", app });
   try {
     assert.equal(s.servers.length, 2);
@@ -139,7 +147,7 @@ test("serve: a tailnet port that needs a login from the allow list", async () =>
   } finally { await s.close(); }
 });
 
-test("serve: a target that is not a URL answers 400 and the server stays up", async () => {
+test("serve: a target that is not a URL answers 400 and the server stays up", portless, async () => {
   const s = await serve({ port: 0, allow: [], origin: "", app });
   try {
     const p = s.servers[0].address().port;
