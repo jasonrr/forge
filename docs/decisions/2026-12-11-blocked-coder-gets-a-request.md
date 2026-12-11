@@ -1,0 +1,41 @@
+# A blocked coder gets a request
+
+## Problem
+
+Issue #436, seen twice in real use (run cards t_7a9b7ff8 on 2026-12-08, t_d17d8979 on 2026-12-11). A role run whose coder writes `BLOCKED.md` and stops gets only a wait card, with its text cut after the first line, and no request:
+
+- a small job (`muster launch --brief --role coder`): `adhoc.deliver`, the idle branch, `working > asking` with "The agent has been idle for 10 minutes and is not finished: the coder is blocked: <first line>";
+- a handback coder after a send-back: `adhoc.deliver`, the done branch, `revising > asking` with "The coder is blocked: <first line>".
+
+`muster status --json` lists no request, both Homes draw the row with no Answer block, and `muster reply` refuses ("not a Full access run"). The human can only type into the pane. At auto or yolo a pipeline run's orchestrator is not asked.
+
+## Chosen approach
+
+Reuse, no new kind, no new process:
+
+- **Request kind: `question`, `held: True`**, as `pipeline.stop` and `release` make it, with the header `Blocked`. The inbox, `muster decisions` and both Homes' Answer block already draw and answer it; its owner reads the answer on the flush.
+- **Text:** the whole note, read by `pipeline.blocked_note` (its labelled lines Doing, Stuck on, Need, Tried, else every line; redacted by `decisions.redact`, capped as today), after one line naming the run. The wait card's own text is unchanged.
+- **Answers:** free text (the note field, as the pipeline's "type a hint instead of tapping"), and one option, **Stop**.
+- **Made in the same move** that opens the wait today (`working > asking`, `revising > asking`), only when `BLOCKED.md` exists; an idle run with no note keeps today's wait alone.
+- **The answer, read by `adhoc` on the flush** (as `pipeline.act` reads its held question):
+  - **Text:** muster types it into the agent's pane as the human's words (`decisions.type_prompt`, with its delivery evidence), then the existing move `asking > working` (a first build) or `asking > revising` (a handback), whose rule says "the answer is the human's own words". The request ends done, and the wait closes as today. A send that does not arrive (the agent is busy or gone) leaves a new copy of the request with the reason on top, as a send-back's retry does (PR #498).
+  - **Stop:** the run card is archived: the existing move `any > gone`. Nothing is merged or sent; cleanup takes the run as for any archived run.
+- **Pipeline run at auto or yolo** (a handback coder after a send-back): the request is made with `holder: "orchestrator"` through `pipeline.holds` and handed to the run's own agent through `pipeline.orchestrated`, as for a blocked task; the human gets it when the orchestrator does not answer. A small job has no orchestrator: the human gets it at once.
+
+**Choices that need the human's yes:**
+1. Reusing the held `question` kind (no new kind).
+2. Stop = archive the run card (`any > gone`). The pipeline's `asking > stopped` does not fit here: the `stopped` row asks for a pipeline at step `stopped`.
+
+No new MOVES row.
+
+**Proof:** a walk drives a small job whose coder writes `BLOCKED.md` and stops: one open held question with the whole note, an answer typed, the text reaches the pane (delivery evidence), the stored state is `working`. One more case each: a handback (`asking > revising`), Stop (`gone`), and a yolo pipeline handback whose request goes to the orchestrator first. Closes #436 only when the first passes.
+
+## Cut and why
+
+- Retry with a hint / Publish as it is (in #436's wish list): the typed answer is the hint, and "publish as it is" is a choice the human can type. Fewer options, one path.
+- A change to the wait card's text: the request carries the whole note.
+- `muster reply` for a Sandboxed run: the request is the one way in, as for every other Sandboxed question.
+
+## Open questions
+
+None, once the two choices above have a yes.
