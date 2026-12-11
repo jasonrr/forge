@@ -826,3 +826,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Comparing stored and read state in conftest found a real step with no move (adhoc.stalled opening a wait card) and a sweep that changed records under a stored state (inbox.stale on a closed pull request) → the compare is worth its cost; plan a human decision for each record change outside a move.
 - A human's rule put in one caller (inbox.stale) missed the other caller of the same check (gateway's obsolete) → put a rule in the shared function every caller routes through, and grep callers before you place it.
 - A flush step that reads the stored state, then calls GitHub, then moves, races a tap that finishes in between → re-read the stored state under the run's lock after any slow outside call and act only when it is unchanged.
+
+## home-shows-the-engine-answer (PR #497, 2026-12-11)
+
+- A rule that drops a run from its worktree when the track has no pull request → a Sandboxed run's bot-made pull request is in no list Home reads (the merged search is `--author @me`), so the merged run lost its worktree and showed twice; test a track rule with an empty PR list, not only with the PR present.
+- A plan's "delete the lookup" without walking what the lookup also fed → runMerged also fed the merged rows that hid old-builder runs (#501) and the Done row of a late hand merge (#500); list each consumer of a deleted source in the plan.
