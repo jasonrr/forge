@@ -3,6 +3,7 @@ import contextlib
 import json
 import os
 import sqlite3
+import subprocess
 import time
 
 import pytest
@@ -244,7 +245,7 @@ def test_a_run_has_a_release_key_that_is_null_until_it_merged_in_a_repo_that_dep
     monkeypatch.setattr(release, "of", lambda run_card: None)
     pipeline_run(PIPE)
     run = one(PIPE)
-    assert list(run)[-8] == "release" and run["release"] is None
+    assert list(run)[-9] == "release" and run["release"] is None
 
 
 def test_a_released_run_carries_its_release(home, monkeypatch):
@@ -397,7 +398,7 @@ def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
 def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
-    assert list(run)[-7:] == ["run_state", "problem", "actor", "why", "kind", "reply", "problems"]
+    assert list(run)[-8:] == ["run_state", "problem", "actor", "why", "kind", "reply", "problems", "worktree_own"]
 
 def test_a_covered_run_says_who_acts_and_why(home):
     cid = working_run()
@@ -459,3 +460,55 @@ def test_a_state_check_that_raises_still_returns_the_entry(home, monkeypatch):
     monkeypatch.setattr(states, "check", boom)
     run = one(cid)
     assert run["run_state"] is None and run["problem"] is None
+
+
+def real_worktree(tmp_path):
+    """A real clone with a linked worktree on feat/x at tmp_path/wt. Returns (clone, worktree, the worktree's git dir)."""
+    main, wt = tmp_path / "clone", tmp_path / "wt"
+    subprocess.run(["git", "init", "-q", "-b", "main", str(main)], check=True)
+    subprocess.run(["git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty", "-m", "i"],
+                   check=True)
+    subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", "-b", "feat/x", str(wt)], check=True)
+    return main, wt.resolve(), main / ".git" / "worktrees" / "wt"
+
+
+def test_worktree_own_is_true_only_when_the_worktree_s_card_mark_names_the_run(home, tmp_path):
+    _, wt, git_dir = real_worktree(tmp_path)
+    assert status.worktree_own("t_a", str(wt)) is False  # no mark: a worktree no run made
+    core.save_json(git_dir / launcher.OWNER_FILE, {"owner": "t_a", "branch": "feat/x"})  # a launch's mark
+    assert status.worktree_own("t_a", str(wt)) is True
+    assert status.worktree_own("t_b", str(wt)) is False
+    (git_dir / launcher.OWNER_FILE).unlink()
+    (git_dir / core.CARD_FILE).write_text(json.dumps({"card": "t_b", "kind": "full-access"}))  # a Full access run's mark
+    assert status.worktree_own("t_b", str(wt)) is True
+    assert status.worktree_own("t_a", str(wt)) is False
+    (git_dir / core.CARD_FILE).write_text('{"card": "t_')  # a torn mark names no card
+    assert status.worktree_own("t_b", str(wt)) is False
+    assert status.worktree_own("t_a", str(tmp_path / "gone")) is False
+    assert status.worktree_own("t_a", None) is False
+
+
+def test_worktree_own_gives_its_git_call_a_short_limit(home, tmp_path, monkeypatch):
+    """Home polls status: a worktree whose git hangs (a dead mount, a lock) costs at most OWN_WAIT s, then reads false."""
+    _, wt, _ = real_worktree(tmp_path)
+    seen = []
+
+    def hung(path):
+        seen.append(core.LIMIT.get())
+        raise core.CommandError("git -C x: no answer in 5 s")
+
+    monkeypatch.setattr(launcher, "owner_of", hung)
+    assert status.worktree_own("t_a", str(wt)) is False
+    assert seen == [status.OWN_WAIT] and status.OWN_WAIT <= 5
+
+
+def test_a_new_worktree_on_the_reused_branch_name_is_not_the_old_run_s(home, tmp_path):
+    """#504: the old run's worktree is removed, and a new one is made at the same path on the same branch."""
+    main, wt, git_dir = real_worktree(tmp_path)
+    full_access_run(FULL, tree=str(wt))
+    (git_dir / core.CARD_FILE).write_text(json.dumps({"card": FULL, "kind": "full-access"}))
+    assert one(FULL)["worktree_own"] is True
+    subprocess.run(["git", "-C", str(main), "worktree", "remove", "--force", str(wt)], check=True)
+    subprocess.run(["git", "-C", str(main), "worktree", "add", "-q", str(wt), "feat/x"], check=True)
+    assert one(FULL)["worktree_own"] is False
+    assert list(one(FULL))[-2:] == ["problems", "worktree_own"]

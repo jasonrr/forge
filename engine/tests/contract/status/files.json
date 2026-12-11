@@ -27,7 +27,8 @@
       "why": "a question waits for you",
       "kind": "sandboxed",
       "reply": false,
-      "problems": []
+      "problems": [],
+      "worktree_own": false
     },
     {
       "card": "t_c0b1c2d3",
@@ -54,7 +55,8 @@
       "why": null,
       "kind": "sandboxed",
       "reply": false,
-      "problems": []
+      "problems": [],
+      "worktree_own": false
     },
     {
       "card": "t_f0a1b2c3",
@@ -81,7 +83,8 @@
       "why": "the agent stopped and waits for your message · 1 of 4 tasks done",
       "kind": "full-access",
       "reply": true,
-      "problems": []
+      "problems": [],
+      "worktree_own": false
     }
   ],
   "requests": [
