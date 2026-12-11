@@ -123,7 +123,8 @@ MOVES = [
     ("revising", "finished", "The agent was nudged once and stopped again with no new commit, at the head sent back: it "
                              "judged nothing needs to change. After: a review card for that same head, and no revision "
                              "is due."),
-    ("revising", "asking", "The role ended its turn with a blocked note."),
+    ("revising", "asking", "The role ended its turn with a blocked note, or a stalled revision's nudge was not delivered "
+                           "and adhoc.stalled opened a wait card."),
     ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
                            "revision. After: the note's wait card is closed."),
     ("merging", "merged", "GitHub says merged, read back. After: the request is done; the Activate card exists when "
