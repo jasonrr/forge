@@ -77,6 +77,9 @@ STATES = [
     row("not-live", "human", None, {"card": HELD, "step": AFTER, "change": ("not-live",)}),
 ]
 
+MERGED_OUTSIDE = ("The pull request was merged outside muster (states.outside reads GitHub). After: its open build request is "
+                  "stale and a done one reads merged.")
+
 # (from, to, the rule: when the move is allowed and what is true after it). A move that is not here is illegal.
 # The live check does not check moves: that needs a stored last state (issue #388). Tests and the manual read this.
 MOVES = [
@@ -139,6 +142,10 @@ MOVES = [
     ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
     ("not-released", "gone", "The cleanup pass's own rules."),
     ("live", "gone", "The cleanup pass's own rules."),
+    ("finished", "merged", MERGED_OUTSIDE),
+    ("finished-skipped", "merged", MERGED_OUTSIDE),
+    ("revising", "merged", MERGED_OUTSIDE),
+    ("recommended", "merged", MERGED_OUTSIDE),
     ("finished", "gone", "The cleanup pass's own rules."),
     ("finished-skipped", "gone", "The cleanup pass's own rules."),
     ("stopped", "gone", "The cleanup pass's own rules."),
@@ -615,14 +622,16 @@ def problem(card, kind, text, redo=None):
             core.log("states", f"{card} {kind}: {error}")
 
 
-def clear(card, kind):
-    """Remove the run problems of one kind, and their keys from told(): the same problem again is told again."""
+def clear(card, kind, suffix=""):
+    """Remove the run problems of one kind (whose text ends with suffix), and their keys from told(): the same problem
+    again is told again."""
     from . import runs  # lazy: see told_path
 
     with lock(card):
         found = runs.load(card).get("problems") or []
-        if gone := {f"problem:{kind}:{p['text']}" for p in found if p["kind"] == kind}:
-            runs.save_key(card, "problems", [p for p in found if p["kind"] != kind])
+        if gone := {f"problem:{kind}:{p['text']}" for p in found
+                if p["kind"] == kind and p["text"].endswith(suffix)}:
+            runs.save_key(card, "problems", [p for p in found if not (p["kind"] == kind and p["text"].endswith(suffix))])
             if kept := told(card) - gone:
                 told_path(card).write_text("".join(k + "\n" for k in sorted(kept)))
             else:
@@ -661,6 +670,60 @@ def settle(card, cards):
             clear(card, "differs")
     except launcher.LaunchFailure:
         return
+
+
+ASKS = ("recommended", "finished", "finished-skipped", "revising")  # stored states whose pull request outside() reads
+OUTSIDE = "outside muster"  # the end of the text of a problem outside() records
+
+
+def outside(card, cards):
+    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). The run card archived by
+    hand is the move any > gone. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
+    request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem, and the stored state stays; it is
+    cleared once the pull request is open again. cards: board(), read once per flush."""
+    from . import cards as cards_  # lazy: see told_path; renamed, the parameter is cards
+    from . import core, pulls, release, runs
+
+    state = stored(card)
+    if state is None or state.get("name") is None or state.get("next") is not None:
+        return  # no stored state, unread, or a move cut off: settle finishes it first
+    if next(s["actor"] for s in STATES if s["name"] == state["name"]) is None:
+        return  # an end state
+    if (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
+        try:  # confirmed by one read of the card itself: gone is an end, and a board read can miss a card
+            archived = cards_.status(card) == "archived"
+        except core.CommandError:
+            archived = False  # unknown to the board: not a hand Archive
+        if archived:
+            move(card, "gone")
+        return
+    run = runs.load(card)
+    url = release.pr_of(card, run) if state["name"] in ASKS else None
+    if not url:
+        return
+    now = time.time()
+    # ponytail: one gh call a flush for a recommended run, and for the others in their first hour; then every tenth
+    # minute. A webhook would be the upgrade.
+    if state["name"] != "recommended" and now - state["since"] >= 3600 and int(now // 60) % 10:
+        return
+    try:
+        found = pulls.of_branch(run["repo"], run["launch"]["branch"])
+    except core.CommandError:
+        return  # GitHub unread: the next flush asks again
+    number = int(url.rstrip("/").rsplit("/", 1)[-1])
+    mine = next((p for p in found if p["number"] == number), None)
+    if mine is None:
+        return
+    newest = max(found, key=lambda p: p["number"])
+    if mine["state"] == "MERGED":
+        move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
+             ["note_merged"])
+    elif mine["state"] == "CLOSED":
+        problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}")
+    elif newest["number"] != number:
+        problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}")
+    else:
+        clear(card, "refused", OUTSIDE)
 
 
 def adopt(card):

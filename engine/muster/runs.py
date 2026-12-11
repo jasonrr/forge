@@ -407,6 +407,10 @@ def flush(args=None):
                     states.settle(card, board())
                 except Exception as error:  # noqa: BLE001 - the state work never stops a flush
                     log(f"{card} settle: {error}")
+                try:  # a hand Archive, or the pull request merged or closed on GitHub
+                    states.outside(card, board())
+                except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush
+                    log(f"{card} outside: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
                 # can still be sent back, so its files are what queues work again.
                 events.drain(directory)

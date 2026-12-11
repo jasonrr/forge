@@ -1164,7 +1164,37 @@ def test_a_run_is_stuck_at_its_state_s_limit_and_not_a_second_before(name, reque
 def test_any_to_gone_by_hand(br):
     assert state_of(br["card"]) == "working"
     core.kanban("archive", br["card"])  # the human archives the run card
-    assert state_of(br["card"]) == "gone"
+    runs.flush()
+    assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
+
+
+def merged_outside(p):
+    from tests.test_github_walk import hand_merge  # lazy: that module imports this one
+
+    hand_merge(p["gh"])
+    runs.flush()
+    assert state_of(p["card"]) == "merged" and states.stored(p["card"])["name"] == "merged"
+
+
+@walks("finished", "merged")
+def test_finished_to_merged_outside(ship):
+    finished_run(ship)
+    merged_outside(ship)
+
+
+@walks("recommended", "merged")
+def test_recommended_to_merged_outside(recommended_run):
+    merged_outside(recommended_run)
+
+
+@walks("finished-skipped", "merged")
+def test_finished_skipped_to_merged_outside(skipped):
+    merged_outside(skipped)
+
+
+@walks("revising", "merged")
+def test_revising_to_merged_outside(revising_run):
+    merged_outside(revising_run)
 
 
 @walks("merging", "finished")

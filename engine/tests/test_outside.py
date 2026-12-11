@@ -1,0 +1,75 @@
+"""states.outside: changes no step of muster's made, read once a flush (a hand Archive, the pull request merged or closed
+on GitHub)."""
+import muster.core as core
+import muster.decisions as decisions
+import muster.pulls as pulls
+import muster.release as release
+import muster.runs as runs
+import muster.states as states
+from tests.test_github_walk import flush, hand_merge
+from tests.test_pipeline_branch import br  # noqa: F401 - fixture
+from tests.test_pipeline_design import env  # noqa: F401 - fixture
+from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe is a fixture
+from tests.test_role_runs import srt  # noqa: F401 - fixture
+from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_state_walk import finished_run, recommend, ship, skipped  # noqa: F401 - ship, skipped are fixtures
+
+
+def test_a_hand_archive_is_the_move_to_gone(br):
+    assert states.stored(br["card"])["name"] == "working"
+    core.kanban("archive", br["card"])
+    flush()
+    state = states.stored(br["card"])
+    assert state["name"] == "gone" and state["next"] is None
+
+
+def test_a_merge_on_github_is_the_move_to_merged(ship, tmp_path):
+    finished_run(ship)
+    recommend(ship, tmp_path)
+    hand_merge(ship["gh"])
+    flush()
+    card = ship["card"]
+    assert states.stored(card)["name"] == "merged"
+    assert states.name(states.facts(states.read(card, states.board())), 0)[0] == "merged"
+    assert not [r for r in decisions.for_run_card(card, "build") if r["status"] in ("open", "answered")]
+
+
+def test_a_closed_pull_request_is_a_problem(ship, tmp_path):
+    finished_run(ship)
+    recommend(ship, tmp_path)
+    card = ship["card"]
+    ship["gh"].prs[PR].update(state="CLOSED")
+    flush()
+    assert states.stored(card)["name"] == "recommended"
+    refused = [p for p in runs.load(card)["problems"] if p["kind"] == "refused"]
+    assert len(refused) == 1 and refused[0]["text"].endswith("outside muster")
+    ship["gh"].prs[PR].update(state="OPEN")
+    flush()
+    assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
+
+
+def test_a_finished_run_asks_github_every_tenth_minute_after_an_hour(ship, monkeypatch):
+    finished_run(ship)
+    card = ship["card"]
+    with states.lock(card):
+        states.write_state(card, since=600 * 1000 - 7200)
+    calls = []
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: calls.append(branch) or [])
+    monkeypatch.setattr(states.time, "time", lambda: 600 * 1000 + 60)
+    states.outside(card, states.board())
+    assert calls == []
+    monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
+    states.outside(card, states.board())
+    assert len(calls) == 1
+
+
+def test_a_hand_merged_skipped_run_is_never_tapped_unless_muster_executed(skipped):
+    card = skipped["card"]
+    hand_merge(skipped["gh"])
+    flush()
+    assert states.stored(card)["name"] == "merged"
+    assert release.tapped(card) is False
+    req = next(r for r in decisions.for_run_card(card, "build") if r["status"] == "done")
+    req.setdefault("audit", []).append({"step": "executing"})
+    decisions.save(req)
+    assert release.tapped(card) is True

@@ -19,12 +19,11 @@ from tests.test_pipeline_design import env  # noqa: F401
 from tests.test_pipeline_loop import pipe  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401
 from tests.test_runs import board, clone  # noqa: F401
-from tests.test_state_walk import not_live, recommended_run, rship, ship, skipped, stopped, yship  # noqa: F401
+from tests.test_state_walk import not_live, recommended_run, revising_run, rship, ship, skipped, stopped, yship  # noqa: F401
 
 PAIRS = sorted({(a, b) for a, b, _ in states.MOVES})
 KILLS = range(9)
 KNOWN = {  # pair -> the issue: the code makes this move with no states.move, so its point 0 is xfail(strict)
-    ("any", "gone"): "#480: the human archives the run card by hand; no code of muster's makes the move",
 }
 CASES = [pytest.param(pair, k, id=f"{'-'.join(pair)}-{k}", marks=[pytest.mark.xfail(
     strict=True, raises=AssertionError, reason=KNOWN[pair])] if k == 0 and pair in KNOWN else [])
