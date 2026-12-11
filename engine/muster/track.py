@@ -1,4 +1,5 @@
 """A Full access run's record: one run.json of kind full-access for a linked worktree, made by `muster track`."""
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -400,10 +401,16 @@ def closed_before(pr, made):
 
 
 def reread(card):
-    """Mark the saved pull request reading old, so the next sweep reads GitHub again."""
+    """Mark the saved pull request reading old, so the next sweep reads GitHub again. Never raises OSError: a save that
+    fails (a full disk, an unwritable run folder) is logged, and a log that fails too (the same full disk) is dropped.
+    The old reading then stays, and ask_merge's stale check keeps it from making a new card each sweep (#460)."""
     path = runs.run_dir(card) / "pr.json"
     if path.exists():
-        core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+        try:
+            core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+        except OSError as error:
+            with contextlib.suppress(OSError):  # the log is on the same disk
+                core.log("track", f"{card}: pull request reread not saved: {error}")
 
 
 def read_pr(run, now, force=False):
