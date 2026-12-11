@@ -72,3 +72,25 @@ def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revis
     runs.drain(CARD)
     assert not (coder["dir"] / core.WAIT_KIND).exists()
     assert stored() == "revising"
+
+
+def test_the_answer_after_the_idle_page_moves_back_to_working(board, coder, monkeypatch):
+    idle_page(board, coder)
+    assert stored() == "asking"
+    (coder["tree"] / "BLOCKED.md").unlink()
+    board["agent"] = "working"
+    fire(monkeypatch, "prompt", prompt="The table is called orders.")  # the human's answer reaches the agent
+    runs.flush()
+    assert not (coder["dir"] / core.WAIT_KIND).exists()
+    assert stored() == "working"
+
+
+def test_a_prompt_after_the_session_ended_leaves_the_run_asking(board, coder, monkeypatch):
+    runs.flush()  # adopt: working
+    fire(monkeypatch, "session-end")
+    runs.drain(CARD)
+    assert stored() == "asking" and board["cards"][CARD] == "blocked"
+    # The hook drops a prompt with no wait card open and nothing queued; a prompt queued behind another event is kept
+    runs.enqueue(CARD, "prompt", "the human typed to the agent")
+    runs.drain(CARD)  # the blocked run card still asks, and no wait card was open: nothing moves
+    assert stored() == "asking" and board["cards"][CARD] == "blocked"

@@ -189,10 +189,15 @@ def close_note_wait(run, directory, event, always=False):
     question's wait is not the note's, so a turn end does not close it."""
     notes = (STALLED, note_text(run["role"])) if run.get("role") else (STALLED,)
     if always or wait_says(directory, *notes):
-        if events.status(run["card"]) == "done":  # a role that asked during a revision goes on with it
+        status = events.status(run["card"])
+        if status == "done":  # a role that asked during a revision goes on with it
             events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
-        else:
+        elif run.get("pipeline") or status != "ready" or not runs.wait_card(directory):
+            # A pipeline's answer moves in its own steps (pipeline.answered). A blocked run card (session-end) still
+            # asks after this close, and with no wait card open there is nothing the answer ends: no move.
             events.close_wait(directory, event)
+        else:  # the human's own words reached the agent, and the run card is ready: the records read working
+            events.moved(run["card"], ("asking",), "working", {"event": event}, ["close_wait"])
 
 
 def stalled(run, directory, entry, why):
