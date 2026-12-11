@@ -915,6 +915,9 @@ def _execute(rid, boot):
     if req["kind"] == "design":
         _design(req, boot)
     elif req["kind"] == "build":
+        if (states.stored(req["run_card"]) or {}).get("name") == "gone":  # the human archived the run: nothing here is undone by a tap
+            fail(rid, "refused: the run was archived; nothing was merged or sent")
+            return
         if text is None and action == "nothing":
             tapped(req, "done", {"outcome": "⏸ Left open\nNothing was merged; the pull request stays open on GitHub."},
                    "finished", ("recommended",))
@@ -1179,6 +1182,11 @@ def _feedback_from_build(req, boot=""):
             fail(req["id"], f"GitHub could not confirm the pull request ({caught}). Nothing was sent; a fresh card "
                             "follows below to try again")
             return
+        if closed(req, why):  # closed: A, as a merge: the card stays, and works again when it is reopened
+            fresh(req)
+            fail(req["id"], f"{why}: reopen the pull request or archive the run. Nothing was sent; a fresh card "
+                            "follows below")
+            return
         if why:
             given_up(req, f"{why}. Nothing was sent")
             return
@@ -1194,6 +1202,12 @@ def _feedback_from_build(req, boot=""):
         outcome = ("⏳ Sending\nMuster was interrupted while sending your feedback. The run's status line shows when "
                    "it arrives; if it can't be confirmed, a retry appears below.")
     settled(req, ("executing",), "done", {"outcome": outcome, "resolved": text}, "finished", ("recommended",))
+
+
+def closed(req, why):
+    """True when a refusal says the run's pull request is CLOSED and the run has a stored state: the human's decision
+    (closed: A) keeps its build card, and a tap meanwhile is refused with a fresh card."""
+    return " is CLOSED" in str(why) and (states.stored(req["run_card"]) or {}).get("name") is not None
 
 
 def given_up(req, why):
@@ -1230,7 +1244,9 @@ def _merge(req, boot):
     by_rule = by in BY_ITSELF
 
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
-        if by_rule or refused:  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
+        if closed(req, why):
+            why = f"{why}: reopen the pull request or archive the run"
+        if by_rule or refused or closed(req, why):  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:  # a tap the refusal check stopped: merging > finished
             not_merged(req, why)

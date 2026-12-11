@@ -155,3 +155,57 @@ def test_a_merge_tap_that_finishes_during_the_github_read_is_not_a_problem(ship,
     assert states.stored(card)["name"] == "merged"
     assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
     assert not [r for r in decisions.for_run_card(card, "build") if (r.get("answer") or {}).get("by") == "outside"]
+
+
+def _read(card):
+    return states.name(states.facts(states.read(card, states.board())), 0)[0]
+
+
+def _open_builds(card):
+    return [r for r in decisions.for_run_card(card, "build") if r["status"] == "open"]
+
+
+def test_a_send_back_tap_on_a_closed_pull_request_is_refused_and_works_after_a_reopen(ship, tmp_path):
+    finished_run(ship)
+    recommend(ship, tmp_path, "send-back", feedback="Rename x.")
+    card, typed = ship["card"], []
+    on_submit = ship["world"].on_submit
+    ship["world"].on_submit = lambda text: (typed.append(text), on_submit(text))
+    ship["gh"].prs[PR].update(state="CLOSED")
+    req = tap(ship, "send-back")
+    assert req["status"] == "failed" and "CLOSED" in req["outcome"] and "reopen the pull request" in req["outcome"]
+    assert not typed
+    assert len(_open_builds(card)) == 1
+    assert states.stored(card)["name"] == _read(card) == "recommended"
+    ship["gh"].prs[PR].update(state="OPEN")
+    assert tap(ship, "send-back")["status"] == "done"
+    assert states.stored(card)["name"] == _read(card) == "revising"
+
+
+def test_a_merge_tap_on_a_closed_pull_request_is_refused_and_works_after_a_reopen(ship, tmp_path):
+    finished_run(ship)
+    recommend(ship, tmp_path)
+    card = ship["card"]
+    ship["gh"].prs[PR].update(state="CLOSED")
+    req = tap(ship, "merge")
+    assert req["status"] == "failed" and "reopen the pull request" in req["outcome"]
+    assert len(_open_builds(card)) == 1
+    assert states.stored(card)["name"] == _read(card) == "recommended"
+    ship["gh"].prs[PR].update(state="OPEN")
+    assert tap(ship, "merge")["status"] == "done"
+    assert states.stored(card)["name"] == "merged"
+
+
+def test_a_tap_on_an_archived_run_does_nothing(ship, tmp_path):
+    finished_run(ship)
+    req = recommend(ship, tmp_path)
+    card = ship["card"]
+    core.kanban("archive", card)
+    flush()
+    assert states.stored(card)["name"] == "gone"
+    decisions.transition(req["id"], ("open", "stale"), "answered", answer={"action": "merge"})
+    decisions.execute(req["id"])
+    got = decisions.load(req["id"])
+    assert got["status"] == "failed" and "archived" in got["outcome"]
+    assert not any(c for c in ship["gh"].calls if "merge" in c)
+    assert not _open_builds(card)
