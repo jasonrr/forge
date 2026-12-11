@@ -584,7 +584,7 @@ def test_hold_for_later_collects_into_one_standing_request(shipped):
     assert (first["release"]["ask"], first["release"]["sha"]) == ("waiting", "c7")
     held(shipped, "t_2", 9, "Import CSV")
     old = decisions.load(first["id"])
-    assert old["status"] == "stale" and old["outcome"].startswith("Superseded")
+    assert old["status"] == "stale" and old["outcome"].startswith("Out of date")  # PR #9's request carried it
     new = decisions.load(release.load("o/r")["standing"])
     text = new["questions"][0]["text"]
     assert new["run_card"] == "t_2" and new["release"]["sha"] == "c9" and new["status"] == "open"
@@ -667,15 +667,17 @@ def test_dont_release_also_closes_a_held_change_the_list_left_out(shipped):
 
 
 def test_a_prompt_typed_in_the_pane_leaves_release_requests_open(shipped):
-    first = merged_and_asked(shipped, "t_1", 7)
-    held(shipped, "t_2", 9, "Import CSV")
+    held(shipped, "t_1", 7)
     standing = release.load("o/r")["standing"]
+    bridge.settle("t_1", {"hook_event_name": "UserPromptSubmit"})
+    release.releases()
+    assert decisions.load(standing)["status"] == "open" and release.load("o/r")["standing"] == standing
+    asked = merged_and_asked(shipped, "t_2", 9, "Import CSV")
     for card in ("t_1", "t_2"):
         bridge.settle(card, {"hook_event_name": "UserPromptSubmit"})
     release.releases()
-    assert [decisions.load(rid)["status"] for rid in (first, standing)] == ["open", "open"]
-    assert (changes()[7]["request"], release.load("o/r")["standing"]) == (first, standing)
-    assert len(opened()) == 2
+    assert decisions.load(asked)["status"] == "open" and changes()[9]["request"] == asked
+    assert [r["id"] for r in opened()] == [asked]
 
 
 def test_release_now_saves_the_decision_and_ends_the_request(shipped):
@@ -941,7 +943,7 @@ def test_release_now_moves_the_branch_and_closes_what_it_covered(shipped, monkey
     assert shipped.branches["production"] == ["c0", "c7", "c9"]
     assert [(c["state"], c["decision"]) for c in changes().values()] == [("deploying", None)] * 2
     req = decisions.load(standing)
-    assert req["status"] == "stale" and "Released with PR #9" in req["outcome"]
+    assert req["status"] == "stale" and req["outcome"].startswith("Out of date")  # PR #9's request carried it
     deploy = release.load("o/r")["deploy"]
     assert (deploy["sha"], deploy["commits"], deploy["cards"]) == ("c9", ["c7", "c9"], ["t_1", "t_2"])
     assert deploy["state"] == "following" and deploy["rollback"] is False
@@ -1160,18 +1162,189 @@ def test_a_move_that_cannot_be_read_back_is_compared_again_and_never_called_refu
 
 
 def test_a_change_merged_in_the_same_second_is_carried_only_when_the_move_carried_its_commit(shipped):
+    # #519: once #9 is asked, #7's request is closed, so #7 is tapped while #9 is enrolled and not yet asked
     first = merged_and_asked(shipped, "t_1", 7)
-    second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
-    rec = release.load("o/r")
-    for change in rec["changes"]:
-        change["merged_at"] = "2026-01-01T00:00:00Z"  # GitHub's mergedAt has second resolution: a merge queue ties
+    finished(shipped, "t_2", 9, "Import CSV")
+    shipped.merge(9, "Import CSV")
+    rec = release.load("o/r")  # a merge queue ties: GitHub's mergedAt has second resolution
+    rec["changes"][0]["merged_at"] = shipped.prs["https://github.com/o/r/pull/9"]["mergedAt"]
     release.save(rec)
     answer(first, release.NOW)
     release.releases()
     assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
     assert shipped.branches["production"] == ["c0", "c7"]
     assert (changes()[7]["state"], changes()[9]["state"]) == ("deploying", "asked")
-    assert release.load("o/r")["deploy"]["cards"] == ["t_1"] and decisions.load(second)["status"] == "open"
+    assert changes()[9]["merged_at"] == changes()[7]["merged_at"]
+    assert release.load("o/r")["deploy"]["cards"] == ["t_1"]
+    assert [r["id"] for r in opened()] == [changes()[9]["request"]]
+
+
+# -- one release request for a repo and its deploy branch (#519) ---------------------------------------------------
+
+
+def releases_open():
+    return [r for r in opened() if r.get("release") and r["release"].get("ask") in ("release", "waiting")]
+
+
+def test_two_unanswered_merges_leave_one_release_request(shipped):
+    first = merged_and_asked(shipped, "t_1", 7, "Export CSV")
+    merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    release.releases()  # a later pass makes no second one
+    [req] = releases_open()
+    assert (req["run_card"], [e["sha"] for e in req["release"]["changes"]]) == ("t_2", ["c7", "c9"])
+    old = decisions.load(first)
+    assert old["status"] == "stale" and old["outcome"] == "Out of date\nThe request for PR #9 carries it now."
+    assert (changes()[7]["state"], changes()[7]["request"]) == ("held", None)
+    assert release.load("o/r")["standing"] is None
+
+
+def test_a_held_change_and_a_new_merge_leave_one_release_request(shipped):
+    held(shipped, "t_1", 7)  # Hold for later: the standing request carries c7
+    standing = release.load("o/r")["standing"]
+    merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    [req] = releases_open()
+    assert req["run_card"] == "t_2"
+    assert decisions.load(standing)["status"] == "stale" and release.load("o/r")["standing"] is None
+    release.releases()
+    assert [r["id"] for r in releases_open()] == [req["id"]]
+
+
+def test_two_merges_in_one_pass_ask_only_about_the_newest(shipped):
+    for card, number in (("t_1", 7), ("t_2", 9)):
+        finished(shipped, card, number)
+        shipped.merge(number, f"Change {number}")
+    release.releases()
+    [req] = releases_open()
+    assert req["run_card"] == "t_2" and decisions.for_run_card("t_1", "question") == []
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("held", "asked")
+
+
+def test_release_now_on_the_rolled_up_request_releases_all_it_listed(shipped):
+    merged_and_asked(shipped, "t_1", 7)
+    answer(merged_and_asked(shipped, "t_2", 9, "Import CSV"), release.NOW)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c9")]
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("deploying", "deploying") and opened() == []
+
+
+def test_hold_for_later_on_the_rolled_up_request_makes_one_standing_request_for_both(shipped):
+    merged_and_asked(shipped, "t_1", 7)
+    answer(merged_and_asked(shipped, "t_2", 9, "Import CSV"), release.LATER)
+    release.releases()
+    [req] = releases_open()
+    assert req["id"] == release.load("o/r")["standing"] and req["release"]["sha"] == "c9"
+    assert [e["sha"] for e in req["release"]["changes"]] == ["c7", "c9"]
+
+
+def test_a_tap_on_a_closed_older_request_releases_nothing(shipped):
+    first = merged_and_asked(shipped, "t_1", 7)
+    merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    _, taken = decisions.transition(first, ("open",), "answered", answer={"q": release.NOW})
+    release.releases()
+    assert taken is False and patches(shipped) == [] and decisions.load(first)["status"] == "stale"
+    assert (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+
+
+def test_a_tap_that_reached_the_older_request_first_releases_only_what_it_showed(shipped, monkeypatch):
+    first = merged_and_asked(shipped, "t_1", 7)
+    answer(first, release.NOW)
+    settle = release.settle_asked
+    monkeypatch.setattr(release, "settle_asked", lambda repo, rec, change: None)  # the tap lands after its settle step
+    merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    assert decisions.load(first)["status"] == "answered" and changes()[7]["state"] == "asked"
+    monkeypatch.setattr(release, "settle_asked", settle)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("deploying", "asked")
+    assert [r["id"] for r in releases_open()] == [changes()[9]["request"]]
+
+
+def test_a_tap_that_reached_the_standing_request_first_releases_only_what_it_showed(shipped, monkeypatch):
+    held(shipped, "t_1", 7)
+    standing = release.load("o/r")["standing"]
+    answer(standing, release.NOW)
+    settle = release.settle_standing
+    monkeypatch.setattr(release, "settle_standing", lambda repo, rec: None)  # the tap lands after its settle step
+    merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    assert decisions.load(standing)["status"] == "answered" and release.load("o/r")["standing"] == standing
+    monkeypatch.setattr(release, "settle_standing", settle)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")]
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("deploying", "asked")
+    assert [r["id"] for r in releases_open()] == [changes()[9]["request"]]
+
+
+@pytest.mark.parametrize("said", [release.LATER, release.NOW])
+def test_a_refusal_while_a_newer_request_is_open_is_said_once_and_never_after_a_release(shipped, monkeypatch, said):
+    first = merged_and_asked(shipped, "t_1", 7)
+    answer(first, release.NOW)
+    settle = release.settle_asked
+    monkeypatch.setattr(release, "settle_asked", lambda repo, rec, change: None)  # the tap lands after its settle step
+    second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    monkeypatch.setattr(release, "settle_asked", settle)
+    shipped.branches["production"] = ["c0", "hotfix"]
+    release.releases()  # #7's tap is refused while #9's request is the open one
+    assert patches(shipped) == [] and changes()[7]["state"] == "held"
+    assert [r["id"] for r in releases_open()] == [second] and release.load("o/r")["standing"] is None
+    assert release.load("o/r")["refused"] == "production has commits main does not"
+    shipped.branches["production"] = ["c0"]
+    answer(second, said)
+    release.releases()
+    assert release.load("o/r")["refused"] is None
+    if said == release.LATER:
+        assert standing_text().startswith("The last release was refused: production has commits main does not.")
+    else:
+        assert [argv for argv, _ in patches(shipped)] == [patch_to("c9")] and changes()[7]["state"] == "deploying"
+
+
+def test_a_roll_up_a_crash_cut_short_is_finished_on_the_next_pass(shipped, monkeypatch):
+    first = merged_and_asked(shipped, "t_1", 7)
+    roll_up = release.roll_up
+    monkeypatch.setattr(release, "roll_up", lambda *a, **kw: None)  # the crash: #9's request saved, nothing closed
+    merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    assert len(releases_open()) == 2
+    monkeypatch.setattr(release, "roll_up", roll_up)
+    release.releases()
+    assert [r["run_card"] for r in releases_open()] == ["t_2"] and decisions.load(first)["status"] == "stale"
+
+
+def test_a_change_enrolled_late_that_the_open_request_lists_gets_no_request(shipped):
+    shipped.merge(7, "Export CSV")  # merged first, its run not done yet
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    assert [e["sha"] for e in decisions.load(rid)["release"]["changes"]] == ["c7", "c9"]
+    finished(shipped, "t_1", 7)
+    release.releases()
+    assert [r["run_card"] for r in releases_open()] == ["t_2"]
+    assert (changes()[7]["state"], changes()[7]["request"]) == ("held", None)
+
+
+def test_hold_for_later_on_the_newer_of_two_open_requests_closes_the_older(shipped, monkeypatch):
+    first = merged_and_asked(shipped, "t_1", 7)
+    roll_up = release.roll_up
+    monkeypatch.setattr(release, "roll_up", lambda *a, **kw: None)  # the crash: #9's request saved, nothing closed
+    second = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    monkeypatch.setattr(release, "roll_up", roll_up)
+    answer(second, release.LATER)  # tapped before a pass finished the roll up
+    release.releases()
+    [req] = releases_open()
+    assert req["id"] == release.load("o/r")["standing"] and [e["sha"] for e in req["release"]["changes"]] == ["c7", "c9"]
+    old = decisions.load(first)
+    assert old["status"] == "stale" and old["outcome"] == "Out of date\nThe request for PR #9 carries it now."
+    assert (changes()[7]["state"], changes()[9]["state"]) == ("held", "held")
+    release.releases()
+    assert [r["id"] for r in releases_open()] == [req["id"]]
+
+
+def test_a_reply_not_understood_on_the_one_request_makes_no_standing_request_on_the_way(shipped):
+    held(shipped, "t_1", 7)
+    asked = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    answer(asked, "Maybe next week")
+    release.releases()
+    assert decisions.load(asked)["outcome"].startswith("Not understood")
+    [req] = releases_open()
+    assert req["run_card"] == "t_2" and req["id"] != asked and release.load("o/r")["standing"] is None
+    standings = [r for r in decisions.for_run_card("t_1", "question") if r["release"]["ask"] == "waiting"]
+    assert len(standings) == 1  # only the one made when #7 was held: none was made and closed in this pass
 
 
 def lost_move(gh, monkeypatch, rule):
@@ -1296,11 +1469,13 @@ def test_a_compare_that_fails_refuses_the_release_and_says_why(shipped, monkeypa
     shipped.merge(9, "Import CSV")
     release.releases()
     assert patches(shipped) == [] and (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
-    assert standing_text().startswith("The last release was refused: GitHub did not compare production with main "
-                                      "for c7 (gh: Not Found (HTTP 404)). production is unchanged.")
-    assert changes()[9]["state"] == "asked" and decisions.load(changes()[9]["request"])["status"] == "open"
+    [req] = opened()  # #519: #9's request carries #7, so it is the one request, and it says the refusal
+    assert req["id"] == changes()[9]["request"] and release.load("o/r")["standing"] is None
+    assert req["questions"][0]["text"].startswith("The last release was refused: GitHub did not compare production "
+                                                  "with main for c7 (gh: Not Found (HTTP 404)). production is unchanged.")
+    assert release.load("o/r")["refused"] is None
     release.releases()
-    assert patches(shipped) == [] and changes()[7]["state"] == "held"
+    assert patches(shipped) == [] and changes()[7]["state"] == "held" and [r["id"] for r in opened()] == [req["id"]]
 
 
 # -- following the deploy and checking it live (task 6) -------------------------------------------------------------
