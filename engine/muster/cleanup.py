@@ -1129,14 +1129,13 @@ def targets(dry=False):
 def clear_gone(seen):
     """A worktree removed by hand is no target any more: its run's "worktree remove" row would stay for ever."""
     for folder in runs.runs_dir().glob("*"):
-        if folder.name in seen:
+        if folder.name in seen or not folder.is_dir():
             continue
-        try:
-            with states.lock(folder.name):
-                held = any(p["kind"] == "failing" and "worktree remove" in p["text"]
-                           for p in states.record(folder.name).get("problems") or [])
-            if held:
+        try:  # read with no lock first: most folders hold no such row, and the lock would make a launch.lock in each
+            if any(p.get("kind") == "failing" and "worktree remove" in p.get("text", "")
+                   for p in states.record(folder.name).get("problems") or []):
                 states.clear(folder.name, "failing", "worktree remove")
+                states.worked(folder.name, "worktree remove")  # drops its count too
         except FAILURES as error:
             say(f"{folder.name}: row not cleared: {error}")
 
