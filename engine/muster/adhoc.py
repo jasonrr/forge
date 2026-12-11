@@ -34,6 +34,7 @@ Its saved events are delivered by muster.runs, which calls deliver() and reconci
 
 import contextlib
 import fcntl
+import hashlib
 import json
 import re
 import shlex
@@ -277,9 +278,9 @@ def deliver(run, entry):
                     # Issue 161: the run card is done, so no idle page follows (reconcile). The role's own note is a
                     # wait, as on a first build's idle page. One card: a later event finds the marker.
                     progress.touch(card, "blocked")  # progress.state reads it
-                    events.moved(card, ("revising",), "asking",
-                                 {"detail": f"{note_text(role)}{core.display(reason).rstrip('.')}.", "key": entry["key"]},
-                                 ["open_wait"])
+                    events.moved(card, ("revising",), "asking", *with_blocked_request(
+                        run, {"detail": f"{note_text(role)}{core.display(reason).rstrip('.')}.", "key": entry["key"]},
+                        ["open_wait"]))
                     return runs.wait_card(directory) or card
                 return card
             close_note_wait(run, directory, event)  # a verified revision is not blocked
@@ -302,8 +303,8 @@ def deliver(run, entry):
         runs.log(f"{card} {event}: not finished yet: {why}")  # issue 364: as the done branch logs it
         return None
     if event == "idle":
-        events.moved(card, ("working",), "asking",
-                     {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"]}, ["open_wait"])
+        events.moved(card, ("working",), "asking", *with_blocked_request(
+            run, {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"]}, ["open_wait"]))
         return runs.wait_card(directory)
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
@@ -609,6 +610,112 @@ def blocked_reason(contract):
     with open(blocked, errors="replace") as note:
         lines = note.read(4096).strip().splitlines()
     return said(decisions.redact(lines[0])) if lines else "(no reason given)"  # an empty note is still a block
+
+
+BLOCKED_HEADER = "Blocked"
+STOP = "Stop the run"
+STOPPED = "⏹ Stopped\nThe run is archived; nothing was merged or sent."
+SENT = "↩️ Sent\nThe agent received your answer."
+
+
+def blocked_request(run, contract):
+    """The held question for a role's blocked note, as pipeline.stop makes its own (#436); None without a note. The human's
+    words are typed into the pane (answer_blocked); Stop archives the run."""
+    from . import pipeline  # lazy: pipeline imports this module at the top
+
+    note = pipeline.blocked_note(contract)
+    if note is None:
+        return None
+    text = (f"The {run['role']} of {said(run['title'], 120)} is blocked. Type your answer: muster types it into the "
+            f"agent's pane as your words.\n\n{note}")
+    options = [{"label": STOP, "description": "Archives the run. Nothing is merged or sent."}]
+    return {"kind": "question", "held": True, "wait": None,
+            "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
+            "questions": [{"text": text, "header": BLOCKED_HEADER, "multi": False, "options": options}],
+            "choices": [[STOP]]}
+
+
+def blocked_questions(card, *statuses):
+    """The run's held Blocked questions in these statuses, newest first."""
+    return [r for r in decisions.for_run_card(card, "question") if r.get("held") and r["status"] in statuses
+            and r["questions"][0].get("header") == BLOCKED_HEADER]
+
+
+def mark_blocked(card, on):
+    """run.json's `blocked_request`: the run has a Blocked request not yet ended, so the flush reads decisions for it
+    (answer_blocked) and for no other run."""
+    with launcher.launch_lock(runs.run_dir(card)):  # a recover saves run.json under it
+        if on:
+            runs.patch(card, blocked_request=True)
+        else:
+            runs.patch(card, drop=("blocked_request",))
+
+
+def with_blocked_request(run, args, names):
+    """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
+    open or answered. Checked here, not in the effect: a replayed move makes a request with a new id."""
+    if run.get("pipeline") or not run.get("role") or blocked_questions(run["card"], "open", "answered"):
+        return args, names
+    request = blocked_request(run, roles.resolve(run))
+    if request is None:
+        return args, names
+    mark_blocked(run["card"], True)  # before the move: a crash between leaves a mark the flush clears if no request came
+    return {**args, "request": request}, [*names, "make_request"]
+
+
+def answer_blocked(run):
+    """The flush's look at a role run's Blocked question, for a run marked blocked_request only. An answer is acted on:
+    Stop the run (from asking, working or revising) archives the run, words are typed into the pane while the run is still
+    asking. Any other question or answer a run that left asking holds ends stale (a prompt typed in the pane closes the
+    wait, never the request); a typed answer the agent already saw ends sent."""
+    card = run["card"]
+    asked = blocked_questions(card, "open", "answered")
+    stored = states.stored(card) or {}
+    if not asked:
+        mark_blocked(card, False)
+        return
+    if stored.get("next"):
+        return
+    name = stored.get("name")
+    req = next((r for r in asked if r["status"] == "answered"), None)
+    value = str(next(iter(req["answer"].values()))) if req else None
+    since = int(req["created_at"]) if req else 0  # only a prompt the agent saw after the request was asked is its answer
+    if name == "gone":
+        for r in asked:
+            decisions.transition(r["id"], ("open", "answered"), "stale", outcome="The run is archived.")
+        mark_blocked(card, False)
+        return
+    if req is not None and value == STOP and name in ("asking", "working", "revising"):
+        events.moved(card, ("asking", "working", "revising"), "gone", {"status": "archived"}, ["set_card", "close_wait"])
+        outcome = STOPPED
+    elif name != "asking":
+        sha = hashlib.sha256((value or "").encode()).hexdigest()
+        seen = req is not None and launcher.seen(decisions.run_of(card)["evidence_dir"], sha, since)
+        for r in asked:  # the agent saw a typed answer and a hook moved the run before the move landed: it was sent
+            if r is req and seen:
+                decisions.transition(r["id"], ("answered",), "done", outcome=SENT)
+            else:
+                decisions.transition(r["id"], ("open", "answered"), "stale",
+                                     outcome="The run is no longer waiting on its note.")
+        mark_blocked(card, False)
+        return
+    elif req is None:
+        return
+    else:
+        why = decisions.type_prompt(req["id"], decisions.run_of(card), value, since)
+        if why:  # the copy has its own id from this one's, so a kill between the two makes no second
+            shown = req["questions"][0]
+            copy = {k: req[k] for k in ("held", "wait", "run", "choices")}
+            decisions.create("question", card, rid=hashlib.sha256(f"{req['id']}-retry".encode()).hexdigest()[:16],
+                             retry_of=req["id"], **copy,
+                             questions=[{**shown, "text": f"**{why}.** {shown['text']}"}])
+            decisions.transition(req["id"], ("answered",), "done", outcome=why)
+            return
+        events.moved(card, ("asking",), "revising" if events.status(card) == "done" else "working",
+                     {"event": "answer"}, ["close_wait"])
+        outcome = SENT
+    decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
+    mark_blocked(card, False)
 
 
 def finish(run):

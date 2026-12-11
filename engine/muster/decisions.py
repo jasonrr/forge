@@ -1602,12 +1602,12 @@ def delivered(req, froms):
 BUSY = ("working", "blocked")  # an agent in one of these is not typed to
 
 
-def type_prompt(rid, run, text):
+def type_prompt(rid, run, text, since=0):
     """Type text into the run's pane as its next prompt, once, and wait for the prompt hook's evidence: None once it
     is seen, else why not. Typed only to an agent that is there and neither working nor at a dialog; text the hook
-    already saw is never typed again. run carries evidence_dir."""
+    already saw (at or after `since`, epoch seconds) is never typed again. run carries evidence_dir."""
     evidence, sha = run["evidence_dir"], hashlib.sha256(text.encode()).hexdigest()
-    if not launcher.seen(evidence, sha):
+    if not launcher.seen(evidence, sha, since):
         multiplexer = multiplexers.of(run)
         try:
             agent = multiplexer.agent(run["pane"]) if run.get("pane") else None
@@ -1623,7 +1623,7 @@ def type_prompt(rid, run, text):
         except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides
             core.log("decisions", f"{rid}: {multiplexer.NAME} prompt: {caught}")
     end = time.monotonic() + SEEN_WAIT
-    while not launcher.seen(evidence, sha):
+    while not launcher.seen(evidence, sha, since):
         if time.monotonic() >= end:
             return "Delivery could not be confirmed"
         time.sleep(min(SEEN_POLL, max(end - time.monotonic(), 0)))

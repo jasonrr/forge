@@ -151,7 +151,9 @@ What the wall does not cover:
 - Muster publishes every change that `.gitignore` does not cover, except paths that were untracked before the
   agent started and what the verify command left untracked. A file the agent creates and the repo does not ignore is in the pull request.
 - A role cannot ask you a question. It writes `BLOCKED.md` (worktree root for a coder, `scratch` for a debugger)
-  and stops; you are paged after ten idle minutes with its first line.
+  and stops. A blocked coder's note opens a question with the whole note, which Home or `muster decisions answer`
+  answers: your words are typed into its pane, and `Stop the run` archives it. A debugger's note pages you after ten
+  idle minutes with its first line.
 - The verify command must finish within 300 seconds. On a timeout muster stops the runtime; a process the command
   left behind may keep running inside the wall.
 - Muster commits what was staged before the check. A coder still working while the check runs can make the
