@@ -9,6 +9,7 @@ import json
 import os
 import re
 import time
+import urllib.parse
 from pathlib import Path
 
 from . import config, core, lands, pulls, runs
@@ -239,14 +240,47 @@ def comment(run, text, marker):
         core.run(["gh", "pr", "comment", url, "-R", run["repo"], "--body", f"{text}\n\n{line}"], env=bot_env())
 
 
-def open_issue(run, title, text):
-    """A new issue in the run's repository, opened by the login that publishes; returns its URL, which gh prints
-    last. Not safe to repeat: the caller saves the URL before anything else can fail."""
-    out = core.run(["gh", "issue", "create", "-R", run["repo"], "--title", title, "--body", text], env=bot_env())
+def issue_line(marker):
+    """The last line of an issue body muster opens: the marker it is found by again."""
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", marker):
+        raise core.LaunchError(f"bad issue marker: {marker[:50]}")
+    return f"<!-- muster:{marker} -->"
+
+
+def find_issue(run, line, since):
+    """(url, body) of the issue, in any state, that the publishing login opened in the run's repository, that was
+    last changed at or after `since` (ISO 8601, UTC), and whose body ends with `line`; else None. REST, not
+    `gh issue list` (GraphQL, whose quota is far smaller: intake.intake) and not search (its index lags a new issue).
+    --paginate reads every page, so the answer is never cut; `since` keeps the pages few. Raises CommandError when
+    gh cannot answer: unknown is never "none"."""
+    login = core.run(["gh", "api", "user", "-q", ".login"], env=bot_env()).strip()
+    if not login:
+        raise core.CommandError("gh api user: printed no login")
+    query = urllib.parse.urlencode({"creator": login, "state": "all", "since": since, "per_page": 100})
+    out = core.run(["gh", "api", "--paginate", "--jq", ".[]", f"repos/{run['repo']}/issues?{query}"], env=bot_env())
+    for issue in (json.loads(each) for each in out.splitlines() if each.strip()):
+        text = issue.get("body") or ""
+        if "pull_request" not in issue and text.rstrip().endswith(line):  # the endpoint lists pull requests too
+            return issue["html_url"], text
+    return None
+
+
+def open_issue(run, title, text, marker, since):
+    """The issue of this marker in the run's repository, opened by the login that publishes, once per marker: the
+    marker is the body's last line, and every try reads back first the login's issues changed since `since` (a time
+    the caller saved before its first try). So a try whose gh issue create lost its answer after GitHub made the
+    issue opens no second one (#258). Returns (url, holds): holds is False when the issue was found again with
+    another body (an earlier try's findings), so the caller must still add `text` to it."""
+    line = issue_line(marker)
+    full = f"{text}\n\n{line}"
+    if found := find_issue(run, line, since):
+        url, now = found
+        return url, now.replace("\r\n", "\n").rstrip() == full
+    out = core.run(["gh", "issue", "create", "-R", run["repo"], "--title", title, "--body", full], env=bot_env())
     lines = out.strip().splitlines()
     if not lines or not lines[-1].startswith("https://"):
         raise core.CommandError("gh issue create: printed no issue URL")
-    return lines[-1].strip()
+    return lines[-1].strip(), True
 
 
 def issue_comment(run, url, text, marker):

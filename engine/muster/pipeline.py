@@ -6,6 +6,7 @@ Locking: every caller of begin, start_session, ensure_sessions and close_session
 run's folder (one launch or recover of a record at a time); those four never take it themselves."""
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -1729,14 +1730,26 @@ def unfixed_issue(run, task, found, pr):
     return title, f"{body}\n\nFrom PR #{pr.rstrip('/').rsplit('/', 1)[-1]} {pr}"
 
 
+ISSUE_SKEW = 86400  # seconds before the first try that the read-back starts: muster's clock may be off from GitHub's
+
+
+def filing_marker(n, found):
+    """The marker of the issue comment that holds one list of findings: made from the findings themselves, so a
+    repeat of a comment whose answer was lost posts nothing, and other findings never share its marker (#258)."""
+    digest = hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()[:12]
+    return f"task-{n}-unfixed-{digest}"
+
+
 def file_unfixed(run, state, task, found):
     """At the round limit with no p1 open, rule as forge's build skill does (skills/build/SKILL.md step 4): the open
     findings go into one GitHub issue, its link into a pull request comment and the task's Deviations bullet, and
     the task is ticked. task["issue"] is the issue's URL and task["issue_findings"] every list of findings filed in
     it, each saved before anything else is done, so a repeat files nothing twice. A task can come here again with
     other findings (a stop after the issue was opened, then Retry): those are added to the same issue as a comment
-    whose marker is read back first, and each filing has its own pull request comment. A crash between gh's issue
-    create and that save opens a second issue on the next flush: an issue cannot be searched reliably."""
+    whose marker is read back first, and each filing has its own pull request comment. The issue is opened once per
+    task: its body ends with a marker, and publish.open_issue reads the login's issues back first, so a failed gh
+    issue create (a timeout after GitHub made the issue) or a crash before the save opens no second one (#258). An
+    issue found again that holds an earlier try's findings gets this try's findings as a comment."""
     n = task["n"]
     filed = task.setdefault("issue_findings", [])
     what = "gh unfixed comment"
@@ -1744,15 +1757,21 @@ def file_unfixed(run, state, task, found):
         if found in filed and not states.due(run["card"], what):
             return
         if found not in filed:
-            if task.get("issue"):
-                publish.issue_comment(run, task["issue"], comment(
-                    f"After one more fix round the review of task {n} reported these. None is a p1, so the build went "
-                    "on without fixing them.", found), f"task-{n}-unfixed-{len(filed) + 1}")
-            else:
+            holds = False
+            if not task.get("issue"):
                 pr = publish.pr_url(run)
                 if pr is None:
                     raise core.LaunchError("the run has no open pull request")
-                task["issue"] = publish.open_issue(run, *unfixed_issue(run, task, found, pr))
+                if not task.get("issue_since"):  # saved before the first gh issue create: every try reads back from it
+                    task["issue_since"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - ISSUE_SKEW))
+                    save(run["card"], state)
+                task["issue"], holds = publish.open_issue(run, *unfixed_issue(run, task, found, pr),
+                                                          f"{run['card']}-task-{n}-unfixed", task["issue_since"])
+                save(run["card"], state)
+            if not holds:  # a later round's findings, or an issue an earlier try opened with other findings (#258)
+                publish.issue_comment(run, task["issue"], comment(
+                    f"After one more fix round the review of task {n} reported these. None is a p1, so the build went "
+                    "on without fixing them.", found), filing_marker(n, found))
             filed.append(found)
             save(run["card"], state)
         for k, each in enumerate(filed):  # every filing, also one whose comment an earlier try could not post
