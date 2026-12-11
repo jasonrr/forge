@@ -48,3 +48,8 @@ PYTHONDONTWRITEBYTECODE=1 "$ROOT/engine/.venv/bin/python" -m pytest -q -s -p no:
 ## A note from the run's orchestrator
 
 Fix it where the request is made (ask() and releases() in engine/muster/release.py), not in the UI. Keep one open release request for each repo and branch. When a newer request carries older changes, close their asked requests and the standing request as stale, the way standing() does at line 392. Reuse decisions.transition and the existing out-of-date tap path. A tap on a closed older request must never release more than that request showed. Change the expectation in engine/tests/test_release.py:1162 on purpose, and add the two cases from scratch/test_roll_up.py as real tests.
+
+## Deviations
+
+- T1 commit b6a0597 — deviation: none — not fixed: none
+- T2 commit f61881e — deviation: none — not fixed: none
