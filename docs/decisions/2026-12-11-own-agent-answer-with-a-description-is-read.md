@@ -92,3 +92,9 @@ EOF
 ## A note from the run's orchestrator
 
 Fix it where the fault starts. In write_question (engine/muster/pipeline.py:395-396), mark the exact label, for example in backticks, and say to copy only that label, not the description. Change engine/prompts/role-orchestrator.md:19 the same way. The prefix match in read_answer is optional. If you add it, accept a label only when exactly one label plus ": " matches, case-sensitive. Add the test in engine/tests/test_orchestrator_answer.py, and use the exact refused text from the report.
+
+## Deviations
+
+- T1 commit 6bb573d — deviation: none — not fixed: none
+- T2 commit f40dbd8 — deviation: none — not fixed: none
+- T3 commit 4f10061 — deviation: none — not fixed: none
