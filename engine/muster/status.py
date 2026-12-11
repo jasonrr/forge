@@ -79,14 +79,16 @@ def entry(card, rec, file, now, waits, board, requests):
         from . import states  # lazy: states imports status
 
         got = states.check(card, board, now, requests, confirm=False)
+        read_got, got = got, states.truth(card, got)  # the stored state is shown; the read one is the sweep's check
         if got:
             run_state = got[0]
             if got[0] is not None:
                 actor = progress.who_acts(got, waits.get(card, []), card)
                 why = progress.why_line(got[0], actor, card, now)  # the table's line, and at recommended the check words
-            shown = got[2] == "illegal" or got[2] == "stuck" and got[1] != "session"  # a session's agent is not asked here
-            if shown and states.key(card, got[0], got[2]) in states.told(card):  # only what the sweep told
-                problem = states.said(got[0], got[2], got[3], got[4])  # illegal or stuck: status sees no other
+            # what the sweep told, under the read name it tells a problem with
+            shown = read_got and (read_got[2] == "illegal" or read_got[2] == "stuck" and read_got[1] != "session")
+            if shown and states.key(card, read_got[0], read_got[2]) in states.told(card):  # a session's agent is not asked here
+                problem = states.said(read_got[0], read_got[2], read_got[3], read_got[4])  # illegal or stuck: no other
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)

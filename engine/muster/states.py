@@ -420,6 +420,22 @@ def check(card, board, now, requests=None, confirm=True):
     return state, actor, problem, found, age
 
 
+def truth(card, got):
+    """check()'s tuple with the stored name as the state for a run that has one: that row's actor, and stuck when the
+    row's limit (limit(), on the read facts) has passed since the records last changed. got itself for a run with no
+    stored name (no state, an old run's string, or unread). The read state stays the check (settle, sweep)."""
+    state = stored(card)
+    if got is None or state is None or state.get("name") is None:
+        return got
+    row_ = next(s for s in STATES if s["name"] == state["name"])
+    most = limit(row_, got[3]) if got[3] else row_["limit"]
+    if got[2] in ("orphan", "open-agent"):
+        problem = got[2]
+    else:
+        problem = "stuck" if most is not None and got[4] >= most else None
+    return state["name"], row_["actor"], problem, got[3], got[4]
+
+
 def notify(card, run, state, problem, facts, age):
     """Post the notice card for a problem, once: the key is kept in told(). Never raises."""
     try:

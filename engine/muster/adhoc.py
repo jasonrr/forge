@@ -1042,8 +1042,9 @@ def caller_brief(directory):
     return (directory / "brief.md").read_text().split("\n## This run: ", 1)[0]
 
 
-def recover(card, resend=False, adopt=False):
-    """Resume a failed launch of one run. 0 once its brief is delivered; the reason on stderr otherwise."""
+def recover(card, resend=False, adopt=False, state=None):
+    """Resume a failed launch of one run. 0 once its brief is delivered; the reason on stderr otherwise. state: the
+    stored state the human names instead (an unread run, or one whose stored name differs from its records)."""
     directory = runs.run_dir(card)
     if not (directory / "run.json").is_file():
         print(f"recover {card}: no run {directory}", file=sys.stderr)
@@ -1052,6 +1053,24 @@ def recover(card, resend=False, adopt=False):
     try:
         with launcher.launch_lock(directory):
             run = runs.load(card)
+            if state is not None:  # the human names the run's stored state: a legal name, the read one for a read run
+                names = [s["name"] for s in states.STATES]
+                now_ = states.stored(card)
+                got = states.check(card, states.board(), time.time(), None, confirm=False)
+                read = states.name(got[3], 0)[0] if got and got[3] else None
+                if now_ is not None and now_.get("next") is not None:
+                    print(f"muster recover: {card}: a move to {now_['next']['to']} is cut off; run muster recover {card} "
+                          "first, or archive the run")
+                    return 1
+                if state not in names or now_ is None or now_.get("name") is not None and state != read:
+                    print(f"muster recover: {card}: --state {state} refused: stored "
+                          f"{(now_ or {}).get('name')}, records read {read}; a read run takes only the read name")
+                    return 1
+                states.write_state(card, name=state, since=time.time(), next=None)
+                states.clear(card, "differs")
+                states.clear(card, "unread")
+                print(json.dumps({"card": card, "state": state}))
+                return 0
             if isinstance(state := run.get("state"), dict):  # a stuck move, or a once effect the human asks for again
                 lost = [p for p in run.get("problems") or [] if p["kind"] == "lost" and p.get("redo")]
                 # A stored move to finish is the whole recover: no launch is resumed, so recoverable() is not asked.

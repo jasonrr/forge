@@ -429,7 +429,7 @@ def recover(args):
         core.board_exists()
         if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an issue card may have an outbox there
             from . import adhoc
-            return adhoc.recover(args.card, args.resend, args.adopt)
+            return adhoc.recover(args.card, args.resend, args.adopt, state=getattr(args, "state", None))
         from . import hold
         if hold.path(args.card).is_file() and not (core.intake_dir() / args.card / "launch.json").is_file():
             try:
