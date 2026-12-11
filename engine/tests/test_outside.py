@@ -35,17 +35,25 @@ def test_a_merge_on_github_is_the_move_to_merged(ship, tmp_path):
 
 
 def test_a_closed_pull_request_is_a_problem(ship, tmp_path):
+    """The human's decision (2026-12-10, closed: A): the build card stays open, and reopening makes it work again."""
     finished_run(ship)
     recommend(ship, tmp_path)
     card = ship["card"]
     ship["gh"].prs[PR].update(state="CLOSED")
     flush()
-    assert states.stored(card)["name"] == "recommended"
+
+    def read():
+        return states.name(states.facts(states.read(card, states.board())), 0)[0]
+    assert states.stored(card)["name"] == read() == "recommended"
+    assert [r["status"] for r in decisions.for_run_card(card, "build")][0] == "open"
     refused = [p for p in runs.load(card)["problems"] if p["kind"] == "refused"]
-    assert len(refused) == 1 and refused[0]["text"].endswith("outside muster")
+    assert [p["text"] for p in refused] == [
+        f"pull request {PR.rsplit('/', 1)[-1]} CLOSED outside muster: reopen the pull request or archive the run"]
     ship["gh"].prs[PR].update(state="OPEN")
     flush()
     assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
+    assert states.stored(card)["name"] == read() == "recommended"
+    assert [r["status"] for r in decisions.for_run_card(card, "build")][0] == "open"
 
 
 def test_a_finished_run_asks_github_every_tenth_minute_after_an_hour(ship, monkeypatch):

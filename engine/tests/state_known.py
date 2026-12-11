@@ -52,15 +52,9 @@ DIFFERS_ARTIFICIAL = {
 }
 
 # A difference the engine makes that MOVES has no row for: node id -> why, until the human decides the row.
-# A pull request closed outside muster: states.outside records a run problem and keeps the stored state, but inbox.stale
-# ends the build request (decisions.obsolete) with no move, so the records read finished.
-_CLOSED = "closed outside muster, issue pending"
 _MERGE = ("the orchestrator's merge is done or unconfirmed before build_done: build_fact reads the steps record's merging as "
           "waiting, so the records read deciding-merge while the stored state is merging, issue pending")
 DIFFERS_KNOWN = {
-    "tests/test_outside.py::test_a_closed_pull_request_is_a_problem": _CLOSED,
-    "tests/test_github_walk.py::test_probe[recommended-closed_unmerged]": _CLOSED,
-    "tests/test_github_walk.py::test_probe[recommended-closed_then_reopened]": _CLOSED,
     "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[deciding-merge-merging-0]": _MERGE,
     "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[deciding-merge-merging-1]": _MERGE,
     "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[deciding-merge-merging-2]": _MERGE,

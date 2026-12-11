@@ -638,16 +638,16 @@ def problem(card, kind, text, redo=None):
             core.log("states", f"{card} {kind}: {error}")
 
 
-def clear(card, kind, suffix=""):
-    """Remove the run problems of one kind (whose text ends with suffix), and their keys from told(): the same problem
+def clear(card, kind, part=""):
+    """Remove the run problems of one kind (whose text holds part), and their keys from told(): the same problem
     again is told again."""
     from . import runs  # lazy: see told_path
 
     with lock(card):
         found = runs.load(card).get("problems") or []
         if gone := {f"problem:{kind}:{p['text']}" for p in found
-                if p["kind"] == kind and p["text"].endswith(suffix)}:
-            runs.save_key(card, "problems", [p for p in found if not (p["kind"] == kind and p["text"].endswith(suffix))])
+                if p["kind"] == kind and part in p["text"]}:
+            runs.save_key(card, "problems", [p for p in found if not (p["kind"] == kind and part in p["text"])])
             if kept := told(card) - gone:
                 told_path(card).write_text("".join(k + "\n" for k in sorted(kept)))
             else:
@@ -689,7 +689,7 @@ def settle(card, cards):
 
 
 ASKS = ("recommended", "finished", "finished-skipped", "revising")  # stored states whose pull request outside() reads
-OUTSIDE = "outside muster"  # the end of the text of a problem outside() records
+OUTSIDE = "outside muster"  # in the text of each problem outside() records
 
 
 def outside(card, cards):
@@ -735,9 +735,10 @@ def outside(card, cards):
         move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
              ["note_merged"])
     elif mine["state"] == "CLOSED":
-        problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}")
+        problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}: reopen the pull request or archive the run")
     elif newest["number"] != number:
-        problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}")
+        problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is on the "
+                                 "branch; archive the run")
     else:
         clear(card, "refused", OUTSIDE)
 
