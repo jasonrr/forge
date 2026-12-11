@@ -52,3 +52,9 @@ PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$engine" "$py" -m pytest -c "$engine/pypro
 ## A note from the run's orchestrator
 
 Follow the four traps in root-cause.md, not probe-b.diff as it stands. Save the decision before the request ends, and keep the replay of a saved "hold". Still take Hold for later on requests that are already open. Check moved() before a refusal. Do not delete the tests that fail: give them another real way to reach the held state. In the plan, say how you handle a listed change whose run ends after the no.
+
+## Deviations
+
+- T1 commit ca5a6ba — deviation: none — not fixed: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 89fe5fa — deviation: none — not fixed: none
+- T3 commit b4f3338 — deviation: none — not fixed: none
