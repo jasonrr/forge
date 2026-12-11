@@ -50,3 +50,11 @@ ENGINE="$PWD" exec env -u MUSTER_PANE "$py" -m pytest -q --rootdir="$here" -c "$
 ## A note from the run's orchestrator
 
 Add git's `locked` and `prunable` facts to each entry in `git_worktrees` (engine/muster/multiplexers/__init__.py). In cleanup, a locked worktree is NotReady before any backup or terminal end. A worktree with `.gitmodules` is NotReady when the removal does not use --force. Treat a prunable entry as gone in the check and in settle/vanished. Do not run `git worktree prune`: it writes to the clone's git dir, and that is the human's call. Make a repeat removal after a failed one not write a second backup, and update tests/test_cleanup.py `test_cleanup_interrupted_after_the_backup_preserves_again_and_removes`, which now expects 2 backups. Add the three tests from scratch/test_repro_255.py to the suite.
+
+## Deviations
+
+- T1 commit a5f180e — deviation: none — not fixed: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 0932e2a — deviation: none — not fixed: none
+- T3 commit 6922976 — deviation: none — not fixed: none
+- T4 commit 0ab42d2 — deviation: none — not fixed: none
+- T5 commit 3758883 — deviation: none — not fixed: none
