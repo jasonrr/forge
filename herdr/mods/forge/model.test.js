@@ -658,7 +658,7 @@ test("covered run: Done without a merged pull request does not say merged", () =
   const meta = homeRow("done", t, now).meta;
   assert.ok(!meta.includes("merged") && meta.includes("dismissed by you"), meta);
   const m = { ...OPEN, state: "MERGED" };
-  assert.ok(homeRow("done", { ...t, pr: m }, now).meta.includes("merged"));
+  assert.ok(!homeRow("done", { ...t, pr: m }, now).meta.includes("merged")); // the engine's words, not the pull request's state
 });
 test("covered run: runLine prints the engine's text and adds no reviewed segment", () => {
   const text = "🟡 Your decision: PR #424 · Bean reviewed it · reviewed: merge · the check engine did not pass";
@@ -707,10 +707,12 @@ test("full access: a ready run carries its Merge request", () => {
 test("covered run in the state finished stays on its track", () => {
   const t = covTr({ prs: [OPEN] }, { runState: "finished", actor: "coordinator", state: "finished" });
   assert.notEqual(t.run, null); assert.equal(t.group, "flight");
-  assert.equal(covTr({}, { runState: "live", actor: "cleanup", state: "finished" }).run, null);
+  assert.equal(covTr({ prs: [] }, { runState: "live", actor: "cleanup", state: "finished" }).run, null);
 });
-test("covered run that ended (finished, nobody acts) does not claim a track, as on main", () => {
-  assert.equal(covTr({ prs: [OPEN] }, { runState: "finished", actor: null, state: "finished" }).run, null);
+test("covered run that ended (finished, nobody acts) keeps a track that has a pull request, and drops one with none", () => {
+  const t = covTr({ prs: [OPEN] }, { runState: "finished", actor: null, state: "finished", pr: OPEN.url });
+  assert.notEqual(t.run, null); assert.equal(t.group, "done");
+  assert.equal(covTr({}, { runState: "live", actor: "cleanup", state: "live", pr: "https://github.com/me/r/pull/9" }).run, null); // an earlier run on a reused branch name
 });
 test("runLive: a run whose agent is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
   for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
@@ -1015,10 +1017,11 @@ test("release: a release request with several changes names them all", () => {
   assert.equal(rows.length, 1);
   assert.equal(rows[0][0], "needs");
   assert.equal(rows[0][1].title, "Release 3 changes to production");
-  assert.equal(rows[0][1].meta, "R · 11dad1b Ruff in CI for the engine (#394) (#399) · 9e1a40c Blame skips the engine lint cleanup (#400) (#403) · PR #404 A check for a test defined twice in one engine test file");
+  assert.equal(rows[0][1].meta, "R · held for later · 11dad1b Ruff in CI for the engine (#394) (#399) · 9e1a40c Blame skips the engine lint cleanup (#400) (#403) · PR #404 A check for a test defined twice in one engine test file");
   const one = rel("waiting", [changes[2]])[0][1], none = rel("waiting")[0][1];
   assert.equal(none.title, "Faster list");
   assert.deepEqual([one.title, one.meta], [none.title, none.meta]);
+  assert.ok(rows[0][1].meta.includes("held for later"));
   assert.equal(rel("release", changes.slice(0, 2))[0][1].title, "Release 2 changes to production");
 });
 test("release: a not-live run that asks reads waiting, and its row still links to the deploy", () => {
@@ -1198,4 +1201,49 @@ test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a
   const row = (over, lane = "flight") => homeRow(lane, { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files", reply: true, ...over } }, 1e12);
   assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null); assert.equal(row({ backend: "hermes" }).reply, null);
   assert.equal(row({}, "done").reply == null, true);
+});
+
+test("engine answer: merged follows the covered run's state, not the pull request list", () => {
+  const OP = { ...OPEN, number: 5 };
+  assert.equal(covTr({ prs: [OP] }, { runState: "merged", actor: "cleanup", state: "merged", pr: OP.url }).merged, true);
+  const m = { ...OP, state: "MERGED", mergedAt: "2026-11-01T00:00:00Z" };
+  assert.equal(covTr({ prs: [m] }, { runState: "recommended", actor: "human", state: "waiting", pr: OP.url }).merged, false);
+});
+test("engine answer: chip prints a covered run's state over merged", () => {
+  const t = covTr({}, { runState: "live", actor: "cleanup", state: "live" });
+  assert.equal(chip({ ...t, agents: [], merged: true }), "live");
+});
+test("engine answer: a Done row prints the engine's words and the held word", () => {
+  const now = Date.parse("2026-11-02T12:00:00Z"), pr = { url: "u", number: 5, state: "MERGED" };
+  const it = (why) => ({ repo: "r", pr, at: now / 1000, release: why === "live" ? "live" : null, run: { ...COV, runState: why, actor: "cleanup", why } });
+  assert.ok(homeRow("done", it("merged"), now).meta.includes("merged"));
+  const live = homeRow("done", it("live"), now).meta;
+  assert.ok(live.includes("live") && !live.includes("merged"), live);
+  const held = homeRow("needs", { repo: "r", run: { ...COV, runState: "recommended", actor: "human", release: { branch: "production", state: "held", deploy: null } }, requests: [], progress: { done: 0, total: 0 } }, now).meta;
+  assert.ok(held.includes("held for later"), held);
+});
+test("engine answer: homeGroups draws a merged covered run from the engine alone", () => {
+  const now = Date.parse("2026-11-06T12:00:00Z"), url = "https://github.com/o/r/pull/9";
+  const run = { ...COV, repo: "o/r", clone: "/nowhere", branch: "muster/9", runState: "merged", actor: "cleanup", pr: url, title: "Fix it", at: now / 1000 - 60, release: { branch: "production", state: "live", deploy: null } };
+  const g = (r, extra = {}) => homeGroups({ repos: [], now, ...extra, muster: { "": { runs: [r], requests: extra.requests ?? [] } } });
+  const items = g(run).flatMap((x) => x.items);
+  assert.equal(items.length, 1);
+  assert.equal(g(run).find((x) => x.key === "done").items.length, 1);
+  const row = homeRow("done", items[0], now);
+  assert.deepEqual([row.ref, row.title, row.url], ["#9", "Fix it", url]);
+  assert.ok(row.meta.includes(releaseWord("live")), row.meta);
+  assert.equal(g({ ...run, at: now / 1000 - DONE_WINDOW_MS / 1000 - 60 }).flatMap((x) => x.items).length, 0);
+  assert.equal(g({ ...run, runState: "gone", actor: null }).flatMap((x) => x.items).length, 0);
+});
+test("engine answer: a merged covered run with an open question is under Needs you, though its pull request is in the merged rows", () => {
+  const now = Date.parse("2026-11-06T12:00:00Z"), url = "https://github.com/o/r/pull/9";
+  const run = { ...COV, repo: "o/r", clone: "/nowhere", branch: "muster/9", runState: "merged", actor: "human", pr: url, title: "Fix it", at: now / 1000 - 60 };
+  const merged = [{ repository: { name: "r", nameWithOwner: "o/r" }, number: 9, title: "Fix it", url, closedAt: "2026-11-06T00:00:00Z" }];
+  const g = homeGroups({ repos: [], merged, now, muster: { "": { runs: [run], requests: [{ ...ASK, run_card: run.card }] } } });
+  assert.deepEqual(g.find((x) => x.key === "needs").items.map((i) => i.run.card), [run.card]);
+});
+test("engine answer: a draft of the same slug is still drawn beside a covered run nobody acts on", () => {
+  const t = covTr({}, { runState: "live", actor: null, state: "live" });
+  const g = homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [{ ...t, run: { ...t.run, actor: null } }], drafts: [{ slug: t.slug, design: null, plan: null }] }] });
+  assert.equal(g.flatMap((x) => x.items).filter((i) => i.draft).length, 1);
 });
