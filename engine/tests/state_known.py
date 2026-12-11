@@ -69,12 +69,7 @@ DIFFERS_KNOWN = {
 
 # A test that writes records by hand and so makes a move the table (states.MOVES) does not list: node id -> ((a, b),
 # what the test writes by hand). Only that pair is let through for that test; never a move the engine made.
-_NOTE = ("finished", "revising"), ("the note fixture writes the review, recommended, prompt and revision activity files by "
-                                   "hand after the run card is done, with no send-back")
 MOVES_ARTIFICIAL = {
-    "tests/test_blocked_revision.py::test_a_coder_blocked_on_a_revision_needs_the_human_until_it_works_again": _NOTE,
-    "tests/test_blocked_revision.py::test_a_revision_that_ended_with_no_note_reads_revision_until_it_is_reviewed": _NOTE,
-    "tests/test_blocked_revision.py::test_another_kinds_open_wait_card_is_not_a_block": _NOTE,
     "tests/test_revision_retry.py::test_the_end_of_the_pull_request_closes_the_open_wait_card":
         (("finished", "working"), "the test sets the done run card back to ready by hand for each next round"),
 }
