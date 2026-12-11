@@ -62,3 +62,4 @@ None. The back-off length (1 hour) is a constant, `BACKOFF`, beside `TRIES`.
 - T2 commit 6261b54 — deviation: the archived-run test uses a card off the board instead of core.kanban archive (same branch of the code) — not fixed: none
 - T3 commit 096af36 — deviation: the walk's concluding fixture now runs passing(br) and settle(br) and checks gh was called: on main it never reached publish.ready (confirmed by the reviewer against 72c324a) — not fixed: none
 - T4 commit 46d230e — deviation: one test covers both ends (a) and (b); run cards collected after step (link card is filled by the check); clear_gone reads with no lock first (review p3) — not fixed: none
+- T5 commit 967bba5 — deviation: test_states: the told-open-agent test now reads the multiplexer again (the design reverses it); #382 left DIFFERENCES; notify calls problem through an alias record_problem (its parameter is named problem) — not fixed: none
