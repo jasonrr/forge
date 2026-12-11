@@ -1040,6 +1040,12 @@ def coding_target(name, repo, clone, path, link=None, record=None, run_card=None
 
     def check(now):
         wt = find(clone, path, multiplexer)
+        if wt.get("unlisted"):  # git's facts are unknown: never back it up or end its terminals on a guess
+            raise NotReady(f"git does not list {path} as a worktree of {clone}, so cleanup cannot ask git about it")
+        reason = wt.get("locked")
+        if reason is not None:  # git refuses to remove it: never back it up or end its terminals first
+            raise NotReady(f"git has the worktree locked{f' ({reason})' if reason else ''}; "
+                           f"run `git worktree unlock` on it to let cleanup remove it")
         if link is None:
             held.clear()
             held.update(intake_link(repo, wt, multiplexer))
@@ -1089,6 +1095,13 @@ def targets(dry=False):
             if not wt.get("path"):  # a malformed herdr entry: name it, keep going
                 say(f"{repo}: {wt.get('path')}: kept, herdr lists no path")
                 failed = True
+                continue
+            if (wt.get("locked") is not None or wt.get("unlisted")) and not os.path.isdir(wt["path"]):
+                # Its folder is gone and git keeps it (locked) or does not list it, so no git command runs in it.
+                # Its check says why it is kept, and tells the human when overdue: no pass fails on it (#255).
+                paths.add(wt["path"])
+                found.append(coding_target(f"{repo}#{branch[len(prefix):]}", repo, clone, wt["path"],
+                                           multiplexer=discover))
                 continue
             try:
                 card_file = Path(git(wt["path"], "rev-parse", "--absolute-git-dir").strip(), core.CARD_FILE)

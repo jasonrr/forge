@@ -2142,3 +2142,52 @@ def test_git_facts_join_the_multiplexers_entries_by_real_path(tmp_path, monkeypa
                     {"path": "/not/listed/by/git", "branch": "c", "is_linked_worktree": True}]
     found = [(w["path"], w["locked"], w["prunable"], w.get("unlisted")) for w in cleanup.listed(tmp_path, Herdr)]
     assert found == [(f"{tmp_path}/link/", "held", None, None), ("/not/listed/by/git", None, None, True)]
+
+
+def backups():
+    root = cleanup.backups_dir()
+    return [b for b in root.iterdir() if not b.name.startswith(".")] if root.exists() else []
+
+
+def test_a_worktree_git_has_locked_is_kept_and_says_why(world, capsys):
+    world.locked = "held"
+    window(world)
+    assert removes(world) == [] and "git has the worktree locked (held)" in capsys.readouterr().out
+
+
+def test_finished_work_in_a_locked_worktree_is_not_backed_up(world, capsys):
+    finished_with_work(world)
+    git(world.clone, "worktree", "lock", world.path)  # real git: `locked` with no reason
+    window(world)
+    assert removes(world) == [] and backups() == []
+    assert "git has the worktree locked;" in capsys.readouterr().out
+
+
+def test_a_locked_issue_worktree_whose_folder_is_gone_never_fails_its_check(world, monkeypatch, capsys):
+    """git lists a locked worktree whose folder is gone as `locked`, never `prunable` (git 2.54): no git command may
+    run in the missing folder, and every pass keeps it with the lock as the reason."""
+    world.locked = ""
+    assert not os.path.exists(world.path)
+    run = world.run
+
+    def gone(argv, env=None, timeout=300):
+        if argv[:3] == ["git", "-C", world.path]:
+            raise core.CommandError(f"git -C {world.path}: exit 128\nfatal: cannot change to '{world.path}'")
+        return run(argv, env, timeout)
+    monkeypatch.setattr(core, "run", gone)
+    codes = [main([])] + [tick(world, 30) for _ in range(3)]
+    out = capsys.readouterr().out
+    assert codes == [0, 0, 0, 0] and "check failed" not in out and removes(world) == []
+    assert "git has the worktree locked;" in out
+
+
+def test_a_worktree_git_does_not_list_is_kept_and_says_why(world, monkeypatch, capsys):
+    run = world.run
+
+    def unlisted(argv, env=None, timeout=300):
+        if argv[3:] == ["worktree", "list", "--porcelain"]:  # git lists only the main checkout
+            return f"worktree {world.clone}\nHEAD a\nbranch refs/heads/main\n\n"
+        return run(argv, env, timeout)
+    monkeypatch.setattr(core, "run", unlisted)
+    window(world)
+    assert removes(world) == [] and f"git does not list {world.path}" in capsys.readouterr().out
