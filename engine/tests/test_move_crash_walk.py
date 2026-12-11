@@ -25,7 +25,6 @@ PAIRS = sorted({(a, b) for a, b, _ in states.MOVES})
 KILLS = range(9)
 KNOWN = {  # pair -> the issue: the code makes this move with no states.move, so its point 0 is xfail(strict)
     ("any", "gone"): "#480: the human archives the run card by hand; no code of muster's makes the move",
-    ("working", "working"): "#480: pipeline.advance starts the next step with no move",
 }
 CASES = [pytest.param(pair, k, id=f"{'-'.join(pair)}-{k}", marks=[pytest.mark.xfail(
     strict=True, raises=AssertionError, reason=KNOWN[pair])] if k == 0 and pair in KNOWN else [])

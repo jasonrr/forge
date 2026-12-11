@@ -191,6 +191,7 @@ def test_launch_failed_to_working(board, clone, srt, tmp_path, monkeypatch):
 
 @walks("working", "working")
 def test_working_to_working(br, monkeypatch):
+    count = states.stored(br["card"])["count"]
     assert state_of(br["card"]) == "working"
     order = []  # "saved": pipeline.json saved with the reviewer's session; "started": the reviewer's session starts
     real_save, real_ensure = pipeline.save, launcher.ensure
@@ -209,6 +210,7 @@ def test_working_to_working(br, monkeypatch):
     settle(br)  # the coder's check passes: the next step starts
     assert state_of(br["card"]) == "working" and state(br)["step"] == "review"
     assert "started" in order and order.index("saved") < order.index("started")  # recorded before it starts
+    assert states.stored(br["card"])["count"] > count and states.stored(br["card"])["next"] is None  # the step change was a move
 
 
 @walks("working", "asking")

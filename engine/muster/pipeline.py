@@ -1757,12 +1757,17 @@ def file_unfixed(run, state, task, found):
 
 
 def goto(run, state, step):
-    """A transition changes pipeline.json only; begin then starts the new step's sessions (advance repeats it). The
-    step, and any "at" the caller changed, land in one save with the sessions cleared: a crash after it leaves only
-    the old tabs open, never a new step judged by the old sessions."""
+    """A transition: the step, and any "at" the caller changed, land in one save with the sessions cleared; begin then
+    starts the new step's sessions (advance repeats it). A crash after the save leaves only the old tabs open, never a
+    new step judged by the old sessions. For a run stored working the save is the move working > working (#480)."""
     old = state["sessions"]
-    state.update(step=step, idle_since=None, sessions=[])
-    save(run["card"], state)
+    patch = {"step": step, "idle_since": None, "sessions": []}
+    if (states.stored(run["card"]) or {}).get("name") == "working":
+        if move(run, state, "working", {"patch": patch}, ["save_step"]) is False:
+            return  # refused, or the save failed: nothing starts; the next flush finishes the move or tells
+    else:  # stored elsewhere, or no stored state: the step alone, as before stored states
+        state.update(patch)
+        save(run["card"], state)
     close_tabs(run, old)
     clear_blocked(run)
     begin(run, state)
