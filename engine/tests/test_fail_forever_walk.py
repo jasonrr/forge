@@ -32,15 +32,17 @@ What each probe saw, in 10 passes:
 
 | probe                                   | result | issue                                     |
 |-----------------------------------------|--------|-------------------------------------------|
-| test_gh_fails_in_tick                   | fault  | #382                                      |
-| test_gh_fails_in_accept_plan            | fault  | #382                                      |
-| test_gh_fails_in_conclude               | fault  | #382                                      |
-| test_gh_fails_while_unfixed_findings_are_filed | fault  | new (same shape as #382, in file_unfixed) |
-| test_send_back_to_a_gone_agent          | fault  | #384                                      |
-| test_herdr_core_worktree_removal_fails  | fault  | new                                       |
-| test_orphan_notice_in_standalone        | fault  | new (the orphan itself is #380)           |
-| test_open_agent_notice_in_standalone    | fault  | new                                       |
+| test_gh_fails_in_tick                   | holds  | #382                                      |
+| test_gh_fails_in_accept_plan            | holds  | #382                                      |
+| test_gh_fails_in_conclude               | holds  | #382                                      |
+| test_gh_fails_while_unfixed_findings_are_filed | holds  | new (same shape as #382, in file_unfixed) |
+| test_send_back_to_a_gone_agent          | holds  | #384                                      |
+| test_herdr_core_worktree_removal_fails  | holds  | new                                       |
+| test_orphan_notice_in_standalone        | holds  | new (the orphan itself is #380)           |
+| test_open_agent_notice_in_standalone    | holds  | new                                       |
 | test_hold_reminder_read_back_fails      | holds  | none                                      |
+
+Fixed by docs/decisions/2026-12-11-a-failure-that-repeats-tells-the-human.md: seen() also reads the top-level problems list of status.
 """
 import argparse
 import json
@@ -105,11 +107,6 @@ def told(card, words, calls):
     visible = seen(card, words)
     assert visible, f"status shows nothing about {words!r}; the command ran {calls} times in {FLUSHES} passes"
     assert calls < FLUSHES or visible, calls
-
-
-def fault(issue, why):
-    reason = f"issue #{issue}: {why}" if isinstance(issue, int) else f"new: {why}"
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
 
 
 # -- gh in the pipeline ----------------------------------------------------------------------------------------------
