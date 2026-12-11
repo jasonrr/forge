@@ -436,10 +436,13 @@ A repo that names a `deploy_branch` can ask you these. Each is a question on the
 other questions (the channel, or `muster decisions answer`). The coordinator never answers them. See
 [merge, release and the live check](setup.md#merge-release-and-the-live-check) for the rules behind them.
 
+Only one release request is open at a time for a repository and its deploy branch. A newer merge's request lists the
+older and held changes. Their requests close as `Out of date`, and a tap on a closed request releases nothing.
+
 | Header | When | Answer | What it does |
 |---|---|---|---|
 | `Release` | A change merged and `release_rule` is `ask-me` | `Release now` | Fast-forwards the deploy branch to that change's merge commit, releasing everything merged before it |
-| | | `Hold for later` | Releases nothing. The change joins the standing request |
+| | | `Hold for later` | Releases nothing. The change, and the changes the request lists, join the standing request |
 | `Release` | Changes are held ("Release what is waiting") | `Release now` | Releases up to the newest change the request names |
 | | | `Don't release` | Releases nothing. The request closes and does not come back for those changes. A later release carries them |
 | `Root cause` | The debugger found why a release is not live | `Roll back` | The third choice, listed first, while that release can still be rolled back: reverts it, then releases and checks the revert. Nothing is built |
