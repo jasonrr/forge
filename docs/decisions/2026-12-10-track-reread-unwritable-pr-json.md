@@ -96,3 +96,8 @@ except OSError as e:
 sys.exit(1 if bad else 0)
 EOF
 ~~~~
+
+## Deviations
+
+- T1 commit ad1f2dc — deviation: none — not fixed: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 3fa8cfa — deviation: none — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
