@@ -106,5 +106,7 @@
   "blocked": [
     {"card": "t_5e6f7a8b", "title": "Lens cap", "block_kind": "capability", "reason": "launch failed at pane: no window"}
   ],
-  "problems": []
+  "problems": [
+    {"card": "t_e0f1a2b3", "kind": "failing", "text": "worktree remove keeps failing: fatal: cannot remove the worktree: busy; fix what git says, or remove /r/wt/old by hand; muster tries again each quiet window", "at": 1796029000}
+  ]
 }

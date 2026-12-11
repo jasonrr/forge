@@ -902,6 +902,14 @@ test("design needed: only that review kind is kept, and it is a Needs-you row th
   assert.deepEqual(homeRow("needs", it), { key: "needed::o/r#12", lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: "#12", title: "Add export", meta: "r · needs a design before it can be built", url: "https://github.com/o/r/issues/12" });
   assert.equal(it.root, "/c/r");
 });
+test("problems: a well-formed entry is kept as the engine says it, a malformed one is dropped", () => {
+  const good = { card: "t_1", kind: "failing", text: "gh tick keeps failing", at: 5 };
+  const st = runs({ api: 3, runs: [], requests: [], problems: [good, { kind: "failing", text: "no card" }, { card: "t_2", text: 7 }] }, "files");
+  assert.deepEqual(st.problems, [{ backend: "files", ...good }]);
+  assert.deepEqual(musterView({ files: { ...st, has: [] } }).problems, st.problems);
+  assert.deepEqual(runs({ api: 3, runs: [], requests: [] }, "files").problems, []);
+});
+
 test("design needed: a status with no reviews, and no engine at all, change nothing", () => {
   assert.deepEqual(runs({ api: 3, runs: [], requests: [] }, "files").needed, []);
   const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
