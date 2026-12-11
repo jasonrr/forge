@@ -64,3 +64,8 @@ process.exit(bad ? 1 : 0);
 ## A note from the human
 
 Fix it. Use choice B (Jason, 2026-12-11): the engine adds a per-run worktree_own key to status --json (true when the run's recorded worktree exists and its git dir's card mark names this run's card; reuse the check the engine already has), and Home lets a run with a run state, or the merged pull request matched to it, claim a worktree only when it is true. Add the key to the contract fixtures (engine/tests/contract) and a walk case in herdr/mods/forge/engine-answer.test.js. Home adds no cache and no rule of its own.
+
+## Deviations
+
+- T1 commit 83052f1 — deviation: 1 fix round after a failed check or a review finding — not fixed: none
+- T2 commit 1b7206b — deviation: 1 fix round after a failed check or a review finding — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
