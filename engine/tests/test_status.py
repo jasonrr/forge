@@ -573,3 +573,53 @@ def test_a_full_access_run_is_dated_by_a_denial_its_session_saw(home, tmp_path):
 def test_moved_at_is_zero_for_a_run_with_no_state_dict():
     assert status.moved_at({}) == 0 and status.moved_at({"state": "launched"}) == 0
     assert status.moved_at({"state": {"since": 1234.9}}) == 1234
+
+
+def merged_run(name, change_state=None, deploy=None):
+    """A Sandboxed run in the stored state `name` whose pull request #70 merged with steps to activate. With
+    `change_state`, its repo's real release record holds its change in that state; with None there is no record."""
+    repo, url = "jasonrr/forge", "https://github.com/jasonrr/forge/pull/70"
+    card(PIPE, "done")
+    adhoc_run(PIPE, pipeline=True, role="coder", launched=True, worktree="/w/gone",
+              state={"name": name, "since": time.time(), "count": 1, "next": None})
+    steps.save(PIPE, {"step": "finished", "pr": url, "tasks": []})
+    progress.launched(PIPE, runs.run_dir(PIPE), "x")
+    progress.touch(PIPE, "review", url)
+    progress.touch(PIPE, "activation", "steps t_act1")
+    req = decisions.create("build", PIPE, run={"repo": repo, "branch": "feat/x", "base": "main"}, pr=url, head="a" * 40)
+    decisions.transition(req["id"], ("open",), "done", outcome="✅ Merged\nMerged into main.")
+    if change_state is None:
+        return
+    config.settings.update(repos=[f"{repo}=/c/forge"], deploy_branch=[f"{repo}=production"])
+    rec = release.load(repo)
+    rec.update(branch="production", base="main",
+               deploy=deploy and {"sha": "c70", "cards": [PIPE], "branch": "production", **deploy},
+               changes=[{"card": PIPE, "number": 70, "sha": "c70", "state": change_state, "title": "T", "request": None,
+                         "decision": None, "merged_at": "2026-12-11T21:00:00Z", "live_at": time.time()}])
+    core.save_json(release.path(repo), rec)
+
+
+@pytest.mark.parametrize("name, change_state, deploy, text", [
+    ("live", "live", {"state": "live"}, "✅ Live · PR #70 on production · checked "),
+    ("not-released", "unreleased", None, "⏸ PR #70 merged · not released"),
+    ("not-live", "not-live", {"state": "left"}, "⚠️ Not live · PR #70 on production"),
+    ("merged", "held", None, "✅ PR #70 merged"),
+])
+def test_cleanup_s_record_does_not_change_the_row_of_a_run_with_a_release(home, name, change_state, deploy, text):
+    """Cleanup records the merge once the release is settled. The row keeps the words of the run's stored state."""
+    merged_run(name, change_state, deploy)
+    assert not release.owns(PIPE)  # settled, so cleanup.resolve goes on to write its record
+    before = one(PIPE)
+    progress.mark_resolved(PIPE, time.time())
+    after = one(PIPE)
+    assert (before["state"], before["run_state"]) == (name, name) and before["text"].startswith(text)
+    assert [after[k] for k in ("state", "run_state", "text")] == [before[k] for k in ("state", "run_state", "text")]
+
+
+def test_a_merged_run_with_no_release_still_points_at_its_activate_card_after_cleanup(home):
+    merged_run("merged")
+    assert one(PIPE)["release"] is None
+    progress.mark_resolved(PIPE, time.time())
+    run = one(PIPE)
+    assert (run["run_state"], run["state"]) == ("merged", "finished")
+    assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state on its Activate card"

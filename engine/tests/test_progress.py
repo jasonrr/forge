@@ -559,3 +559,22 @@ def test_why_line_carries_the_same_check_words_as_the_text(monkeypatch):
     assert progress.why_line("recommended", "agent", L, NOW) is None  # a pair the table lacks stays None
     monkeypatch.setattr(decisions, "checks_of", lambda r: {"head": "abc", "result": "passed", "at": NOW})
     assert progress.why_line("recommended", "human", L, NOW) == states.why("recommended", "human")
+
+
+@pytest.mark.parametrize("name, actor, change, key, final", [
+    ("live", None, released_change("live", "live", live_at=NOW - 60), "live:live:c7", True),
+    ("not-released", None, released_change("unreleased"), "not-released:unreleased:c7", True),
+    ("not-live", "human", released_change("not-live", "left"), "not-live:not-live:left:c7", True),
+    ("merged", "human", released_change("held"), "merged:done", True),
+    ("releasing", "engine", released_change("deploying", "following"), "releasing:deploying:following:c7", False),
+])
+def test_cleanup_s_record_ends_the_message_of_a_run_whose_release_is_settled(monkeypatch, name, actor, change, key, final):
+    """The gateway stops reading a run once its line is final. A release that moves again is not settled: not final."""
+    launched()
+    monkeypatch.setattr(release, "of", lambda run_card: change)
+    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
+    got = (name, actor, None, {}, 0.0)
+    before = progress.state(L, NOW, [], None, False, got=got)
+    after = progress.state(L, NOW, [], {"state": "closing", "resolved_at": 5}, False, got=got)
+    assert before[2] is (name in ("live", "not-live"))
+    assert after == (key, before[1], final)
