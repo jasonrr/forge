@@ -155,7 +155,7 @@ MOVES = [
     ("stopped", "gone", "The cleanup pass's own rules."),
     ("recorded", "gone", "The cleanup pass's own rules."),
     ("dismissed", "gone", "The cleanup pass's own rules."),
-    ("any", "gone", "The human archived the run card by hand. A live session after that is a problem."),
+    ("any", "gone", "The human archived the run card by hand, or answered Stop to a blocked coder's question. A live session after that is a problem."),
 ]
 
 WORDS = {"kind": "kind", "card": "run card", "launched": "launched", "step": "pipeline step", "ask": "open question",
