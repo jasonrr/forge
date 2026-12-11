@@ -414,7 +414,7 @@ async def on_action(ack, body_, action):
     shared.CTX.spawn_task(handle(body_, action))
 
 
-BLOCK = re.compile(rf"mu:({decisions.RID}):(?:(\d+):(choices|text|multi)|(approval|deny))")
+BLOCK = re.compile(r"mu:([0-9a-f]{16}):(?:(\d+):(choices|text|multi)|(approval|deny))")
 KINDS = {"choices": r"muster_choice_\d+", "text": "muster_text", "multi": "muster_multi|muster_submit",
          "approval": "muster_allow|muster_deny", "deny": "muster_deny_text"}  # the ids each block may carry
 

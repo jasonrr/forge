@@ -12,7 +12,7 @@ import time
 
 from . import config, core, decisions, events, files_backend, gateway
 
-ID = re.compile(decisions.RID)
+ID = re.compile(r"[0-9a-f]{16}")
 STALE = gateway.STALE
 
 
@@ -296,7 +296,7 @@ def answer(args):
 
 def main(args):
     if getattr(args, "id", None) is not None and not ID.fullmatch(args.id):
-        return fail("a request id is 16 lowercase hex characters or <card>-m<n>")
+        return fail("a request id is 16 lowercase hex characters")
     return {"list": list_, "show": show, "answer": answer}[args.decisions_command](args)
 
 

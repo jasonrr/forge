@@ -61,9 +61,6 @@ def gateway_up():
             and platform.get("state") == "connected")
 
 
-RID = r"[0-9a-f]{16}|[\w-]+-m\d+"  # a request id: random hex, or a move's <card>-m<n>
-
-
 def create(kind, run_card, rid=None, **fields):
     """Save a new request (`open` unless `status` says, e.g. a send-back already authorized on its card) and return it.
     rid: a move's id (`<card>-m<n>`, no `:`): when that request exists, open or archived, it is returned and nothing
