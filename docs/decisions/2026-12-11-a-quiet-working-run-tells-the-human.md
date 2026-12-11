@@ -33,3 +33,8 @@ export PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD"
 env -u MUSTER_PANE .venv/bin/python -m pytest -q -p no:cacheprovider --basetemp="$cache/pytest" \
   --rootdir="$here" --confcutdir="$here" -c /dev/null -p tests.conftest "$here/test_quiet_repro.py" "$@"
 ~~~~
+
+## Deviations
+
+- T1 commit 71d6fde — deviation: none — not fixed: none
+- T2 commit dbdd785 — deviation: none — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
