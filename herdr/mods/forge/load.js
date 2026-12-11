@@ -115,7 +115,6 @@ export function createLoader(A) {
       if (next) A.cache.set(k, { ...next, at: now }); else if (hit) A.cache.set(k, null); else return;
       call.changed();
     },
-    // Muster's status as last cached: a run Home has not read yet waits for the next refresh.
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
     async loadAgentKinds(on, call) {
@@ -180,7 +179,7 @@ export function createLoader(A) {
           ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
         ]);
         this.repos = out;
-        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged.filter((p) => !p.run) }; // the filter drops rows a Home saved before runs took their merged state from the engine
+        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged };
         this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
         const meBy = {};
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
@@ -205,7 +204,7 @@ export function createLoader(A) {
     seedHome() {
       const h = A.cache.get("forge.home"); if (!h?.repos) return;
       this.repos = h.repos.map((r) => ({ root: r.root, on: r.on ?? null, error: r.error ?? null, data: this.snap(r.root, r.on)?.data ?? { ...emptyData(), ...r.data } })); // r.data: a snapshot written before repos had their own keys
-      this.found = h.found ?? this.found; this.meBy = h.meBy ?? {}; this.loaded = true;
+      this.found = h.found ? { ...h.found, merged: (h.found.merged ?? []).filter((p) => !p.run) } : this.found; this.meBy = h.meBy ?? {}; this.loaded = true; // run: rows a Home saved when it still asked GitHub for each run's pull request; the engine's run_state says it now
     },
     // Its open issues, refetched at most once per GH_TTL; Home renders them from the shared copy (loadIssues writes it).
     // ponytail: a Home tab left open in the background keeps the active space's repo warm (one gh call a minute), which also makes Backlog and Start open fresh there.

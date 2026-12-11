@@ -234,8 +234,10 @@ test("refreshHome returns its result and saves Home; a new loader seeds from it"
   assert.equal(r.repos.length, 1); assert.ok(r.unreachable instanceof Set); assert.equal(r.ready, true);
   const h = f.store.get("forge.home");
   assert.deepEqual(h.repos, [{ root: dir, on: null, error: null }]); assert.ok("found" in h && "meBy" in h);
+  f.store.set("forge.home", { ...h, found: { assigned: [], paused: [], merged: [{ url: "a", run: true }, { url: "b" }] } }); // a Home saved before this change
   const N = createLoader(f.A); N.seedHome();
   assert.equal(N.loaded, true); assert.deepEqual(N.repos.map((x) => x.root), [dir]);
+  assert.deepEqual(N.found.merged.map((p) => p.url), ["b"]);
 });
 test("homeIssues: nothing without a repo, one gh call per GH_TTL, an error line on failure", async () => {
   const f = fake(() => ok([])), L = createLoader(f.A), here = () => ({ root: "/r", on: null });
