@@ -106,6 +106,8 @@ Your Hermes agent's `muster:coordinate` skill writes your request to a brief fil
   is finished when exactly one open or merged, non-draft pull request goes from the branch
   (never a fork's branch of the same name) into the base, its head is the worktree's HEAD, and no tracked
   file has uncommitted changes. If the builder sits idle for 10 minutes without that, a wait card tells you.
+  That card closes when its pull request closes. If you reopen the pull request and the builder is still idle, a new
+  card tells you within about 10 minutes.
 
 #### Roles
 

@@ -230,8 +230,13 @@ def deliver(run, entry):
     # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
     if event == "ended":  # before the archived check: an archived run card's wait card closes too
         events.close_wait(directory, event)
-        if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
-            (directory / "idle.json").unlink(missing_ok=True)
+        run_card_status, path = events.status(card), directory / "idle.json"
+        if run_card_status == "done":  # the human is asked anew about a reopened pull request's stopped revision
+            path.unlink(missing_ok=True)
+        elif run_card_status != "archived" and (idle := read_idle(path)):
+            # An ad-hoc run's idle page (end_wait). Its "paged" mark goes with it, and "ended" holds the next page until
+            # the pull request is open again (reconcile, issue #225).
+            core.save_json(path, {"seq": idle.get("seq"), "since": int(time.time()), "ended": True})
         return None
     run_card_status = events.status(card)
     if run_card_status == "archived":
@@ -328,7 +333,8 @@ def reconcile(run):
 
     Only while the run card is ready, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
     multiplexer shows the pane's agent: gone -> session-end; blocked -> runs.multiplexer_block; newly idle -> stop (completes it
-    if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages).
+    if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages). A
+    page that closed with its pull request (deliver, "ended") comes back only once a pull request is open again.
     """
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched") or runs.owned(card):
@@ -364,6 +370,9 @@ def reconcile(run):
         core.save_json(idle_file, {"seq": agent.get("state_change_seq"), "since": int(time.time())})
         runs.enqueue(card, "stop", "the agent is idle")
     elif time.time() - idle["since"] >= IDLE_AFTER and not idle.get("paged"):
+        if idle.get("ended") and ended(run) is not None:  # as stall: it can be reopened, look again after IDLE_AFTER
+            core.save_json(idle_file, {**idle, "since": int(time.time())})
+            return
         runs.enqueue(card, "idle", f"{IDLE}{IDLE_AFTER // 60} minutes")
         core.save_json(idle_file, {**idle, "paged": True})  # after: a crash between the two pages twice, not never
 
