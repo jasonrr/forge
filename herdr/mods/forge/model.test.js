@@ -1219,6 +1219,7 @@ test("engine answer: a Done row prints the engine's words and the held word", ()
   assert.ok(homeRow("done", it("merged"), now).meta.includes("merged"));
   const live = homeRow("done", it("live"), now).meta;
   assert.ok(live.includes("live") && !live.includes("merged"), live);
+  assert.equal(live.split("live").length - 1, 1, live); // the engine's why and the release word are both "live": said once
   const held = homeRow("needs", { repo: "r", run: { ...COV, runState: "recommended", actor: "human", release: { branch: "production", state: "held", deploy: null } }, requests: [], progress: { done: 0, total: 0 } }, now).meta;
   assert.ok(held.includes("held for later"), held);
 });
