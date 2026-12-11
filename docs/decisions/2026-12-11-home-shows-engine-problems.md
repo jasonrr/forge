@@ -23,3 +23,4 @@ None.
 
 ## Deviations
 - T1 commit 96f8aae — deviation: the walk's place() also returns every item (all) for the new case's check — not fixed: none
+- review commit 8b3c91f — deviation: the fixture's problem is now made by test_status.files_world (a failed worktree removal for card t_e0f1a2b3 with no run record), so test_contract's shape check holds; the plan had put a hand-written problem on t_ad4cb79d — not fixed: none

@@ -836,3 +836,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A rule that drops a run from its worktree when the track has no pull request → a Sandboxed run's bot-made pull request is in no list Home reads (the merged search is `--author @me`), so the merged run lost its worktree and showed twice; test a track rule with an empty PR list, not only with the PR present.
 - A plan's "delete the lookup" without walking what the lookup also fed → runMerged also fed the merged rows that hid old-builder runs (#501) and the Done row of a late hand merge (#500); list each consumer of a deleted source in the plan.
+
+## home-shows-engine-problems (PR #507, 2026-12-11)
+
+- A contract fixture under engine/tests/contract/status/ is checked against what the engine really prints (test_contract.py, from test_status.py's worlds) → a value added by hand to a fixture fails the engine suite; make the world print it.
