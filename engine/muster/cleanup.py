@@ -193,8 +193,28 @@ def logged(line):
     core.log("cleanup", core.SECRET.sub("[redacted]", line))
 
 
+FACTS = ("locked", "prunable")  # what git's own listing says of a worktree (multiplexers.git_worktrees)
+
+
 def listed(clone, multiplexer):
-    return [w for w in multiplexer.worktrees(clone) if w.get("is_linked_worktree")]
+    """The multiplexer's linked worktrees of the clone, each with git's `locked` and `prunable` facts, asked of git
+    when the multiplexer's own listing lacks them (herdr's). A prunable entry, a folder deleted by hand that git still
+    lists, is gone: it is left out. Cleanup never runs `git worktree prune`: it writes the clone's git dir."""
+    found = [w for w in multiplexer.worktrees(clone) if w.get("is_linked_worktree")]
+    if any(not all(k in w for k in FACTS) for w in found):
+        said = {os.path.realpath(w["path"]): w for w in multiplexers.git_worktrees(clone)}
+        found = [w if all(k in w for k in FACTS) else with_facts(w, said) for w in found]
+    return [w for w in found if w.get("prunable") is None]
+
+
+def with_facts(wt, said):
+    """The multiplexer's entry with git's facts, matched by real path: a symlinked or trailing-slash spelling names the
+    same folder. An entry git does not list is `unlisted`: its facts are unknown, so its check keeps it."""
+    path = wt.get("path")
+    mine = said.get(os.path.realpath(path)) if isinstance(path, str) and path else None
+    if mine is None:
+        return {**wt, "locked": None, "prunable": None, "unlisted": True}
+    return {**wt, **{k: mine[k] for k in FACTS}}
 
 
 def find(clone, path, multiplexer):

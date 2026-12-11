@@ -123,3 +123,10 @@ def test_a_failed_removal_shows_a_row_until_the_worktree_is_gone(stuck):
     os.rmdir(stuck.path)
     assert main([]) == 0
     assert rows() == []
+
+
+def test_a_worktree_git_lists_as_prunable_is_not_checked(world, capsys):
+    world.inner.worktrees[world.path]["prunable"] = True  # its folder was deleted by hand
+    window(world)
+    out = capsys.readouterr().out
+    assert removes(world) == [] and "check failed" not in out and world.path not in out

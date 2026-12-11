@@ -77,6 +77,8 @@ class World:
         self.flip_after = None
         self.flip_screen = "typed"
         self.real_git = False  # git commands and worktree removal run for real (real_checkouts)
+        self.locked = None  # git's `locked` reason for the worktree ("" for none given); None: not locked
+        self.prunable = False  # git lists the worktree as `prunable`: its folder was deleted by hand
 
     def _write_card(self):
         self.git_dir.mkdir(exist_ok=True)
@@ -142,6 +144,17 @@ class World:
             if done.returncode:
                 raise core.CommandError(f"{' '.join(argv[:4])}: exit {done.returncode}\n{done.stderr}")
             return done.stdout
+        if argv[0] == "git" and argv[3:] == ["worktree", "list", "--porcelain"]:  # git's own listing of the clone
+            assert argv[2] == str(self.clone), argv
+            out = f"worktree {self.clone}\nHEAD {self.head_sha}\nbranch refs/heads/main\n\n"
+            if not self.removed:
+                out += f"worktree {self.path}\nHEAD {self.head_sha}\nbranch refs/heads/{self.listed_branch}\n"
+                if self.locked is not None:
+                    out += f"locked {self.locked}".rstrip() + "\n"
+                if self.prunable:
+                    out += "prunable gitdir file points to non-existent location\n"
+                out += "\n"
+            return out
         if argv[0] == "git" and argv[1] == "-C":
             assert argv[2] == self.path, argv
             if argv[3] == "rev-parse" and argv[4] == "--absolute-git-dir":
@@ -2089,3 +2102,43 @@ def test_a_vanished_run_its_release_pass_has_not_enrolled_is_kept(world, monkeyp
     assert world.cards["t_1"]["status"] == "done"
     with pytest.raises(cleanup.NotReady, match="its release is not settled"):
         cleanup.vanished("t_1", cleanup.provenance("t_1"))
+
+
+# git's own facts about a worktree (#255) ----------------------------------------------------------------------------
+
+def test_a_folder_deleted_by_hand_is_handled_once(world, capsys):
+    """git still lists a worktree whose folder is gone (`prunable`): it is gone, so no pass fails its check on it."""
+    finished_with_work(world)
+    shutil.rmtree(world.path)
+    main([])
+    capsys.readouterr()
+    codes = [tick(world, 30) for _ in range(3)]
+    again = [line for line in capsys.readouterr().out.splitlines() if world.path in line or "check failed" in line]
+    assert codes == [0, 0, 0] and again == []
+    assert removes(world) == []
+
+
+def test_a_done_run_whose_folder_git_lists_as_prunable_is_retired(world):
+    run_card = vanished(world)
+    world.removed, world.prunable = False, True  # herdr still lists it; git says its folder is gone
+    assert main([]) == 0
+    assert world.cards[run_card]["status"] == "archived" and removes(world) == []
+
+
+def test_git_facts_join_the_multiplexers_entries_by_real_path(tmp_path, monkeypatch):
+    """herdr may spell a path git lists another way (a symlink, a trailing slash); a path git does not list is
+    `unlisted`, never silently unlocked."""
+    real = tmp_path / "real"
+    real.mkdir()
+    (tmp_path / "link").symlink_to(real)
+    porcelain = (f"worktree {tmp_path}\nHEAD a\nbranch refs/heads/main\n\n"
+                 f"worktree {real}\nHEAD a\nbranch refs/heads/b\nlocked held\n\n")
+    monkeypatch.setattr(core, "run", lambda argv: porcelain)
+
+    class Herdr:
+        @staticmethod
+        def worktrees(clone):
+            return [{"path": f"{tmp_path}/link/", "branch": "b", "is_linked_worktree": True},
+                    {"path": "/not/listed/by/git", "branch": "c", "is_linked_worktree": True}]
+    found = [(w["path"], w["locked"], w["prunable"], w.get("unlisted")) for w in cleanup.listed(tmp_path, Herdr)]
+    assert found == [(f"{tmp_path}/link/", "held", None, None), ("/not/listed/by/git", None, None, True)]
