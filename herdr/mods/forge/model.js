@@ -463,7 +463,6 @@ export function drafts(porcelain) {
 // Home across repos. repos: [{root, on, nwo, tracks, drafts?}] with tracks from tracks(). assigned/paused: `gh search issues` rows
 // ({repository:{name,nameWithOwner}, number, title, url, labels, createdAt}; `paused` rows add body, only their Branch line). merged: `gh search prs --merged-at` rows
 // ({repository, number, title, url, closedAt}; search has no mergedAt, and closedAt is the merge time for a merged PR).
-export const withRanCards = (own, ran) => [...own.map((o) => { const p = ran.find((x) => samePr(o, x)); return p?.card ? { ...o, card: p.card } : o; }), ...ran.filter((p) => !own.some((o) => samePr(o, p)))]; // an own row that a run made takes the run's card, so Home matches it to the run after a repository rename
 export const samePr = (a, b) => (!!a.card && a.card === b.card) || (a.id && b.id ? a.id === b.id : a.url === b.url); // a run's card and GitHub's node id survive a repository rename, a url does not; a card match decides, else the node id, else the url
 const prNumber = (url) => /\/pull\/(\d+)/.exec(url ?? "")?.[1] ?? null;
 // Does this pull request belong to this run: by card, else node id, else url, else its number inside the same repository (nwo: the pull request's repository; with none known, the number alone never matches).

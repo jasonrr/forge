@@ -224,7 +224,7 @@ export default class Forge extends View {
   }
   live() {
     const mu = this.core.musterOf(this.on);
-    return tracks({ ...this.data, prs: this.core.prsWithRuns(this.on, this.data, this.root), agents: agentRows(this.on, this.trackLabels), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
+    return tracks({ ...this.data, agents: agentRows(this.on, this.trackLabels), runs: mu?.runs, requests: mu?.requests, root: this.root, nwo: this.data.nwo });
   }
   // Start passes props.track. A key-opened pane (props {view:"track"}) resolves once from where the person was (this.here) and keeps that for its life (this.pinned).
   // Nothing is stored: localStorage is shared by every copy opened with the same props (one store file per mod + props, seen live 2026-11-20), so a stored pin
@@ -733,7 +733,7 @@ export default class Forge extends View {
     };
     const prTab = () => !tr.pr ? this.empty(t, "no PR yet — the build opens a draft PR as its first step")
       : v_flex().flex_1().min_h(0).px(16).py(12).gap(8)
-        .child(h_flex().gap(8).items_center().child(div().font_semibold().flex_1().min_w(0).truncate().child(tr.pr.title)).child(div().text_size(11).text_color(t.muted).child(tr.pr.state.toLowerCase())).child(this.link(t, "prgh", "Open on GitHub", tr.pr.url)))
+        .child(h_flex().gap(8).items_center().child(div().font_semibold().flex_1().min_w(0).truncate().child(tr.pr.title)).child(div().text_size(11).text_color(t.muted).child(tr.merged ? "merged" : tr.pr.state.toLowerCase())).child(this.link(t, "prgh", "Open on GitHub", tr.pr.url)))
         .when(this.prBody?.n === tr.pr.number && this.prBody.failed, (e) => e.child(div().text_size(11).text_color(t.muted).child("couldn't load the full description")))
         .child(TextView.markdown("pr-body", (this.prBody?.n === tr.pr.number && !this.prBody.failed ? this.prBody.body : tr.pr.body) ?? "").selectable().scrollable());
     const issuesTab = () => v_flex().p(8).gap(2).children(tr.issues.length ? tr.issues.filter((n) => !this.issueInfo[n]?.pr).map((n) => {

@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { withRanCards, samePr, cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, sameRepo } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -115,31 +115,7 @@ export function createLoader(A) {
       if (next) A.cache.set(k, { ...next, at: now }); else if (hit) A.cache.set(k, null); else return;
       call.changed();
     },
-    // Each run's own PR, asked by its URL, as merged-search rows (run: true, with headRefName so a worktree still on the branch finds it).
-    // An unmerged PR is asked again after GH_TTL; a merged one never changes, so its answer is kept for 30 days. missing: PRs gh could not read.
     // Muster's status as last cached: a run Home has not read yet waits for the next refresh.
-    async runMerged() {
-      const withPr = [...new Map([...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => (this.musterOf(m || null)?.runs ?? []).filter((r) => r.pr && r.card).map((r) => [r.card, r]))).values()]; // cached by the run's card: a repository rename changes the url, not the card
-      const got = await oneByOne(withPr.map((r) => async () => {
-        const hit = A.cache.get(`forge.gh.run-pr:${r.card}`);
-        const p = await this.cachedGh(`run-pr:${r.card}`, ["pr", "view", r.pr, "--json", "id,url,number,title,state,mergedAt,headRefName"], A.home(), null, hit?.data?.state === "MERGED" ? 30 * DAY : GH_TTL, undefined, false);
-        return p && { ...p, card: r.card };
-      }));
-      const rows = got.filter((p) => p?.state === "MERGED" && p.mergedAt).map((p) => {
-        const nwo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url)?.[1] ?? "";
-        return { repository: { name: nwo.split("/").pop(), nameWithOwner: nwo }, id: p.id, card: p.card, number: p.number, title: p.title, url: p.url, closedAt: p.mergedAt, headRefName: p.headRefName, run: true };
-      });
-      return { rows, missing: got.filter((p) => p == null).length };
-    },
-    // A repository's PR list, with the merged PR of the newest run on each branch (runMerged's cached answer) in place of any copy the
-    // list holds, so a worktree still on a run's branch reads as merged at once. A newer run on a reused branch name hides the old run's PR.
-    prsWithRuns(on, data, root) {
-      const prs = data.prs ?? [], newest = new Map();
-      for (const r of this.musterOf(on)?.runs ?? []) if (((root && r.clone === root) || sameRepo(r.repo, data.nwo)) && (!newest.has(r.branch) || newest.get(r.branch).at < r.at)) newest.set(r.branch, r); // this repository's runs only: run branches are muster/<issue>, so names repeat across repositories
-      const ran = [...newest.values()].map((r) => { const p = r.pr && A.cache.get(`forge.gh.run-pr:${r.card}`)?.data; return p && { ...p, card: r.card }; }).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && newest.get(p.headRefName)?.card === p.card);
-      const merged = (p) => ({ number: p.number, title: p.title, body: "", url: p.url, headRefName: p.headRefName, ...prs.find((x) => samePr(x, p)), isDraft: false, state: "MERGED", mergedAt: p.mergedAt }); // a copy in the list keeps its body and author
-      return ran.length ? [...prs.filter((x) => !ran.some((p) => samePr(p, x))), ...ran.map(merged)] : prs;
-    },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
     async loadAgentKinds(on, call) {
@@ -204,10 +180,8 @@ export function createLoader(A) {
           ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
         ]);
         this.repos = out;
-        const { rows: ran, missing } = await this.runMerged(); // a run's PR is opened by the run's bot account, so the @me search never finds it merged
-        const own = merged ?? this.found.merged.filter((p) => !p.run);
-        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: withRanCards(own, ran) };
-        this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : missing ? "gh could not read a run's pull request — a run's row may be stale" : null;
+        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: merged ?? this.found.merged.filter((p) => !p.run) }; // the filter drops rows a Home saved before runs took their merged state from the engine
+        this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : null;
         const meBy = {};
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
         this.meBy = meBy; this.loaded = true;
@@ -244,7 +218,7 @@ export function createLoader(A) {
     homeModel() { // live: A.agents() changes re-render the view by themselves
       const repos = this.repos.map(({ root, on, data }) => {
         const ag = A.agents(on), mu = this.musterOf(on);
-        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: this.prsWithRuns(on, data, root), agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
+        return { root, on, nwo: data.nwo, drafts: data.drafts, tracks: tracks({ worktrees: data.worktrees, docs: data.docs, prs: data.prs, agents: ag, ages: data.ages, ahead: data.ahead, me: this.meBy[on ?? ""] ?? null, runs: mu?.runs, requests: mu?.requests, root, nwo: data.nwo }) }; // that machine's gh user filters Done
       });
       const muster = Object.fromEntries([...new Set(this.repos.map((r) => r.on ?? ""))].map((m) => [m, this.musterOf(m || null)]).filter(([, v]) => v));
       return homeGroups({ repos, muster, ...this.found });
