@@ -89,14 +89,18 @@ def get(name):
 
 
 def git_worktrees(clone):
-    """Every git worktree of the clone, from `git worktree list --porcelain`: [{"path", "branch",
-    "is_linked_worktree"}], branch short (no refs/heads/), the main checkout first and not linked."""
+    """Every git worktree of the clone, from `git worktree list --porcelain`: [{"path", "branch", "locked", "prunable",
+    "is_linked_worktree"}], branch short (no refs/heads/), the main checkout first and not linked. `locked` and
+    `prunable` are git's reason text ("" for none given), or None when git prints no such line."""
     found, entry = [], None
     for line in core.run(["git", "-C", str(clone), "worktree", "list", "--porcelain"]).splitlines() + [""]:
         if line.startswith("worktree "):
-            entry = {"path": line[len("worktree "):], "branch": None}
+            entry = {"path": line[len("worktree "):], "branch": None, "locked": None, "prunable": None}
         elif line.startswith("branch ") and entry:
             entry["branch"] = line[len("branch "):].removeprefix("refs/heads/")
+        elif line.split(" ", 1)[0] in ("locked", "prunable") and entry:
+            word, _, reason = line.partition(" ")
+            entry[word] = reason  # "" when git gives no reason: still locked or prunable
         elif not line and entry:
             found.append(entry)
             entry = None
