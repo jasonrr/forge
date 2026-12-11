@@ -397,6 +397,13 @@ def obsolete(req):
                 reading(req, pr)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as caught:  # an unsaved reading must not end the request
                 core.log("decisions", f"{req['id']}: checks not saved: {caught}")
+        from . import states  # lazy: states imports this module's neighbours
+
+        if why and " is CLOSED" in why and (states.stored(req["run_card"]) or {}).get("name") is not None:
+            # the human's decision (2026-12-10, closed: A): states.outside tells the human; a reopened pull request makes
+            # the card work again, and a tap meanwhile is refused by the merge's refusal check (merging > finished)
+            core.log("decisions", f"{req['id']}: pull request closed, build card kept open")
+            return None
         return why
     return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
 

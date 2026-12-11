@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, events, files_backend, gateway, states
+from . import config, core, decisions, events, files_backend, gateway
 
 ID = re.compile(r"[0-9a-f]{16}")
 STALE = gateway.STALE
@@ -167,10 +167,6 @@ def stale(req):
         decisions.transition(req["id"], ("open", "answered"), "stale", outcome=STALE)
         return STALE
     if req["kind"] in ("build", "feedback") and (why := decisions.obsolete(req)):
-        if req["kind"] == "build" and " is CLOSED" in why and (states.stored(req["run_card"]) or {}).get("name") is not None:
-            # the human's decision (2026-12-10, closed: A): states.outside tells the human; a reopened pull request makes
-            # the card work again, and a tap meanwhile is refused by the merge's refusal check (merging > finished)
-            return None
         decisions.transition(req["id"], ("open",), "stale", outcome=f"Not shown: {why}")
         return f"Not shown: {why}"
 

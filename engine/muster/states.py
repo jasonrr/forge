@@ -707,8 +707,8 @@ def outside(card, cards):
     from . import core, pulls, release, runs
 
     state = stored(card)
-    if state is None or state.get("name") is None or state.get("next") is not None:
-        return  # no stored state, unread, or a move cut off: settle finishes it first
+    if state is None or state.get("name") is None:
+        return  # no stored state, or unread
     if next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
         return  # an end state (a name no row has is not one)
     if (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
@@ -717,8 +717,10 @@ def outside(card, cards):
         except core.CommandError:
             archived = False  # unknown to the board: not a hand Archive
         if archived:
-            move(card, "gone")
+            move(card, "gone")  # drops a stuck move, as for any archive
         return
+    if state.get("next") is not None:
+        return  # a move cut off: settle finishes it first
     run = runs.load(card)
     url = release.pr_of(card, run) if state["name"] in ASKS else None
     if not url:
@@ -737,16 +739,21 @@ def outside(card, cards):
     if mine is None:
         return
     newest = max(found, key=lambda p: p["number"])
-    if mine["state"] == "MERGED":
-        move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
-             ["note_merged"])
-    elif mine["state"] == "CLOSED":
-        problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}: reopen the pull request or archive the run")
-    elif newest["number"] != number:
-        problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is on the "
-                                 "branch; archive the run")
-    else:
-        clear(card, "refused", OUTSIDE)
+    with lock(card):  # GitHub took seconds: a Merge tap may have moved the run meanwhile
+        again = stored(card)
+        if again is None or again.get("name") != state["name"] or again.get("next") is not None:
+            return
+        if mine["state"] == "MERGED":
+            if move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
+                    ["note_merged"]):
+                clear(card, "refused", OUTSIDE)
+        elif newest["number"] != number:
+            problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is "
+                                     "on the branch; archive the run")
+        elif mine["state"] == "CLOSED":
+            problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}: reopen the pull request or archive the run")
+        else:
+            clear(card, "refused", OUTSIDE)
 
 
 def adopt(card):

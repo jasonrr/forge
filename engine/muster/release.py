@@ -222,9 +222,10 @@ def tapped(run_card):
     reqs = decisions.for_run_card(run_card)
     builds = [r for r in reqs if r.get("kind") == "build"]
     outside = bool(builds) and (builds[0].get("answer") or {}).get("by") == "outside"
-    # a Merge tap whose read-back failed, then read merged by states.outside: muster's own merge after all (#378)
-    executed = any(a.get("step") == "executing" for r in builds for a in r.get("audit", ()))
-    return states.build_fact(None, reqs) == "merged" and (not outside or executed)
+    # a Merge tap whose read-back failed, then read merged by states.outside: muster's own merge after all (#378). A
+    # refused tap reached executing too, so only "unconfirmed" counts.
+    unconfirmed = any(r.get("unconfirmed") for r in builds)
+    return states.build_fact(None, reqs) == "merged" and (not outside or unconfirmed)
 
 
 def answered(rid):
