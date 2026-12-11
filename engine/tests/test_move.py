@@ -326,7 +326,7 @@ def test_settle_tells_a_difference_and_clears_it_when_the_records_agree(run):
     assert problems("differs") == []
 
 
-@pytest.mark.parametrize("name", ["gone", "recommended"])
+@pytest.mark.parametrize("name", ["gone", "working"])
 def test_the_release_pass_leaves_a_run_whose_move_is_not_legal(run, name):
     from muster import release
     states.write_state(CARD, name=name, next=None)
