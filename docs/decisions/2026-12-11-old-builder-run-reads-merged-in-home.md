@@ -51,3 +51,9 @@ exit $bug
 ## A note from the run's orchestrator
 
 Build choice A from the report: `cleanup.resolve` also resolves a done run that has no conversation file, when its newest PR merged and none is open. Keep the same steps: the handoff, the stale requests, and the release hold. Record the resolve where `progress.state` reads it. Keep the fix in the engine; do not change Home and do not bring back `runMerged`. Handle a run with no `workspace` in its record (`provenance` returns None): say it in the cleanup output, and do not fail. Add an engine test like the probe, with and without a conversation file, and a walk case in `herdr/mods/forge/engine-answer.test.js`. Update the line in `docs/decisions/2026-12-11-home-shows-the-engine-answer.md` that says this row is lost.
+
+## Deviations
+
+- T1 commit 37db63c — deviation: none — not fixed: none
+- T2 commit 71e5ce9 — deviation: none — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
+- T3 commit f64bc0a — deviation: none — not fixed: none
