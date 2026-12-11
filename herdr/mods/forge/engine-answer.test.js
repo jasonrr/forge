@@ -35,7 +35,7 @@
 // | merged run, its worktree's PR list still open: the track is merged   | agrees  | #416  |
 // | merged run, gh fails, no worktree: Done from the engine              | agrees  | #415  |
 //
-// Table 2: each place in model.js and load.js that decided a group or a merged state for an engine run from the
+// Table 2 (line numbers as on main before this change, commit 72c324a): each place in model.js and load.js that decided a group or a merged state for an engine run from the
 // pull request, the terminal or a cache. "Deleted for a covered run" means: Home takes the engine's actor, words and
 // run_state for a run with a run state, and keeps its own rule only for a track with no run state.
 //
@@ -86,10 +86,10 @@ const FIXTURES = [["files.json", "t_ad4cb79d"], ["files.json", "t_c0b1c2d3"], ["
   ["release.json", "t_rel2"], ["release.json", "t_rel3"]];
 const CASES = FIXTURES.map(([file, card]) => {
   const status = JSON.parse(fixture(file)), r = status.runs.find((x) => x.card === card);
-  return { name: `${file} ${card}: ${r.state}`, world: { status, card, branch: r.branch }, actor: r.actor, noState: !r.run_state };
+  return { name: `${file} ${card}: ${r.state}`, world: { status, card, branch: r.branch }, actor: r.actor, ownRule: card === "t_rel1" }; // t_rel1: an open release request and no run state, so Home's own rule puts it under Needs you
 });
 
-const hand = (name, r, { requests = [], ...world } = {}, check) => CASES.push({ name, check, actor: r.actor, noState: !r.run_state,
+const hand = (name, r, { requests = [], ...world } = {}, check) => CASES.push({ name, check, actor: r.actor,
   world: { status: { api: 3, backend: "files", runs: [run(r)], requests, reviews: [], blocked: [] }, card: r.card, branch: r.branch, ...world } });
 
 hand("finished, nobody acts, its pull request open and not a draft",
@@ -135,7 +135,7 @@ for (const c of CASES) {
       assert.equal(lane, "needs", `actor human, Home lane ${lane}`);
       const words = `${row.title} · ${row.meta}`;
       assert.doesNotMatch(words, /no question open|nothing to decide/, words);
-    } else if (!c.noState) { // no run state: Home's own rule, by design docs/decisions/2026-12-11-home-shows-the-engine-answer.md
+    } else if (!c.ownRule) { // no run state: Home's own rule, by design docs/decisions/2026-12-11-home-shows-the-engine-answer.md
       assert.notEqual(lane, "needs", `actor ${c.actor}, Home lane needs: ${row?.meta}`);
     }
     c.check?.({ lane, item });
