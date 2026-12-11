@@ -837,6 +837,14 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A rule that drops a run from its worktree when the track has no pull request → a Sandboxed run's bot-made pull request is in no list Home reads (the merged search is `--author @me`), so the merged run lost its worktree and showed twice; test a track rule with an empty PR list, not only with the PR present.
 - A plan's "delete the lookup" without walking what the lookup also fed → runMerged also fed the merged rows that hid old-builder runs (#501) and the Done row of a late hand merge (#500); list each consumer of a deleted source in the plan.
 
+## engine-sees-hand-merge-ended (PR #508, 2026-12-11)
+
+- A plan step conditional on a move that `tests/test_state_walk.py` lists in `NOT_WALKED` (here `deciding-merge > stopped`, #386) is moot → check `NOT_WALKED` while planning and drop the step, instead of leaving the coder to find it.
 ## home-shows-engine-problems (PR #507, 2026-12-11)
 
 - A contract fixture under engine/tests/contract/status/ is checked against what the engine really prints (test_contract.py, from test_status.py's worlds) → a value added by hand to a fixture fails the engine suite; make the world print it.
+
+## engine-watches-github (PR #513, 2026-12-11)
+
+- Removing a "this never changes" early return (a merged pull request) turns a one-time read into polling until archive → bound the new read by the fact that makes it useful (the worktree still exists), not by the archive.
+- A test row that pins today's pick (open, else newest) can encode a bug (a closed pull request hiding a merge) → check a pinned order against a decision before keeping it.

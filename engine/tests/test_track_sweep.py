@@ -19,7 +19,7 @@ class Gh:
         self.calls += 1
         if self.fail:
             raise core.CommandError("gh pr list: exit 1\nHTTP 502")
-        assert argv[argv.index("--head") + 1] == "feat/x" and argv[argv.index("--repo") + 1] == "o/r"
+        assert argv[argv.index("--head") + 1] == "feat/x" and argv[argv.index("-R") + 1] == "o/r"
         return json.dumps(self.prs)
 
 
@@ -78,7 +78,8 @@ def test_draft_counts_tasks(run, monkeypatch):
 @pytest.mark.parametrize("prs,state,number", [
     ([pull(3)], "ready", 3), ([pull(3, "MERGED")], "merged", 3), ([pull(3, "CLOSED")], "closed", 3),
     ([pull(5, "MERGED"), pull(3), pull(6, "CLOSED")], "ready", 3),
-    ([pull(5, "MERGED"), pull(6, "CLOSED")], "closed", 6),
+    ([pull(5, "MERGED"), pull(6, "CLOSED")], "merged", 5), ([pull(3, "MERGED"), pull(7, "CLOSED")], "merged", 3),
+    ([pull(2, "CLOSED"), pull(6, "CLOSED")], "closed", 6),
     ([pull(3, isCrossRepository=True), pull(4, baseRefName="dev"), pull(5, headRefName="feat/y")], "none", None)])
 def test_which_pull_request_counts(run, monkeypatch, prs, state, number):
     monkeypatch.setattr(core, "run", Gh(prs))
@@ -95,11 +96,28 @@ def test_a_fresh_reading_asks_nothing_unless_forced(run, monkeypatch):
     assert track.read_pr(run, NOW + 100 + decisions.CHECKS_OLD)[1] == 1
 
 
-def test_a_merged_reading_is_never_read_again(run, monkeypatch):
+def test_a_young_merged_reading_is_not_read_again(run, monkeypatch):
     gh = Gh([pull(3, "MERGED")])
     monkeypatch.setattr(core, "run", gh)
     track.read_pr(run, NOW)
-    assert track.read_pr(run, NOW + 10 * decisions.CHECKS_OLD, force=True) == (saved_pr(), 0) and gh.calls == 1
+    assert track.read_pr(run, NOW + 100) == (saved_pr(), 0) and gh.calls == 1
+
+
+def test_an_old_merged_reading_is_not_read_once_the_worktree_is_gone(home, monkeypatch):
+    run = make(CARD, home / "gone")
+    gh = Gh([pull(3, "MERGED")])
+    monkeypatch.setattr(core, "run", gh)
+    track.read_pr(run, NOW)
+    assert track.read_pr(run, NOW + decisions.CHECKS_OLD) == (saved_pr(), 0) and gh.calls == 1
+
+
+def test_an_old_merged_reading_sees_a_new_pull_request(run, monkeypatch):
+    gh = Gh([pull(3, "MERGED")])
+    monkeypatch.setattr(core, "run", gh)
+    assert track.read_pr(run, NOW)[0]["state"] == "merged"
+    gh.prs = [pull(3, "MERGED"), pull(7, isDraft=True)]
+    got, asked = track.read_pr(run, NOW + decisions.CHECKS_OLD)
+    assert (got["state"], got["number"], asked) == ("draft", 7, 1) and gh.calls == 2
 
 
 @pytest.mark.parametrize("worktree", ["", None])

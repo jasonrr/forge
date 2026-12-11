@@ -15,7 +15,7 @@ from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
-from tests.test_state_walk import finished_run, recommend, ship, skipped, tap  # noqa: F401 - ship, skipped are fixtures
+from tests.test_state_walk import finished_run, recommend, ship, skipped, stopped, tap  # noqa: F401 - fixtures
 
 
 def test_a_hand_archive_is_the_move_to_gone(br):
@@ -72,6 +72,40 @@ def test_a_finished_run_asks_github_every_tenth_minute_after_an_hour(ship, monke
     monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
     states.outside(card, states.board())
     assert len(calls) == 1
+
+
+def test_a_stopped_run_asks_github_every_tenth_minute(stopped, monkeypatch):
+    card = stopped["card"]
+    assert release.pr_of(card, runs.load(card)) == PR  # its draft
+    with states.lock(card):
+        states.write_state(card, since=600 * 1000 - 60)  # inside its first hour
+    calls = []
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: calls.append(branch) or [])
+    monkeypatch.setattr(states.time, "time", lambda: 600 * 1000 + 60)
+    states.outside(card, states.board())
+    assert calls == []
+    monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
+    states.outside(card, states.board())
+    assert len(calls) == 1
+
+
+def test_a_closed_pull_request_of_a_stopped_run_is_no_problem(stopped, monkeypatch):
+    card = stopped["card"]
+    assert release.pr_of(card, runs.load(card)) == PR  # its draft
+    number = int(PR.rsplit("/", 1)[-1])
+    monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: [
+        {"number": number, "state": "CLOSED", "url": PR}, {"number": number + 5, "state": "OPEN", "url": PR + "5"}])
+    monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
+    states.outside(card, states.board())
+    assert states.stored(card)["name"] == "stopped"
+    assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
+
+
+def test_a_hand_archive_of_a_stopped_run_is_the_move_to_gone(stopped):
+    core.kanban("archive", stopped["card"])
+    flush()
+    state = states.stored(stopped["card"])
+    assert state["name"] == "gone" and state["next"] is None
 
 
 def test_a_refused_tap_then_a_hand_merge_is_not_muster_s_merge(skipped):

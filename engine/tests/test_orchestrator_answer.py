@@ -11,9 +11,17 @@ import muster.progress as progress
 import muster.runs as runs
 from tests import steps
 from tests.test_orchestrator_hold import CHOICES, STUCK, answers, ask, auto, logged, orch, stopped, text  # noqa: F401
-from tests.test_pipeline_loop import PR, advance, answer, closed, requests, run, state  # noqa: F401
+from tests.test_pipeline_loop import PR, advance, answer, closed, pipe, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
+
+ROOT_OPTIONS = [{"label": "Fix it", "description": "Muster plans a fix from this cause, builds it and opens a pull "
+                                                  "request. You approve the cause, not the plan. To add a note for "
+                                                  "the fix, type it instead of tapping."},
+                {"label": "Leave it", "description": "End here. Nothing is built."},
+                {"label": "Merge", "description": ""}]
+SEEN = ("the answer's choice 'Fix it: Muster plans a fix from this cause, builds it and opens a pull request. "
+        "You approve the\u2026' is not one of the choices")
 
 
 def handed_up(p, req):
@@ -276,3 +284,44 @@ def test_the_cap_cuts_at_any_whitespace_and_redaction_never_cuts_silently(tmp_pa
         f.write_text(json.dumps({"choice": "ask", "note": note_text}))
         got = pipeline.read_answer(f, ["Retry"])[0]["note"]
         assert got.endswith("then do not merge")
+
+
+def test_a_label_copied_with_backticks_or_its_description_is_that_choice(tmp_path):
+    labels = [o["label"] for o in ROOT_OPTIONS]
+    f = tmp_path / "a.json"
+
+    def read(choice, choices=labels):
+        f.write_text(json.dumps({"choice": choice, "reason": "r"}))
+        return pipeline.read_answer(f, choices)
+
+    old = f"Fix it: {ROOT_OPTIONS[0]['description']}"  # the line the old question file showed, copied whole
+    assert read(old)[0]["choice"] == "Fix it"
+    assert read(old, ["Leave it"]) == (None, SEEN)  # only a listed label is taken: the report's exact refusal
+    for label in labels:
+        assert read(f"`{label}`")[0]["choice"] == label  # copied from the sentence that names the labels
+        assert read(f"`{label}`: what it does")[0]["choice"] == label
+    assert read("`ask`")[0]["choice"] == "ask"
+    for wrong in ("fix it: x", "Fix it:x", "Fix it x", "``", "`Fix it", "Fix it`", "``Fix it``", "Fix: it"):
+        assert read(wrong)[0] is None, wrong  # case-sensitive, and the ": " or one whole pair of backticks
+    assert read("A: B: c", ["A", "A: B"]) == (None, "the answer's choice 'A: B: c' is not one of the choices")
+    assert read("A: B", ["A", "A: B"])[0]["choice"] == "A: B"  # an exact label wins over a prefix
+
+
+def test_the_question_file_shows_each_label_alone_and_names_it_in_backticks(pipe, tmp_path):
+    labels = [o["label"] for o in ROOT_OPTIONS]
+    question = {"header": "Root cause", "text": "q", "options": ROOT_OPTIONS}
+    text = pipeline.write_question(run(pipe), state(pipe), 1, question)[0].read_text()
+    lines = text.splitlines()
+    assert "`Fix it`, `Leave it`, `Merge`" in text  # the labels, marked, in the sentence above the list
+    assert "Write the label only" in text
+    f = tmp_path / "copied.json"
+    for o in ROOT_OPTIONS:
+        at = lines.index(f"- {o['label']}")  # the label alone on its line
+        under = lines[at + 1]
+        if o["description"]:
+            assert under == f"  {o['description']}"
+        else:
+            assert not under.startswith("  ")  # an empty description adds no line
+        assert f"{o['label']}: " not in text
+        f.write_text(json.dumps({"choice": lines[at][2:], "reason": "r"}))  # the line copied whole, "- " dropped
+        assert pipeline.read_answer(f, labels)[0]["choice"] == o["label"]

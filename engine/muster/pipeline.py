@@ -339,9 +339,22 @@ def _words(text, cap):
     return cut.rstrip() + "…"
 
 
+def _choice(text, choices):
+    """The entry of choices that the answer's choice text names, or None. It names one when it is that entry; that
+    entry in one pair of backticks (the question file names the labels so); or that entry, bare or in backticks,
+    then ": " and anything (a label copied with its description), when exactly one entry starts it that way.
+    Case-sensitive."""
+    if text in choices:
+        return text
+    if len(text) > 2 and text[0] == text[-1] == "`" and text[1:-1] in choices:
+        return text[1:-1]
+    starts = [c for c in choices if text.startswith((f"{c}: ", f"`{c}`: "))]
+    return starts[0] if len(starts) == 1 else None
+
+
 def read_answer(path, choices):
     """(answer, None), or (None, why): the orchestrator's answer file, read as read_findings reads findings. Every key
-    of ANSWER_KEYS is text, cleaned and capped; choice is one of choices or "ask"."""
+    of ANSWER_KEYS is text, cleaned and capped; choice is one of choices or "ask" (_choice says which text names one)."""
     raw, why = _read_file(path, ANSWER_MAX, "answer")
     if why:
         return None, why
@@ -358,8 +371,10 @@ def read_answer(path, choices):
             return None, f"the answer's {key} is not text"
         value = _data(value, None)  # no cap here: redaction can lengthen it, and _words says where it cuts
         got[key] = _words(value.strip() if key == "note" else " ".join(value.split()), cap)
-    if got["choice"] not in [*choices, "ask"]:
+    choice = _choice(got["choice"], [*choices, "ask"])
+    if choice is None:
         return None, f"the answer's choice {got['choice']!r} is not one of the choices"
+    got["choice"] = choice
     return got, None
 
 
@@ -384,6 +399,16 @@ def _quote(text, limit=8000):
     return "\n".join(f"> {line}" for line in _data(text, limit).splitlines())
 
 
+def _choice_list(options):
+    """The question file's choices: each label alone on its own line, so a line copied whole is a choice, and what
+    the choice does on indented lines under it (none when the description is empty)."""
+    lines = []
+    for o in options:
+        lines.append(f"- {o['label']}")
+        lines += [f"  {line}" for line in o["description"].splitlines() if line.strip()]
+    return "\n".join(lines)
+
+
 def write_question(run, state, n, question):
     """orchestrator/question-<n>.md: what the orchestrator needs to answer one question, every agent-written part
     quoted as data, and the answer file's path (an answer left there by an earlier try is removed)."""
@@ -392,8 +417,10 @@ def write_question(run, state, n, question):
     if os.path.lexists(answer):
         answer.unlink()
     parts = [f"# Question {n}: {question['header']}",
-             f"Write your answer to `{answer}`. Its choice is one of these, word for word, or \"ask\":",
-             "\n".join(f"- {o['label']}: {o['description']}" for o in question["options"]),
+             f"Write your answer to `{answer}`. Its choice is one of these labels, word for word, or \"ask\": "
+             + ", ".join(f"`{o['label']}`" for o in question["options"]) + ". Write the label only, without the "
+             "backticks. The indented text under a label says what the choice does. Never copy it into your choice.",
+             _choice_list(question["options"]),
              "## The question, as the human would read it", _quote(question["text"]),
              f"## Where the run is\n\n{where(state)} (step `{state['step']}`)."]
     if state["step"] in TASK_STEPS and state["at"] < len(state["tasks"]):

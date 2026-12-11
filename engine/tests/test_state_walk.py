@@ -914,6 +914,8 @@ def cleaner(p, monkeypatch, pr="open"):
             return json.dumps([pulls])
         if argv[:1] == ["git"] and argv[3:] == ["ls-files", "-v", "-z"]:
             return ""  # no index flags (skip-worktree, assume-unchanged)
+        if argv[:1] == ["git"] and argv[3:] == ["ls-files", "--stage", "-z"]:
+            return ""  # no submodules
         if argv[:3] == ["herdr", "worktree", "remove"]:
             workspace = argv[argv.index("--workspace") + 1]
             path = next(k for k, v in world.worktrees.items() if v["workspace"] == workspace)
@@ -1195,6 +1197,18 @@ def test_finished_skipped_to_merged_outside(skipped):
 @walks("revising", "merged")
 def test_revising_to_merged_outside(revising_run):
     merged_outside(revising_run)
+
+
+@walks("stopped", "merged")
+def test_stopped_to_merged_outside(stopped, monkeypatch):
+    github(stopped, monkeypatch)
+    card = stopped["card"]
+    assert release.pr_of(card, runs.load(card)) == PR  # its draft
+    stopped["gh"].prs[PR]["isDraft"] = True
+    now = time.time()
+    monkeypatch.setattr(states.time, "time", lambda: now + 600 - now % 600)  # a stopped run reads GitHub every tenth minute
+    merged_outside(stopped)
+    assert not [r for r in builds(stopped) if r["status"] in ("open", "answered")]
 
 
 @walks("merging", "finished")

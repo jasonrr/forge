@@ -53,6 +53,12 @@ def unchecked(now):
     return int(gone // 60) if gone >= 300 else 0
 
 
+def moved_at(rec):
+    """The time of the run's last state move (run.json state.since), 0 with none: a hand merge touches no activity file (#500)."""
+    state = rec.get("state")
+    return int(state.get("since") or 0) if isinstance(state, dict) else 0
+
+
 def ours(card, rec, file, now):
     """A Full access run's entry: its state, actor and why come from track.answer, not from the Sandboxed table."""
     a, launch, pr = track.answer(rec, now), rec["launch"], track.pr_of(card)
@@ -62,7 +68,7 @@ def ours(card, rec, file, now):
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
             "text": a["text"], "step": None, "tasks": {"done": pr.get("done"), "total": pr["total"]} if (pr.get("total") or 0) > 0 else None,
             "pr": pr.get("url"), "title": rec.get("title") or "",
-            "updated_at": int(max(last.get("at") or 0, file.stat().st_mtime)), "release": None, "run_state": a["state"],
+            "updated_at": int(max(last.get("at") or 0, file.stat().st_mtime, moved_at(rec))), "release": None, "run_state": a["state"],
             "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "reply": track.reply_to(rec, now) is not None}
 
@@ -98,7 +104,7 @@ def entry(card, rec, file, now, waits, board, requests):
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
-    updated = int(max(times.values(), default=file.stat().st_mtime))
+    updated = int(max(max(times.values(), default=file.stat().st_mtime), moved_at(rec)))
     # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
     if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing", "working", "revising")
             and now - updated >= 300 and (minutes := unchecked(now))):

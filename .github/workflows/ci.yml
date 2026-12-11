@@ -27,7 +27,7 @@ jobs:
       - run: bash hooks/multiplexers.test.sh
       - run: bash hooks/glossary.test.sh
       - run: node --test show/*.test.mjs
-      - run: node --test herdr/mods/forge/load.test.js herdr/mods/forge/model.test.js herdr/mods/forge/contract.test.js
+      - run: node --test herdr/mods/forge/*.test.js
       - run: node --test home/*.test.js
       - run: node --experimental-strip-types --no-warnings --test pi/extensions/*.test.mjs
       - run: node --experimental-strip-types --no-warnings --input-type=module -e 'await import(new URL("pi/extensions/routing.ts", "file://" + process.cwd() + "/"))'
@@ -50,8 +50,13 @@ jobs:
           git -C "$RUNNER_TEMP/hermes" fetch -q --depth 1 https://github.com/NousResearch/hermes-agent.git "$HERMES_COMMIT"
           git -C "$RUNNER_TEMP/hermes" checkout -q FETCH_HEAD
           pipx install uv
-      - working-directory: engine
-        run: |
-          uv sync -q
-          uv run --no-sync ruff check muster tests
-          HERMES_AGENT_DIR="$RUNNER_TEMP/hermes" uv run --no-sync pytest -q -n auto -o tmp_path_retention_policy=failed
+      - name: Install
+        working-directory: engine
+        run: uv sync -q
+      - name: Lint
+        working-directory: engine
+        run: uv run --no-sync ruff check muster tests
+      - name: Engine suite
+        working-directory: engine
+        timeout-minutes: 12 # under the job's 15, so a hang ends here, named, after faulthandler has printed its stacks
+        run: HERMES_AGENT_DIR="$RUNNER_TEMP/hermes" uv run --no-sync pytest -q -n auto -o tmp_path_retention_policy=failed -o faulthandler_timeout=600

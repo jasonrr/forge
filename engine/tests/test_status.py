@@ -529,3 +529,21 @@ def test_hung_worktrees_cost_one_wait_in_all_not_one_each(home, tmp_path, monkey
     runs_found = status.snapshot()["runs"]
     assert [r["worktree_own"] for r in runs_found] == [False] * 6 and len(runs_found) == 6
     assert time.monotonic() - start < 2  # in series: 6 x 0.5 = 3 s
+
+
+def test_a_run_is_dated_no_earlier_than_its_last_state_move(home):
+    cid = working_run()
+    folder = progress.activity(cid)
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "review").write_text("u")
+    old = time.time() - 8 * 86400
+    for file in folder.iterdir():
+        os.utime(file, (old, old))
+    since = time.time()
+    states.write_state(cid, since=since)
+    assert one(cid)["updated_at"] == int(since)
+
+
+def test_moved_at_is_zero_for_a_run_with_no_state_dict():
+    assert status.moved_at({}) == 0 and status.moved_at({"state": "launched"}) == 0
+    assert status.moved_at({"state": {"since": 1234.9}}) == 1234

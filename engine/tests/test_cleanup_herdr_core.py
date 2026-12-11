@@ -123,3 +123,30 @@ def test_a_failed_removal_shows_a_row_until_the_worktree_is_gone(stuck):
     os.rmdir(stuck.path)
     assert main([]) == 0
     assert rows() == []
+
+
+def test_a_worktree_git_lists_as_prunable_is_not_checked(world, capsys):
+    world.inner.worktrees[world.path]["prunable"] = True  # its folder was deleted by hand
+    window(world)
+    out = capsys.readouterr().out
+    assert removes(world) == [] and "check failed" not in out and world.path not in out
+
+
+LOCKED = "fatal: cannot remove a locked working tree, lock reason: held\nuse 'remove -f -f' to override or unlock first"
+
+
+def test_a_locked_worktree_keeps_its_terminals(world, capsys):
+    """git refuses a locked worktree (git 2.54: exit 128, even with one --force): muster asks git's listing first."""
+    world.inner.worktrees[world.path]["locked"] = "held"  # git's listing says `locked held`
+    inner_git = world.inner.git
+
+    def git(where, args):
+        if args[:2] == ["worktree", "remove"]:
+            raise core.CommandError(f"git worktree remove: exit 128\n{LOCKED}")
+        return inner_git(where, args)
+    world.inner.git = git
+    window(world)
+    assert world.path in world.inner.worktrees and removes(world) == []
+    live = [t for t in world.inner.hc.values() if t["state"] == "live" and t["labels"].get("muster.path") == world.path]
+    assert live, "muster ended the run's terminals before git refused the removal"
+    assert "git has the worktree locked (held)" in capsys.readouterr().out
