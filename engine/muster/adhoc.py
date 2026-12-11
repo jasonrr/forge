@@ -291,7 +291,8 @@ def deliver(run, entry):
         runs.log(f"{card} {event}: not finished yet: {why}")  # issue 364: as the done branch logs it
         return None
     if event == "idle":
-        events.open_wait(directory, as_link(run), f"{entry['detail']} and is not finished: {why}.", entry["key"])
+        events.moved(card, ("working",), "asking",
+                     {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"]}, ["open_wait"])
         return runs.wait_card(directory)
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
