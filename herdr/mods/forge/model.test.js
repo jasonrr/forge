@@ -628,6 +628,7 @@ test("tracks with a run: a request or `waiting` needs you, a working run is in f
 });
 const COV = { ...RUN, runState: "working", actor: "session", why: null }, OPEN = { ...input().prs[0], isDraft: false };
 const covTr = (over, run) => tracks(input({ root: "/r", nwo: "me/r", ...over, runs: [{ ...COV, ...run }] })).find((t) => t.branch === "feat/ring");
+const HEAD_NEWER = { "/r/.claude/worktrees/ring": 1e12 }; // the worktree's HEAD is newer than any run in these tests
 const AG = (status) => [{ address: "t9", status, cwd: "/r/.claude/worktrees/ring" }];
 test("covered run: the run's own agent answers a question, so it is In progress (#426)", () => {
   const t = covTr({ prs: [OPEN], requests: [ASK] }, { runState: "asking", actor: "agent", state: "asking", text: "The run's own agent is answering a question" });
@@ -707,12 +708,24 @@ test("full access: a ready run carries its Merge request", () => {
 test("covered run in the state finished stays on its track", () => {
   const t = covTr({ prs: [OPEN] }, { runState: "finished", actor: "coordinator", state: "finished" });
   assert.notEqual(t.run, null); assert.equal(t.group, "flight");
-  assert.equal(covTr({ prs: [] }, { runState: "live", actor: "cleanup", state: "finished" }).run, null);
+  assert.equal(covTr({ prs: [], ages: HEAD_NEWER }, { runState: "live", actor: "cleanup", state: "finished" }).run, null);
 });
 test("covered run that ended (finished, nobody acts) keeps a track that has a pull request, and drops one with none", () => {
   const t = covTr({ prs: [OPEN] }, { runState: "finished", actor: null, state: "finished", pr: OPEN.url });
   assert.notEqual(t.run, null); assert.equal(t.group, "done");
-  assert.equal(covTr({}, { runState: "live", actor: "cleanup", state: "live", pr: "https://github.com/me/r/pull/9" }).run, null); // an earlier run on a reused branch name
+  const reused = covTr({ ages: HEAD_NEWER }, { runState: "live", actor: "cleanup", state: "live", pr: "https://github.com/me/r/pull/9" }); // an earlier run on a reused branch name: HEAD is newer than the run
+  assert.equal(reused.run, null); assert.equal(reused.merged, false);
+});
+test("covered run nobody acts on, its bot pull request in no list: the worktree keeps the run when HEAD is not newer than it", () => {
+  const now = Date.parse("2026-11-06T12:00:00Z"), at = now / 1000 - 60, path = "/r/.claude/worktrees/nine", url = "https://github.com/o/r/pull/9";
+  const track = (run) => tracks({ worktrees: [{ path, branch: "muster/9", main: false }], prs: [], ages: { [path]: at - 100 }, now, root: "/r", nwo: "o/r", runs: [{ ...COV, repo: "o/r", clone: "/r", branch: "muster/9", at, ...run }] })[0];
+  const merged = track({ runState: "live", actor: "cleanup", pr: url });
+  assert.equal(merged.run.branch, "muster/9"); assert.equal(merged.merged, true); assert.equal(merged.group, "done");
+  const g = homeGroups({ repos: [{ root: "/r", on: null, nwo: "o/r", tracks: [merged], drafts: [] }], now, muster: { "": { runs: [merged.run], requests: [] } } });
+  const items = g.flatMap((x) => x.items);
+  assert.equal(items.length, 1); assert.ok(items[0].path);
+  const stopped = track({ runState: "stopped", actor: null, pr: undefined });
+  assert.notEqual(stopped.run, null); assert.equal(stopped.group, "done");
 });
 test("runLive: a run whose agent is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
   for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
@@ -1236,7 +1249,7 @@ test("engine answer: a merged covered run with an open question is under Needs y
   assert.deepEqual(g.find((x) => x.key === "needs").items.map((i) => i.run.card), [run.card]);
 });
 test("engine answer: a draft of the same slug is still drawn beside a covered run nobody acts on", () => {
-  const t = covTr({}, { runState: "live", actor: null, state: "live" });
+  const t = covTr({ ages: HEAD_NEWER }, { runState: "live", actor: null, state: "live" });
   const g = homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [{ ...t, run: { ...t.run, actor: null } }], drafts: [{ slug: t.slug, design: null, plan: null }] }] });
   assert.equal(g.flatMap((x) => x.items).filter((i) => i.draft).length, 1);
 });

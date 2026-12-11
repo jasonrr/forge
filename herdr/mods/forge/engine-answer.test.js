@@ -12,7 +12,7 @@
 // - actor human: the row's title and words do not say "no question open" or "nothing to decide";
 // - a case's own check, when it has one.
 //
-// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 9.
+// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 10.
 //
 // Table 1: cases
 //
@@ -34,6 +34,7 @@
 // | merged, the GitHub lookup fails after a cached answer of open        | agrees  | -     |
 // | merged run, its worktree's PR list still open: the track is merged   | agrees  | #416  |
 // | merged run, gh fails, no worktree: Done from the engine              | agrees  | #415  |
+// | merged run, its bot pull request in no list: one row, on the worktree | agrees  | -     |
 //
 // Table 2 (line numbers as on main before this change, commit 72c324a): each place in model.js and load.js that decided a group or a merged state for an engine run from the
 // pull request, the terminal or a cache. "Deleted for a covered run" means: Home takes the engine's actor, words and
@@ -125,8 +126,12 @@ hand("merged run, gh fails, no worktree: Done from the engine (#415)",
   { card: "t_h9", branch: "muster/64", state: "merged:done", text: "✅ PR #64 merged", run_state: "merged", actor: "cleanup", why: "merged", pr: pr(64).url, title: "Change 64", updated_at: Math.floor(Date.now() / 1000) },
   { ghFails: true },
   ({ lane, item }) => { assert.equal(lane, "done"); assert.equal(item.pr.url, pr(64).url); });
+hand("merged run, its bot pull request in no list: one row, on the worktree",
+  { card: "t_h10", branch: "feat/bot-pr", state: "merged:done", text: "✅ PR #65 merged", run_state: "merged", actor: "cleanup", why: "merged", pr: pr(65).url },
+  { worktree: true, prs: [] },
+  ({ lane, item }) => { assert.equal(lane, "done"); assert.ok(item.path); assert.equal(item.merged, true); });
 
-test("the walk holds at most 16 cases", () => assert.ok(CASES.length <= 16, String(CASES.length)));
+test("the walk holds at most 17 cases", () => assert.ok(CASES.length <= 17, String(CASES.length)));
 
 for (const c of CASES) {
   test(`engine answer: ${c.name}`, async () => {
