@@ -96,3 +96,4 @@ None.
 - review commit 20a845c — deviation: merged origin/main (conflicts in `adhoc.launch_run`, `track.make`, `tests/test_runs.py`, each kept both sides); the move walk's every-move check now reads the tables instead of the other cases' outcomes, because CI runs them on other pytest-xdist workers — not fixed: none
 - PR3 T1 commit e663c2b — deviation: none — not fixed: none
 - PR3 T2 commit 07cfbf6 — deviation: walks run the PR #482 tests through lazy imports; the deciding-merge row reads build sent-back too — not fixed: none
+- PR3 T3 commit 6b2dd33 — deviation: none — not fixed: none
