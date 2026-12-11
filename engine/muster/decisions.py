@@ -61,9 +61,14 @@ def gateway_up():
             and platform.get("state") == "connected")
 
 
+def move_rid(card, n):
+    """A move's request id: 16 hex characters from the card and the move's number, the same on a replay."""
+    return hashlib.sha256(f"{card}-m{n}".encode()).hexdigest()[:16]
+
+
 def create(kind, run_card, rid=None, **fields):
     """Save a new request (`open` unless `status` says, e.g. a send-back already authorized on its card) and return it.
-    rid: a move's id (`<card>-m<n>`, no `:`): when that request exists, open or archived, it is returned and nothing
+    rid: a move's id (move_rid): when that request exists, open or archived, it is returned and nothing
     is written."""
     now, status = time.time(), fields.pop("status", "open")
     rid = rid or secrets.token_hex(8)

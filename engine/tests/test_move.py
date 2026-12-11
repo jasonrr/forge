@@ -172,6 +172,12 @@ def test_a_move_inside_the_runs_launch_lock_works(run):
         assert states.move(CARD, "working", {}, TWO) is True
 
 
+def test_a_move_made_request_id_is_16_hex_and_the_same_on_a_replay():
+    import muster.inbox as inbox
+    rid = decisions.move_rid(CARD, 3)
+    assert inbox.ID.fullmatch(rid) and rid == decisions.move_rid(CARD, 3) and rid != decisions.move_rid(CARD, 4)
+
+
 def test_a_request_with_a_given_id_is_made_once():
     one = decisions.create("question", CARD, rid="c-m1", text="a")
     two = decisions.create("question", CARD, rid="c-m1", text="b")

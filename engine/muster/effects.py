@@ -75,19 +75,19 @@ def end_request(card, args, n):
 
 @effect("checked")
 def make_request(card, args, n):
-    """decisions.create(args["request"] without its "kind"), id <card>-m<n>, so a replay finds the first. With
+    """decisions.create(args["request"] without its "kind"), id decisions.move_rid(card, n), so a replay finds the first. With
     "save_as", its id goes into that key of the steps record."""
     from . import decisions  # lazy: see the module docstring
 
     fields = dict(args["request"])
-    req = decisions.create(fields.pop("kind"), card, rid=f"{card}-m{n}" if n else None, **fields)
+    req = decisions.create(fields.pop("kind"), card, rid=decisions.move_rid(card, n) if n else None, **fields)
     if args.get("save_as"):
         save_step(card, {"patch": {args["save_as"]: req["id"]}}, n)
 
 
 @effect("checked")
 def merge_request(card, args, n):
-    """Carry out the build request make_request made (id <card>-m<n>, or the newest by its head and answer), as
+    """Carry out the build request make_request made (id decisions.move_rid, or the newest by its head and answer), as
     decisions.execute does, only while it is still answered and GitHub does not read its pull request merged: a replay
     finds it executing or ended, and decisions.recover settles one a death left executing. GitHub unread raises: a
     failed try, which finish runs again."""
@@ -96,7 +96,7 @@ def merge_request(card, args, n):
     from . import decisions, pipeline  # lazy: see the module docstring
 
     want = args["request"]
-    req = next((r for r in decisions.for_run_card(card, "build") if r["id"] == f"{card}-m{n}" or not n and
+    req = next((r for r in decisions.for_run_card(card, "build") if r["id"] == decisions.move_rid(card, n) or not n and
                 r.get("head") == want["head"] and r.get("answer") == want["answer"]), None)
     if req is None or req["status"] != "answered":
         return

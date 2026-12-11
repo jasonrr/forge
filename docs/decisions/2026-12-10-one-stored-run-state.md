@@ -18,7 +18,7 @@ A Sandboxed run's state is worked out each time from five records (run card, `pi
 3. runs the move's effects, in order, each from `args` and `n`;
 4. saves `"name": to, "since": now, "count": n, "next": null`.
 
-On each flush a run whose `next` is set runs step 3 again, then step 4. A request a move makes has the id `<card>-m<n>` (no `:`, which channel callbacks split on), with `n` taken from `next`, so a replay finds the request the first try made (#410).
+On each flush a run whose `next` is set runs step 3 again, then step 4. A request a move makes has an id of 16 hex characters, the first 16 of the sha256 of `<card>-m<n>` (the shape the inbox, Slack and Telegram accept), with `n` taken from `next`, so a replay finds the request the first try made (#410).
 
 **Every effect is one of two kinds,** declared where the effect is defined; a test fails on an effect with no kind.
 - **Checked:** it reads first and acts only when its result is not there. Safe to run twice.
@@ -27,7 +27,7 @@ On each flush a run whose `next` is set runs step 3 again, then step 4. A reques
 | Effect | Kind | Why |
 |---|---|---|
 | Set the run card status | checked | sets a value |
-| Make a request | checked | id `<card>-m<n>`; a second make finds the first |
+| Make a request | checked | id from `<card>-m<n>` (`decisions.move_rid`); a second make finds the first |
 | Answer, finish or make stale a request | checked | moves only from the status the move expects |
 | Open a wait card | checked | claims a marker by exclusive create (`events.open_wait`) |
 | Close a wait card, close sessions | checked | archive and close are set operations |

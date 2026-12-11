@@ -358,7 +358,7 @@ def test_a_skip_card_names_the_orchestrator_that_skipped(world, tmp_path, capsys
 
 def test_the_merge_effect_raises_while_github_cannot_be_read(monkeypatch):
     """Unread is never \"not merged\": the effect fails its try, so finish runs it again, and never executes the merge."""
-    req = {"id": "c-m1", "status": "answered", "pr": PR, "head": "h1", "answer": {"by": "orchestrator"}}
+    req = {"id": decisions.move_rid("c", 1), "status": "answered", "pr": PR, "head": "h1", "answer": {"by": "orchestrator"}}
     executed = []
     monkeypatch.setattr(decisions, "for_run_card", lambda card, kind=None: [req])
     monkeypatch.setattr(decisions, "execute", lambda rid, boot="": executed.append(rid))
@@ -367,4 +367,4 @@ def test_the_merge_effect_raises_while_github_cannot_be_read(monkeypatch):
         effects.EFFECTS["merge_request"][1]("c", {"request": req}, 1)
     monkeypatch.setattr(pipeline, "merged_on_github", lambda pr: False)
     effects.EFFECTS["merge_request"][1]("c", {"request": req}, 1)
-    assert executed == ["c-m1"]
+    assert executed == [decisions.move_rid("c", 1)]
