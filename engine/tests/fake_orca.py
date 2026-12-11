@@ -110,12 +110,6 @@ class OrcaWorld(World):
         return super().dispatch(argv)
 
     def git(self, where, args):
-        if args == ["worktree", "list", "--porcelain"]:
-            out = f"worktree {where}\nHEAD sha\nbranch refs/heads/main\n\n"
-            for p, w in self.worktrees.items():
-                if w["clone"] == where:
-                    out += f"worktree {p}\nHEAD sha\nbranch refs/heads/{w['branch']}\n\n"
-            return out
         if args[:2] == ["worktree", "add"]:
             path, branch = args[2], args[3]
             assert (where, branch) in self.branches, "git worktree add of a branch that does not exist"
