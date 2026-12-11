@@ -36,7 +36,7 @@ report() {
   jq -e '.kind == "full-access"' "$gd/muster-card.json" >/dev/null 2>&1 || return 0
   case "$event" in
     UserPromptSubmit) to=prompt ;;
-    PostToolUse) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;
+    PostToolUse|PostToolUseFailure) case "$(jq -r '.tool_name // empty' <<<"$payload")" in request_user_input*) to=ask ;; *) to=prompt ;; esac ;;
     PermissionRequest) [ "$held" = 1 ] && to=permission || to=ask ;;
     Ask) to=ask ;;
     Stop) to=stop ;;
@@ -46,7 +46,7 @@ report() {
   if [ "$to" = permission ]; then  # stdout is muster's alone: the decision, or nothing
     muster hook permission <<<"$payload" 2>/dev/null &
     pid=$!
-    trap 'kill -TERM "$pid" 2>/dev/null' TERM INT  # the dialog was answered in the terminal: muster ends its request
+    trap 'kill -TERM "$pid" 2>/dev/null' TERM INT  # answered in the terminal (Claude: a denial; pi, omp: any answer): muster ends its request
     ( while kill -0 "$PPID" 2>/dev/null && kill -0 "$pid" 2>/dev/null; do sleep 2; done
       kill -TERM "$pid" 2>/dev/null ) >/dev/null 2>&1 </dev/null &  # the agent died without a signal: end the request too
     wait "$pid"; wait "$pid" 2>/dev/null  # the first wait returns when the trap runs; the second waits for muster to end

@@ -22,6 +22,10 @@ _hermes_root = (Path(_hermes.origin).parent.parent if _hermes and _hermes.origin
 if (_hermes_root / "agent" / "redact.py").is_file() and str(_hermes_root) not in sys.path:
     sys.path.append(str(_hermes_root))
 
+# A muster pane sets MUSTER_PANE, and with it `muster decisions answer` refuses: the suite hung when an agent ran
+# pytest directly. scripts/test-engine.sh removes it too.
+os.environ.pop("MUSTER_PANE", None)
+
 # A stand-in hermes goes at the END of PATH, so a real hermes earlier on PATH still wins.
 os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(Path(__file__).parent / "bin")
 

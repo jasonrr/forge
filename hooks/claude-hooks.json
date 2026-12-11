@@ -1,0 +1,14 @@
+{
+  "hooks": {
+    "PostToolUseFailure": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"${CLAUDE_PLUGIN_ROOT}/hooks/track.sh\" PostToolUseFailure"
+          }
+        ]
+      }
+    ]
+  }
+}

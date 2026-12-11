@@ -42,7 +42,8 @@ def test_prompt_works_and_ask_asks(card, monkeypatch):
     hook(monkeypatch, card, "ask", **QUESTION)
     assert saved(card)["state"] == "asking"
     assert saved(card)["ask"] == {"kind": "question", "text": "Which color?", "options": ["Red", "Blue"],
-                                  "nowait": False, "tool": "AskUserQuestion"}
+                                  "nowait": False, "tool": "AskUserQuestion",
+                                  "sha": track.fingerprint("AskUserQuestion", QUESTION["tool_input"])}
     assert [s["state"] for s in track.sessions(card["card"])] == ["asking"]
 
 
@@ -120,7 +121,7 @@ def test_a_parallel_tool_ending_keeps_the_dialog_open(card, monkeypatch):
     hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
     hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Read")
     assert saved(card)["state"] == "asking"
-    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash")
+    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": "ls"})
     assert saved(card)["state"] == "working"
     hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
     hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit")
@@ -130,11 +131,14 @@ def test_a_parallel_tool_ending_keeps_the_dialog_open(card, monkeypatch):
     assert saved(card)["state"] == "working"
 
 
-def test_a_denied_approval_does_not_keep_the_run_asking(card, monkeypatch):
+def test_parallel_tools_of_the_same_name_keep_the_dialog_open(card, monkeypatch):
+    """#457: only the dialog's own tool and input ends it. A denial interrupts the turn: no tool follows it, and the
+    next prompt ends the asking state (seen live, 2.1.341)."""
     hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", tool_input={"command": "ls"})
-    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Read")  # the denied Bash never ends
-    assert saved(card)["state"] == "asking"
-    hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Read")
+    for command in ("sleep 3", "pwd", "date"):
+        hook(monkeypatch, card, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": command})
+        assert saved(card)["state"] == "asking"
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit")
     assert saved(card)["state"] == "working" and saved(card)["ask"] is None
 
 

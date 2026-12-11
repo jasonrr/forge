@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import time
 from datetime import datetime
 from pathlib import Path
@@ -103,7 +104,7 @@ def answer(run, now):
 
 
 # ponytail: a dialog that makes no request (a Claude subagent's prompt, a Codex approval) can still read `working` after
-# two parallel tool events; then only the multiplexer's own refusal (Blocked) stops the text.
+# an identical parallel call ends; then only the multiplexer's own refusal (Blocked) stops the text.
 REPLY = ("waiting", "working", "idle")  # the states with no dialog open; an asking run takes a Reply only for a nowait ask
 
 
@@ -156,7 +157,7 @@ def reply(args):
     if target is None:
         return say("Not sent: the agent has a dialog open, or its session has no terminal to type into")
     pane = target["address"]["pane"]
-    if not alive(target.get("pid")):  # the session's agent exited: an agent in that pane now is another one (#465)
+    if not alive(target.get("pid"), target.get("started")):  # the session's agent exited: an agent in that pane now is another one (#465)
         return say("Not sent: the agent's session is gone")
     try:
         mux = multiplexers.get(target["address"]["multiplexer"])
@@ -175,9 +176,9 @@ def reply(args):
         return say("Delivery could not be confirmed: look at the agent's terminal")
 
 
-def alive(pid):
-    """False only when the process is known to have exited; a session with no pid (Codex, an older file) counts as alive.
-    ponytail: a pid the system reused reads alive; compare the process start time if that is ever seen."""
+def alive(pid, started=None):
+    """False only when the process is known to have exited, or (given started, its start time) is another process now;
+    a session with no pid (Codex, an older file) counts as alive."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return True
     try:
@@ -186,12 +187,35 @@ def alive(pid):
         return False
     except (OSError, OverflowError, ValueError):  # PermissionError: it runs, as another user; a pid out of range: unknown
         pass
+    # ponytail: exact lstart compare can drift a second on Linux after clock changes; compare with 1 s tolerance if ever seen
+    if started and start_time(pid) != started:  # the system gave the pid to a new process (#469)
+        return False
     return True
+
+
+def start_time(pid):
+    """The process's start time as ps prints it (to the second); None when ps cannot say."""
+    try:
+        return core.run(["ps", "-o", "lstart=", "-p", str(pid)], env={**os.environ, "LC_ALL": "C", "TZ": "UTC0"}, timeout=10).strip()  # lstart text follows locale and zone; the hook and muster reply must print the same
+    except (core.CommandError, OSError):  # OSError: no ps on this machine
+        return None
 
 
 def session_name(payload):
     name = str(payload.get("session_id") or "unknown")
     return hashlib.sha256(name.encode()).hexdigest() if len(name) > 200 or re.search(r"/|\.\.", name) else name
+
+
+def fingerprint(name, spec):
+    """A tool and its input as one hash, as `hooked` compares them: an AskUserQuestion by its questions only, since its
+    PostToolUse input gains `answers` (docs/learnings.md), and any other input without its description."""
+    from .bridge import tool_sha  # lazy: bridge imports decisions, which imports runs
+
+    if isinstance(spec, dict) and "questions" in spec:
+        spec = spec["questions"]
+    elif isinstance(spec, dict):
+        spec = {k: v for k, v in spec.items() if k != "description"}  # Codex 0.175 adds it to the PermissionRequest only
+    return tool_sha(name, spec)
 
 
 def ask_of(payload):
@@ -214,12 +238,13 @@ def ask_of(payload):
         detail = spec.get("command") or (json.dumps(spec) if spec else "")
         text, kind, options = f"{tool}: {detail}", "approval", []
     return {"kind": kind, "text": redact.secrets(text)[:300], "options": [redact.secrets(o) for o in options if isinstance(o, str)],
-            "nowait": nowait, "tool": None if nowait else tool}
+            "nowait": nowait, "tool": None if nowait else tool, "sha": None if nowait else fingerprint(tool, payload.get("tool_input"))}
 
 
-def hooked(link, event, payload, closed=False, held=False):
+def hooked(link, event, payload, closed=False, held=False, bridged=False):
     """Record one hook event of one session of the run; always 0. closed: this event ended the session's held dialog
-    (bridge.settle). held: a held dialog of the session is still open after it."""
+    (bridge.settle). held: a held dialog of the session is still open after it. bridged: this ask is held as a request
+    (bridge.wait), so the request says whether its dialog is still open."""
     path = session_dir(link["card"]) / f"{session_name(payload)}.json"
     path.parent.mkdir(parents=True, exist_ok=True)
     with open(path.with_name(path.name + ".lock"), "w") as lock:
@@ -235,19 +260,25 @@ def hooked(link, event, payload, closed=False, held=False):
         saved["agent"] = payload.get("agent") or saved["agent"]
         saved["address"] = payload.get("address") or saved["address"]
         if isinstance(payload.get("pid"), int) and not isinstance(payload["pid"], bool):
+            changed = saved.get("pid") != payload["pid"]
             saved["pid"] = payload["pid"]  # the agent's process (hooks/track.sh): reply checks it still runs
+            started = start_time(payload["pid"])
+            if started:
+                saved["started"] = started
+            elif changed:
+                saved.pop("started", None)  # never one pid's start time beside another pid
         ask = saved["ask"]
+        post = payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
         if event == "prompt":
-            if saved["state"] == "asking" and held and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure"):
-                pass  # a tool ended while the held dialog stays open (an earlier identical call: #464)
-            elif (saved["state"] == "asking" and ask and ask.get("tool") and not closed
-                    and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
-                    and payload.get("tool_name") != ask["tool"] and not ask.get("passed")):
-                ask["passed"] = 1  # a parallel tool ended: the dialog is still open. A second one means it was denied
-            else:
+            if saved["state"] == "asking" and held and post:
+                pass  # a tool ended while the held dialog stays open: bridge.settle ends it only on its own tool (#457 #467)
+            elif (saved["state"] == "asking" and post and ask and ask.get("tool") and not ask.get("held") and not closed
+                    and ask.get("sha") != fingerprint(payload.get("tool_name"), payload.get("tool_input"))):
+                pass  # a dialog with no request (Codex, a subagent): only its own tool and input ends it
+            else:  # ponytail: a parallel tool that ends between a held ask and its request's creation ends it early
                 saved.update(state="working", ask=None, gone=False)
-        elif event == "ask":
-            saved.update(state="asking", ask=ask_of(payload))
+        elif event == "ask":  # a held ask whose request ended (Home's Deny: Claude goes on) is over at the next tool
+            saved.update(state="asking", ask={**ask_of(payload), **({"held": True} if bridged else {})})
         elif event == "stop":
             if not (saved["state"] == "asking" and ask and ask.get("nowait")):
                 saved["state"] = "stopped"
@@ -255,6 +286,27 @@ def hooked(link, event, payload, closed=False, held=False):
             saved.update(state="stopped", ask=None)
         core.save_json(path, saved)
     return 0
+
+
+def closed(card, session):
+    """Claude closed the session's held dialog (SIGTERM to its hook: a denial in the terminal, which interrupts the turn,
+    or Claude stopping): the session waits for the human, unless another held dialog of it is still open. An agent whose
+    process is gone (a crash: track.sh's parent watch sends the SIGTERM) stays asking, so gone() still finds it."""
+    from . import decisions  # lazy: decisions imports runs
+
+    if any(r.get("run_card") == card and r.get("session") == session and r.get("kind") in ("question", "permission")
+           for r in decisions.open_requests()):
+        return
+    path = session_dir(card) / f"{session}.json"
+    with open(path.with_name(path.name + ".lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        try:
+            saved = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return
+        if saved.get("state") == "asking" and (saved.get("ask") or {}).get("held") and alive(saved.get("pid"), saved.get("started")):
+            saved.update(state="stopped", ask=None)  # `at` stays: a newer time would make hooked drop the agent's next event
+            core.save_json(path, saved)
 
 
 def git(cwd, *args):
@@ -300,13 +352,21 @@ def make(cwd):
         held = adhoc.branch_holder(repo, branch)
         if held and not is_ours(runs.load(held)):
             return None
+        nonce_file = git_dir / "muster-card.nonce"  # one per worktree: a reused branch name gets no archived card back (#456)
+        if not nonce_file.is_file():
+            tmp = nonce_file.with_name(nonce_file.name + ".tmp")
+            tmp.write_text(secrets.token_hex(8))
+            os.replace(tmp, nonce_file)
+        nonce = nonce_file.read_text().strip()
+        if held and runs.load(held).get("nonce") != nonce:
+            held = None  # a Full access card belongs to one git dir: a re-added worktree never takes the old card (#484)
         card = held or json.loads(core.kanban(
             "create", "--body", f"full access run {repo} {branch}\n{core.PROVENANCE}",
-            "--idempotency-key", f"track:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
+            "--idempotency-key", f"track:{repo}:{branch}:{nonce}", "--created-by", core.CREATED_BY, "--json", "--", branch))["id"]
         # A Full access run's own new record, under runs/launch.lock: not runs.patch, which is for a Sandboxed run.
         core.save_json(runs.run_dir(card) / "run.json", {
             "card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": branch,
-            "kind": KIND, "worktree": top, "made": time.time(),
+            "kind": KIND, "worktree": top, "made": time.time(), "nonce": nonce,
             "launch": {"clone": str(clone), "branch": branch, "base": base, "path": top}})
         session_dir(card).mkdir(parents=True, exist_ok=True)
         core.save_json(link, {"card": card, "repo": repo, "title": branch, "worktree": top, "base": base,

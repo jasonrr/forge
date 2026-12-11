@@ -123,6 +123,66 @@ def test_a_prompt_ends_only_its_own_sessions_requests(card, monkeypatch):
     assert decisions.load(req["id"])["status"] == "stale"
 
 
+def test_a_denial_in_the_terminal_ends_the_asking_state(card, monkeypatch, capsys):
+    """#474: Claude sends the held hook SIGTERM when the terminal denies (Esc or No) and interrupts the turn; no hook event
+    follows (seen live, 2.1.341)."""
+    seen, other = {}, {}
+    thread = when_open(lambda req: (seen.update(req=req), other.update(decisions.create(
+        "permission", card["card"], session="s2", run={"kind": "full-access"})), os.kill(os.getpid(), signal.SIGTERM)), polls=5)
+    hook(monkeypatch, card, "permission", address={"multiplexer": "herdr-core", "pane": "t1"}, **BASH)
+    thread.join()
+    assert decisions.load(seen["req"]["id"])["status"] == "stale" and printed(capsys) == []
+    assert decisions.load(other["id"])["status"] == "open"  # another session's request stays
+    assert saved(card)["state"] == "stopped" and saved(card)["ask"] is None
+    from muster import runs, track
+    assert track.reply_to(runs.load(card["card"]), time.time()) is None  # s2's dialog is still open
+    decisions.transition(other["id"], ("open",), "stale", outcome="x")
+    assert track.reply_to(runs.load(card["card"]), time.time()) is not None
+
+
+def test_a_crashed_agent_stays_asking_for_gone(card, monkeypatch):
+    """Review of #475: the parent watch's SIGTERM after a crash is no denial; gone() checks only working and asking."""
+    from muster import track
+    track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1", "pid": 2 ** 22 + 12345}, bridged=True)
+    monkeypatch.setattr(track, "alive", lambda pid, started=None: False)
+    track.closed(card["card"], "s1")
+    assert saved(card)["state"] == "asking"
+
+
+def test_a_terminal_denial_beats_a_home_tap_not_yet_printed(card, monkeypatch, capsys):
+    seen = {}
+
+    def act(req):
+        seen["req"] = req
+        decisions.transition(req["id"], ("open",), "answered", answer={"decision": "allow"})
+        bridge.TERMINATED.append(True)  # the SIGTERM lands before poll looks again
+
+    monkeypatch.setattr(bridge, "POLL", 0.3)
+    thread = when_open(act)
+    hook(monkeypatch, card, "permission", **BASH)
+    thread.join()
+    assert decisions.load(seen["req"]["id"])["status"] == "stale" and printed(capsys) == []
+    assert saved(card)["state"] == "stopped"
+
+
+def test_closing_keeps_the_time_of_the_last_event(card, monkeypatch):
+    """Re-review of #475: pi and omp stop the hook on an allow too; the agent's next event, stamped before closed runs,
+    must still count."""
+    from muster import track
+    track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1", "at": 100.0}, bridged=True)
+    track.closed(card["card"], "s1")
+    hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit", at=101.0)
+    assert saved(card)["state"] == "working"
+
+
+def test_a_held_dialog_of_the_same_session_keeps_it_asking(card, monkeypatch):
+    from muster import track
+    track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1"}, bridged=True)
+    held(card)
+    track.closed(card["card"], "s1")
+    assert saved(card)["state"] == "asking"
+
+
 def test_answering_in_the_terminal_ends_the_request(card, monkeypatch):
     questions = [bridge.normalize(q) for q in QUESTION["tool_input"]["questions"]]
     req = decisions.create("question", card["card"], session="s1", questions=questions)
@@ -153,18 +213,44 @@ def test_a_tool_that_ran_ends_its_own_approval_request(card, monkeypatch):
     assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
 
 
-def test_a_tool_that_started_after_the_dialog_opened_ends_it(card, monkeypatch):
-    """#462: a denial in the terminal sends no event; a tool that starts after the dialog opened shows it is closed."""
+def test_a_parallel_tool_that_starts_late_does_not_end_the_dialog(card, monkeypatch):
+    """#467: a tool of the same batch can start well after the dialog opened. A denial interrupts the turn, so no later
+    tool is evidence of it (seen live, 2.1.341): only the dialog's own tool and input ends the request."""
     hook(monkeypatch, card, "ask", address={"multiplexer": "herdr-core", "pane": "t1"}, **BASH)
     req = held(card)
-    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=60_000)  # running already
-    assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
-    post(monkeypatch, card, tool_name="Read", tool_input={"file_path": "a"}, duration_ms=500, at=time.time() + 5)
-    ended = decisions.load(req["id"])
-    assert (ended["status"], ended["outcome"]) == ("stale", bridge.ENDED)
+    for name, spec in (("Read", {"file_path": "a"}), ("Bash", {"command": "ls"})):
+        post(monkeypatch, card, tool_name=name, tool_input=spec, duration_ms=500, at=time.time() + 5)
+        assert decisions.load(req["id"])["status"] == "open" and saved(card)["state"] == "asking"
+    post(monkeypatch, card, tool_name="Bash", tool_input=BASH["tool_input"], duration_ms=500, at=time.time() + 5)
+    done = decisions.load(req["id"])
+    assert (done["status"], done["outcome"]) == ("done", "Answered in the pane")
     assert saved(card)["state"] == "working"
     from muster import runs, track
     assert track.reply_to(runs.load(card["card"]), time.time()) is not None
+
+
+def test_a_held_ask_whose_request_ended_is_over_at_the_next_tool(card, monkeypatch):
+    """Review of #475: Home's Deny ends the request and Claude goes on with other tools; the denied tool never ends."""
+    from muster import track
+    link = {"card": card["card"]}
+    track.hooked(link, "ask", {**BASH, "session_id": "s1"}, bridged=True)
+    req = held(card)
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"})
+    assert saved(card)["state"] == "asking"  # its request is open: a parallel tool
+    decisions.transition(req["id"], ("open",), "done", outcome="Denied · sent to the builder")
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"})
+    assert saved(card)["state"] == "working"
+
+
+def test_an_unheld_approval_ends_on_its_own_command(card, monkeypatch):
+    """A Codex approval is not held; its PermissionRequest input carries a description its PostToolUse lacks."""
+    hook(monkeypatch, card, "ask", hook_event_name="PermissionRequest", tool_name="Bash", agent="codex",
+         tool_input={"command": "touch x", "description": "make x"})
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "ls"}, agent="codex")
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "touch x", "timeout": 5}, agent="codex")
+    assert saved(card)["state"] == "asking"
+    post(monkeypatch, card, tool_name="Bash", tool_input={"command": "touch x"}, agent="codex")
+    assert saved(card)["state"] == "working"
 
 
 def test_an_earlier_identical_call_does_not_end_the_second_ones_dialog(card, monkeypatch):

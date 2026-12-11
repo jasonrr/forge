@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, replyArgv } from "./model.js";
+import { samePr, runPr, withRanCards, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, replyArgv } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -766,6 +766,19 @@ test("tracks: a finished run, or a run of another PR, does not claim a new track
   assert.equal(tr({ runs: [{ ...RUN, pr: input().prs[0].url }] }).run.card, "t_1");
   assert.equal(tr({ runs: [{ ...RUN, pr: "u/1" }], prs: [] }).run.card, "t_1"); // no PR on the track: nothing to compare
 });
+test("tracks: a renamed repository's run keeps its worktree by pull request number", () => {
+  const n = input().prs[0].number, tr = (pr) => tracks(input({ root: "/r", nwo: "me/r", runs: [{ ...RUN, pr }] })).find((t) => t.branch === "feat/ring");
+  assert.equal(tr(`https://github.com/old/x/pull/${n}`).run.card, "t_1");
+  assert.equal(tr(`https://github.com/old/x/pull/${n + 1}`).run, null);
+});
+test("withRanCards: an own merged row that a run made takes the run's card, so a renamed repository's run leaves In progress", () => {
+  const own = [{ id: "PR_7", url: "https://github.com/new/x/pull/7", number: 7 }, { id: "PR_1", url: "u/1" }];
+  const ran = [{ id: "PR_7", card: "t_1", url: "https://github.com/old/x/pull/7", run: true }, { id: "PR_2", card: "t_2", url: "u/2" }];
+  const merged = withRanCards(own, ran);
+  assert.deepEqual(merged.map((p) => [p.url, p.card ?? null]), [["https://github.com/new/x/pull/7", "t_1"], ["u/1", null], ["u/2", "t_2"]]);
+  const g = homeGroups({ repos: [], merged, now: Date.now(), muster: { "": { runs: [{ ...RUN, state: "ended", pr: "https://github.com/old/x/pull/7" }], requests: [] } } });
+  assert.equal(g.flatMap((x) => x.items).filter((i) => i.run).length, 0);
+});
 test("words a person reads: the mod never says ad hoc, supervised, walled or grade", () => {
   for (const f of ["model.js", "main.js", "ui.js", "load.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
 });
@@ -1115,6 +1128,57 @@ test("a run whose PR is in the merged list leaves In progress, even past Done's 
   assert.equal(lane(homeGroups({ muster, now: Date.parse("2026-12-08T16:00:00Z") }), "flight").length, 1); // without the row: the bug this guards
 });
 import { askKey } from "./model.js";
+test("a settled run whose PR url changed (repository rename) leaves In progress, and its merged row shows once in Done", () => {
+  const run = { backend: "files", card: "t_1", repo: "new/x", clone: "/r", branch: "muster/5", state: "ended", text: "", pr: "https://github.com/old/x/pull/5", at: 1, tasks: null, blocked: null, release: null };
+  const row = { repository: { name: "x", nameWithOwner: "new/x" }, id: "PR_5", card: "t_1", number: 5, title: "Bug", url: "https://github.com/new/x/pull/5", closedAt: "2026-12-07T18:13:19Z", run: true };
+  const g = homeGroups({ merged: [row], muster: { "": { runs: [run], requests: [] } }, now: Date.parse("2026-12-08T16:00:00Z") }), lane = (k) => g.find((x) => x.key === k).items;
+  assert.deepEqual(lane("flight"), []);
+  assert.deepEqual(lane("done").map((t) => t.pr.url), [row.url]);
+});
+test("homeGroups: a renamed repository's Done row shows the run's release word, once, and drops the gone worktree's PR-only row", () => {
+  const run = { backend: "files", card: "t_1", repo: "new/x", clone: "/r", branch: "muster/5", state: "ended", text: "", pr: "https://github.com/old/x/pull/5", at: 1, tasks: null, blocked: null, release: { state: "not-live" } };
+  const row = { repository: { name: "x", nameWithOwner: "new/x" }, id: "PR_5", card: "t_1", number: 5, title: "Bug", url: "https://github.com/new/x/pull/5", closedAt: "2026-12-07T18:13:19Z", run: true };
+  const muster = { "": { runs: [run], requests: [] } }, now = Date.parse("2026-12-08T16:00:00Z"), done = (g) => g.find((x) => x.key === "done").items;
+  const a = done(homeGroups({ merged: [row], muster, now }));
+  assert.deepEqual(a.map((t) => [t.pr.url, t.release]), [[row.url, "not-live"]]);
+  const own = { path: null, branch: "muster/5", pr: { ...row, state: "CLOSED" }, merged: false, group: "done", at: 1, issues: [], agents: [], slug: "5", run: null };
+  const b = done(homeGroups({ repos: [{ root: "/r", on: null, nwo: "new/x", tracks: [own] }], merged: [row], muster, now }));
+  assert.deepEqual(b.map((t) => [t.pr.url, t.release]), [[row.url, "not-live"]]);
+  const live = { ...run, state: "working", release: null };
+  const c = homeGroups({ repos: [{ root: "/r", on: null, nwo: "new/x", tracks: [own] }], muster: { "": { runs: [live], requests: [] } }, now });
+  assert.deepEqual(c.find((x) => x.key === "done").items, []); // the run's own row shows it
+  assert.equal(c.find((x) => x.key === "flight").items.length, 1);
+});
+test("homeGroups: a pull request of another repository with the same number is not the run's", () => {
+  const run = { backend: "files", card: "t_1", repo: "a/x", clone: "/a", branch: "muster/5", state: "working", text: "", pr: "https://github.com/a/x/pull/5", at: 1, tasks: null, blocked: null, release: { state: "live" } };
+  const own = { path: null, branch: "other", pr: { id: "PR_B", number: 5, title: "B", url: "https://github.com/b/y/pull/5", state: "MERGED" }, merged: true, group: "done", at: 1, issues: [], agents: [], slug: "o", run: null };
+  const g = homeGroups({ repos: [{ root: "/b", on: null, nwo: "b/y", tracks: [own] }], muster: { "": { runs: [run], requests: [] } }, now: 1e12 });
+  const done = g.find((x) => x.key === "done").items;
+  assert.deepEqual(done.map((t) => [t.pr.url, t.release]), [[own.pr.url, null]]);
+  const ended = { ...run, state: "ended" }, h = homeGroups({ repos: [{ root: "/b", on: null, nwo: "b/y", tracks: [own] }], muster: { "": { runs: [ended], requests: [] } }, now: 1e12 });
+  assert.equal(h.find((x) => x.key === "done").items[0].release, null);
+});
+test("homeGroups: a muster-only run row takes the clone that made the run, not the first clone of the repository", () => {
+  const run = { backend: "files", card: "t_1", repo: "o/x", clone: "/b", branch: "muster/5", state: "working", text: "", pr: null, at: 1, tasks: null, blocked: null, release: null };
+  const g = homeGroups({ repos: [{ root: "/a", on: null, nwo: "o/x", tracks: [] }, { root: "/b", on: null, nwo: "o/x", tracks: [] }], muster: { "": { runs: [run], requests: [] } }, now: 1e12 });
+  assert.equal(g.find((x) => x.key === "flight").items[0].root, "/b");
+});
+test("homeRow: two clones' rows of one run have different keys", () => {
+  const it = { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files" } };
+  assert.notEqual(homeRow("flight", { ...it, root: "/a" }, 1e12).key, homeRow("flight", { ...it, root: "/b" }, 1e12).key);
+  assert.equal(homeRow("flight", { ...it, root: "/a" }, 1e12).key, homeRow("flight", { ...it, root: "/a", path: null }, 1e12).key);
+});
+test("samePr: two cards for one pull request fall through to the node id, then the url", () => {
+  assert.equal(samePr({ card: "t_1", id: "PR_1", url: "a" }, { card: "t_2", id: "PR_1", url: "b" }), true);
+  assert.equal(samePr({ card: "t_1", id: "PR_1", url: "a" }, { card: "t_2", id: "PR_2", url: "a" }), false);
+  assert.equal(samePr({ card: "t_1", url: "a" }, { card: "t_2", url: "a" }), true);
+  assert.equal(samePr({ card: "t_1", url: "a" }, { card: "t_1", url: "b" }), true);
+});
+test("homeRow: a run's row keeps its key when its worktree path goes", () => {
+  const it = { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files" } };
+  assert.equal(homeRow("flight", it, 1e12).key, "run::t_1");
+  assert.equal(homeRow("flight", { ...it, path: null }, 1e12).key, "run::t_1");
+});
 test("askKey: the open Answer block follows its run to the row's new key, and stays put otherwise", () => {
   const before = [{ key: "t::/wt/a", run: { card: "t_1" } }, { key: "t::/wt/b", run: null }], after = [{ key: "run::t_1", run: { card: "t_1" } }, { key: "t::/wt/b", run: null }];
   assert.equal(askKey("t::/wt/a", "t_1", before), "t::/wt/a");

@@ -531,7 +531,9 @@ def role_prepare(run, path, git_dir):
     # The role's shell commands find the worktree's tools first, as the verify command does (sandbox.env). Through
     # Claude Code's CLAUDE_ENV_FILE, not the pane's PATH: that would let a repo's node_modules/.bin/claude replace
     # Claude itself, outside the wall. Muster's folder: the role cannot change it.
-    tools = ":".join(f"{path}/{tool}" for tool in sandbox.TOOLS)
+    # Then the system folders in sandbox.env's order: with /bin first, bash is macOS's 3.2, which needs a writable /tmp
+    # for each here-document, so a test that passes muster's verify failed in the role's own shell.
+    tools = ":".join([*(f"{path}/{tool}" for tool in sandbox.TOOLS), *sandbox.SYSTEM])
     # TMPDIR too: Claude Code sets its own on every Bash command, outside the wall, and only this file runs after it.
     (directory / "env.sh").write_text(f'export PATH={shlex.quote(tools)}:"$PATH"\n'
                                       f'export TMPDIR={shlex.quote(str(directory / "cache" / "tmp"))}\n')
@@ -867,7 +869,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 raise core.LaunchError(f"{repo}#{issue} already has run {card}")
             # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
             held = branch_holder(repo, branch)
-            if held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):
+            while held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):  # two live Full access cards on one branch are normal (an old and a re-added worktree)
                 track.end(held, "a Sandboxed run took the branch")
                 held = branch_holder(repo, branch)
             if held:

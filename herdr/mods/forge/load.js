@@ -1,9 +1,9 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, sameRepo } from "./model.js";
+import { withRanCards, samePr, cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, sameRepo } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
-export const PR_FIELDS = "number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
+export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
 export const GH_TTL = 60000; // gh results are cached across all forge views for this long (shared()); GraphQL budget: 5000 pts/h per user
 export const DAY = 86400000;
 export const WARM = 30 * 60000;
@@ -119,14 +119,15 @@ export function createLoader(A) {
     // An unmerged PR is asked again after GH_TTL; a merged one never changes, so its answer is kept for 30 days. missing: PRs gh could not read.
     // Muster's status as last cached: a run Home has not read yet waits for the next refresh.
     async runMerged() {
-      const urls = [...new Set([...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => (this.musterOf(m || null)?.runs ?? []).map((r) => r.pr)).filter(Boolean))];
-      const got = await oneByOne(urls.map((url) => () => {
-        const hit = A.cache.get(`forge.gh.run-pr:${url}`);
-        return this.cachedGh(`run-pr:${url}`, ["pr", "view", url, "--json", "url,number,title,state,mergedAt,headRefName"], A.home(), null, hit?.data?.state === "MERGED" ? 30 * DAY : GH_TTL, undefined, false);
+      const withPr = [...new Map([...new Set(this.repos.map((r) => r.on ?? ""))].flatMap((m) => (this.musterOf(m || null)?.runs ?? []).filter((r) => r.pr && r.card).map((r) => [r.card, r]))).values()]; // cached by the run's card: a repository rename changes the url, not the card
+      const got = await oneByOne(withPr.map((r) => async () => {
+        const hit = A.cache.get(`forge.gh.run-pr:${r.card}`);
+        const p = await this.cachedGh(`run-pr:${r.card}`, ["pr", "view", r.pr, "--json", "id,url,number,title,state,mergedAt,headRefName"], A.home(), null, hit?.data?.state === "MERGED" ? 30 * DAY : GH_TTL, undefined, false);
+        return p && { ...p, card: r.card };
       }));
       const rows = got.filter((p) => p?.state === "MERGED" && p.mergedAt).map((p) => {
         const nwo = /github\.com\/([^/]+\/[^/]+)\/pull\//.exec(p.url)?.[1] ?? "";
-        return { repository: { name: nwo.split("/").pop(), nameWithOwner: nwo }, number: p.number, title: p.title, url: p.url, closedAt: p.mergedAt, headRefName: p.headRefName, run: true };
+        return { repository: { name: nwo.split("/").pop(), nameWithOwner: nwo }, id: p.id, card: p.card, number: p.number, title: p.title, url: p.url, closedAt: p.mergedAt, headRefName: p.headRefName, run: true };
       });
       return { rows, missing: got.filter((p) => p == null).length };
     },
@@ -135,9 +136,9 @@ export function createLoader(A) {
     prsWithRuns(on, data, root) {
       const prs = data.prs ?? [], newest = new Map();
       for (const r of this.musterOf(on)?.runs ?? []) if (((root && r.clone === root) || sameRepo(r.repo, data.nwo)) && (!newest.has(r.branch) || newest.get(r.branch).at < r.at)) newest.set(r.branch, r); // this repository's runs only: run branches are muster/<issue>, so names repeat across repositories
-      const ran = [...newest.values()].map((r) => r.pr && A.cache.get(`forge.gh.run-pr:${r.pr}`)?.data).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && newest.get(p.headRefName)?.pr === p.url);
-      const merged = (p) => ({ number: p.number, title: p.title, body: "", url: p.url, headRefName: p.headRefName, ...prs.find((x) => x.url === p.url), isDraft: false, state: "MERGED", mergedAt: p.mergedAt }); // a copy in the list keeps its body and author
-      return ran.length ? [...prs.filter((x) => !ran.some((p) => p.url === x.url)), ...ran.map(merged)] : prs;
+      const ran = [...newest.values()].map((r) => { const p = r.pr && A.cache.get(`forge.gh.run-pr:${r.card}`)?.data; return p && { ...p, card: r.card }; }).filter((p) => p?.state === "MERGED" && p.mergedAt && p.headRefName && newest.get(p.headRefName)?.card === p.card);
+      const merged = (p) => ({ number: p.number, title: p.title, body: "", url: p.url, headRefName: p.headRefName, ...prs.find((x) => samePr(x, p)), isDraft: false, state: "MERGED", mergedAt: p.mergedAt }); // a copy in the list keeps its body and author
+      return ran.length ? [...prs.filter((x) => !ran.some((p) => samePr(p, x))), ...ran.map(merged)] : prs;
     },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
@@ -198,14 +199,14 @@ export function createLoader(A) {
           Promise.all([search("s:assigned", ["issues", "--assignee", "@me", "--state", "open", "--limit", "100", "--json", issueFields]),
             // key s:paused2: a row saved under s:paused has no body and would read as not paused
             search("s:paused2", ["issues", "--author", "@me", "--label", "paused", "--state", "open", "--limit", "100", "--json", issueFields + ",body"], (rows) => rows.map((row) => ({ ...row, body: /^Branch: `[^`\s]+`.*$/m.exec(row.body ?? "")?.[0] ?? "" }))),
-            search("s:merged", ["prs", "--author", "@me", "--merged-at", `>=${sinceDay}`, "--limit", "100", "--json", "repository,number,title,url,closedAt"])]),
+            search("s:merged", ["prs", "--author", "@me", "--merged-at", `>=${sinceDay}`, "--limit", "100", "--json", "id,repository,number,title,url,closedAt"])]),
           ...repos.filter((r) => !r.on).map(load),
           ...[...new Set(repos.filter((r) => r.on).map((r) => r.on))].map((m) => oneByOne(repos.filter((r) => r.on === m).map((r) => () => load(r)))),
         ]);
         this.repos = out;
         const { rows: ran, missing } = await this.runMerged(); // a run's PR is opened by the run's bot account, so the @me search never finds it merged
         const own = merged ?? this.found.merged.filter((p) => !p.run);
-        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: [...own, ...ran.filter((p) => !own.some((o) => o.url === p.url))] };
+        this.found = { assigned: assigned ?? this.found.assigned, paused: paused ?? this.found.paused, merged: withRanCards(own, ran) };
         this.homeErr = [assigned, paused, merged].includes(null) ? "gh search unavailable — Up next/Done may be stale" : missing ? "gh could not read a run's pull request — a run's row may be stale" : null;
         const meBy = {};
         for (const { root, on } of out) if (!((on ?? "") in meBy)) meBy[on ?? ""] = (await this.cachedGh(`me:${on ?? ""}`, ["api", "user"], root, on, DAY, (u) => u.login)) ?? this.meBy[on ?? ""]; // one lookup per machine, sequential
