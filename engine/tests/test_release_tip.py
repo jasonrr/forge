@@ -112,12 +112,15 @@ def fail(what="the deploy failed"):
 
 def test_two_releases_under_one_pushed_commit_stay_two_releases(deploying, not_live):
     first = merged_and_asked(deploying, "t_7", 7)
-    second = merged_and_asked(deploying, "t_8", 8)
+    deploying.merge(8, "Change 8")  # its run is not done yet: once #8 is asked, #7's request is closed (#519)
     push_by_hand(deploying, "c9")
     answer(first, release.NOW)
     release.releases()
     fail()
     release.rollbacks()
+    finished(deploying, "t_8", 8, "Change 8")
+    release.releases()
+    second = changes()[8]["request"]
     answer(second, release.NOW)
     release.releases()
     d = deploy()

@@ -324,19 +324,27 @@ def found(card, ask, sha):
                  and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
 
 
-def question(repo, rec, change, ask, entries, text, options, choices, header=HEADER, branch=None, sha=None):
-    """A held question on the change's card. `branch` and `sha` default to the deploy branch and the change's commit."""
+def question(repo, rec, change, ask, entries, text, options, choices, header=HEADER, branch=None, sha=None,
+             refused=None):
+    """A held question on the change's card. `branch` and `sha` default to the deploy branch and the change's commit.
+    `refused`: the refusal its text says, kept on the request so a request that replaces it says it too (roll_up)."""
     return decisions.create(
         "question", change["card"], held=True, wait=None,
         run={"repo": repo, "pane": None, "kind": "adhoc", "branch": change["run_branch"], "title": change["title"]},
         release={"ask": ask, "repo": repo, "branch": branch or rec["branch"], "sha": sha or change["sha"],
                  "changes": entries},
-        questions=[{"text": text, "header": header, "multi": False, "options": options}], choices=choices)
+        questions=[{"text": text, "header": header, "multi": False, "options": options}], choices=choices,
+        **({"refused": refused} if refused else {}))
 
 
 def ask(repo, rec, change):
-    """Ask whether to release this one change now, naming everything else the release would carry."""
+    """Ask whether to release this one change now, naming everything else the release would carry. The request is
+    the one open release request for the repo and its deploy branch (roll_up)."""
     req = found(change["card"], "release", change["sha"])
+    if req is None and carrier(rec, change["sha"]):  # enrolled late: a request the human has already lists it
+        change.update(state="held", request=None)
+        save(rec)
+        return
     if req is None:
         _, commits, _ = waiting(repo, rec["branch"], change["sha"])
         entries = named(rec, commits)
@@ -346,13 +354,78 @@ def ask(repo, rec, change):
         if others:
             text += (f"\n\nReleasing it also releases {len(others)} earlier change{'s' * (len(others) != 1)} that "
                      f"{'are' if len(others) != 1 else 'is'} merged and not released yet:\n{lines(others)}")
+        refused = said(rec, entries)
+        if refused:
+            text = f"The last release was refused: {refused}. {branch} is unchanged.\n\n" + text
         checked = " and is checked live" if config.repo_value("live_check", repo) else ""
         options = [{"label": NOW,
                     "description": f"Moves {branch} to {base} as of PR #{n}. The deploy starts{checked}."},
                    {"label": LATER, "description": "Nothing is released. It waits with the other held changes."}]
-        req = question(repo, rec, change, "release", entries, text, options, [[NOW, LATER]])
+        req = question(repo, rec, change, "release", entries, text, options, [[NOW, LATER]], refused=refused)
     change.update(state="asked", request=req["id"])
     save(rec)
+    roll_up(rec, change, req)
+
+
+def said(rec, entries):
+    """The refusal a new asked request must say: one saved and not said yet, or the one the open standing request said
+    when this request carries every held change, so roll_up closes that one."""
+    if rec.get("refused"):
+        return rec["refused"]
+    req, value = answered(rec["standing"]) if rec["standing"] else (None, None)
+    carried = {e["sha"] for e in entries}
+    held = {c["sha"] for c in rec["changes"] if c["state"] == "held"}
+    return req.get("refused") if req and value is None and held <= carried else None
+
+
+def closed(rid, outcome):
+    """End an open request as stale with `outcome`: True once it can no longer be tapped (ended now, ended before, or
+    gone). False while a tap on it waits for its settle step, which acts on exactly what it showed."""
+    try:
+        req, ok = decisions.transition(rid, ("open",), "stale", outcome=outcome)
+    except (FileNotFoundError, TypeError):
+        return True
+    return ok or req["status"] != "answered"
+
+
+def roll_up(rec, change, req, rolled=("merged", "asked")):
+    """Keep one open release request for the repo and its deploy branch: `req`, the request just made or adopted for
+    `change`. Every other waiting change its list carries waits as held, with no request of its own: an older asked
+    change's request and the standing request end as out of date, the way standing() ends the one it replaces. A tap
+    that reached one of them first is left to settle_asked or settle_standing, and releases what it showed. `rolled`:
+    the states a carried change may be in to be rolled up; ask() rolls up the merged changes the pass asks about,
+    roll_ups only asked ones (a merged change it meets may still be joined or undone)."""
+    if req["status"] != "open" or moved(rec, req):
+        return
+    carried = {e["sha"] for e in req["release"]["changes"]} - {change["sha"]}
+    outcome = f"Out of date\nThe request for PR #{change['number']} carries it now."
+    for c in rec["changes"]:
+        if c is change or c["sha"] not in carried or c["decision"] or c["state"] not in rolled:
+            continue
+        if c["state"] == "asked" and c["request"] and not closed(c["request"], outcome):
+            continue
+        c.update(state="held", request=None)
+    held = {c["sha"] for c in rec["changes"] if c["state"] == "held"}
+    if rec["standing"] not in (None, req["id"]) and held <= carried and closed(rec["standing"], outcome):
+        rec["standing"] = None  # never req itself: standing() rolls up from the standing request too
+    if rec.get("refused") and req.get("refused") == rec["refused"]:
+        rec["refused"] = None  # req says it
+    save(rec)
+
+
+def roll_ups(rec):
+    """Finish a roll_up a crash or a waiting tap cut short: the newest open release request, an asked change's own or
+    the standing request, rolls up the asked changes it lists."""
+    asking = [(c, c["request"]) for c in rec["changes"] if c["state"] == "asked" and c["request"]]
+    req, _ = answered(rec["standing"]) if rec["standing"] else (None, None)
+    newest = req and next((c for c in rec["changes"] if c["sha"] == req["release"]["sha"]), None)
+    if newest:
+        asking.append((newest, rec["standing"]))
+    for change, rid in sorted(asking, key=lambda n: n[0]["merged_at"] or "", reverse=True):
+        req, value = answered(rid)
+        if req is not None and value is None:
+            roll_up(rec, change, req, rolled=("asked",))
+            return
 
 
 def newest_held(rec):
@@ -362,6 +435,34 @@ def newest_held(rec):
     if not holding or any(c["decision"] for c in holding):
         return None
     return max(holding, key=lambda c: c["merged_at"] or "")
+
+
+def carrier(rec, sha, standing=True):
+    """The release request, open or tapped, for the deploy branch configured now, whose list already holds `sha`: an
+    asked change's own request, or (with `standing`) the standing request. None when none does."""
+    rids = [c["request"] for c in rec["changes"] if c["state"] == "asked" and c["request"]]
+    for rid in rids + ([rec["standing"]] if standing and rec["standing"] else []):
+        req, _ = answered(rid)
+        if req and not moved(rec, req) and sha in {e["sha"] for e in req["release"]["changes"]}:
+            return req
+    return None
+
+
+def wanted(rec):
+    """The held change a standing request must name now: newest_held, or None while an asked change's own request
+    carries it (roll_up: that one is the release request)."""
+    newest = newest_held(rec)
+    return None if newest is None or carrier(rec, newest["sha"], standing=False) else newest
+
+
+def outdated(rec):
+    """True when the standing request must be made again: it does not name what wanted() names. Never while an asked
+    change's own request carries the held changes: roll_up closes an open standing request, and a tap on it is
+    settled on the next pass, releasing only what it showed."""
+    newest = wanted(rec)
+    if newest is None and newest_held(rec) is not None:
+        return False
+    return shown(rec) != (newest or {}).get("sha")
 
 
 def shown(rec):
@@ -391,9 +492,10 @@ def standing(repo, rec, refused=None):
     if rec["standing"]:
         decisions.transition(rec["standing"], ("open", "answered"), "stale",
                              outcome="Superseded: the list of waiting changes changed")
-    newest = newest_held(rec)
+    newest = wanted(rec)
     if newest is None:
-        rec.update(standing=None, refused=None)
+        # a refusal waits for the standing request made after the asked one is answered, while anything is held
+        rec.update(standing=None, refused=refused if newest_held(rec) else None)
         save(rec)
         return
     req = found(newest["card"], "waiting", newest["sha"])
@@ -408,9 +510,10 @@ def standing(repo, rec, refused=None):
                                                  f"#{newest['number']}."},
                    {"label": DONT, "description": "Nothing is released. This request closes and does not come back "
                                                   "for these changes."}]
-        req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW, DONT]])
+        req = question(repo, rec, newest, "waiting", entries, text, options, [[NOW, DONT]], refused=refused)
     rec.update(standing=req["id"], refused=None)
     save(rec)
+    roll_up(rec, newest, req, rolled=("asked",))  # an older asked change it lists waits as held, with this request
 
 
 def after_merge(run):
@@ -672,7 +775,7 @@ def begin_deploy(repo, rec, sha, commits, cards=None, rollback=False, tip=None):
     rec["deploy"] = {"sha": sha, "tip": tip or sha, "branch": rec["branch"], "commits": commits, "cards": cards,
                      "moved_at": time.time(), "state": "following", "run": None, "tries": 0, "output": "",
                      "rollback": rollback, "after": after or None, "earlier": earlier}
-    rec["moving"] = None
+    rec.update(moving=None, refused=None)  # a release moved the branch: an older refusal is no longer news
     save(rec)
     if still_held:
         standing(repo, rec)
@@ -797,47 +900,55 @@ def releases():
                     settle_asked(repo, rec, change)
             if rec["standing"]:
                 settle_standing(repo, rec)
-            if shown(rec) != (newest_held(rec) or {}).get("sha"):
-                standing(repo, rec)  # one a failed call or a crash did not make, or made before the held list changed
             decided(repo, rec)  # a decision saved above, or before a crash, moves in this pass
-            rule = config.repo_value("release_rule", repo) or "ask-me"
-            fresh = sorted((c for c in rec["changes"] if c["state"] == "merged" and not c["decision"]),
-                           key=lambda c: c["merged_at"] or "")
-            if not fresh:
-                continue
-            if rule == "never":
-                for change in fresh:
-                    change["state"] = "never"
-                save(rec)
-                continue
-            for change in fresh:
-                if change["sha"] in rec.get("reverted", ()):
-                    undone(rec, change)
-                elif carried(repo, rec, change):
-                    join(repo, rec, change)
-            fresh = [c for c in fresh if c["state"] == "merged"]
-            if not fresh:
-                continue
-            if rec["branch"] == rec["base"]:  # the merge is the release
-                if busy(rec):  # a roll back in progress: they wait for a later pass
-                    continue
-                newest = fresh[-1]
-                # every merged commit is on the branch: a tie is carried. After a release, the deploy carries the
-                # commits the branch gained since that the carried changes made, so a roll back reverts all of a
-                # rebase merge and none of what people merged and deployed by their own push
-                going = upto(rec, newest, [c["sha"] for c in rec["changes"]])
-                shas = [c["sha"] for c in going]
-                if rec["deploy"]:
-                    status, gained, _ = waiting(repo, rec["deploy"]["sha"], newest["sha"])
-                    shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
-                begin_deploy(repo, rec, newest["sha"], shas)
-            elif rule == "by-itself":
-                move(repo, rec, fresh[-1])
-            else:
-                for change in fresh:
-                    ask(repo, rec, change)
+            take(repo, rec)
+            roll_ups(rec)
+            if outdated(rec):  # after the asks: a request made in this pass may carry the held changes
+                standing(repo, rec)  # one a failed call or a crash did not make, or made before the held list changed
         except Exception as caught:  # noqa: BLE001 - one repo must not stop another
             runs.log(f"release {repo}: {caught!r}")
+
+
+def take(repo, rec):
+    """Act on each merged change with no decision yet, by the repo's release rule: never, joined to the deploy that
+    carried it, undone by a roll back, deployed (the deploy branch is the base), released by itself, or asked about."""
+    rule = config.repo_value("release_rule", repo) or "ask-me"
+    fresh = sorted((c for c in rec["changes"] if c["state"] == "merged" and not c["decision"]),
+                   key=lambda c: c["merged_at"] or "")
+    if not fresh:
+        return
+    if rule == "never":
+        for change in fresh:
+            change["state"] = "never"
+        save(rec)
+        return
+    for change in fresh:
+        if change["sha"] in rec.get("reverted", ()):
+            undone(rec, change)
+        elif carried(repo, rec, change):
+            join(repo, rec, change)
+    fresh = [c for c in fresh if c["state"] == "merged"]
+    if not fresh:
+        return
+    if rec["branch"] == rec["base"]:  # the merge is the release
+        if busy(rec):  # a roll back in progress: they wait for a later pass
+            return
+        newest = fresh[-1]
+        # every merged commit is on the branch: a tie is carried. After a release, the deploy carries the commits the
+        # branch gained since that the carried changes made, so a roll back reverts all of a rebase merge and none of
+        # what people merged and deployed by their own push
+        going = upto(rec, newest, [c["sha"] for c in rec["changes"]])
+        shas = [c["sha"] for c in going]
+        if rec["deploy"]:
+            status, gained, _ = waiting(repo, rec["deploy"]["sha"], newest["sha"])
+            shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
+        begin_deploy(repo, rec, newest["sha"], shas)
+    elif rule == "by-itself":
+        move(repo, rec, fresh[-1])
+    else:  # the newest first: its request carries the older ones (roll_up), which then need none
+        for change in reversed(fresh):
+            if change["state"] == "merged":
+                ask(repo, rec, change)
 
 
 def made_by(repo, rec, going, gained):
