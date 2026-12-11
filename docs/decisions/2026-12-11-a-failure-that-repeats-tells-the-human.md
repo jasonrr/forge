@@ -65,3 +65,4 @@ None. The back-off length (1 hour) is a constant, `BACKOFF`, beside `TRIES`.
 - T5 commit 967bba5 — deviation: test_states: the told-open-agent test now reads the multiplexer again (the design reverses it); #382 left DIFFERENCES; notify calls problem through an alias record_problem (its parameter is named problem) — not fixed: none
 - T6 commit 31df57f — deviation: #384 left DIFFERENCES in test_states.py — not fixed: none
 - T7 commit 5ab5fd0 — deviation: the unused fault helper is removed; a line corrects the old conclude note — not fixed: none
+- review commit 0526c77 — deviation: clear() takes start= (prefix match) for move, gh and worktree rows; cleanup clears a removal row only when its stored worktree path is gone (failed takes path=); problem() posts again a notice whose post failed; a changed error text replaces the row in place; an end state clears gh rows and counts — not fixed: none
