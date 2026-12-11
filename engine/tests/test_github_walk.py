@@ -11,7 +11,9 @@ wires it). Then the flush runs twice: runs.flush, then inbox.sweep (the requests
   and never the human with nothing to tap (no open request and no wait card).
 
 A pull request that ended (merged or closed) leaves nothing for anyone to review: the table's answer is finished with
-nobody to act ("a pull request merged by hand that cleanup resolved", the finished row). No row of the table names a
+nobody to act ("a pull request merged by hand that cleanup resolved", the finished row). The exception is a recommended
+run's closed pull request (the human's decision of 2026-12-10, "closed: A"): its build card stays open, a run problem
+says to reopen the pull request or archive the run, and a reopened pull request makes the card work again. No row of the table names a
 run whose pull request was merged by hand, and this walk adds none.
 
 A probe that shows a fault is xfail(strict, raises=AssertionError) with the issue it proves, or "new". Its setup and its
@@ -25,16 +27,16 @@ One fix to judge against this table: one reader of pull request facts, asked on 
 
 | probe                                                  | result | issue            |
 |--------------------------------------------------------|--------|------------------|
-| finished, merged by hand                               | fault  | #413 (also #393) |
+| finished, merged by hand                               | holds  | #413 (also #393) |
 | finished, closed unmerged                              | fault  | new              |
-| finished-skipped, merged by hand                       | fault  | new              |
-| recommended, merged by hand                            | fault  | #336             |
-| recommended, closed unmerged                           | fault  | new              |
-| recommended, closed then reopened                      | holds  | -                |
+| finished-skipped, merged by hand                       | holds  | new              |
+| recommended, merged by hand                            | holds  | #336             |
+| recommended, closed unmerged                           | holds  | decision closed: A (2026-12-10) |
+| recommended, closed then reopened                      | holds  | decision closed: A (2026-12-10) |
 | recommended, checks cancelled after the recommendation | holds  | #437             |
 | recommended, merge queued and then the checks fail     | fault  | #383             |
 | recommended, merge state UNKNOWN then CLEAN            | holds  | test_merge_unknown.py covers the tap (#150) |
-| revising, merged by hand                               | fault  | new              |
+| revising, merged by hand                               | holds  | new              |
 | revising with a blocked role, merged by hand           | fault  | #397             |
 | merging, merged by hand inside the merge call          | holds  | -                |
 | merged, a new pull request from the same branch        | holds  | -                |
@@ -193,24 +195,19 @@ def probe(start, event, want, actors, reason=None, extra=None):
 
 
 PROBES = [
-    probe("finished", merged_by_hand, "finished", NOBODY,
-          "issue #413: a run whose pull request a person merged still waits for the coordinator's review, and reads "
-          "stuck after an hour (#393)"),
+    probe("finished", merged_by_hand, "merged", NOBODY),
     probe("finished", closed_unmerged, "finished", NOBODY,
           "new: a run whose pull request was closed unmerged still waits for the coordinator's review"),
-    probe("finished-skipped", merged_by_hand, "finished-skipped", NOBODY,
-          "new: a run finished with skipped work whose draft a person merged still asks the human, with nothing to tap"),
-    probe("recommended", merged_by_hand, "finished", NOBODY,
-          "issue #336: merged on GitHub, the run drops its request and waits for a review of the merged pull request"),
-    probe("recommended", closed_unmerged, "finished", NOBODY,
-          "new: closed unmerged, the run drops its request and waits for a review of the closed pull request"),
-    probe("recommended", closed_then_reopened, "finished", {"coordinator"}),
+    probe("finished-skipped", merged_by_hand, "merged", NOBODY),
+    probe("recommended", merged_by_hand, "merged", NOBODY),
+    # the human's decision (2026-12-10, closed: A): the build card stays open; a run problem tells the human
+    probe("recommended", closed_unmerged, "recommended", {"human"}),
+    probe("recommended", closed_then_reopened, "recommended", {"human"}),
     probe("recommended", checks_cancelled, "recommended", {"human"}, extra=failed_check_is_read),
     probe("recommended", queued_then_checks_fail, "recommended", {"human"},
           "issue #383: a queued merge closes the request, no state fits, and nothing gives the human the failed merge"),
     probe("recommended", unknown_then_clean, "recommended", {"human"}),
-    probe("revising", merged_by_hand, "finished", NOBODY,
-          "new: a revision goes on after its pull request was merged by hand, and reads stuck after 15 minutes"),
+    probe("revising", merged_by_hand, "merged", NOBODY),
     probe("revising-blocked", merged_by_hand, "finished", NOBODY,
           "issue #397: after the pull request ended the wait card closes, the run still reads asking, and nothing asks "
           "the human"),

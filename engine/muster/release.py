@@ -219,7 +219,13 @@ def tapped(run_card):
     (decisions.complete_skipped only logs it), and it still reads merged and is released (#378)."""
     from . import states  # lazy: states imports this module's neighbours
 
-    return states.build_fact(None, decisions.for_run_card(run_card)) == "merged"
+    reqs = decisions.for_run_card(run_card)
+    builds = [r for r in reqs if r.get("kind") == "build"]
+    outside = bool(builds) and (builds[0].get("answer") or {}).get("by") == "outside"
+    # a Merge tap whose read-back failed, then read merged by states.outside: muster's own merge after all (#378). A
+    # refused tap reached executing too, so only "unconfirmed" counts.
+    unconfirmed = any(r.get("unconfirmed") for r in builds)
+    return states.build_fact(None, reqs) == "merged" and (not outside or unconfirmed)
 
 
 def answered(rid):

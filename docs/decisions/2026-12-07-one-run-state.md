@@ -1,5 +1,7 @@
 # One run state for a Sandboxed run
 
+The state is stored since `docs/decisions/2026-12-10-one-stored-run-state.md`.
+
 Code paths are relative to `engine/`.
 
 ## Problem

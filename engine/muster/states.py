@@ -1,8 +1,7 @@
 """states: the one table of the states a Sandboxed run can be in (design docs/decisions/2026-12-07-one-run-state.md).
 STATES and MOVES say what should be legal, not what the code does today: where the code differs there is an issue, named
-in a comment on the line that differs. A run's state is worked out from its records each time (name() is pure), and
-since docs/decisions/2026-12-10-one-stored-run-state.md also stored in run.json's "state", which move() alone changes.
-Nothing here repairs or stops a run."""
+in a comment on the line that differs. A run's state is stored in run.json's "state", and move() is its one writer. name() reads the state from the records
+each time; it is the check (settle, sweep), and a difference is a run problem."""
 import contextlib
 import json
 import time
@@ -56,7 +55,7 @@ STATES = [
     row("dismissed", None, None, {"kind": ("P", "D"), "card": ("done",), "step": ("left",)}),
     row("deciding-merge", "agent", 600,
         {"kind": ("P",), "card": ("ready",), "launched": ("yes",), "step": ("build",),
-         "build": ("none", "open", "waiting"), "change": ("none",)}),
+         "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
     row("finished", "coordinator", 3600,
         {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("no",), "change": ("none",)}),
     row("finished-skipped", "human", None,
@@ -77,8 +76,11 @@ STATES = [
     row("not-live", "human", None, {"card": HELD, "step": AFTER, "change": ("not-live",)}),
 ]
 
-# (from, to, the rule: when the move is allowed and what is true after it). A move that is not here is illegal.
-# The live check does not check moves: that needs a stored last state (issue #388). Tests and the manual read this.
+MERGED_OUTSIDE = ("The pull request was merged outside muster (states.outside reads GitHub). After: its open build request is "
+                  "stale and a done one reads merged.")
+
+# (from, to, the rule: when the move is allowed and what is true after it). A move that is not here is illegal: move()
+# refuses it and records a run problem. Each row has a walk in tests/test_state_walk.py.
 MOVES = [
     ("launching", "working", "The brief reached the agent. After: launched is saved."),
     ("launching", "launch-failed", "The launch raised. After: the run card is blocked, kind capability."),
@@ -106,8 +108,10 @@ MOVES = [
     ("deciding-merge", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
     ("deciding-merge", "merging", "The run's own agent chose to merge."),
     ("deciding-merge", "finished", "The run's own agent gave the choice to the human. After: the run card is done."),
+    ("deciding-merge", "revising", "At yolo the run's own agent sent it back, and the send-back reached the agent. After: the run card is done and the revision is due, with no review touch."),
     ("finished", "recommended", "recommend passed its refusal checks: the pull request is open, not a draft, at the "
                                 "reviewed head."),
+    ("finished", "revising", "A send-back retried after its first delivery failed reached the agent. After: the feedback request is done and the revision is due."),
     ("finished-skipped", "recommended", "The same, and the human asked for it."),
     ("recommended", "merging", "A Merge tap, or the merge rule. The refusal checks run again; GitHub says it can merge."),
     ("recommended", "revising", "A Send back tap. After: the feedback reached the agent."),
@@ -118,13 +122,16 @@ MOVES = [
     ("revising", "finished", "The agent was nudged once and stopped again with no new commit, at the head sent back: it "
                              "judged nothing needs to change. After: a review card for that same head, and no revision "
                              "is due."),
-    ("revising", "asking", "The role ended its turn with a blocked note."),
+    ("revising", "asking", "The role ended its turn with a blocked note, or a stalled revision's nudge was not delivered "
+                           "and adhoc.stalled opened a wait card."),
     ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
                            "revision. After: the note's wait card is closed."),
     ("merging", "merged", "GitHub says merged, read back. After: the request is done; the Activate card exists when "
                           "the change needs activation."),
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "
                                "exists, for a human tap as for the rule (issue #378)."),
+    ("merging", "finished", "A Merge tap its refusal check stopped (the pull request closed, its head moved, a draft), or a recover that cannot read GitHub. After: the build request failed, and no fresh card follows."),
+    ("merging", "finished-skipped", "The same, for a run whose human skipped work (issue #492): the stored state follows the records."),
     ("merged", "releasing", "Release now. The commit's CI run passed (issue #379); the move is a fast-forward."),
     ("merged", "not-released", "A Don't release tap on the standing request. After: the change is unreleased and no standing request names it."),
     ("not-released", "releasing", "A later release moved the deploy branch past its commit. After: the change is deploying."),
@@ -136,6 +143,10 @@ MOVES = [
     ("not-live", "gone", "The human answered Dismiss it (issue #385; the code's Leave it), and the cleanup pass ran."),
     ("not-released", "gone", "The cleanup pass's own rules."),
     ("live", "gone", "The cleanup pass's own rules."),
+    ("finished", "merged", MERGED_OUTSIDE),
+    ("finished-skipped", "merged", MERGED_OUTSIDE),
+    ("revising", "merged", MERGED_OUTSIDE),
+    ("recommended", "merged", MERGED_OUTSIDE),
     ("finished", "gone", "The cleanup pass's own rules."),
     ("finished-skipped", "gone", "The cleanup pass's own rules."),
     ("stopped", "gone", "The cleanup pass's own rules."),
@@ -159,9 +170,12 @@ BUILD = {"open": "open", "answered": "open", "failed": "ended", "stale": "ended"
 def build_fact(pj, requests):
     """The build fact: its newest build request, or waiting when the run's own agent chose to merge."""
     r = next((r for r in requests if r.get("kind") == "build"), None)
-    executing = r is not None and r["status"] == "executing" and (r.get("intent") or {}).get("action") == "merge"
-    if pj is not None and pj.get("merging") and not executing:
-        return "waiting"  # at yolo pipeline.build_merge waits for GitHub's checks; then it executes the merge request
+    if pj is not None and pj.get("merging"):
+        got = r or {}
+        if (got.get("answer") or {}).get("by") == "orchestrator" and got["answer"].get("action") == "merge" or (
+                got.get("status") == "executing" and (got.get("intent") or {}).get("action") == "merge"):
+            return "executing"  # its merge request exists (deciding-merge > merging): under way until build_done
+        return "waiting"  # at yolo pipeline.build_merge waits for GitHub's checks; then it makes the merge request
     if r is None:
         return "none"
     if r["status"] == "answered" and (r.get("answer") or {}).get("by") in ("rule", "orchestrator"):
@@ -410,6 +424,24 @@ def check(card, board, now, requests=None, confirm=True):
     return state, actor, problem, found, age
 
 
+def truth(card, got):
+    """check()'s tuple with the stored name as the state for a run that has one: that row's actor, and stuck when the
+    row's limit (limit(), on the read facts) has passed since the records last changed. got itself for a run with no
+    stored name (no state, an old run's string, or unread). The read state stays the check (settle, sweep)."""
+    state = stored(card)
+    if got is None or state is None or state.get("name") is None:
+        return got
+    row_ = next((s for s in STATES if s["name"] == state["name"]), None)
+    if row_ is None:  # a stored name no row has (a later muster's, a hand edit): the read state stands
+        return got
+    most = limit(row_, got[3]) if got[3] else row_["limit"]
+    if got[2] in ("orphan", "open-agent"):
+        problem = got[2]
+    else:
+        problem = "stuck" if most is not None and got[4] >= most else None
+    return state["name"], row_["actor"], problem, got[3], got[4]
+
+
 def notify(card, run, state, problem, facts, age):
     """Post the notice card for a problem, once: the key is kept in told(). Never raises."""
     try:
@@ -473,11 +505,7 @@ def sweep(now=None):
 
 # A move the code makes today that MOVES does not have -> its open issue: move() allows it and records nothing. Started
 # from tests/test_state_walk.py's DIFFERS, which is empty: a move found that has no issue goes to the human, not here.
-DIFFERS_MOVES = {
-    ("merging", "finished"): 488,  # a tap's merge its refusal check stopped, or _recover with GitHub unreadable
-    ("finished", "revising"): 488,  # a send-back retried after its first delivery failed
-    ("deciding-merge", "revising"): 488,  # at yolo, the run's own agent sent it back
-}
+DIFFERS_MOVES = {}
 TRIES = 5  # failed tries of a move before the flush stops replaying it until `muster recover`
 PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread")
 
@@ -616,14 +644,16 @@ def problem(card, kind, text, redo=None):
             core.log("states", f"{card} {kind}: {error}")
 
 
-def clear(card, kind):
-    """Remove the run problems of one kind, and their keys from told(): the same problem again is told again."""
+def clear(card, kind, part=""):
+    """Remove the run problems of one kind (whose text holds part), and their keys from told(): the same problem
+    again is told again."""
     from . import runs  # lazy: see told_path
 
     with lock(card):
         found = runs.load(card).get("problems") or []
-        if gone := {f"problem:{kind}:{p['text']}" for p in found if p["kind"] == kind}:
-            runs.save_key(card, "problems", [p for p in found if p["kind"] != kind])
+        if gone := {f"problem:{kind}:{p['text']}" for p in found
+                if p["kind"] == kind and part in p["text"]}:
+            runs.save_key(card, "problems", [p for p in found if not (p["kind"] == kind and part in p["text"])])
             if kept := told(card) - gone:
                 told_path(card).write_text("".join(k + "\n" for k in sorted(kept)))
             else:
@@ -649,7 +679,8 @@ def settle(card, cards):
         if state["name"] == "launching" and runs.load(card).get("launched"):
             move(card, "working")
             state = stored(card)
-        if state["next"] is not None or next(s["actor"] for s in STATES if s["name"] == state["name"]) is None:
+        # a name no row has is not an end: compared, it is told as differs
+        if state["next"] is not None or next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
             return  # an end state is not compared: its records are cleaned up
         if runs.pending(card):  # a hook's event waits: the records are ahead of the stored state until it is drained
             return
@@ -662,6 +693,68 @@ def settle(card, cards):
             clear(card, "differs")
     except launcher.LaunchFailure:
         return
+
+
+ASKS = ("recommended", "finished", "finished-skipped", "revising")  # stored states whose pull request outside() reads
+OUTSIDE = "outside muster"  # in the text of each problem outside() records
+
+
+def outside(card, cards):
+    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). The run card archived by
+    hand is the move any > gone. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
+    request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem, and the stored state stays; it is
+    cleared once the pull request is open again. cards: board(), read once per flush."""
+    from . import cards as cards_  # lazy: see told_path; renamed, the parameter is cards
+    from . import core, pulls, release, runs
+
+    state = stored(card)
+    if state is None or state.get("name") is None:
+        return  # no stored state, or unread
+    if next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
+        return  # an end state (a name no row has is not one)
+    if (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
+        try:  # confirmed by one read of the card itself: gone is an end, and a board read can miss a card
+            archived = cards_.status(card) == "archived"
+        except core.CommandError:
+            archived = False  # unknown to the board: not a hand Archive
+        if archived:
+            move(card, "gone")  # drops a stuck move, as for any archive
+        return
+    if state.get("next") is not None:
+        return  # a move cut off: settle finishes it first
+    run = runs.load(card)
+    url = release.pr_of(card, run) if state["name"] in ASKS else None
+    if not url:
+        return
+    now = time.time()
+    # ponytail: one gh call a flush for a recommended run, and for the others in their first hour; then every tenth
+    # minute. A webhook would be the upgrade.
+    if state["name"] != "recommended" and now - state["since"] >= 3600 and int(now // 60) % 10:
+        return
+    try:
+        found = pulls.of_branch(run["repo"], run["launch"]["branch"])
+    except core.CommandError:
+        return  # GitHub unread: the next flush asks again
+    number = int(url.rstrip("/").rsplit("/", 1)[-1])
+    mine = next((p for p in found if p["number"] == number), None)
+    if mine is None:
+        return
+    newest = max(found, key=lambda p: p["number"])
+    with lock(card):  # GitHub took seconds: a Merge tap may have moved the run meanwhile
+        again = stored(card)
+        if again is None or again.get("name") != state["name"] or again.get("next") is not None:
+            return
+        if mine["state"] == "MERGED":
+            if move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
+                    ["note_merged"]):
+                clear(card, "refused", OUTSIDE)
+        elif newest["number"] != number:
+            problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is "
+                                     "on the branch; archive the run")
+        elif mine["state"] == "CLOSED":
+            problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}: reopen the pull request or archive the run")
+        else:
+            clear(card, "refused", OUTSIDE)
 
 
 def adopt(card):

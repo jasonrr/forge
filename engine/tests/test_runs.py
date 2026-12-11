@@ -883,7 +883,7 @@ def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
     monkeypatch.setattr(config, "require", lambda: None)
     monkeypatch.setattr(core, "board_exists", lambda: None)
     seen = []
-    monkeypatch.setattr(adhoc, "recover", lambda card, resend, adopt: seen.append((card, resend, adopt)) or 0)
+    monkeypatch.setattr(adhoc, "recover", lambda card, resend, adopt, state=None: seen.append((card, resend, adopt)) or 0)
     monkeypatch.setattr(intake, "recover_card", lambda card, resend, adopt: seen.append(("core", card)) or 0)
     assert intake.recover(argparse.Namespace(card=CARD, resend=True, adopt=False)) == 0
     (runs.run_dir("t_issue") / "outbox").mkdir(parents=True)  # an issue card's hook outbox is not a run

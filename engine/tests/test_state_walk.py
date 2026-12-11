@@ -191,8 +191,9 @@ def test_launch_failed_to_working(board, clone, srt, tmp_path, monkeypatch):
 
 @walks("working", "working")
 def test_working_to_working(br, monkeypatch):
+    count = states.stored(br["card"])["count"]
     assert state_of(br["card"]) == "working"
-    order = []  # "saved": pipeline.json saved with the reviewer's session; "started": the reviewer's session starts
+    order = []  # "saved": the steps record saved with the reviewer's session; "started": the reviewer's session starts
     real_save, real_ensure = pipeline.save, launcher.ensure
 
     def save(card, st):
@@ -209,6 +210,7 @@ def test_working_to_working(br, monkeypatch):
     settle(br)  # the coder's check passes: the next step starts
     assert state_of(br["card"]) == "working" and state(br)["step"] == "review"
     assert "started" in order and order.index("saved") < order.index("started")  # recorded before it starts
+    assert states.stored(br["card"])["count"] > count and states.stored(br["card"])["next"] is None  # the step change was a move
 
 
 @walks("working", "asking")
@@ -1162,7 +1164,70 @@ def test_a_run_is_stuck_at_its_state_s_limit_and_not_a_second_before(name, reque
 def test_any_to_gone_by_hand(br):
     assert state_of(br["card"]) == "working"
     core.kanban("archive", br["card"])  # the human archives the run card
-    assert state_of(br["card"]) == "gone"
+    runs.flush()
+    assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
+
+
+def merged_outside(p):
+    from tests.test_github_walk import hand_merge  # lazy: that module imports this one
+
+    hand_merge(p["gh"])
+    runs.flush()
+    assert state_of(p["card"]) == "merged" and states.stored(p["card"])["name"] == "merged"
+
+
+@walks("finished", "merged")
+def test_finished_to_merged_outside(ship):
+    finished_run(ship)
+    merged_outside(ship)
+
+
+@walks("recommended", "merged")
+def test_recommended_to_merged_outside(recommended_run):
+    merged_outside(recommended_run)
+
+
+@walks("finished-skipped", "merged")
+def test_finished_skipped_to_merged_outside(skipped):
+    merged_outside(skipped)
+
+
+@walks("revising", "merged")
+def test_revising_to_merged_outside(revising_run):
+    merged_outside(revising_run)
+
+
+@walks("merging", "finished")
+def test_merging_to_finished(recommended_run):
+    from tests.test_moves_requests import test_a_merge_its_refusal_check_stops_ends_finished as walk
+
+    walk(recommended_run)
+
+
+@walks("merging", "finished-skipped")
+def test_merging_to_finished_skipped(ship, tmp_path):
+    skipped_run(ship)
+    recommend(ship, tmp_path)
+    assert state_of(ship["card"]) == "recommended"
+    ship["gh"].prs[PR]["headRefOid"] = "h2"  # its head moved after the review: the refusal check stops the tap
+    req = tap(ship, "merge")
+    assert req["status"] == "failed" and ship["gh"].observed == []
+    assert state_of(ship["card"]) == "finished-skipped"
+    assert not [r for r in builds(ship) if r["status"] == "open"]  # After: no fresh card follows
+
+
+@walks("finished", "revising")
+def test_finished_to_revising(ship, tmp_path, monkeypatch):
+    from tests.test_moves_requests import test_a_send_back_retried_after_a_failed_delivery_stores_revising as walk
+
+    walk(ship, tmp_path, monkeypatch)
+
+
+@walks("deciding-merge", "revising")
+def test_deciding_merge_to_revising(yship):
+    from tests.test_moves_pipeline import test_at_yolo_the_agent_s_send_back_stores_revising as walk
+
+    walk(yship)
 
 
 def test_the_walk_saw_who_acts():

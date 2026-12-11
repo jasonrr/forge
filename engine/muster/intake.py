@@ -429,7 +429,10 @@ def recover(args):
         core.board_exists()
         if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an issue card may have an outbox there
             from . import adhoc
-            return adhoc.recover(args.card, args.resend, args.adopt)
+            return adhoc.recover(args.card, args.resend, args.adopt, state=getattr(args, "state", None))
+        if getattr(args, "state", None):
+            print(f"muster recover: {args.card}: --state needs a run with a stored state", file=sys.stderr)
+            return 1
         from . import hold
         if hold.path(args.card).is_file() and not (core.intake_dir() / args.card / "launch.json").is_file():
             try:

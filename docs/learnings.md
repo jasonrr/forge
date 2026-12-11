@@ -818,3 +818,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - `ps -o lstart=` prints in the caller's locale and time zone → a stored start time compared as text needs LC_ALL=C and TZ pinned on both the write and the read.
 - Review triage filed the rest of this PR's own fault as new issues → the PR closed 4 and opened 4, and was sent back; a repeat of the same fault in the same files is fixed on the branch.
 - A fallback match by PR number defaulted the row's repository to the run's own → it matched any repository's PR with that number; a number match needs the row's repository known independently.
+
+## one-stored-run-state PR 3 (PR #491, 2026-12-10)
+
+- A new row of MOVES makes old test lists stale in files no task names (MOVES_ARTIFICIAL, a release test's "illegal" parameter, a read counter) → three tests failed only in the whole suite; run the whole engine suite after every task that adds a row, not only the task's Verify files.
+- The plan moved "chosen merge, waiting for checks" from deciding-merge to merging in STATES, but the code makes deciding-merge > merging only when the merge request exists → fix the read (build_fact) to match where the code moves, and check a table change against the step's real call order before you plan it.
+- Comparing stored and read state in conftest found a real step with no move (adhoc.stalled opening a wait card) and a sweep that changed records under a stored state (inbox.stale on a closed pull request) → the compare is worth its cost; plan a human decision for each record change outside a move.
+- A human's rule put in one caller (inbox.stale) missed the other caller of the same check (gateway's obsolete) → put a rule in the shared function every caller routes through, and grep callers before you place it.
+- A flush step that reads the stored state, then calls GitHub, then moves, races a tap that finishes in between → re-read the stored state under the run's lock after any slow outside call and act only when it is unchanged.

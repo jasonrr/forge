@@ -397,6 +397,12 @@ def obsolete(req):
                 reading(req, pr)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as caught:  # an unsaved reading must not end the request
                 core.log("decisions", f"{req['id']}: checks not saved: {caught}")
+
+        if why and closed(req, why):
+            # the human's decision (2026-12-10, closed: A): states.outside tells the human; a reopened pull request makes
+            # the card work again, and a tap meanwhile is refused with a fresh card (merging > recommended)
+            core.log("decisions", f"{req['id']}: pull request closed, build card kept open")
+            return None
         return why
     return None if pr.get("state") == "OPEN" else f"{req['pr']} is {pr.get('state')}, not OPEN"
 
@@ -806,6 +812,7 @@ def settled(req, froms, end, fields, to, when, args=None, names=(), wait=SETTLE_
     if unrecorded:  # a crash between the two must leave the new card, not nothing: its request is found executing again
         if load(req["id"])["status"] not in froms:
             return False
+        args = {**(args or {}), "rid": move_rid(card, f"r{req['id']}")}  # a second mover makes the same card (#490)
         for name in names:
             states.EFFECTS[name][1](card, args or {}, 0)
     if not transition(req["id"], froms, end, **fields)[1]:
@@ -907,6 +914,9 @@ def _execute(rid, boot):
     if req["kind"] == "design":
         _design(req, boot)
     elif req["kind"] == "build":
+        if (states.stored(req["run_card"]) or {}).get("name") == "gone":  # the human archived the run: nothing here is undone by a tap
+            fail(rid, "refused: the run was archived; nothing was merged or sent")
+            return
         if text is None and action == "nothing":
             tapped(req, "done", {"outcome": "⏸ Left open\nNothing was merged; the pull request stays open on GitHub."},
                    "finished", ("recommended",))
@@ -1171,6 +1181,12 @@ def _feedback_from_build(req, boot=""):
             fail(req["id"], f"GitHub could not confirm the pull request ({caught}). Nothing was sent; a fresh card "
                             "follows below to try again")
             return
+        if closed(req, why) and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
+            # closed: A, as a merge: the card stays, and works again when it is reopened (a run that moved on: as before)
+            fresh(req)
+            fail(req["id"], f"{why}: reopen the pull request or archive the run. Nothing was sent; a fresh card "
+                            "follows below")
+            return
         if why:
             given_up(req, f"{why}. Nothing was sent")
             return
@@ -1188,6 +1204,12 @@ def _feedback_from_build(req, boot=""):
     settled(req, ("executing",), "done", {"outcome": outcome, "resolved": text}, "finished", ("recommended",))
 
 
+def closed(req, why):
+    """True when a refusal says the run's pull request is CLOSED and the run has a stored state: the human's decision
+    (closed: A) keeps its build card, and a tap meanwhile is refused with a fresh card."""
+    return " is CLOSED" in str(why) and (states.stored(req["run_card"]) or {}).get("name") is not None
+
+
 def given_up(req, why):
     """fail(), as the run's move recommended > finished: the build request it stood on ends with nothing done."""
     return settled(req, ("answered", "executing"), "failed", {"outcome": redact(" ".join(str(why).split()))[:500]},
@@ -1195,9 +1217,11 @@ def given_up(req, why):
 
 
 def not_merged(req, why):
-    """fail() of a tap's merge that will not happen, with no fresh card: the run's move merging > finished (#488)."""
+    """fail() of a tap's merge that will not happen, with no fresh card: the run's move merging > finished, or
+    merging > finished-skipped for a run whose human skipped work (issue #492)."""
+    to = "finished-skipped" if skipped_pipeline(req["run_card"]) else "finished"
     return settled(req, ("answered", "executing"), "failed", {"outcome": redact(" ".join(str(why).split()))[:500]},
-                   "finished", merging(req["run_card"]))
+                   to, merging(req["run_card"]))
 
 
 def handing(req):
@@ -1222,9 +1246,11 @@ def _merge(req, boot):
     by_rule = by in BY_ITSELF
 
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
-        if by_rule or refused:  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
+        if closed(req, why):
+            why = f"{why}: reopen the pull request or archive the run"
+        if by_rule or refused or closed(req, why):  # GitHub refusing a tap, its answer unread, or a run's own pull request closed outside muster (closed: A): merging -> recommended. A Full access run (no stored state) whose pull request is dead (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
-        else:  # a tap the refusal check stopped: merging > finished (#488)
+        else:  # a tap the refusal check stopped: merging > finished
             not_merged(req, why)
             from . import track  # lazy: track imports decisions lazily too
 
@@ -1567,7 +1593,7 @@ def delivered(req, froms):
     ends, src = [], req.get("source")
     if src and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
         ends = [[src, ["executing"], "done", {"outcome": DELIVERED, "resolved": req.get("resolved")}]]
-    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended", "finished"),  # #488
+    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended", "finished"),  # finished > revising, deciding-merge > revising
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 

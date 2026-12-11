@@ -7,6 +7,7 @@ import muster.decisions as decisions
 import muster.launcher as launcher
 import muster.release as release
 import muster.runs as runs
+import muster.states as states
 from tests import steps
 from tests.test_crash_walk import merge_cut  # noqa: F401 - fixture
 from tests.test_moves_pipeline import same
@@ -125,7 +126,7 @@ def test_a_merge_whose_move_to_merged_finds_the_lock_busy_is_finished_by_the_nex
 
 
 def test_a_merge_its_refusal_check_stops_ends_finished(recommended_run):
-    """#488: merging > finished, through states.move."""
+    """merging > finished, through states.move (a row of MOVES)."""
     recommended_run["gh"].prs[PR]["isDraft"] = True  # made a draft after the review
     req = tap(recommended_run, "merge")
     assert req["status"] == "failed" and recommended_run["gh"].observed == []
@@ -142,7 +143,7 @@ def test_a_merge_that_raises_hands_the_card_back(recommended_run, monkeypatch):
 
 
 def test_a_recover_that_cannot_read_github_ends_finished(merge_cut, monkeypatch):
-    """#488: merging > finished, through states.move."""
+    """merging > finished, through states.move (a row of MOVES)."""
     monkeypatch.setattr(decisions, "view", lambda *a, **k: (_ for _ in ()).throw(core.CommandError("gh: no network")))
     decisions.recover(merge_cut["req"])
     assert decisions.load(merge_cut["req"]["id"])["status"] == "failed"
@@ -157,7 +158,7 @@ def test_a_recover_with_the_pull_request_closed_ends_finished(merge_cut):
 
 
 def test_a_send_back_retried_after_a_failed_delivery_stores_revising(ship, tmp_path, monkeypatch):
-    """#488: finished > revising, through states.move."""
+    """finished > revising, through states.move (a row of MOVES)."""
     finished_run(ship)
     recommend(ship, tmp_path, "send-back", feedback="Rename x.")
     real, refused = decisions.type_prompt, []
@@ -175,3 +176,18 @@ def test_a_send_back_retried_after_a_failed_delivery_stores_revising(ship, tmp_p
     decisions.execute(retry["id"])
     assert decisions.load(retry["id"])["status"] == "done"
     assert same(ship["card"]) == "revising"
+
+
+def test_two_movers_of_a_run_with_no_stored_state_make_one_card(recommended_run, monkeypatch):
+    """#490: both movers read the request open and run the effects; the second finds the first one's card."""
+    card = recommended_run["card"]
+    with states.lock(card):
+        runs.save_key(card, "state", "launched")  # an old run: its state is a launch outcome string, stored() is None
+    [req] = [r for r in decisions.for_run_card(card, "build") if r["status"] == "open"]
+    fresh = {"request": decisions.fresh_request(req, "a test")}
+    real = decisions.transition
+    monkeypatch.setattr(decisions, "transition", lambda *a, **k: (decisions.load(req["id"]), False))  # the other mover won
+    decisions.settled(req, ("open",), "failed", {"outcome": "x"}, "finished", ("recommended",), fresh, ["make_request"])
+    monkeypatch.setattr(decisions, "transition", real)
+    decisions.settled(req, ("open",), "failed", {"outcome": "x"}, "finished", ("recommended",), fresh, ["make_request"])
+    assert len([r for r in decisions.for_run_card(card, "build") if r["status"] == "open"]) == 1

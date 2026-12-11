@@ -31,7 +31,7 @@ worktree's `.git` file points to.
 ### A pipeline run
 
 `launch --plan` or `launch --design` makes an ad-hoc role run (`"pipeline": true`) whose controller is `muster/pipeline.py`. The
-`flush` advances it once a minute; no agent holds the loop. State is `pipeline.json` in the run's folder, saved
+`flush` advances it once a minute; no agent holds the loop. The steps record is `run.json`'s `"pipeline_state"` in the run's folder, saved
 before every side effect, so a crash repeats an action rather than skipping one. A `--design` run begins with two planning steps: `plan` (one walled planner writes `docs/plans/<design>`) and
 `plan-review` (two reviewers side by side; after a fix round, one reviewer rechecks only the last blocking findings); when the plan holds, muster commits it with the design and the task
 loop starts. The task steps are `coder`, `review`,
@@ -106,7 +106,7 @@ design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/202
 |---|---|---|
 | kanban board (`board` setting) | `intake`, `adhoc`, `events`, `runs`, `decisions` | One run card per run; wait, review and Activate cards; card comments such as the links (with `multiplexer`) and proposal versions |
 | `<data dir>/intake/<card>/` | `intake`, `launcher`, `hold` | `launch.json` (the issue launch record, with its `multiplexer`), `launch.lock`, `prompt-seen.jsonl`, and a held duplicate's record |
-| `<data dir>/runs/<card>/` | `runs`, `adhoc`, `events`, `progress`, `conversation` | `outbox/`, `sent/` and `lock` for every run. Only an ad-hoc run has `run.json` (its launch record is `run.json`'s `launch`), `brief.md`, `caller-brief.md`, `settings.json`, `launch.lock` and `prompt-seen.jsonl`. Every run has `proposals/`, `activity/`, `progress.json` and `conversation.json` |
+| `<data dir>/runs/<card>/` | `runs`, `adhoc`, `events`, `progress`, `conversation` | `outbox/`, `sent/` and `lock` for every run. Only an ad-hoc run has `run.json` (its launch record is `run.json`'s `launch`), `brief.md`, `caller-brief.md`, `settings.json`, `launch.lock` and `prompt-seen.jsonl`. Every run has `proposals/`, `activity/`, `progress.json` and `conversation.json`. A pipeline run's steps record is `run.json`'s `"pipeline_state"`, and its state is `run.json`'s `"state"`, changed only by `states.move` |
 | `<git dir>/muster-card.json`, `muster-brief.md`, `muster-launch-owner.json` | `intake`, `launcher`, `track` | The issue worktree's link to its card (it carries `multiplexer`; for a Full access run it is the run's link, made by `muster track`), the audit copy of its brief, and which launch owns the checkout |
 | `<data dir>/runs/<card>/sessions/*.json`, `pr.json` | `track` | A Full access run only: one file per agent session (`state`, `at`, `agent`, `address`, `ask`, `gone`) and the last read of its pull request |
 | `<data dir>/decisions/` | `decisions`, `bridge`, `gateway` | One request per file; finished requests move to `archive/` |

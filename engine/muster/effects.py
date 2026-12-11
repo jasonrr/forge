@@ -76,13 +76,30 @@ def end_request(card, args, n):
 @effect("checked")
 def make_request(card, args, n):
     """decisions.create(args["request"] without its "kind"), id decisions.move_rid(card, n), so a replay finds the first. With
-    "save_as", its id goes into that key of the steps record."""
+    no move (n 0), args "rid" when given (decisions.settled), so a second mover finds the first card. With "save_as", its id goes into that key of the steps record."""
     from . import decisions  # lazy: see the module docstring
 
     fields = dict(args["request"])
-    req = decisions.create(fields.pop("kind"), card, rid=decisions.move_rid(card, n) if n else None, **fields)
+    req = decisions.create(fields.pop("kind"), card, rid=decisions.move_rid(card, n) if n else args.get("rid"), **fields)
     if args.get("save_as"):
         save_step(card, {"patch": {args["save_as"]: req["id"]}}, n)
+
+
+@effect("checked")
+def note_merged(card, args, n):
+    """A pull request merged outside muster, recorded where states.build_fact reads it: each open or answered build
+    request ends stale, then a done build request (id decisions.move_rid, so a replay finds it) says merged. Its
+    answer "by": "outside" keeps release.tapped from reading it as muster's own merge."""
+    from . import decisions  # lazy: see the module docstring
+
+    for r in decisions.for_run_card(card, "build"):
+        if r["status"] in ("open", "answered"):
+            decisions.transition(r["id"], ("open", "answered"), "stale",
+                                 outcome="The pull request was merged outside muster.")
+    req = decisions.create("build", card, rid=decisions.move_rid(card, n), status="done", pr=args["url"],
+                           head=args["head"], base=args["base"], answer={"by": "outside"},
+                           outcome=f"✅ Merged outside muster\n{args['url']} was merged on GitHub, not by muster.")
+    decisions.save(req)  # create writes to decisions/; a done request belongs in archive/
 
 
 @effect("checked")

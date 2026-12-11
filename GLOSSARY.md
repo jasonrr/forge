@@ -22,8 +22,17 @@ A run that the engine moves through its steps by itself.
 **Step**:
 One stage of a pipeline run, such as plan, review or conclude.
 
+**Move**:
+The one change of a Sandboxed run's stored state from one row of the move table to another, made by `states.move` with its effects.
+
+**Effect**:
+One write a move makes outside the stored state, such as a request or the run card's status; each is checked (safe to run twice) or once.
+
+**Run problem**:
+A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records.
+
 **Run state**:
-Where a run is, worked out from its records by `engine/muster/states.py`. One of:
+Where a run is, stored in run.json and changed only by a move; its records are the check. One of:
 
 - launching: the run card exists and the brief has not reached the agent yet.
 - launch-failed: the launch raised and the run card is blocked.

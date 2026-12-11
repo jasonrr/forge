@@ -1,8 +1,7 @@
 """one file per run: the steps record lives in run.json under "pipeline_state", every write of run.json is a patch under
-the launch lock, and runs.fold brings in a pipeline.json the old code wrote."""
+the launch lock."""
 
 import json
-import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +25,7 @@ def test_a_launched_pipeline_run_keeps_its_steps_record_in_run_json(pipe):
     directory = runs.run_dir(pipe["card"])
     run = json.loads((directory / "run.json").read_text())
     assert run["pipeline"] is True
-    assert run["pipeline_state"] == json.loads((directory / "pipeline.json").read_text())
+    assert not (directory / "pipeline.json").exists()
     assert pipeline.load(pipe["card"]) == run["pipeline_state"] and pipeline.exists(pipe["card"])
 
 
@@ -63,48 +62,6 @@ def test_create_refuses_a_run_that_exists(board):
         with pytest.raises(FileExistsError):
             runs.create(CARD, OLD)
     assert runs.load(CARD)["pipeline_state"] == {"step": "coder"}
-
-
-def test_flush_folds_a_pipeline_json_the_old_code_wrote(board):
-    directory = runs.run_dir(CARD)
-    core.save_json(directory / "run.json", OLD)
-    core.save_json(directory / "pipeline.json", {"step": "coder"})
-    os.utime(directory / "run.json", (1, 1))
-    runs.flush()
-    got = runs.load(CARD)
-    assert got["pipeline"] is True and got["pipeline_state"] == {"step": "coder"}
-    assert (directory / "pipeline.json").is_file()
-    core.save_json(directory / "pipeline.json", {"step": "review"})  # the old code ran again and moved the run
-    later = (directory / "run.json").stat().st_mtime + 10
-    os.utime(directory / "pipeline.json", (later, later))
-    runs.flush()
-    assert runs.load(CARD)["pipeline_state"] == {"step": "review"} and (directory / "pipeline.json").is_file()
-
-
-def test_fold_leaves_a_torn_pipeline_json_and_an_orphan(board):
-    directory = runs.run_dir(CARD)
-    (directory).mkdir(parents=True)
-    (directory / "pipeline.json").write_text("{torn")
-    runs.fold(CARD)  # no run.json: an old orphan, left for states.check
-    assert not (directory / "run.json").exists()
-    core.save_json(directory / "run.json", OLD)
-    runs.fold(CARD)
-    assert "pipeline_state" not in runs.load(CARD) and (directory / "pipeline.json").read_text() == "{torn"
-
-
-def test_fold_skips_same_content_and_missing_files(board, monkeypatch):
-    directory = runs.run_dir(CARD)
-    core.save_json(directory / "run.json", {**OLD, "pipeline_state": {"step": "coder"}})
-    core.save_json(directory / "pipeline.json", {"step": "coder"})  # the copy is newer, with the same content
-    later = (directory / "run.json").stat().st_mtime + 10
-    os.utime(directory / "pipeline.json", (later, later))
-    writes = []
-    monkeypatch.setattr(core, "save_json", lambda *a: writes.append(a))
-    runs.fold(CARD)
-    assert writes == []
-    gone = runs.run_dir("t_gone")  # no folder, no files: fold must not make one
-    runs.fold("t_gone")
-    assert not gone.exists()
 
 
 def test_states_check_survives_a_non_dict_pipeline_state(board):

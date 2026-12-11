@@ -16,7 +16,6 @@ fault.
 
 | probe                                                  | result | issue |
 |--------------------------------------------------------|--------|-------|
-| launch_run: run.json, then the pipeline.json copy      | holds  |       |
 | conclude_step: run card done, then the step saved      | holds  |       |
 | conclude_step: run card done, then the review activity | holds  |       |
 | build_finish: run card done, then the step saved       | holds  |       |
@@ -42,7 +41,6 @@ import subprocess
 
 import pytest
 
-import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.inbox as inbox
@@ -114,8 +112,9 @@ def dead_boot():
 
 
 def whole(card):
-    """Check 1: the run's records fit one state, and there is no pipeline.json without run.json. A run whose stored
-    move a death cut off (its next is saved) is checked after the flush, which finishes the move first."""
+    """Check 1: the run's records fit one state, and there is no pipeline.json without run.json (a file the old code
+    left). A run whose stored move a death cut off (its next is saved) is checked after the flush, which finishes the
+    move first."""
     if (states.stored(card) or {}).get("next"):
         return
     found = states.facts(states.read(card, states.board()))
@@ -140,24 +139,6 @@ def held(p):
     assert not (states.stored(p["card"]) or {}).get("next"), states.stored(p["card"])
     whole(p["card"])
     one(p)
-
-
-# -- adhoc.launch_run --------------------------------------------------------------------------------------------
-
-@pytest.fixture
-def launching(board, clone, srt, tmp_path, monkeypatch):
-    """A --plan launch's world (fakes) before the launch, as test_state_walk.launch_plan has it."""
-    p = fakes(board, srt, monkeypatch)
-    (tmp_path / "plan.md").write_text(PLAN)
-    p["plan"], p["clone"] = str(tmp_path / "plan.md"), clone["path"]
-    return p
-
-
-def test_launch_dies_between_run_json_and_the_pipeline_json_copy(launching, monkeypatch):
-    die_once(monkeypatch, core, "save_json", lambda path, *a, **k: path.name == "pipeline.json")
-    crash(adhoc.launch_run, launching["clone"], "fix/x", "Build it", None, plan=launching["plan"])
-    [launching["card"]] = launching["board"]["cards"]
-    held(launching)
 
 
 # -- pipeline.conclude_step (ask mode: the run card completes) ----------------------------------------------------

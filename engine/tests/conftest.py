@@ -167,6 +167,7 @@ def state_problems(monkeypatch, request):
         monkeypatch.setattr(states, "sweep", sweep)
     last = {}  # card -> the state of its last look in this test
     bad_moves = []  # (card, from, to): a move states.MOVES does not list
+    differs = []  # (card, stored, read): the records read another state than the stored one, with no move
     looks = []  # (card, None, "look-error", {"error": ...}): the look itself raised
 
     if request.module.__name__ not in NO_LOOK and request.node.nodeid not in NO_LOOK:
@@ -242,6 +243,10 @@ def state_problems(monkeypatch, request):
                 return
             if before and before != now and not state_known.legal_move(before, now, states.MOVES):
                 bad_moves.append((card, before, now))
+            if not runs.pending(card):  # a hook's event that waits leaves the records ahead, as states.settle skips it
+                st = states.stored(card)
+                if isinstance(st, dict) and st.get("name") is not None and st["name"] != now:
+                    differs.append((card, st["name"], now))
             last[card] = now
 
         monkeypatch.setattr(pipeline, "advance", look(pipeline.advance))
@@ -280,8 +285,15 @@ def state_problems(monkeypatch, request):
         pytest.fail(f"{request.node.nodeid} makes a move the table does not list: {a} -> {b}, card {card}. add the move "
                     "to MOVES only with the human's yes; if the test wrote the records by hand, list it in "
                     "state_known.MOVES_ARTIFICIAL; if the engine made it, stop and report")
-    illegal = [t for t in told if t[2] in ("illegal", "orphan")]
     nodeid = request.node.nodeid
+    if nodeid in state_known.DIFFERS_ARTIFICIAL:
+        if not differs:
+            pytest.fail(f"{nodeid} no longer differs: remove it from tests/state_known.py")
+    elif differs:
+        c, s, r = differs[0]
+        pytest.fail(f"{nodeid}: stored {s} but the records read {r}, card {c}: a step changed the records with no "
+                    "states.move; add the move in the step")
+    illegal = [t for t in told if t[2] in ("illegal", "orphan")]
     listed = nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL
     if nodeid in state_known.KNOWN:  # only the mix it is listed for: another illegal mix in the same test still fails
         want = state_known.KNOWN[nodeid][1]
