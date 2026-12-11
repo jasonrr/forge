@@ -651,10 +651,13 @@ def settle(card, cards):
             state = stored(card)
         if state["next"] is not None or next(s["actor"] for s in STATES if s["name"] == state["name"]) is None:
             return  # an end state is not compared: its records are cleaned up
+        if runs.pending(card):  # a hook's event waits: the records are ahead of the stored state until it is drained
+            return
         got = check(card, cards, time.time(), None, confirm=False)
         read = name(got[3], 0)[0] if got and got[3] else None
         if read is not None and read != state["name"]:
-            problem(card, "differs", f"stored {state['name']}, read {read}")
+            if time.time() - state["since"] >= SETTLE:  # told only when it lasts: a move's writes land one by one
+                problem(card, "differs", f"stored {state['name']}, read {read}")
         else:
             clear(card, "differs")
     except launcher.LaunchFailure:

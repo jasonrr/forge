@@ -1,6 +1,7 @@
 """states.move: one writer of a Sandboxed run's stored state, saved before its effects, finished by the next try."""
 
 import json
+import time
 
 import pytest
 
@@ -117,6 +118,23 @@ def test_five_failures_stop_the_replay_until_recover(run):
     assert states.finish(CARD) is False and len(SEEN) == calls
     assert adhoc.recover(CARD) == 0
     assert stored()["name"] == "working" and stored()["next"] is None and problems("failing") == []
+
+
+def test_a_difference_is_told_only_when_it_lasts(run, monkeypatch):
+    monkeypatch.setattr(states, "SETTLE", 120)  # conftest makes it 0
+    run["cards"][CARD] = "blocked"
+    states.write_state(CARD, name="working", since=time.time(), next=None)  # just moved: its writes may still be landing
+    states.settle(CARD, states.board())
+    assert problems("differs") == []
+    states.write_state(CARD, since=0)
+    outbox = runs.run_dir(CARD) / "outbox"
+    outbox.mkdir()
+    (outbox / "1.json").write_text("{}")  # a hook's event waits to be drained
+    states.settle(CARD, states.board())
+    assert problems("differs") == []
+    (outbox / "1.json").unlink()
+    states.settle(CARD, states.board())
+    assert [p["kind"] for p in problems("differs")] == ["differs"]
 
 
 def test_a_retry_of_the_cut_off_move_finishes_it_and_asks_nothing_more(run):
@@ -295,7 +313,7 @@ def test_the_flush_moves_a_run_stored_launching_after_its_launch_was_saved(run):
 
 
 def test_settle_tells_a_difference_and_clears_it_when_the_records_agree(run):
-    states.write_state(CARD, name="working", next=None)
+    states.write_state(CARD, name="working", since=0, next=None)
     run["cards"][CARD] = "blocked"  # a role run that launched and is blocked reads asking
     states.settle(CARD, states.board())
     assert [p["text"] for p in problems("differs")] == ["stored working, read asking"]
