@@ -1,8 +1,14 @@
 """states.failed / due / worked: one rule to count an outside command's failures, back off, tell and clear."""
 
+import json
+
+import pytest
+
 import muster.cards as cards
+import muster.config as config
 import muster.runs as runs
 import muster.states as states
+import muster.status as status
 from tests.test_move import run  # noqa: F401 - fixture
 from tests.test_runs import CARD, board  # noqa: F401 - fixture
 
@@ -82,3 +88,41 @@ def test_a_keyed_problem_posts_with_its_key_and_clear_forgets_it(board, monkeypa
     assert posted[0][2] == "state:X:orphan" and "state:X:orphan" in states.told(card)
     states.clear(card, "orphan")
     assert "state:X:orphan" not in states.told(card)
+
+
+@pytest.fixture
+def home(standalone_home):
+    config.load_file()
+    return standalone_home
+
+
+def shown(card):
+    return [p["kind"] for p in status.snapshot()["problems"] if p["card"] == card]
+
+
+def run_json(card, *problems):
+    """A run.json of a card the board does not list (an archived run), holding these problems."""
+    path = runs.run_dir(card) / "run.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"repo": "o/r", "launch": {}, "problems": [
+        {"kind": k, "text": f"{k} text", "at": 1} for k in problems]}))
+
+
+def test_an_archived_run_still_shows_a_failing_row(home):
+    run_json("t_gone", "failing", "dropped")
+    assert shown("t_gone") == ["failing"]
+
+
+def test_a_card_with_only_problems_json_shows_its_row(home):
+    states.failed("t_norun2", "gh tick", "boom", "do x", tries=1)
+    assert shown("t_norun2") == ["failing"]
+    states.worked("t_norun2", "gh tick")
+    assert shown("t_norun2") == []
+
+
+def test_a_bad_problems_json_hides_no_other(home):
+    states.failed("t_norun3", "gh tick", "boom", "do x", tries=1)
+    bad = runs.run_dir("t_bad") / "problems.json"
+    bad.parent.mkdir(parents=True)
+    bad.write_text("{")
+    assert shown("t_norun3") == ["failing"]

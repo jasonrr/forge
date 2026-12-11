@@ -7,6 +7,8 @@ import time
 
 from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs, track
 
+LASTING = ("failing", "orphan", "open-agent")  # kinds shown for a card that is not on the board
+
 
 def cards(comments=True):  # comments=False reads no card: the blocked reasons are the one per-card read
     """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
@@ -132,14 +134,25 @@ def snapshot(now=None):
     live = cards()
     known, waits, found, problems = {c["id"] for c in live}, progress.needs(decisions.open_requests()), [], []
     board, requests = {c["id"]: c for c in live}, states.grouped()
+    def row(card, p):
+        return {"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}}
+
     for card, rec, file in records():
-        if card not in known:
+        if card not in known:  # archived or off the board: only a failure that may still be going on
+            problems += [row(card, p) for p in rec.get("problems") or [] if p.get("kind") in LASTING]
             continue
         try:
             found.append({**entry(card, rec, file, now, waits, board, requests), "problems": rec.get("problems") or []})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
-        problems += [{"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}} for p in rec.get("problems") or []]
+        problems += [row(card, p) for p in rec.get("problems") or []]
+    for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
+        try:
+            got = json.loads(file.read_text())
+        except (OSError, ValueError):
+            continue
+        if isinstance(got, dict) and not (file.parent / "run.json").is_file():
+            problems += [row(file.parent.name, p) for p in got.get("problems") or []]
     return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
             "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live), "problems": problems}
 

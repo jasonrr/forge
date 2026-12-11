@@ -95,6 +95,7 @@ def seen(card, words):
     snap = status.snapshot()
     shown = [json.dumps(snap["requests"]), json.dumps(snap["blocked"])]
     shown += [r["problem"] or "" for r in snap["runs"] if r["card"] == card]
+    shown += [p["text"] or "" for p in snap["problems"] if p["card"] == card]
     return any(words in text for text in shown)
 
 
