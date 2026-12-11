@@ -20,3 +20,6 @@ Approved by the coordinator's brief of 2026-12-11; this file adds nothing beyond
 ## Open questions
 
 None.
+
+## Deviations
+- T1 commit 96f8aae — deviation: the walk's place() also returns every item (all) for the new case's check — not fixed: none
