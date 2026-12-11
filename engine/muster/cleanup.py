@@ -51,9 +51,10 @@ pull request from its branch is merged, none open (an open one is still in revie
 design requests end, and its topic closes (conversation.finish), whatever is left of its worktree: the checks below
 gate only the removal. A run with no conversation reference (topics off, always so in standalone) gets the same steps
 when its newest pull request is the one its `review` activity record names; its merge is recorded in its activity
-folder (progress.mark_resolved), which its status reads (issue #501). A resolved run whose worktree is still kept a
-day later by any of them gets one warning card per blocker, in the main chat; archiving the card keeps the worktree,
-and that blocker never pings again.
+folder (progress.mark_resolved), which its status reads (issue #501). Such a run gets no kept-worktree warning today:
+only a run with a conversation reference does. A resolved run with one, whose worktree is still kept a day later by
+any of them, gets one warning card per blocker, in the main chat; archiving the card keeps the worktree, and that
+blocker never pings again.
 
 A finished run whose worktree is already gone, whoever removed it (issue #33), is retired too: its run card reads
 `done`, its topic is still open or closed (or it has no conversation reference), a record outside the worktree (run.json, launch.json) names the path,
