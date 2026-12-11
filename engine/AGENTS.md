@@ -19,3 +19,10 @@ muster's goal is to write as little standalone code as possible. Reuse Hermes, s
 - `files_backend.py` must pass `tests/test_kanban_contract.py` on both params. The hermes param runs only with `KANBAN_LIVE=1` (`publish.sh` sets it only when `files_backend.py`, `core.py` or that test changed since the last release); set it yourself after changing `files_backend.py`, `core.kanban` or the Hermes version.
 - `muster/redact.py` is the second, by decision `docs/decisions/2026-12-04-own-secret-redaction.md`: muster's cards must be safe with no Hermes. Nobody keeps its secret shapes current on a schedule. `engine/THIRD_PARTY_NOTICES.md` says how to replace the rule file.
 - No other Hermes feature may be reimplemented.
+
+## Tests inside a sandbox
+
+- The suite must pass with a Hermes checkout (CI, the human's machine) and without one. A Sandboxed run hides Hermes, so no check inside it can run with Hermes. CI is the check with Hermes.
+- With Hermes, `core.display` masks a secret with Hermes's redactor (`***`). Without it, muster's own redactor gives `[redacted]`. A test never asserts one literal mask: it compares with what `core.display` or the redactor in use returns, or it accepts both.
+- A test that needs the Hermes checkout skips when the checkout cannot be read, as `tests/test_hermes_private.py` does.
+- A test that binds a Unix socket or a local port skips when the bind is refused with a permission error.
