@@ -75,14 +75,25 @@ def test_issue_comment_asks_gh_as_the_publishing_login_once_per_marker(monkeypat
                              "more\n\n<!-- muster:task-1-unfixed-2 -->"], {"GH": "bot"}), view]
 
 
+def test_a_filing_marker_is_the_same_for_the_same_findings_and_differs_for_others():
+    assert pipeline.filing_marker(1, [P2]) == pipeline.filing_marker(1, [dict(reversed(P2.items()))])
+    assert pipeline.filing_marker(1, [P2]).startswith("task-1-unfixed-")
+    assert pipeline.filing_marker(1, [P2]) != pipeline.filing_marker(1, [{**P2, "where": "a.py:2"}])
+    assert pipeline.filing_marker(1, [P2]) != pipeline.filing_marker(2, [P2])
+
+
 
 @pytest.fixture
 def issues(pipe, monkeypatch):
-    """publish.open_issue recorded instead of run, and publish.issue_comment in pipe["added"] as (url, text);
-    pipe["issue_error"] makes open_issue fail."""
+    """publish.open_issue recorded instead of run, and publish.issue_comment in pipe["added"] as (url, text) and its
+    marker in pipe["added_markers"]; pipe["issue_error"] makes open_issue fail."""
     made = []
-    pipe["added"] = []
-    monkeypatch.setattr(publish, "issue_comment", lambda run, url, text, marker: pipe["added"].append((url, text)))
+    pipe["added"], pipe["added_markers"] = [], []
+
+    def issue_comment(run, url, text, marker):
+        pipe["added"].append((url, text))
+        pipe["added_markers"].append(marker)
+    monkeypatch.setattr(publish, "issue_comment", issue_comment)
 
     def open_issue(run, title, text):
         if pipe.get("issue_error"):
@@ -180,6 +191,7 @@ def test_findings_of_a_later_round_join_the_same_issue_and_get_their_own_comment
     assert len(issues) == 1 and requests(pipe)[0]["status"] != "open"
     [(where, text)] = pipe["added"]
     assert where == url and "a.py:1: finding p2" in text and text.startswith("After one more fix round")
+    assert pipe["added_markers"] == [pipeline.filing_marker(1, state(pipe)["tasks"][0]["issue_findings"][1])]
     assert [m for m, _ in posted] == ["task-1-unfixed", "task-1-unfixed-2"]  # the first filing's comment, late, too
     assert "a.py:1" not in posted[0][1] and "a.py:1: finding p2" in posted[1][1] and url in posted[1][1]
     task = state(pipe)["tasks"][0]

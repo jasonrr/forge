@@ -6,6 +6,7 @@ Locking: every caller of begin, start_session, ensure_sessions and close_session
 run's folder (one launch or recover of a record at a time); those four never take it themselves."""
 
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -1729,6 +1730,13 @@ def unfixed_issue(run, task, found, pr):
     return title, f"{body}\n\nFrom PR #{pr.rstrip('/').rsplit('/', 1)[-1]} {pr}"
 
 
+def filing_marker(n, found):
+    """The marker of the issue comment that holds one list of findings: made from the findings themselves, so a
+    repeat of a comment whose answer was lost posts nothing, and other findings never share its marker (#258)."""
+    digest = hashlib.sha256(json.dumps(found, sort_keys=True).encode()).hexdigest()[:12]
+    return f"task-{n}-unfixed-{digest}"
+
+
 def file_unfixed(run, state, task, found):
     """At the round limit with no p1 open, rule as forge's build skill does (skills/build/SKILL.md step 4): the open
     findings go into one GitHub issue, its link into a pull request comment and the task's Deviations bullet, and
@@ -1747,7 +1755,7 @@ def file_unfixed(run, state, task, found):
             if task.get("issue"):
                 publish.issue_comment(run, task["issue"], comment(
                     f"After one more fix round the review of task {n} reported these. None is a p1, so the build went "
-                    "on without fixing them.", found), f"task-{n}-unfixed-{len(filed) + 1}")
+                    "on without fixing them.", found), filing_marker(n, found))
             else:
                 pr = publish.pr_url(run)
                 if pr is None:
