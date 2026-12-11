@@ -211,7 +211,8 @@ def stalled(run, directory, entry, why):
             if idle.get("request") == entry["nudge"]:
                 core.save_json(path, {**idle, "delivered": True})
         return None
-    events.open_wait(directory, as_link(run), f"{STALLED}{why.rstrip('.')}.", entry["key"])
+    events.moved(run["card"], ("revising",), "asking", {"detail": f"{STALLED}{why.rstrip('.')}.", "key": entry["key"]},
+                 ["open_wait"])
     return runs.wait_card(directory)
 
 
