@@ -49,8 +49,11 @@ stays open gets one notice asking the human to archive its run card or keep it.
 Work, conversation and resources are separate. A run's work is resolved once its run card reads `done` and the newest
 pull request from its branch is merged, none open (an open one is still in review). Then its open build, feedback and
 design requests end, and its topic closes (conversation.finish), whatever is left of its worktree: the checks below
-gate only the removal. A resolved run whose worktree is still kept a day later by any of them gets one warning card
-per blocker, in the main chat; archiving the card keeps the worktree, and that blocker never pings again.
+gate only the removal. A run with no conversation reference (topics off, always so in standalone) gets the same steps
+when its newest pull request is the one its `review` activity record names; its merge is recorded in its activity
+folder (progress.mark_resolved), which its status reads (issue #501). A resolved run whose worktree is still kept a
+day later by any of them gets one warning card per blocker, in the main chat; archiving the card keeps the worktree,
+and that blocker never pings again.
 
 A finished run whose worktree is already gone, whoever removed it (issue #33), is retired too: its run card reads
 `done`, its topic is still open or closed (or it has no conversation reference), a record outside the worktree (run.json, launch.json) names the path,
@@ -100,6 +103,7 @@ from . import (
     launcher,
     multiplexers,
     pi,
+    progress,
     release,
     runs,
     states,
@@ -1018,32 +1022,54 @@ def settle(dry):
 
 
 def resolve(dry):
-    """Close the topic of every run whose work is resolved: its run card reads done and the newest pull request from its
-    branch merged, none open. Nothing about its worktree holds this. The merge's activation handoff comes first (also
-    for a merge made outside the Merge button), then its open build, feedback and design requests end, so no saved
-    approval outlives the work. True on a failure."""
+    """Resolve every run whose work is done: its run card reads done and the newest pull request from its branch
+    merged, none open. Nothing about its worktree holds this. The merge's activation handoff comes first (also for a
+    merge made outside the Merge button), then its open build, feedback and design requests end, so no saved
+    approval outlives the work. A run with a conversation reference gets `resolved_at` and its topic closes. A run
+    with none (topics off, always so in standalone: issue #501) gets the `resolved` activity record
+    (progress.mark_resolved), which progress.state and states.read read the same way; its newest pull request must be
+    the one its own `review` record names, so a reused branch name never hands it an older run's merge. True on a
+    failure."""
     failed = False
-    for ref in conversation.every():
-        run_card = ref["run_card"]
+    refs = {ref["run_card"]: ref for ref in conversation.every()}
+    recorded = {f.parent.name for f in [*runs.runs_dir().glob("*/run.json"), *core.intake_dir().glob("*/launch.json")]
+                if not ours_file(f)}  # as settle(): track.end ends a Full access run
+    for run_card in sorted(refs.keys() | recorded):
+        ref = refs.get(run_card)
         try:
-            if ref.get("resolved_at"):
+            if ref is None:
+                if progress.resolved_at(run_card) or retirement_complete(run_card):
+                    continue  # recorded already, or retired: nothing left to resolve
+            elif ref.get("resolved_at"):
                 if ref.get("state") == "open" and not ref.get("resumed") and not dry:
                     conversation.finish(run_card)  # reopened for a late request, or remade: closed again
                     say(f"{run_card}: work resolved earlier; its topic closes again")
                 continue
-            if ref.get("state") not in ("open", "closing", "closed", "fallback"):
+            elif ref.get("state") not in ("open", "closing", "closed", "fallback"):
                 continue
             if run_card_status(run_card) != "done":
                 continue  # running, archived (the gateway retires it) or unknown
+            verified = progress.reviewed_pr(run_card) if ref is None else None
+            if ref is None and verified is None:
+                continue  # no pull request this run verified: nothing of its own can have merged, no GitHub call
             link = provenance(run_card)
             if link is None:
+                if ref is None and dry:  # a wet pass runs every five minutes: it stays silent, as settle() does
+                    say(f"{run_card}: would not resolve: no record names its workspace, so cleanup cannot find its "
+                        f"pull request")
                 continue
             prs = pull_requests(link["repo"], link["branch"])
             newest = max(prs, key=lambda pr: pr["number"]) if prs else None
             if not newest or not newest.get("merged_at") or any(pr.get("state") == "open" for pr in prs):
                 continue  # in review, or closed unmerged: the human's call
+            if ref is None and newest["number"] != verified:
+                if dry:  # a reused branch name: the merge is another run's
+                    say(f"{run_card}: would not resolve: PR #{newest['number']} is not the pull request this run "
+                        f"verified")
+                continue
             if dry:
-                say(f"{run_card}: would resolve: PR #{newest['number']} merged; would close its topic")
+                say(f"{run_card}: would resolve: PR #{newest['number']} merged; "
+                    + ("would close its topic" if ref is not None else "would record it (no topic)"))
                 continue
             try:  # before its requests end: a merge outside the Merge button gets the same handoff, read from them
                 kind = decisions.handoff(run_card, link["repo"], newest["number"], newest["head"]["sha"])
@@ -1057,7 +1083,14 @@ def resolve(dry):
                     decisions.transition(req["id"], ("open",), "stale",
                                          outcome=f"The work is resolved: PR #{newest['number']} merged")
             if release.owns(run_card) or release.awaited(run_card, link["repo"]):
-                say(f"{run_card}: PR #{newest['number']} merged; its topic stays open until its release is settled")
+                say(f"{run_card}: PR #{newest['number']} merged; "
+                    + ("its topic stays open until its release is settled" if ref is not None
+                       else "recorded once its release is settled"))
+                continue
+            if ref is None:
+                progress.mark_resolved(run_card, clock())
+                say(f"{run_card}: work resolved, PR #{newest['number']} merged; activation {kind}; no topic to close, "
+                    f"its worktree is cleaned up separately")
                 continue
             conversation.update(run_card, resolved_at=clock())
             conversation.finish(run_card)

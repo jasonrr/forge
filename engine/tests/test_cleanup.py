@@ -1494,12 +1494,22 @@ def test_a_run_that_changes_before_the_lock_is_checked_again_under_it(world, mon
 def resolvable(world, state="open"):
     """Issue 15's run, its run card done, its PR merged, its worktree still checked out, its topic in `state`."""
     from muster import conversation
+    without_topic(world, reviewed=None)
+    conversation.update("t_1", state=state, chat_id="c", thread_id="790", cards=[])
+
+
+def without_topic(world, reviewed=16):
+    """resolvable()'s run with no conversation reference: topics off, as always in standalone (#501). Its `review`
+    activity record names PR #`reviewed`, as a verified completion writes it (None: no record)."""
+    from muster import progress
     core.save_json(core.intake_dir() / "t_1" / "launch.json", {
         "card": "t_1", "repo": REPO, "issue": 15, "event": 7, "launch": {
             "clone": str(world.clone), "branch": world.branch, "base": "main", "path": world.path,
             "workspace": "wR", "pane": "wR:p2", "step": "done"}})
     world.cards["t_1"] = {"status": "done", "comments": []}
-    conversation.update("t_1", state=state, chat_id="c", thread_id="790", cards=[])
+    if reviewed is not None:
+        progress.activity("t_1").mkdir(parents=True, exist_ok=True)
+        (progress.activity("t_1") / "review").write_text(f"https://github.com/{REPO}/pull/{reviewed}")
 
 
 def topic(run_card="t_1"):
@@ -2094,6 +2104,99 @@ def test_a_merged_run_its_release_pass_has_not_enrolled_keeps_its_topic(world, m
     monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
     assert cleanup.resolve(False) is False
     assert "resolved_at" not in topic()
+
+
+# #501: a run with no conversation file resolves too ---------------------------------------------------------------
+
+def merge_seen(run_card="t_1"):
+    """What the run's status message says: progress.state, as status.entry calls it."""
+    from muster import conversation, progress
+    return progress.state(run_card, BASE, [], conversation.load(run_card), False)
+
+
+@pytest.mark.parametrize("with_topic", [True, False])
+def test_a_merged_done_run_reads_finished_with_or_without_a_conversation_file(world, with_topic):
+    from muster import conversation, progress
+    (resolvable if with_topic else without_topic)(world)
+    assert cleanup.resolve(False) is False
+    key, text, final = merge_seen()
+    assert key == "finished" and final is True and "merged" in text  # the words after "merged" follow the activation
+    assert progress.resolved_at("t_1", conversation.load("t_1")) == BASE
+    assert (conversation.load("t_1") is None) is (not with_topic)  # no conversation file is made
+
+
+def test_a_run_with_no_topic_gets_the_same_handoff_and_its_saved_approvals_end(world, capsys):
+    without_topic(world)
+    ids = {kind: decisions.create(kind, "t_1")["id"] for kind in ("build", "feedback", "design", "question")}
+    assert cleanup.resolve(False) is False
+    got = {kind: decisions.load(rid)["status"] for kind, rid in ids.items()}
+    assert got == {"build": "stale", "feedback": "stale", "design": "stale", "question": "open"}
+    assert len(activate_cards(world)) == 1
+    assert "t_1: work resolved, PR #16 merged; activation" in capsys.readouterr().out
+
+
+def test_a_run_with_no_topic_waits_for_its_release(world, monkeypatch, capsys):
+    from muster import progress, release
+    without_topic(world)
+    monkeypatch.setattr(release, "awaited", lambda run_card, repo: True)
+    monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
+    assert cleanup.resolve(False) is False
+    assert progress.resolved_at("t_1") is None
+    assert "t_1: PR #16 merged; recorded once its release is settled" in capsys.readouterr().out
+
+
+def test_a_run_with_no_topic_resolves_once_and_a_dry_run_records_nothing(world, capsys):
+    from muster import progress
+    without_topic(world)
+    assert cleanup.resolve(True) is False
+    assert progress.resolved_at("t_1") is None and activate_cards(world) == {}
+    assert "t_1: would resolve: PR #16 merged; would record it (no topic)" in capsys.readouterr().out
+    assert cleanup.resolve(False) is False
+    assert "t_1: work resolved, PR #16 merged" in capsys.readouterr().out
+    world.t[0] += 300
+    assert cleanup.resolve(False) is False
+    assert "t_1:" not in capsys.readouterr().out  # the second pass skips it, silently
+    assert progress.resolved_at("t_1") == BASE  # the first pass's time stays
+    [card] = activate_cards(world)
+    assert world.blocks[card] == 1
+
+
+@pytest.mark.parametrize("status", ["ready", "blocked", "archived"])
+def test_a_run_with_no_topic_resolves_only_when_its_card_is_done(world, status):
+    from muster import progress
+    without_topic(world)
+    world.cards["t_1"]["status"] = status
+    assert cleanup.resolve(False) is False
+    assert progress.resolved_at("t_1") is None
+
+
+def test_a_run_with_no_topic_and_no_workspace_in_its_record_is_said_on_a_dry_run_and_does_not_fail(world, capsys):
+    from muster import progress
+    without_topic(world)
+    rec = json.loads((core.intake_dir() / "t_1" / "launch.json").read_text())
+    del rec["launch"]["workspace"]
+    core.save_json(core.intake_dir() / "t_1" / "launch.json", rec)
+    assert cleanup.resolve(True) is False
+    assert "t_1: would not resolve: no record names its workspace" in capsys.readouterr().out
+    assert cleanup.resolve(False) is False
+    assert cleanup.resolve(False) is False
+    assert "t_1:" not in capsys.readouterr().out  # cron's pass every five minutes says nothing, as settle() does
+    assert progress.resolved_at("t_1") is None
+
+
+def test_a_reused_branch_name_does_not_hand_a_run_with_no_topic_an_older_runs_merge(world, capsys):
+    """Run A merged PR #16 from this branch; run t_1 reused the branch name and verified PR #12, or none."""
+    from muster import progress
+    without_topic(world, reviewed=12)
+    assert cleanup.resolve(True) is False
+    assert "t_1: would not resolve: PR #16 is not the pull request this run verified" in capsys.readouterr().out
+    assert cleanup.resolve(False) is False
+    assert progress.resolved_at("t_1") is None and activate_cards(world) == {}
+    (progress.activity("t_1") / "review").unlink()
+    calls = len(world.calls)
+    assert cleanup.resolve(False) is False
+    assert progress.resolved_at("t_1") is None
+    assert not any(c[:2] == ["gh", "api"] for c in world.calls[calls:])  # no verified pull request: no GitHub call
 
 
 def test_a_vanished_run_its_release_pass_has_not_enrolled_is_kept(world, monkeypatch):
