@@ -1,0 +1,22 @@
+# Both Homes show the engine's problems
+
+## Problem
+
+`muster status --json` has a top-level `problems` list (PR #498): one row per outside command that keeps failing, per orphan and per open agent, in the engine's own words (what failed, what to do). Neither Home (the Herdr mod, web Home) reads it, so the human sees nothing there.
+
+## Chosen approach
+
+Approved by the coordinator's brief of 2026-12-11; this file adds nothing beyond it.
+
+- Each entry of `status.problems` is one row under **Needs you**, in both Homes (same `model.js` and `load.js`).
+- The row prints the engine's words (`text`) and the run's title, else its card.
+- Home adds no rule of its own: no filter, no cache, no second wording. It prints what the engine says (`2026-12-11-home-shows-the-engine-answer.md`, `2026-12-08-one-answer-who-must-act.md`).
+- It follows the existing `needed` row (a labelled issue that waits for a design): `runs()` in `model.js` keeps `problems`, `musterView` joins them, `homeGroups` puts each under Needs you, `homeRow` draws it.
+
+## Cut and why
+
+- An action button on the row: the engine's text says what to do; no new command.
+
+## Open questions
+
+None.
