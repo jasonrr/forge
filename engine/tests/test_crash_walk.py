@@ -112,8 +112,9 @@ def dead_boot():
 
 
 def whole(card):
-    """Check 1: the run's records fit one state, and there is no pipeline.json without run.json (a file the old code left). A run whose stored
-    move a death cut off (its next is saved) is checked after the flush, which finishes the move first."""
+    """Check 1: the run's records fit one state, and there is no pipeline.json without run.json (a file the old code
+    left). A run whose stored move a death cut off (its next is saved) is checked after the flush, which finishes the
+    move first."""
     if (states.stored(card) or {}).get("next"):
         return
     found = states.facts(states.read(card, states.board()))

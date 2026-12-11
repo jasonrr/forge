@@ -193,7 +193,7 @@ def test_launch_failed_to_working(board, clone, srt, tmp_path, monkeypatch):
 def test_working_to_working(br, monkeypatch):
     count = states.stored(br["card"])["count"]
     assert state_of(br["card"]) == "working"
-    order = []  # "saved": pipeline.json saved with the reviewer's session; "started": the reviewer's session starts
+    order = []  # "saved": the steps record saved with the reviewer's session; "started": the reviewer's session starts
     real_save, real_ensure = pipeline.save, launcher.ensure
 
     def save(card, st):
