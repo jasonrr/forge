@@ -6,6 +6,8 @@ when a step changes the records with no move."""
 import json
 import time
 
+import muster.core as core
+import muster.progress as progress
 import muster.runs as runs
 from tests.test_role_runs import coder, srt  # noqa: F401 - fixtures
 from tests.test_runs import CARD, block_text, board, fire, run1  # noqa: F401 - fixtures
@@ -35,3 +37,38 @@ def test_a_blocked_coder_left_idle_moves_to_asking(board, coder):
         "The agent has been idle for 10 minutes and is not finished: the coder is blocked: The brief names")
     problems = [p for p in runs.load(CARD).get("problems") or [] if p["kind"] == "differs"]
     assert stored() == "asking", f"run problems {problems}"
+
+
+def test_the_coders_question_moves_to_asking(board, coder, monkeypatch):
+    runs.flush()  # adopt: working
+    assert stored() == "working"
+    fire(monkeypatch, "notification", message="Claude needs your permission")
+    runs.flush()
+    assert board["blocks"].get("t_wait1") == 1
+    assert stored() == "asking"
+
+
+def test_the_coders_question_keeps_its_questions_on_the_wait_card(board, coder):
+    runs.flush()  # adopt: working
+    runs.enqueue(CARD, "notification", "The agent asks you.",
+                 ask=[{"question": "Which table?", "options": [{"label": "orders", "description": "The orders table."}]}])
+    runs.drain(CARD)
+    assert stored() == "asking"
+    body = board["bodies"]["t_wait1"]
+    assert "## Which table?" in body and "- orders: The orders table." in body
+
+
+def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revising(board, coder, monkeypatch):
+    core.save_json(coder["dir"] / "run.json", {**coder["run"], "state": {"name": "revising", "since": time.time(),
+                                                                          "count": 0, "next": None}})
+    board["cards"][CARD] = "done"
+    progress.touch(CARD, "launched")  # makes the activity folder
+    progress.touch(CARD, "revision")  # a send-back reached the agent: the records read revising
+    fire(monkeypatch, "notification", message="Claude needs your permission")
+    runs.drain(CARD)
+    assert runs.wait_card(coder["dir"])
+    assert stored() == "asking"
+    fire(monkeypatch, "prompt", prompt="Yes, go on.")
+    runs.drain(CARD)
+    assert not (coder["dir"] / core.WAIT_KIND).exists()
+    assert stored() == "revising"

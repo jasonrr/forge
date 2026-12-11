@@ -244,8 +244,14 @@ def deliver(run, entry):
         return None
     clear_dead_claim(directory)
     if event == "notification":
-        events.open_wait(directory, as_link(run), entry["detail"], entry["key"], entry.get("ask"),
-                          entry.get("proposal"), entry.get("bridged", False))
+        if run.get("pipeline") or run_card_status not in ("ready", "blocked", "done"):
+            # A pipeline's steps own its waits (pipeline.page); a card in any other status gets no wait card.
+            events.open_wait(directory, as_link(run), entry["detail"], entry["key"], entry.get("ask"),
+                              entry.get("proposal"), entry.get("bridged", False))
+        else:  # the stored state follows the wait card: working or revising > asking
+            events.moved(card, ("working", "revising"), "asking",
+                         {"detail": entry["detail"], "key": entry["key"], "ask": entry.get("ask"),
+                          "proposal": entry.get("proposal"), "bridged": entry.get("bridged", False)}, ["open_wait"])
         card = runs.wait_card(directory)
         # A wait muster pages itself has no subscription, so no notifier event to ack.
         return card if card and json.loads(core.kanban("notify-list", card, "--json")) else None
