@@ -1,6 +1,6 @@
 """Tests that end in an illegal mix of run facts (docs/decisions/2026-12-07-one-run-state.md).
 
-KNOWN maps a test's node id to (the issue number, the facts of the mix it is listed for) for a hole the design lists (#380, #381 a run card moved by hand, #382, #383 a queued merge, #384, #385, #386): muster's own
+KNOWN maps a test's node id to (the issue number, the facts of the mix it is listed for) for a hole the design lists (#380, #381 a run card moved by hand, #382, #384, #385, #386): muster's own
 functions drove the test there. The fix for an issue removes its KNOWN lines; a test that stops ending illegal fails
 until its line is gone.
 
@@ -12,9 +12,6 @@ KNOWN = {
     # something that is not a pipeline step
     "tests/test_pipeline_runs.py::test_advance_keeps_the_sessions_of_a_ready_run_started":
         (381, {"card": "blocked", "step": "work"}),
-    # GitHub queues the tapped merge (auto-merge): the request ends done with outcome Merge queued, and no state fits
-    "tests/test_github_walk.py::test_probe[recommended-queued_then_checks_fail]":
-        (383, {"build": "queued"}),
 }
 ARTIFICIAL = {}
 

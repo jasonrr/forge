@@ -59,7 +59,8 @@ def test_it_asks_gh_for_every_state_of_the_branch_in_the_runs_repository(gh):
                     "--json", pulls.FIELDS]
     assert used is env
     assert {"isCrossRepository", "number", "url", "state", "title", "isDraft", "headRefOid", "baseRefName",
-            "closedAt", "mergedAt", "mergeCommit", "mergeable"} == set(pulls.FIELDS.split(","))
+            "closedAt", "mergedAt", "mergeCommit", "mergeable", "autoMergeRequest", "body",
+            "headRefName"} == set(pulls.FIELDS.split(","))
 
 
 def test_a_merged_fork_pull_request_does_not_stop_a_run_publishing(gh):

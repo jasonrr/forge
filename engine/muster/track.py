@@ -10,7 +10,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 
-from . import core, launcher, redact, runs
+from . import core, launcher, pulls, redact, runs
 
 KIND = "full-access"
 
@@ -387,7 +387,6 @@ def track(args):
 
 
 TASK = re.compile(r"^- \[[ xX]\] T\d+\b", re.MULTILINE)
-READ_PR = "number,url,state,isDraft,headRefOid,headRefName,baseRefName,isCrossRepository,body,closedAt"
 
 
 def closed_before(pr, made):
@@ -419,18 +418,17 @@ def read_pr(run, now, force=False):
     from . import decisions  # lazy: decisions imports runs
 
     card, saved = run["card"], pr_of(run["card"])
-    if saved.get("state") == "merged":  # a merged pull request does not change
-        return saved, 0
     fresh = now - max(saved.get("at") or 0, saved.get("tried") or 0) < decisions.CHECKS_OLD
-    if not decisions.ASK_GITHUB or (fresh and not force):
+    # a merged run is read again only while its worktree stays: the agent may open a new pull request there (#458)
+    if not decisions.ASK_GITHUB or (fresh and not force) or (saved.get("state") == "merged" and worktree_gone(run)):
         return saved, 0
     path = runs.run_dir(card) / "pr.json"
     try:
-        found = json.loads(core.run(["gh", "pr", "list", "--repo", run["repo"], "--head", run["branch"], "--state", "all",
-                                     "--limit", "10", "--json", READ_PR], timeout=decisions.CHECKS_WAIT))
+        found = pulls.of_branch(run["repo"], run["branch"], timeout=decisions.CHECKS_WAIT)
         ours = [p for p in found if p.get("headRefName") == run["branch"] and p.get("baseRefName") == run["base"]
                 and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))]
-        pick = max([p for p in ours if p["state"] == "OPEN"] or ours, key=lambda p: p["number"], default=None)
+        # the newest open one, else the newest merged, else the newest
+        pick = max(ours, key=lambda p: ({"OPEN": 2, "MERGED": 1}.get(p["state"], 0), p["number"]), default=None)
         if pick is None:
             got = {"at": now, "state": "none"}
         else:
