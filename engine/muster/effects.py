@@ -4,7 +4,10 @@ is not there, so it is safe to run twice. A once effect cannot be read back: sta
 and a replay skips it. An effect is called fn(card, args, n) and reads what is not in args with runs.load(card) when it
 runs. This module imports states only inside function bodies: states imports it at load."""
 
+import functools
+
 KINDS = ("checked", "once")
+TIMEOUT = 60  # s each outside call of an effect may take
 EFFECTS = {}  # name -> (kind, fn)
 
 
@@ -16,8 +19,14 @@ def effect(kind):
     def register(fn):
         if fn.__name__ in EFFECTS:
             raise ValueError(f"effect {fn.__name__} is registered twice")
-        EFFECTS[fn.__name__] = (kind, fn)
-        return fn
+        @functools.wraps(fn)
+        def limited(card, args, n):
+            from . import core  # lazy: see the module docstring
+
+            with core.limited(TIMEOUT):  # the design's 60 s for each outside call (gh, hermes kanban, the multiplexer)
+                return fn(card, args, n)
+        EFFECTS[fn.__name__] = (kind, limited)
+        return limited
     return register
 
 

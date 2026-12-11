@@ -54,6 +54,7 @@ def outside(request, board, tmp_path, monkeypatch):
         return done.stdout
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
+    monkeypatch.setattr(states, "settle", lambda card, cards: None)  # these tests make requests by hand: stored and read differ
     role = {"role": request.param, "verify": "true", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
             "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()} if request.param else {}
     # stored state as a launch writes it: a run with none is adopted, which reads the board once

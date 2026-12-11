@@ -127,6 +127,20 @@ def test_a_retry_of_the_cut_off_move_finishes_it_and_asks_nothing_more(run):
     assert stored()["name"] == "working" and stored()["count"] == 1 and problems("refused") == []
 
 
+def test_every_outside_call_of_an_effect_has_the_designs_60_s():
+    seen = []
+    assert core.LIMIT.get() is None
+
+    @effects.effect("checked")
+    def calls_out(card, args, n):
+        seen.append(core.LIMIT.get())
+
+    effects.EFFECTS["calls_out"][1]("c", {}, 0)
+    assert seen == [60] and core.LIMIT.get() is None
+    with core.limited(0.2), pytest.raises(core.CommandError, match="no answer in 0.2 s"):
+        core.run(["sleep", "3"])
+
+
 def test_a_move_while_an_earlier_one_fails_leaves_next_as_it_was(run):
     PLAN["checked_step"] = ["raise", "raise"]
     assert states.move(CARD, "working", {}, TWO) is False

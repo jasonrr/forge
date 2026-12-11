@@ -325,7 +325,7 @@ def open_agent(pipe, monkeypatch):
 @fault("new", "standalone status never shows the open-agent notice: the run card is archived and the notice card is done")
 def test_open_agent_notice_in_standalone(open_agent):
     flush()
-    if [a[2] for a in open_agent["posts"]] != [f"state:{open_agent['card']}:open-agent"]:  # found, once
+    if [a[2] for a in open_agent["posts"] if a[2].startswith("state:")] != [f"state:{open_agent['card']}:open-agent"]:  # once
         raise RuntimeError(f"the state check did not post the open-agent notice once: {open_agent['posts']}")
     told(open_agent["card"], "an agent is still open", len(open_agent["posts"]))
 

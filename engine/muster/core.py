@@ -5,6 +5,8 @@ muster.intake, the ad-hoc route muster.adhoc, the launch engine both use muster.
 event delivery muster.runs.
 """
 
+import contextlib
+import contextvars
 import importlib
 import json
 import locale
@@ -208,6 +210,19 @@ def decoded(data, errors="strict"):
     return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
+LIMIT = contextvars.ContextVar("limit", default=None)  # seconds every outside call may take, while set
+
+
+@contextlib.contextmanager
+def limited(seconds):
+    """Every run() and kanban() inside takes at most `seconds`, whatever its own timeout says."""
+    token = LIMIT.set(seconds)
+    try:
+        yield
+    finally:
+        LIMIT.reset(token)
+
+
 def run(argv, env=None, timeout=300, cwd=None):
     """Run one command and return its stdout. The only subprocess seam; tests replace it.
     `env` replaces the environment when given (the human's own gh login for a merge). `timeout`: seconds. `cwd`: the
@@ -217,6 +232,7 @@ def run(argv, env=None, timeout=300, cwd=None):
     # its locks (srt's bash and uv, seen 2026-12-01), and the retry hangs on them.
     # Bytes, decoded below: what a command returns, and the text of its error, stay strict (a caller such as
     # release.read_log handles UnicodeDecodeError); only the output kept on a CommandError is decoded with "replace".
+    timeout = min(timeout, LIMIT.get() or timeout)
     with subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, cwd=cwd,
                           start_new_session=True) as proc:
         try:
