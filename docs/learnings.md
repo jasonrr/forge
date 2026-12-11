@@ -812,6 +812,17 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A request that goes stale is not a closed dialog ("Expired in the chat", a muster error) → only a delivered answer or the pane's own evidence means the dialog is gone (#476).
 - The three sources of "the dialog ended" for a Full access approval (seen live, 2.1.341, through hooks/track.sh): SIGTERM to the held hook within 0.1 s (a denial in the terminal, Esc or No: exact), the held hook's own exit (an answer from Home: exact), and the dialog's own PostToolUse (an allow in the terminal: the one inferred case, which keeps the row until the tool ends). An allow sends the hook nothing; when Claude dies, track.sh's parent watch ends muster within 2 s. Do not change these rules again unless a fault is seen twice in real use (comment above `bridge.settle`).
 - A SIGTERM to the held hook from track.sh's parent watch (Claude crashed) looks like a denial → check the agent's pid before marking the session stopped, or gone() never finds the dead agent; and never stamp a newer `at` on a session from a side path, or `hooked` drops the agent's next real event (review of PR #475).
+- Claude Code's PermissionRequest hook payload has no `tool_use_id` (PreToolUse and PostToolUse have one; seen live, 2.1.346) → an allow in the terminal can only be inferred from a PostToolUse, so the limits below stay until the host gives that field. Live proof for #506 on 2026-12-11 (2.1.346, scratch linked worktree, forge's real `hooks/track.sh`, own `MUSTER_HOME`): the wrong reading is "asking" for some seconds, until the turn ends (Stop or the next prompt); Reply is still refused while a request is open (`track.reply_to`). Fixed only when the host gives an exact signal; the rule above `bridge.settle` stays.
+
+  | was | produced live | what was seen | how long the wrong reading lasts |
+  |---|---|---|---|
+  | #476 | 0 of 2: could not be made | standalone muster has no chat timeout, and the 24 h deadline counts in the held hook's own clock (no saved time to set back) | — |
+  | #477 | 2 of 2 (4 of 4) | an allow 0.07 s after the request: the #464 guard (`AFTER`) skips its PostToolUse, the request ends at Stop ("Ended: the builder moved on"); an allow after 2.5 s ends "Answered in the pane" | the rest of the turn (7 s) |
+  | #478 | 2 of 2 | the plan dialog is the only one with an edit (`ctrl+g`; `tab` on Bash or Write only adds a note): an edited plan's PostToolUse has the edited plan. An unedited plan approval was the same 3 of 3: its PostToolUse input was `{}` | the rest of the turn |
+  | #479 parallel | 0 of 2: could not be made | Claude ran the parallel reads before it showed the dialog, so none ended between the ask and its request | — |
+  | #479 subagent | 2 of 2 | a subagent's dialog denied with No (its hook already returned: no SIGTERM, no event) | until the next prompt (about 6 s) |
+  | #487 | 2 of 2, with the saved times set back 2 days | an Esc read "idle for 2 days" | until the next event; fixed: `track.closed` saves its own time as `closed`, and `track.answer` counts the age from it |
+
 ## one-run-id (PR #481, 2026-12-10)
 
 - A run keeps the pull request url it saw when it opened → after a repository rename every url compare (worktree match, merged dedup, release word) splits one pull request into two rows; match by number inside a repo, else by card or node id.
@@ -854,3 +865,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Delivery evidence keyed on the sha of the text, with no time bound, is safe for text muster writes (it carries a head or a version) but not for a human's bare words → bound it by the request's creation time whenever the typed text is the human's own.
 - An option label a human might type ("Stop") is read as a tap by `gateway.shape` → give a destructive option a label nobody types as an answer ("Stop the run").
 - An "orchestrator first" hand-off needs a step that reads the orchestrator's answer; after a pipeline's step `finished` nothing does, and a held request is hidden from every channel → check who reads an answer before holding a request for an agent.
+
+## approval-dialog-limits (PR #523, 2026-12-11)
+
+- A second time saved beside an old one on the same record (`closed` beside `at` in a session file) → every reader of the old time still reads the old one: the age was fixed first, and the review found `newest` and then `status`'s `updated_at` still on `at`; add one helper (`track.seen`) and grep every reader of the old field in the same change.
+- A live proof in a scratch `MUSTER_HOME` with more than one session of the same run → an old session's newer time can hide the fault (or prove a false fix); delete the old session files of killed scratch sessions before each try.

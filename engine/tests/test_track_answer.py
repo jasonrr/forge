@@ -175,6 +175,19 @@ def test_closing_keeps_the_time_of_the_last_event(card, monkeypatch):
     assert saved(card)["state"] == "working"
 
 
+def test_a_dialog_denied_after_a_day_open_reads_waiting(card):
+    """#487, seen live 2 of 2 (saved times set back 2 days): an Esc read "idle for 2 days" until the next event. closed
+    keeps `at` (see the test above), so the age counts from its own time."""
+    from muster import track
+    track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1", "at": time.time() - 2 * 86400}, bridged=True)
+    track.closed(card["card"], "s1")
+    assert saved(card)["state"] == "stopped"
+    assert track.answer({"card": card["card"], "worktree": card["cwd"]}, time.time())["state"] == "waiting"
+    # Review of PR #523: another session stopped a day ago does not make the run read idle.
+    track.hooked({"card": card["card"]}, "stop", {"session_id": "s2", "at": time.time() - 86400})
+    assert track.answer({"card": card["card"], "worktree": card["cwd"]}, time.time())["state"] == "waiting"
+
+
 def test_a_held_dialog_of_the_same_session_keeps_it_asking(card, monkeypatch):
     from muster import track
     track.hooked({"card": card["card"]}, "ask", {**BASH, "session_id": "s1"}, bridged=True)

@@ -68,7 +68,7 @@ def ours(card, rec, file, now):
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
             "text": a["text"], "step": None, "tasks": {"done": pr.get("done"), "total": pr["total"]} if (pr.get("total") or 0) > 0 else None,
             "pr": pr.get("url"), "title": rec.get("title") or "",
-            "updated_at": int(max(last.get("at") or 0, file.stat().st_mtime, moved_at(rec))), "release": None, "run_state": a["state"],
+            "updated_at": int(max(track.seen(last), file.stat().st_mtime, moved_at(rec))), "release": None, "run_state": a["state"],
             "problem": None, "actor": a["actor"], "why": a["why"], "kind": "full-access",
             "reply": track.reply_to(rec, now) is not None}
 

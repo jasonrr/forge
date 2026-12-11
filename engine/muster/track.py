@@ -50,10 +50,15 @@ def pr_of(card):
         return {"state": "none"}
 
 
+def seen(session):
+    """When the session last did something: its last event, or the denial that track.closed saw (#487)."""
+    return max(session.get("at") or 0, session.get("closed") or 0)
+
+
 def newest(run, found):
-    """The session with the greatest at; with none, one stopped session as old as run.json."""
+    """The session seen last; with none, one stopped session as old as run.json."""
     if found:
-        return max(found, key=lambda s: s.get("at") or 0)
+        return max(found, key=seen)
     try:
         at = (runs.run_dir(run["card"]) / "run.json").stat().st_mtime
     except OSError:
@@ -74,7 +79,7 @@ def answer(run, now):
     found, pr = sessions(card), pr_of(card)
     last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
-    n, age = pr.get("number"), now - (last.get("at") or 0)
+    n, age = pr.get("number"), now - seen(last)
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if pr.get("state") == "merged":
@@ -128,7 +133,7 @@ def reply_to(run, now):
         found = []
     typed = [s for s in found if isinstance(s.get("address"), dict) and isinstance(s["address"].get("multiplexer"), str)
              and isinstance(s["address"].get("pane"), str)]
-    return max(typed, key=lambda s: s.get("at") or 0, default=None)
+    return max(typed, key=seen, default=None)
 
 
 def reply(args):
@@ -306,7 +311,9 @@ def closed(card, session):
         except (OSError, ValueError):
             return
         if saved.get("state") == "asking" and (saved.get("ask") or {}).get("held") and alive(saved.get("pid"), saved.get("started")):
-            saved.update(state="stopped", ask=None)  # `at` stays: a newer time would make hooked drop the agent's next event
+            # `at` stays: a newer time would make hooked drop the agent's next event. `closed` is the SIGTERM's own time,
+            # so the age counts from the denial (#487: a dialog open for a day read idle).
+            saved.update(state="stopped", ask=None, closed=time.time())
             core.save_json(path, saved)
 
 
