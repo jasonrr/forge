@@ -49,6 +49,8 @@ def board(tmp_path, monkeypatch):
         if argv[:1] == ["git"]:
             if argv[3:] == ["rev-parse", "HEAD"]:
                 return state["head"] + "\n"
+            if argv[3:] == ["rev-parse", "--absolute-git-dir"]:  # status.worktree_own: a git dir with no owner mark
+                return str(tmp_path / "no-git-dir") + "\n"
             if argv[3:5] == ["status", "--porcelain"]:
                 assert "--untracked-files=no" in argv, argv
                 return state["dirty"]
