@@ -63,7 +63,7 @@ def load(card):
     return json.loads((run_dir(card) / "run.json").read_text())
 
 
-OWNED = ("pipeline_state", "state", "problems")  # pipeline.save writes the first, muster.states the other two
+OWNED = ("pipeline_state", "state", "problems", "tries")  # pipeline.save writes the first, muster.states the others
 
 
 def locked(card):
