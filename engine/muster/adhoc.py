@@ -613,7 +613,7 @@ def blocked_reason(contract):
 
 
 BLOCKED_HEADER = "Blocked"
-STOP = "Stop"
+STOP = "Stop the run"
 STOPPED = "⏹ Stopped\nThe run is archived; nothing was merged or sent."
 SENT = "↩️ Sent\nThe agent received your answer."
 
@@ -665,7 +665,7 @@ def with_blocked_request(run, args, names):
 
 def answer_blocked(run):
     """The flush's look at a role run's Blocked question, for a run marked blocked_request only. An answer is acted on:
-    Stop (tapped, whatever the stored state) archives the run, words are typed into the pane while the run is still
+    Stop the run (from asking, working or revising) archives the run, words are typed into the pane while the run is still
     asking. Any other question or answer a run that left asking holds ends stale (a prompt typed in the pane closes the
     wait, never the request); a typed answer the agent already saw ends sent."""
     card = run["card"]
@@ -679,18 +679,18 @@ def answer_blocked(run):
     name = stored.get("name")
     req = next((r for r in asked if r["status"] == "answered"), None)
     value = str(next(iter(req["answer"].values()))) if req else None
-    tapped = req is not None and ((req.get("partial") or {}).get("0") or [None, None])[1] is not None  # not typed words
+    since = int(req["created_at"]) if req else 0  # only a prompt the agent saw after the request was asked is its answer
     if name == "gone":
         for r in asked:
             decisions.transition(r["id"], ("open", "answered"), "stale", outcome="The run is archived.")
         mark_blocked(card, False)
         return
-    if req is not None and value == STOP and tapped:
+    if req is not None and value == STOP and name in ("asking", "working", "revising"):
         events.moved(card, ("asking", "working", "revising"), "gone", {"status": "archived"}, ["set_card", "close_wait"])
         outcome = STOPPED
     elif name != "asking":
         sha = hashlib.sha256((value or "").encode()).hexdigest()
-        seen = req is not None and launcher.seen(decisions.run_of(card)["evidence_dir"], sha)
+        seen = req is not None and launcher.seen(decisions.run_of(card)["evidence_dir"], sha, since)
         for r in asked:  # the agent saw a typed answer and a hook moved the run before the move landed: it was sent
             if r is req and seen:
                 decisions.transition(r["id"], ("answered",), "done", outcome=SENT)
@@ -702,7 +702,7 @@ def answer_blocked(run):
     elif req is None:
         return
     else:
-        why = decisions.type_prompt(req["id"], decisions.run_of(card), value)
+        why = decisions.type_prompt(req["id"], decisions.run_of(card), value, since)
         if why:  # the copy has its own id from this one's, so a kill between the two makes no second
             shown = req["questions"][0]
             copy = {k: req[k] for k in ("held", "wait", "run", "choices")}
