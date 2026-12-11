@@ -45,3 +45,7 @@ Issues: Closes #415, #416, #427, #428, #430. #425 and #426: the walk already agr
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 6e358f0 — deviation: four existing tests updated for the deleted rules; one added test (a draft beside an ended covered run is drawn); review p3 fixed in be0d3c0 (a Done row said "live" twice when why and the release word were both live) — not fixed: none
