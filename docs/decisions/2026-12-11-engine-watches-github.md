@@ -28,8 +28,8 @@ One reader: `pulls.of_branch`, as `outside()` uses it. No second reader, no new 
 
 **#458: a Full access run reads its pull request through `pulls.of_branch`, and a merged reading is read again.**
 
-- `track.read_pr` takes `pulls.of_branch` in place of its own `gh pr list` (`pulls.FIELDS` gains `body` and `headRefName`, which it reads). Its filter and pick stay: same base, not closed before the run was made, the newest open one else the newest.
-- A merged reading is read again on the same `CHECKS_OLD` clock as any other reading, while the run is not retired. A newer open pull request on the branch then becomes the reading, and the existing code makes its Merge request. No table change: Full access runs use `track.ROWS`, not `MOVES`.
+- `track.read_pr` takes `pulls.of_branch` in place of its own `gh pr list` (`pulls.FIELDS` gains `body` and `headRefName`, which it reads). Its filter stays (same base, not closed before the run was made). The pick is the newest open one, else the newest merged one, else the newest: a newer closed pull request never hides a merge.
+- A merged reading is read again on the same `CHECKS_OLD` clock as any other reading, only while the run's worktree folder exists (the #458 case); once cleanup removes it, the merged reading is final. A newer open pull request on the branch then becomes the reading, and the existing code makes its Merge request. No table change: Full access runs use `track.ROWS`, not `MOVES`.
 
 **#225: not fixed here.** It is the old builder only. A comment on #225 says so; it stays open for phase 8.
 
@@ -48,3 +48,5 @@ None, once the human says yes to the `merging` row and the `limit()` line above.
 ## Deviations
 - T1 commit 0791ca0 — deviation: queue_ended() ends the queued request as failed on both moves (so the new request is the only open one); queued_then_merged expects nobody to act and queued_then_closed the coordinator, as the existing merged and finished probes; a test_illegal_mixes case and state_known's #383 entry went (the mix is legal now) — not fixed: none
 - T2 commit 65bf9e6 — deviation: pulls.of_branch takes timeout= (read_pr passes CHECKS_WAIT); test_pulls' field list and test_track_sweep's gh fake updated; the #458 test is in test_track_sweep.py, not the walk — not fixed: none
+- review commit a6f5bf5 — deviation: a merged Full access reading is read again only while its worktree exists; the pick prefers merged over a newer closed pull request (an old test row pinned the opposite, from #454, with no decision behind it); queue_ended picks the request whose outcome says Merge queued; tests for a queue still on and the 7200 s limit — not fixed: none
+- merge of origin/main (#508): outside() keeps both the queued case and #508's ended case — not fixed: none

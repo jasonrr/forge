@@ -843,3 +843,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-shows-engine-problems (PR #507, 2026-12-11)
 
 - A contract fixture under engine/tests/contract/status/ is checked against what the engine really prints (test_contract.py, from test_status.py's worlds) → a value added by hand to a fixture fails the engine suite; make the world print it.
+
+## engine-watches-github (PR #513, 2026-12-11)
+
+- Removing a "this never changes" early return (a merged pull request) turns a one-time read into polling until archive → bound the new read by the fact that makes it useful (the worktree still exists), not by the archive.
+- A test row that pins today's pick (open, else newest) can encode a bug (a closed pull request hiding a merge) → check a pinned order against a decision before keeping it.
