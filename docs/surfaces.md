@@ -77,7 +77,7 @@ It has a copy of the code and nothing else. It cannot go online and cannot send 
 when you leave, and messages you when it has a question and when the work is ready to look at. Each step is
 tested and checked by a second agent before the next one starts.
 
-A surface that cannot start a sandboxed run does not draw that answer, and a surface that can only start a sandboxed run does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "sandboxed run", "shut in", "locked in", "by itself", "Release now", "Hold for later" and "live", and never name the engine. Command lines, code and this page may name it.
+A surface that cannot start a sandboxed run does not draw that answer, and a surface that can only start a sandboxed run does not ask. Labels, options, cards and chat text say "Full access", "Sandboxed", "sandboxed run", "shut in", "locked in", "by itself", "Release now", "Don't release" and "live", and never name the engine. Command lines, code and this page may name it.
 
 ## The three shapes
 

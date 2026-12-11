@@ -243,7 +243,8 @@ round: the time, the step, the task and the findings), `orchestrator/` (its ques
 A repo that names a deploy branch has one record, `<data dir>/release/<owner>__<name>.json`. Its keys are `repo`,
 `branch` (the deploy branch), `base`, `since` (when the rules were first read), `live` (the last commit checked live),
 `standing` (the request for held changes), `moving` (a branch move under way), `deploy` (the last release and how it
-ended), `refused` (why the last move was refused) and `changes`, plus `reverted` and `reverts` after a roll back. Each
+ended), `refused` (why the last move was refused) and `changes`, plus `declined` (the commits a Don't release answer
+was shown, emptied when the deploy branch changes), and `reverted` and `reverts` after a roll back. Each
 change has a `state`: `merged`, `asked`, `held`, `unreleased` (the human tapped Don't release; the next release
 carries it), `deploying`, `live`, `released` (no live check), `not-live`, `rolled-back`, `never` (this repo does not
 release it) or `closed` (the run ended with nothing merged to release).
@@ -444,8 +445,8 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 | Header | When | Answer | What it does |
 |---|---|---|---|
 | `Release` | A change merged and `release_rule` is `ask-me` | `Release now` | Fast-forwards the deploy branch to that change's merge commit, releasing everything merged before it |
-| | | `Hold for later` | Releases nothing. The change, and the changes the request lists, join the standing request |
-| `Release` | Changes are held ("Release what is waiting") | `Release now` | Releases up to the newest change the request names |
+| | | `Don't release` | Releases nothing. The request closes, and no request follows for the changes it lists. A later release carries them. A request made by an older muster shows `Hold for later` instead: its changes join the standing request |
+| `Release` | Changes are held, for example after a refused release ("Release what is waiting") | `Release now` | Releases up to the newest change the request names |
 | | | `Don't release` | Releases nothing. The request closes and does not come back for those changes. A later release carries them |
 | `Root cause` | The debugger found why a release is not live | `Roll back` | The third choice, listed first, while that release can still be rolled back: reverts it, then releases and checks the revert. Nothing is built |
 | | | `Fix it`, or a typed note | Plans and builds a fix from the root cause |

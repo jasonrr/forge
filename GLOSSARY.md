@@ -48,7 +48,7 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - revising: a send-back reached the agent and no new head was reviewed yet.
 - merging: the engine is merging the pull request.
 - merged: GitHub merged the pull request and it is not released yet.
-- not-released: the human tapped Don't release on the held changes; nobody acts next, and the next release carries it.
+- not-released: the human tapped Don't release on a request that lists the change; nobody acts next, and the next release carries it.
 - releasing: the deploy branch moved and muster follows the deploy.
 - live: the release reached the installs.
 - not-live: the deploy or the live check failed.
