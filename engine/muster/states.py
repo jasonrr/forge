@@ -516,7 +516,8 @@ def quiet_text(last):
 
 
 def sweep(now=None):
-    """Check every run folder once and tell the human of each problem found."""
+    """Check every run folder once and tell the human of each problem found, and of a working run gone quiet (quiet()).
+    A row of orphan, open-agent or quiet ends when the next check no longer finds it."""
     from . import runs  # lazy: see told_path
 
     now = time.time() if now is None else now
@@ -539,6 +540,8 @@ def sweep(now=None):
             if last is not None:  # a row, apart from check(): live() and the heartbeat must not hide it
                 # the stuck notice's key: one hang is one card, whichever of the two is told first
                 problem(directory.name, "quiet", quiet_text(last), key=key(directory.name, "working", "stuck"))
+            elif any(p["kind"] == "quiet" for p in record(directory.name).get("problems") or []):
+                clear(directory.name, "quiet")  # an event came, or the run left working: its row ends
         except Exception as error:  # noqa: BLE001 - one run's check never hides another's
             runs.log(f"{directory.name} state check: {error}")
 

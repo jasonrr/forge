@@ -5,7 +5,7 @@ first two tests show WHY the row was missing, layer by layer: the fix leaves eac
 import os
 import time
 
-from muster import config, files_backend, progress, runs, states, status
+from muster import config, core, files_backend, progress, runs, states, status
 from tests.test_states import board, changed, notices, piped, real_notify  # noqa: F401  (real_notify: fixture)
 from tests.test_status import home  # noqa: F401  (fixture)
 
@@ -120,3 +120,61 @@ def test_a_quiet_run_that_check_calls_stuck_gets_one_card(home, real_notify, mon
     assert [c["key"] for c in notices()] == [f"state:{cid}:stuck:working"]
     assert [c for c in files_backend.cards(config.settings["board"]) if (c["key"] or "").startswith("problem:")] == []
     assert [p["kind"] for p in problem_rows(cid, now)[1]] == ["quiet"]
+
+
+def quiet_rows(cid):
+    """The quiet rows in run.json: status lists no row of an archived run's card, so read the record itself."""
+    return [p for p in states.record(cid).get("problems") or [] if p["kind"] == "quiet"]
+
+
+def quiet_notices(cid):
+    """The quiet row's notice cards: it shares the stuck notice's key (Task 1), and posts no problem:quiet: key."""
+    return [c for c in files_backend.cards(config.settings["board"])
+            if c["key"] == states.key(cid, "working", "stuck") or (c["key"] or "").startswith("problem:quiet:")]
+
+
+def test_the_quiet_row_ends_at_the_next_tool_event(home, monkeypatch):
+    now = time.time()
+    cid = working_quiet_run(now)
+    monkeypatch.setattr(states, "live", lambda *a: True)
+    states.sweep(now)
+    assert len(problem_rows(cid, now)[1]) == 1
+    progress.touch(cid, "tool")  # the command ended: the agent's next tool event
+    states.sweep(time.time())
+    assert problem_rows(cid, time.time())[1] == [] and quiet_rows(cid) == []
+    assert states.key(cid, "working", "stuck") not in states.told(cid)  # a later quiet spell is told again
+
+
+def test_the_quiet_row_ends_when_the_run_leaves_working(home, monkeypatch):
+    now = time.time()
+    cid = working_quiet_run(now, cid="t_6e000002")  # the files board archives only a real card id
+    monkeypatch.setattr(states, "live", lambda *a: False)
+    states.sweep(now)
+    assert len(quiet_rows(cid)) == 1
+    core.kanban("archive", cid)  # the human archived the run card: the run reads gone
+    states.sweep(now)
+    assert quiet_rows(cid) == []
+
+
+def test_the_same_quiet_spell_is_one_row_and_one_notice(home, real_notify, monkeypatch):
+    now = time.time()
+    cid = working_quiet_run(now)
+    monkeypatch.setattr(states, "live", lambda *a: True)
+    states.sweep(now)
+    states.sweep(now + 60)
+    states.sweep(now + 120)
+    assert len(quiet_rows(cid)) == 1 and len(quiet_notices(cid)) == 1
+
+
+def test_a_new_quiet_spell_after_an_event_is_told_again(home, monkeypatch):
+    now = time.time()
+    cid = working_quiet_run(now)
+    monkeypatch.setattr(states, "live", lambda *a: True)
+    states.sweep(now)
+    progress.touch(cid, "tool")
+    states.sweep(time.time())
+    assert quiet_rows(cid) == []
+    later = time.time() + HUNG  # the next command hangs too
+    states.sweep(later)
+    [row] = quiet_rows(cid)
+    assert row["text"] == states.quiet_text(progress.mtimes(cid)["tool"])
