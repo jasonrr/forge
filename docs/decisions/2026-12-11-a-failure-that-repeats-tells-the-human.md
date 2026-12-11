@@ -59,3 +59,4 @@ None. The back-off length (1 hour) is a constant, `BACKOFF`, beside `TRIES`.
 
 ## Deviations
 - T1 commit 0346962 — deviation: none (p3 notes from review: a stale problems.json row after a card gets run.json; substring match of what) — not fixed: none
+- T2 commit 6261b54 — deviation: the archived-run test uses a card off the board instead of core.kanban archive (same branch of the code) — not fixed: none
