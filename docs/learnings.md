@@ -848,3 +848,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - Removing a "this never changes" early return (a merged pull request) turns a one-time read into polling until archive → bound the new read by the fact that makes it useful (the worktree still exists), not by the archive.
 - A test row that pins today's pick (open, else newest) can encode a bug (a closed pull request hiding a merge) → check a pinned order against a decision before keeping it.
+
+## blocked-coder-gets-a-request (PR #516, 2026-12-11)
+
+- Delivery evidence keyed on the sha of the text, with no time bound, is safe for text muster writes (it carries a head or a version) but not for a human's bare words → bound it by the request's creation time whenever the typed text is the human's own.
+- An option label a human might type ("Stop") is read as a tap by `gateway.shape` → give a destructive option a label nobody types as an answer ("Stop the run").
+- An "orchestrator first" hand-off needs a step that reads the orchestrator's answer; after a pipeline's step `finished` nothing does, and a held request is hidden from every channel → check who reads an answer before holding a request for an agent.

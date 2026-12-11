@@ -388,6 +388,11 @@ def flush(args=None):
                 # can still be sent back, so its files are what queues work again.
                 events.drain(directory)
                 adhoc.end_wait(load(card))
+                if load(card).get("blocked_request"):
+                    try:  # a typed answer reaches the pane, a Stop archives the run (#436)
+                        adhoc.answer_blocked(load(card))
+                    except ERRORS as error:
+                        log(f"{card} blocked answer: {error}")
                 if load(card).get("closed") and not pending(card):
                     # A revision whose stop made no review card, or that stopped unfinished. A pull request that conflicts.
                     for look in (adhoc.revised, conflicts.notice):

@@ -86,7 +86,7 @@ Run kinds: **P** a plan, design or bug run (a pipeline run); **R** a role run (`
 | not-live | live | A fix from another run deployed, and the live check passed. |
 | not-live | gone | The human answered Leave it, and the cleanup pass ran. |
 | live, recorded, dismissed, stopped, finished, finished-skipped | gone | The cleanup pass's own rules. |
-| any | gone | The human archived the run card by hand. A live session after that is a problem. |
+| any | gone | The human archived the run card by hand, or answered Stop the run to a blocked coder's question. A live session after that is a problem. |
 
 Any move not in this table is illegal. "By hand" means a change to a run card's status that no step of muster made: Home's Archive button, a `card` command typed in a shell, or the Hermes board. Archive by hand is legal from any state (the last row). Complete or block by hand is illegal while the run is launching, working, asking or deciding-merge: the control for that is Stop. The rules in bold are not true in the code today; they are known holes. One of them is the Root cause question: the code offers Fix it and Leave it, and Leave it does not say whether the human means "later" or "never". The table has the three ends a debug run should have: fix it, record it, dismiss it. The Not live question gets the same two answers in place of its Leave it. Until that issue is fixed, the code's one step `left` reads as dismissed. Another is Stop: the code can stop a run only as the answer to a question it asked (`pipeline.halt`), so a human who wants to stop a working run has only the `card` commands, which freeze it.
 

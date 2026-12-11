@@ -222,10 +222,10 @@ def prompt_seen(directory, payload):
                                                                      "session": payload.get("session_id")}).encode() + b"\n")
 
 
-def seen(directory, sha):
+def seen(directory, sha, since=0):
     from . import events  # lazy: events imports launcher at the top of the module
     events.drain(directory)  # a shut-in pi or omp role's prompt arrives as a file: every wait for evidence takes it
-    return seen_at(directory, sha) is not None
+    return seen_at(directory, sha, since) is not None
 
 
 def other_prompt_since(directory, at, sha):
@@ -245,15 +245,15 @@ def other_prompt_since(directory, at, sha):
     return False
 
 
-def seen_at(directory, sha):
-    """When the UserPromptSubmit hook first saw this prompt (its record's `at`), or None."""
+def seen_at(directory, sha, since=0):
+    """When the UserPromptSubmit hook first saw this prompt at or after `since` (its record's `at`), or None."""
     path = Path(directory) / "prompt-seen.jsonl"
     if not path.is_file():
         return None
     for line in path.read_text().splitlines():
         try:
             record = json.loads(line)
-            if sha and sha in (record.get("sha256"), record.get("inner")):
+            if sha and sha in (record.get("sha256"), record.get("inner")) and record.get("at", 0) >= since:
                 return record.get("at", 0)
         except (ValueError, AttributeError):  # a line torn by a crash, or not a record: not evidence
             continue
