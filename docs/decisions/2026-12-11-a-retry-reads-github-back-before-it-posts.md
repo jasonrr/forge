@@ -56,3 +56,8 @@ env -u MUSTER_PANE "$py" -m pytest -q -p no:cacheprovider tests/test_retry_reads
 ## A note from the run's orchestrator
 
 Follow the report's option (a): a muster marker as the last line of the issue body, and a read-back in `open_issue` before `gh issue create`, like `publish.comment` and `publish.issue_comment`. Read with the issue list (state all, by the publishing login), not search. Run the list read with `bot_env()` so the author is the login that posts. Update the docstrings at `engine/muster/publish.py:243-244` and `engine/muster/pipeline.py:1738-1739`. Move the repro test into `engine/tests/test_pipeline_unfixed.py`.
+
+## Deviations
+
+- T1 commit 0f89edd — deviation: none — not fixed: none
+- T2 commit a5b1c43 — deviation: none — not fixed: none
