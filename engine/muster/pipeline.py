@@ -399,6 +399,16 @@ def _quote(text, limit=8000):
     return "\n".join(f"> {line}" for line in _data(text, limit).splitlines())
 
 
+def _choice_list(options):
+    """The question file's choices: each label alone on its own line, so a line copied whole is a choice, and what
+    the choice does on indented lines under it (none when the description is empty)."""
+    lines = []
+    for o in options:
+        lines.append(f"- {o['label']}")
+        lines += [f"  {line}" for line in o["description"].splitlines() if line.strip()]
+    return "\n".join(lines)
+
+
 def write_question(run, state, n, question):
     """orchestrator/question-<n>.md: what the orchestrator needs to answer one question, every agent-written part
     quoted as data, and the answer file's path (an answer left there by an earlier try is removed)."""
@@ -407,8 +417,10 @@ def write_question(run, state, n, question):
     if os.path.lexists(answer):
         answer.unlink()
     parts = [f"# Question {n}: {question['header']}",
-             f"Write your answer to `{answer}`. Its choice is one of these, word for word, or \"ask\":",
-             "\n".join(f"- {o['label']}: {o['description']}" for o in question["options"]),
+             f"Write your answer to `{answer}`. Its choice is one of these labels, word for word, or \"ask\": "
+             + ", ".join(f"`{o['label']}`" for o in question["options"]) + ". Write the label only, without the "
+             "backticks. The indented text under a label says what the choice does. Never copy it into your choice.",
+             _choice_list(question["options"]),
              "## The question, as the human would read it", _quote(question["text"]),
              f"## Where the run is\n\n{where(state)} (step `{state['step']}`)."]
     if state["step"] in TASK_STEPS and state["at"] < len(state["tasks"]):
