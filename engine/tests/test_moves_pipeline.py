@@ -161,7 +161,7 @@ def test_set_card_ready_unblocks_only_a_blocked_card(monkeypatch, now):
 
 
 def test_at_yolo_the_agent_s_send_back_stores_revising(yship):
-    """#488: deciding-merge > revising, through states.move."""
+    """deciding-merge > revising, through states.move (a row of MOVES)."""
     asked(yship)
     answers(yship, 1, choice="send-back", note="rename x", reason="a name")
     advance(yship)

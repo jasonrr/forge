@@ -125,7 +125,7 @@ def test_a_merge_whose_move_to_merged_finds_the_lock_busy_is_finished_by_the_nex
 
 
 def test_a_merge_its_refusal_check_stops_ends_finished(recommended_run):
-    """#488: merging > finished, through states.move."""
+    """merging > finished, through states.move (a row of MOVES)."""
     recommended_run["gh"].prs[PR]["isDraft"] = True  # made a draft after the review
     req = tap(recommended_run, "merge")
     assert req["status"] == "failed" and recommended_run["gh"].observed == []
@@ -142,7 +142,7 @@ def test_a_merge_that_raises_hands_the_card_back(recommended_run, monkeypatch):
 
 
 def test_a_recover_that_cannot_read_github_ends_finished(merge_cut, monkeypatch):
-    """#488: merging > finished, through states.move."""
+    """merging > finished, through states.move (a row of MOVES)."""
     monkeypatch.setattr(decisions, "view", lambda *a, **k: (_ for _ in ()).throw(core.CommandError("gh: no network")))
     decisions.recover(merge_cut["req"])
     assert decisions.load(merge_cut["req"]["id"])["status"] == "failed"
@@ -157,7 +157,7 @@ def test_a_recover_with_the_pull_request_closed_ends_finished(merge_cut):
 
 
 def test_a_send_back_retried_after_a_failed_delivery_stores_revising(ship, tmp_path, monkeypatch):
-    """#488: finished > revising, through states.move."""
+    """finished > revising, through states.move (a row of MOVES)."""
     finished_run(ship)
     recommend(ship, tmp_path, "send-back", feedback="Rename x.")
     real, refused = decisions.type_prompt, []
