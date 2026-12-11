@@ -744,6 +744,7 @@ def remove(target, fingerprint, times, new, dry):
     """Read everything again, right before removing: any change since the check keeps the workspace. Runs under
     the run's launch lock, so no launch or recover starts in between."""
     name, key, check = target["name"], target["key"], target["check"]
+    run_card = run_card_of(target)
     now, since = times
     held = new.pop(key)
     try:
@@ -785,9 +786,11 @@ def remove(target, fingerprint, times, new, dry):
     except FAILURES as error:
         say(f"{name}: {what} failed: {error}")
         trace(error)
+        states.failed(run_card, "worktree remove", error,
+                      f"fix what git says, or remove {name} by hand; muster tries again each quiet window", tries=1)
         return True
     say(f"{name}: did {what}; branch kept")
-    run_card = run_card_of(target)
+    states.worked(run_card, "worktree remove")
     if run_card:  # the run is finished: the gateway closes its topic, keeping its history
         try:
             conversation.finish(run_card)
@@ -1123,6 +1126,21 @@ def targets(dry=False):
     return found, failed
 
 
+def clear_gone(seen):
+    """A worktree removed by hand is no target any more: its run's "worktree remove" row would stay for ever."""
+    for folder in runs.runs_dir().glob("*"):
+        if folder.name in seen:
+            continue
+        try:
+            with states.lock(folder.name):
+                held = any(p["kind"] == "failing" and "worktree remove" in p["text"]
+                           for p in states.record(folder.name).get("problems") or [])
+            if held:
+                states.clear(folder.name, "failing", "worktree remove")
+        except FAILURES as error:
+            say(f"{folder.name}: row not cleared: {error}")
+
+
 def run_once(dry):
     try:
         old = json.loads(state_path().read_text())
@@ -1141,13 +1159,18 @@ def run_once(dry):
     failed = resolve(dry)  # first: a resolved run's stale requests no longer hold its removal
     found, listing_failed = targets(dry)
     failed = failed or listing_failed
+    seen, stepped_ok = set(), not listing_failed and not dry
     for target in found:
         try:
-            failed = step(target, (quiet_old, new, warned), dry) or failed
+            if step(target, (quiet_old, new, warned), dry):
+                failed, stepped_ok = True, False
         except FAILURES as error:
             say(f"{target['name']}: kept, {error}")
             trace(error)
-            failed = True
+            failed, stepped_ok = True, False
+        seen.add(run_card_of(target))  # after the step: its check fills in the card
+    if stepped_ok:
+        clear_gone(seen)
     failed = settle(dry) or failed
     try:
         state_path().parent.mkdir(parents=True, exist_ok=True)

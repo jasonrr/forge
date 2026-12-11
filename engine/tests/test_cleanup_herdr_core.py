@@ -93,3 +93,30 @@ def test_an_analysis_workspace_closes_only_its_terminal(world, tmp_path):
     assert rec["pane"] not in [t["name"] for t in world.inner.hc.values() if t["state"] == "live"]
     assert world.inner.spaces
     assert any(t["state"] == "live" and t["cwd"] == str(folder) for t in world.inner.hc.values())
+
+
+@pytest.fixture
+def stuck(world, standalone_home, monkeypatch):
+    """herdr-core's `git worktree remove` fails each time, in standalone muster (status reads the files)."""
+    config.load_file()
+    inner = world.run
+
+    def run(argv, env=None, timeout=300):
+        if argv[:2] == ["sh", "-c"] and "worktree remove" in argv[2]:
+            raise core.CommandError("fatal: cannot remove the worktree: busy")
+        return inner(argv, env)
+    monkeypatch.setattr(core, "run", run)
+    return world
+
+
+def test_a_failed_removal_shows_a_row_until_the_worktree_is_gone(stuck):
+    import muster.status as status
+
+    def rows():
+        return [p for p in status.snapshot()["problems"] if p["card"] == stuck.card["card"]]
+
+    window(stuck)
+    assert len(rows()) == 1 and "worktree remove" in rows()[0]["text"]
+    del stuck.inner.worktrees[stuck.path]  # removed by hand
+    assert main([]) == 0
+    assert rows() == []

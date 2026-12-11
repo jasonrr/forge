@@ -252,7 +252,6 @@ def removing(request, tmp_path, monkeypatch):
     return world
 
 
-@fault("new", "a worktree removal that keeps failing is only logged: status shows nothing")
 def test_herdr_core_worktree_removal_fails(removing):
     from tests.test_cleanup import window
 
