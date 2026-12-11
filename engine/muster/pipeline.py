@@ -2503,7 +2503,7 @@ def build_finish(run, state):
     if stored == "merging":  # its own agent chose to merge: merged, or handed back
         to = "merged" if out["merged"] else "recommended"
     elif stored == "deciding-merge" and sendback.state(progress.mtimes(card)) is not None:
-        to = "revising"  # its own agent's send-back reached the coder (#488): no review is due until it revises
+        to = "revising"  # its own agent's send-back reached the coder (deciding-merge > revising): no review is due until it revises
         names.remove("touch")
     move(run, state, to, {**args, "patch": {"step": "finished"}}, [*names, "save_step"])
 

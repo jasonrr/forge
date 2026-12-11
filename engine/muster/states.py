@@ -56,7 +56,7 @@ STATES = [
     row("dismissed", None, None, {"kind": ("P", "D"), "card": ("done",), "step": ("left",)}),
     row("deciding-merge", "agent", 600,
         {"kind": ("P",), "card": ("ready",), "launched": ("yes",), "step": ("build",),
-         "build": ("none", "open", "waiting"), "change": ("none",)}),
+         "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
     row("finished", "coordinator", 3600,
         {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("no",), "change": ("none",)}),
     row("finished-skipped", "human", None,
@@ -106,8 +106,10 @@ MOVES = [
     ("deciding-merge", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
     ("deciding-merge", "merging", "The run's own agent chose to merge."),
     ("deciding-merge", "finished", "The run's own agent gave the choice to the human. After: the run card is done."),
+    ("deciding-merge", "revising", "At yolo the run's own agent sent it back, and the send-back reached the agent. After: the run card is done and the revision is due, with no review touch."),
     ("finished", "recommended", "recommend passed its refusal checks: the pull request is open, not a draft, at the "
                                 "reviewed head."),
+    ("finished", "revising", "A send-back retried after its first delivery failed reached the agent. After: the feedback request is done and the revision is due."),
     ("finished-skipped", "recommended", "The same, and the human asked for it."),
     ("recommended", "merging", "A Merge tap, or the merge rule. The refusal checks run again; GitHub says it can merge."),
     ("recommended", "revising", "A Send back tap. After: the feedback reached the agent."),
@@ -125,6 +127,7 @@ MOVES = [
                           "the change needs activation."),
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "
                                "exists, for a human tap as for the rule (issue #378)."),
+    ("merging", "finished", "A Merge tap its refusal check stopped (the pull request closed, its head moved, a draft), or a recover that cannot read GitHub. After: the build request failed, and no fresh card follows."),
     ("merged", "releasing", "Release now. The commit's CI run passed (issue #379); the move is a fast-forward."),
     ("merged", "not-released", "A Don't release tap on the standing request. After: the change is unreleased and no standing request names it."),
     ("not-released", "releasing", "A later release moved the deploy branch past its commit. After: the change is deploying."),
@@ -473,11 +476,7 @@ def sweep(now=None):
 
 # A move the code makes today that MOVES does not have -> its open issue: move() allows it and records nothing. Started
 # from tests/test_state_walk.py's DIFFERS, which is empty: a move found that has no issue goes to the human, not here.
-DIFFERS_MOVES = {
-    ("merging", "finished"): 488,  # a tap's merge its refusal check stopped, or _recover with GitHub unreadable
-    ("finished", "revising"): 488,  # a send-back retried after its first delivery failed
-    ("deciding-merge", "revising"): 488,  # at yolo, the run's own agent sent it back
-}
+DIFFERS_MOVES = {}
 TRIES = 5  # failed tries of a move before the flush stops replaying it until `muster recover`
 PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread")
 

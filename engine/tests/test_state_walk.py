@@ -1167,6 +1167,27 @@ def test_any_to_gone_by_hand(br):
     assert state_of(br["card"]) == "gone"
 
 
+@walks("merging", "finished")
+def test_merging_to_finished(recommended_run):
+    from tests.test_moves_requests import test_a_merge_its_refusal_check_stops_ends_finished as walk
+
+    walk(recommended_run)
+
+
+@walks("finished", "revising")
+def test_finished_to_revising(ship, tmp_path, monkeypatch):
+    from tests.test_moves_requests import test_a_send_back_retried_after_a_failed_delivery_stores_revising as walk
+
+    walk(ship, tmp_path, monkeypatch)
+
+
+@walks("deciding-merge", "revising")
+def test_deciding_merge_to_revising(yship):
+    from tests.test_moves_pipeline import test_at_yolo_the_agent_s_send_back_stores_revising as walk
+
+    walk(yship)
+
+
 def test_the_walk_saw_who_acts():
     if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
         pytest.skip("SEEN is per process under pytest-xdist")

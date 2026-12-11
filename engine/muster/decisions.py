@@ -1195,7 +1195,7 @@ def given_up(req, why):
 
 
 def not_merged(req, why):
-    """fail() of a tap's merge that will not happen, with no fresh card: the run's move merging > finished (#488)."""
+    """fail() of a tap's merge that will not happen, with no fresh card: the run's move merging > finished."""
     return settled(req, ("answered", "executing"), "failed", {"outcome": redact(" ".join(str(why).split()))[:500]},
                    "finished", merging(req["run_card"]))
 
@@ -1224,7 +1224,7 @@ def _merge(req, boot):
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
         if by_rule or refused:  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
-        else:  # a tap the refusal check stopped: merging > finished (#488)
+        else:  # a tap the refusal check stopped: merging > finished
             not_merged(req, why)
             from . import track  # lazy: track imports decisions lazily too
 
@@ -1567,7 +1567,7 @@ def delivered(req, froms):
     ends, src = [], req.get("source")
     if src and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
         ends = [[src, ["executing"], "done", {"outcome": DELIVERED, "resolved": req.get("resolved")}]]
-    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended", "finished"),  # #488
+    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended", "finished"),  # finished > revising, deciding-merge > revising
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
