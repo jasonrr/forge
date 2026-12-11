@@ -927,7 +927,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 if design_name:
                     run["design"] = f"docs/decisions/{design_name}"
                     (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
-            runs.create(card, run if steps is None else states.start(card, {**run, "pipeline_state": steps}))
+            # A role run is stored from its launch, as a pipeline is: adopt is only for a run live at a deploy
+            runs.create(card, states.start(card, {**run, "pipeline_state": steps}) if steps is not None
+                        else states.start(card, run) if role else run)
             (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
         step = "subscribe"
         try:
@@ -941,6 +943,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 run = {**runs.load(card), "state": run.get("state")}  # the launch's outcome, which run.json does not keep
             else:
                 run = relaunch(run, text)
+                if run.get("launched"):  # stored working only once the records read it, as for a pipeline
+                    states.move(card, "working")
         except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
             step = run["launch"].get("phase") or step if step == "launch" else step
             reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
@@ -1152,7 +1156,9 @@ def recover(card, resend=False, adopt=False, state=None):
             step = "launch"
             text = caller_brief(directory)
             run = relaunch(run, text)
-            if status == "blocked":
+            if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
+                states.move(card, "working", {"status": "ready"}, ["set_card"])
+            elif status == "blocked":
                 core.kanban("unblock", card)  # once: recover never blocks again (report_failure)
     except runs.ERRORS as error:
         if step == "launch":
