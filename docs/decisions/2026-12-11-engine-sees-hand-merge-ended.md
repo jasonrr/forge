@@ -23,3 +23,8 @@ The human's decisions (2026-12-11, through the coordinator):
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit fa5fe45 — deviation: no second walk from deciding-merge > stopped and merging not cleared in note_merged: that move is in NOT_WALKED (no stop control yet, #386), so no stopped run keeps merging today; the stopped fixture already had its pull request — not fixed: none
+- T2 commit 3ea4b47 — deviation: none (write_state takes the lock itself, so the test calls it bare) — not fixed: none
