@@ -15,6 +15,14 @@ from tests.test_pipeline_loop import PR, advance, answer, closed, requests, run,
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
+ROOT_OPTIONS = [{"label": "Fix it", "description": "Muster plans a fix from this cause, builds it and opens a pull "
+                                                  "request. You approve the cause, not the plan. To add a note for "
+                                                  "the fix, type it instead of tapping."},
+                {"label": "Leave it", "description": "End here. Nothing is built."},
+                {"label": "Merge", "description": ""}]
+SEEN = ("the answer's choice 'Fix it: Muster plans a fix from this cause, builds it and opens a pull request. "
+        "You approve the\u2026' is not one of the choices")
+
 
 def handed_up(p, req):
     got = decisions.load(req["id"])
@@ -276,3 +284,24 @@ def test_the_cap_cuts_at_any_whitespace_and_redaction_never_cuts_silently(tmp_pa
         f.write_text(json.dumps({"choice": "ask", "note": note_text}))
         got = pipeline.read_answer(f, ["Retry"])[0]["note"]
         assert got.endswith("then do not merge")
+
+
+def test_a_label_copied_with_backticks_or_its_description_is_that_choice(tmp_path):
+    labels = [o["label"] for o in ROOT_OPTIONS]
+    f = tmp_path / "a.json"
+
+    def read(choice, choices=labels):
+        f.write_text(json.dumps({"choice": choice, "reason": "r"}))
+        return pipeline.read_answer(f, choices)
+
+    old = f"Fix it: {ROOT_OPTIONS[0]['description']}"  # the line the old question file showed, copied whole
+    assert read(old)[0]["choice"] == "Fix it"
+    assert read(old, ["Leave it"]) == (None, SEEN)  # only a listed label is taken: the report's exact refusal
+    for label in labels:
+        assert read(f"`{label}`")[0]["choice"] == label  # copied from the sentence that names the labels
+        assert read(f"`{label}`: what it does")[0]["choice"] == label
+    assert read("`ask`")[0]["choice"] == "ask"
+    for wrong in ("fix it: x", "Fix it:x", "Fix it x", "``", "`Fix it", "Fix it`", "``Fix it``", "Fix: it"):
+        assert read(wrong)[0] is None, wrong  # case-sensitive, and the ": " or one whole pair of backticks
+    assert read("A: B: c", ["A", "A: B"]) == (None, "the answer's choice 'A: B: c' is not one of the choices")
+    assert read("A: B", ["A", "A: B"])[0]["choice"] == "A: B"  # an exact label wins over a prefix
