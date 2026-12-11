@@ -749,6 +749,15 @@ test("a new worktree on a reused branch name is not the old run's: no run, no me
   const older = track(merged, { ...oldRun, worktreeOwn: null }); // an engine older than worktree_own: today's rules, unchanged
   assert.equal(older.run.card, "t_old"); assert.equal(older.merged, true);
 });
+test("a disowned run with no pr of its own still disowns the merged pull request on its branch (#504)", () => {
+  const path = "/wt/forge/feat-x", url = "https://github.com/o/r/pull/9", merged = Date.parse("2026-12-01T10:00:00Z") / 1000;
+  const run = { backend: "files", card: "t_old", repo: "o/r", clone: "/r", branch: "feat/x", worktree: path, kind: "full-access", state: "merged", runState: "merged",
+    actor: null, why: "merged", text: "", pr: null, title: "X", at: merged + 3600, release: null, worktreeOwn: false };
+  const pr = { id: "PR_9", number: 9, url, state: "MERGED", headRefName: "feat/x", mergedAt: new Date(merged * 1000).toISOString(), body: "", title: "X" };
+  const t = tracks({ worktrees: [{ path: "/r", branch: "main", main: true }, { path, branch: "feat/x", main: false }], prs: [pr], runs: [run], requests: [], agents: [],
+    ages: { [path]: merged }, ahead: { [path]: 0 }, now: merged * 1000 + 86400000, root: "/r", nwo: "o/r" })[0];
+  assert.equal(t.run, null); assert.equal(t.pr, null); assert.equal(t.merged, false); assert.notEqual(nextStep(t).kind, "remove");
+});
 test("runLive: a run whose agent is or may be at work owns its worktree; ended, turn, reviewed and finished do not", () => {
   for (const state of ["working", "quiet", "launched", "waiting"]) assert.equal(runLive({ state, blocked: null }), true, state);
   for (const state of ["ended", "turn", "reviewed", "finished"]) assert.equal(runLive({ state, blocked: null }), false, state);
