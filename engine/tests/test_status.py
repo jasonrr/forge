@@ -187,7 +187,7 @@ def files_world(monkeypatch):
     card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
          comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
     full_access_run(FULL)
-    from muster import states  # a worktree removal that failed, for a card with no run record: the top-level problems row
+    # a worktree removal that failed, for a card with no run record: the top-level problems row
     states.failed("t_e0f1a2b3", "worktree remove", "fatal: cannot remove the worktree: busy",
                   "fix what git says, or remove /r/wt/old by hand; muster tries again each quiet window", tries=1)
     return status.snapshot(time.time())
