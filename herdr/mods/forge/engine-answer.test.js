@@ -12,7 +12,7 @@
 // - actor human: the row's title and words do not say "no question open" or "nothing to decide";
 // - a case's own check, when it has one.
 //
-// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 12.
+// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 13.
 //
 // Table 1: cases
 //
@@ -36,6 +36,7 @@
 // | merged run, gh fails, no worktree: Done from the engine              | agrees  | #415  |
 // | merged run, its bot pull request in no list: one row, on the worktree | agrees  | -     |
 // | a new worktree on a reused branch name: the old merged run does not claim it | agrees | #504 |
+// | an old-builder run, its bot pull request merged, no worktree: not under In progress | agrees | #501 |
 // | working, the engine reports a failure on its card: a row under Needs you | agrees | -  |
 //
 // Table 2 (line numbers as on main before this change, commit 72c324a): each place in model.js and load.js that decided a group or a merged state for an engine run from the
@@ -145,6 +146,14 @@ hand("a new worktree on a reused branch name: the old merged run does not claim 
     assert.notEqual(nextStep(tree[0].item).kind, "remove");
   });
 
+hand("an old-builder run, its bot pull request merged, no worktree: not under In progress (#501)",
+  { card: "t_h13", branch: "muster/70", state: "finished", text: "✅ Finished · PR #70 merged", run_state: null, actor: null, why: null, pr: pr(70).url, title: "Change 70", locked_in: false, updated_at: Math.floor(Date.now() / 1000) },
+  { prs: [] },
+  ({ lane, all }) => {
+    assert.equal(lane, "hidden"); // Home's own rule for a run with no run state: a settled run with no request draws no row of its own
+    assert.ok(!all.some((x) => x.lane === "flight" && x.item.run?.card === "t_h13"));
+  });
+
 hand("working, the engine reports a failure on its card: one row under Needs you",
   { card: "t_h11", branch: "feat/problem", state: "working:1:1796029000", text: "working", run_state: "working", actor: "engine", why: "the engine works on it", pr: pr(66).url, title: "Change 66" },
   { worktree: true, prs: [pr(66, { headRefName: "feat/problem" })],
@@ -157,7 +166,7 @@ hand("working, the engine reports a failure on its card: one row under Needs you
     assert.ok(rows[0].row.meta.includes("gh tick keeps failing: HTTP 502; check `gh auth status` and GitHub; muster tries again each hour"));
   });
 
-test("the walk holds at most 19 cases", () => assert.ok(CASES.length <= 19, String(CASES.length)));
+test("the walk holds at most 20 cases", () => assert.ok(CASES.length <= 20, String(CASES.length)));
 
 for (const c of CASES) {
   test(`engine answer: ${c.name}`, async () => {

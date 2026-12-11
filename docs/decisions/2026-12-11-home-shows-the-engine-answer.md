@@ -38,7 +38,7 @@ Issues: Closes #415, #416, #427, #428, #430. #425 and #426: the walk already agr
 
 - An engine record or new status key: not needed; `run_state`, `actor`, `why`, `pr`, `title`, `release` already hold it.
 - A shared cache service (#340): out of scope.
-- A run with no run state (the old builder, Hermes runs like `t_220`): keeps Home's rules but loses `runMerged`. Its worktree still reads merged from the repo's merged PR list; only a Done row with no worktree for its bot-made PR is lost. Phase 8 deletes the old builder.
+- A run with no run state (the old builder, Hermes runs like `t_220`): keeps Home's rules but loses `runMerged`. Its worktree still reads merged from the repo's merged PR list. Since #501, cleanup records the merge of a done run that has no conversation file too, so the engine prints `finished` · "PR #N merged" for it and Home no longer draws it under In progress (walk case #501). Home still draws no Done row for its bot-made PR when it has no worktree: Home's merged searches list only the human's own pull requests (`--author @me`). Phase 8 deletes the old builder.
 - `release.json t_rel1` (open release request, no run state) stays Home's own rule: no run state.
 - Up to 10 minutes before the engine sees a hand merge of a run older than an hour: the engine's cadence, not Home's to fix.
 
