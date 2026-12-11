@@ -418,9 +418,10 @@ def check(card, board, now, requests=None, confirm=True):
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
-    elif state == "gone" and confirm and age >= SETTLE and (
-            key(card, state, "open-agent") in told(card) or live(rec["run"], rec["pipeline"], False)):
-        problem = "open-agent"  # once told it stays, without another read of the multiplexer
+    elif state == "gone" and confirm:
+        told_ = key(card, state, "open-agent") in told(card)  # a told row never waits for the age again: no flap
+        if (age >= SETTLE or told_) and live(rec["run"], rec["pipeline"], told_):  # unknown keeps a told row
+            problem = "open-agent"
     return state, actor, problem, found, age
 
 
@@ -458,6 +459,8 @@ def notify(card, run, state, problem, facts, age):
                            "The run card is archived and an agent of this run still works. Close its terminal."),
         }[problem]
         k = key(card, state, problem)
+        if problem in ("orphan", "open-agent"):  # a run problem: status shows it where the notice card reaches no one
+            return record_problem(card, problem, f"{title}. {line}", key=k)
         if k in told(card):
             return
         worktree = (run or {}).get("worktree") or "none"
@@ -499,6 +502,9 @@ def sweep(now=None):
                 except FileNotFoundError:
                     run = None
                 notify(directory.name, run, got[0], got[2], got[3], got[4])
+            for kind in ("orphan", "open-agent"):  # the next check no longer finds it: its row ends
+                if (not got or got[2] != kind) and any(p["kind"] == kind for p in record(directory.name).get("problems") or []):
+                    clear(directory.name, kind)
         except Exception as error:  # noqa: BLE001 - one run's check never hides another's
             runs.log(f"{directory.name} state check: {error}")
 
@@ -726,6 +732,9 @@ def problem(card, kind, text, redo=None, key=None):
             from . import core
 
             core.log("states", f"{card} {kind}: {error}")
+
+
+record_problem = problem  # notify() has a parameter named problem
 
 
 def clear(card, kind, part=""):

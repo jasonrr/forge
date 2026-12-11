@@ -44,6 +44,7 @@ What each probe saw, in 10 passes:
 """
 import argparse
 import json
+import time
 
 import pytest
 
@@ -301,7 +302,6 @@ def orphan(board, clone, srt, tmp_path, monkeypatch):
     return p
 
 
-@fault("new", "standalone status never shows the orphan notice: the run has no run.json and the notice card is done")
 def test_orphan_notice_in_standalone(orphan):
     flush()
     if [a[2] for a in orphan["posts"]] != [f"state:{orphan['card']}:orphan"]:  # the check found it, once
@@ -323,12 +323,41 @@ def open_agent(pipe, monkeypatch):
     return pipe
 
 
-@fault("new", "standalone status never shows the open-agent notice: the run card is archived and the notice card is done")
 def test_open_agent_notice_in_standalone(open_agent):
     flush()
     if [a[2] for a in open_agent["posts"] if a[2].startswith("state:")] != [f"state:{open_agent['card']}:open-agent"]:  # once
         raise RuntimeError(f"the state check did not post the open-agent notice once: {open_agent['posts']}")
     told(open_agent["card"], "an agent is still open", len(open_agent["posts"]))
+
+
+def rows(card, kind):
+    return [p for p in status.snapshot()["problems"] if p["card"] == card and p["kind"] == kind]
+
+
+def test_orphan_row_ends_with_the_orphan(orphan):
+    states.sweep()
+    assert rows(orphan["card"], "orphan")
+    core.save_json(runs.run_dir(orphan["card"]) / "run.json", {"pipeline": True, "repo": "r"})
+    states.sweep()
+    assert not rows(orphan["card"], "orphan")
+
+
+def test_open_agent_row_ends_when_the_agent_stops(open_agent):
+    from tests.test_pipeline_loop import agents
+
+    states.sweep()
+    assert rows(open_agent["card"], "open-agent")
+    agents(open_agent, "idle")
+    states.sweep()
+    assert not rows(open_agent["card"], "open-agent")
+
+
+def test_open_agent_row_does_not_flap(open_agent, monkeypatch):
+    monkeypatch.setattr(states, "SETTLE", 120)
+    card = open_agent["card"]
+    states.record_problem(card, "open-agent", "x", key=f"state:{card}:open-agent")
+    states.sweep(now=time.time() + 10)
+    assert rows(card, "open-agent")
 
 
 # -- a hold reminder whose read-back fails ---------------------------------------------------------------------------------
