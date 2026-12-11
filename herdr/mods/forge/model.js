@@ -196,7 +196,8 @@ export function runs(status, backend) {
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
   }));
   const needed = list(status.reviews).filter((v) => v?.kind === "design-needed" && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "" }));
-  return { ok: true, runs: rs, requests: qs, needed };
+  const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
+  return { ok: true, runs: rs, requests: qs, needed, problems };
 }
 // MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files?, hermes? }. null: no backend is configured here.
 // Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps that
@@ -220,7 +221,7 @@ export function musterEntry(out, prev = null) {
 // read-only and starts nothing from Home. null: none answered.
 export function musterView(entry) {
   const ok = BACKENDS.filter((b) => entry?.[b]?.ok);
-  return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
+  return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), problems: ok.flatMap((b) => entry[b].problems ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
 // Each configured backend whose last read failed, for the health indicator. A person reads these, so they name what failed, not the product.
 export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `${b === "hermes" ? "run start through Hermes" : "run start"}: ${entry[b].error}`);
@@ -514,6 +515,10 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     items.needs.push({ needed: v, repo: v.repo.split("/").pop(), root: at?.root ?? null, on: m || null, agents: [], issues: [v.issue], at: 0 });
     taken.add(`${at?.nwo ?? v.repo}#${v.issue}`.toLowerCase()); // its Up-next row would be the same issue twice
   }
+  for (const [m, st] of Object.entries(muster ?? {})) for (const p of st?.problems ?? []) { // a failure the engine reports: its own words, no filter; the run may be gone (an orphan)
+    const r = st.runs?.find((x) => x.card === p.card), here = repos.find((x) => (x.on ?? "") === m && x.root === r?.clone);
+    items.needs.push({ problem: p, run: undefined, title: r?.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
+  }
   const seen = new Set();
   for (const [i, isPaused] of [...paused.filter((i) => pausedBranch(i) !== null).map((i) => [i, true]), ...assigned.map((i) => [i, false])]) { // a paused-list row with no Branch line is not paused: only `assigned` can show it, as an ordinary row
     const nwo = i.repository?.nameWithOwner, key = `${nwo}#${i.number}`;
@@ -556,6 +561,7 @@ export const askKey = (open, card, rows) => (!open || open === "rail" || !card |
 export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
   if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta("needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
+  if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), url: null };
   if (lane === "planned") {
     const i = it.issue;
     return { key: `planned:${i.repository?.nameWithOwner ?? it.repo}#${i.number}`, lane, dense: true, tone: "idle", icon: "circle-dashed", ref: `#${i.number}`, title: i.title, meta: meta(it.paused ? "paused" : null, age(it.at, now)), url: i.url ?? null };

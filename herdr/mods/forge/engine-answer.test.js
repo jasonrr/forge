@@ -12,7 +12,7 @@
 // - actor human: the row's title and words do not say "no question open" or "nothing to decide";
 // - a case's own check, when it has one.
 //
-// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 10.
+// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 11.
 //
 // Table 1: cases
 //
@@ -35,6 +35,7 @@
 // | merged run, its worktree's PR list still open: the track is merged   | agrees  | #416  |
 // | merged run, gh fails, no worktree: Done from the engine              | agrees  | #415  |
 // | merged run, its bot pull request in no list: one row, on the worktree | agrees  | -     |
+// | working, the engine reports a failure on its card: a row under Needs you | agrees | -  |
 //
 // Table 2 (line numbers as on main before this change, commit 72c324a): each place in model.js and load.js that decided a group or a merged state for an engine run from the
 // pull request, the terminal or a cache. "Deleted for a covered run" means: Home takes the engine's actor, words and
@@ -76,10 +77,12 @@ async function place({ status, card, branch, worktree = false, prs = [], ghFails
   const worktrees = [{ path: ROOT, branch: "main", main: true }, ...(worktree ? [{ path: `${ROOT}/wt/${branch.split("/").pop()}`, branch, main: false }] : [])];
   L.repos = [{ root: ROOT, on: null, error: null, data: { ...emptyData(), worktrees, prs, nwo: NWO } }];
   L.found = { assigned: [], paused: [], merged: [] };
+  const all = [];
   for (const g of L.homeModel()) for (const it of g.items) {
-    if (it.run?.card === card || (worktree && it.branch === branch && it.path)) return { lane: g.key, row: homeRow(g.key, it, Date.now()), item: it };
+    all.push({ lane: g.key, item: it, row: homeRow(g.key, it, Date.now()) });
+    if (it.run?.card === card || (worktree && it.branch === branch && it.path)) return { lane: g.key, row: homeRow(g.key, it, Date.now()), item: it, all };
   }
-  return { lane: "hidden", row: null, item: null };
+  return { lane: "hidden", row: null, item: null, all };
 }
 
 const FIXTURES = [["files.json", "t_ad4cb79d"], ["files.json", "t_c0b1c2d3"], ["files.json", "t_f0a1b2c3"], ["hermes.json", "t_220"],
@@ -90,8 +93,8 @@ const CASES = FIXTURES.map(([file, card]) => {
   return { name: `${file} ${card}: ${r.state}`, world: { status, card, branch: r.branch }, actor: r.actor, ownRule: card === "t_rel1" }; // t_rel1: an open release request and no run state, so Home's own rule puts it under Needs you
 });
 
-const hand = (name, r, { requests = [], ...world } = {}, check) => CASES.push({ name, check, actor: r.actor,
-  world: { status: { api: 3, backend: "files", runs: [run(r)], requests, reviews: [], blocked: [] }, card: r.card, branch: r.branch, ...world } });
+const hand = (name, r, { requests = [], problems = [], ...world } = {}, check) => CASES.push({ name, check, actor: r.actor,
+  world: { status: { api: 3, backend: "files", runs: [run(r)], requests, reviews: [], blocked: [], problems }, card: r.card, branch: r.branch, ...world } });
 
 hand("finished, nobody acts, its pull request open and not a draft",
   { card: "t_h1", branch: "feat/left-open", state: "finished:open", text: "PR #56 open · nothing to decide", run_state: "finished", actor: null, why: "finished, nothing to decide", pr: pr(56).url },
@@ -131,11 +134,23 @@ hand("merged run, its bot pull request in no list: one row, on the worktree",
   { worktree: true, prs: [] },
   ({ lane, item }) => { assert.equal(lane, "done"); assert.ok(item.path); assert.equal(item.merged, true); });
 
-test("the walk holds at most 17 cases", () => assert.ok(CASES.length <= 17, String(CASES.length)));
+hand("working, the engine reports a failure on its card: one row under Needs you",
+  { card: "t_h11", branch: "feat/problem", state: "working:1:1796029000", text: "working", run_state: "working", actor: "engine", why: "the engine works on it", pr: pr(66).url, title: "Change 66" },
+  { worktree: true, prs: [pr(66, { headRefName: "feat/problem" })],
+    problems: [{ card: "t_h11", kind: "failing", text: "gh tick keeps failing: HTTP 502; check `gh auth status` and GitHub; muster tries again each hour", at: 1796029000 }] },
+  ({ all }) => {
+    const rows = all.filter((x) => x.item.problem);
+    assert.equal(rows.length, 1);
+    assert.equal(rows[0].lane, "needs");
+    assert.equal(rows[0].row.title, "Change 66");
+    assert.ok(rows[0].row.meta.includes("gh tick keeps failing: HTTP 502; check `gh auth status` and GitHub; muster tries again each hour"));
+  });
+
+test("the walk holds at most 18 cases", () => assert.ok(CASES.length <= 18, String(CASES.length)));
 
 for (const c of CASES) {
   test(`engine answer: ${c.name}`, async () => {
-    const { lane, row, item } = await place(c.world);
+    const { lane, row, item, all } = await place(c.world);
     if (c.actor === "human") {
       assert.equal(lane, "needs", `actor human, Home lane ${lane}`);
       const words = `${row.title} · ${row.meta}`;
@@ -143,6 +158,6 @@ for (const c of CASES) {
     } else if (!c.ownRule) { // no run state: Home's own rule, by design docs/decisions/2026-12-11-home-shows-the-engine-answer.md
       assert.notEqual(lane, "needs", `actor ${c.actor}, Home lane needs: ${row?.meta}`);
     }
-    c.check?.({ lane, item });
+    c.check?.({ lane, item, all });
   });
 }

@@ -840,3 +840,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## engine-sees-hand-merge-ended (PR #508, 2026-12-11)
 
 - A plan step conditional on a move that `tests/test_state_walk.py` lists in `NOT_WALKED` (here `deciding-merge > stopped`, #386) is moot → check `NOT_WALKED` while planning and drop the step, instead of leaving the coder to find it.
+## home-shows-engine-problems (PR #507, 2026-12-11)
+
+- A contract fixture under engine/tests/contract/status/ is checked against what the engine really prints (test_contract.py, from test_status.py's worlds) → a value added by hand to a fixture fails the engine suite; make the world print it.
