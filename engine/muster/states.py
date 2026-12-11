@@ -490,8 +490,34 @@ def board():
             for card, _, status, _, kind in hermes_private.task_rows(core.board_db())}
 
 
+QUIET_EVENTS = ("tool", "stop", "prompt")  # the agent's own events; never beat: a pi/omp heartbeat goes on while a command hangs
+
+
+def quiet(card, got, now):
+    """The time of the run's last tool, turn end or prompt when the run reads working and that time is progress.QUIET s
+    or more ago, else None. got: check()'s tuple. It reads neither the heartbeat nor the multiplexer: a hung command
+    keeps both busy (design docs/decisions/2026-12-11-a-quiet-working-run-tells-the-human.md). A conflict or debugger
+    run is left out, as check() leaves it (issue #387)."""
+    from . import progress  # lazy: see told_path
+
+    if not got or got[0] != "working" or (got[3] or {}).get("kind") in ("C", "D"):
+        return None
+    times = progress.mtimes(card)
+    last = max((times[k] for k in QUIET_EVENTS if k in times), default=None)
+    return last if last is not None and now - last >= progress.QUIET else None
+
+
+def quiet_text(last):
+    """The quiet row's text. It names no age, so the same quiet spell keeps one row and one notice card."""
+    from . import progress  # lazy: see told_path
+
+    return (f"working, but no tool event, turn end or prompt since {progress.hm(last)} "
+            f"({progress.QUIET // 60} min or more): a command may hang. Look at the agent's terminal.")
+
+
 def sweep(now=None):
-    """Check every run folder once and tell the human of each problem found."""
+    """Check every run folder once and tell the human of each problem found, and of a working run gone quiet (quiet()).
+    A row of orphan, open-agent or quiet ends when the next check no longer finds it."""
     from . import runs  # lazy: see told_path
 
     now = time.time() if now is None else now
@@ -510,6 +536,12 @@ def sweep(now=None):
             for kind in ("orphan", "open-agent"):  # the next check no longer finds it: its row ends
                 if (not got or got[2] != kind) and any(p["kind"] == kind for p in record(directory.name).get("problems") or []):
                     clear(directory.name, kind)
+            last = quiet(directory.name, got, now)
+            if last is not None:  # a row, apart from check(): live() and the heartbeat must not hide it
+                # the stuck notice's key: one hang is one card, whichever of the two is told first
+                problem(directory.name, "quiet", quiet_text(last), key=key(directory.name, "working", "stuck"))
+            elif any(p["kind"] == "quiet" for p in record(directory.name).get("problems") or []):
+                clear(directory.name, "quiet")  # an event came, or the run left working: its row ends
         except Exception as error:  # noqa: BLE001 - one run's check never hides another's
             runs.log(f"{directory.name} state check: {error}")
 
@@ -519,7 +551,7 @@ def sweep(now=None):
 DIFFERS_MOVES = {}
 TRIES = 5  # failed tries of one outside command (or of a move) before the human is told and the command backs off
 BACKOFF = 3600  # seconds a command that failed TRIES times is left alone
-PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread", "orphan", "open-agent")
+PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread", "orphan", "open-agent", "quiet")
 
 
 def lock(card, wait=0):
