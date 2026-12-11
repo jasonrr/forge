@@ -634,12 +634,6 @@ def exists(card):
 def save(card, state):
     """The steps record into run.json. The caller holds the run's launch lock."""
     runs.save_steps(card, state)
-    copy(card, state)
-
-
-def copy(card, state):
-    # ponytail: copy for going back to the old code; removed when the stored state becomes the truth (#388)
-    core.save_json(runs.run_dir(card) / "pipeline.json", state)
 
 
 def new_state(tasks, design=None, bug=None):

@@ -718,7 +718,7 @@ def take(card, folder, name):
     """One event file, claimed by unlinking it (a second drain finds it gone), fed to adhoc.handle with its payload
     rebuilt from WALLED: hook_event_name, a UserPromptSubmit's prompt, a session end's reason as quit or clear.
     A UserPromptSubmit ends the requests asked before the time in its name (bridge.settle), not one asked since.
-    It never ends the question the pipeline holds (pipeline.json's request), because the file is the role's word, so on
+    It never ends the question the pipeline holds (run.json's pipeline_state request), because the file is the role's word, so on
     pi and omp a person who types into the pane does not end a pipeline stop question; they tap a button.
     Returns (event, reason) when fed, else None. Every descriptor it opens is closed, whatever the entry is; a folder
     is removed when it is empty and left otherwise."""

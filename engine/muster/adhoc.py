@@ -916,8 +916,6 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                     run["design"] = f"docs/decisions/{design_name}"
                     (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
             runs.create(card, run if steps is None else states.start(card, {**run, "pipeline_state": steps}))
-            if steps is not None:
-                pipeline.copy(card, steps)
             (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
         step = "subscribe"
         try:

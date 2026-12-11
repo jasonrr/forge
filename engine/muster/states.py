@@ -1,8 +1,7 @@
 """states: the one table of the states a Sandboxed run can be in (design docs/decisions/2026-12-07-one-run-state.md).
 STATES and MOVES say what should be legal, not what the code does today: where the code differs there is an issue, named
-in a comment on the line that differs. A run's state is worked out from its records each time (name() is pure), and
-since docs/decisions/2026-12-10-one-stored-run-state.md also stored in run.json's "state", which move() alone changes.
-Nothing here repairs or stops a run."""
+in a comment on the line that differs. A run's state is stored in run.json's "state", and move() is its one writer. name() reads the state from the records
+each time; it is the check (settle, sweep), and a difference is a run problem."""
 import contextlib
 import json
 import time
@@ -80,8 +79,8 @@ STATES = [
 MERGED_OUTSIDE = ("The pull request was merged outside muster (states.outside reads GitHub). After: its open build request is "
                   "stale and a done one reads merged.")
 
-# (from, to, the rule: when the move is allowed and what is true after it). A move that is not here is illegal.
-# The live check does not check moves: that needs a stored last state (issue #388). Tests and the manual read this.
+# (from, to, the rule: when the move is allowed and what is true after it). A move that is not here is illegal: move()
+# refuses it and records a run problem. Each row has a walk in tests/test_state_walk.py.
 MOVES = [
     ("launching", "working", "The brief reached the agent. After: launched is saved."),
     ("launching", "launch-failed", "The launch raised. After: the run card is blocked, kind capability."),
