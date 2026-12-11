@@ -397,11 +397,10 @@ def obsolete(req):
                 reading(req, pr)
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as caught:  # an unsaved reading must not end the request
                 core.log("decisions", f"{req['id']}: checks not saved: {caught}")
-        from . import states  # lazy: states imports this module's neighbours
 
-        if why and " is CLOSED" in why and (states.stored(req["run_card"]) or {}).get("name") is not None:
+        if why and closed(req, why):
             # the human's decision (2026-12-10, closed: A): states.outside tells the human; a reopened pull request makes
-            # the card work again, and a tap meanwhile is refused by the merge's refusal check (merging > finished)
+            # the card work again, and a tap meanwhile is refused with a fresh card (merging > recommended)
             core.log("decisions", f"{req['id']}: pull request closed, build card kept open")
             return None
         return why
@@ -1182,7 +1181,8 @@ def _feedback_from_build(req, boot=""):
             fail(req["id"], f"GitHub could not confirm the pull request ({caught}). Nothing was sent; a fresh card "
                             "follows below to try again")
             return
-        if closed(req, why):  # closed: A, as a merge: the card stays, and works again when it is reopened
+        if closed(req, why) and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
+            # closed: A, as a merge: the card stays, and works again when it is reopened (a run that moved on: as before)
             fresh(req)
             fail(req["id"], f"{why}: reopen the pull request or archive the run. Nothing was sent; a fresh card "
                             "follows below")
@@ -1246,7 +1246,7 @@ def _merge(req, boot):
     def stop(why, refused=False):  # nobody saw a request the rule answered: its failure comes back as a fresh card
         if closed(req, why):
             why = f"{why}: reopen the pull request or archive the run"
-        if by_rule or refused or closed(req, why):  # GitHub refusing a tap, or its answer unread (states.py: merging -> recommended). A Full access run's dead pull request (not open, moved, draft) gets no card
+        if by_rule or refused or closed(req, why):  # GitHub refusing a tap, its answer unread, or a run's own pull request closed outside muster (closed: A): merging -> recommended. A Full access run (no stored state) whose pull request is dead (not open, moved, draft) gets no card
             handed_back(req, why, "Not merged by itself" if by_rule else "Not merged")
         else:  # a tap the refusal check stopped: merging > finished
             not_merged(req, why)
