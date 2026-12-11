@@ -75,12 +75,12 @@ def end_request(card, args, n):
 
 @effect("checked")
 def make_request(card, args, n):
-    """decisions.create(args["request"] without its "kind"), id decisions.move_rid(card, n), so a replay finds the first. With
+    """decisions.create(args["request"] without its "kind"), id decisions.move_rid(card, n), so a replay finds the first. With no move (n 0), args "rid" when given (decisions.settled), so a second mover finds the first card. With
     "save_as", its id goes into that key of the steps record."""
     from . import decisions  # lazy: see the module docstring
 
     fields = dict(args["request"])
-    req = decisions.create(fields.pop("kind"), card, rid=decisions.move_rid(card, n) if n else None, **fields)
+    req = decisions.create(fields.pop("kind"), card, rid=decisions.move_rid(card, n) if n else args.get("rid"), **fields)
     if args.get("save_as"):
         save_step(card, {"patch": {args["save_as"]: req["id"]}}, n)
 

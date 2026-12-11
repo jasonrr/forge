@@ -806,6 +806,7 @@ def settled(req, froms, end, fields, to, when, args=None, names=(), wait=SETTLE_
     if unrecorded:  # a crash between the two must leave the new card, not nothing: its request is found executing again
         if load(req["id"])["status"] not in froms:
             return False
+        args = {**(args or {}), "rid": move_rid(card, f"r{req['id']}")}  # a second mover makes the same card (#490)
         for name in names:
             states.EFFECTS[name][1](card, args or {}, 0)
     if not transition(req["id"], froms, end, **fields)[1]:

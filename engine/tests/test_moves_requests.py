@@ -7,6 +7,7 @@ import muster.decisions as decisions
 import muster.launcher as launcher
 import muster.release as release
 import muster.runs as runs
+import muster.states as states
 from tests import steps
 from tests.test_crash_walk import merge_cut  # noqa: F401 - fixture
 from tests.test_moves_pipeline import same
@@ -175,3 +176,18 @@ def test_a_send_back_retried_after_a_failed_delivery_stores_revising(ship, tmp_p
     decisions.execute(retry["id"])
     assert decisions.load(retry["id"])["status"] == "done"
     assert same(ship["card"]) == "revising"
+
+
+def test_two_movers_of_a_run_with_no_stored_state_make_one_card(recommended_run, monkeypatch):
+    """#490: both movers read the request open and run the effects; the second finds the first one's card."""
+    card = recommended_run["card"]
+    with states.lock(card):
+        runs.save_key(card, "state", "launched")  # an old run: its state is a launch outcome string, stored() is None
+    [req] = [r for r in decisions.for_run_card(card, "build") if r["status"] == "open"]
+    fresh = {"request": decisions.fresh_request(req, "a test")}
+    real = decisions.transition
+    monkeypatch.setattr(decisions, "transition", lambda *a, **k: (decisions.load(req["id"]), False))  # the other mover won
+    decisions.settled(req, ("open",), "failed", {"outcome": "x"}, "finished", ("recommended",), fresh, ["make_request"])
+    monkeypatch.setattr(decisions, "transition", real)
+    decisions.settled(req, ("open",), "failed", {"outcome": "x"}, "finished", ("recommended",), fresh, ["make_request"])
+    assert len([r for r in decisions.for_run_card(card, "build") if r["status"] == "open"]) == 1
