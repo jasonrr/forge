@@ -20,7 +20,7 @@ Reuse, no new kind, no new process:
 - **The answer, read by `adhoc` on the flush** (as `pipeline.act` reads its held question):
   - **Text:** muster types it into the agent's pane as the human's words (`decisions.type_prompt`, with its delivery evidence), then the existing move `asking > working` (a first build) or `asking > revising` (a handback), whose rule says "the answer is the human's own words". The request ends done, and the wait closes as today. A send that does not arrive (the agent is busy or gone) leaves a new copy of the request with the reason on top, as a send-back's retry does (PR #498).
   - **Stop:** the run card is archived: the existing move `any > gone`. Nothing is merged or sent; cleanup takes the run as for any archived run.
-- **Pipeline run at auto or yolo** (a handback coder after a send-back): the request is made with `holder: "orchestrator"` through `pipeline.holds` and handed to the run's own agent through `pipeline.orchestrated`, as for a blocked task; the human gets it when the orchestrator does not answer. A small job has no orchestrator: the human gets it at once.
+- **Every mode goes to the human.** A blocked handback gets the same request as a small job at ask, auto and yolo. The orchestrator is not asked first (decided 2026-12-11, answer A): at step `finished` no code reads an orchestrator's answer (`pipeline.advance` returns there, and a closed run's flush skips it), and a held request is hidden from every channel, so the run would hang with nobody told.
 
 **Choices that need the human's yes:**
 1. Reusing the held `question` kind (no new kind).
@@ -28,14 +28,15 @@ Reuse, no new kind, no new process:
 
 No new MOVES row.
 
-**Proof:** a walk drives a small job whose coder writes `BLOCKED.md` and stops: one open held question with the whole note, an answer typed, the text reaches the pane (delivery evidence), the stored state is `working`. One more case each: a handback (`asking > revising`), Stop (`gone`), and a yolo pipeline handback whose request goes to the orchestrator first. Closes #436 only when the first passes.
+**Proof:** a walk drives a small job whose coder writes `BLOCKED.md` and stops: one open held question with the whole note, an answer typed, the text reaches the pane (delivery evidence), the stored state is `working`. One more case each: a handback (`asking > revising`) and Stop (`gone`). Closes #436 only when the first passes.
 
 ## Cut and why
 
 - Retry with a hint / Publish as it is (in #436's wish list): the typed answer is the hint, and "publish as it is" is a choice the human can type. Fewer options, one path.
 - A change to the wait card's text: the request carries the whole note.
+- The orchestrator first at auto or yolo for a blocked handback: no step reads its answer after `finished` (see above). No issue is opened for it.
 - `muster reply` for a Sandboxed run: the request is the one way in, as for every other Sandboxed question.
 
 ## Open questions
 
-None, once the two choices above have a yes.
+None. Approved 2026-12-11: reuse the held question, Stop archives the run card, the two extra buttons cut, and no orchestrator first for a handback.

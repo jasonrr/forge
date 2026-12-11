@@ -51,20 +51,21 @@ Followed (read each before coding): `pipeline.stop` (`engine/muster/pipeline.py`
 
 ## Task 2
 
-**A blocked handback asks too, and a pipeline's orchestrator gets it first at auto or yolo**
+**A blocked handback asks too**
 
-**Exists because:** a coder sent back after a review (`revising > asking`, `adhoc.deliver`'s done branch) that writes BLOCKED.md gets only a wait card, and at yolo its orchestrator is never asked (#436's first sighting, run card t_7a9b7ff8).
+**Exists because:** a coder sent back after a review (`revising > asking`, `adhoc.deliver`'s done branch) that writes BLOCKED.md gets only a wait card (#436's first sighting, run card t_7a9b7ff8).
 
 **Model:** sonnet
 
 **Files:** `engine/muster/adhoc.py`, `engine/tests/test_blocked_request.py`.
 
-**Interfaces:** `adhoc.blocked_request` and `adhoc.answer_blocked` from Task 1; `pipeline.holds`, `pipeline.orchestrated`, `orchestrator.classify` as `pipeline.stop` uses them.
+**Interfaces:** `adhoc.blocked_request` and `adhoc.answer_blocked` from Task 1.
+
+The orchestrator is NOT asked first, at any mode (decided 2026-12-11): the request goes to the human with `open_wait`, exactly as Task 1.
 
 **Steps, test first:**
 
-1. Test: a send-back run (the walk helper `sent_back_run` in `engine/tests/test_state_walk.py`, or the fixtures `test_role_runs.py` uses for a revision) whose coder writes BLOCKED.md and stops: one open held `Blocked` question with the whole note; answer with text; flush: typed into the pane, stored state `revising`.
-2. Test: the same for a pipeline run launched with mode yolo (read how `tests/test_pipeline_*.py` set a run's mode and fake the orchestrator; `grep -n "holder" engine/tests/*.py`): the request has `holder: "orchestrator"` and the orchestrator is asked (`pipeline.orchestrated` called, its fake records it); the human is paged only when the orchestrator does not answer, as for a blocked task.
-3. Code: in `deliver`'s done branch, the `events.moved(card, ("revising",), "asking", ...)` for a blocked note also makes the request (same as Task 1). For a pipeline run, decide the holder with `pipeline.holds(run, state, adhoc.BLOCKED_HEADER, klass)` where `klass = orchestrator.classify("coder-blocked", False)` (check the code name `pipeline.BLOCKED` uses for a blocked coder), set `holder: "orchestrator"` when held, skip `open_wait` when held (as `pipeline.stop` does), and after the move call `pipeline.orchestrated(run, state, req, klass)`; if it returns False, page the human (`pipeline.page` or `open_wait`, as stop does). `answer_blocked` moves `asking > revising` when the run was revising (read the stored state's previous name, or the run's `revising` fact as `states.facts` reads it).
+1. Test, with `engine/tests/test_blocked_revision.py`'s fixtures (`note`, `coder`, `flush_stop`) or `sent_back_run` from `engine/tests/test_state_walk.py`: a sent-back coder writes BLOCKED.md and stops: one open held `Blocked` question with the whole note; answer with text; flush: typed into the pane, the stored state is `revising`, the request is done. A second test: the same run launched with mode yolo still gets the request for the human (no `holder`).
+2. Code: in `deliver`'s done branch, the `events.moved(card, ("revising",), "asking", ...)` for a blocked note also makes the request, as Task 1's idle branch does (same never-two check, same args, effects `["open_wait", "make_request"]`). `answer_blocked` already picks `revising` when the run card is done.
 
-**Verify:** `bash scripts/test-engine.sh tests/test_blocked_request.py tests/test_role_runs.py tests/test_state_walk.py tests/test_pipeline_loop.py tests/test_states.py`
+**Verify:** `bash scripts/test-engine.sh tests/test_blocked_request.py tests/test_blocked_revision.py tests/test_role_runs.py tests/test_state_walk.py tests/test_states.py`
