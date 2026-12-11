@@ -55,6 +55,10 @@ def outside(request, board, tmp_path, monkeypatch):
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
     monkeypatch.setattr(states, "settle", lambda card, cards: None)  # these tests make requests by hand: stored and read differ
+    # states.board as Hermes's reads it: one read of the board database, no command (conftest's FakeBoard runs kanban show
+    # for each card, which a real flush never does)
+    monkeypatch.setattr(states, "board", lambda: {c: {"id": c, "status": s, "block_kind": board["kinds"].get(c)}
+                                                  for c, s in board["cards"].items() if s != "archived"})
     role = {"role": request.param, "verify": "true", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
             "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()} if request.param else {}
     # stored state as a launch writes it: a run with none is adopted, which reads the board once
