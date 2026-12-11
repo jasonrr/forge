@@ -1,5 +1,7 @@
 """A ready pull request of a Full access run gets a Merge request, and the tap merges it."""
+import errno
 import json
+import time
 
 import pytest
 
@@ -134,6 +136,65 @@ def test_the_tap_on_a_merged_pull_request_makes_the_next_sweep_read_it_again(gh,
     sweep(NOW + 1)
     assert len(lists) == 1 and track.pr_of(CARD)["state"] == "merged"
     assert [r["status"] for r in builds()] == ["failed"]
+
+
+def disk_full_for_pr_json(monkeypatch):
+    """core.save_json fails for runs/<card>/pr.json only, as on a full disk; every other file saves."""
+    real = core.save_json
+
+    def save(path, data):
+        if path.name == "pr.json":
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return real(path, data)
+
+    monkeypatch.setattr(core, "save_json", save)
+
+
+def test_an_unwritable_pr_json_does_not_stop_a_dead_request_from_ending(gh, monkeypatch):
+    sweep()
+    (req,) = builds()
+    gh.pr["state"] = "CLOSED"
+    disk_full_for_pr_json(monkeypatch)
+    assert "CLOSED" in decisions.obsolete(req)
+    assert track.pr_of(CARD)["at"] == NOW  # the old reading stays: the save did not happen
+    assert f"{CARD}: pull request reread not saved" in core.log_path("track").read_text()
+
+
+def test_a_full_disk_that_also_fails_the_log_does_not_stop_a_dead_request_from_ending(gh, monkeypatch):
+    sweep()
+    (req,) = builds()
+    gh.pr["state"] = "CLOSED"
+    disk_full_for_pr_json(monkeypatch)
+
+    def log(name, line):
+        raise OSError(errno.ENOSPC, "No space left on device")
+
+    monkeypatch.setattr(core, "log", log)
+    assert "CLOSED" in decisions.obsolete(req)
+
+
+def test_an_unwritable_pr_json_does_not_stop_a_refused_tap_from_ending(gh, monkeypatch):
+    req = answered(gh)
+    gh.pr["state"] = "CLOSED"
+    disk_full_for_pr_json(monkeypatch)
+    decisions.execute(req["id"])
+    done = decisions.load(req["id"])
+    assert done["status"] == "failed" and "CLOSED" in done["outcome"] and gh.merges == []
+    assert f"{CARD}: pull request reread not saved" in core.log_path("track").read_text()
+    decisions_log = core.log_path("decisions")  # execute caught nothing: no OSError line, or no log at all
+    assert not decisions_log.exists() or "OSError" not in decisions_log.read_text()
+
+
+@pytest.mark.parametrize("change", [{"state": "CLOSED"}, {"isDraft": True}, {"headRefOid": "h2"}])
+def test_an_unwritable_pr_json_makes_no_new_card_on_each_flush(gh, monkeypatch, change):
+    sweep()
+    gh.pr.update(change)
+    disk_full_for_pr_json(monkeypatch)
+    for i in range(4):  # one flush: the inbox sweep stales the dead request, then the track sweep reads the pull request
+        for req in decisions.open_requests():
+            inbox.stale(req)
+        sweep(time.time() + 1000 * (i + 1))
+    assert [(r["head"], r["status"]) for r in builds()] == [("h1", "stale")]
 
 
 def tap(capsys, req):
@@ -288,9 +349,17 @@ def test_a_stale_request_at_the_same_head_does_not_block_a_new_one(gh):
     sweep(NOW + 1000)
     decisions.stale_others(CARD, ("build",), None, "the pull request is a draft")
     gh.pr["isDraft"] = False
-    for i in range(3):
-        sweep(NOW + 5000 * (i + 1))
+    for i in range(3):  # on the clock the stale step was stamped with: the readings are newer than it
+        sweep(time.time() + 5000 * (i + 1))
     assert sorted(r["status"] for r in builds()) == ["open", "stale"]
+
+
+def test_a_reading_older_than_a_dead_request_makes_no_new_card(gh):
+    sweep()
+    (req,) = builds()
+    decisions.transition(req["id"], ("open",), "stale", outcome="Not shown: the pull request is CLOSED")
+    sweep(NOW + 1)  # the reading of NOW is still fresh: it was taken before the request went stale
+    assert [r["status"] for r in builds()] == ["stale"]
 
 
 def test_a_merge_state_that_settles_is_read_with_the_checks(gh, monkeypatch):

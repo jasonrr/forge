@@ -1,4 +1,5 @@
 """A Full access run's record: one run.json of kind full-access for a linked worktree, made by `muster track`."""
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -400,10 +401,16 @@ def closed_before(pr, made):
 
 
 def reread(card):
-    """Mark the saved pull request reading old, so the next sweep reads GitHub again."""
+    """Mark the saved pull request reading old, so the next sweep reads GitHub again. Never raises OSError: a save that
+    fails (a full disk, an unwritable run folder) is logged, and a log that fails too (the same full disk) is dropped.
+    The old reading then stays, and ask_merge's stale check keeps it from making a new card each sweep (#460)."""
     path = runs.run_dir(card) / "pr.json"
     if path.exists():
-        core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+        try:
+            core.save_json(path, {**pr_of(card), "at": 0, "tried": 0})
+        except OSError as error:
+            with contextlib.suppress(OSError):  # the log is on the same disk
+                core.log("track", f"{card}: pull request reread not saved: {error}")
 
 
 def read_pr(run, now, force=False):
@@ -498,13 +505,22 @@ def gone(card, path, now):
         core.save_json(path, saved)
 
 
+def ended_at(req):
+    """When the request went stale: the time of its last stale step in the audit trail, else 0."""
+    return max((a.get("at") or 0 for a in req.get("audit") or [] if a.get("step") == "stale"), default=0)
+
+
 def ask_merge(card, run, pr):
     """The Merge request of a ready pull request, made once per head while one is open, answered, executing or done; the requests of an older head go stale."""
     from . import decisions, progress  # lazy: both import runs
 
+    found = decisions.for_run_card(card, "build")  # newest first
     if any(r.get("head") == pr.get("head") and r.get("status") in ("open", "answered", "executing", "done")
-           for r in decisions.for_run_card(card, "build")):  # a failed one is handed back, a stale one is gone: neither blocks
+           for r in found):  # a failed one is handed back, a stale one is gone: neither blocks
         return
+    last = next((r for r in found if r.get("head") == pr.get("head")), None)
+    if last and last.get("status") == "stale" and ended_at(last) >= (pr.get("at") or 0):
+        return  # the reading is older than this head's dead request: one that could not be saved (#460) asks nothing
     name, base = progress.pr_name(pr["url"]), run["base"]
     label = decisions.LABELS["merge"].format(pr=name)
     req = decisions.create(
