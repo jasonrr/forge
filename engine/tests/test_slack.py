@@ -856,6 +856,57 @@ def test_a_resolved_threads_parent_is_left_to_its_lifecycle(threads):
     assert threads.client.updates[-1]["text"].endswith("\nReopened for a new request")  # never a finished line
 
 
+@pytest.mark.parametrize("name, actor, fields, line", [
+    ("live", None, {"state": "live", "live_at": NOW}, "✅ Live · PR #9 on production · checked "),
+    ("not-released", None, {"state": "unreleased"}, "⏸ PR #9 merged · not released"),
+    ("merged", "human", {"state": "held"}, "✅ PR #9 merged"),
+])
+def test_a_closed_threads_parent_keeps_the_final_line_of_its_release(threads, monkeypatch, name, actor, fields, line):
+    """Cleanup closes the thread once the release is settled. Its parent says where the release ended, not "Closed"."""
+    from muster import release, states, status
+    change = {"card": P, "number": 9, "sha": "c9", "branch": "production", "base": "main", "deploy": None, **fields}
+    monkeypatch.setattr(release, "of", lambda run_card: change if run_card == P else None)
+    now_at = ["working", "session"]
+    monkeypatch.setattr(states, "check", lambda *a: (*now_at, None, {}, 0.0))
+    monkeypatch.setattr(status, "cards", lambda comments=True: [])
+    opened(threads, run_card=P)
+    launched(940)
+    progress.touch(P, "review", "https://github.com/o/r/pull/9")
+    tick(threads)  # shown once before its release ended: a run first seen at its final line gets no first post
+    now_at[:] = [name, actor]
+    tick(threads)
+    assert f"\n{line}" in threads.client.updates[-1]["text"]
+    updates = len(threads.client.updates)
+    conversation.update(P, resolved_at=1000, state="closing")
+    tick(threads)
+    assert conversation.load(P)["state"] == "closed" and P not in progress.tracked()
+    assert len(threads.client.updates) == updates + 1 and f"\n{line}" in threads.client.updates[-1]["text"]
+
+
+def test_a_thread_closed_while_slack_was_down_still_says_where_its_release_ended(threads, monkeypatch):
+    from muster import release, states, status
+    change = {"card": P, "number": 9, "sha": "c9", "branch": "production", "base": "main", "deploy": None,
+              "state": "live", "live_at": NOW}
+    monkeypatch.setattr(release, "of", lambda run_card: change if run_card == P else None)
+    now_at = ["working", "session"]
+    monkeypatch.setattr(states, "check", lambda *a: (*now_at, None, {}, 0.0))
+    monkeypatch.setattr(status, "cards", lambda comments=True: [])
+    opened(threads, run_card=P)
+    launched(940)
+    progress.touch(P, "review", "https://github.com/o/r/pull/9")
+    tick(threads)
+    assert "Working" in threads.client.updates[-1]["text"]
+    client = slack.T.client
+    slack.T.client = None  # Slack is not connected when the run goes live and its conversation starts to close
+    now_at[:] = ["live", None]
+    conversation.update(P, resolved_at=1000, state="closing")
+    tick(threads)
+    slack.T.client = client
+    tick(threads)
+    assert "\n✅ Live · PR #9 on production · " in threads.client.updates[-1]["text"]
+    assert "Working" not in threads.client.updates[-1]["text"]
+
+
 def test_without_a_thread_one_channel_message_is_posted_then_edited(channel, monkeypatch):
     clock = [1000.0]
     monkeypatch.setattr(shared, "now", lambda: clock[0])

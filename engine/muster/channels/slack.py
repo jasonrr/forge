@@ -615,13 +615,13 @@ def headline(run_card, state, name=None):
 def parent_line(ref, status, line=None):
     """The thread parent: the run and its state. While running, the status message's line (muster.progress), so every
     parent write keeps it; a final line never shows under "running" (a reopened thread is not finished). Done shows
-    the final line when it is a finish ("✅ PR #9 merged · activation not verified at merge; …")."""
+    the final line ("✅ PR #9 merged · activation not verified at merge; …", "✅ Live · PR #9 on production · …")."""
     if line is None and status in ("running", "done"):
         saved = progress.load(ref["run_card"])
         text = str(saved.get("text") or "")
         if status == "running" and not saved.get("final"):
             line = text or None
-        elif status == "done" and saved.get("final") and saved.get("key") == "finished":
+        elif status == "done" and saved.get("final"):
             line = text
     return headline(ref["run_card"], line or PARENT[status], ref.get("name"))
 

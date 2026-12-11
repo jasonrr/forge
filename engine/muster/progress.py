@@ -254,7 +254,8 @@ def state(run_card, now, waits, ref, archived, got=None):
     covered = got is not None and got[0] is not None  # the state table places this run: it picks the words
     if said and not waits and not covered:  # an open request (release now, root cause) still outranks it, below
         return said
-    if resolved_at(run_card, ref) and not (rel and waits):  # cleanup saw the merge; a human's close of the topic is not this
+    resolved = resolved_at(run_card, ref) and not (rel and waits)  # cleanup saw the merge; a human's close of the topic is not this
+    if resolved and not (covered and said):  # a covered run with release words keeps them: told(), below
         # Final, so never read again: it states the merge and what was known then; the Activate card is current.
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):
@@ -263,7 +264,9 @@ def state(run_card, now, waits, ref, archived, got=None):
             return "finished", f"✅ {pr} merged · {known}; current state on its Activate card", True
         return "finished", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
     if covered:
-        return told(got, run_card, now, waits, m, read, rel, who)
+        key, text, final = told(got, run_card, now, waits, m, read, rel, who)
+        # cleanup's record ends the message, as it does above, unless the release moves again
+        return key, text, final or bool(resolved and not release.owns(run_card))
     try:
         launch = json.loads((activity(run_card) / "launched").read_text())
         seen = launcher.seen_at(launch["dir"], launch["sha256"])

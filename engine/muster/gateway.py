@@ -169,10 +169,11 @@ async def show_progress(run_card, waits, board=None, requests=None):
     key, text, final = await asyncio.to_thread(progress.state, run_card, now, waits, ref, archived, got)
     thread = (await asyncio.to_thread(conversation.target, run_card))["thread_id"]
     posting = not (saved.get("mid") and saved.get("thread") == thread)
-    if not (posting or progress.due(saved, key, text, now)):
+    if not (posting or final or progress.due(saved, key, text, now)):
         return
-    if posting and final:  # archived or finished before it was ever shown here: nothing worth a first post
-        await asyncio.to_thread(progress.save, run_card, final=True, posting=None)
+    # Final before it was ever shown here (nothing worth a first post), or the words shown already are the final ones.
+    if final and (posting or (saved.get("key"), saved.get("text")) == (key, text)):
+        await asyncio.to_thread(progress.save, run_card, key=key, text=text, final=True, posting=None)
         S.final.add(run_card)
         return
     if posting and {"thread": thread} in (saved.get("lost"), saved.get("posting")):
@@ -193,7 +194,7 @@ async def show_progress(run_card, waits, board=None, requests=None):
     if shown:
         fields = {**shown, "key": key, "text": text, "edited_at": now, "final": final, "retry_at": 0}
     elif shown is None and final:  # nothing left to show it on (no message, or the run's conversation is gone)
-        fields = {"final": True}
+        fields = {"key": key, "text": text, "final": True}
     else:  # None: not ready yet, tried again next scan; False: refused (a final edit too), tried after RETRY
         fields = {} if shown is None else {"retry_at": now + progress.RETRY}
     await asyncio.to_thread(progress.save, run_card, posting=None, **fields)
