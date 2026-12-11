@@ -55,7 +55,7 @@ import muster.states as states
 import muster.status as status
 from tests.test_cleanup_herdr_core import world  # noqa: F401 - fixture
 from tests.test_hold import fake  # noqa: F401 - fixture
-from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
+from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_design import dz, env, planned  # noqa: F401 - dz, env are fixtures
 from tests.test_pipeline_loop import findings, pipe, settle, state, to_review  # noqa: F401 - pipe is a fixture
 from tests.test_pipeline_unfixed import at_the_limit, issues  # noqa: F401 - issues is a fixture
@@ -128,7 +128,6 @@ def ticking(pipe, monkeypatch):
     return pipe
 
 
-@fault(382, "a gh failure in tick retries every flush and status shows nothing")
 def test_gh_fails_in_tick(ticking):
     flush()
     told(ticking["card"], ticking["gh"].words, ticking["gh"].calls)
@@ -150,7 +149,6 @@ def accepting(dz, monkeypatch):
     return dz
 
 
-@fault(382, "a gh failure in accept plan retries every flush and status shows nothing")
 def test_gh_fails_in_accept_plan(accepting):
     flush()
     told(accepting["card"], accepting["gh"].words, accepting["gh"].calls)
@@ -160,13 +158,17 @@ def test_gh_fails_in_accept_plan(accepting):
 def concluding(br, monkeypatch):
     """Every task and the branch review passed; gh cannot mark the pull request ready."""
     to_conclude(br)
-    at(br["card"], "working")
     gh = br["gh"] = Fails("HTTP 502 pr-ready")
     monkeypatch.setattr(publish, "ready", gh)
+    passing(br)
+    settle(br)
+    if state(br)["step"] != "conclude" or not gh.calls:
+        raise RuntimeError(f"the setup did not reach a failing ready: {state(br)['step']} {gh.calls}")
+    at(br["card"], "working")
+    gh.calls = 0
     return br
 
 
-@fault(382, "a gh failure in conclude retries every flush and status shows nothing")
 def test_gh_fails_in_conclude(concluding):
     flush()
     told(concluding["card"], concluding["gh"].words, concluding["gh"].calls)
@@ -186,7 +188,6 @@ def unfixed(pipe, issues, monkeypatch):
     return pipe
 
 
-@fault("new", "the comment that links unfixed findings retries every flush and status shows nothing")
 def test_gh_fails_while_unfixed_findings_are_filed(unfixed):
     flush()
     told(unfixed["card"], unfixed["gh"].words, unfixed["gh"].calls)

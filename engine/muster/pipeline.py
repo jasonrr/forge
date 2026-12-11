@@ -1193,6 +1193,9 @@ def accept_plan(run, state, found):
     except (core.LaunchError, core.CommandError) as error:
         return stop(run, state, f"publishing failed: {adhoc.last_line(error)}", publish_code(error))
     state["pr"] = publish.pr_url(run)
+    what = "gh plan link"
+    if not states.due(card, what):
+        return
     try:
         state["plan_link"] = (None if publish.ignored(run, f"docs/plans/{name}")  # not on the branch: no link
                               else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/docs/plans/{name}")
@@ -1202,9 +1205,10 @@ def accept_plan(run, state, found):
     except core.LaunchError as error:
         return stop(run, state, adhoc.said(error))
     except core.CommandError as error:  # the next flush repeats the accept
-        # run state: working (muster/states.py); this retry has no limit and tells nobody, issue #382
         runs.log(f"{card} pipeline: plan link or review notes not posted yet: {error}")
+        states.failed(card, what, error, "check `gh auth status` and GitHub; muster tries again each hour")
         return
+    states.worked(card, what)
     run["verify"] = tasks[0]["verify"]  # first: a crash after it leaves a planning run whose unused verify is right
     runs.patch(card, verify=run["verify"])
     (runs.run_dir(card) / "plan.md").write_text(text)
@@ -1278,6 +1282,9 @@ def review_step(run, state):
 def tick(run, state, task):
     """The task is done. The outside effects come first and are idempotent, so a crash repeats them harmlessly."""
     n = task["n"]
+    what = "gh tick"
+    if not states.due(run["card"], what):
+        return
     try:
         publish.set_body(run, checklist([{**t, "state": "done"} if t is task else t for t in state["tasks"]],
                                         state.get("plan_link")))
@@ -1287,9 +1294,10 @@ def tick(run, state, task):
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, adhoc.said(error))
     except core.CommandError as error:  # the next flush repeats the tick
-        # run state: working (muster/states.py); this retry has no limit and tells nobody, issue #382
         runs.log(f"{run['card']} pipeline: task {n} not ticked yet: {error}")
+        states.failed(run["card"], what, error, "check `gh auth status` and GitHub; muster tries again each hour")
         return
+    states.worked(run["card"], what)
     task["head"] = publish.head(run)  # the reviewer is read-only: HEAD is the task's last commit
     task["state"] = "done"
     state["note"] = None
@@ -1524,12 +1532,20 @@ def conclude_step(run, state):
             "text": f"The pipeline finished with {what} skipped, so the pull request stays a draft: "
                     f"{state['pr'] or 'none was opened.' + saved(card)}"}, ["set_card", "save_step"])
     else:
+        what = "gh ready"
+        if not states.due(card, what):
+            return
         try:
             record(run, state)
-            publish.ready(run)  # CommandError propagates: unknown is never success, the next flush tries again
+            publish.ready(run)
+        except core.CommandError as error:  # unknown is never success: the next flush tries again, with the back-off
+            runs.log(f"{card} pipeline: the pull request not marked ready yet: {error}")
+            states.failed(card, what, error, "check `gh auth status` and GitHub; muster tries again each hour")
+            return
         except core.LaunchError as error:  # a pull request closed by hand, or a refused push: the human decides
             return stop(run, state, adhoc.said(error), "publish" if isinstance(error, PublishFailed) else None,
                         unpushed=error.block if isinstance(error, Unpushed) else False)
+        states.worked(card, what)
         for attempt in range(READBACK_TRIES):  # GitHub can take a moment to show the push and the ready mark
             if attempt:
                 time.sleep(READBACK_WAIT)
@@ -1723,7 +1739,10 @@ def file_unfixed(run, state, task, found):
     create and that save opens a second issue on the next flush: an issue cannot be searched reliably."""
     n = task["n"]
     filed = task.setdefault("issue_findings", [])
+    what = "gh unfixed comment"
     try:
+        if found in filed and not states.due(run["card"], what):
+            return
         if found not in filed:
             if task.get("issue"):
                 publish.issue_comment(run, task["issue"], comment(
@@ -1739,11 +1758,13 @@ def file_unfixed(run, state, task, found):
         for k, each in enumerate(filed):  # every filing, also one whose comment an earlier try could not post
             publish.comment(run, comment(f"Task {n}: findings left at the round limit, now in {task['issue']}", each),
                             f"task-{n}-unfixed" + (f"-{k + 1}" if k else ""))
+        states.worked(run["card"], what)
     except core.LaunchError as error:  # a pull request closed by hand: the human decides
         return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds: {adhoc.said(error)}", "task-rounds")
     except core.CommandError as error:
         if found in filed:  # they are in the issue: the next flush repeats the comments and the tick
             runs.log(f"{run['card']} pipeline: task {n} put in {task['issue']}, not commented yet: {error}")
+            states.failed(run["card"], what, error, "check `gh auth status` and GitHub; muster tries again each hour")
             return
         return stop(run, state, f"task {n} is still failing after {MAX_ROUNDS} fix rounds, and its open findings "
                                 f"could not be put in an issue: {adhoc.last_line(error)}")
