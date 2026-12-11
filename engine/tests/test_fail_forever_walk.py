@@ -222,7 +222,6 @@ def sending(ship, tmp_path, monkeypatch):
     return ship
 
 
-@fault(384, "a Send tap to a gone agent fails and reopens a request that never says the session is gone")
 def test_send_back_to_a_gone_agent(sending):
     flush()
     told(sending["card"], "session is gone", len(sending["typed"]))
