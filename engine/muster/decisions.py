@@ -1368,7 +1368,6 @@ def _merge(req, boot):
     elif error:
         stop(error, refused=True)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
-        # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
         transition(rid, ("executing",), "done", outcome=QUEUED)
     else:
         stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again",
@@ -1681,7 +1680,6 @@ def _recover(req):
                 ruled_notice(req, head)
             return
         if pr and pr.get("state") == "OPEN" and pr.get("autoMergeRequest"):  # queued on GitHub, as _merge reads it
-            # run state: none fits "queued" (muster/states.py); nothing watches the pull request after this, issue #383
             transition(rid, ("executing",), "done", outcome=QUEUED)
             return
         if (by_rule or req.get("unconfirmed")) and pr is None:  # it may have merged: read again, not called unmerged

@@ -34,7 +34,9 @@ One fix to judge against this table: one reader of pull request facts, asked on 
 | recommended, closed unmerged                           | holds  | decision closed: A (2026-12-10) |
 | recommended, closed then reopened                      | holds  | decision closed: A (2026-12-10) |
 | recommended, checks cancelled after the recommendation | holds  | #437             |
-| recommended, merge queued and then the checks fail     | fault  | #383             |
+| recommended, merge queued and then the checks fail     | holds  | #383             |
+| recommended, merge queued and then merged              | holds  | #383             |
+| recommended, merge queued and then closed unmerged     | holds  | #383             |
 | recommended, merge state UNKNOWN then CLEAN            | holds  | test_merge_unknown.py covers the tap (#150) |
 | revising, merged by hand                               | holds  | new              |
 | revising with a blocked role, merged by hand           | fault  | #397             |
@@ -140,16 +142,34 @@ def checks_cancelled(p):
     p["gh"].prs[PR]["statusCheckRollup"] = [run_check(conclusion="CANCELLED")]
 
 
-def queued_then_checks_fail(p):
-    """The human taps Merge; GitHub queues it (auto-merge) while checks run. Then a check fails: GitHub drops the
-    auto-merge and the pull request stays open."""
+def queue(p):
+    """The human taps Merge; GitHub queues it (auto-merge) while checks run."""
     gh = p["gh"]
     gh.merge = lambda number, title: gh.prs[PR].update(
         autoMergeRequest={"enabledAt": later()}, mergeStateStatus="BLOCKED",
         statusCheckRollup=[run_check(status="IN_PROGRESS", conclusion=None)])
     tap(p, "merge")
+
+
+def queued_then_checks_fail(p):
+    """A check fails: GitHub drops the auto-merge and the pull request stays open."""
+    queue(p)
+    gh = p["gh"]
     gh.prs[PR].update(autoMergeRequest=None, mergeStateStatus="UNSTABLE",
                       statusCheckRollup=[run_check(conclusion="FAILURE")])
+
+
+def queued_then_merged(p):
+    """The human taps Merge; GitHub queues it. Then the checks pass and GitHub merges it."""
+    queue(p)
+    hand_merge(p["gh"])
+    p["gh"].prs[PR]["autoMergeRequest"] = None
+
+
+def queued_then_closed(p):
+    """The human taps Merge; GitHub queues it. Then the pull request is closed unmerged."""
+    queue(p)
+    p["gh"].prs[PR].update(state="CLOSED", closedAt=later(), autoMergeRequest=None)
 
 
 def unknown_then_clean(p):
@@ -204,8 +224,9 @@ PROBES = [
     probe("recommended", closed_unmerged, "recommended", {"human"}),
     probe("recommended", closed_then_reopened, "recommended", {"human"}),
     probe("recommended", checks_cancelled, "recommended", {"human"}, extra=failed_check_is_read),
-    probe("recommended", queued_then_checks_fail, "recommended", {"human"},
-          "issue #383: a queued merge closes the request, no state fits, and nothing gives the human the failed merge"),
+    probe("recommended", queued_then_checks_fail, "recommended", {"human"}),
+    probe("recommended", queued_then_merged, "merged", NOBODY),
+    probe("recommended", queued_then_closed, "finished", {"coordinator"}),  # as a finished run closed unmerged is
     probe("recommended", unknown_then_clean, "recommended", {"human"}),
     probe("revising", merged_by_hand, "merged", NOBODY),
     probe("revising-blocked", merged_by_hand, "finished", NOBODY,

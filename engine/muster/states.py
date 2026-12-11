@@ -64,8 +64,8 @@ STATES = [
     row("revising", "session", 900,
         {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("no",), "change": ("none",)}),
     row("merging", "engine", 600,
-        {"card": HELD, "step": AFTER, "build": ("executing",), "change": ("none",)},
-        {"kind": ("P",), "card": ("ready",), "step": ("build",), "build": ("executing",), "change": ("none",)}),
+        {"card": HELD, "step": AFTER, "build": ("executing", "queued"), "change": ("none",)},
+        {"kind": ("P",), "card": ("ready",), "step": ("build",), "build": ("executing", "queued"), "change": ("none",)}),
     row("merged", "human", None,
         {"card": HELD, "step": AFTER, "build": ("merged",), "change": ("none",)},
         {"card": HELD, "step": AFTER, "change": ("waiting", "rolled-back")}),
@@ -272,13 +272,15 @@ def read(card, board, requests=None):
 
 
 def limit(state, facts):
-    """The seconds this state may stay unchanged for this run, or None. Four states depend on a fact."""
+    """The seconds this state may stay unchanged for this run, or None. Five states depend on a fact."""
     if state["name"] == "deciding-merge" and facts["build"] == "waiting":
         return 3600  # the merge waits for GitHub's checks for as long as release.WAIT_MAX allows
     if state["name"] == "asking":
         return 600 if facts["ask"] == "agent" else None  # a human has no limit; the run's own agent does
     if state["name"] == "recommended" and facts["build"] == "waiting":
         return 7200  # twice release.WAIT_MAX: the rule gives the request back to the human first
+    if state["name"] == "merging" and facts["build"] == "queued":
+        return 7200  # GitHub's checks run before a queued merge: twice release.WAIT_MAX
     if state["name"] == "finished" and (facts["build"] == "left-open" or facts["review"] == "none"):
         return None  # the human answered Leave open, or no pull request waits for a review
     return state["limit"]
@@ -842,13 +844,14 @@ def outside(card, cards):
     if state.get("next") is not None:
         return  # a move cut off: settle finishes it first
     run = runs.load(card)
-    url = release.pr_of(card, run) if state["name"] in ASKS else None
+    queued = state["name"] == "merging" and facts(read(card, cards))["build"] == "queued"  # never during a Merge tap
+    url = release.pr_of(card, run) if state["name"] in ASKS or queued else None
     if not url:
         return
     now = time.time()
     # ponytail: one gh call a flush for a recommended run, and for the others in their first hour; then every tenth
     # minute. A webhook would be the upgrade.
-    if state["name"] != "recommended" and now - state["since"] >= 3600 and int(now // 60) % 10:
+    if state["name"] not in ("recommended", "merging") and now - state["since"] >= 3600 and int(now // 60) % 10:
         return
     try:
         found = pulls.of_branch(run["repo"], run["launch"]["branch"])
@@ -867,6 +870,8 @@ def outside(card, cards):
             if move(card, "merged", {"url": mine["url"], "head": mine.get("headRefOid"), "base": mine.get("baseRefName")},
                     ["note_merged"]):
                 clear(card, "refused", OUTSIDE)
+        elif queued:
+            queue_ended(card, mine)
         elif newest["number"] != number:
             problem(card, "refused", f"pull request {newest['number']} {newest['state']} {OUTSIDE}: a newer pull request is "
                                      "on the branch; archive the run")
@@ -874,6 +879,22 @@ def outside(card, cards):
             problem(card, "refused", f"pull request {number} CLOSED {OUTSIDE}: reopen the pull request or archive the run")
         else:
             clear(card, "refused", OUTSIDE)
+
+
+def queue_ended(card, pr):
+    """A queued merge whose pull request is still not merged: GitHub dropped the queue (open) or the pull request closed.
+    The same moves as a refused Merge: merging > recommended with a fresh build request, merging > finished. Caller holds
+    lock(card). A pull request still queued is left."""
+    from . import decisions
+
+    req = next(r for r in decisions.for_run_card(card, "build") if r["status"] == "done")  # the queued one
+    end = [[req["id"], ["done"], "failed", {"outcome": "Merge queued, then GitHub did not merge it"}]]
+    if pr["state"] == "CLOSED":
+        move(card, "finished-skipped" if decisions.skipped_pipeline(card) else "finished", {"end": end}, ["end_request"])
+    elif not pr.get("autoMergeRequest"):
+        why = "GitHub dropped the queued merge (its checks failed, or the queue was cancelled)"
+        move(card, "recommended", {"end": end, "request": decisions.fresh_request(req, why)},
+             ["end_request", "make_request"])
 
 
 def adopt(card):

@@ -10,7 +10,7 @@ from . import core
 
 # The union of what the callers read, and the fork flag. A pull request with no flag is the repository's own.
 FIELDS = ("number,url,state,title,isDraft,headRefOid,baseRefName,closedAt,mergedAt,mergeCommit,mergeable,"
-          "isCrossRepository")
+          "isCrossRepository,autoMergeRequest")
 
 # gh stops at 30 unless told, and the fork filter runs after that cut. So ask for far more than a branch can have.
 LIMIT = 100_000
