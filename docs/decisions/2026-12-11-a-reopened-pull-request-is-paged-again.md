@@ -51,3 +51,7 @@ cd "$work/engine"
 PYTHONDONTWRITEBYTECODE=1 exec env -u MUSTER_PANE "${PY:-$root/engine/.venv/bin/python}" -m pytest -q -p no:cacheprovider \
   tests/test_reopened_page.py "$@"
 ~~~~
+
+## Deviations
+
+- T1 commit cd43d6b — deviation: none — not fixed: none
