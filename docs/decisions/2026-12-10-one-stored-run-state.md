@@ -97,3 +97,4 @@ None.
 - PR3 T1 commit e663c2b — deviation: none — not fixed: none
 - PR3 T2 commit 07cfbf6 — deviation: walks run the PR #482 tests through lazy imports; the deciding-merge row reads build sent-back too — not fixed: none
 - PR3 T3 commit 6b2dd33 — deviation: none — not fixed: none
+- PR3 T4 commit 14e5618 — deviation: tests/test_outside.py drops the unused time import; a pull request closed outside muster also leaves a differs problem (inbox.stale ends its build request with no move), left to T5 — not fixed: none
