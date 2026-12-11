@@ -47,3 +47,4 @@ None, once the human says yes to the `merging` row and the `limit()` line above.
 
 ## Deviations
 - T1 commit 0791ca0 — deviation: queue_ended() ends the queued request as failed on both moves (so the new request is the only open one); queued_then_merged expects nobody to act and queued_then_closed the coordinator, as the existing merged and finished probes; a test_illegal_mixes case and state_known's #383 entry went (the mix is legal now) — not fixed: none
+- T2 commit 65bf9e6 — deviation: pulls.of_branch takes timeout= (read_pr passes CHECKS_WAIT); test_pulls' field list and test_track_sweep's gh fake updated; the #458 test is in test_track_sweep.py, not the walk — not fixed: none
