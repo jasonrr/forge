@@ -238,7 +238,7 @@ def coder(board, run1, srt, monkeypatch, tmp_path):
     monkeypatch.setattr(sandbox, "run", lambda command, *rest: steps.append("verify") or "")
     inner = core.run
 
-    def role_git(argv, env=None):
+    def role_git(argv, env=None, timeout=300):
         if argv[:2] == ["git", "--git-dir"]:
             assert argv[:len(publish.git_of(run))] == publish.git_of(run), argv
             if argv[-2:] == ["rev-parse", "HEAD"]:

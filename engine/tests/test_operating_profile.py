@@ -198,7 +198,7 @@ def test_a_mismatch_leaves_saved_runs_decisions_and_subscriptions_untouched(prof
     profiles.running = "bean"
     monkeypatch.setitem(config.settings, "operating_profile", "default")
     commands = []
-    monkeypatch.setattr(core, "run", lambda argv, env=None: commands.append(argv))
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: commands.append(argv))
     parser = argparse.ArgumentParser()
     cli.setup(parser)
 
@@ -255,7 +255,7 @@ def test_the_gateway_refuses_a_mismatch_before_any_handler_or_scan(profiles, mon
     monkeypatch.setattr(shared, "configured", False)
     scans, commands = [], []
     monkeypatch.setattr(shared, "start_scan", lambda: scans.append(1))
-    monkeypatch.setattr(core, "run", lambda argv, env=None: commands.append(argv))
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: commands.append(argv))
     app = SimpleNamespace(client=None, add_handler=lambda *a: commands.append(a))
     (channel.factory if channel is slack else channel.telegram_factory)(app, object())
     with pytest.raises(config.ConfigError, match="running in profile 'bean'"):

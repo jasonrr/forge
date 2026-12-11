@@ -21,6 +21,7 @@ import muster.pulls as pulls
 import muster.release as release
 import muster.runs as runs
 import muster.status as status
+from tests import steps
 
 URL = "https://github.com/o/r/pull/7"
 HEAD = "a" * 40
@@ -191,7 +192,7 @@ def pipeline_run(card="t_1", verdict=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"card": card, "repo": "o/r", "branch": "feat/x", "base": "main", "pipeline": True,
                                 "title": "X", "launch": {"path": "/w", "pane": "p"}}))
-    pipeline.save(card, {**pipeline.new_state([]), "verdict": verdict})
+    steps.save(card, {**pipeline.new_state([]), "verdict": verdict})
 
 
 def test_inside_takes_a_file_or_a_folder_and_nothing_else():

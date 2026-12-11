@@ -151,6 +151,28 @@ def load(repo):
 
 def save(rec):
     core.save_json(path(rec["repo"]), rec)
+    follow_states(rec)
+
+
+AS_STATE = {"waiting": "merged", "rolled-back": "merged", "unreleased": "not-released", "deploying": "releasing",
+            "live": "live", "not-live": "not-live"}  # a change's fact (states.CHANGE) -> the run state it reads
+
+
+def follow_states(rec):
+    """Move each run of the record's changes to the state its change now reads, with no effect: the release record is
+    the effect, written first, and one write moves every change it carries. A run behind (a crash after the write, or its
+    lock busy, when this pass returns) is moved by the next save. A run whose move is not legal (gone after cleanup, a pull
+    request merged on GitHub that no Merge tap moved: PR 3) is left as it is, with no problem. Never raises."""
+    from . import states  # lazy: states imports this module's neighbours
+
+    for change in rec["changes"]:
+        to = AS_STATE.get(states.CHANGE.get(change["state"]))
+        try:
+            name = (states.stored(change["card"]) or {}).get("name")
+            if to and name not in (None, to) and states.legal(name, to):  # an illegal one is not this pass's to refuse
+                states.move(change["card"], to)
+        except Exception as caught:  # noqa: BLE001 - a run's stored state never stops a release
+            runs.log(f"release {rec['repo']}: {change['card']} to {to}: {caught!r}")
 
 
 def every():
@@ -1656,6 +1678,8 @@ def tick():
     """One pass, from runs.flush, on both backends. Never raises. One at a time: a merge can outlast a minute."""
     try:
         with held():
+            for _, rec in every():  # a run a busy lock left behind at the last save
+                follow_states(rec)
             for step in PASSES:
                 try:
                     step()

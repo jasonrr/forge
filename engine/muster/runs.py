@@ -12,6 +12,7 @@ replays them through events.replay.
 
 import contextlib
 import fcntl
+import functools
 import json
 import os
 import sqlite3
@@ -46,14 +47,85 @@ def ended(run_card, standing):
     skipped work (states.py: stopped, finished-skipped)."""
     if standing == "blocked":
         try:
-            return json.loads((run_dir(run_card) / "pipeline.json").read_text()).get("step") in ("stopped", "finished")
+            return step(load(run_card)) in ("stopped", "finished")
         except (OSError, ValueError):
             return False
     return standing == "done"
 
 
+def step(run):
+    """The step of a run's steps record; None when it has none, or one that is no record."""
+    state = run.get("pipeline_state")
+    return state.get("step") if isinstance(state, dict) else None
+
+
 def load(card):
     return json.loads((run_dir(card) / "run.json").read_text())
+
+
+OWNED = ("pipeline_state", "state", "problems")  # pipeline.save writes the first, muster.states the other two
+
+
+def locked(card):
+    if not launcher.holds(run_dir(card)):
+        raise AssertionError(f"run {card}: run.json written outside its launch lock")
+
+
+def patch(card, drop=(), **keys):
+    """Set keys of run.json and remove those in drop, on what the disk holds now: a key another writer changed since
+    the caller loaded the run is kept. The caller holds the run's launch lock."""
+    locked(card)
+    if owned := [k for k in (*keys, *drop) if k in OWNED]:
+        raise ValueError(f"run {card}: {', '.join(owned)} is not written by runs.patch")
+    run = {k: v for k, v in {**load(card), **keys}.items() if k not in drop}
+    core.save_json(run_dir(card) / "run.json", run)
+    return run
+
+
+def save_steps(card, state):
+    """pipeline.save's write: the steps record into run.json. The caller holds the run's launch lock."""
+    locked(card)
+    core.save_json(run_dir(card) / "run.json", {**load(card), "pipeline_state": state})
+
+
+def save_key(card, key, value):
+    """muster.states' write: its own key of run.json (state, problems). The caller holds the run's launch lock."""
+    locked(card)
+    core.save_json(run_dir(card) / "run.json", {**load(card), key: value})
+
+
+def create(card, run):
+    """The first write of a new run's run.json. The caller holds the run's launch lock."""
+    locked(card)
+    if (run_dir(card) / "run.json").exists():
+        raise FileExistsError(f"run {card} exists")
+    core.save_json(run_dir(card) / "run.json", run)
+
+
+def fold(card):
+    """Bring in a pipeline.json the old code wrote after run.json (or before run.json had its steps record). It never
+    removes pipeline.json; a torn one, or one with no run.json, is left for states.check to tell. Going back to the old
+    code is safe only when an old step writes pipeline.json after run.json; one that writes run.json last makes run.json
+    the newer file and the fold is skipped."""
+    directory = run_dir(card)
+    old, new = directory / "pipeline.json", directory / "run.json"
+    if not (old.is_file() and new.is_file()):
+        return  # no lock: launch_lock would make the folder
+    try:
+        with launcher.launch_lock(directory):
+            if not (old.is_file() and new.is_file()):
+                return
+            run = load(card)
+            try:
+                state = json.loads(old.read_text())
+            except ValueError:
+                return
+            if "pipeline_state" in run and (state == run["pipeline_state"] or old.stat().st_mtime <= new.stat().st_mtime):
+                return
+            core.save_json(new, {**run, "pipeline_state": state})
+            log(f"{card}: pipeline.json folded into run.json")
+    except launcher.LaunchFailure:
+        return  # busy: the next flush folds it
 
 
 def enqueue(card, event, detail, **issue):
@@ -131,6 +203,20 @@ def note(card, path, entry, error):
             core.save_json(path, {**entry, "error": text})
 
 
+OUTBOX_AGE = 600  # seconds a saved event may fail before it is a run problem
+
+
+def stuck(card, entry):
+    """A saved event that failed and is older than OUTBOX_AGE is a run problem (posted once, by its text)."""
+    from . import states  # lazy: see flush
+
+    if time.time() - entry.get("at", time.time()) > OUTBOX_AGE:
+        try:
+            states.problem(card, "outbox", f"{entry['event']} waits since {entry['at']}")
+        except ERRORS as error:  # a busy lock: the next flush records it
+            log(f"{card} outbox problem: {error}")
+
+
 def read_entry(card, path):
     """A saved event, or None after dropping a file a crash cut short (or that is no event): it would wedge the queue."""
     try:
@@ -182,10 +268,18 @@ def drain(card, wait=False):
                 return True
             except ERRORS as error:
                 note(card, path, entry, error)
+                stuck(card, entry)
                 if entry["event"] in ("stop", "design"):
                     continue  # a PR check, or the coordinator's wake: a later ask must not wait behind it
                 return True
             log(f"{card} {entry['event']}: delivered, ack {ack}")
+        if run and not pending(card):
+            from . import states  # lazy: see stuck
+
+            try:
+                states.clear(card, "outbox")  # nothing waits any more
+            except ERRORS as error:  # a busy lock: the next drain clears it
+                log(f"{card} outbox problem not cleared: {error}")
         for path in sent(card):
             entry = read_entry(card, path)
             if entry is None:
@@ -283,7 +377,7 @@ def flush_command(args=None):
 
 
 def flush(args=None):
-    from . import adhoc, conflicts, pipeline, track  # lazy: they import runs at the top of the module
+    from . import adhoc, conflicts, pipeline, states, track  # lazy: they import runs at the top of the module
 
     core.prepare_env()
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -294,15 +388,25 @@ def flush(args=None):
             return 0
         os.utime(lock.fileno())  # status reads this file's time as the last flush
         issue_runs()
+        board = functools.cache(states.board)  # one read for the pass
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
+                fold(card)  # before anything reads the run
+                try:
+                    states.adopt(card)  # a run live at the deploy gets its first stored state
+                except ERRORS as error:  # a run adopt cannot read still flushes as before
+                    log(f"{card} adopt: {error}")
                 if not (directory / "run.json").is_file():
                     if pending(card):
                         drain(card)  # an issue run's hook events (events.hook): nothing to reconcile
                     continue
                 if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
                     continue
+                try:  # a cut-off move finished, a stored launching run moved on, stored and read compared
+                    states.settle(card, board())
+                except Exception as error:  # noqa: BLE001 - the state work never stops a flush
+                    log(f"{card} settle: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
                 # can still be sent back, so its files are what queues work again.
                 events.drain(directory)
@@ -324,12 +428,10 @@ def flush(args=None):
                 drain(card)
                 if closed(card):
                     with launcher.launch_lock(directory):  # relaunch saves run.json under it; busy: the next flush
-                        core.save_json(directory / "run.json", {**load(card), "closed": True})
+                        patch(card, closed=True)
             except ERRORS as error:
                 log(f"{card} flush: {error}")
         try:
-            from . import states  # lazy: states reads the board through status, which imports runs
-
             states.sweep()
         except Exception as error:  # noqa: BLE001 - the state check never stops a flush
             log(f"state check: {error}")

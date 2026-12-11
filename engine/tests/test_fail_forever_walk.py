@@ -240,7 +240,7 @@ def removing(request, tmp_path, monkeypatch):
     world = request.getfixturevalue("world")
     gh, inner = Fails("fatal: cannot remove the worktree: busy", "sh -c git worktree remove"), world.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:2] == ["sh", "-c"] and "worktree remove" in argv[2]:
             world.calls.append(argv)
             return gh(argv)
@@ -272,7 +272,8 @@ def posts(monkeypatch):
 
 @pytest.fixture
 def orphan(board, clone, srt, tmp_path, monkeypatch):
-    """A --plan launch whose write of run.json fails (a full disk): pipeline.json is saved, run.json is not (#380)."""
+    """A --plan launch whose write of run.json fails (a full disk), with the pipeline.json the old code saved before it
+    (#380): run.json now holds the steps record, so only a run folder from before can still be an orphan."""
     import muster.adhoc as adhoc
     from tests.test_pipeline_loop import PLAN, fakes
 
@@ -291,7 +292,8 @@ def orphan(board, clone, srt, tmp_path, monkeypatch):
     except OSError:
         pass
     monkeypatch.setattr(core, "save_json", real)
-    [p["card"]] = [d.name for d in runs.runs_dir().iterdir() if (d / "pipeline.json").is_file()]
+    [p["card"]] = [d.name for d in runs.runs_dir().iterdir() if d.is_dir()]
+    core.save_json(runs.run_dir(p["card"]) / "pipeline.json", {"step": "coder", "tasks": []})  # the old code's write
     if (runs.run_dir(p["card"]) / "run.json").exists():
         raise RuntimeError("the setup saved run.json")
     p["posts"] = posts(monkeypatch)
@@ -323,7 +325,7 @@ def open_agent(pipe, monkeypatch):
 @fault("new", "standalone status never shows the open-agent notice: the run card is archived and the notice card is done")
 def test_open_agent_notice_in_standalone(open_agent):
     flush()
-    if [a[2] for a in open_agent["posts"]] != [f"state:{open_agent['card']}:open-agent"]:  # found, once
+    if [a[2] for a in open_agent["posts"] if a[2].startswith("state:")] != [f"state:{open_agent['card']}:open-agent"]:  # once
         raise RuntimeError(f"the state check did not post the open-agent notice once: {open_agent['posts']}")
     told(open_agent["card"], "an agent is still open", len(open_agent["posts"]))
 

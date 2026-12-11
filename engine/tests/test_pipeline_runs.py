@@ -13,6 +13,7 @@ import muster.launcher as launcher
 import muster.multiplexers as multiplexers
 import muster.pipeline as pipeline
 import muster.runs as runs
+from tests import steps
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, calls, clone, fire  # noqa: F401 - fixtures
 
@@ -65,7 +66,9 @@ def test_a_plan_launches_a_pipeline_run_and_its_first_coder_session(board, clone
     run = launch(clone, tmp_path)
     directory = runs.run_dir(run["card"])
     saved = json.loads((directory / "run.json").read_text())
-    assert saved == run and run["pipeline"] is True and run["role"] == "coder"
+    assert {k: v for k, v in saved.items() if k != "state"} == {k: v for k, v in run.items() if k != "state"}
+    assert run["state"] == "working" and saved["state"]["name"] == "working"  # the launch's outcome, the stored state
+    assert run["pipeline"] is True and run["role"] == "coder"
     assert run["verify"] == "pytest -q tests/test_1.py" and run["launched"] is True
     state = pipeline.load(run["card"])
     assert [t["state"] for t in state["tasks"]] == ["pending", "pending"]
@@ -85,7 +88,7 @@ def test_a_plan_launches_a_pipeline_run_and_its_first_coder_session(board, clone
     assert len(calls(board, "comment")) == 1
 
 
-def test_the_state_file_exists_before_run_json_is_saved(board, clone, srt, tmp_path, monkeypatch):
+def test_a_run_json_that_fails_to_save_leaves_no_steps_record(board, clone, srt, tmp_path, monkeypatch):
     real = core.save_json
 
     def save(path, data):
@@ -96,8 +99,8 @@ def test_the_state_file_exists_before_run_json_is_saved(board, clone, srt, tmp_p
     with pytest.raises(OSError):
         launch(clone, tmp_path)
     [card] = [c for c in board["cards"]]
-    assert pipeline.path(card).is_file() and (runs.run_dir(card) / "plan.md").is_file()
-    assert not (runs.run_dir(card) / "run.json").exists()
+    assert (runs.run_dir(card) / "plan.md").is_file()  # the steps record is in run.json: no half run (#380)
+    assert not (runs.run_dir(card) / "run.json").exists() and not (runs.run_dir(card) / "pipeline.json").exists()
 
 
 def test_a_second_session_opens_its_own_tab_with_the_reviewers_wall_and_both_close(board, clone, srt, tmp_path):
@@ -134,7 +137,8 @@ def test_a_tab_that_will_not_close_does_not_stop_the_others(board, clone, srt, t
         real(pane)
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(multiplexers.get("herdr"), "close_tab", close)
-        pipeline.close_sessions(run, state)
+        with launcher.launch_lock(runs.run_dir(card)):
+            pipeline.close_sessions(run, state)
     assert board["world"].panes.get(run["pane"]) is None and state["sessions"] == []
 
 
@@ -183,7 +187,7 @@ def test_advance_does_nothing_before_the_launch_finished_or_while_the_lock_is_he
     run = runs.load(card)
     monkeypatch.setattr(pipeline, "ensure_sessions", lambda run, state: pytest.fail("advanced"))
     pipeline.advance({**run, "launched": False})
-    with launcher.launch_lock(runs.run_dir(card)):
+    with steps.elsewhere(runs.run_dir(card)):
         pipeline.advance(run)
 
 
@@ -336,7 +340,7 @@ def test_a_broken_repo_reading_the_lenses_is_logged(tmp_path, logged):
 
 
 def test_a_failed_git_call_reading_the_lenses_is_logged(monkeypatch, logged):
-    def fail(argv, env=None):
+    def fail(argv, env=None, timeout=300):
         raise core.CommandError("git --git-dir /x: exit 128\nfatal: unable to read tree 0123abc")
     monkeypatch.setattr(core, "run", fail)
     run = {"card": "t_lens02", "base": "main", "tree_git_dir": "/x/.git", "worktree": "/x"}
@@ -348,7 +352,7 @@ def test_a_failed_git_call_reading_the_lenses_is_logged(monkeypatch, logged):
     "fatal: path 'docs/review-lenses.md' does not exist in 'origin/main'",
     "fatal: path 'docs/review-lenses.md' exists on disk, but not in 'origin/main'"])
 def test_both_git_wordings_for_a_missing_lenses_file_are_silent(monkeypatch, logged, stderr):
-    def fail(argv, env=None):
+    def fail(argv, env=None, timeout=300):
         raise core.CommandError(f"git --git-dir /x: exit 128\n{stderr}")
     monkeypatch.setattr(core, "run", fail)
     run = {"card": "t_lens03", "base": "main", "tree_git_dir": "/x/.git", "worktree": "/x"}
@@ -360,7 +364,7 @@ def test_git_reads_the_lenses_in_the_c_locale(monkeypatch, logged):
     seen = []
     monkeypatch.setenv("LANG", "de_DE.UTF-8")
     monkeypatch.setenv("LC_MESSAGES", "de_DE.UTF-8")
-    monkeypatch.setattr(core, "run", lambda argv, env=None: seen.append(env) or "- care: be kind\n")
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: seen.append(env) or "- care: be kind\n")
     run = {"card": "t_lens04", "base": "main", "tree_git_dir": "/x/.git", "worktree": "/x"}
     assert pipeline.review_lenses(run) == "- care: be kind\n"
     [env] = seen

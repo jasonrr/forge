@@ -13,6 +13,7 @@ import muster.orchestrator as orchestrator  # noqa: F401 - for the tasks that im
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.runs as runs
+from tests import steps
 from tests.test_pipeline_loop import PLAN, PR, advance, answer, closed, fakes, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
@@ -43,7 +44,8 @@ def ask(board, clone, srt, tmp_path, monkeypatch):
 
 def stopped(p, why=STUCK, code="unchanged"):
     """The run stops with why, as test_pipeline_no_waits.py:65-67 stops one directly; the request it opened."""
-    pipeline.stop(run(p), state(p), why, code)
+    with steps.lock(p["card"]):
+        pipeline.stop(run(p), state(p), why, code)
     [req] = [r for r in requests(p) if r["status"] == "open"]
     return req
 
@@ -70,7 +72,8 @@ def text(req):
 
 
 def heard(p):
-    return pipeline.heard(run(p), state(p), CHOICES)
+    with steps.lock(p["card"]):
+        return pipeline.heard(run(p), state(p), CHOICES)
 
 
 def test_a_stuck_question_at_auto_is_held_for_the_orchestrator_and_put_to_its_session(auto):
@@ -115,7 +118,7 @@ def test_a_reason_the_table_does_not_name_is_the_human_s(auto):
 def test_at_the_cap_the_question_is_the_human_s_and_says_why(auto):
     s = state(auto)
     s["orchestrated"] = [[s["step"], s["at"]]] * 2
-    pipeline.save(auto["card"], s)
+    steps.save(auto["card"], s)
     req = stopped(auto)
     assert "holder" not in req
     assert text(req).startswith("What you need to decide: what the run does next.\n\n"
@@ -175,7 +178,7 @@ def test_heard_gives_up_after_orch_max(auto):
     stopped(auto)
     s = state(auto)
     s["asking"]["at"] -= pipeline.ORCH_MAX + 1
-    pipeline.save(auto["card"], s)
+    steps.save(auto["card"], s)
     assert heard(auto) == ("failed", "it did not answer in 10 minutes")
 
 

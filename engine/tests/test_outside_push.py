@@ -11,6 +11,7 @@ import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
+import muster.states as states
 from tests.test_runs import CARD, PR, RUN, board, calls, review_cards, sent_back  # noqa: F401 - board: fixture
 
 ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a",
@@ -43,7 +44,7 @@ def outside(request, board, tmp_path, monkeypatch):
     git(tmp_path, "clone", "-q", "-b", "fix/x", str(origin), str(other))
     fake = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[0] != "git":
             return fake(argv, env)
         board["calls"].append(argv)
@@ -53,9 +54,11 @@ def outside(request, board, tmp_path, monkeypatch):
         return done.stdout
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
+    monkeypatch.setattr(states, "settle", lambda card, cards: None)  # these tests make requests by hand: stored and read differ
     role = {"role": request.param, "verify": "true", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
             "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()} if request.param else {}
-    core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, **role, "worktree": str(tree), "closed": True})
+    # stored state as a launch writes it: a run with none is adopted, which reads the board once
+    core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **role, "worktree": str(tree), "closed": True}))
     board["cards"][CARD], board["prs"], board["agent"] = "done", [{**PR, "headRefOid": old}], "idle"
     sent_back(CARD, old)
     return {"board": board, "clone": clone, "tree": tree, "other": other, "old": old}

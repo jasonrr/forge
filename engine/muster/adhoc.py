@@ -49,6 +49,7 @@ from . import (
     config,
     core,
     decisions,
+    effects,
     events,
     launcher,
     multiplexers,
@@ -61,6 +62,7 @@ from . import (
     runs,
     sandbox,
     sendback,
+    states,
     track,
 )
 
@@ -134,21 +136,29 @@ def as_link(run):
     return {k: v for k, v in run.items() if k != "issue"}
 
 
+def completion(pr):
+    """The args and effects (muster/effects.py) that complete a run card with its pull request: the pipeline's move to
+    finished runs them, and complete() runs them for any other run."""
+    merged = pr["state"] == "MERGED"
+    # One line (the board keeps a completion's first summary line only), stating only what gh said.
+    # Provenance stays on the card's links comment and in run.json.
+    # No ping for an open one: the status message says the review started (as events.move done).
+    args = {"status": "done", "text": f"Merged: {pr['url']} (not checked live)" if merged else progress.opened(pr["url"]),
+            "wake": not merged, "event": "complete"}
+    if merged:  # merged is no longer waiting for a review
+        return args, ["set_card", "close_wait"]
+    return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_card", "close_wait", "touch"]
+
+
 def complete(run, pr):
-    card = run["card"]
-    if events.status(card) != "done":
-        # One line (the board keeps a completion's first summary line only), stating only what gh said.
-        # Provenance stays on the card's links comment and in run.json.
-        summary = (f"Merged: {pr['url']} (not checked live)" if pr["state"] == "MERGED"
-                   else progress.opened(pr["url"]))
-        if pr["state"] != "MERGED":  # no ping: the status message says the review started (as events.move done)
-            core.switch_mode(card, "notify+wake", "wake")
-        core.kanban("complete", card, "--summary", summary)
-        events.expect(card, "done", "complete")
-    events.close_wait(runs.run_dir(card), "complete")
-    if pr["state"] != "MERGED":  # merged is no longer waiting for a review
-        progress.touch(card, "review", pr["url"])
-    return card
+    events.moved(run["card"], ("working",), "finished", *completion(pr))
+    return run["card"]
+
+
+def apply(card, args, names):
+    """The effects named, in order, recorded in no move: for a run whose step makes no move."""
+    for name in names:
+        effects.EFFECTS[name][1](card, args, 0)
 
 
 def clear_dead_claim(directory):
@@ -179,7 +189,10 @@ def close_note_wait(run, directory, event, always=False):
     question's wait is not the note's, so a turn end does not close it."""
     notes = (STALLED, note_text(run["role"])) if run.get("role") else (STALLED,)
     if always or wait_says(directory, *notes):
-        events.close_wait(directory, event)
+        if events.status(run["card"]) == "done":  # a role that asked during a revision goes on with it
+            events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
+        else:
+            events.close_wait(directory, event)
 
 
 def stalled(run, directory, entry, why):
@@ -252,8 +265,9 @@ def deliver(run, entry):
                     # Issue 161: the run card is done, so no idle page follows (reconcile). The role's own note is a
                     # wait, as on a first build's idle page. One card: a later event finds the marker.
                     progress.touch(card, "blocked")  # progress.state reads it
-                    events.open_wait(directory, as_link(run),
-                                     f"{note_text(role)}{core.display(reason).rstrip('.')}.", entry["key"])
+                    events.moved(card, ("revising",), "asking",
+                                 {"detail": f"{note_text(role)}{core.display(reason).rstrip('.')}.", "key": entry["key"]},
+                                 ["open_wait"])
                     return runs.wait_card(directory) or card
                 return card
             close_note_wait(run, directory, event)  # a verified revision is not blocked
@@ -264,7 +278,7 @@ def deliver(run, entry):
         review, why = decisions.rereview(card, run, again=event == "stalled" and entry.get("again", False))
         if why:
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
-            if event == "stalled":
+            if event == "stalled" and not why.startswith(decisions.BUSY_RUN):  # busy: the next flush's revised()
                 return stalled(run, directory, entry, why)
         if review:
             close_note_wait(run, directory, event)  # a revision under review is not stalled
@@ -281,10 +295,9 @@ def deliver(run, entry):
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
     if run_card_status == "ready":
-        core.switch_mode(card, "wake", "notify+wake")  # a completion that switched it, then failed: this block pings
-        core.kanban("block", "--kind", "needs_input", card,
-                    f"The agent's session ended without a finished pull request: {why}.")
-        events.expect(card, "blocked", event)
+        events.moved(card, ("working",), "asking", {"status": "blocked", "ping": True, "event": event,
+                                                    "text": f"The agent's session ended without a finished pull request: {why}."},
+                     ["set_card"])
     return card
 
 
@@ -325,7 +338,7 @@ def reconcile(run):
 
         def flag(on):
             with launcher.launch_lock(directory):  # a recover saves run.json under it
-                core.save_json(directory / "run.json", {**runs.load(card), "multiplexer_blocked": on})
+                runs.patch(card, multiplexer_blocked=on)
         runs.multiplexer_block(card, directory, agent, run.get("multiplexer_blocked"), flag)
         return
     if state not in launcher.READY:
@@ -426,6 +439,8 @@ def revised(run):
                 events.close_wait(runs.run_dir(card), "revised")
             return
         runs.log(f"{card} revised: no re-review yet: {why}")
+        if why.startswith(decisions.BUSY_RUN):
+            return  # the next flush looks again
     stall(run, sent, agent)
 
 
@@ -626,15 +641,22 @@ def finish(run):
     return verify(run)
 
 
+def report_completion(result):
+    """The args and effects of a run that ends in a report, not a pull request: the card completes with the report's
+    path, and pings."""
+    return ({"status": "done", "event": "complete", "text": f"Root cause written: {result['report']} "
+                                                            f"(the agent wrote repro.sh: read it before you run it)"},
+            ["set_card", "close_wait"])
+
+
 def complete_report(run, result):
-    """A run that ends in a report, not a pull request: the card completes with the report's path, and pings."""
-    card = run["card"]
-    if events.status(card) != "done":
-        core.kanban("complete", card, "--summary", f"Root cause written: {result['report']} "
-                                                   f"(the agent wrote repro.sh: read it before you run it)")
-        events.expect(card, "done", "complete")
-    events.close_wait(runs.run_dir(card), "complete")
-    return card
+    events.moved(run["card"], ("working",), "finished", *report_completion(result))
+    return run["card"]
+
+
+# The keys of run.json a launch step changes (relaunch, pipeline.ensure_sessions); role_prepare sets the git ones. The
+# launch's outcome ("state") is only in the returned run: run.json's "state" is the run state, which muster.states writes.
+LAUNCH_KEYS = ("launch", "workspace", "worktree", "pane", "launched", "tree_git_dir", "git_dir", "git_pointer")
 
 
 def relaunch(run, prepare_text):
@@ -645,7 +667,7 @@ def relaunch(run, prepare_text):
     def save(rec):
         run["launch"] = rec
         run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
-        core.save_json(directory / "run.json", run)
+        runs.patch(card, **{k: run[k] for k in LAUNCH_KEYS if k in run})
 
     def prepare(rec, git_dir):
         run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
@@ -839,82 +861,87 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     if why:
         launcher.note(rec, why)
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
-    with open(runs.runs_dir() / "launch.lock", "w") as lock:
-        fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
-        card = card or (intake.issue_card(repo, issue) if issue is not None else None)
-        if card and (launcher.card_status(card) != "ready" or (runs.run_dir(card) / "run.json").exists()):
-            raise core.LaunchError(f"{repo}#{issue} already has run {card}")
-        # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
-        held = branch_holder(repo, branch)
-        while held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):  # two live Full access cards on one branch are normal (an old and a re-added worktree)
-            track.end(held, "a Sandboxed run took the branch")
+    with contextlib.ExitStack() as held_lock:  # the run's launch lock, from its first write to its launch
+        with open(runs.runs_dir() / "launch.lock", "w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
+            card = card or (intake.issue_card(repo, issue) if issue is not None else None)
+            if card and (launcher.card_status(card) != "ready" or (runs.run_dir(card) / "run.json").exists()):
+                raise core.LaunchError(f"{repo}#{issue} already has run {card}")
+            # A run on a "design needed" card is keyed by no branch, so the create below would not find it.
             held = branch_holder(repo, branch)
-        if held:
-            raise core.LaunchError(f"{repo} {branch} already has run {held} ({launcher.card_status(held)}); "
-                                   f"use a new branch, or `{config.muster_name()} recover {held}`")
-        if card:  # the card that waited for this run
-            directory = runs.run_dir(card)
-            directory.mkdir(parents=True, exist_ok=True)
-        else:
-            before = int(time.time())
-            task = json.loads(core.kanban(
-                "create", "--body", f"ad-hoc run {repo} {branch}\n{core.PROVENANCE}",
-                "--idempotency-key", f"run:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", title))
-            card, directory = task["id"], runs.run_dir(task["id"])
-            # A card made before this call, or in the same second by a launch that already registered it.
-            if task["created_at"] < before or (directory / "run.json").exists():
-                raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
-                                       f"use a new branch, or `{config.muster_name()} recover {card}`")
-        rec.update(owner=card, settings=str(directory / "settings.json"))
-        run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
-               "launch": rec}
-        if issue is not None:
-            run["issue"] = issue
-        if deploy is not None:
-            run["deploy"] = deploy
-        if mode is not None:
-            run["mode"] = mode
-        if lands is not None:
-            run["lands"] = lands
-        if role:
-            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
-            run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
-        if tasks is not None:  # before run.json, the commit point: never a pipeline run without its state
-            run["pipeline"] = True
-            # run state: none fits a pipeline.json with no run.json (muster/states.py tells it as "orphan"), issue #380
-            pipeline.save(card, pipeline.new_state(tasks, design=design_name if design else None,
-                                                   bug=bug_name if bug is not None else None))
-            if plan:
-                run["plan"] = f"docs/plans/{plan_name}"
-                (directory / "plan.md").write_text(plan_text)  # audit copy, and what pipeline.place_docs writes
-            if design_name:
-                run["design"] = f"docs/decisions/{design_name}"
-                (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
-        core.save_json(directory / "run.json", run)
-        (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
-    step = "subscribe"
-    try:
-        with launcher.launch_lock(directory):
+            while held and track.is_ours(run := runs.load(held)) and track.worktree_gone(run):  # two live Full access cards on one branch are normal (an old and a re-added worktree)
+                track.end(held, "a Sandboxed run took the branch")
+                held = branch_holder(repo, branch)
+            if held:
+                raise core.LaunchError(f"{repo} {branch} already has run {held} ({launcher.card_status(held)}); "
+                                       f"use a new branch, or `{config.muster_name()} recover {held}`")
+            if card:  # the card that waited for this run
+                directory = runs.run_dir(card)
+                directory.mkdir(parents=True, exist_ok=True)
+            else:
+                before = int(time.time())
+                task = json.loads(core.kanban(
+                    "create", "--body", f"ad-hoc run {repo} {branch}\n{core.PROVENANCE}",
+                    "--idempotency-key", f"run:{repo}:{branch}", "--created-by", core.CREATED_BY, "--json", "--", title))
+                card, directory = task["id"], runs.run_dir(task["id"])
+                # A card made before this call, or in the same second by a launch that already registered it.
+                if task["created_at"] < before or (directory / "run.json").exists():
+                    raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
+                                           f"use a new branch, or `{config.muster_name()} recover {card}`")
+            held_lock.enter_context(launcher.launch_lock(directory))
+            rec.update(owner=card, settings=str(directory / "settings.json"))
+            run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
+                   "launch": rec}
+            if issue is not None:
+                run["issue"] = issue
+            if deploy is not None:
+                run["deploy"] = deploy
+            if mode is not None:
+                run["mode"] = mode
+            if lands is not None:
+                run["lands"] = lands
+            if role:
+                rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
+                run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
+            steps = None
+            if tasks is not None:  # in run.json, the commit point: never a pipeline run without its state
+                run["pipeline"] = True
+                steps = pipeline.new_state(tasks, design=design_name if design else None,
+                                           bug=bug_name if bug is not None else None)
+                if plan:
+                    run["plan"] = f"docs/plans/{plan_name}"
+                    (directory / "plan.md").write_text(plan_text)  # audit copy, and what pipeline.place_docs writes
+                if design_name:
+                    run["design"] = f"docs/decisions/{design_name}"
+                    (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
+            runs.create(card, run if steps is None else states.start(card, {**run, "pipeline_state": steps}))
+            if steps is not None:
+                pipeline.copy(card, steps)
+            (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
+        step = "subscribe"
+        try:
             launcher.topic(card, repo, title, issue=issue, branch=branch)  # never raises; the subscription names the topic
             core.subscribe(card, card)
             step = "launch"
             if tasks is not None:
-                pipeline.begin(run, pipeline.load(card))
-                run = runs.load(card)
+                pipeline.begin(run, pipeline.load(card))  # its first session saves launched
+                if runs.load(card).get("launched"):  # stored working only once the records read it
+                    states.move(card, "working")
+                run = {**runs.load(card), "state": run.get("state")}  # the launch's outcome, which run.json does not keep
             else:
                 run = relaunch(run, text)
-    except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
-        step = run["launch"].get("phase") or step if step == "launch" else step
-        reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
-        try:
-            launcher.report_failure(card, step, error)
-        except runs.ERRORS as block_error:
-            reason += f"; could not block {card}: {' '.join(str(block_error).split())}"
-        if not isinstance(error, runs.ERRORS):
-            raise
-        raise core.LaunchError(reason) from None
-    take_drafts(run)
-    return run
+        except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
+            step = run["launch"].get("phase") or step if step == "launch" else step
+            reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
+            try:
+                launcher.report_failure(card, step, error)
+            except runs.ERRORS as block_error:
+                reason += f"; could not block {card}: {' '.join(str(block_error).split())}"
+            if not isinstance(error, runs.ERRORS):
+                raise
+            raise core.LaunchError(reason) from None
+        take_drafts(run)
+        return run
 
 
 def take_drafts(run):
@@ -1025,6 +1052,23 @@ def recover(card, resend=False, adopt=False):
     try:
         with launcher.launch_lock(directory):
             run = runs.load(card)
+            if isinstance(state := run.get("state"), dict):  # a stuck move, or a once effect the human asks for again
+                lost = [p for p in run.get("problems") or [] if p["kind"] == "lost" and p.get("redo")]
+                # A stored move to finish is the whole recover: no launch is resumed, so recoverable() is not asked.
+                if state.get("next") or (resend and lost):
+                    ok = True
+                    if state.get("next"):
+                        states.write_state(card, next={**state["next"], "tries": 0})
+                        ok = states.finish(card)
+                        # finish tells of a once effect cut off before it was reported: read the problems again
+                        lost = [p for p in runs.load(card).get("problems") or [] if p["kind"] == "lost" and p.get("redo")]
+                    if resend and lost:
+                        for p in lost:
+                            effects.EFFECTS[p["redo"]["effect"]][1](card, p["redo"]["args"], p["redo"]["n"])
+                        states.clear(card, "lost")
+                    if not ok:
+                        print(f"recover {card}: {states.stored(card)['next']['error']}", file=sys.stderr)
+                    return 0 if ok else 1
             step = "card"
             status = launcher.recoverable(card)
             if run.get("pipeline"):
@@ -1039,8 +1083,10 @@ def recover(card, resend=False, adopt=False):
                         rec["adopt"] = rec.get("adopt", False) or adopt
                 pipeline.ensure_sessions(run, state)
                 run["launched"] = True  # a crash between "prompt delivered" and this save left nothing to advance it
-                core.save_json(directory / "run.json", run)
-                if status == "blocked":
+                runs.patch(card, launched=True)
+                if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
+                    states.move(card, "working", {"status": "ready"}, ["set_card"])
+                elif status == "blocked":
                     core.kanban("unblock", card)
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))

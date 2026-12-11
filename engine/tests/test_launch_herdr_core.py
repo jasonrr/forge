@@ -23,7 +23,7 @@ def w(tmp_path, monkeypatch):
     """test_launch's world fixture on HcWorld, with multiplexer herdr-core."""
     world = HcWorld(tmp_path)
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         out = world.handle(argv)
         if out is None:
             raise AssertionError(argv)

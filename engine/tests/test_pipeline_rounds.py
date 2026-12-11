@@ -3,6 +3,7 @@
 from pathlib import Path
 
 from muster import pipeline
+from tests import steps
 from tests.test_pipeline_design import dz, env, run  # noqa: F401 - fixtures
 from tests.test_pipeline_loop import (
     advance,
@@ -33,7 +34,7 @@ def test_a_task_saved_before_rounds_allowed_still_stops_and_retries(pipe):
     s = state(pipe)
     s["tasks"][0]["rounds"] = pipeline.MAX_ROUNDS + 1  # as the old code left it
     s["tasks"][0].pop("rounds_allowed", None)
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     assert len(requests(pipe)) == 1
     answer(pipe, "Retry")
     advance(pipe)

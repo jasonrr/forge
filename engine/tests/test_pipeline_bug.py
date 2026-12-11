@@ -14,8 +14,9 @@ import muster.intake as intake
 import muster.pipeline as pipeline
 import muster.release as release
 import muster.runs as runs
+from tests import steps
 from tests.test_pipeline_design import PLAN, env  # noqa: F401 - fixture
-from tests.test_pipeline_loop import advance, answer, brief, requests, run, settle, state
+from tests.test_pipeline_loop import advance, answer, brief, old_run, requests, run, settle, state
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, calls, clone  # noqa: F401 - fixtures
 
@@ -168,7 +169,7 @@ def test_a_crash_after_fix_it_was_saved_goes_on_without_asking(bug):
     s = state(p)
     s["step"] = "root-cause"
     s["sessions"] = []
-    pipeline.save(p["card"], s)
+    steps.save(p["card"], s)
     advance(p)
     assert state(p)["step"] == "plan" and state(p)["sessions"][0]["role"] == "planner"
     assert len(requests(p)) == 1
@@ -178,8 +179,9 @@ def test_a_request_answered_after_a_crash_cut_its_save_is_adopted_not_asked_agai
     p = bug
     asked(p)
     s = state(p)
-    s["request"] = s["why"] = None  # the process died after the request was created, before the state was saved
-    pipeline.save(p["card"], s)
+    s["request"] = s["why"] = None  # the old code died after the request was created, before the state was saved
+    steps.save(p["card"], s)
+    old_run(p)
     answer(p, "Leave it")
     advance(p)
     assert [r["status"] for r in requests(p)] == ["done"]

@@ -23,6 +23,7 @@ import muster.multiplexers as multiplexers
 import muster.progress as progress
 import muster.pulls as pulls
 import muster.runs as runs
+from tests import steps
 from tests.fake_herdr import World
 
 CARD = "t_run1"
@@ -41,7 +42,7 @@ def board(tmp_path, monkeypatch):
     monkeypatch.setattr(runs, "last_event", lambda card: state["events"].get(card, 0))
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
-    def fake_run(argv, env=None, timeout=None):
+    def fake_run(argv, env=None, timeout=300):
         if argv[:1] == ["ps"]:  # a process's start time: the real one
             return subprocess.run(argv, capture_output=True, text=True).stdout
         state["calls"].append(argv)
@@ -459,7 +460,7 @@ def clone(board, tmp_path, monkeypatch):
     world = board["world"] = World(tmp_path)
     world.on_submit = lambda text: None
 
-    def fake_run(argv, env=None):
+    def fake_run(argv, env=None, timeout=300):
         if argv[:2] == ["git", "-C"] and argv[3:] == ["remote", "get-url", "origin"]:
             board["calls"].append(argv)
             return f"git@github.com:{board.get('origin', 'o/r')}.git\n"
@@ -487,7 +488,7 @@ def test_launch_registers_and_subscribes_before_any_herdr_call(board, clone):
     assert core.PROVENANCE in create[create.index("--body") + 1]
     saved = json.loads((runs.run_dir(card) / "run.json").read_text())
     worktree = str(launcher.worktree_path(clone["path"].resolve(), "fix/x"))
-    assert saved == run and {k: v for k, v in run.items() if k != "launch"} == {
+    assert saved == {k: v for k, v in run.items() if k != "state"} and {k: v for k, v in run.items() if k != "launch"} == {
         "card": card, "repo": "o/r", "clone": str(clone["path"].resolve()), "branch": "fix/x", "base": "main",
         "title": "Fix the thing", "workspace": "w1", "worktree": worktree, "pane": "w1:p2", "launched": True,
         "state": "working"}
@@ -710,10 +711,10 @@ def test_an_unverifiable_stop_does_not_hold_up_a_later_ask(board, run1, monkeypa
 def test_a_pane_that_no_longer_runs_claude_ends_the_session(board, run1, monkeypatch):
     real = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["herdr", "agent", "get"]:
             return json.dumps({"result": {"agent": {"agent_status": "unknown"}}})
-        return real(argv)
+        return real(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     runs.flush()
     assert board["cards"] == {CARD: "blocked"}
@@ -724,10 +725,10 @@ def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, 
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": "codex"}})
     real = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["herdr", "agent", "get"]:
             return json.dumps({"result": {"agent": {"agent": shown, "agent_status": "working", "state_change_seq": 1}}})
-        return real(argv)
+        return real(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     runs.flush()
     assert board["cards"] == {CARD: after}
@@ -744,10 +745,10 @@ def test_queued_prompts_collapse_to_one(board, run1, monkeypatch):
 def test_a_killed_launch_still_blocks_its_card(board, clone, monkeypatch):
     real = core.run
 
-    def run(argv):
+    def run(argv, timeout=300):
         if argv[:3] == ["herdr", "agent", "start"]:
             raise KeyboardInterrupt
-        return real(argv)
+        return real(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     with pytest.raises(KeyboardInterrupt):
         launch(clone)
@@ -814,7 +815,7 @@ def test_recover_refuses_while_another_recover_holds_the_run(board, clone, capsy
     with pytest.raises(core.LaunchError):
         launch(clone)
     before = len(board["calls"])
-    with launcher.launch_lock(runs.run_dir("t_wait1")):
+    with steps.elsewhere(runs.run_dir("t_wait1")):
         assert recover("t_wait1") == 1
     assert "another launch or recover" in capsys.readouterr().err
     assert board["calls"][before:] == []
@@ -968,7 +969,7 @@ def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
     board.update(agent="idle", prs=[PR])
     runs.flush()
     board["cursor"] = board["seq"]
-    with launcher.launch_lock(run1):
+    with steps.elsewhere(run1):
         runs.flush()
     assert json.loads((run1 / "run.json").read_text()).get("closed") is None
     assert "another launch or recover" in runs.log_path().read_text()
@@ -1225,7 +1226,7 @@ def issue_run(board, monkeypatch, tmp_path):
     board["hc"] = AUTH
     inner = core.run
 
-    def run(argv):
+    def run(argv, timeout=300):
         if argv[:2] == ["hc", "get"]:
             board["calls"].append(argv)
             if board["hc"] is None:  # the pane closed
@@ -1234,7 +1235,7 @@ def issue_run(board, monkeypatch, tmp_path):
                                "status_ms": 5, "labels": {}, "foreground": {"argv": ["claude"], "cwd": str(worktree)}})
         if argv[:1] == ["git"] and argv[-1] == "--absolute-git-dir":
             return f"{git_dir}\n"
-        return inner(argv)
+        return inner(argv, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     return {"git_dir": git_dir, "record": record}
 
@@ -1383,7 +1384,7 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
     core.save_json(core.intake_dir() / card / "launch.json", {"card": card, "repo": "o/r", "issue": 220, "launch": {
         "pane": "p", "path": str(worktree), "multiplexer": "herdr-core", "name": "p"}})
 
-    def run(argv):
+    def run(argv, timeout=300):
         if argv[:2] == ["hc", "get"]:
             return json.dumps({"address": "t1", "name": "p", "state": "live", "status": AUTH, "status_ms": 5,
                                "labels": {}, "foreground": {"argv": ["claude"], "cwd": str(worktree)}})
@@ -1614,7 +1615,7 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
     board["cards"]["t_walled"] = "done"
     for name in ("pi-agent-1", "omp-2"):
         (d / name).mkdir()
-    cleanup.retired("t_walled", "merged", "retired t_walled: merged")
+    cleanup.retire("t_walled", "merged", "retired t_walled: merged")  # retire takes the lock retired's caller holds
     assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
     assert board["cards"]["t_walled"] == "archived"
 
@@ -1654,7 +1655,8 @@ def test_a_walled_pipeline_session_writes_one_agent_dir(board, monkeypatch, kind
         "write": staticmethod(lambda hook, file, contract, cwd: written.append(Path(file).name)),
         "SESSION_CREDENTIAL": name in ("pi", "omp")}))
     monkeypatch.setattr(launcher, "ensure", lambda rec, save, directory, prepare, hook: prepare(rec, d) and "working")
-    pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
+    with launcher.launch_lock(d):
+        pipeline.ensure_sessions(runs.load("t_walled"), {"seq": 2, "sessions": [rec]})
     assert written == files
 
 
@@ -1691,7 +1693,7 @@ def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, mon
     own = decisions.create("question", "t_walled", held=True, wait=None, run={}, questions=[], choices=[])
     asked = decisions.create("question", "t_walled", wait=None, run={}, questions=[], choices=[])  # the session's
     state = {"request": own["id"]}
-    pipeline.save("t_walled", state)
+    steps.save("t_walled", state)
     later = int(time.time() * 1000 + 60_000) * 1_000_000  # the role names its own file: any time it likes
     event_file(d, later, "prompt", {"hook_event_name": "UserPromptSubmit"})
     events.drain(d)

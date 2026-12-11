@@ -1,6 +1,6 @@
 """Tests that end in an illegal mix of run facts (docs/decisions/2026-12-07-one-run-state.md).
 
-KNOWN maps a test's node id to (the issue number, the facts of the mix it is listed for) for a hole the design lists (#380, #381 a run card moved by hand, #382, #383 a queued merge, #384, #385, #386, #391 a crash between completing the run card and saving the step): muster's own
+KNOWN maps a test's node id to (the issue number, the facts of the mix it is listed for) for a hole the design lists (#380, #381 a run card moved by hand, #382, #383 a queued merge, #384, #385, #386): muster's own
 functions drove the test there. The fix for an issue removes its KNOWN lines; a test that stops ending illegal fails
 until its line is gone.
 
@@ -12,23 +12,14 @@ KNOWN = {
     # something that is not a pipeline step
     "tests/test_pipeline_runs.py::test_advance_keeps_the_sessions_of_a_ready_run_started":
         (381, {"card": "blocked", "step": "work"}),
-    # muster dies (open_wait raises once) after the run card is complete and before the step is saved: card done,
-    # step build, until the next flush repairs it
-    "tests/test_orchestrator_build.py::test_a_stop_after_complete_still_opens_the_wait_card":
-        (391, {"card": "done", "step": "build"}),
-    # the crash walk: muster dies after the run card is complete and before conclude_step or build_finish saves the step
-    "tests/test_crash_walk.py::test_conclude_dies_between_the_run_card_and_the_step":
-        (391, {"card": "done", "step": "work"}),
-    "tests/test_crash_walk.py::test_conclude_dies_between_the_run_card_and_the_review_activity":
-        (391, {"card": "done", "step": "work"}),
-    "tests/test_crash_walk.py::test_build_finish_dies_between_the_run_card_and_the_step":
-        (391, {"card": "done", "step": "build"}),
-    "tests/test_crash_walk.py::test_build_finish_dies_between_the_run_card_and_the_wait_card":
-        (391, {"card": "done", "step": "build"}),
     # GitHub queues the tapped merge (auto-merge): the request ends done with outcome Merge queued, and no state fits
     "tests/test_github_walk.py::test_probe[recommended-queued_then_checks_fail]":
         (383, {"build": "queued"}),
 }
+KNOWN["tests/test_moves_pipeline.py::test_at_yolo_the_agent_s_send_back_stores_revising"] = (
+    # at yolo the run's own agent sent it back: the send-back is delivered inside the build step, before build_finish
+    # completes the run card and moves deciding-merge > revising
+    488, {"card": "ready", "step": "build", "build": "sent-back", "revising": "yes"})
 ARTIFICIAL = {}
 
 # A test that writes records by hand and so makes a move the table (states.MOVES) does not list: node id -> ((a, b),
@@ -46,7 +37,11 @@ MOVES_ARTIFICIAL = {
 
 # A move the ENGINE makes that the table (states.MOVES) does not list, and an issue names: node id -> ((a, b), the
 # issue number). The move check lets only that pair through for that test, and fails the test when it no longer makes it.
-MOVES_KNOWN = {}
+MOVES_KNOWN = {
+    "tests/test_moves_requests.py::test_a_send_back_retried_after_a_failed_delivery_stores_revising":
+        (("finished", "revising"), 488),
+    "tests/test_moves_pipeline.py::test_at_yolo_the_agent_s_send_back_stores_revising": (("deciding-merge", "revising"), 488),
+}
 
 
 def legal_move(a, b, moves):

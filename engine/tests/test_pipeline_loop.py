@@ -18,6 +18,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
+from tests import steps
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone, fire  # noqa: F401 - fixtures
 
@@ -216,7 +217,7 @@ def test_a_run_stopped_before_the_codes_still_publishes_again(pipe):
     settle(pipe)
     s = state(pipe)
     del s["code"]  # what an older muster saved: the sentence only
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     seq = s["seq"]
     answer(pipe, "Retry")
     for _ in range(3):
@@ -393,17 +394,24 @@ def test_a_fourth_failure_asks_the_human_once(pipe):
     assert "Task 1 of 2, *Do part one*" in req["questions"][0]["text"]
     assert "still failing after 3 fix rounds" in req["questions"][0]["text"]
     assert s["request"] == req["id"] and s["step"] == "coder" and len(s["sessions"]) == 1
-    assert pipe["waits"][-1] == {"bridged": True} and pipe["board"]["cards"]["t_wait2"] == "blocked"
+    assert pipe["waits"][-1]["bridged"] is True and pipe["board"]["cards"]["t_wait2"] == "blocked"
     advance(pipe)
     settle(pipe)
     assert len(requests(pipe)) == 1 and state(pipe)["seq"] == seq
 
 
-def test_a_request_left_by_a_crash_is_adopted(pipe):
+def old_run(p):
+    """The run as the old code wrote it, with no stored state: its moves run their effects unrecorded."""
+    with steps.lock(p["card"]):
+        runs.save_key(p["card"], "state", None)
+
+
+def test_a_request_left_by_an_old_crash_is_adopted(pipe):
     stuck(pipe)
     s = state(pipe)
-    rid, s["request"] = s["request"], None
-    pipeline.save(pipe["card"], s)
+    rid, s["request"] = s["request"], None  # the old code died between the request and this save
+    steps.save(pipe["card"], s)
+    old_run(pipe)
     advance(pipe)
     assert [r["id"] for r in requests(pipe)] == [rid] and state(pipe)["request"] == rid
 
@@ -454,7 +462,7 @@ def test_a_note_does_not_reach_the_branch_review(pipe, monkeypatch):
     monkeypatch.setattr(pipeline, "review_lenses", lambda run: None)
     s = state(pipe)
     s["tasks"][0]["state"], s["at"] = "done", 1
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     stuck(pipe)
     answer(pipe, "Use the fixture.")
     advance(pipe)
@@ -471,7 +479,7 @@ def test_skip_discards_and_starts_the_next_task(pipe, word):
     stuck(pipe)
     s = state(pipe)
     s["pr"] = PR  # opened by an earlier task
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     answer(pipe, word)
     advance(pipe)
     advance(pipe)
@@ -513,7 +521,7 @@ def test_a_saved_decision_is_replayed_without_asking_again(pipe):
     decisions.transition(rid, ("answered",), "done", outcome="Retrying")
     s = state(pipe)
     s["decision"] = "Retry"
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     seq = s["seq"]
     advance(pipe)
     advance(pipe)
@@ -537,7 +545,7 @@ def test_a_crash_before_the_reviewer_started_is_repaired(pipe):
     s = state(pipe)
     s.update(step="review", sessions=[])
     s["tasks"][0]["base"] = "base0"
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     advance(pipe)
     assert state(pipe)["sessions"][0]["role"] == "reviewer" and checks(pipe) == []
 
@@ -545,7 +553,7 @@ def test_a_crash_before_the_reviewer_started_is_repaired(pipe):
 def test_a_crash_after_a_skip_was_saved_moves_on(pipe):
     s = state(pipe)
     s["tasks"][0]["state"] = "skipped"
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     advance(pipe)
     assert state(pipe)["at"] == 1 and "Write part two." in brief(pipe) and requests(pipe) == []
 
@@ -610,7 +618,7 @@ def test_the_last_tick_calls_finish_tasks_once(pipe, monkeypatch):
         finished.append(state["at"])
         pipeline.close_sessions(run, state)
         state["step"] = "branch-review"
-        pipeline.save(run["card"], state)
+        steps.save(run["card"], state)
     monkeypatch.setattr(pipeline, "finish_tasks", finish)
     for _ in range(2):
         to_review(pipe)
@@ -628,7 +636,8 @@ def test_finish_tasks_moves_to_the_branch_phase(pipe, monkeypatch):
         t["state"] = "done"
     with pytest.MonkeyPatch.context() as mp:
         mp.setattr(pipeline, "begin", lambda run, state: None)
-        pipeline.finish_tasks(run(pipe), s)
+        with launcher.launch_lock(runs.run_dir(pipe["card"])):
+            pipeline.finish_tasks(run(pipe), s)
     s = state(pipe)
     assert s["step"] == "branch-review" and s["at"] == 2 and s["sessions"] == [] and len(s["lenses"]) == 3
 
@@ -677,7 +686,7 @@ def test_a_crash_before_the_answer_was_closed_closes_it_and_a_later_stop_asks_an
     rid = answer(pipe, "Retry")
     s = state(pipe)
     s["decision"] = "Retry"  # saved, then a crash before decisions.transition
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     advance(pipe)
     assert decisions.load(rid)["status"] == "done" and decisions.load(rid)["outcome"] == "Retrying"
 
@@ -687,8 +696,10 @@ def test_a_stop_never_adopts_an_answered_request(pipe):
     rid = answer(pipe, "Skip")
     s = state(pipe)
     s["request"] = None  # an older stop's answer left behind
-    pipeline.save(pipe["card"], s)
-    pipeline.stop(run(pipe), state(pipe), "something else")
+    steps.save(pipe["card"], s)
+    old_run(pipe)
+    with launcher.launch_lock(runs.run_dir(pipe["card"])):
+        pipeline.stop(run(pipe), state(pipe), "something else")
     new = state(pipe)["request"]
     assert new != rid and decisions.load(new)["status"] == "open"
 
@@ -698,7 +709,7 @@ def test_a_stop_that_blocked_the_card_then_crashed_finishes(pipe):
     answer(pipe, "Stop the pipeline")
     s = state(pipe)
     s["decision"] = "Stop the pipeline"
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     core.kanban("block", "--kind", "needs_input", pipe["card"], "stopped")  # then a crash before step="stopped"
     blocks = len([c for c in pipe["board"]["calls"] if "block" in c])
     advance(pipe)
@@ -732,7 +743,7 @@ def test_a_task_step_past_the_last_task_moves_to_the_branch_phase(pipe, monkeypa
     for t in s["tasks"]:
         t["state"] = "done"
     s.update(step="review", at=2, sessions=[])
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     seen = []
     monkeypatch.setattr(pipeline, "finish_tasks", lambda run, state: seen.append(state["at"]))
     advance(pipe)
@@ -769,7 +780,7 @@ def test_every_new_step_starts_without_either_blocked_note_and_never_follows_a_l
 def test_a_note_typed_for_one_task_does_not_reach_the_next_task(pipe):
     s = state(pipe)
     s["note"], s["tasks"][0]["state"] = "typed for task one", "skipped"
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     advance(pipe)
     assert state(pipe)["at"] == 1 and state(pipe)["note"] is None and "typed for task one" not in brief(pipe)
 

@@ -16,7 +16,7 @@ from tests.fake_herdr_core import HcWorld
 def w(tmp_path, monkeypatch):
     world = HcWorld(tmp_path)
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         out = world.handle(argv)
         if out is None:
             raise AssertionError(argv)
@@ -273,7 +273,7 @@ def test_prompt_reports_blocked_when_the_turn_stops_at_a_dialog(w, monkeypatch):
     w.hc_live(w.clone, "muster/7", "run-x")
     real = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         out = real(argv, env)
         if argv[:2] == ["hc", "send"] and "--wait" in argv:  # hc: the turn started, then waited at a dialog
             return json.dumps({**json.loads(out), "wait": {"status": "blocked", "ended": False}})
@@ -350,7 +350,7 @@ def test_a_missing_herdr_app_binary_runs_hidden(w, monkeypatch):
     path = checkout(w)
     real = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[0] in ("herdr-app", "open"):
             raise FileNotFoundError(argv[0])
         return real(argv, env)
@@ -578,7 +578,7 @@ def with_machine_space(w, monkeypatch):
     """The app lists a space of a remote machine on the same folder (herdr-app ls: "machine" set)."""
     real = core.run
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         out = real(argv, env)
         if argv == ["herdr-app", "ls"]:
             spaces = json.loads(out)["spaces"]

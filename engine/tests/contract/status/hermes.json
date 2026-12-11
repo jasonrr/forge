@@ -26,10 +26,12 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
-      "reply": false
+      "reply": false,
+      "problems": []
     }
   ],
   "requests": [],
   "reviews": [],
-  "blocked": []
+  "blocked": [],
+  "problems": []
 }

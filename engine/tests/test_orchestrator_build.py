@@ -5,15 +5,16 @@ import json
 
 import pytest
 
-import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
+import muster.effects as effects
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.sendback as sendback
+from tests import steps
 from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_orchestrator_hold import answers, logged, orch  # noqa: F401
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
@@ -157,7 +158,7 @@ def test_a_second_send_back_is_the_human_s(yb, monkeypatch):
     concluded(yb)
     s = state(yb)
     s["sent_back"] = True
-    pipeline.save(yb["card"], s)
+    steps.save(yb["card"], s)
     advance(yb)
     answers(yb, 1, choice="send-back", note="rename x", reason="a name")
     advance(yb)
@@ -196,12 +197,14 @@ def test_auto_closes_the_orchestrator_before_the_card_completes(br, monkeypatch)
     order = []
     monkeypatch.setattr(publish, "comment", lambda run, text, marker: (br["comments"].append((marker, text)),
                                                                       order.append(marker)))
-    wrapped = adhoc.complete
-    monkeypatch.setattr(adhoc, "complete", lambda run, pr: (order.append("complete"), wrapped(run, pr))[1])
+    kind, wrapped = effects.EFFECTS["set_card"]
+    monkeypatch.setitem(effects.EFFECTS, "set_card", (kind, lambda card, args, n: (
+        order.append("complete" if args["status"] == "done" else args["status"]), wrapped(card, args, n))[1]))
     s = state(br)
-    pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
+    with steps.lock(br["card"]):
+        pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
     s["orchestrator"]["open"] = False  # its turn is over
-    pipeline.save(br["card"], s)
+    steps.save(br["card"], s)
     pane = state(br)["orchestrator"]["pane"]
     (runs.run_dir(br["card"]) / pipeline.ORCHESTRATOR_LOG).write_text(json.dumps(
         {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")
@@ -228,15 +231,15 @@ def test_through_runs_flush_at_yolo(yb):
 
 
 def completes_once_failing(p, monkeypatch):
-    """adhoc.complete fails the first time it is called ("kanban busy"), as a muster death there would."""
-    real, calls = adhoc.complete, []
+    """The run card's completion fails the first time ("kanban busy"): the move is finished by the next flush."""
+    (kind, real), calls = effects.EFFECTS["set_card"], []
 
-    def complete(run, pr):
-        calls.append(pr)
+    def set_card(card, args, n):
+        calls.append(args)
         if len(calls) == 1:
             raise core.CommandError("kanban busy")
-        return real(run, pr)
-    monkeypatch.setattr(adhoc, "complete", complete)
+        return real(card, args, n)
+    monkeypatch.setitem(effects.EFFECTS, "set_card", (kind, set_card))
 
 
 @pytest.mark.parametrize("choice, fields", [("ask", {"reason": "needs a person"}),
@@ -245,8 +248,8 @@ def test_a_failed_complete_never_asks_the_build_question_again(yb, monkeypatch, 
     asked(yb)
     answers(yb, 1, choice=choice, **fields)
     completes_once_failing(yb, monkeypatch)
-    with pytest.raises(core.CommandError):
-        advance(yb)
+    advance(yb)
+    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["error"] == "set_card: kanban busy"
     advance(yb)
     assert state(yb).get("asked") == 1 and not (runs.run_dir(yb["card"]) / "orchestrator" / "question-2.md").exists()
     assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["completed"] == [PR]
@@ -264,8 +267,9 @@ def test_a_stop_after_complete_still_opens_the_wait_card(yb, monkeypatch):
             raise RuntimeError("muster died")
         return real(*a, **kw)
     monkeypatch.setattr(pipeline.events, "open_wait", open_wait)
-    with pytest.raises(RuntimeError):
-        advance(yb)
+    advance(yb)  # the move to finished fails at its wait card, after the run card completed
+    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["done"] == ["set_card", "close_wait",
+                                                                                                "touch"]
     advance(yb)
     assert state(yb)["step"] == "finished" and len(yb["waits"]) == 1
     assert yb["waits"][0]["detail"].startswith("The run's orchestrator did not answer this")
@@ -297,17 +301,21 @@ def test_a_death_after_the_merge_records_it_merged_as_github_reads_it(yb, monkey
     answers(yb, 1, choice="merge", reason="small and tested")
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
 
+    class Died(BaseException):  # a killed process: no handler of muster's runs (the merge is an effect of the move)
+        pass
+
     def execute(rid, boot=""):  # gh merged it, then muster died before the request was done
         decisions.transition(rid, ("answered",), "executing")
         yb["github"] = "MERGED"
-        raise RuntimeError("muster died")
+        raise Died("muster died")
     monkeypatch.setattr(decisions, "execute", execute)
-    with pytest.raises(RuntimeError):
+    with pytest.raises(Died):
         advance(yb)
     advance(yb)
-    [req] = builds(yb)
-    assert req["status"] == "executing" and state(yb)["step"] == "finished"
+    [req] = builds(yb)  # recovered as GitHub reads it before the move to merged: stored and read agree
+    assert req["status"] == "done" and req["outcome"].startswith("✅ Merged") and state(yb)["step"] == "finished"
     assert state(yb)["build_outcome"]["merged"] is True and logged(yb)[-1]["applied"] is True
+    assert runs.load(yb["card"])["state"]["name"] == "merged"
 
 
 def test_a_merge_github_cannot_read_back_waits_then_is_recorded_once_confirmed(yb, monkeypatch):
@@ -346,3 +354,17 @@ def test_a_skip_card_names_the_orchestrator_that_skipped(world, tmp_path, capsys
     assert decisions.recommend(rec_args(tmp_path)) == 0
     req = decisions.load(capsys.readouterr().out.strip())
     assert "Skipped by the run's orchestrator: task 3." in req["questions"][0]["text"]
+
+
+def test_the_merge_effect_raises_while_github_cannot_be_read(monkeypatch):
+    """Unread is never \"not merged\": the effect fails its try, so finish runs it again, and never executes the merge."""
+    req = {"id": decisions.move_rid("c", 1), "status": "answered", "pr": PR, "head": "h1", "answer": {"by": "orchestrator"}}
+    executed = []
+    monkeypatch.setattr(decisions, "for_run_card", lambda card, kind=None: [req])
+    monkeypatch.setattr(decisions, "execute", lambda rid, boot="": executed.append(rid))
+    monkeypatch.setattr(pipeline, "merged_on_github", lambda pr: None)
+    with pytest.raises(RuntimeError):
+        effects.EFFECTS["merge_request"][1]("c", {"request": req}, 1)
+    monkeypatch.setattr(pipeline, "merged_on_github", lambda pr: False)
+    effects.EFFECTS["merge_request"][1]("c", {"request": req}, 1)
+    assert executed == [decisions.move_rid("c", 1)]

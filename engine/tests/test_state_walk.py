@@ -339,7 +339,7 @@ def github(br, monkeypatch):
     fake.facts = []  # the run's facts inside each merge call
     other = core.run
 
-    def run_(argv, env=None):
+    def run_(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "merge"] and argv[3] == PR:
             fake.observed.append(state_of(br["card"]))
             fake.facts.append(states.facts(states.read(br["card"], states.board())))
@@ -901,7 +901,7 @@ def cleaner(p, monkeypatch, pr="open"):
     monkeypatch.setattr(herdr, "quiet", lambda workspace: [["claude", "idle", 1]])
     other = core.run
 
-    def run_(argv, env=None):
+    def run_(argv, env=None, timeout=300):
         if argv[:2] == ["gh", "api"] and "/pulls?head=" in argv[-1]:
             r = run(p)
             pulls = [] if gh["pr"] is None else [{

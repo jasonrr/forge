@@ -16,26 +16,27 @@ fault.
 
 | probe                                                  | result | issue |
 |--------------------------------------------------------|--------|-------|
-| launch_run: pipeline.json, then run.json               | fault  | #380  |
-| conclude_step: run card done, then the step saved      | fault  | #391  |
-| conclude_step: run card done, then the review activity | fault  | #391  |
-| build_finish: run card done, then the step saved       | fault  | #391  |
-| build_finish: run card done, then the wait card        | fault  | #391  |
+| launch_run: run.json, then the pipeline.json copy      | holds  |       |
+| conclude_step: run card done, then the step saved      | holds  |       |
+| conclude_step: run card done, then the review activity | holds  |       |
+| build_finish: run card done, then the step saved       | holds  |       |
+| build_finish: run card done, then the wait card        | holds  |       |
 | handed_back: request failed, then the fresh card       | holds  |       |
-| _recover: fresh card, then request failed              | fault  | #410  |
+| _recover: request failed, then the fresh card          | holds  |       |
 | _merge: merged on GitHub, then request done            | holds  |       |
 | send-back: request done, then the revision activity    | holds  |       |
 | settle_failed: deploy left, then request done          | holds  |       |
 | settle_failed: new question, then the release record   | holds  |       |
 
-After the next flush: the #380 orphan stays; each #391 mix is repaired (pipeline.advance saves the step finished); the
-#410 second open build card appears only then.
+The four conclude_step and build_finish probes die inside one stored move (states.move): the run card and the step
+are effects of the move to finished, its next is saved first, and the next flush finishes it (check 1 waits for that
+flush). So do _recover's (the request and the fresh card are effects of merging > recommended; the card has the move's
+id, so the next flush makes the one card, #410), _merge's and the send-back's.
 
 Seen, but not a fault by the two checks above: handed_back's death leaves no open build request, so the refused Merge
-has no card for the human and the run reads finished (the hole of #378); the send-back's death loses the revision time,
-so after the flush the run reads finished (build sent-back, revising no) while its agent revises.
+has no card for the human and the run reads finished (the hole of #378).
 
-half-written faults: 6
+half-written faults: 0
 """
 import subprocess
 
@@ -113,7 +114,10 @@ def dead_boot():
 
 
 def whole(card):
-    """Check 1: the run's records fit one state, and there is no pipeline.json without run.json."""
+    """Check 1: the run's records fit one state, and there is no pipeline.json without run.json. A run whose stored
+    move a death cut off (its next is saved) is checked after the flush, which finishes the move first."""
+    if (states.stored(card) or {}).get("next"):
+        return
     found = states.facts(states.read(card, states.board()))
     name, _, problem = states.name(found, 0)
     assert problem is None, (name, problem, found)
@@ -129,10 +133,11 @@ def one(p):
 
 
 def held(p):
-    """Both checks after the death, then both after one more flush."""
+    """Both checks after the death, then both after one more flush, which leaves no stored move unfinished."""
     whole(p["card"])
     one(p)
     again()
+    assert not (states.stored(p["card"]) or {}).get("next"), states.stored(p["card"])
     whole(p["card"])
     one(p)
 
@@ -148,10 +153,8 @@ def launching(board, clone, srt, tmp_path, monkeypatch):
     return p
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="issue #380: a death after pipeline.json and before run.json leaves an orphan run")
-def test_launch_dies_between_pipeline_json_and_run_json(launching, monkeypatch):
-    die_once(monkeypatch, core, "save_json", lambda path, *a, **k: path.name == "run.json")
+def test_launch_dies_between_run_json_and_the_pipeline_json_copy(launching, monkeypatch):
+    die_once(monkeypatch, core, "save_json", lambda path, *a, **k: path.name == "pipeline.json")
     crash(adhoc.launch_run, launching["clone"], "fix/x", "Build it", None, plan=launching["plan"])
     [launching["card"]] = launching["board"]["cards"]
     held(launching)
@@ -170,16 +173,12 @@ def concluding(br):
     return br
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="issue #391: card done with the step still conclude until the next flush")
 def test_conclude_dies_between_the_run_card_and_the_step(concluding, monkeypatch):
     die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] == "finished")
     crash(pipeline.advance, runs.load(concluding["card"]))
     held(concluding)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="issue #391: card done with the step still conclude until the next flush")
 def test_conclude_dies_between_the_run_card_and_the_review_activity(concluding, monkeypatch):
     die_once(monkeypatch, progress, "touch", lambda card, kind, *a: kind == "review")
     crash(pipeline.advance, runs.load(concluding["card"]))
@@ -205,16 +204,12 @@ def handed_to_human(yb):
     return build_answered(yb, choice="ask", reason="needs a person")
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="issue #391: card done with the step still build until the next flush")
 def test_build_finish_dies_between_the_run_card_and_the_step(left_to_coordinator, monkeypatch):
     die_once(monkeypatch, pipeline, "save", lambda card, st: st["step"] == "finished")
     crash(pipeline.advance, runs.load(left_to_coordinator["card"]))
     held(left_to_coordinator)
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="issue #391: card done with the step still build until the next flush")
 def test_build_finish_dies_between_the_run_card_and_the_wait_card(handed_to_human, monkeypatch):
     die_once(monkeypatch, pipeline.events, "open_wait")
     crash(pipeline.advance, runs.load(handed_to_human["card"]))
@@ -243,7 +238,7 @@ def merge_cut(recommended_run, monkeypatch):
     """A Merge tap whose process died inside `gh pr merge`, before GitHub merged: the request is left executing."""
     real = core.run
 
-    def run_(argv, env=None):
+    def run_(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "merge"]:
             raise Died("muster died in gh pr merge")
         return real(argv, env=env)
@@ -257,10 +252,8 @@ def merge_cut(recommended_run, monkeypatch):
     return recommended_run
 
 
-@pytest.mark.xfail(strict=True, raises=AssertionError,
-                   reason="issue #410: the next recover of the executing request makes a second build card")
-def test_recover_dies_between_the_fresh_card_and_the_failed_request(merge_cut, monkeypatch):
-    die_once(monkeypatch, decisions, "fail")
+def test_recover_dies_between_the_failed_request_and_the_fresh_card(merge_cut, monkeypatch):
+    die_once(monkeypatch, decisions, "create")
     crash(decisions.recover, merge_cut["req"])
     held(merge_cut)
 

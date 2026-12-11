@@ -90,7 +90,21 @@ import traceback
 from datetime import datetime
 from pathlib import Path
 
-from . import cards, config, conversation, core, decisions, events, launcher, multiplexers, pi, release, runs, track
+from . import (
+    cards,
+    config,
+    conversation,
+    core,
+    decisions,
+    events,
+    launcher,
+    multiplexers,
+    pi,
+    release,
+    runs,
+    states,
+    track,
+)
 from .multiplexers import NotReady
 
 
@@ -814,8 +828,8 @@ def retired(run_card, reason, comment):
     if not any((c.get("body") or "").startswith(f"retired {run_card}:") for c in shown):
         core.kanban("comment", run_card, comment)
     pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
-    if events.status(run_card) != "archived":
-        core.kanban("archive", run_card)
+    if states.move(run_card, "gone", {"status": "archived"}, ["set_card"]) is False:  # any > gone; no stored state: set_card alone
+        raise core.CommandError(f"run {run_card}: the archive is not finished; the next pass tries again")
     mark_retired(run_card, reason, archived=True)
 
 
@@ -831,7 +845,10 @@ def mark_retired(run_card, reason, *, archived=False):
                 rec["retired"] = {"reason": reason, "at": int(clock())}
             if archived:
                 rec["retired"]["archived"] = True
-            core.save_json(record, rec)
+            if record.name == "run.json":
+                runs.patch(run_card, retired=rec["retired"])
+            else:
+                core.save_json(record, rec)
 
 
 def retirement_complete(run_card):

@@ -20,7 +20,7 @@ def git(monkeypatch):
     state = {"calls": [], "changed": ["app.py"], "staged": [], "raw": "", "ahead": "1\n", "prs": [], "asked": [],
              "view": {"body": "old", "isDraft": True, "comments": []}}
 
-    def fake(argv, env=None):
+    def fake(argv, env=None, timeout=300):
         state["calls"].append({"argv": argv, "env": env})
         if argv[0] == "git" and argv[-2:] == ["config", "user.name"]:
             return "Bot\n"
@@ -436,7 +436,7 @@ def test_stage_paths_leaves_an_ignored_path_out_and_takes_a_tracked_one(tmp_path
 @pytest.mark.parametrize("answer, expected", [("true\n", True), ("false\n", False), ("", True), ("null\n", True)])
 def test_can_push_is_false_only_for_a_plain_false(monkeypatch, answer, expected):
     seen = []
-    monkeypatch.setattr(core, "run", lambda argv, env=None: seen.append((argv, env)) or answer)
+    monkeypatch.setattr(core, "run", lambda argv, env=None, timeout=300: seen.append((argv, env)) or answer)
     assert publish.can_push("o/r") is expected
     assert seen[0][0] == ["gh", "api", "repos/o/r", "-q", ".permissions.push"]
     assert seen[0][1] == publish.bot_env()

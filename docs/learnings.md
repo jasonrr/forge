@@ -795,6 +795,14 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Claude runs a hook command through bash, which execs it → in `hooks/track.sh`, `$PPID` is the claude process (seen live, 2.1.340); pi's `send` goes through `bash -c`, so `pi/extensions/track.ts` sends its own `process.pid`.
 - `hooks/hooks.json` is shared with Codex, and Codex 0.175 knows no `PostToolUseFailure` (not in its binary) → check a Claude-only event against Codex before adding it to that file (PR #466 dropped it).
 
+## one-stored-run-state (PR #482, 2026-12-10)
+- A plan that makes one function the only writer of a key (`runs.patch` refuses `state`) must first grep for every current writer of that key name → `relaunch` and `ensure_sessions` already saved a different `state` (a launch outcome string), and the builder had to drop it mid-task.
+- A move spec that says what a once effect does when it is cut off must also say what it does when it raises → the plan left it open, and the builder chose at most once (`lost`), not a retry.
+- A plan that turns "the step's writes" into effects must check where each write really runs → `file_unfixed` was planned inside conclude but runs in `fix()` at the round limit, and the planned effect list named six effects no move of the task used.
+- A plan step that says "check each pair against MOVES and DIFFERS; stop and ask on a miss" must be run while planning, not left to the build → Task 4 found three moves the code makes in neither table, and the build waited on the human mid-way.
+- A crash walk made from the move table finds what hand-picked kill points miss → it found a launch that stored `working` before `launched` was saved and a merge left outside its move; write that walk first, before converting steps to moves.
+- A design that says "the stored state is written and compared" needs a plan task for the compare in production code, not only in tests → no task had it, and the branch review found it missing.
+- A new id shape for requests must be checked against every validator of request ids before it is chosen → `<card>-m<n>` failed the 16-hex checks of inbox, Slack and Telegram; a hash of it in the old shape changed one place.
 ## parallel-approvals (2026-12-10)
 
 - A denied Claude approval (Esc or "No") interrupts the whole turn: no hook fires, its parallel calls are dropped, no later tool starts and no Stop comes (seen live, 2.1.341) → a tool that ends or starts while a request is open is always a parallel one, never evidence of a denial; end a request only on the PostToolUse of its own tool and input, and on the next UserPromptSubmit (#457, #467). This corrects the "later tool" bullet above.

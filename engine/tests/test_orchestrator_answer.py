@@ -9,6 +9,7 @@ import muster.orchestrator as orchestrator
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.runs as runs
+from tests import steps
 from tests.test_orchestrator_hold import CHOICES, STUCK, answers, ask, auto, logged, orch, stopped, text  # noqa: F401
 from tests.test_pipeline_loop import PR, advance, answer, closed, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
@@ -106,7 +107,7 @@ def test_no_answer_by_the_deadline_hands_it_up_and_keeps_the_pane(auto):
     req = stopped(auto)
     s = state(auto)
     s["asking"]["at"] -= pipeline.ORCH_MAX + 1
-    pipeline.save(auto["card"], s)
+    steps.save(auto["card"], s)
     advance(auto)
     assert handed_up(auto, req).startswith(
         "The run's orchestrator did not answer this: it did not answer in 10 minutes")
@@ -129,7 +130,7 @@ def test_the_human_who_answers_first_wins(auto):
 def test_the_run_s_end_closes_the_orchestrator_and_posts_its_answers_once(auto):
     s = state(auto)
     s["pr"] = PR
-    pipeline.save(auto["card"], s)
+    steps.save(auto["card"], s)
     stopped(auto)
     pane = orch(auto)["pane"]
     answers(auto, 1, choice="Stop the pipeline")
@@ -146,7 +147,7 @@ def test_a_lost_question_is_handed_up(auto):
     req = stopped(auto)
     s = state(auto)
     s["asking"] = None
-    pipeline.save(auto["card"], s)
+    steps.save(auto["card"], s)
     advance(auto)
     assert handed_up(auto, req).startswith(
         "The run's orchestrator did not answer this: muster lost track of the question it gave the orchestrator")
@@ -181,7 +182,8 @@ def test_the_orchestrator_s_stop_is_never_a_coder_s_turn_end(auto):
     auto["world"].agents[pane]["agent_status"] = "idle"
     auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "idle"
     progress.touch(auto["card"], "stop")  # the orchestrator's Stop hook: the same marker
-    assert pipeline.turn_ended(run(auto), state(auto)) is False
+    with steps.lock(auto["card"]):
+        assert pipeline.turn_ended(run(auto), state(auto)) is False
 
 
 def test_a_hand_up_cut_before_asking_is_cleared_still_pages_the_human(auto):
@@ -197,7 +199,7 @@ def test_a_question_file_that_was_never_written_is_written_before_the_session_is
     question = runs.run_dir(auto["card"]) / "orchestrator" / "question-1.md"
     s = state(auto)
     s["orchestrator"] = None  # muster died between saving asking and the session
-    pipeline.save(auto["card"], s)
+    steps.save(auto["card"], s)
     question.unlink()
     advance(auto)
     assert question.is_file() and "Retry" in question.read_text()

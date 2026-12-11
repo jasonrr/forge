@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 from muster import core, orchestrator, pipeline, progress, publish
+from tests import steps
 from tests.test_pipeline_loop import (
     advance,
     agents,
@@ -56,7 +57,7 @@ def test_a_retry_in_one_task_does_not_spend_the_next_tasks(pipe):
     assert state(pipe)["retried"] == [["coder", 0]]
     state_ = state(pipe)
     state_["at"] = 1
-    pipeline.save(pipe["card"], state_)
+    steps.save(pipe["card"], state_)
     pipe["world"].agents.pop(state(pipe)["sessions"][0]["pane"])
     advance(pipe)
     assert requests(pipe) == [] and state(pipe)["retried"] == [["coder", 0], ["coder", 1]]
@@ -76,12 +77,14 @@ def test_a_retry_in_one_task_does_not_spend_the_next_tasks(pipe):
     ("the coder changed nothing for this task", "unchanged", False),
 ])
 def test_only_a_session_or_network_code_is_retried(pipe, why, code, retried):
-    pipeline.stop(run(pipe), state(pipe), why, code)
+    with steps.lock(pipe["card"]):
+        pipeline.stop(run(pipe), state(pipe), why, code)
     assert (requests(pipe) == []) is retried and (state(pipe).get("retried") == [["coder", 0]]) is retried
 
 
 def test_a_stop_with_the_branch_finished_is_never_retried(pipe):
-    pipeline.stop(run(pipe), state(pipe), "publishing failed: remote hung up", "publish", unpushed="the record")
+    with steps.lock(pipe["card"]):
+        pipeline.stop(run(pipe), state(pipe), "publishing failed: remote hung up", "publish", unpushed="the record")
     assert len(requests(pipe)) == 1 and not state(pipe).get("retried")
 
 

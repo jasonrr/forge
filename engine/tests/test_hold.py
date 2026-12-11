@@ -10,6 +10,7 @@ import pytest
 
 import muster.core as core
 from muster import adhoc, config, events, hold, intake, launcher, runs
+from tests import steps
 from tests.fake_herdr import World
 
 REPO = "Radical-Candor-LLC/radicalcandorai"
@@ -125,7 +126,7 @@ class Fake:
             raise AssertionError(argv)
         return ""
 
-    def run(self, argv, env=None):
+    def run(self, argv, env=None, timeout=300):
         self.calls.append(argv)
         out = self.world.handle(argv)
         if out is not None:
@@ -493,7 +494,7 @@ def runs_started(fake, monkeypatch):
         launches.append(kw)
         directory = runs.run_dir(kw["card"])
         core.save_json(directory / "run.json", {"repo": REPO, "issue": kw["issue"], "pipeline": True})
-        core.save_json(directory / "pipeline.json", {"step": "debug"})
+        steps.save(kw["card"], {"step": "debug"})
         return {"state": "working", "pane": "p"}
 
     monkeypatch.setattr(intake, "sandboxed", lambda: True)
@@ -578,7 +579,7 @@ def test_a_released_hold_that_a_sandboxed_route_took_is_finished_not_relaunched(
 def test_a_finished_sandboxed_run_is_no_candidate(fake, runs_started, step):
     fake.order = [493]
     tick()
-    core.save_json(runs.run_dir(fake.card_of(493)) / "pipeline.json", {"step": step})
+    steps.save(fake.card_of(493), {"step": step})
     fake.order = [494, 493]
     assert tick() == 0
     assert fake.model.calls == [] and [kw["issue"] for kw in runs_started] == [493, 494]
@@ -593,7 +594,7 @@ def test_a_sandboxed_run_that_is_not_live_is_no_candidate(fake, runs_started, go
     if gone == "archived":
         fake.cards[card]["status"] = "archived"
     elif gone == "no-state":
-        (runs.run_dir(card) / "pipeline.json").write_text("{torn")
+        core.save_json(runs.run_dir(card) / "run.json", {**runs.load(card), "pipeline_state": "{torn"})
     else:
         core.save_json(runs.run_dir(card) / "run.json", {"repo": "o/other", "issue": 493})
     assert hold.live(REPO) == []
@@ -604,5 +605,5 @@ def test_beyond_the_limit_the_newest_sandboxed_issues_are_the_candidates(fake, m
     for card, issue in (("t_a", 7), ("t_b", 9), ("t_c", 100)):  # the newest sorts last by card id
         fake.cards[card] = {"status": "ready", "comments": []}
         core.save_json(runs.run_dir(card) / "run.json", {"repo": REPO, "issue": issue})
-        core.save_json(runs.run_dir(card) / "pipeline.json", {"step": "debug"})
+        steps.save(card, {"step": "debug"})
     assert [c["issue"] for c in hold.live(REPO)] == [100, 9]

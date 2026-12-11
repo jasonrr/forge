@@ -14,6 +14,8 @@ import muster.pipeline as pipeline
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.states as states
+from tests import steps
 from tests.test_pipeline_loop import (
     PLAN,
     PR,
@@ -55,7 +57,7 @@ def env(board, clone, srt, tmp_path, monkeypatch):
     p["design"].write_text(DESIGN)
     real_run, inner = core.run, sandbox.run
 
-    def fake_run(argv, env=None):
+    def fake_run(argv, env=None, timeout=300):
         if argv[:2] == ["git", "-C"] and argv[3:4] == ["show"]:
             copy = p["origin_plan"] if "/docs/plans/" in argv[4] or ":docs/plans/" in argv[4] else p["origin"]
             if copy is None:
@@ -455,7 +457,7 @@ def test_a_crash_after_the_first_reviewer_started_starts_only_the_second(dz):
     s = state(dz)
     first = s["sessions"][0]
     s["sessions"] = [first]
-    pipeline.save(dz["card"], s)
+    steps.save(dz["card"], s)
     advance(dz)
     s = state(dz)
     assert s["sessions"][0] == first and s["sessions"][1]["tab"] == "plan-adversary" and s["seq"] == 4
@@ -606,8 +608,10 @@ def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, mon
     stuck_in_plan_review(dz)
     s = state(dz)
     s.update(plan_skipped=True, request=None, why=None, decision=None)  # the crash: after answered, before the accept
-    pipeline.save(dz["card"], s)
+    steps.save(dz["card"], s)
     pipeline.events.close_wait(runs.run_dir(dz["card"]), "pipeline")  # as answered did
+    with steps.lock(dz["card"]):  # and its move to working
+        states.write_state(dz["card"], name="working")
     accept, failing = publish.publish, {"on": True}
 
     def flaky(run, message=None, draft=False, pr_body=None):
@@ -631,8 +635,10 @@ def test_a_skipped_plan_review_is_accepted_whatever_its_reviewers_left(dz):
     stuck_in_plan_review(dz)
     s = state(dz)
     s.update(plan_skipped=True, request=None, why=None, decision=None)  # the crash: after answered, before the accept
-    pipeline.save(dz["card"], s)
+    steps.save(dz["card"], s)
     pipeline.events.close_wait(runs.run_dir(dz["card"]), "pipeline")  # as answered did
+    with steps.lock(dz["card"]):  # and its move to working
+        states.write_state(dz["card"], name="working")
     note = Path(pipeline.contract(run(dz), "reviewer")["blocked"])
     note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("no network here\n")  # left by a reviewer of the review the human skipped
@@ -680,7 +686,7 @@ def test_retry_of_a_plan_stopped_at_the_limit_by_an_older_muster_starts_a_planne
     s.pop("plan_rounds_allowed", None)
     s.pop("plan_at_limit", None)
     s["plan_rounds"] = 4  # as the old code left it
-    pipeline.save(dz["card"], s)
+    steps.save(dz["card"], s)
     answer(dz, "Retry")
     advance(dz)
     s = state(dz)
@@ -704,7 +710,7 @@ def test_a_plan_one_state_without_the_new_keys_still_advances(pipe):
     s = state(pipe)
     for key in ("design", "plan_rounds", "plan_skipped"):
         del s[key]
-    pipeline.save(pipe["card"], s)
+    steps.save(pipe["card"], s)
     settle(pipe)
     assert state(pipe)["step"] == "review"
 

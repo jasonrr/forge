@@ -26,7 +26,7 @@ class HcCleanupWorld(World):
         self.card.update(multiplexer="herdr-core", workspace=self.path)
         self._write_card()
 
-    def run(self, argv, env=None):
+    def run(self, argv, env=None, timeout=300):
         to_inner = (argv[3:6] == ["worktree", "list", "--porcelain"]
                     or argv[3:] == ["rev-parse", "--path-format=absolute", "--git-common-dir"]
                     or argv[0] in ("hc", "herdr-app", "sh") or (not self.herdr and argv[0] == "ps"))

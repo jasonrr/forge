@@ -27,7 +27,7 @@ class OrcaCleanupWorld(World):
         self.card.update(multiplexer="orca", workspace=self.wid)
         self._write_card()
 
-    def run(self, argv, env=None):
+    def run(self, argv, env=None, timeout=300):
         listing = argv[3:6] == ["worktree", "list", "--porcelain"]
         if listing or argv[0] == "orca" or (not self.herdr and argv[0] in ("lsof", "ps")):
             self.calls.append(argv)
@@ -107,7 +107,7 @@ def test_a_herdr_worktree_is_still_cleaned_when_orca_is_down(world, monkeypatch)
     world._write_card()
     run = world.run
 
-    def down(argv, env=None):
+    def down(argv, env=None, timeout=300):
         if argv[0] == "orca":
             raise core.CommandError("orca: exit 1\nnot running")
         return run(argv, env)

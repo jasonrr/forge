@@ -19,6 +19,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
+from tests import steps
 from tests.test_outside_push import git
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import CARD, RUN, board, calls, clone  # noqa: F401 - fixtures
@@ -58,7 +59,7 @@ def w(request, board, clone, srt, tmp_path, monkeypatch):
          "pr": {"url": URL, "state": "OPEN", "isDraft": False, "mergeable": "CONFLICTING", "baseRefName": "main"},
          "gh": [], "crash": None}
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[3:] == ["remote", "get-url", "origin"]:
             return "git@github.com:o/r.git\n"
         if argv[0] == "gh" and argv[1] == "pr":
@@ -276,7 +277,7 @@ def test_a_copy_that_does_not_hold_the_pull_request_is_never_pushed(w):
     run = ready_to_land(w)
     state = pipeline.load(run["card"])
     state["tasks"][0]["head"] = w["theirs"]
-    pipeline.save(run["card"], state)
+    steps.save(run["card"], state)
     flushed(w, run)
     assert tip(w) == w["head"] and len(decisions.for_run_card(run["card"])) == 1
 
@@ -442,7 +443,7 @@ def test_a_launch_that_was_killed_is_resumed_by_the_next_flush(w):
     look()
     [run] = made()
     state = pipeline.load(run["card"])
-    pipeline.save(run["card"], {**state, "sessions": []})
+    steps.save(run["card"], {**state, "sessions": []})
     core.save_json(runs.run_dir(run["card"]) / "run.json",
                    {k: v for k, v in run.items() if k not in ("launched", "pane", "workspace", "worktree")})
     w["board"]["calls"].clear()

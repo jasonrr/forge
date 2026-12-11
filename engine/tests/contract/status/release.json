@@ -32,7 +32,8 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
-      "reply": false
+      "reply": false,
+      "problems": []
     },
     {
       "card": "t_rel2",
@@ -64,7 +65,8 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
-      "reply": false
+      "reply": false,
+      "problems": []
     },
     {
       "card": "t_rel3",
@@ -96,7 +98,8 @@
       "actor": null,
       "why": null,
       "kind": "sandboxed",
-      "reply": false
+      "reply": false,
+      "problems": []
     }
   ],
   "requests": [
@@ -200,5 +203,6 @@
     }
   ],
   "reviews": [],
-  "blocked": []
+  "blocked": [],
+  "problems": []
 }

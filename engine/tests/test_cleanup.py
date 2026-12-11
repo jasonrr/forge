@@ -15,8 +15,8 @@ import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
-import muster.launcher as launcher
 import muster.runs as runs
+from tests import steps
 
 REPO = "o/r"
 MERGED_AT = "2026-09-28T17:00:10Z"
@@ -109,7 +109,7 @@ class World:
         rows += self.extra_ps
         return "".join(f"{pid:>6} {ppid:>6} {command}\n" for pid, ppid, command in rows)
 
-    def run(self, argv, env=None):
+    def run(self, argv, env=None, timeout=300):
         self.calls.append(argv)
         for prefix in self.fail_on:
             if tuple(argv[:len(prefix)]) == prefix:
@@ -1211,7 +1211,7 @@ def test_an_archived_run_held_by_a_launch_or_recover_is_kept_and_its_quiet_clock
     closed_unmerged(world, "archived")
     (core.intake_dir() / "t_1").mkdir(parents=True)
     window(world, runs=5)
-    with launcher.launch_lock(core.intake_dir() / "t_1"):
+    with steps.elsewhere(core.intake_dir() / "t_1"):
         tick(world, 5)
     assert removes(world) == [] and "a launch or recover holds the run" in capsys.readouterr().out
     tick(world, 5)
@@ -1389,6 +1389,18 @@ def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
     assert len(world.cards[run_card]["comments"]) == 1
 
 
+def test_a_failed_archive_of_a_run_with_a_stored_state_is_not_recorded_archived(world):
+    from muster import states
+    run_card = vanished(world, True, None)
+    states.write_state(run_card, name="finished", since=0, count=0, next=None)
+    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
+    assert cleanup.settle(False) is True
+    assert world.cards[run_card]["status"] == "done" and cleanup.retirement_complete(run_card) is False
+    world.fail_on.clear()
+    assert cleanup.settle(False) is False
+    assert world.cards[run_card]["status"] == "archived" and cleanup.retirement_complete(run_card) is True
+
+
 def test_a_dry_run_retires_no_vanished_run(world, capsys):
     vanished(world)
     assert main(["--dry-run"]) == 0
@@ -1430,7 +1442,7 @@ def test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence(world, case):
     elif case in ("fallback", "deleted"):
         conversation.update("t_1", state=case)
     if case == "locked":
-        with launcher.launch_lock(core.intake_dir() / "t_1"):
+        with steps.elsewhere(core.intake_dir() / "t_1"):
             code = main([])
     else:
         code = main([])
@@ -1869,7 +1881,7 @@ def test_a_bundle_that_does_not_read_back_keeps_the_worktree(world, monkeypatch,
     finished_with_work(world)
     real = world.run
 
-    def wrong(argv, env=None):
+    def wrong(argv, env=None, timeout=300):
         out = real(argv, env)
         return "0" * 40 + "\n" + out if argv[-1].endswith("wip^3^{tree}") else out
     monkeypatch.setattr(core, "run", wrong)

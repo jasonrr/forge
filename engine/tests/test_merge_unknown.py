@@ -10,7 +10,7 @@ def unknown_for(world, monkeypatch, reads, error_on=()):
     `error_on` (from 1) fail instead."""
     plain, seen = world.run, [0]
 
-    def run(argv, env=None):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "view"]:
             seen[0] += 1
             world.pr["mergeStateStatus"] = "UNKNOWN" if seen[0] <= reads else "CLEAN"
@@ -63,7 +63,7 @@ def test_the_pull_request_is_checked_again_on_each_read(world, monkeypatch):
     rid = build(world, {"action": "merge"})
     plain = core.run
 
-    def moved(argv, env=None):
+    def moved(argv, env=None, timeout=300):
         out = plain(argv, env)
         if argv[:3] == ["gh", "pr", "view"]:
             world.pr["headRefOid"] = "b" * 40  # pushed to while muster waited

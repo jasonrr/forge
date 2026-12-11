@@ -1,10 +1,15 @@
 """states: the one table of the states a Sandboxed run can be in (design docs/decisions/2026-12-07-one-run-state.md).
 STATES and MOVES say what should be legal, not what the code does today: where the code differs there is an issue, named
-in a comment on the line that differs. A run's state is worked out from its records each time and stored nowhere.
-name() is pure. Nothing here repairs or stops a run."""
+in a comment on the line that differs. A run's state is worked out from its records each time (name() is pure), and
+since docs/decisions/2026-12-10-one-stored-run-state.md also stored in run.json's "state", which move() alone changes.
+Nothing here repairs or stops a run."""
 import contextlib
 import json
 import time
+
+from . import effects  # fills the registry whenever states is imported
+
+EFFECTS = effects.EFFECTS  # move()'s parameter `effects` hides the module there
 
 # What the records are read down to (facts, below). name() takes one value of each.
 FACTS = {
@@ -235,10 +240,10 @@ def read(card, board, requests=None):
         run = json.loads((directory / "run.json").read_text())
     except FileNotFoundError:
         run = None
-    pj = pipeline.load(card) if pipeline.path(card).is_file() else None
+    pj = pipeline.load(card) if pipeline.exists(card) else None
     reqs = decisions.for_run_card(card) if requests is None else requests.get(card, [])
     times = progress.mtimes(card)
-    files = [directory / "run.json", pipeline.path(card)]
+    files = [directory / "run.json", directory / "pipeline.json"]  # the old code's file: an orphan's age
     for r in reqs:
         live = decisions.root() / f"{r['id']}.json"
         files.append(live if live.is_file() else decisions.root() / "archive" / f"{r['id']}.json")
@@ -387,7 +392,7 @@ def check(card, board, now, requests=None, confirm=True):
     rec = read(card, board, requests)
     age = now - rec["changed"]
     if rec["run"] is None:
-        if rec["pipeline"] is None:
+        if not (runs.run_dir(card) / "pipeline.json").is_file():  # left by the old code (#380)
             return None
         return None, None, "orphan" if age >= SETTLE else None, {}, age
     found = facts(rec)
@@ -464,3 +469,224 @@ def sweep(now=None):
                 notify(directory.name, run, got[0], got[2], got[3], got[4])
         except Exception as error:  # noqa: BLE001 - one run's check never hides another's
             runs.log(f"{directory.name} state check: {error}")
+
+
+# A move the code makes today that MOVES does not have -> its open issue: move() allows it and records nothing. Started
+# from tests/test_state_walk.py's DIFFERS, which is empty: a move found that has no issue goes to the human, not here.
+DIFFERS_MOVES = {
+    ("merging", "finished"): 488,  # a tap's merge its refusal check stopped, or _recover with GitHub unreadable
+    ("finished", "revising"): 488,  # a send-back retried after its first delivery failed
+    ("deciding-merge", "revising"): 488,  # at yolo, the run's own agent sent it back
+}
+TRIES = 5  # failed tries of a move before the flush stops replaying it until `muster recover`
+PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread")
+
+
+def lock(card, wait=0):
+    from . import launcher, runs  # lazy: see told_path
+
+    return launcher.launch_lock(runs.run_dir(card), wait)
+
+
+def stored(card):
+    """run.json's state, or None for a run that has none: no run.json (an intake record, an issue run), or an old run's
+    launch outcome string."""
+    from . import runs  # lazy: see told_path
+
+    try:
+        got = runs.load(card).get("state")
+    except FileNotFoundError:
+        return None
+    return got if isinstance(got, dict) else None
+
+
+def write_state(card, **fields):
+    """The only writer of run.json's state."""
+    from . import runs  # lazy: see told_path
+
+    with lock(card):
+        runs.save_key(card, "state", {**(stored(card) or {}), **fields})
+
+
+def start(card, run):
+    """A new run's record with its first stored state."""
+    return {**run, "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
+
+
+def legal(name, to):
+    return any(row[:2] in ((name, to), ("any", to)) for row in MOVES) or (name, to) in DIFFERS_MOVES
+
+
+def move(card, to, args=None, effects=(), wait=0):
+    """Move the run to `to`, running effects (names of effects.EFFECTS) in order: next is saved before the first, so a
+    move cut off is finished by finish(). True once moved, False when refused or not finished yet, None for a run with
+    no stored state (its effects ran, nothing recorded). Raises launcher.LaunchFailure when the lock stays busy."""
+    from . import runs  # lazy: see told_path
+
+    if not (runs.run_dir(card) / "run.json").is_file():  # no lock: launch_lock would make the folder
+        for name in effects:
+            EFFECTS[name][1](card, args or {}, 0)
+        return None
+    with lock(card, wait):
+        state = stored(card)
+        if state is None or state.get("name") is None:
+            for name in effects:
+                EFFECTS[name][1](card, args or {}, 0)
+            return None
+        if (pending := state.get("next")) is not None:
+            if to in ("gone", "stopped"):  # a stuck move never blocks an archive, a cleanup or a stop
+                problem(card, "dropped", f"move {pending['n']} to {pending['to']} dropped for {to}: {pending['error']}")
+                write_state(card, next=None)
+            elif not finish(card):
+                return False
+            elif pending["to"] == to:  # the retried move was the cut-off one: it is done, not asked for again
+                return True
+            state = stored(card)
+        if not legal(state["name"], to):
+            problem(card, "refused", f"{state['name']} > {to}")
+            return False
+        write_state(card, next={"to": to, "args": args or {}, "n": state["count"] + 1, "effects": list(effects),
+                                "done": [], "tries": 0, "error": None})
+        return finish(card)
+
+
+def finish(card):
+    """Run the effects of the saved move that are not done yet, then store its state. False when one raised (tried again
+    by the next call) or the move is past TRIES failed tries."""
+    with lock(card):
+        pending = (stored(card) or {}).get("next")
+        if pending is None:
+            return True
+        if pending["tries"] >= TRIES:
+            return False
+        if lost := pending.pop("inflight", None):
+            problem(card, "lost", f"{lost} of move {pending['n']} to {pending['to']} may not have happened; muster recover {card} "
+                                  f"--resend does it again", redo={"effect": lost, "args": pending["args"], "n": pending["n"]})
+            write_state(card, next=pending)
+        for name in [e for e in pending["effects"] if e not in pending["done"]]:
+            kind, fn = effects.EFFECTS[name]
+            try:
+                if kind == "once":  # saved first: a crash after this save loses it, and the next finish tells
+                    pending["done"].append(name)
+                    write_state(card, next={**pending, "inflight": name})
+                    fn(card, pending["args"], pending["n"])
+                else:
+                    fn(card, pending["args"], pending["n"])
+                    pending["done"].append(name)
+                write_state(card, next=pending)
+            except Exception as error:  # noqa: BLE001 - any failure of an effect is the move's error; a kill passes
+                pending["tries"] += 1
+                pending["error"] = f"{name}: {error}"
+                if kind == "once":
+                    pending["inflight"] = name  # it may have happened: at most once
+                write_state(card, next=pending)
+                if pending["tries"] >= TRIES:
+                    problem(card, "failing", f"move {pending['n']} to {pending['to']} failed {pending['tries']} times, last "
+                                             f"{pending['error']}; muster recover {card} tries it again")
+                return False
+        write_state(card, name=pending["to"], since=time.time(), count=pending["n"], next=None)
+        clear(card, "failing")
+        return True
+
+
+def problem(card, kind, text, redo=None):
+    """Record a run problem once in run.json's problems and tell the human with one notice card. Never raises after the
+    record: status shows the record wherever no notice card reaches anyone (#392)."""
+    from . import runs  # lazy: see told_path
+
+    assert kind in PROBLEMS, kind
+    with lock(card):
+        found = runs.load(card).get("problems") or []
+        if any(p["kind"] == kind and p["text"] == text for p in found):
+            return
+        runs.save_key(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
+                                                  **({"redo": redo} if redo else {})}])
+    k = f"problem:{kind}:{text}"
+    try:
+        from . import cards  # lazy: see told_path
+
+        if k not in told(card):
+            cards.post(cards.TELL, card, k, f"Run {card}: {kind}", f"{text}\nrun card {card}", text[:200])
+            with open(told_path(card), "a") as out:
+                out.write(k + "\n")
+    except Exception as error:  # noqa: BLE001 - the record is kept; telling never stops a move
+        with contextlib.suppress(Exception):
+            from . import core
+
+            core.log("states", f"{card} {kind}: {error}")
+
+
+def clear(card, kind):
+    """Remove the run problems of one kind, and their keys from told(): the same problem again is told again."""
+    from . import runs  # lazy: see told_path
+
+    with lock(card):
+        found = runs.load(card).get("problems") or []
+        if gone := {f"problem:{kind}:{p['text']}" for p in found if p["kind"] == kind}:
+            runs.save_key(card, "problems", [p for p in found if p["kind"] != kind])
+            if kept := told(card) - gone:
+                told_path(card).write_text("".join(k + "\n" for k in sorted(kept)))
+            else:
+                told_path(card).unlink(missing_ok=True)
+
+
+def settle(card, cards):
+    """What each flush does for a run with a stored state, before its other work. Finishes a move cut off (next set;
+    LaunchFailure: the next flush). Moves a run still stored launching to working when it did launch (a kill between
+    the two saves). Compares the stored name with the one the records read: a difference on a live run is a run problem
+    of kind "differs", cleared when they agree again. cards: board(), read once per flush."""
+    from . import launcher, runs  # lazy: see told_path
+
+    try:
+        state = stored(card)
+        if state is None or state.get("name") is None:
+            return
+        if state.get("next") is not None:
+            finish(card)
+            state = stored(card)
+        if state["next"] is not None:
+            return
+        if state["name"] == "launching" and runs.load(card).get("launched"):
+            move(card, "working")
+            state = stored(card)
+        if state["next"] is not None or next(s["actor"] for s in STATES if s["name"] == state["name"]) is None:
+            return  # an end state is not compared: its records are cleaned up
+        if runs.pending(card):  # a hook's event waits: the records are ahead of the stored state until it is drained
+            return
+        got = check(card, cards, time.time(), None, confirm=False)
+        read = name(got[3], 0)[0] if got and got[3] else None
+        if read is not None and read != state["name"]:
+            if time.time() - state["since"] >= SETTLE:  # told only when it lasts: a move's writes land one by one
+                problem(card, "differs", f"stored {state['name']}, read {read}")
+        else:
+            clear(card, "differs")
+    except launcher.LaunchFailure:
+        return
+
+
+def adopt(card):
+    """Give a Sandboxed run that was live at the deploy its first stored state, read from its records: None, with an
+    unread problem, when no single row fits. Skipped while another holder has the lock: the next flush adopts it."""
+    from . import launcher, pipeline, runs  # lazy: see told_path
+
+    try:
+        run = runs.load(card)
+    except FileNotFoundError:
+        return
+    if isinstance(run.get("state"), dict) or not (run.get("pipeline") or run.get("role")):
+        return
+    try:
+        with lock(card):
+            if stored(card) is not None:
+                return
+            if repair := getattr(pipeline, "repair", None):
+                repair(card)
+            got = check(card, board(), time.time(), None, confirm=False)
+            if got is None:
+                return  # one cleanup retired
+            name_ = name(got[3], 0)[0] if got[3] else None
+            write_state(card, name=name_, since=time.time(), count=0, next=None)
+            if name_ is None:
+                problem(card, "unread", f"records read {got[2]}")
+    except launcher.LaunchFailure:
+        return
