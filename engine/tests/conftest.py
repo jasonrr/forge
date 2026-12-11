@@ -286,8 +286,7 @@ def state_problems(monkeypatch, request):
                     "to MOVES only with the human's yes; if the test wrote the records by hand, list it in "
                     "state_known.MOVES_ARTIFICIAL; if the engine made it, stop and report")
     nodeid = request.node.nodeid
-    # DIFFERS_KNOWN (a gap MOVES has no row for, with its issue) is let through as DIFFERS_ARTIFICIAL is
-    if nodeid in state_known.DIFFERS_ARTIFICIAL or nodeid in state_known.DIFFERS_KNOWN:
+    if nodeid in state_known.DIFFERS_ARTIFICIAL:
         if not differs:
             pytest.fail(f"{nodeid} no longer differs: remove it from tests/state_known.py")
     elif differs:

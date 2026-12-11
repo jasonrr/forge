@@ -270,11 +270,15 @@ def test_build_none_waiting_and_newest(home):
 
 
 def test_an_executing_merge_shows_while_the_run_s_own_agent_merges(home):
-    """pipeline.build_merge saves merging before it executes the merge request: the request, executing, is what shows."""
+    """pipeline.build_merge saves merging, waits for GitHub's checks (deciding-merge), then moves to merging with the
+    merge request answered by the orchestrator: from then until build_done the merge is under way, as the stored state."""
     cid = piped()
     steps.save(cid, {**pipeline.load(cid), "step": "build", "merging": {"choice": "merge"}})
-    request(cid, "answered", created=1, answer={"action": "merge", "by": "orchestrator"})
     assert facts_of(cid)["build"] == "waiting"
+    assert states.name(facts_of(cid))[0] == "deciding-merge"
+    request(cid, "answered", created=1, answer={"action": "merge", "by": "orchestrator"})
+    assert facts_of(cid)["build"] == "executing"
+    assert states.name(facts_of(cid))[0] == "merging"
     request(cid, "executing", created=2, intent={"action": "merge"})
     assert facts_of(cid)["build"] == "executing"
     assert states.name(facts_of(cid))[0] == "merging"

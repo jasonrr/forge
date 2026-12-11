@@ -26,8 +26,6 @@ DIFFERS_ARTIFICIAL = {
     "tests/test_stored_state.py::test_recover_state_takes_only_the_read_name": "the test sets the stored name by hand",
     "tests/test_stored_state.py::test_an_unread_run_takes_recover_state":
         "the human names a stored state the records do not read, as recover --state lets an unread run",
-    "tests/test_orchestrator_build.py::test_a_merge_github_cannot_read_back_waits_then_is_recorded_once_confirmed":
-        "the test's decisions.execute leaves the merge request executing with no intent, which no real execute writes",
     "tests/test_outside_push.py::test_a_push_from_another_checkout_is_re_reviewed_once[role]": _HAND,
     "tests/test_outside_push.py::test_a_second_push_after_the_recommendation_is_re_reviewed_too[role]": _HAND,
     "tests/test_outside_push.py::test_a_push_already_recommended_on_is_followed_and_makes_no_second_card[role]": _HAND,
@@ -49,16 +47,6 @@ DIFFERS_ARTIFICIAL = {
     "tests/test_send_back_follows.py::test_the_worktree_follows_in_any_state_the_send_types_into[role]": _HAND,
     "tests/test_send_back_follows.py::test_the_worktree_of_an_agent_at_work_stays[role]": _HAND,
     "tests/test_send_back_follows.py::test_a_worktree_that_cannot_follow_is_logged_and_the_send_goes_on[role]": _HAND,
-}
-
-# A difference the engine makes that MOVES has no row for: node id -> why, until the human decides the row.
-_MERGE = ("the orchestrator's merge is done or unconfirmed before build_done: build_fact reads the steps record's merging as "
-          "waiting, so the records read deciding-merge while the stored state is merging, issue pending")
-DIFFERS_KNOWN = {
-    "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[deciding-merge-merging-0]": _MERGE,
-    "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[deciding-merge-merging-1]": _MERGE,
-    "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[deciding-merge-merging-2]": _MERGE,
-    "tests/test_orchestrator_build.py::test_a_replay_after_the_merge_looks_for_the_request_before_the_merge_rule": _MERGE,
 }
 
 # A test that writes records by hand and so makes a move the table (states.MOVES) does not list: node id -> ((a, b),
