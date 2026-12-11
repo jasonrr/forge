@@ -887,7 +887,10 @@ def queue_ended(card, pr):
     lock(card). A pull request still queued is left."""
     from . import decisions
 
-    req = next(r for r in decisions.for_run_card(card, "build") if r["status"] == "done")  # the queued one
+    req = next((r for r in decisions.for_run_card(card, "build")
+                if r["status"] == "done" and (r.get("outcome") or "").startswith("⏳ Merge queued")), None)
+    if req is None:
+        return
     end = [[req["id"], ["done"], "failed", {"outcome": "Merge queued, then GitHub did not merge it"}]]
     if pr["state"] == "CLOSED":
         move(card, "finished-skipped" if decisions.skipped_pipeline(card) else "finished", {"end": end}, ["end_request"])

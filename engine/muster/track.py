@@ -419,14 +419,16 @@ def read_pr(run, now, force=False):
 
     card, saved = run["card"], pr_of(run["card"])
     fresh = now - max(saved.get("at") or 0, saved.get("tried") or 0) < decisions.CHECKS_OLD
-    if not decisions.ASK_GITHUB or (fresh and not force):
+    # a merged run is read again only while its worktree stays: the agent may open a new pull request there (#458)
+    if not decisions.ASK_GITHUB or (fresh and not force) or (saved.get("state") == "merged" and worktree_gone(run)):
         return saved, 0
     path = runs.run_dir(card) / "pr.json"
     try:
         found = pulls.of_branch(run["repo"], run["branch"], timeout=decisions.CHECKS_WAIT)
         ours = [p for p in found if p.get("headRefName") == run["branch"] and p.get("baseRefName") == run["base"]
                 and not p.get("isCrossRepository") and not closed_before(p, run.get("made"))]
-        pick = max([p for p in ours if p["state"] == "OPEN"] or ours, key=lambda p: p["number"], default=None)
+        # the newest open one, else the newest merged, else the newest
+        pick = max(ours, key=lambda p: ({"OPEN": 2, "MERGED": 1}.get(p["state"], 0), p["number"]), default=None)
         if pick is None:
             got = {"at": now, "state": "none"}
         else:

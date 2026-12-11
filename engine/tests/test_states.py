@@ -117,6 +117,21 @@ def test_releasing_and_waiting_limits():
     assert states.name({**FINISHED, "build": "open"}, 10**6)[2] is None
 
 
+def test_a_merging_run_waits_longer_for_a_queued_merge():
+    queued, executing = {**FINISHED, "build": "queued"}, {**FINISHED, "build": "executing"}
+    assert states.name(queued, 7199) == ("merging", "engine", None)
+    assert states.name(queued, 7200)[2] == "stuck"
+    assert states.name(executing, 599) == ("merging", "engine", None)
+    assert states.name(executing, 600)[2] == "stuck"
+
+
+@pytest.mark.parametrize("requests", [[], [{"id": "r1", "status": "done", "outcome": "✅ Merged x"}]])
+def test_queue_ended_moves_nothing_without_a_queued_build_request(monkeypatch, requests):
+    monkeypatch.setattr(decisions, "for_run_card", lambda card, kind: requests)
+    monkeypatch.setattr(states, "move", lambda *a, **k: pytest.fail("moved"))
+    states.queue_ended("c", {"state": "CLOSED"})
+
+
 def test_a_finished_run_with_no_review_has_no_limit():
     assert states.name({**FINISHED, "review": "none"}, 10**6) == ("finished", "coordinator", None)
     assert states.name({**FINISHED, "review": "due"}, 3600)[2] == "stuck"

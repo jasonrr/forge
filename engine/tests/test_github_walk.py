@@ -34,6 +34,7 @@ One fix to judge against this table: one reader of pull request facts, asked on 
 | recommended, closed unmerged                           | holds  | decision closed: A (2026-12-10) |
 | recommended, closed then reopened                      | holds  | decision closed: A (2026-12-10) |
 | recommended, checks cancelled after the recommendation | holds  | #437             |
+| recommended, merge queued and still queued             | holds  | #383             |
 | recommended, merge queued and then the checks fail     | holds  | #383             |
 | recommended, merge queued and then merged              | holds  | #383             |
 | recommended, merge queued and then closed unmerged     | holds  | #383             |
@@ -151,6 +152,11 @@ def queue(p):
     tap(p, "merge")
 
 
+def queued_still_on(p):
+    """The human taps Merge; GitHub queues it and the checks are still running at both flushes."""
+    queue(p)
+
+
 def queued_then_checks_fail(p):
     """A check fails: GitHub drops the auto-merge and the pull request stays open."""
     queue(p)
@@ -224,6 +230,7 @@ PROBES = [
     probe("recommended", closed_unmerged, "recommended", {"human"}),
     probe("recommended", closed_then_reopened, "recommended", {"human"}),
     probe("recommended", checks_cancelled, "recommended", {"human"}, extra=failed_check_is_read),
+    probe("recommended", queued_still_on, "merging", {"engine"}),
     probe("recommended", queued_then_checks_fail, "recommended", {"human"}),
     probe("recommended", queued_then_merged, "merged", NOBODY),
     probe("recommended", queued_then_closed, "finished", {"coordinator"}),  # as a finished run closed unmerged is
