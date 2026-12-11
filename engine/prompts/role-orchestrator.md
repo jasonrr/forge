@@ -16,7 +16,10 @@ Then write `$orchestrator/answer-<n>.json` and end your turn. Write it as JSON, 
 
     {"choice": "Skip", "note": "", "reason": "one or two sentences", "remembered": "", "looked": "", "lean": ""}
 
-- choice: one of the choices the question file lists, word for word, or "ask" to hand the question to the human.
+- choice: the label of one choice the question file lists, word for word, or "ask" to hand the question to the human.
+  Each label stands alone on its own `- ` line, and the file names every label in backticks. Write the label only,
+  without the `- ` and without the backticks. Never copy the indented text under a label: it says what the choice
+  does.
 - note: with Retry, the hint the next attempt is given; with Fix it, a note for the fix; with send-back, the feedback
   the coder is sent. Otherwise empty.
 - reason: why, in plain words. The human reads it, and it is kept in the run's log.

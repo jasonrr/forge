@@ -105,6 +105,7 @@ def test_the_orchestrator_prompt_names_its_folder_and_answer_file():
     text = role_prompt("role-orchestrator")
     assert str(runs.run_dir("t_1") / "orchestrator") in text and "answer-<n>.json" in text
     assert "A role's own request to skip or stop its" in text
+    assert "Write the label only" in text and "Never copy the indented text under a label" in text
 
 
 def prompts_copy(tmp_path, monkeypatch):
