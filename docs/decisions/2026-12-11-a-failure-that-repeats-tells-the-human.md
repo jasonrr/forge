@@ -64,3 +64,4 @@ None. The back-off length (1 hour) is a constant, `BACKOFF`, beside `TRIES`.
 - T4 commit 46d230e — deviation: one test covers both ends (a) and (b); run cards collected after step (link card is filled by the check); clear_gone reads with no lock first (review p3) — not fixed: none
 - T5 commit 967bba5 — deviation: test_states: the told-open-agent test now reads the multiplexer again (the design reverses it); #382 left DIFFERENCES; notify calls problem through an alias record_problem (its parameter is named problem) — not fixed: none
 - T6 commit 31df57f — deviation: #384 left DIFFERENCES in test_states.py — not fixed: none
+- T7 commit 5ab5fd0 — deviation: the unused fault helper is removed; a line corrects the old conclude note — not fixed: none
