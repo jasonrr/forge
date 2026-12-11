@@ -128,14 +128,15 @@ def merge_request(card, args, n):
 @effect("checked")
 def open_wait(card, args, n):
     """A wait card, as events.open_wait opens one (its marker, claimed by exclusive create, is the check): "detail",
-    "key" (default <card>:pipeline:<the steps record's request>), "bridged". A wait card that fails to open is
-    logged: the request stands, and the pipeline's page opens it at the next flush."""
+    "key" (default <card>:pipeline:<the steps record's request>), "ask" (the agent's questions), "proposal" and
+    "bridged". A wait card that fails to open is logged: the request stands, and the pipeline's page opens it at the
+    next flush."""
     from . import adhoc, events, pipeline, runs  # lazy: see the module docstring
 
     key = args.get("key") or f"{card}:pipeline:{pipeline.load(card)['request']}"
     try:
         events.open_wait(runs.run_dir(card), adhoc.as_link(runs.load(card)), detail=args.get("detail"), key=key,
-                         **({"bridged": True} if args.get("bridged") else {}))
+                         ask=args.get("ask"), proposal=args.get("proposal"), bridged=bool(args.get("bridged")))
     except runs.ERRORS as error:
         runs.log(f"{card} move {n}: no wait card: {error}")
 

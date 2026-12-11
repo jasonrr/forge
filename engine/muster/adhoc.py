@@ -189,10 +189,15 @@ def close_note_wait(run, directory, event, always=False):
     question's wait is not the note's, so a turn end does not close it."""
     notes = (STALLED, note_text(run["role"])) if run.get("role") else (STALLED,)
     if always or wait_says(directory, *notes):
-        if events.status(run["card"]) == "done":  # a role that asked during a revision goes on with it
+        status = events.status(run["card"])
+        if status == "done":  # a role that asked during a revision goes on with it
             events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
-        else:
+        elif run.get("pipeline") or status != "ready" or not runs.wait_card(directory):
+            # A pipeline's answer moves in its own steps (pipeline.answered). A blocked run card (session-end) still
+            # asks after this close, and with no wait card open there is nothing the answer ends: no move.
             events.close_wait(directory, event)
+        else:  # the human's own words reached the agent, and the run card is ready: the records read working
+            events.moved(run["card"], ("asking",), "working", {"event": event}, ["close_wait"])
 
 
 def stalled(run, directory, entry, why):
@@ -244,8 +249,14 @@ def deliver(run, entry):
         return None
     clear_dead_claim(directory)
     if event == "notification":
-        events.open_wait(directory, as_link(run), entry["detail"], entry["key"], entry.get("ask"),
-                          entry.get("proposal"), entry.get("bridged", False))
+        if run.get("pipeline") or run_card_status not in ("ready", "blocked", "done"):
+            # A pipeline's steps own its waits (pipeline.page); a card in any other status gets no wait card.
+            events.open_wait(directory, as_link(run), entry["detail"], entry["key"], entry.get("ask"),
+                              entry.get("proposal"), entry.get("bridged", False))
+        else:  # the stored state follows the wait card: working or revising > asking
+            events.moved(card, ("working", "revising"), "asking",
+                         {"detail": entry["detail"], "key": entry["key"], "ask": entry.get("ask"),
+                          "proposal": entry.get("proposal"), "bridged": entry.get("bridged", False)}, ["open_wait"])
         card = runs.wait_card(directory)
         # A wait muster pages itself has no subscription, so no notifier event to ack.
         return card if card and json.loads(core.kanban("notify-list", card, "--json")) else None
@@ -291,7 +302,8 @@ def deliver(run, entry):
         runs.log(f"{card} {event}: not finished yet: {why}")  # issue 364: as the done branch logs it
         return None
     if event == "idle":
-        events.open_wait(directory, as_link(run), f"{entry['detail']} and is not finished: {why}.", entry["key"])
+        events.moved(card, ("working",), "asking",
+                     {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"]}, ["open_wait"])
         return runs.wait_card(directory)
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
@@ -915,7 +927,9 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 if design_name:
                     run["design"] = f"docs/decisions/{design_name}"
                     (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
-            runs.create(card, run if steps is None else states.start(card, {**run, "pipeline_state": steps}))
+            # A role run is stored from its launch, as a pipeline is: adopt is only for a run live at a deploy
+            runs.create(card, states.start(card, {**run, "pipeline_state": steps}) if steps is not None
+                        else states.start(card, run) if role else run)
             (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
         step = "subscribe"
         try:
@@ -929,6 +943,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 run = {**runs.load(card), "state": run.get("state")}  # the launch's outcome, which run.json does not keep
             else:
                 run = relaunch(run, text)
+                if run.get("launched"):  # stored working only once the records read it, as for a pipeline
+                    states.move(card, "working")
         except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
             step = run["launch"].get("phase") or step if step == "launch" else step
             reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
@@ -1140,7 +1156,9 @@ def recover(card, resend=False, adopt=False, state=None):
             step = "launch"
             text = caller_brief(directory)
             run = relaunch(run, text)
-            if status == "blocked":
+            if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
+                states.move(card, "working", {"status": "ready"}, ["set_card"])
+            elif status == "blocked":
                 core.kanban("unblock", card)  # once: recover never blocks again (report_failure)
     except runs.ERRORS as error:
         if step == "launch":
