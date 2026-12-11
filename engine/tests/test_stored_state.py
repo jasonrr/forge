@@ -64,3 +64,10 @@ def test_recover_state_takes_only_the_read_name(br):
 
 def test_cli_passes_state():
     assert parse(["recover", "t_x", "--state", "stopped"]).state == "stopped"
+
+
+def test_a_stored_name_no_row_has_is_shown_as_read(br, monkeypatch):
+    card = br["card"]
+    by_hand(card, "nonsense")
+    assert row(card, monkeypatch)["run_state"] == "working"
+

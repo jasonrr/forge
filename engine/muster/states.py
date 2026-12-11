@@ -430,7 +430,9 @@ def truth(card, got):
     state = stored(card)
     if got is None or state is None or state.get("name") is None:
         return got
-    row_ = next(s for s in STATES if s["name"] == state["name"])
+    row_ = next((s for s in STATES if s["name"] == state["name"]), None)
+    if row_ is None:  # a stored name no row has (a later muster's, a hand edit): the read state stands
+        return got
     most = limit(row_, got[3]) if got[3] else row_["limit"]
     if got[2] in ("orphan", "open-agent"):
         problem = got[2]
@@ -676,7 +678,8 @@ def settle(card, cards):
         if state["name"] == "launching" and runs.load(card).get("launched"):
             move(card, "working")
             state = stored(card)
-        if state["next"] is not None or next(s["actor"] for s in STATES if s["name"] == state["name"]) is None:
+        # a name no row has is not an end: compared, it is told as differs
+        if state["next"] is not None or next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
             return  # an end state is not compared: its records are cleaned up
         if runs.pending(card):  # a hook's event waits: the records are ahead of the stored state until it is drained
             return
@@ -706,8 +709,8 @@ def outside(card, cards):
     state = stored(card)
     if state is None or state.get("name") is None or state.get("next") is not None:
         return  # no stored state, unread, or a move cut off: settle finishes it first
-    if next(s["actor"] for s in STATES if s["name"] == state["name"]) is None:
-        return  # an end state
+    if next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
+        return  # an end state (a name no row has is not one)
     if (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
         try:  # confirmed by one read of the card itself: gone is an end, and a board read can miss a card
             archived = cards_.status(card) == "archived"
