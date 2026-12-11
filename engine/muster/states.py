@@ -418,9 +418,10 @@ def check(card, board, now, requests=None, confirm=True):
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
-    elif state == "gone" and confirm and age >= SETTLE and (
-            key(card, state, "open-agent") in told(card) or live(rec["run"], rec["pipeline"], False)):
-        problem = "open-agent"  # once told it stays, without another read of the multiplexer
+    elif state == "gone" and confirm:
+        told_ = key(card, state, "open-agent") in told(card)  # a told row never waits for the age again: no flap
+        if (age >= SETTLE or told_) and live(rec["run"], rec["pipeline"], told_):  # unknown keeps a told row
+            problem = "open-agent"
     return state, actor, problem, found, age
 
 
@@ -458,6 +459,8 @@ def notify(card, run, state, problem, facts, age):
                            "The run card is archived and an agent of this run still works. Close its terminal."),
         }[problem]
         k = key(card, state, problem)
+        if problem in ("orphan", "open-agent"):  # a run problem: status shows it where the notice card reaches no one
+            return record_problem(card, problem, f"{title}. {line}", key=k)
         if k in told(card):
             return
         worktree = (run or {}).get("worktree") or "none"
@@ -499,6 +502,9 @@ def sweep(now=None):
                 except FileNotFoundError:
                     run = None
                 notify(directory.name, run, got[0], got[2], got[3], got[4])
+            for kind in ("orphan", "open-agent"):  # the next check no longer finds it: its row ends
+                if (not got or got[2] != kind) and any(p["kind"] == kind for p in record(directory.name).get("problems") or []):
+                    clear(directory.name, kind)
         except Exception as error:  # noqa: BLE001 - one run's check never hides another's
             runs.log(f"{directory.name} state check: {error}")
 
@@ -506,8 +512,9 @@ def sweep(now=None):
 # A move the code makes today that MOVES does not have -> its open issue: move() allows it and records nothing. Started
 # from tests/test_state_walk.py's DIFFERS, which is empty: a move found that has no issue goes to the human, not here.
 DIFFERS_MOVES = {}
-TRIES = 5  # failed tries of a move before the flush stops replaying it until `muster recover`
-PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread")
+TRIES = 5  # failed tries of one outside command (or of a move) before the human is told and the command backs off
+BACKOFF = 3600  # seconds a command that failed TRIES times is left alone
+PROBLEMS = ("refused", "failing", "lost", "dropped", "outbox", "differs", "unread", "orphan", "open-agent")
 
 
 def lock(card, wait=0):
@@ -613,23 +620,116 @@ def finish(card):
                                              f"{pending['error']}; muster recover {card} tries it again")
                 return False
         write_state(card, name=pending["to"], since=time.time(), count=pending["n"], next=None)
-        clear(card, "failing")
+        clear(card, "failing", start="move ")
+        if next((s["actor"] for s in STATES if s["name"] == pending["to"]), "") is None:  # a run's end: no gh call will mend its rows
+            clear(card, "failing", start="gh ")
+            save_record(card, "tries", {k: v for k, v in (record(card).get("tries") or {}).items() if not k.startswith("gh ")})
         return True
 
 
-def problem(card, kind, text, redo=None):
-    """Record a run problem once in run.json's problems and tell the human with one notice card. Never raises after the
-    record: status shows the record wherever no notice card reaches anyone (#392)."""
+def extra_path(card):
     from . import runs  # lazy: see told_path
 
+    return runs.run_dir(card) / "problems.json"
+
+
+def record(card):
+    """run.json, or problems.json for a card with no run.json ({} when it has neither). Caller holds lock(card)."""
+    from . import runs  # lazy: see told_path
+
+    if (runs.run_dir(card) / "run.json").is_file():
+        return runs.load(card)
+    try:
+        got = json.loads(extra_path(card).read_text())
+    except (OSError, ValueError):  # missing or unreadable: one bad file must not fail a flush
+        return {}
+    return got if isinstance(got, dict) else {}
+
+
+def save_record(card, key, value):
+    """Write one of muster.states' keys where record() read it. problems.json is removed once it holds nothing."""
+    from . import core, runs  # lazy: see told_path
+
+    if (runs.run_dir(card) / "run.json").is_file():
+        runs.save_key(card, key, value)
+        return
+    data = {k: v for k, v in {**record(card), key: value}.items() if v}
+    if data:
+        core.save_json(extra_path(card), data)
+    else:
+        extra_path(card).unlink(missing_ok=True)
+
+
+def failed(card, what, error, todo, tries=TRIES, path=None):
+    """One failed try of the outside command named `what`. From the `tries`th try on, one `failing` row tells the human
+    (the same failure keeps one row, its text changing in place) and due() says no for BACKOFF seconds. path: a folder
+    whose removal ends the failure (cleanup.clear_gone). Never raises."""
+    try:
+        with lock(card):
+            seen = dict(record(card).get("tries") or {})
+            mine = {**seen.get(what, {}), "at": time.time(), "limit": tries, **({"path": path} if path else {})}
+            mine["n"] = mine.get("n", 0) + 1
+            save_record(card, "tries", {**seen, what: mine})
+            if mine["n"] >= tries:
+                lines = [x.strip() for x in str(error).splitlines() if x.strip()]
+                text = f"{what} keeps failing: {lines[-1][:200] if lines else ''}; {todo}"
+                found = record(card).get("problems") or []
+                old = [p for p in found if p["kind"] == "failing" and p["text"].startswith(f"{what} ")]
+                if not any(p["text"] == text for p in old):
+                    if old:  # the same failure with a new error text: one row and one notice card, the text replaced
+                        save_record(card, "problems", [
+                            {**p, "text": text, "key": p.get("key") or f"problem:failing:{p['text']}"} if p is old[0] else p
+                            for p in found])
+                    else:
+                        problem(card, "failing", text)
+    except Exception as err:  # noqa: BLE001 - counting a failure never turns it into a second one
+        with contextlib.suppress(Exception):
+            from . import core
+
+            core.log("states", f"{card} {what}: {err}")
+
+
+def due(card, what):
+    """False while `what` has failed its limit of tries less than BACKOFF seconds ago. True on any doubt."""
+    try:
+        t = (record(card).get("tries") or {}).get(what)
+        return not (t and t["n"] >= t["limit"] and time.time() - t["at"] < BACKOFF)
+    except Exception:  # noqa: BLE001 - when unsure, try
+        return True
+
+
+def worked(card, what):
+    """`what` worked: forget its failures and clear its row. Never raises."""
+    try:
+        rec = record(card)
+        if what not in (rec.get("tries") or {}) and not any(
+                p["kind"] == "failing" and p["text"].startswith(f"{what} ") for p in rec.get("problems") or []):
+            return
+        with lock(card):
+            seen = dict(record(card).get("tries") or {})
+            seen.pop(what, None)
+            save_record(card, "tries", seen)
+            clear(card, "failing", start=f"{what} ")
+    except Exception as err:  # noqa: BLE001 - a busy lock must not turn a write that worked into an error
+        with contextlib.suppress(Exception):
+            from . import core
+
+            core.log("states", f"{card} {what}: {err}")
+
+
+def problem(card, kind, text, redo=None, key=None):
+    """Record a run problem once in run.json's problems and tell the human with one notice card. Never raises after the
+    record: status shows the record wherever no notice card reaches anyone (#392)."""
     assert kind in PROBLEMS, kind
     with lock(card):
-        found = runs.load(card).get("problems") or []
-        if any(p["kind"] == kind and p["text"] == text for p in found):
-            return
-        runs.save_key(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
-                                                  **({"redo": redo} if redo else {})}])
-    k = f"problem:{kind}:{text}"
+        found = record(card).get("problems") or []
+        k = key or f"problem:{kind}:{text}"
+        mine = next((p for p in found if p["kind"] == kind and p["text"] == text), None)
+        if mine is None:
+            save_record(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
+                                                    **({"redo": redo} if redo else {}), **({"key": key} if key else {})}])
+        elif (mine.get("key") or k) in told(card):
+            return  # recorded and told; a recorded row whose notice card failed is posted again
     try:
         from . import cards  # lazy: see told_path
 
@@ -644,16 +744,35 @@ def problem(card, kind, text, redo=None):
             core.log("states", f"{card} {kind}: {error}")
 
 
-def clear(card, kind, part=""):
+record_problem = problem  # notify() has a parameter named problem
+
+
+def clear(card, kind, part="", start=""):
     """Remove the run problems of one kind (whose text holds part), and their keys from told(): the same problem
-    again is told again."""
-    from . import runs  # lazy: see told_path
+    again is told again (start: the text must also begin with it). A card with a run.json also loses the rows an earlier problems.json held."""
+    from . import core, runs  # lazy: see told_path
+
+    def drop(found):
+        hit = [p for p in found if p["kind"] == kind and part in p["text"] and p["text"].startswith(start)]
+        return hit, [p for p in found if p not in hit]
 
     with lock(card):
-        found = runs.load(card).get("problems") or []
-        if gone := {f"problem:{kind}:{p['text']}" for p in found
-                if p["kind"] == kind and part in p["text"]}:
-            runs.save_key(card, "problems", [p for p in found if not (p["kind"] == kind and part in p["text"])])
+        hit, rest = drop(record(card).get("problems") or [])
+        if hit:
+            save_record(card, "problems", rest)
+        if (runs.run_dir(card) / "run.json").is_file() and extra_path(card).is_file():
+            try:
+                extra = json.loads(extra_path(card).read_text())
+                more, rest = drop(extra.get("problems") or [])
+                data = {k: v for k, v in {**extra, "problems": rest}.items() if v}
+                if data and more:
+                    core.save_json(extra_path(card), data)
+                elif not data:
+                    extra_path(card).unlink(missing_ok=True)
+                hit += more
+            except (OSError, ValueError, AttributeError):  # one bad file must not fail a flush
+                pass
+        if gone := {p.get("key") or f"problem:{kind}:{p['text']}" for p in hit}:
             if kept := told(card) - gone:
                 told_path(card).write_text("".join(k + "\n" for k in sorted(kept)))
             else:

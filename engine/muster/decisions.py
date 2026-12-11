@@ -893,10 +893,13 @@ def amend(base, text):
     return f"{base}\n\n{EXTRA}\n{text}" if base else text
 
 
-def make_feedback(req, text, **extra):
+def make_feedback(req, text, failed=None, **extra):
     """The confirmation of a send-back: the whole text it authorizes, shown once, word for word."""
     shown = (f"**Send this to the agent? · {progress.pr_name(req['pr'])} · {short(req['run'])}**\n\n{text}\n\n"
              "Typed words are added to it; start with replace: to send only yours.")
+    if failed:
+        shown = f"**{failed}.** " + ("Tapping Send again fails the same way. Start the agent again in its worktree and send it there, "
+                                     "or tap Don't send.\n\n" if "session is gone" in failed else "") + shown
     return create("feedback", req["run_card"], run=req["run"], head=req["head"], base=req["base"], pr=req["pr"],
                   review=req.get("review"), cycle=req["cycle"], feedback=text, wait=req.get("wait"), proposal=None,
                   actions=["send", "cancel"], choices=[[SEND, DONT]],
@@ -1574,7 +1577,7 @@ def _retry(req, why):
     """Fail a send and offer it again as a new feedback request (the `seen` check stops a double send)."""
     if not [r for r in for_run_card(req["run_card"], "feedback") if r.get("retry_of") == req["id"]]:
         make_feedback(req, req.get("resolved") or req["feedback"], origin=req.get("origin") or req["id"],
-                      retry_of=req["id"], prompt_sha=(req.get("intent") or {}).get("prompt_sha"))
+                      retry_of=req["id"], failed=why, prompt_sha=(req.get("intent") or {}).get("prompt_sha"))
     fail(req["id"], f"{why}; a retry is available below.")
 
 
@@ -1613,7 +1616,6 @@ def type_prompt(rid, run, text):
             core.log("decisions", f"{rid}: {multiplexer.NAME} agent: {caught}")
             return "Not sent: the multiplexer cannot show the agent's session right now, so Muster did not send it"
         if agent is None:
-            # run state: revising (muster/states.py); with the agent gone nobody acts and each retry fails, issue #384
             return "Not sent: the agent's session is gone, so Muster did not send it"
         if agent.get("agent_status") in BUSY:
             return "Not sent: the agent was busy, so Muster did not send it"

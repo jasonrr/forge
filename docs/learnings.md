@@ -827,6 +827,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A human's rule put in one caller (inbox.stale) missed the other caller of the same check (gateway's obsolete) → put a rule in the shared function every caller routes through, and grep callers before you place it.
 - A flush step that reads the stored state, then calls GitHub, then moves, races a tap that finishes in between → re-read the stored state under the run's lock after any slow outside call and act only when it is unchanged.
 
+## a-failure-that-repeats-tells-the-human (PR #498, 2026-12-11)
+
+- A strict xfail probe whose setup never reaches the failing call still "fails" as expected → the conclude probe of the fail-forever walk called publish.ready 0 times on main, and its docstring said 10. A probe's fixture should assert it reached the call (as ticking and accepting do) before the probe is trusted.
+- A row matched by a substring of its text (clear's part) catches a neighbour ("move " is inside "remove ") → a move that worked cleared the worktree removal row. Match a row by the start of its text when its text starts with a fixed name.
+- A rule that clears a row when its target is "not seen" clears it on every gap in the listing → clear on the fact itself (the worktree folder is gone from disk), stored with the count.
 ## home-shows-the-engine-answer (PR #497, 2026-12-11)
 
 - A rule that drops a run from its worktree when the track has no pull request → a Sandboxed run's bot-made pull request is in no list Home reads (the merged search is `--author @me`), so the merged run lost its worktree and showed twice; test a track rule with an empty PR list, not only with the PR present.

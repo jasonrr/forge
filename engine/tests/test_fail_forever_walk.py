@@ -32,18 +32,24 @@ What each probe saw, in 10 passes:
 
 | probe                                   | result | issue                                     |
 |-----------------------------------------|--------|-------------------------------------------|
-| test_gh_fails_in_tick                   | fault  | #382                                      |
-| test_gh_fails_in_accept_plan            | fault  | #382                                      |
-| test_gh_fails_in_conclude               | fault  | #382                                      |
-| test_gh_fails_while_unfixed_findings_are_filed | fault  | new (same shape as #382, in file_unfixed) |
-| test_send_back_to_a_gone_agent          | fault  | #384                                      |
-| test_herdr_core_worktree_removal_fails  | fault  | new                                       |
-| test_orphan_notice_in_standalone        | fault  | new (the orphan itself is #380)           |
-| test_open_agent_notice_in_standalone    | fault  | new                                       |
+| test_gh_fails_in_tick                   | holds  | #382                                      |
+| test_gh_fails_in_accept_plan            | holds  | #382                                      |
+| test_gh_fails_in_conclude               | holds  | #382                                      |
+| test_gh_fails_while_unfixed_findings_are_filed | holds  | new (same shape as #382, in file_unfixed) |
+| test_send_back_to_a_gone_agent          | holds  | #384                                      |
+| test_herdr_core_worktree_removal_fails  | holds  | new                                       |
+| test_orphan_notice_in_standalone        | holds  | new (the orphan itself is #380)           |
+| test_open_agent_notice_in_standalone    | holds  | new                                       |
 | test_hold_reminder_read_back_fails      | holds  | none                                      |
+
+Fixed by docs/decisions/2026-12-11-a-failure-that-repeats-tells-the-human.md: seen() also reads the top-level problems list of status.
+The conclude probe's note above was wrong: its old setup never reached publish.ready (0 calls); its fixture now checks
+that gh was called, as ticking and accepting do.
 """
 import argparse
 import json
+import os
+import time
 
 import pytest
 
@@ -55,7 +61,7 @@ import muster.states as states
 import muster.status as status
 from tests.test_cleanup_herdr_core import world  # noqa: F401 - fixture
 from tests.test_hold import fake  # noqa: F401 - fixture
-from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
+from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_design import dz, env, planned  # noqa: F401 - dz, env are fixtures
 from tests.test_pipeline_loop import findings, pipe, settle, state, to_review  # noqa: F401 - pipe is a fixture
 from tests.test_pipeline_unfixed import at_the_limit, issues  # noqa: F401 - issues is a fixture
@@ -95,6 +101,7 @@ def seen(card, words):
     snap = status.snapshot()
     shown = [json.dumps(snap["requests"]), json.dumps(snap["blocked"])]
     shown += [r["problem"] or "" for r in snap["runs"] if r["card"] == card]
+    shown += [p["text"] or "" for p in snap["problems"] if p["card"] == card]
     return any(words in text for text in shown)
 
 
@@ -103,11 +110,6 @@ def told(card, words, calls):
     visible = seen(card, words)
     assert visible, f"status shows nothing about {words!r}; the command ran {calls} times in {FLUSHES} passes"
     assert calls < FLUSHES or visible, calls
-
-
-def fault(issue, why):
-    reason = f"issue #{issue}: {why}" if isinstance(issue, int) else f"new: {why}"
-    return pytest.mark.xfail(strict=True, raises=AssertionError, reason=reason)
 
 
 # -- gh in the pipeline ----------------------------------------------------------------------------------------------
@@ -127,7 +129,6 @@ def ticking(pipe, monkeypatch):
     return pipe
 
 
-@fault(382, "a gh failure in tick retries every flush and status shows nothing")
 def test_gh_fails_in_tick(ticking):
     flush()
     told(ticking["card"], ticking["gh"].words, ticking["gh"].calls)
@@ -149,7 +150,6 @@ def accepting(dz, monkeypatch):
     return dz
 
 
-@fault(382, "a gh failure in accept plan retries every flush and status shows nothing")
 def test_gh_fails_in_accept_plan(accepting):
     flush()
     told(accepting["card"], accepting["gh"].words, accepting["gh"].calls)
@@ -159,13 +159,17 @@ def test_gh_fails_in_accept_plan(accepting):
 def concluding(br, monkeypatch):
     """Every task and the branch review passed; gh cannot mark the pull request ready."""
     to_conclude(br)
-    at(br["card"], "working")
     gh = br["gh"] = Fails("HTTP 502 pr-ready")
     monkeypatch.setattr(publish, "ready", gh)
+    passing(br)
+    settle(br)
+    if state(br)["step"] != "conclude" or not gh.calls:
+        raise RuntimeError(f"the setup did not reach a failing ready: {state(br)['step']} {gh.calls}")
+    at(br["card"], "working")
+    gh.calls = 0
     return br
 
 
-@fault(382, "a gh failure in conclude retries every flush and status shows nothing")
 def test_gh_fails_in_conclude(concluding):
     flush()
     told(concluding["card"], concluding["gh"].words, concluding["gh"].calls)
@@ -185,7 +189,6 @@ def unfixed(pipe, issues, monkeypatch):
     return pipe
 
 
-@fault("new", "the comment that links unfixed findings retries every flush and status shows nothing")
 def test_gh_fails_while_unfixed_findings_are_filed(unfixed):
     flush()
     told(unfixed["card"], unfixed["gh"].words, unfixed["gh"].calls)
@@ -219,7 +222,6 @@ def sending(ship, tmp_path, monkeypatch):
     return ship
 
 
-@fault(384, "a Send tap to a gone agent fails and reopens a request that never says the session is gone")
 def test_send_back_to_a_gone_agent(sending):
     flush()
     told(sending["card"], "session is gone", len(sending["typed"]))
@@ -238,6 +240,7 @@ def removing(request, tmp_path, monkeypatch):
     monkeypatch.setitem(config.settings, "repos", [*config.settings["repos"], f"{REPO}={clone}"])
     cleanup.lock_path().parent.mkdir(parents=True, exist_ok=True)
     world = request.getfixturevalue("world")
+    os.makedirs(world.path)  # the worktree stays on disk, as a failed removal leaves it
     gh, inner = Fails("fatal: cannot remove the worktree: busy", "sh -c git worktree remove"), world.run
 
     def run(argv, env=None, timeout=300):
@@ -250,7 +253,6 @@ def removing(request, tmp_path, monkeypatch):
     return world
 
 
-@fault("new", "a worktree removal that keeps failing is only logged: status shows nothing")
 def test_herdr_core_worktree_removal_fails(removing):
     from tests.test_cleanup import window
 
@@ -300,7 +302,6 @@ def orphan(board, clone, srt, tmp_path, monkeypatch):
     return p
 
 
-@fault("new", "standalone status never shows the orphan notice: the run has no run.json and the notice card is done")
 def test_orphan_notice_in_standalone(orphan):
     flush()
     if [a[2] for a in orphan["posts"]] != [f"state:{orphan['card']}:orphan"]:  # the check found it, once
@@ -322,12 +323,41 @@ def open_agent(pipe, monkeypatch):
     return pipe
 
 
-@fault("new", "standalone status never shows the open-agent notice: the run card is archived and the notice card is done")
 def test_open_agent_notice_in_standalone(open_agent):
     flush()
     if [a[2] for a in open_agent["posts"] if a[2].startswith("state:")] != [f"state:{open_agent['card']}:open-agent"]:  # once
         raise RuntimeError(f"the state check did not post the open-agent notice once: {open_agent['posts']}")
     told(open_agent["card"], "an agent is still open", len(open_agent["posts"]))
+
+
+def rows(card, kind):
+    return [p for p in status.snapshot()["problems"] if p["card"] == card and p["kind"] == kind]
+
+
+def test_orphan_row_ends_with_the_orphan(orphan):
+    states.sweep()
+    assert rows(orphan["card"], "orphan")
+    core.save_json(runs.run_dir(orphan["card"]) / "run.json", {"pipeline": True, "repo": "r"})
+    states.sweep()
+    assert not rows(orphan["card"], "orphan")
+
+
+def test_open_agent_row_ends_when_the_agent_stops(open_agent):
+    from tests.test_pipeline_loop import agents
+
+    states.sweep()
+    assert rows(open_agent["card"], "open-agent")
+    agents(open_agent, "idle")
+    states.sweep()
+    assert not rows(open_agent["card"], "open-agent")
+
+
+def test_open_agent_row_does_not_flap(open_agent, monkeypatch):
+    monkeypatch.setattr(states, "SETTLE", 120)
+    card = open_agent["card"]
+    states.record_problem(card, "open-agent", "x", key=f"state:{card}:open-agent")
+    states.sweep(now=time.time() + 10)
+    assert rows(card, "open-agent")
 
 
 # -- a hold reminder whose read-back fails ---------------------------------------------------------------------------------

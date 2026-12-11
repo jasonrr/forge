@@ -744,6 +744,7 @@ def remove(target, fingerprint, times, new, dry):
     """Read everything again, right before removing: any change since the check keeps the workspace. Runs under
     the run's launch lock, so no launch or recover starts in between."""
     name, key, check = target["name"], target["key"], target["check"]
+    run_card = run_card_of(target)
     now, since = times
     held = new.pop(key)
     try:
@@ -785,9 +786,14 @@ def remove(target, fingerprint, times, new, dry):
     except FAILURES as error:
         say(f"{name}: {what} failed: {error}")
         trace(error)
+        if run_card:
+            states.failed(run_card, "worktree remove", error,
+                          f"fix what git says, or remove {name} by hand; muster tries again each quiet window", tries=1,
+                          path=key)
         return True
     say(f"{name}: did {what}; branch kept")
-    run_card = run_card_of(target)
+    if run_card:
+        states.worked(run_card, "worktree remove")
     if run_card:  # the run is finished: the gateway closes its topic, keeping its history
         try:
             conversation.finish(run_card)
@@ -1123,6 +1129,20 @@ def targets(dry=False):
     return found, failed
 
 
+def clear_gone():
+    """A worktree removed by hand is no target any more: its run's "worktree remove" row would stay for ever. It goes
+    when the folder it names is gone from the disk."""
+    for folder in runs.runs_dir().glob("*"):
+        if not folder.is_dir():
+            continue
+        try:  # read with no lock first: most folders hold no such row, and the lock would make a launch.lock in each
+            path = ((states.record(folder.name).get("tries") or {}).get("worktree remove") or {}).get("path")
+            if path and not os.path.exists(path):
+                states.worked(folder.name, "worktree remove")  # drops its count too
+        except FAILURES as error:
+            say(f"{folder.name}: row not cleared: {error}")
+
+
 def run_once(dry):
     try:
         old = json.loads(state_path().read_text())
@@ -1143,11 +1163,14 @@ def run_once(dry):
     failed = failed or listing_failed
     for target in found:
         try:
-            failed = step(target, (quiet_old, new, warned), dry) or failed
+            if step(target, (quiet_old, new, warned), dry):
+                failed = True
         except FAILURES as error:
             say(f"{target['name']}: kept, {error}")
             trace(error)
             failed = True
+    if not dry:
+        clear_gone()
     failed = settle(dry) or failed
     try:
         state_path().parent.mkdir(parents=True, exist_ok=True)

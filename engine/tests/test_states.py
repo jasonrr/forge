@@ -422,15 +422,15 @@ def test_a_told_stuck_run_is_not_asked_again(home, monkeypatch):
     assert states.check(cid, board(), now)[2] == "stuck"
 
 
-def test_a_told_open_agent_is_not_read_again(home, monkeypatch):
+def test_a_told_open_agent_is_read_again_at_any_age(home, monkeypatch):
     cid = gone()
     (runs.run_dir(cid) / "state-told").write_text(f"state:{cid}:open-agent\n")
-
-    def boom(*a):
-        raise AssertionError("live was called")
-
-    monkeypatch.setattr(states, "live", boom)
-    assert states.check(cid, board(), changed(cid) + 121)[2] == "open-agent"
+    monkeypatch.setattr(states, "live", lambda run, pj, unknown: True)
+    assert states.check(cid, board(), changed(cid) + 1)[2] == "open-agent"
+    monkeypatch.setattr(states, "live", lambda run, pj, unknown: unknown)
+    assert states.check(cid, board(), changed(cid) + 1)[2] == "open-agent"  # unknown keeps the row
+    monkeypatch.setattr(states, "live", lambda run, pj, unknown: False)
+    assert states.check(cid, board(), changed(cid) + 1)[2] is None
 
 
 def test_an_unreadable_told_file_is_an_empty_set(home):
@@ -549,8 +549,7 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
 
 
 DIFFERENCES = {375: "pipeline.py", 376: "progress.py", 379: "release.py",
-               381: "pipeline.py", 382: "pipeline.py", 383: "decisions.py", 384: "decisions.py",
-               385: "pipeline.py", 386: "pipeline.py",
+               381: "pipeline.py", 383: "decisions.py", 385: "pipeline.py", 386: "pipeline.py",
                397: "adhoc.py"}
 
 
