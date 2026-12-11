@@ -1217,9 +1217,11 @@ def given_up(req, why):
 
 
 def not_merged(req, why):
-    """fail() of a tap's merge that will not happen, with no fresh card: the run's move merging > finished."""
+    """fail() of a tap's merge that will not happen, with no fresh card: the run's move merging > finished, or
+    merging > finished-skipped for a run whose human skipped work (issue #492)."""
+    to = "finished-skipped" if skipped_pipeline(req["run_card"]) else "finished"
     return settled(req, ("answered", "executing"), "failed", {"outcome": redact(" ".join(str(why).split()))[:500]},
-                   "finished", merging(req["run_card"]))
+                   to, merging(req["run_card"]))
 
 
 def handing(req):

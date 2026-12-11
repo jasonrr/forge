@@ -1204,6 +1204,18 @@ def test_merging_to_finished(recommended_run):
     walk(recommended_run)
 
 
+@walks("merging", "finished-skipped")
+def test_merging_to_finished_skipped(ship, tmp_path):
+    skipped_run(ship)
+    recommend(ship, tmp_path)
+    assert state_of(ship["card"]) == "recommended"
+    ship["gh"].prs[PR]["headRefOid"] = "h2"  # its head moved after the review: the refusal check stops the tap
+    req = tap(ship, "merge")
+    assert req["status"] == "failed" and ship["gh"].observed == []
+    assert state_of(ship["card"]) == "finished-skipped"
+    assert not [r for r in builds(ship) if r["status"] == "open"]  # After: no fresh card follows
+
+
 @walks("finished", "revising")
 def test_finished_to_revising(ship, tmp_path, monkeypatch):
     from tests.test_moves_requests import test_a_send_back_retried_after_a_failed_delivery_stores_revising as walk

@@ -131,6 +131,7 @@ MOVES = [
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "
                                "exists, for a human tap as for the rule (issue #378)."),
     ("merging", "finished", "A Merge tap its refusal check stopped (the pull request closed, its head moved, a draft), or a recover that cannot read GitHub. After: the build request failed, and no fresh card follows."),
+    ("merging", "finished-skipped", "The same, for a run whose human skipped work (issue #492): the stored state follows the records."),
     ("merged", "releasing", "Release now. The commit's CI run passed (issue #379); the move is a fast-forward."),
     ("merged", "not-released", "A Don't release tap on the standing request. After: the change is unreleased and no standing request names it."),
     ("not-released", "releasing", "A later release moved the deploy branch past its commit. After: the change is deploying."),
