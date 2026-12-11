@@ -12,7 +12,7 @@
 // - actor human: the row's title and words do not say "no question open" or "nothing to decide";
 // - a case's own check, when it has one.
 //
-// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 11.
+// The fixtures under engine/tests/contract/status/ give 7 runs; the cases by hand add 12.
 //
 // Table 1: cases
 //
@@ -35,6 +35,7 @@
 // | merged run, its worktree's PR list still open: the track is merged   | agrees  | #416  |
 // | merged run, gh fails, no worktree: Done from the engine              | agrees  | #415  |
 // | merged run, its bot pull request in no list: one row, on the worktree | agrees  | -     |
+// | a new worktree on a reused branch name: the old merged run does not claim it | agrees | #504 |
 // | working, the engine reports a failure on its card: a row under Needs you | agrees | -  |
 //
 // Table 2 (line numbers as on main before this change, commit 72c324a): each place in model.js and load.js that decided a group or a merged state for an engine run from the
@@ -58,7 +59,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createLoader, emptyData, MUSTER } from "./load.js";
-import { musterEntry, homeRow } from "./model.js";
+import { musterEntry, homeRow, nextStep } from "./model.js";
 
 const fixture = (name) => readFileSync(new URL(`../../../engine/tests/contract/status/${name}`, import.meta.url), "utf8");
 const NWO = "o/r", ROOT = "/r", T = 1796030000; // a time in seconds; the words of a run do not depend on it
@@ -134,6 +135,16 @@ hand("merged run, its bot pull request in no list: one row, on the worktree",
   { worktree: true, prs: [] },
   ({ lane, item }) => { assert.equal(lane, "done"); assert.ok(item.path); assert.equal(item.merged, true); });
 
+hand("a new worktree on a reused branch name: the old merged run does not claim it (#504)",
+  { card: "t_h12", branch: "feat/reused", state: "merged:done", text: "✅ PR #67 merged", run_state: "merged", actor: "cleanup", why: "merged", pr: pr(67).url, worktree_own: false },
+  { worktree: true, prs: [pr(67, { headRefName: "feat/reused", state: "MERGED", mergedAt: "2026-12-09T10:00:00Z" })] },
+  ({ all }) => {
+    const tree = all.filter((x) => x.item.path && x.item.branch === "feat/reused"); // the new worktree's row
+    assert.equal(tree.length, 1); assert.notEqual(tree[0].lane, "done");
+    assert.equal(tree[0].item.run, null); assert.equal(tree[0].item.pr, null); assert.equal(tree[0].item.merged, false);
+    assert.notEqual(nextStep(tree[0].item).kind, "remove");
+  });
+
 hand("working, the engine reports a failure on its card: one row under Needs you",
   { card: "t_h11", branch: "feat/problem", state: "working:1:1796029000", text: "working", run_state: "working", actor: "engine", why: "the engine works on it", pr: pr(66).url, title: "Change 66" },
   { worktree: true, prs: [pr(66, { headRefName: "feat/problem" })],
@@ -146,7 +157,7 @@ hand("working, the engine reports a failure on its card: one row under Needs you
     assert.ok(rows[0].row.meta.includes("gh tick keeps failing: HTTP 502; check `gh auth status` and GitHub; muster tries again each hour"));
   });
 
-test("the walk holds at most 18 cases", () => assert.ok(CASES.length <= 18, String(CASES.length)));
+test("the walk holds at most 19 cases", () => assert.ok(CASES.length <= 19, String(CASES.length)));
 
 for (const c of CASES) {
   test(`engine answer: ${c.name}`, async () => {
