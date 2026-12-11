@@ -74,7 +74,7 @@ def answer(run, now):
     found, pr = sessions(card), pr_of(card)
     last = newest(run, found)
     live = [s for s in found if not s.get("gone")]
-    n, age = pr.get("number"), now - (last.get("at") or 0)
+    n, age = pr.get("number"), now - max(last.get("at") or 0, last.get("closed") or 0)
     tasks = f" · {pr.get('done')} of {pr['total']} tasks done" if pr.get("state") == "draft" and (pr.get("total") or 0) > 0 else ""
     asking = next((s for s in live if s.get("state") == "asking"), None)
     if pr.get("state") == "merged":
@@ -306,7 +306,9 @@ def closed(card, session):
         except (OSError, ValueError):
             return
         if saved.get("state") == "asking" and (saved.get("ask") or {}).get("held") and alive(saved.get("pid"), saved.get("started")):
-            saved.update(state="stopped", ask=None)  # `at` stays: a newer time would make hooked drop the agent's next event
+            # `at` stays: a newer time would make hooked drop the agent's next event. `closed` is the SIGTERM's own time,
+            # so the age counts from the denial (#487: a dialog open for a day read idle).
+            saved.update(state="stopped", ask=None, closed=time.time())
             core.save_json(path, saved)
 
 
