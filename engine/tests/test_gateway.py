@@ -2493,3 +2493,24 @@ def test_the_first_scan_leaves_a_merge_a_live_flush_is_making(monkeypatch):
 
     run(go())
     assert rec == [dead] and live not in rec
+
+
+def test_cleanup_s_record_ends_the_scan_of_a_run_not_released_with_no_second_edit(forum, monkeypatch):
+    """The words stay the same when cleanup records the merge, so only the final mark is saved."""
+    from muster import release, states, status
+    change = {"card": P, "number": 9, "sha": "c9", "state": "unreleased", "branch": "production", "base": "main",
+              "deploy": None}
+    monkeypatch.setattr(release, "of", lambda run_card: change if run_card == P else None)
+    monkeypatch.setattr(states, "check", lambda *a: ("not-released", None, None, {}, 0.0))
+    monkeypatch.setattr(status, "cards", lambda comments=True: [])
+    monkeypatch.setattr(shared, "now", lambda: NOW)
+    opened(forum, run_card=P)
+    launched()
+    run(gateway.scan())
+    assert statuses(forum.adapter)[0][1].endswith("⏸ PR #9 merged · not released")
+    assert P in progress.tracked()
+    edits = len(forum.adapter.edits)
+    conversation.update(P, resolved_at=NOW, state="closing")
+    run(gateway.scan())
+    assert progress.load(P)["final"] is True and P not in progress.tracked()
+    assert len(forum.adapter.edits) == edits and len(statuses(forum.adapter)) == 1

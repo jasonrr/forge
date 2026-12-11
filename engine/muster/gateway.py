@@ -169,9 +169,10 @@ async def show_progress(run_card, waits, board=None, requests=None):
     key, text, final = await asyncio.to_thread(progress.state, run_card, now, waits, ref, archived, got)
     thread = (await asyncio.to_thread(conversation.target, run_card))["thread_id"]
     posting = not (saved.get("mid") and saved.get("thread") == thread)
-    if not (posting or progress.due(saved, key, text, now)):
+    if not (posting or final or progress.due(saved, key, text, now)):
         return
-    if posting and final:  # archived or finished before it was ever shown here: nothing worth a first post
+    # Final before it was ever shown here (nothing worth a first post), or the words shown already are the final ones.
+    if final and (posting or (saved.get("key"), saved.get("text")) == (key, text)):
         await asyncio.to_thread(progress.save, run_card, final=True, posting=None)
         S.final.add(run_card)
         return

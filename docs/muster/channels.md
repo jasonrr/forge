@@ -123,7 +123,8 @@ Only one workspace is supported: Muster posts with Hermes's first bot token.
   post, a prompt is posted twice; both copies answer the same request once.
 - **Threads** (`notify_topics: true`): one parent message per run, with the run under it. The parent shows
   the title, the run's state and the issue link, then its final line ("✅ PR #<n> merged · activation not
-  verified at merge; …") or "Archived". Muster
+  verified at merge; …", or where its release ended, such as "✅ Live · PR #<n> on production · …") or
+  "Archived". Muster
   deletes no Slack message; do not delete a parent by hand, or later messages may be orphaned.
 - **Your Hermes agent in a thread:** Hermes's `thread_require_mention`, `strict_mention` and
   `allowed_channels` settings can keep un-mentioned thread replies from reaching it. Check them if it does
