@@ -51,3 +51,10 @@ EOF
 cd "$work"
 exec env -u MUSTER_PANE "$py" -m pytest -q tests/test_blocked_role_idle.py tests/test_role_other_paths.py
 ~~~~
+
+## Deviations
+
+- T1 commit 33f8bf4 — deviation: none — not fixed: none
+- T2 commit 83c9a5c — deviation: none — not fixed: none
+- T3 commit 6463286 — deviation: none — not fixed: none
+- T4 commit 1123023 — deviation: none — not fixed: none
