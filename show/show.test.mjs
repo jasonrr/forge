@@ -112,6 +112,10 @@ test('open splits a page pane without the helper when the theme is current', () 
   assert.doesNotMatch(calls, /mod\.open/)
 })
 
+// The helper's answer: askHelper reads only ack.json's id. A shell cp, not a node program, because the fake herdr-app runs
+// it inside the 3000 ms mod.open call, and a node start can take longer than that on a slow machine.
+const fakeAck = (bin) => { writeFileSync(join(bin, 'ack'), '#!/bin/sh\ncp "$FORGE_SHOW_DIR/request.json" "$FORGE_SHOW_DIR/ack.json"\n'); chmodSync(join(bin, 'ack'), 0o755) }
+
 const rig = (herdrBody) => {
   const dir = tmp()
   const bin = tmp()
@@ -120,8 +124,7 @@ const rig = (herdrBody) => {
   fake('herdr-app', `echo "$*" >> '${log}'\nif [ "$1" = ls ]; then echo '{"spaces":[{"tabs":[{"terminals":[{"terminal":"t1","pane":"p1"},{"terminal":"t9","pane":"p9"}]}]}]}'; else ${herdrBody}; fi`)
   fake('defaults', 'echo Dark')
   fake('hc', `echo "hc $*" >> '${log}'\nif [ "$1" = run ]; then echo '{"address":"t9"}'; fi\nif [ "$1" = get ] && [ "$2" = t9 ]; then echo '{"state":"live","argv":["node","show.mjs","pick"],"exit_code":null,"finished_ms":null}'; elif [ "$1" = get ]; then echo '{"error":{"kind":"not_found"}}' >&2; exit 3; fi`)
-  writeFileSync(join(bin, 'ack'), `#!/usr/bin/env node\nconst fs = require('fs'), d = process.env.FORGE_SHOW_DIR\nfs.writeFileSync(d + '/ack.json', JSON.stringify({ id: JSON.parse(fs.readFileSync(d + '/request.json')).id }))\n`)
-  chmodSync(join(bin, 'ack'), 0o755)
+  fakeAck(bin)
   const env = { FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin, HC_TERMINAL_ID: 't1', HOME: tmp() }
   return { dir, env, calls: () => readFileSync(log, 'utf8'), theme: () => writeFileSync(join(dir, 'theme.json'), JSON.stringify({ key: 'null|Dark', theme: {}, settings: {} })) }
 }
@@ -301,6 +304,19 @@ test('open asks a choice in a floating window', () => {
   assert.equal(req.floats[0].key, 'show-t9')
   assert.match(t.calls(), /hc run --bg --json --no-notify --rm node \S+show\.mjs pick \/\S+t1-ask\.ask-\d+-0\.json\n/)
   assert.equal(t.calls().match(/mod\.open/g).length, 1)
+})
+
+// A slow machine can take more than 3 s to start node. The fake herdr-app runs ack inside the 3000 ms mod.open call,
+// so a fake ack that starts node fails there. The node below is a stand-in for that slow start.
+test('open asks a choice in a floating window when a new node start is slow', () => {
+  const t = rig('if [ "$2" = mod.open ]; then ack; fi')
+  t.theme()
+  const bin = t.env.FORGE_SHOW_PATH_FIRST
+  writeFileSync(join(bin, 'node'), `#!/bin/sh\nsleep 4\nexec '${process.execPath}' "$@"\n`)
+  chmodSync(join(bin, 'node'), 0o755)
+  const r = open(choice, t.env)
+  assert.equal(r.status, 0, r.stderr)
+  assert.match(JSON.parse(r.stdout).result ?? r.stdout, /^Asked in a floating window/)
 })
 
 test('open writes a snapshot per question', () => {
@@ -788,8 +804,7 @@ get) case "$2" in
   esac ;;
 esac`)
   fake('herdr-app', `echo "$*" >> '${log}'\n${herdrBody}`)
-  writeFileSync(join(bin, 'ack'), `#!/usr/bin/env node\nconst fs = require('fs'), d = process.env.FORGE_SHOW_DIR\nfs.writeFileSync(d + '/ack.json', JSON.stringify({ id: JSON.parse(fs.readFileSync(d + '/request.json')).id }))\n`)
-  chmodSync(join(bin, 'ack'), 0o755)
+  fakeAck(bin)
   const env = { ...process.env, FORGE_SHOW_DIR: dir, FORGE_SHOW_PATH_FIRST: bin, FORGE_SHOW_ACK_MS: '300', FORGE_SHOW_READY_MS: '300', FORGE_SHOW_RETRY_MS: '300', FORGE_SHOW_HIDE_MS: '600' }
   const record = join(local, 't5-chk.hidden')
   const seed = () => { mkdirSync(local, { recursive: true }); writeFileSync(record, JSON.stringify({ serve: 'mbp/t5', script: '/r/show/show.mjs' })) }
