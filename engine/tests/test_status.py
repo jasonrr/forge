@@ -544,6 +544,19 @@ def test_a_run_is_dated_no_earlier_than_its_last_state_move(home):
     assert one(cid)["updated_at"] == int(since)
 
 
+def test_a_full_access_run_is_dated_by_a_denial_its_session_saw(home, tmp_path):
+    """Review of PR #523: track.closed writes only the session file, so its time counts here too."""
+    full_access_run(cid := "t_denied", tree=str(tmp_path))
+    old, closed = time.time() - 2 * 86400, time.time()
+    core.save_json(track.session_dir(cid) / "s1.json", {"state": "stopped", "at": old, "closed": closed, "agent": "claude",
+                                                        "address": None, "ask": None, "gone": False})
+    states.write_state(cid, since=old)
+    for file in runs.run_dir(cid).iterdir():
+        if file.is_file():
+            os.utime(file, (old, old))
+    assert one(cid)["updated_at"] == int(closed)
+
+
 def test_moved_at_is_zero_for_a_run_with_no_state_dict():
     assert status.moved_at({}) == 0 and status.moved_at({"state": "launched"}) == 0
     assert status.moved_at({"state": {"since": 1234.9}}) == 1234

@@ -865,3 +865,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - Delivery evidence keyed on the sha of the text, with no time bound, is safe for text muster writes (it carries a head or a version) but not for a human's bare words → bound it by the request's creation time whenever the typed text is the human's own.
 - An option label a human might type ("Stop") is read as a tap by `gateway.shape` → give a destructive option a label nobody types as an answer ("Stop the run").
 - An "orchestrator first" hand-off needs a step that reads the orchestrator's answer; after a pipeline's step `finished` nothing does, and a held request is hidden from every channel → check who reads an answer before holding a request for an agent.
+
+## approval-dialog-limits (PR #523, 2026-12-11)
+
+- A second time saved beside an old one on the same record (`closed` beside `at` in a session file) → every reader of the old time still reads the old one: the age was fixed first, and the review found `newest` and then `status`'s `updated_at` still on `at`; add one helper (`track.seen`) and grep every reader of the old field in the same change.
+- A live proof in a scratch `MUSTER_HOME` with more than one session of the same run → an old session's newer time can hide the fault (or prove a false fix); delete the old session files of killed scratch sessions before each try.
