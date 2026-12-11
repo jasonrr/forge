@@ -50,3 +50,4 @@ None.
 
 - T1 commit 6e358f0 — deviation: four existing tests updated for the deleted rules; one added test (a draft beside an ended covered run is drawn); review p3 fixed in be0d3c0 (a Done row said "live" twice when why and the release word were both live) — not fixed: none
 - T2 commit 55c2ac3 — deviation: main.js live() drops its prs override (this.data already holds prs) in place of writing prs: this.data.prs; review p3s fixed in 6c698c5 (orphan comment; seedHome drops saved run rows, so refreshHome no longer filters) — not fixed: none
+- T3 commit 90aad67 — deviation: t_rel1 still failed with its todo removed, so it keeps Home's own rule (the plan's fallback); the #415 case sets updated_at to now so it stays inside the Done window; review p3s fixed in 37b58b2 (the skip is for t_rel1 only; Table 2 names the commit of its line numbers) — not fixed: none
