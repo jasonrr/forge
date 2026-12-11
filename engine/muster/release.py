@@ -550,8 +550,8 @@ def hold(repo, rec, change):
 
 
 def remember(rec, req):
-    """Keep the commits a Don't release answer was shown, so decline can finish after a crash with no request to read.
-    The caller saves. ponytail: never pruned, a few commit ids for each answer; rebind empties it."""
+    """Keep the commits a Don't release answer was shown: a change whose run ends after the answer is not asked about
+    again (take). The caller saves. ponytail: never pruned, a few commit ids for each answer; rebind empties it."""
     rec["declined"] = sorted({*rec.get("declined", ()), *(e["sha"] for e in req["release"]["changes"])})
 
 
@@ -644,6 +644,7 @@ def settle_standing(repo, rec):
         for c in rec["changes"]:  # every held change: a newer standing request replaces this one, so the human saw them all
             if c["state"] == "held":
                 c.update(state="unreleased", decision=None)
+        remember(rec, req)
         save(rec)  # saved before the request ends: a replay after a crash finds nothing held and ends it the same way
         decisions.transition(req["id"], ("answered",), "done", outcome=NOT_RELEASED)
         rec["standing"] = None
@@ -992,7 +993,15 @@ def take(repo, rec):
             status, gained, _ = waiting(repo, rec["deploy"]["sha"], newest["sha"])
             shas = made_by(repo, rec, going, gained) if status == "ahead" else shas
         begin_deploy(repo, rec, newest["sha"], shas)
-    elif rule == "by-itself":
+        return
+    for change in fresh:
+        if change["sha"] in rec.get("declined", ()):  # its run ended after a Don't release on a request that listed it
+            change["state"] = "unreleased"
+            save(rec)
+    fresh = [c for c in fresh if c["state"] == "merged"]
+    if not fresh:
+        return
+    if rule == "by-itself":
         move(repo, rec, fresh[-1])
     else:  # the newest first: its request carries the older ones (roll_up), which then need none
         for change in reversed(fresh):

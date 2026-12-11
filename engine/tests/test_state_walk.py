@@ -835,6 +835,27 @@ def test_merged_to_not_released_from_a_newer_request(rship, tmp_path, monkeypatc
     no_release_asked(rship)
 
 
+@walks("merged", "not-released")
+@pytest.mark.parametrize("standing", [False, True])
+def test_merged_to_not_released_when_the_run_is_enrolled_after_the_answer(rship, tmp_path, monkeypatch, standing):
+    """No tap moves it: the answer named its commit before the release pass knew the run, so take() moves it."""
+    merged_run(rship, tmp_path)
+    unread = rship["gh"].prs.pop(PR)  # GitHub does not give its pull request yet, so the pass does not enroll it
+    rid = next_merge(rship, monkeypatch)["id"]
+    if standing:
+        rship["gh"].untested.add("c2")
+        decisions.transition(rid, ("open",), "answered", answer={"q": release.NOW})
+        release.releases()  # refused: the standing request lists the commit too
+        rid = release.load("o/r")["standing"]
+    decisions.transition(rid, ("open",), "answered", answer={"q": release.DONT})
+    release.releases()
+    assert release.of(rship["card"]) is None and state_of(rship["card"]) == "merged"
+    rship["gh"].prs[PR] = unread
+    release.releases()
+    assert release.of(rship["card"])["state"] == "unreleased" and state_of(rship["card"]) == "not-released"
+    no_release_asked(rship)
+
+
 @walks("not-released", "releasing")
 def test_not_released_to_releasing(rship, tmp_path, monkeypatch):
     not_released_run(rship, tmp_path)

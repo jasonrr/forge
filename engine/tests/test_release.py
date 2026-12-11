@@ -2984,3 +2984,46 @@ def test_dont_release_on_an_older_request_leaves_the_newer_one_open(shipped, mon
     release.releases()
     assert (changes()[7]["state"], changes()[9]["state"]) == ("unreleased", "asked")
     assert [r["id"] for r in opened()] == [second]
+
+
+@pytest.mark.parametrize("ask", ["release", "waiting"])
+def test_a_listed_change_whose_run_ends_after_dont_release_is_not_asked_about(shipped, ask):
+    shipped.merge(7, "Export CSV")  # merged first; its run is not done yet
+    rid = merged_and_asked(shipped, "t_2", 9, "Import CSV")
+    if ask == "waiting":
+        answer_later(rid)
+        release.releases()
+        rid = release.load("o/r")["standing"]
+    assert decisions.load(rid)["release"]["ask"] == ask
+    assert [e["sha"] for e in decisions.load(rid)["release"]["changes"]] == ["c7", "c9"]
+    answer(rid, release.DONT)
+    release.releases()
+    finished(shipped, "t_1", 7)
+    release.releases()
+    assert changes()[7]["state"] == changes()[9]["state"] == "unreleased" and opened() == []
+    answer(merged_and_asked(shipped, "t_3", 11, "Search"), release.NOW)
+    release.releases()
+    assert [changes()[n]["state"] for n in (7, 9, 11)] == ["deploying"] * 3
+
+
+def test_a_listed_change_whose_run_ends_after_a_later_release_joins_that_release(shipped):
+    shipped.merge(7, "Export CSV")
+    answer(merged_and_asked(shipped, "t_2", 9, "Import CSV"), release.DONT)
+    release.releases()
+    answer(merged_and_asked(shipped, "t_3", 11, "Search"), release.NOW)
+    release.releases()
+    finished(shipped, "t_1", 7)
+    release.releases()
+    assert changes()[7]["state"] == "deploying" and "t_1" in release.load("o/r")["deploy"]["cards"]
+
+
+def test_a_listed_change_whose_run_ends_after_the_deploy_branch_changed_is_asked_about(shipped):
+    shipped.branches["staging"] = ["c0"]
+    shipped.merge(7, "Export CSV")
+    answer(merged_and_asked(shipped, "t_2", 9, "Import CSV"), release.DONT)
+    release.releases()
+    config.settings.update(deploy_branch=["o/r=staging"])
+    finished(shipped, "t_1", 7)
+    release.releases()
+    assert changes()[7]["state"] == "asked"
+    assert decisions.load(changes()[7]["request"])["release"]["branch"] == "staging"
