@@ -183,6 +183,9 @@ def test_a_dialog_denied_after_a_day_open_reads_waiting(card):
     track.closed(card["card"], "s1")
     assert saved(card)["state"] == "stopped"
     assert track.answer({"card": card["card"], "worktree": card["cwd"]}, time.time())["state"] == "waiting"
+    # Review of PR #523: another session stopped a day ago does not make the run read idle.
+    track.hooked({"card": card["card"]}, "stop", {"session_id": "s2", "at": time.time() - 86400})
+    assert track.answer({"card": card["card"], "worktree": card["cwd"]}, time.time())["state"] == "waiting"
 
 
 def test_a_held_dialog_of_the_same_session_keeps_it_asking(card, monkeypatch):
