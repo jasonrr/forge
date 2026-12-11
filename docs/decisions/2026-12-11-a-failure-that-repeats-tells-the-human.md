@@ -56,3 +56,6 @@ Each of the 8 fault probes passes and loses its xfail mark. Closes #382, #384 an
 ## Open questions
 
 None. The back-off length (1 hour) is a constant, `BACKOFF`, beside `TRIES`.
+
+## Deviations
+- T1 commit 0346962 — deviation: none (p3 notes from review: a stale problems.json row after a card gets run.json; substring match of what) — not fixed: none
