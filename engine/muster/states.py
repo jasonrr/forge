@@ -269,7 +269,7 @@ def read(card, board, requests=None):
         files.append(release.path(change["repo"]))
     stamps = [f.stat().st_mtime for f in files if f.is_file()] + list(times.values())
     return {"card": board.get(card), "run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
-            "resolved": bool((conversation.load(card) or {}).get("resolved_at")),
+            "resolved": bool(progress.resolved_at(card, conversation.load(card))),
             "wait": run is not None and bool(runs.wait_card(directory)),
             "changed": max(stamps, default=0.0)}
 

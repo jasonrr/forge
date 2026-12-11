@@ -12,7 +12,8 @@ Writers touch one file per kind in <data dir>/runs/<run_card>/activity/; its mti
   recommended  the coordinator's recommendation was recorded: decisions.recommend, recommend_design
   revision  the human's feedback or plan revisions reached the agent (delivery evidence): decisions
   blocked   the role ended a revision's turn with a blocked note (BLOCKED.md): adhoc.deliver
-Only `launched` makes the directory, so a run from before this feature, or one cleanup removed, gets nothing.
+  resolved  cleanup.resolve: the work of a run with no conversation reference resolved (text: the time)
+Only `launched` and `resolved` make the directory, so a run from before this feature, or one cleanup removed, gets nothing.
 Brief receipt is the prompt hook's own evidence (launcher.seen_at), and "needs your decision" is the open requests the
 human must answer (muster.decisions), which only their own paths end. herdr's screen state is never read.
 
@@ -146,6 +147,36 @@ def mtimes(run_card):
     return out
 
 
+def mark_resolved(run_card, at):
+    """Record that the work of a run with no conversation reference resolved at `at` (cleanup.resolve, issue #501).
+    A run with a topic records `resolved_at` in its conversation file instead. Makes the activity folder: a run from
+    before the activity files has none. Raises OSError; the caller reports it."""
+    directory = activity(run_card)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "resolved").write_text(str(at))
+
+
+def resolved_at(run_card, ref=None):
+    """When cleanup saw the run's work resolve: its conversation reference's `resolved_at`, else the `resolved`
+    activity record (mark_resolved), else None. Never raises."""
+    if (ref or {}).get("resolved_at"):
+        return ref["resolved_at"]
+    try:
+        return float((activity(run_card) / "resolved").read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def reviewed_pr(run_card):
+    """The number of the pull request the run's `review` record names (the one its run verified), or None. Never
+    raises. cleanup.resolve reads it so a reused branch name does not hand a run an older run's merge (#501)."""
+    try:
+        found = re.search(r"/pull/(\d+)", (activity(run_card) / "review").read_text())
+    except OSError:
+        return None
+    return int(found.group(1)) if found else None
+
+
 def hm(t):
     return time.strftime("%H:%M", time.localtime(t))
 
@@ -223,7 +254,7 @@ def state(run_card, now, waits, ref, archived, got=None):
     covered = got is not None and got[0] is not None  # the state table places this run: it picks the words
     if said and not waits and not covered:  # an open request (release now, root cause) still outranks it, below
         return said
-    if ref.get("resolved_at") and not (rel and waits):  # cleanup saw the merge; a human's close of the topic is not this
+    if resolved_at(run_card, ref) and not (rel and waits):  # cleanup saw the merge; a human's close of the topic is not this
         # Final, so never read again: it states the merge and what was known then; the Activate card is current.
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):
