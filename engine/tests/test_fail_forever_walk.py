@@ -48,6 +48,7 @@ that gh was called, as ticking and accepting do.
 """
 import argparse
 import json
+import os
 import time
 
 import pytest
@@ -239,6 +240,7 @@ def removing(request, tmp_path, monkeypatch):
     monkeypatch.setitem(config.settings, "repos", [*config.settings["repos"], f"{REPO}={clone}"])
     cleanup.lock_path().parent.mkdir(parents=True, exist_ok=True)
     world = request.getfixturevalue("world")
+    os.makedirs(world.path)  # the worktree stays on disk, as a failed removal leaves it
     gh, inner = Fails("fatal: cannot remove the worktree: busy", "sh -c git worktree remove"), world.run
 
     def run(argv, env=None, timeout=300):

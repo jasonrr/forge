@@ -786,11 +786,14 @@ def remove(target, fingerprint, times, new, dry):
     except FAILURES as error:
         say(f"{name}: {what} failed: {error}")
         trace(error)
-        states.failed(run_card, "worktree remove", error,
-                      f"fix what git says, or remove {name} by hand; muster tries again each quiet window", tries=1)
+        if run_card:
+            states.failed(run_card, "worktree remove", error,
+                          f"fix what git says, or remove {name} by hand; muster tries again each quiet window", tries=1,
+                          path=key)
         return True
     say(f"{name}: did {what}; branch kept")
-    states.worked(run_card, "worktree remove")
+    if run_card:
+        states.worked(run_card, "worktree remove")
     if run_card:  # the run is finished: the gateway closes its topic, keeping its history
         try:
             conversation.finish(run_card)
@@ -1126,15 +1129,15 @@ def targets(dry=False):
     return found, failed
 
 
-def clear_gone(seen):
-    """A worktree removed by hand is no target any more: its run's "worktree remove" row would stay for ever."""
+def clear_gone():
+    """A worktree removed by hand is no target any more: its run's "worktree remove" row would stay for ever. It goes
+    when the folder it names is gone from the disk."""
     for folder in runs.runs_dir().glob("*"):
-        if folder.name in seen or not folder.is_dir():
+        if not folder.is_dir():
             continue
         try:  # read with no lock first: most folders hold no such row, and the lock would make a launch.lock in each
-            if any(p.get("kind") == "failing" and "worktree remove" in p.get("text", "")
-                   for p in states.record(folder.name).get("problems") or []):
-                states.clear(folder.name, "failing", "worktree remove")
+            path = ((states.record(folder.name).get("tries") or {}).get("worktree remove") or {}).get("path")
+            if path and not os.path.exists(path):
                 states.worked(folder.name, "worktree remove")  # drops its count too
         except FAILURES as error:
             say(f"{folder.name}: row not cleared: {error}")
@@ -1158,18 +1161,16 @@ def run_once(dry):
     failed = resolve(dry)  # first: a resolved run's stale requests no longer hold its removal
     found, listing_failed = targets(dry)
     failed = failed or listing_failed
-    seen, stepped_ok = set(), not listing_failed and not dry
     for target in found:
         try:
             if step(target, (quiet_old, new, warned), dry):
-                failed, stepped_ok = True, False
+                failed = True
         except FAILURES as error:
             say(f"{target['name']}: kept, {error}")
             trace(error)
-            failed, stepped_ok = True, False
-        seen.add(run_card_of(target))  # after the step: its check fills in the card
-    if stepped_ok:
-        clear_gone(seen)
+            failed = True
+    if not dry:
+        clear_gone()
     failed = settle(dry) or failed
     try:
         state_path().parent.mkdir(parents=True, exist_ok=True)

@@ -1,4 +1,5 @@
 import json
+import os
 
 import pytest
 
@@ -115,8 +116,10 @@ def test_a_failed_removal_shows_a_row_until_the_worktree_is_gone(stuck):
     def rows():
         return [p for p in status.snapshot()["problems"] if p["card"] == stuck.card["card"]]
 
+    os.makedirs(stuck.path)
     window(stuck)
     assert len(rows()) == 1 and "worktree remove" in rows()[0]["text"]
     del stuck.inner.worktrees[stuck.path]  # removed by hand
+    os.rmdir(stuck.path)
     assert main([]) == 0
     assert rows() == []

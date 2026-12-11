@@ -126,3 +126,67 @@ def test_a_bad_problems_json_hides_no_other(home):
     bad.parent.mkdir(parents=True)
     bad.write_text("{")
     assert shown("t_norun3") == ["failing"]
+
+
+def test_a_move_that_works_keeps_the_worktree_remove_row(run):
+    fail(1, what="worktree remove", error="busy", tries=1)
+    assert states.move(CARD, "working", {}, ()) is True
+    assert len(failing()) == 1 and failing()[0]["text"].startswith("worktree remove keeps failing")
+
+
+def test_clear_gone_clears_only_when_the_folder_is_gone(run, tmp_path):
+    from muster import cleanup
+
+    folder = tmp_path / "wt"
+    folder.mkdir()
+    fail(1, what="worktree remove", error="busy", tries=1, path=str(folder))
+    cleanup.clear_gone()
+    assert len(failing()) == 1
+    folder.rmdir()
+    cleanup.clear_gone()
+    assert failing() == [] and not runs.load(CARD).get("tries")
+
+
+def test_a_worktree_with_no_run_card_counts_nothing(monkeypatch):
+    from muster import cleanup
+
+    calls = []
+    monkeypatch.setattr(states, "failed", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(states, "worked", lambda *a, **k: calls.append(a))
+    monkeypatch.setattr(cleanup.core, "run", lambda argv, **k: None)
+    target = {"name": "n", "key": "/x", "check": lambda now: ("f", None, None), "remove": lambda: (["x"], "do"),
+              "run_card": None, "link": {}}
+    monkeypatch.setattr(cleanup, "clock", lambda: 5)
+    assert cleanup.remove(target, "f", (5, 0), {"/x": 1}, False) is False
+    assert calls == []
+
+
+def test_a_notice_whose_post_failed_is_posted_again(run, monkeypatch):
+    posted = []
+
+    def post(*a, **k):
+        if not posted:
+            posted.append("raised")
+            raise OSError("down")
+        posted.append(a)
+    monkeypatch.setattr(cards, "post", post)
+    for _ in range(3):
+        states.problem(CARD, "failing", "x keeps failing: y")
+    assert len(posted) == 2 and len(failing()) == 1
+
+
+def test_a_changing_error_keeps_one_row_and_one_notice(run, monkeypatch):
+    posted = []
+    monkeypatch.setattr(cards, "post", lambda *a, **k: posted.append(a))
+    for i in range(8):
+        fail(1, error=f"request {i}", tries=1)
+    assert len(failing()) == 1 and "request 7" in failing()[0]["text"] and len(posted) == 1
+    states.worked(CARD, "gh tick")
+    assert failing() == [] and not states.told(CARD)
+
+
+def test_a_gh_row_ends_with_the_run(run):
+    fail(5)
+    assert len(failing()) == 1
+    assert states.move(CARD, "gone", {}, ()) is True
+    assert failing() == [] and "gh tick" not in (runs.load(CARD).get("tries") or {})

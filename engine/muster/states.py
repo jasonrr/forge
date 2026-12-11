@@ -620,7 +620,10 @@ def finish(card):
                                              f"{pending['error']}; muster recover {card} tries it again")
                 return False
         write_state(card, name=pending["to"], since=time.time(), count=pending["n"], next=None)
-        clear(card, "failing", "move ")
+        clear(card, "failing", start="move ")
+        if next((s["actor"] for s in STATES if s["name"] == pending["to"]), "") is None:  # a run's end: no gh call will mend its rows
+            clear(card, "failing", start="gh ")
+            save_record(card, "tries", {k: v for k, v in (record(card).get("tries") or {}).items() if not k.startswith("gh ")})
         return True
 
 
@@ -657,23 +660,28 @@ def save_record(card, key, value):
         extra_path(card).unlink(missing_ok=True)
 
 
-def failed(card, what, error, todo, tries=TRIES):
+def failed(card, what, error, todo, tries=TRIES, path=None):
     """One failed try of the outside command named `what`. From the `tries`th try on, one `failing` row tells the human
-    (the same failure keeps one row) and due() says no for BACKOFF seconds. Never raises."""
+    (the same failure keeps one row, its text changing in place) and due() says no for BACKOFF seconds. path: a folder
+    whose removal ends the failure (cleanup.clear_gone). Never raises."""
     try:
         with lock(card):
             seen = dict(record(card).get("tries") or {})
-            mine = {**seen.get(what, {}), "at": time.time(), "limit": tries}
+            mine = {**seen.get(what, {}), "at": time.time(), "limit": tries, **({"path": path} if path else {})}
             mine["n"] = mine.get("n", 0) + 1
             save_record(card, "tries", {**seen, what: mine})
             if mine["n"] >= tries:
                 lines = [x.strip() for x in str(error).splitlines() if x.strip()]
                 text = f"{what} keeps failing: {lines[-1][:200] if lines else ''}; {todo}"
-                old = [p for p in record(card).get("problems") or [] if p["kind"] == "failing" and what in p["text"]]
+                found = record(card).get("problems") or []
+                old = [p for p in found if p["kind"] == "failing" and p["text"].startswith(f"{what} ")]
                 if not any(p["text"] == text for p in old):
-                    if old:
-                        clear(card, "failing", what)
-                    problem(card, "failing", text)
+                    if old:  # the same failure with a new error text: one row and one notice card, the text replaced
+                        save_record(card, "problems", [
+                            {**p, "text": text, "key": p.get("key") or f"problem:failing:{p['text']}"} if p is old[0] else p
+                            for p in found])
+                    else:
+                        problem(card, "failing", text)
     except Exception as err:  # noqa: BLE001 - counting a failure never turns it into a second one
         with contextlib.suppress(Exception):
             from . import core
@@ -695,13 +703,13 @@ def worked(card, what):
     try:
         rec = record(card)
         if what not in (rec.get("tries") or {}) and not any(
-                p["kind"] == "failing" and what in p["text"] for p in rec.get("problems") or []):
+                p["kind"] == "failing" and p["text"].startswith(f"{what} ") for p in rec.get("problems") or []):
             return
         with lock(card):
             seen = dict(record(card).get("tries") or {})
             seen.pop(what, None)
             save_record(card, "tries", seen)
-            clear(card, "failing", what)
+            clear(card, "failing", start=f"{what} ")
     except Exception as err:  # noqa: BLE001 - a busy lock must not turn a write that worked into an error
         with contextlib.suppress(Exception):
             from . import core
@@ -715,11 +723,13 @@ def problem(card, kind, text, redo=None, key=None):
     assert kind in PROBLEMS, kind
     with lock(card):
         found = record(card).get("problems") or []
-        if any(p["kind"] == kind and p["text"] == text for p in found):
-            return
-        save_record(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
-                                                **({"redo": redo} if redo else {}), **({"key": key} if key else {})}])
-    k = key or f"problem:{kind}:{text}"
+        k = key or f"problem:{kind}:{text}"
+        mine = next((p for p in found if p["kind"] == kind and p["text"] == text), None)
+        if mine is None:
+            save_record(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
+                                                    **({"redo": redo} if redo else {}), **({"key": key} if key else {})}])
+        elif (mine.get("key") or k) in told(card):
+            return  # recorded and told; a recorded row whose notice card failed is posted again
     try:
         from . import cards  # lazy: see told_path
 
@@ -737,13 +747,13 @@ def problem(card, kind, text, redo=None, key=None):
 record_problem = problem  # notify() has a parameter named problem
 
 
-def clear(card, kind, part=""):
+def clear(card, kind, part="", start=""):
     """Remove the run problems of one kind (whose text holds part), and their keys from told(): the same problem
-    again is told again. A card with a run.json also loses the rows an earlier problems.json held."""
+    again is told again (start: the text must also begin with it). A card with a run.json also loses the rows an earlier problems.json held."""
     from . import core, runs  # lazy: see told_path
 
     def drop(found):
-        hit = [p for p in found if p["kind"] == kind and part in p["text"]]
+        hit = [p for p in found if p["kind"] == kind and part in p["text"] and p["text"].startswith(start)]
         return hit, [p for p in found if p not in hit]
 
     with lock(card):
