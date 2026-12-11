@@ -1,5 +1,6 @@
 """A ready pull request of a Full access run gets a Merge request, and the tap merges it."""
 import json
+import time
 
 import pytest
 
@@ -288,9 +289,17 @@ def test_a_stale_request_at_the_same_head_does_not_block_a_new_one(gh):
     sweep(NOW + 1000)
     decisions.stale_others(CARD, ("build",), None, "the pull request is a draft")
     gh.pr["isDraft"] = False
-    for i in range(3):
-        sweep(NOW + 5000 * (i + 1))
+    for i in range(3):  # on the clock the stale step was stamped with: the readings are newer than it
+        sweep(time.time() + 5000 * (i + 1))
     assert sorted(r["status"] for r in builds()) == ["open", "stale"]
+
+
+def test_a_reading_older_than_a_dead_request_makes_no_new_card(gh):
+    sweep()
+    (req,) = builds()
+    decisions.transition(req["id"], ("open",), "stale", outcome="Not shown: the pull request is CLOSED")
+    sweep(NOW + 1)  # the reading of NOW is still fresh: it was taken before the request went stale
+    assert [r["status"] for r in builds()] == ["stale"]
 
 
 def test_a_merge_state_that_settles_is_read_with_the_checks(gh, monkeypatch):
