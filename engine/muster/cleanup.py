@@ -329,6 +329,21 @@ def clear(link, clone, copies):
     return backup
 
 
+def submodules(path):
+    """Why git refuses to remove this worktree without --force, or None. git 2.54 refuses (validate_no_submodules in
+    builtin/worktree.c) when a submodule in the worktree's index is checked out (its folder has a `.git`), or when the
+    worktree's own git dir has a `modules` folder. A `.gitmodules` file alone, or submodules never initialised, do not
+    stop it."""
+    for entry in git(path, "ls-files", "--stage", "-z").split("\0"):
+        mode, _, name = entry.partition("\t")
+        if mode.startswith("160000 ") and os.path.lexists(Path(path, name, ".git")):
+            return f"submodule {name} is checked out"
+    modules = Path(git(path, "rev-parse", "--absolute-git-dir").strip(), "modules")
+    if modules.is_dir():
+        return f"its git dir holds submodules ({modules})"
+    return None
+
+
 def unpreservable(path, rest):
     """Why preserve() could not keep the checkout faithfully, from these `git status --porcelain` lines and the index's
     flags, or None."""
@@ -1052,6 +1067,11 @@ def coding_target(name, repo, clone, path, link=None, record=None, run_card=None
         fingerprint, warning, gate, copies[:], why, keep[0] = coding(held, wt, now, clone, run_card or card_of(held),
                                                                      multiplexer=multiplexer)
         retire[:] = [why] if why else []
+        if gate is None and warning is None and not why and not keep[0]:
+            refused = submodules(path)
+            if refused:  # git would refuse the removal only after remove() deleted copies and ended terminals
+                raise NotReady(f"git removes the checkout only with --force: {refused}; cleanup forces only a "
+                               f"checkout it has backed up")
         return fingerprint, warning, gate
 
     def remove():

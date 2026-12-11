@@ -914,6 +914,8 @@ def cleaner(p, monkeypatch, pr="open"):
             return json.dumps([pulls])
         if argv[:1] == ["git"] and argv[3:] == ["ls-files", "-v", "-z"]:
             return ""  # no index flags (skip-worktree, assume-unchanged)
+        if argv[:1] == ["git"] and argv[3:] == ["ls-files", "--stage", "-z"]:
+            return ""  # no submodules
         if argv[:3] == ["herdr", "worktree", "remove"]:
             workspace = argv[argv.index("--workspace") + 1]
             path = next(k for k, v in world.worktrees.items() if v["workspace"] == workspace)

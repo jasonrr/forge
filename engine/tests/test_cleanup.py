@@ -170,6 +170,8 @@ class World:
                 return f"{self.unpushed}\n"
             if argv[3:] == ["ls-files", "-v", "-z"]:
                 return ""  # no index flags; real-git tests cover them
+            if argv[3:] == ["ls-files", "--stage", "-z"]:
+                return ""  # no submodules; real-git tests cover them
             raise AssertionError(argv)
         if argv[:2] == ["gh", "api"] and "/pulls?head=" in argv[-1]:
             assert f"repos/{REPO}/pulls?head=o:{self.branch}&state=all&per_page=100" in argv[-1]
@@ -2191,3 +2193,48 @@ def test_a_worktree_git_does_not_list_is_kept_and_says_why(world, monkeypatch, c
     monkeypatch.setattr(core, "run", unlisted)
     window(world)
     assert removes(world) == [] and f"git does not list {world.path}" in capsys.readouterr().out
+
+
+def submodule(world, sub="x"):
+    """Commit a real submodule `sub` into the run's clean checkout; HEAD stays the merged PR head."""
+    origin = Path(world.path).parent / f"{sub}-origin"
+    git(origin.parent, "init", "-q", str(origin))
+    git(origin, *ME, "commit", "-q", "--allow-empty", "-m", "s")
+    git(world.path, "-c", "protocol.file.allow=always", "submodule", "add", "-q", str(origin), sub)
+    git(world.path, *ME, "commit", "-qm", "a submodule")
+    world.head_sha = world.pulls[0]["head"]["sha"] = git(world.path, "rev-parse", "HEAD").strip()
+    return origin
+
+
+def test_a_clean_checkout_with_a_checked_out_submodule_is_kept_before_anything_is_deleted(world, capsys):
+    real_checkouts(world)
+    submodule(world)
+    window(world)
+    assert removes(world) == [] and Path(world.path, "AGENTS.md").exists()  # its scaffolding copies stay too
+    assert "git removes the checkout only with --force: submodule x is checked out" in capsys.readouterr().out
+
+
+def test_a_submodule_folder_left_in_the_git_dir_keeps_the_checkout(world, capsys):
+    """git 2.54 still refuses after `git submodule deinit`: the worktree's git dir keeps `modules/`."""
+    real_checkouts(world)
+    submodule(world)
+    git(world.path, "submodule", "deinit", "-q", "-f", "x")
+    window(world)
+    assert removes(world) == [] and "its git dir holds submodules" in capsys.readouterr().out
+
+
+def test_a_clean_checkout_whose_submodules_were_never_initialised_is_removed(world):
+    """A new worktree's submodules are not checked out: git 2.54 removes it without --force, so cleanup does too."""
+    real_checkouts(world)
+    origin = Path(world.path).parent / "x-origin"
+    git(origin.parent, "init", "-q", str(origin))
+    git(origin, *ME, "commit", "-q", "--allow-empty", "-m", "s")
+    sha = git(origin, "rev-parse", "HEAD").strip()
+    put(world.path, ".gitmodules", f'[submodule "x"]\n\tpath = x\n\turl = {origin}\n')
+    git(world.path, "update-index", "--add", "--cacheinfo", f"160000,{sha},x")  # in the index, never checked out
+    Path(world.path, "x").mkdir()  # the empty folder a new worktree has for a submodule not initialised
+    git(world.path, "add", ".gitmodules")
+    git(world.path, *ME, "commit", "-qm", "a submodule")
+    world.head_sha = world.pulls[0]["head"]["sha"] = git(world.path, "rev-parse", "HEAD").strip()
+    window(world)
+    assert world.removed and len(removes(world)) == 1 and not os.path.exists(world.path)
