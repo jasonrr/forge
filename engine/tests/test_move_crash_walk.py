@@ -30,7 +30,6 @@ KNOWN = {  # pair -> the issue: the code makes this move with no states.move, so
 CASES = [pytest.param(pair, k, id=f"{'-'.join(pair)}-{k}", marks=[pytest.mark.xfail(
     strict=True, raises=AssertionError, reason=KNOWN[pair])] if k == 0 and pair in KNOWN else [])
     for pair in PAIRS for k in KILLS]
-POINT_ZERO = {}  # pair -> "killed", or the reason its point 0 was skipped
 
 
 def killer(monkeypatch, a, b, k):
@@ -65,8 +64,6 @@ def killer(monkeypatch, a, b, k):
 @pytest.mark.parametrize(("pair", "k"), CASES)
 def test_a_death_at_each_kill_point_is_finished_by_the_next_flush(pair, k, request, monkeypatch):
     if why := test_state_walk.NOT_WALKED.get(pair) or test_state_walk.DIFFERS.get(pair):
-        if k == 0:
-            POINT_ZERO[pair] = str(why)
         pytest.skip(str(why))
     walk = getattr(test_state_walk, test_state_walk.WALKED[pair])
     args = {name: request.getfixturevalue(name) for name in inspect.signature(walk).parameters}
@@ -78,8 +75,6 @@ def test_a_death_at_each_kill_point_is_finished_by_the_next_flush(pair, k, reque
     if not killed:
         assert k, f"{walk.__name__} never made the move {pair[0]} > {pair[1]} through states.move"
         pytest.skip("past the move's last effect")
-    if k == 0:
-        POINT_ZERO[pair] = "killed"
     [card] = killed
     again()
     stored = states.stored(card)
@@ -88,7 +83,9 @@ def test_a_death_at_each_kill_point_is_finished_by_the_next_flush(pair, k, reque
     one({"card": card})
 
 
-def test_zz_every_move_has_a_kill_point():
+def test_every_move_has_a_kill_point():
+    """Each pair of MOVES has a walk, so its point 0 runs (and fails when no kill fires), or a named reason not to.
+    Read from the tables, not from the other cases' outcomes: pytest-xdist runs those on other workers."""
     allowed = {**test_state_walk.NOT_WALKED, **test_state_walk.DIFFERS, **KNOWN}
-    bad = {p: POINT_ZERO.get(p, "not killed") for p in PAIRS if POINT_ZERO.get(p) != "killed" and p not in allowed}
+    bad = [p for p in PAIRS if p not in allowed and p not in test_state_walk.WALKED]
     assert not bad, bad
