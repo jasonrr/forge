@@ -521,7 +521,7 @@ def recover_card(card, resend=False, adopt=False):
 
 
 def intake(repo, dry=False):
-    """One card and one pane per newly approved open issue in one repository; an automatic approval soon after
+    """One card and one pane per newly approved open issue in one repository.
     True if anything failed."""
     clone = config.repos()[repo][0]
     if not (clone / ".git").exists():

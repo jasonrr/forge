@@ -91,7 +91,7 @@ def test_a_second_same_kind_block_routes_to_triage_and_triage_is_a_dead_end(k):
 
 
 def test_a_held_card_blocks_without_a_kind_so_its_later_blocks_still_block(k):
-    """muster.hold: a generic block, an unblock on release, then the run's own needs_input or capability block."""
+    """A generic block, an unblock on release, then the run's own needs_input or capability block."""
     for later in ("needs_input", "capability"):
         card = new(k)["id"]
         k("block", "--", card, "Possible duplicate; not dispatched")

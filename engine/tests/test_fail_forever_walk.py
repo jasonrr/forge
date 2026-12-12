@@ -8,7 +8,8 @@ files backend, no chat channel). It then asks two things:
 2. the failing command ran fewer than 10 times, or the row of 1 exists. A retry with a notice is fine; a silent retry
    for ever is the fault.
 
-The pass is runs.flush for a run, cleanup.cleanup (five minutes apart, as cron runs it) for a worktree. The passes run back to back: a state's own time limit (states.STATES, 10 min or more) never passes here.
+The pass is runs.flush for a run, cleanup.cleanup (five minutes apart, as cron runs it) for a worktree. The passes run
+back to back: a state's own time limit (states.STATES, 10 min or more) never passes here.
 A probe that shows a fault is xfail(strict, raises=AssertionError): it fails the day the fault is fixed. Its setup is
 in a fixture, so a broken setup is an error and never reads as the fault.
 
