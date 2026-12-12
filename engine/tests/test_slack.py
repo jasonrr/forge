@@ -1282,3 +1282,83 @@ def test_a_failed_detail_post_still_posts_the_decision_card(channel):
     asyncio.run(gateway.scan())
     (card,) = channel.client.posts
     assert any(b["type"] == "actions" for b in card["blocks"]) and decisions.load(req["id"])["presented"]["messages"]
+
+
+# -- a build card's advice follows its checks (#437) ------------------------------------------------------------------
+
+def merge_card():
+    req = build_request("Looks good.")
+    text = "**🟡 PR #9 · Fix it**\n**Ella recommends merging it.**\n\nLooks good."
+    return decisions.update(req["id"], recommended="merge", head="abc", questions=[{**req["questions"][0], "text": text}])
+
+
+def checks_read(req, result):
+    core.save_json(decisions.checks_path(req), {"head": "abc", "result": result, "at": time.time()})
+
+
+def rescan(monkeypatch):
+    """One scan whose last read of the pull request is old."""
+    monkeypatch.setattr(gateway.S, "vetted", {})
+    asyncio.run(gateway.scan())
+
+
+def shown_by(message):
+    """(the card's text, the labels of its highlighted buttons) of one Slack message."""
+    text = "\n".join(b["text"]["text"] for b in message["blocks"] if b["type"] == "section")
+    return text, [e["text"]["text"] for b in message["blocks"] if b["type"] == "actions" for e in b["elements"]
+                  if e.get("style") == "primary"]
+
+
+def test_a_posted_build_card_stops_advising_a_merge_when_its_checks_fail_and_advises_it_again_when_they_pass(
+        channel, monkeypatch):
+    req = merge_card()
+    rescan(monkeypatch)
+    [post] = channel.client.posts
+    assert "recommends merging it" in shown_by(post)[0] and len(shown_by(post)[1]) == 1
+    checks_read(req, "the check ci did not pass")
+    rescan(monkeypatch)
+    rescan(monkeypatch)  # the same reading: no second edit
+    [edit] = channel.client.updates
+    text, primary = shown_by(edit)
+    assert "Don't merge it yet:" in text and "the check ci did not pass" in text and "recommends merging" not in text
+    assert primary == [] and any(b["type"] == "actions" for b in edit["blocks"])  # every button is still there
+    checks_read(req, "passed")
+    rescan(monkeypatch)
+    assert "recommends merging it" in shown_by(channel.client.updates[-1])[0] and len(channel.client.updates) == 2
+    checks_read(req, "GitHub's merge state is BEHIND")  # no check failed: the card stays as it is
+    rescan(monkeypatch)
+    assert len(channel.client.updates) == 2
+    assert decisions.load(req["id"])["recommended"] == "merge" and len(channel.client.posts) == 1
+
+
+def test_a_build_card_first_posted_after_its_checks_failed_does_not_advise_a_merge(channel, monkeypatch):
+    checks_read(merge_card(), "the check ci did not pass")
+    rescan(monkeypatch)
+    rescan(monkeypatch)
+    [post] = channel.client.posts
+    assert "Don't merge it yet:" in shown_by(post)[0] and shown_by(post)[1] == [] and channel.client.updates == []
+    assert "recommends merging" not in post["text"]  # the notification's words
+
+
+def test_an_edit_slack_refused_is_tried_at_the_next_read(channel, monkeypatch):
+    req = merge_card()
+    rescan(monkeypatch)
+    checks_read(req, "the check ci did not pass")
+    channel.client.fail["chat_update"] = ["ratelimited"]
+    rescan(monkeypatch)
+    assert channel.client.updates == []
+    rescan(monkeypatch)
+    assert len(channel.client.updates) == 1
+
+
+def test_a_card_answered_while_its_checks_are_read_does_not_get_its_buttons_back(channel, monkeypatch):
+    req = merge_card()
+    rescan(monkeypatch)
+
+    def tapped_meanwhile(r):
+        checks_read(r, "the check ci did not pass")
+        decisions.transition(r["id"], ("open",), "answered", answer={"action": "nothing"})
+    monkeypatch.setattr(decisions, "obsolete", tapped_meanwhile)
+    monkeypatch.setattr(gateway.S, "vetted", {})
+    assert asyncio.run(gateway.obsolete(decisions.load(req["id"]))) is False
+    assert channel.client.updates == []

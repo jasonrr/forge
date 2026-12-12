@@ -1,6 +1,7 @@
 """states.outside: changes no step of muster's made, read once a flush (a hand Archive, the pull request merged or closed
 on GitHub)."""
 import asyncio
+from types import SimpleNamespace
 
 import muster.core as core
 import muster.decisions as decisions
@@ -122,7 +123,8 @@ def test_a_refused_tap_then_a_hand_merge_is_not_muster_s_merge(skipped):
     assert release.tapped(card) is True
 
 
-def test_a_closed_pull_request_keeps_the_card_open_for_the_gateway_too(ship, tmp_path):
+def test_a_closed_pull_request_keeps_the_card_open_for_the_gateway_too(ship, tmp_path, monkeypatch):
+    monkeypatch.setattr(gateway, "CHANNEL", SimpleNamespace(durable_prompts=False))  # a gateway that runs has one
     finished_run(ship)
     req = recommend(ship, tmp_path)
     card = ship["card"]

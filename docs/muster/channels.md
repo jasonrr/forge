@@ -32,6 +32,8 @@ on the question's own message.
   If a file cannot be attached, the card says so and still works. On Slack the card ends with a short row,
   `📎 Full review · Design v3`, linking each file. Slack has no setting an app can use to collapse a file's
   preview; you can hide previews of uploaded files under Preferences → Messages & media.
+  While the checks of a pull request recommended for merge did not pass, the Slack card says not to merge it yet and
+  highlights no button. Every button still works, and the recommendation comes back once the checks pass.
 
 You can also answer any question in the pane; the first answer wins. After you answer, each message is
 edited to say what happened, such as "Answer sent to the builder" or "Answered in the pane". "Sent" means
