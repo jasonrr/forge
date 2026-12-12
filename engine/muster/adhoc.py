@@ -1158,8 +1158,8 @@ def caller_brief(directory):
 def recover(card, resend=False, adopt=False, state=None):
     """Resume a failed launch of one run. 0 once its brief is delivered; the reason on stderr otherwise. state: the
     stored state the human names for a run that has none, or whose records do not fit the stored one. The block
-    (run.json blocked) follows the name: a state that is always blocked gets one if it has none, a state that is
-    never blocked loses it, any other keeps it."""
+    (run.json blocked) follows the name: a state that is always blocked gets one if it has none, a name that says the
+    run goes on or has ended loses it, any other keeps it."""
     directory = runs.run_dir(card)
     if not (directory / "run.json").is_file():
         print(f"recover {card}: no run {directory}", file=sys.stderr)
@@ -1190,7 +1190,7 @@ def recover(card, resend=False, adopt=False, state=None):
                     if not states.blocked(card):
                         states.block(card, {"kind": "capability" if state == "launch-failed" else "needs_input",
                                             "text": f"A person named this state: {state}"})
-                elif state in ("launching", "working", "deciding-merge", "finished", "revising", "dismissed"):  # never blocked
+                elif state in ("launching", "working", "deciding-merge", "finished", "revising", "dismissed"):  # it goes on, or ended
                     states.block(card, None)
                 states.clear(card, "differs")
                 states.clear(card, "unread")

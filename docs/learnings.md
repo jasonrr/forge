@@ -894,6 +894,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A new step put before the step that finishes a cut-off move (`states.carry` before `states.settle`) → the pending move of a run archived by hand was dropped and its effects never ran; a new flush step that moves a run goes after `settle`, with a flush test that has `next` set.
 - A plan that gives an end of a run the effect `close_sessions` alone → the orchestrator's pane stayed open, because it is no step's session; copy the whole end of a sibling path (`leave`, `halt`), not only its effects.
 - A read that moves to another record (the card's `archived` to the stored state) → texts in other files (`cleanup.py`, `lands.py`) went on telling the person to do the old thing, which then did nothing; with the read, search each text that tells a person how to cause it.
+- A view worked out from two stored facts (the state name and the block) gives a wrong answer while only one of them is written (`stopped` with no block stood "ended") → decide from the fact that a move always writes, and let the other one only add to it.
+- A pane id kept after its agent ended can belong to another agent of the same kind → compare the agent's name and folder (`launcher.is_ours`) before a close, not its kind alone.
+- A check on the stored name alone (`name == "gone"`) misses a run archived with no stored state → ask `states.standing` at each place that refuses a tap.
+
 ## web-home-track-page-faults (PR #546, 2026-12-12)
 
 - A web Home tap checked against the repository its form names (`repo`) → Home draws rows of every repository, so the check reads the wrong one; after the row is found, use the row's own `root`.
