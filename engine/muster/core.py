@@ -20,7 +20,6 @@ from . import config, redact
 
 # Names every module shares: the card file, the brief copy, the wait kind and the links comment.
 CARD_FILE = "muster-card.json"
-BRIEF_FILE = "muster-brief.md"
 SETTINGS_FILE = "muster-settings.json"
 CREATED_BY = "muster"
 WAIT_KIND = "muster-wait"
