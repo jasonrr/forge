@@ -1,13 +1,18 @@
 """A review card ends with its run, with a newer commit, and with its revision (#434 #408 #409). Each test drives a real move
 through muster's own code, over the fake board and the fake GitHub of tests/test_state_walk.py."""
+import time
 
+import pytest
 
+import muster.adhoc as adhoc
 import muster.cards as cards
 import muster.cleanup as cleanup
 import muster.core as core
 import muster.decisions as decisions
 import muster.inbox as inbox
+import muster.progress as progress
 import muster.runs as runs
+import muster.sendback as sendback
 import muster.states as states
 import muster.status as status
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
@@ -181,3 +186,78 @@ def test_a_push_after_the_check_keeps_its_own_review_card(ship, tmp_path, monkey
     assert listed(ship["card"]) == ["h2"]
     decisions.superseded(ship["card"], "h2", PR)
     assert listed(ship["card"]) == ["h2"] and live(ship["board"], ship["card"]) == [f"review:{ship['card']}:h2"]
+
+
+# -- a revision whose new commit has a review card already (#409) ------------------------------------------------------
+
+def due(card):
+    """The send-back reached the agent, as the real send records it: a revision is due."""
+    progress.activity(card).mkdir(parents=True, exist_ok=True)
+    progress.touch(card, "revision")
+    time.sleep(0.02)  # the next file time must be later
+    assert sendback.state(progress.mtimes(card)) is not None
+
+
+def test_a_run_with_no_stored_state_ends_its_revision_at_a_review_card_that_exists(revised, monkeypatch):
+    assert states.stored(CARD) is None
+    review_card(CARD, "abc")
+    due(CARD)
+    fire(monkeypatch, "stop")
+    assert sendback.state(progress.mtimes(CARD)) is None
+
+
+def test_a_repeated_stop_does_not_move_the_review_time(revised, monkeypatch):
+    due(CARD)
+    fire(monkeypatch, "stop")
+    since = progress.mtimes(CARD)["review"]
+    time.sleep(0.02)
+    fire(monkeypatch, "stop")
+    assert progress.mtimes(CARD)["review"] == since
+
+
+def stalled_and_asked(p, tmp_path, monkeypatch):
+    """Stored asking: the nudge did not reach the agent, so the human was asked. Returns the branch's head, in a list."""
+    import muster.publish as publish
+
+    sent_back_run(p, tmp_path)
+    monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
+    stop_hook(p, monkeypatch)
+    heads = ["h1"]
+    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
+    monkeypatch.setattr(adhoc, "branch_heads", lambda run: (["git"], heads[0], heads[0]))
+    monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: "Not sent: the agent's session is gone")
+    p["world"].agents[run(p)["pane"]]["agent_status"] = "idle"
+    for _ in range(3):  # the clock, the nudge, the question
+        adhoc.revised(run(p))
+    assert state_of(p["card"]) == states.stored(p["card"])["name"] == "asking"
+    return heads
+
+
+@pytest.mark.parametrize("posted", [True, False], ids=["card-exists", "card-new"])
+def test_a_stalled_revision_that_asks_ends_at_its_new_commit(ship, tmp_path, monkeypatch, posted):
+    heads = stalled_and_asked(ship, tmp_path, monkeypatch)
+    if posted:
+        review_card(ship["card"])
+    heads[0] = "h2"
+    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
+    adhoc.revised(run(ship))
+    assert state_of(ship["card"]) == states.stored(ship["card"])["name"] == "finished"
+    assert runs.wait_card(runs.run_dir(ship["card"])) is None
+    assert sendback.state(progress.mtimes(ship["card"])) is None and listed(ship["card"]) == ["h2"]
+
+
+@pytest.mark.parametrize("verb", ["show", "archive"])
+def test_a_stalled_question_the_board_does_not_close_is_tried_again(ship, tmp_path, monkeypatch, verb):
+    """The board fails while the question is read (show) or closed (archive): rereview says why and raises nothing, and
+    the next flush ends the revision."""
+    heads = stalled_and_asked(ship, tmp_path, monkeypatch)
+    heads[0] = "h2"
+    ship["verify"] += [({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None)] * 2
+    ship["board"]["fail"][verb] = 1
+    card, why = decisions.rereview(ship["card"], run(ship))
+    assert card is None and why.startswith(decisions.BUSY_RUN)
+    assert states.stored(ship["card"])["name"] == "asking" and listed(ship["card"]) == []
+    states.settle(ship["card"], states.board())  # the next flush: a saved move first, then the look at the revision
+    adhoc.revised(run(ship))
+    assert states.stored(ship["card"])["name"] == "finished" and listed(ship["card"]) == ["h2"]
+    assert runs.wait_card(runs.run_dir(ship["card"])) is None

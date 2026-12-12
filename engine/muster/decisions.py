@@ -264,7 +264,7 @@ def rereview(run_card, run=None, again=False):
     again: the agent was nudged and stopped again with no new commit, so the revision ends with a review card for the
     head that was sent back (states.MOVES revising to finished).
     """
-    from . import adhoc  # adhoc imports events, which imports decisions
+    from . import adhoc, runs  # adhoc imports events, which imports decisions
 
     sent = sendback.delivered(for_run_card(run_card, "feedback"))
     if not sent:  # an outside push with no send-back gets its review card from obsolete()
@@ -284,8 +284,14 @@ def rereview(run_card, run=None, again=False):
     else:
         why, more = "Revised after a send-back.", {}
     try:
+        if (states.stored(run_card) or {}).get("name") == "asking":
+            try:  # the revision the human was asked about is there now: its question ends, and the review ends the revision
+                if adhoc.wait_says(runs.run_dir(run_card), adhoc.STALLED):
+                    events.moved(run_card, ("asking",), "revising", {"event": "review"}, ["close_wait"])
+            except core.CommandError as caught:  # the board did not answer: a saved move is finished by the next flush
+                raise core.LaunchError(f"the stalled question is not closed yet: {caught}") from caught
         return review_card(run_card, run, pr["url"], head, 1 + len(sent), why, **more), None
-    except core.LaunchError as caught:  # the run's lock is busy: the next pass looks again
+    except core.LaunchError as caught:  # the run's lock is busy, or its move is not finished: the next pass looks again
         core.log("decisions", f"rereview {run_card}: {caught}")
         return None, f"{BUSY_RUN}: {caught}"
 
@@ -315,8 +321,8 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
         return cards.post(cards.WAKE, run_card, **review)[0]  # the key finds the card the move made
     # no saved move: the card first, for the open request is what makes the next check try again
     card, ended = cards.post(cards.WAKE, run_card, **review)
-    if ended:
-        progress.touch(run_card, "review", url)  # only when the card is made: a replay keeps "since"
+    if ended or sendback.state(progress.mtimes(run_card)) is not None:  # a replay keeps "since", but a revision due ends (#409)
+        progress.touch(run_card, "review", url)
     for rid, froms, to, fields in stale:
         transition(rid, tuple(froms), to, **fields)
     superseded(run_card, head)
