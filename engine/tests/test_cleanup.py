@@ -571,6 +571,44 @@ def test_a_warning_whose_subscription_failed_is_archived_once_its_state_changes(
     assert world.cards[card]["status"] == "archived"
 
 
+def dies(card, run_card=None):
+    raise KeyboardInterrupt
+
+
+def saved_warnings():
+    return json.loads(cleanup.state_path().read_text())["warned"]
+
+
+def test_a_warning_whose_post_crashed_is_archived_once_its_state_changes(world, monkeypatch):
+    """Issue #301: `warned` was saved only at the end of the pass, so a crash lost the only way to find the card."""
+    world.status = "UU a.py\n"
+    window(world, 5)  # 5 more passes, 25 minutes: the next pass reaches the 30 quiet minutes and posts the warning
+    clocks, subscribe = quiet_state(), core.subscribe
+    monkeypatch.setattr(core, "subscribe", dies)
+    with pytest.raises(KeyboardInterrupt):
+        tick(world, 5)
+    [card] = world.cards
+    assert world.cards[card]["status"] == "ready"
+    assert saved_warnings()[world.path]["unsent"] is True and quiet_state() == clocks  # the quiet clocks are kept
+    monkeypatch.setattr(core, "subscribe", subscribe)
+    world.status = ""
+    tick(world, 5)
+    assert world.cards[card]["status"] == "archived" and list(world.cards) == [card] and saved_warnings() == {}
+
+
+def test_a_warning_whose_post_crashed_is_sent_by_the_next_pass(world, monkeypatch):
+    world.status = "UU a.py\n"
+    subscribe = core.subscribe
+    monkeypatch.setattr(core, "subscribe", dies)
+    with pytest.raises(KeyboardInterrupt):
+        window(world)
+    monkeypatch.setattr(core, "subscribe", subscribe)
+    tick(world, 5)
+    tick(world, 5)
+    [card] = world.cards
+    assert world.cards[card]["status"] == "blocked" and world.blocks == {card: 1}
+
+
 # 7b. agent scaffolding copied from the main checkout --------------------------------
 
 HOOKS = '{{"hooks": {{"PostToolUse": [{{"command": "{root}/.codex/hooks/post-edit-checks.sh"}}]}}}}'
