@@ -184,7 +184,8 @@ start is given issue text.
 
 `--design <file>` takes an approved design (`docs/decisions/<file>.md`) and starts with two steps before the
 task loop. `plan`: a walled planner writes `docs/plans/<file>` in the worktree. `plan-review`: two walled reviewers
-read it side by side. Findings that block send the plan back to a new planner, for up to three fix rounds. After a fix
+read it side by side. Findings that block send the plan back to a new planner, for up to three fix rounds. In a fix
+round, the run's `text` in `muster status --json` says, for example, `plan fix round 2 of 3`. After a fix
 round, one reviewer rechecks the revised plan: it confirms those findings are fixed and reports anything else only when
 the revision broke it or it is a p1, as a task's review does after its fix round. When the
 plan holds, muster commits the design and the plan, opens the draft pull request, and the tasks run as with
