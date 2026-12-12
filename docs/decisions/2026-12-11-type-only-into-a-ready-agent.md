@@ -52,3 +52,8 @@ echo "BROKEN: pytest exit $code"; exit 2
 ## A note from the run's orchestrator
 
 Fix both items. (1) In `decisions.type_prompt` and `adhoc.catch_up`, go on only when the state is in `multiplexers.READY`. Change both in the same commit, then remove `BUSY`. For a state that is not known, do not say "the agent was busy": say that Muster cannot tell if the agent is ready. Update the `catch_up` docstring. (2) In `claude.asked_by_shell`, check every line of the command, but not the text inside here-documents. Update the comment that says "on the command's first line". Tests: change the `echo hi` row in `engine/tests/test_claude.py` to True. Add rows for `set -e` then the ask, and for a file written by a here-document that only names the ask command (False). In `engine/tests/test_send_back_follows.py`, use `done` in place of `unknown`, and add a check that the worktree stays put for `unknown`. Add a test that `type_prompt` types nothing for an unknown state. `scratch/tried-fix.patch` is a start, not the final code. Read the text of issues #88 and #111 if you can. Run `bash scripts/test-engine.sh` at the end.
+
+## Deviations
+
+- T1 commit e3d2012 — deviation: none — not fixed: none
+- T2 commit 1f17d0c — deviation: none — not fixed: none
