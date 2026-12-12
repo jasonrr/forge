@@ -100,3 +100,13 @@ def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
         assert word not in code, word
     assert "states.standing(" in source("cleanup", "coding") and "states.standing(" in source("cleanup", "settle")
     assert '"done"' not in source("runs", "ended") and '"ended"' in source("runs", "ended")
+
+
+def test_the_review_list_reads_no_card():
+    from muster import inbox
+
+    assert not inspect.signature(inbox.reviews).parameters
+    code = source("inbox", "reviews")
+    assert "review_key" not in code and "startswith" not in code and "review_due" in code
+    assert "review_due" in source("effects", "post_review") and "review_due" in source("decisions", "review_card")
+    assert "review_due" in source("effects", "end_reviews")  # the review that is due ends with the run's review cards

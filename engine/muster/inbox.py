@@ -62,43 +62,45 @@ def with_run(entry):
         return entry
 
 
-def reviews(cards):
-    """Work the coordinator must review: finished builds that no request covers yet, and
-    labelled issues that wait for a design no run has taken (kind design-needed), or for a Full access agent because
-    theirs cannot be shut in (kind start-needed)."""
-    from . import cards as cards_  # renamed: the parameter is cards
+def reviews():
+    """Work the coordinator must review, worked out from the records: a finished build that no request covers yet (the
+    review that is due again for a new commit is run.json "review_due"), and a labelled issue that waits for a design no
+    run has taken (kind design-needed), or for a Full access agent because theirs cannot be shut in (kind start-needed)."""
     from . import intake, states
 
     every = decisions.read_all(False) + decisions.read_all(True)
     builds = [r for r in every if r.get("kind") == "build"]
     found = []
-    for card in cards:
-        key = card.get("key") or ""
-        if key.startswith("review:"):
-            parts = cards_.review_key(key)
-            if parts is None:
-                continue  # a malformed key is skipped, not a reason to hide every other card
-            led, head, cycle = parts  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
-            if not any(r.get("run_card") == led and r.get("head") == head and cycle in (None, str(r.get("cycle")))
-                       for r in builds):
-                found.append(with_run({"kind": "build", "run_card": led, "head": head, "card": card["id"]}))
-        elif key.startswith("design-needed:"):
-            led = key.split(":", 1)[1]
-            rec = intake.needed(led)
-            if rec and not (config.data_dir() / "runs" / led / "run.json").is_file():
-                found.append({"kind": "design-needed", "run_card": led, "card": card["id"], "repo": rec["repo"],
-                              "issue": rec["issue"], "title": rec["title"]})
-    for file in sorted((config.data_dir() / "runs").glob("*/run.json")):  # an ended run no build request covers yet
+    for file in sorted((config.data_dir() / "runs").glob("*/run.json")):
         led = file.parent.name
-        if (states.standing(led) == "ended" and reviewed_run(led)
-                and not any(r.get("run_card") == led for r in builds)):
+        standing = states.standing(led)
+        if standing == "gone" or not reviewed_run(led):
+            continue
+        try:
+            due = json.loads(file.read_text()).get("review_due")
+        except (OSError, ValueError):
+            due = None
+        mine = [r for r in builds if r.get("run_card") == led]
+        if due:  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
+            if not any(r.get("head") == due["head"] and due.get("cycle") in (None, r.get("cycle")) for r in mine):
+                found.append(with_run({"kind": "build", "run_card": led, "head": due["head"], "card": led}))
+        elif standing == "ended" and not mine:  # an ended run no build request covers yet
             found.append(with_run({"kind": "build", "run_card": led, "card": led}))
-    for file in sorted(core.intake_dir().glob(f"*/{intake.START_NEEDED}")):  # no card stands for this row: the record is the row
-        rec = intake.start_needed(file.parent.name)
-        if (rec and not (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()
-                and not intake.issue_run(rec["repo"], rec["issue"])):
-            found.append({"kind": "start-needed", "run_card": rec["card"], "card": rec["card"], "repo": rec["repo"],
-                          "issue": rec["issue"], "title": rec["title"], "reason": rec["reason"]})
+    for name, kind in ((intake.NEEDED, "design-needed"), (intake.START_NEEDED, "start-needed")):
+        for file in sorted(core.intake_dir().glob(f"*/{name}")):  # no card stands for these rows: the record is the row
+            try:
+                rec = json.loads(file.read_text())
+                row = {"kind": kind, "run_card": rec["card"], "card": rec["card"], "repo": rec["repo"],
+                       "issue": rec["issue"], "title": rec["title"]}
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if (config.data_dir() / "runs" / rec["card"] / "run.json").is_file():
+                continue  # a run took the record
+            if kind == "start-needed":
+                if intake.issue_run(rec["repo"], rec["issue"]):
+                    continue
+                row["reason"] = rec.get("reason")
+            found.append(row)
     return found
 
 
@@ -132,7 +134,7 @@ def list_(args):
     out = {"api": core.API, "requests": requests()}
     if config.standalone:
         cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-        out.update(reviews=reviews(cards), blocked=blocked(cards), problems=status.run_problems({c["id"] for c in cards}))
+        out.update(reviews=reviews(), blocked=blocked(cards), problems=status.run_problems({c["id"] for c in cards}))
     if args.json:
         print(json.dumps(out))
         return

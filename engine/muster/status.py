@@ -208,7 +208,7 @@ def snapshot(now=None):
             for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
-            "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live), "problems": run_problems(known)}
+            "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(live), "problems": run_problems(known)}
 
 
 def main(args):

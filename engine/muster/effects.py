@@ -100,17 +100,22 @@ def make_request(card, args, n):
 
 @effect("checked")
 def post_review(card, args, n):
-    """The review card args["review"] (cards.post's key, title, body and text): its key finds the one an earlier try made."""
-    from . import cards  # lazy: see the module docstring
+    """The review card args["review"] (cards.post's key, title, body and text): its key finds the one an earlier try made.
+    args["due"] is the review that is due (run.json "review_due")."""
+    from . import cards, states  # lazy: see the module docstring
 
+    if args.get("due"):
+        states.keep(card, "review_due", args["due"])  # the record first: inbox.reviews reads it, not the card
     cards.post(cards.WAKE, card, **args["review"])
 
 
 @effect("checked")
 def end_reviews(card, args, n):
-    """Archive the run's review cards, but those of the commit args["keep"] when given (cards.end_reviews)."""
-    from . import cards  # lazy: see the module docstring
+    """Archive the run's review cards, but those of the commit args["keep"] when given (cards.end_reviews). The review
+    that is due ends with them (run.json "review_due"), but the one of the commit to keep (states.end_due)."""
+    from . import cards, states  # lazy: see the module docstring
 
+    states.end_due(card, args.get("keep"))  # the record first
     cards.end_reviews(card, args.get("keep"))
 
 

@@ -358,6 +358,33 @@ def blocked(card):
         return None
 
 
+def keep(card, key, value, wait=0):
+    """Save one fact of a run in run.json under the run's lock: run.json[key] = value. Its keys: "review_due" (the review
+    that is due: {"head": the commit, "cycle": the review cycle when that commit is reviewed once more, else None};
+    inbox.reviews lists it until a build request covers it) and "activation" (decisions.record_activation). Nothing for
+    a card with no run.json. Safe to repeat. A busy lock raises launcher.LaunchFailure after wait seconds."""
+    from . import runs  # lazy: see told_path
+
+    if not (runs.run_dir(card) / "run.json").is_file():
+        return
+    with lock(card, wait):
+        if runs.load(card).get(key) != value:
+            runs.save_key(card, key, value)
+
+
+def end_due(card, head=None, wait=0):
+    """The review that is due ends (run.json "review_due"), but the one of the commit `head` when given. Nothing for a card
+    with no run.json. The check is made under the run's lock, so a newer review that is due meanwhile is not lost."""
+    from . import runs  # lazy: see told_path
+
+    if not (runs.run_dir(card) / "run.json").is_file():
+        return
+    with lock(card, wait):
+        due = runs.load(card).get("review_due")
+        if due and due.get("head") != head:
+            runs.save_key(card, "review_due", None)
+
+
 def carry(card):
     """Once for a Sandboxed run that was live when muster stopped reading run cards: a blocked card's kind and last
     comment go into run.json "blocked", and a card that was archived by hand is the move to gone. Then run.json

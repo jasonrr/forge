@@ -297,6 +297,7 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
         "body": f"{why} run card {run_card} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
         "text": f"🔍 {progress.pr_name(url)} updated · {who()} is re-reviewing it. Nothing to decide yet; nothing is merged or "
                 f"deployed. {url}"}
+    due = {"head": head, "cycle": cycle if again else None}
     builds = [r for r in for_run_card(run_card, "build") if r["status"] == "open"]
     stale = [[r["id"], ["open"], "stale", {"outcome": f"Superseded: the pull request has new commits; {who()} reviews "
                                                       "them next."}]
@@ -305,11 +306,12 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
     if name == "revising" or name == "recommended" and stale and len(stale) == len(builds):
         # the old request ends first (#408): the saved move posts the card again when the board refused it
         if not states.move(run_card, "finished", {"end": stale, "review": review, "name": "review", "url": url,
-                                                  "at": time.time(), "keep": head},
+                                                  "at": time.time(), "keep": head, "due": due},
                            ["end_request", "post_review", "touch", "end_reviews"], TAP_WAIT):
             raise core.LaunchError("the move to finished is saved and not finished; the next flush tries it again")
         return cards.post(cards.WAKE, run_card, **review)[0]  # the key finds the card the move made
     # no saved move: the card first, for the open request is what makes the next check try again
+    states.keep(run_card, "review_due", due)
     card, ended = cards.post(cards.WAKE, run_card, **review)
     if ended or sendback.state(progress.mtimes(run_card)) is not None:  # a replay keeps "since", but a revision due ends (#409)
         progress.touch(run_card, "review", url)
@@ -320,14 +322,15 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
 
 
 def superseded(run_card, head, url=None):
-    """`head` is the commit under review or recommended now: the review cards of the run's other commits end. With `url`,
-    only while the pull request is still at `head`: a push since has a card of its own, which must stay. Never raises:
-    one the board kept ends with the run's next move that ends them."""
+    """`head` is the commit under review or recommended now: the review that is due and the review cards of the run's
+    other commits end. With `url`, only while the pull request is still at `head`: a push since has a card of its own,
+    which must stay. Never raises: one the board kept ends with the run's next move that ends them."""
     from . import runs  # runs imports events, which imports decisions
 
     try:
         if url and view(url, "headRefOid").get("headRefOid") != head:
             return
+        states.end_due(run_card, head, TAP_WAIT)
         cards.end_reviews(run_card, head)
     except runs.ERRORS as caught:
         core.log("decisions", f"{run_card}: review cards of older commits not ended: {caught}")

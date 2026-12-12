@@ -16,6 +16,7 @@ import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
+import muster.states as states
 import muster.track as track
 from tests import steps, stored
 
@@ -2184,6 +2185,12 @@ def test_the_resolving_pass_ends_the_review_card_of_a_merge_by_hand(world, monke
         (card, card, c["status"], keys.get(card), None) for card, c in world.cards.items() if c["status"] != "archived"])
     assert main(["--dry-run"]) == 0 and world.cards["t_review"]["status"] == "done"
     assert main([]) == 0 and world.cards["t_review"]["status"] == "archived" and world.cards["t_1"]["status"] == "done"
+
+
+def test_the_resolving_pass_ends_the_review_that_is_due_of_a_merge_by_hand(world):
+    without_topic(world)
+    states.keep("t_1", "review_due", {"head": "h2", "cycle": None})
+    assert main([]) == 0 and runs.load("t_1")["review_due"] is None
 
 
 def test_a_run_with_no_topic_waits_for_its_release(world, monkeypatch, capsys):

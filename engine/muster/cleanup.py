@@ -1023,6 +1023,7 @@ def resolve(dry):
                 if req["kind"] in ("build", "feedback", "design") and req["status"] == "open":
                     decisions.transition(req["id"], ("open",), "stale",
                                          outcome=f"The work is resolved: PR #{newest['number']} merged")
+            states.end_due(run_card)
             cards.end_reviews(run_card)  # a run with no stored state makes no move to merged, which ends them
             if release.owns(run_card) or release.awaited(run_card, link["repo"]):
                 say(f"{run_card}: PR #{newest['number']} merged; "
