@@ -54,7 +54,7 @@ export function herdrApp(exec, env = {}) {
         ? ["do", "tab.new", "--space", space.id, "--folder", folder, ...tail]
         : ["do", "space.new", "--folder", folder, ...tail]);
       if (r.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
-      return { folder };
+      return { folder, address: (await json(r))?.terminal ?? null }; // the new agent's terminal, as look() lists it
     },
   };
 }

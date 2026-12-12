@@ -6,9 +6,9 @@ import { fakeCore, seed } from "./fake.js";
 const PLAN = "# Plan\n\n## Task 1\n**First <b>thing</b>**\n\n## Task 2\n**Second thing**\n";
 const FILES = { "/w/feat-x/docs/decisions/x.md": "# The design\n\n<script>alert(1)</script>", "/w/feat-x/docs/plans/x.md": PLAN };
 // The seeded track /w/feat-x with a design, a plan, a draft pull request #12 that closes #7, and an agent. run: an engine run on its branch.
-const setup = ({ run = null, request = null, agents = [], up = true } = {}) => {
-  const f = fakeCore({ readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); }, agents: () => agents, up: () => up }, (cmd, args) =>
-    cmd === "git" ? { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd <i>it</i>\n" } : cmd === "muster" ? { code: 0, stdout: "Merged." }
+const setup = ({ run = null, request = null, agents = [], up = true, over = {}, git = {} } = {}) => {
+  const f = fakeCore({ readText: async (p) => { if (p in FILES) return FILES[p]; throw new Error("no file " + p); }, agents: () => agents, up: () => up, ...over }, (cmd, args) =>
+    cmd === "git" ? args.includes("--show-current") ? git : { code: 0, stdout: "a1b2c3d\t2 hours ago\tAdd <i>it</i>\n" } : cmd === "muster" ? { code: 0, stdout: "Merged." }
       : args[0] === "pr" ? { code: 0, stdout: '{"body":"About **it**"}' } : args[0] === "issue" && args[1] === "view" ? { code: 0, stdout: '{"number":7,"title":"Seven","url":"https://github.com/o/forge/issues/7","state":"OPEN"}' } : {});
   seed(f);
   const d = f.core.repos[0].data;
@@ -22,7 +22,7 @@ const setup = ({ run = null, request = null, agents = [], up = true } = {}) => {
 const rq = (over = {}) => ({ method: "GET", path: "/", query: new URLSearchParams(""), form: new URLSearchParams(""), headers: {}, ...over });
 const GET = (path, q = {}) => rq({ path, query: new URLSearchParams(q) });
 const POST = (path, body) => rq({ method: "POST", path, form: new URLSearchParams(body) });
-const at = { repo: "/r/forge", path: "/w/feat-x" }, from = { repo: "/r/forge", track: "/w/feat-x", tab: "plan" };
+const at = { repo: "/r/forge", path: "/w/feat-x" }, from = { repo: "/r/forge", track: "/w/feat-x", tab: "plan", branch: "feat/x" };
 const back = "/track?repo=%2Fr%2Fforge&path=%2Fw%2Ffeat-x&tab=plan";
 
 test("a track row links to its page; a draft row and a run with no worktree do not", async () => {
@@ -52,9 +52,9 @@ test("each tab shows its own part, and an unknown tab is the design", async () =
 test("a path that is no track of the server reads nothing and goes Home", async () => {
   const { f, app } = setup();
   const r = await app(GET("/track", { repo: "/r/forge", path: "/etc" }));
-  assert.equal(r.status, 303); assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge");
+  assert.equal(r.status, 303); assert.equal(r.headers.location, "/?repo=%2Fr%2Fforge&gone=1");
   assert.equal(f.calls.length, 0);
-  assert.ok((await app(GET("/"))).body.includes("That track is gone"));
+  assert.ok((await app(GET("/", { repo: "/r/forge", gone: "1" }))).body.includes("That track is gone"));
 });
 
 test("a missing file says so", async () => {
@@ -111,7 +111,7 @@ test("when a tap ends the track, Home shows what the tap did", async () => {
   await app(POST("/pause", from));
   f.core.repos[0].data.worktrees.pop();
   await app(GET("/track", at));
-  const b = (await app(GET("/"))).body;
+  const b = (await app(GET("/", { repo: "/r/forge", gone: "1" }))).body;
   assert.ok(b.includes("Agent started in /w/feat-x")); assert.ok(!b.includes("That track is gone"));
 });
 
@@ -153,8 +153,82 @@ test("a page that loads itself does not use up the line when its track is gone",
     await app(POST("/pause", from));
     f.core.repos[0].data.worktrees.pop();
     const to = (await app(GET("/track", { ...at, [q]: "1" }))).headers.location;
-    assert.equal(to, "/?repo=%2Fr%2Fforge&" + q + "=1");
+    assert.equal(to, "/?repo=%2Fr%2Fforge&" + q + "=1&gone=1");
     await app(GET("/", { repo: "/r/forge", [q]: "1" }));
     assert.ok((await app(GET("/"))).body.includes("Agent started in /w/feat-x"));
+  }
+});
+
+const later = (t, ms) => { const now = Date.now(); t.mock.method(Date, "now", () => now + ms); };
+const pauses = (b) => b.includes('action="/pause"');
+
+test("a pause agent that works for more than a minute is not joined by a second one (#543)", async (t) => {
+  const agents = [], { f, app } = setup({ agents, over: { openAgent: async (o) => { f.opened.push(o); return { folder: o.folder, address: "t9" }; } } });
+  await app(POST("/pause", from));
+  later(t, 10 * 60000);
+  for (const status of ["working", "blocked"]) {
+    agents.splice(0, 9, { address: "t9", status, key: "claude", cwd: "/w/feat-x" });
+    assert.ok(!pauses((await app(GET("/track", at))).body), status);
+    await app(POST("/pause", from));
+    assert.equal(f.opened.length, 1, status);
+  }
+  agents.splice(0, 9, { address: "t9", status: "done", key: "claude", cwd: "/w/feat-x" }); // it stopped and the track is still there
+  assert.ok(pauses((await app(GET("/track", at))).body));
+  await app(POST("/pause", from));
+  assert.equal(f.opened.length, 2);
+});
+
+test("an agent that a step started does not hold Pause back after the minute (#543)", async (t) => {
+  const agents = [], { f, app } = setup({ agents, over: { openAgent: async (o) => { f.opened.push(o); return { folder: o.folder, address: "t9" }; } } });
+  f.core.refreshHome = async () => {};
+  const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+  await app(POST("/next", { ...from, key: "t::/w/feat-x", step }));
+  agents.push({ address: "t9", status: "working", key: "claude", cwd: "/w/feat-x" });
+  later(t, 10 * 60000);
+  assert.ok(pauses((await app(GET("/track", at))).body));
+});
+
+test("Pause and the next step are refused when the worktree left the branch the page showed (#544)", async () => {
+  for (const [git, branch, data] of [[{ branch: "feat/other" }, "feat/x", "feat/x"], [{ branch: "feat/other" }, "feat/x", "feat/other"], [{ branch: "" }, "feat/x", "feat/x"], [{}, "", "feat/x"]]) for (const path of ["/pause", "/next"]) {
+    const { f, app } = setup({ git });
+    const page = (await app(GET("/track", at))).body, step = /name="step" value="([^"]+)"/.exec(page)[1];
+    assert.equal(page.split('name="branch" value="feat/x"').length, 3); // in both forms
+    f.core.repos[0].data.worktrees[1].branch = data; // the server's own data can be as old as the page, or newer
+    await app(POST(path, { ...from, branch, key: "t::/w/feat-x", step }));
+    assert.equal(f.opened.length, 0, path);
+    assert.ok((await app(GET("/track", at))).body.includes("Nothing ran"), path);
+  }
+});
+
+test("a line that a track is gone never shows on another track (#545)", async () => {
+  const { app } = setup();
+  const r = await app(GET("/track", { repo: "/r/forge", path: "/w/gone", auto: "1" }));
+  const home = await app(GET("/", Object.fromEntries(new URLSearchParams(r.headers.location.slice(2)))));
+  assert.ok(home.body.includes("That track is gone"));
+  assert.ok(!(await app(GET("/track", at))).body.includes("That track is gone"));
+});
+
+test("Pause and the next step run nothing when the engine's runs cannot be read (#545)", async () => {
+  for (const path of ["/pause", "/next"]) for (const load of [(f) => async () => false, (f) => async () => { f.store.get("forge.muster.").files.error = "status exited 1"; }]) {
+    const { f, app } = setup();
+    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+    f.core.loadMuster = load(f);
+    await app(POST(path, { ...from, key: "t::/w/feat-x", step }));
+    assert.equal(f.opened.length, 0, path);
+    assert.ok((await app(GET("/track", at))).body.includes("Nothing ran"), path);
+  }
+});
+
+test("a run that appears within the minute does not give Pause or the step back (#545)", async () => {
+  for (const path of ["/pause", "/next"]) {
+    const { f, app } = setup();
+    f.core.refreshHome = async () => {};
+    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+    await app(POST(path, { ...from, key: "t::/w/feat-x", step }));
+    f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "reviewed", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main", pr: "https://github.com/o/forge/pull/12" });
+    const b = (await app(GET("/track", at))).body;
+    assert.ok(b.includes("Started") && !pauses(b) && !b.includes('action="/next"'), path);
+    await app(POST("/pause", from));
+    assert.equal(f.opened.length, 1, path);
   }
 });

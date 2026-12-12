@@ -105,15 +105,16 @@ export function createLoader(A) {
       return { ok: true, base, worktrees: wt, docs, ages, ahead, prs, repoUrl: id?.url ?? prev.repoUrl ?? null, nwo: id?.nameWithOwner ?? prev.nwo ?? null, drafts: dr }; // a failed lookup keeps the previous identity
     },
     // One status read per machine per GH_TTL for every forge view (the cachedGh rule). The script always exits 0, so a rejected exec,
-    // a timeout or any other code is "unknown" and changes nothing. No section at all: no engine here, and a stored entry is cleared.
+    // a timeout or any other code is "unknown", changes nothing and gives false. No section at all: no engine here, and a stored entry is cleared.
     async loadMuster(on, call, force = false) {
       const k = MUSTER + (on ?? ""), hit = A.cache.get(k), now = Date.now();
-      if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return;
+      if (hit && !force && !this.force && now - hit.at < GH_TTL - 1000) return true;
       const r = await A.exec("sh", ["-c", MUSTER_SCRIPT], { on, timeout: 20000 }).catch(() => null);
-      if (r?.code !== 0) return;
+      if (r?.code !== 0) return false;
       const next = musterEntry(r.stdout, hit);
-      if (next) A.cache.set(k, { ...next, at: now }); else if (hit) A.cache.set(k, null); else return;
+      if (next) A.cache.set(k, { ...next, at: now }); else if (hit) A.cache.set(k, null); else return true;
       call.changed();
+      return true;
     },
     // Each machine's agent-kind list (most picked first) in the cache, so every view and copy draws its launch menus at once. Written only on a change; a failed
     // or unanswered check keeps the last list.
