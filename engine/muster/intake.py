@@ -318,7 +318,7 @@ def start_bug_run(repo, issue, card, event=None):
         core.subscribe(card, card)  # first, so a block at any later step pings the human; launch_run's own
         # subscribe of the same card and chat repeats it harmlessly (Hermes keeps one row per card, platform, chat)
         # A relabel after a run that is done (issue_run let it through) still finds the issue's own branch held by
-        # that run until its card is archived: the new run gets a branch of its own.
+        # that run until it is gone: the new run gets a branch of its own.
         if event is not None:
             core.save_json(core.intake_dir() / card / STARTED, {"card": card, "repo": repo, "issue": number,
                                                               "event": event["id"]})
