@@ -67,7 +67,7 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
 - A tick skips an issue whose card already has a launch record (an old one still counts), a run record, or a settled
   "design needed" record (its cue card was made and is no longer ready). A "design needed" record a killed tick left
   half done, and a "start needed" record, are looked at again at each tick. It skips an issue that a live run
-  (card ready or blocked) already names before making any card. A run whose card is done does not mute a deliberate
+  (active or blocked) already names before making any card. A run that has ended does not mute a deliberate
   relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
 - A label event that a run was started under never starts another, whatever became of that run (done, retired by
   cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/started.json`), or a design
@@ -167,9 +167,9 @@ nothing built. `Fix it`, or a note, makes the root cause the design, and the run
 
 `--issue <n>` ties a run to an open issue; it goes with `--design`, `--plan`, `--bug` or `--role coder`. Every
 pull request body of the run ends `Closes #<n>`, so the merge closes the issue. `--branch` may be left out: the
-branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" card when there is one (a done
-or archived card is not open); the launch is refused if that card already has a run, or if another run that is not
-archived holds the branch. With
+branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" card when there is one (it is
+not open once its run ended or is gone, or, with no run, once its card is done or archived); the launch is refused if
+that card already has a run, or if another run that is not gone holds the branch. With
 `--bug`, the issue's text and comments are quoted to the debugger after the report, read once at launch; no other
 start is given issue text.
 
@@ -253,7 +253,7 @@ Orca's CLI cannot remove a folder project, so the folder stays listed in Orca.
 
 ## During a run
 
-Each flush checks every Sandboxed run against the table of run states in `engine/muster/states.py` (the only copy). A run whose records do not fit its stored state (the run problem `differs`), or that stays in a state past its limit with nobody to act, gets one notice card. muster repairs nothing. After any change to a state or a move, run `bash scripts/test-engine.sh tests/test_state_walk.py -v`: it drives a real run through every move of the table. A Sandboxed run with no stored state gets the run problem `unread`.
+Each flush checks every Sandboxed run against the table of run states in `engine/muster/states.py` (the only copy). A run whose records do not fit its stored state gets the run problem `differs`. A run that stays in a state past its limit with nobody to act gets one notice card. muster repairs nothing. After any change to a state or a move, run `bash scripts/test-engine.sh tests/test_state_walk.py -v`: it drives a real run through every move of the table. A Sandboxed run with no stored state gets the run problem `unread`.
 
 ### Questions and permission prompts
 
