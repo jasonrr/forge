@@ -57,3 +57,4 @@ None.
 ## Deviations
 
 - T1 commit 3966ee7 — deviation: none — not fixed: none
+- T2 commit 1a90bc4 — deviation: none — not fixed: none (two p3 notes left as they are: the `/issues/` filter and the quiet cache time are the rules native Home uses)
