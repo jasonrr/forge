@@ -83,9 +83,8 @@ def differs(a, b, issue, why):
 def at(card, want):
     """An xfail walk's setup reached state want, else a RuntimeError (never an AssertionError, which reads as xfail)."""
     facts, name = states.facts(states.read(card)), states.name_of(card)
-    problem = states.placed(name, facts)[1]
-    if name != want or problem == "differs":
-        raise RuntimeError(f"the setup did not reach {want}: {name} {problem} {facts}")
+    if name != want or not states.fits(name, facts):
+        raise RuntimeError(f"the setup did not reach {want}: {name} {facts}")
 
 
 def state_of(cid, moving=False):
@@ -94,9 +93,8 @@ def state_of(cid, moving=False):
     facts, name = states.facts(states.read(cid)), states.name_of(cid)
     if moving and (pending := states.stored(cid)["next"]):
         name = pending["to"]
-    row_actor, problem = states.placed(name, facts)
-    assert problem != "differs", (name, problem, facts)
-    says(cid, name, row_actor, facts)
+    assert states.fits(name, facts), (name, facts)  # not placed(): it compares no end state
+    says(cid, name, states.placed(name, facts)[0], facts)
     return name
 
 
@@ -1337,7 +1335,7 @@ def facts_in(name, request, tmp_path, monkeypatch):
         p = get("rship")
         releasing_run(p, tmp_path)
     facts = states.facts(states.read(p["card"]))
-    assert states.name_of(p["card"]) == name and states.placed(name, facts)[1] != "differs", (name, facts)
+    assert states.name_of(p["card"]) == name and states.fits(name, facts), (name, facts)
     return facts
 
 

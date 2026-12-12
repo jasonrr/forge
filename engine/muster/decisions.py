@@ -768,8 +768,8 @@ def moved(req, froms, to, end, fields, args=None, names=(), wait=0, ends=()):
 
 def settled(req, froms, end, fields, to, when, args=None, names=(), wait=SETTLE_WAIT, ends=()):
     """moved() when the run's stored state is one of `when` (or it has none); else the requests end and names' effects
-    run with no move, as before stored states: a run another step owns (piped), or one whose stored state the records
-    left behind, which the comparison of stored and read states tells. True when this call ended the request."""
+    run with no move, as before stored states: a run another step owns (piped), or one whose stored state is
+    another (states.check tells differs when the records do not fit it). True when this call ended the request."""
     card = req["run_card"]
     if (states.stored(card) or {}).get("name") in when:  # none: no lock to serialize movers, transition's own guard does
         return moved(req, froms, to, end, fields, args, names, wait, ends)

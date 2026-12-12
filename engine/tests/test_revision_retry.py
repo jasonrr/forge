@@ -137,6 +137,7 @@ def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the
     revised["agent"] = "idle"
     closed_then_flushed(revised)  # the review card is made
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
+    stored.put(CARD, "recommended")
     before = len(revised["calls"])
     runs.flush()
     assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {"t_wait1": "done"}

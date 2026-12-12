@@ -9,8 +9,6 @@ ARTIFICIAL = {}
 # purpose: node id -> why. Listed and not seen fails; seen and not listed fails (conftest.py state_problems).
 _HAND = "the outside fixture writes a closed, sent-back role run's records by hand with the stored state launching"
 DIFFERS_ARTIFICIAL = {
-    "tests/test_revision_retry.py::test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request":
-        "the test makes the build request by hand, and the stored state stays finished",
     "tests/test_stored_state.py::test_status_shows_the_stored_state": "the test sets the stored name by hand",
     "tests/test_stored_state.py::test_recover_state_takes_a_new_name_only_when_the_records_do_not_fit_the_stored_one":
         "the test sets the stored name by hand",

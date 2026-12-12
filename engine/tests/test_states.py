@@ -321,6 +321,35 @@ def test_read_without_run_json_and_changed(home):
     assert states.read(cid)["changed"] == 200
 
 
+@pytest.mark.parametrize("when", ["listed", "checked"])
+def test_a_request_archived_while_the_records_are_read_still_counts(home, monkeypatch, when):
+    """Another process moves the request's file after read() listed it, or right after an is_file() of it."""
+    cid = piped()
+    live = decisions.root() / f"{request(cid, 'open')['id']}.json"
+    later = changed(cid) + 500
+    os.utime(live, (later, later))
+    listed, is_file = [], Path.is_file
+
+    def move():
+        (decisions.root() / "archive").mkdir(exist_ok=True)
+        live.rename(decisions.root() / "archive" / live.name)
+
+    def of(card):
+        listed.append(card)
+        if when == "listed":
+            move()
+
+    def checked(path, **k):
+        found = is_file(path, **k)
+        if found and listed and path == live:
+            move()
+        return found
+
+    monkeypatch.setattr(release, "of", of)
+    monkeypatch.setattr(Path, "is_file", checked)
+    assert states.read(cid)["changed"] == later
+
+
 def test_grouped_matches_for_run_card(home):
     a, b = piped("t_g1"), piped("t_g2")
     request(a, "open", created=1)

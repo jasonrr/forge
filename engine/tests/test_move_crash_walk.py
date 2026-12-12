@@ -76,7 +76,7 @@ def test_a_death_at_each_kill_point_is_finished_by_the_next_flush(pair, k, reque
     [card] = killed
     again()
     stored, facts = states.stored(card), states.facts(states.read(card))
-    assert stored["next"] is None and states.placed(stored["name"], facts)[1] != "differs", (stored, facts)
+    assert stored["next"] is None and states.fits(stored["name"], facts), (stored, facts)
     one({"card": card})
 
 

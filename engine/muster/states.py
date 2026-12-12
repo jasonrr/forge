@@ -252,12 +252,14 @@ def read(card, requests=None):
     times = progress.mtimes(card)
     files = [directory / "run.json", directory / "pipeline.json"]  # the old code's file: an orphan's age
     for r in reqs:
-        live = decisions.root() / f"{r['id']}.json"
-        files.append(live if live.is_file() else decisions.root() / "archive" / f"{r['id']}.json")
+        files += [decisions.root() / f"{r['id']}.json", decisions.root() / "archive" / f"{r['id']}.json"]  # one of the two
     change = release.of(card)
     if change and change.get("repo"):  # a release that moves several changes writes this file, and none of an older change's own
         files.append(release.path(change["repo"]))
-    stamps = [f.stat().st_mtime for f in files if f.is_file()] + list(times.values())
+    stamps = list(times.values())
+    for f in files:
+        with contextlib.suppress(FileNotFoundError):  # no is_file() first: another process can archive the file in between
+            stamps.append(f.stat().st_mtime)
     return {"run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
             "resolved": bool(progress.resolved_at(card, conversation.load(card))),
             "wait": run is not None and bool(runs.wait_card(directory)),
@@ -461,7 +463,10 @@ def notify(card, run, state, problem, facts, age):
         }[problem]
         k = key(card, state, problem)
         if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows it where the notice card reaches no one
-            return record_problem(card, problem, f"{title}. {line}", key=k)
+            text = f"{title}. {line}"
+            if problem == "differs" and any(p["kind"] == problem and p["text"] != text for p in record(card).get("problems") or []):
+                clear(card, problem)  # the stored name changed and the records still do not fit: one row, the newer
+            return record_problem(card, problem, text, key=k)
         if k in told(card):
             return
         worktree = (run or {}).get("worktree") or "none"

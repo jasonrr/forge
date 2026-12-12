@@ -6,7 +6,7 @@ wires it). Then the flush runs twice: runs.flush, then inbox.sweep (the requests
 `muster flush` runs it, the gateway scan runs the same in Hermes mode). Then each probe asserts:
 
 - the state the table gives (muster/states.py STATES and MOVES, docs/decisions/2026-12-07-one-run-state.md);
-- that the records fit the stored state (states.placed), with no problem a day later either when the table says nobody acts (no false stuck notice);
+- that the records fit the stored state (states.fits), with no problem a day later either when the table says nobody acts (no false stuck notice);
 - the engine's answer for who acts (progress.who_acts, as test_state_walk.says): the table's actor for that state,
   and never the human with nothing to tap (no open request and no wait card).
 
@@ -258,7 +258,7 @@ def test_probe(ship, tmp_path, monkeypatch, start, event, want, actors, extra):
     row_actor, problem = states.placed(name, facts)
     waits = progress.needs(decisions.open_requests()).get(card, [])
     actor = progress.who_acts((name, row_actor, None, facts, 0.0), waits, card)
-    assert (name, problem) == (want, None), (name, problem, facts)
+    assert (name, problem) == (want, None) and states.fits(name, facts), (name, problem, facts)
     says(card, name, row_actor, facts)
     assert not (actor == "human" and not waits and not runs.wait_card(runs.run_dir(card))), (
         "the human must act with nothing to tap", name, facts)

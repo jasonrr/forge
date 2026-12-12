@@ -304,6 +304,10 @@ def test_the_sweep_tells_a_difference_and_clears_it_when_the_records_agree(run, 
     states.sweep()
     [told] = problems("differs")
     assert "Stored recommended" in told["text"]
+    states.write_state(CARD, name="finished-skipped")  # a role run is never this: the name changed, the records still do not fit
+    states.sweep()
+    [told] = problems("differs")  # one row: the older one ended
+    assert "Stored finished-skipped" in told["text"]
     states.write_state(CARD, name="working", next=None)
     states.sweep()
     assert problems("differs") == []

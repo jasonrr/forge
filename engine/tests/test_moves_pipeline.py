@@ -30,7 +30,7 @@ def same(card):
     stored = runs.load(card)["state"]
     assert stored["next"] is None, stored
     facts = states.facts(states.read(card))
-    assert states.placed(stored["name"], facts)[1] != "differs", (stored, facts)
+    assert states.fits(stored["name"], facts), (stored, facts)
     return stored["name"]
 
 
