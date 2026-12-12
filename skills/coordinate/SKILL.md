@@ -257,8 +257,8 @@ On automated wakes, reply `[SILENT]` when a delivered ping or Muster message alr
    - Check the pull request body's account of activation, if it has one, against the diff, that note and the repository's own
      install, update or deploy docs. Every new setting, script or cron entry, hook, migration, dependency, and every
      change the gateway loads (a restart) needs a step; each step says who runs it; Verify live and Rollback are
-     there. A missing or wrong section is a send-back, unless you correct a small gap in your own handoff and say so
-     in the review. On a run with `"locked_in": true` it is never a send-back: write the steps in your own handoff.
+     there. A missing or wrong account is never a send-back: write the steps in your own handoff and say so in the
+     review.
    - Write the activation handoff to a file (at most 1500 characters): Merge triggers, Steps, Who, Verify live and
      Rollback, as checked, marking what you verified yourself apart from what the agent claims; or `none: <why>`
      only when there is nothing to run or check. Muster puts it on an Activate card when the change merges.

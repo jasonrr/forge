@@ -138,22 +138,21 @@ run's name.
 ## Run status
 
 Each run has one status message, edited in place and never reposted. With Slack threads it is the
-thread's parent; otherwise it is posted once, when the brief is sent. Every line comes from the pane's own
-Claude Code hooks:
+thread's parent; otherwise it is posted once, when the brief is sent. The words come from the
+run's stored state, the times from the pane's own hooks:
 
 | Line | Meaning |
 |---|---|
 | Dispatched 14:01 · waiting for the agent to start | The brief was sent; the agent has not yet confirmed it. |
-| Started 14:02 · no tool activity yet | The agent received the brief. |
+| Working · no tool activity yet | The agent received the brief. |
 | Working · last activity 3 min ago (14:37) | A tool finished recently, in the agent or one of its subagents. |
 | Quiet 40 min · last tool 14:37 · long tools can be quiet | No tool has finished for 15 minutes. Unknown, not failed. |
-| Needs your decision: question · since 14:41 | Something is waiting for you. |
-| PR #9 opened · Ella is reviewing · no action needed | A verified pull request is under review. |
-| PR #9 open · Ella reviewed it | The review is done and you decided. |
-| Feedback delivered 15:10 · revision pending | The agent received your send-back. |
+| 🟡 Your decision: question · since 14:41 | Something is waiting for you. |
+| 🔍 Ella is reviewing PR #9 · nothing to decide yet | A verified pull request is under review. |
+| 🟡 Your decision: PR #9 · Ella reviewed it · reviewed: merge | The review is done and the decision is yours. |
+| ↩️ Feedback delivered 15:10 · revisions pending | The agent received your send-back. |
 | Your decision: the agent is blocked · since 15:18 | The agent stopped on your send-back and needs your help. `BLOCKED.md` in the run's worktree says why. |
-| Turn ended 15:20 · the agent is waiting at its prompt, no question open | The agent stopped without asking anything. |
-| Session ended 15:30 · the agent is not running | Claude Code exited. |
+| No stored state for this run | A record from before every run had a state, or one that cannot be read. |
 | ✅ PR #9 merged · activation not verified at merge; current state on its Activate card | Final, and history: the [Activate card](reference.md#activation-after-merge) is the current record. "activation unknown" when no reviewed handoff matched the merge. |
 | ✅ Finished · PR #9 merged · nothing to activate / Archived | Final. |
 
@@ -161,7 +160,7 @@ The status only reports; a quiet or unknown status never triggers a retry or any
 edited when the state changes, and at most every 5 minutes while only its times age. Its limits:
 
 - A long tool, such as a test suite, fires nothing until it ends, so the run reads as Quiet.
-- A question asked in plain text, instead of with the question tool, reads as "Turn ended".
+- A question asked in plain text, instead of with the question tool, does not read as waiting.
 - An MCP elicitation dialog does not read as waiting.
 - Without `notify_topics`, nothing records the merge, so the line stays on the pull request until the
   run card is archived.
