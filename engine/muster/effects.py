@@ -197,9 +197,22 @@ def save_step(card, args, n):
 
 @effect("checked")
 def close_sessions(card, args, n):
-    """Close the tabs of the step's sessions that are still recorded, then clear them."""
-    from . import pipeline, runs  # lazy: see the module docstring
+    """Close the tabs of the step's sessions that are still recorded, then clear them. A role run has one session, its
+    pane: that tab is closed (a tab that is already gone is logged, not an error) and its session credential goes."""
+    from . import core, multiplexers, pi, pipeline, runs  # lazy: see the module docstring
 
+    if not pipeline.exists(card):
+        run = runs.load(card)
+        if run.get("pane"):
+            try:  # read first: only the run's own agent is closed, never a pane that is gone or that runs another agent
+                multiplexer = multiplexers.of(run.get("launch"))
+                agent = multiplexer.agent(run["pane"])
+                if agent is not None and agent.get("agent") == core.kind_of(run.get("launch")):
+                    multiplexer.close_tab(run["pane"])
+            except core.CommandError as error:
+                runs.log(f"{card}: could not close pane {run['pane']}: {error}")
+        pi.forget(runs.run_dir(card))
+        return
     state = pipeline.load(card)
     if state["sessions"]:
         pipeline.close_tabs(runs.load(card), state["sessions"])

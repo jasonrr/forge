@@ -80,3 +80,11 @@ def test_the_flush_the_release_pass_and_the_lists_read_no_run_card():
     assert 'status == "done"' not in source("inbox", "reviews")
     assert "states.blocked(" in source("inbox", "blocked")
     assert has("status", "run_problems") == ["run_problems"]
+
+
+def test_archive_is_a_command():
+    from muster import cli
+
+    assert cli.SUBCOMMANDS["archive"] == ("inbox", "archive")
+    assert "archive(" in source("inbox", "card_cmd")
+    assert "cards is not None" in source("states", "outside")

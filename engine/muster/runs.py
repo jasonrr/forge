@@ -355,7 +355,7 @@ def flush(args=None):
                 except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                     log(f"{card} carry: {error}")
                 try:  # a hand Archive, or the pull request merged or closed on GitHub
-                    states.outside(card, board())
+                    states.outside(card, None if config.standalone else board())
                 except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush
                     log(f"{card} outside: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent

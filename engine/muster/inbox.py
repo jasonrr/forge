@@ -3,6 +3,7 @@
 Standalone has no chat channel, so the person (or the coordinator for them) lists the open requests and answers them
 here, through the same request files and the same gateway.shape/compose the channels use."""
 
+import argparse
 import fcntl
 import json
 import os
@@ -293,12 +294,50 @@ def main(args):
     return {"list": list_, "show": show, "answer": answer}[args.decisions_command](args)
 
 
+def archive(args):
+    """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone from any state (states.MOVES, "any" to
+    "gone"): its sessions close, its wait ends and its card is archived. Any other card (a Full access run's, a card
+    that is no run) is archived on the board, as `muster card archive` did."""
+    from . import cleanup, launcher, runs, states  # lazy: states imports status, which imports this module
+
+    card = args.card
+    if os.environ.get("MUSTER_PANE"):
+        return fail("an agent pane cannot archive a run")
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        run = {}
+    try:
+        if not (run.get("role") or run.get("pipeline")):
+            print(core.kanban("archive", card))
+            return 0
+        if states.standing(card) == "gone":  # archived already: nothing runs twice
+            print(json.dumps({"card": card, "state": "gone"}))
+            return 0
+        moved = states.move(card, "gone", {"status": "archived", "event": "archive"},
+                            ["close_sessions", "set_card", "close_wait"], wait=10)
+        if moved is None:  # no stored state: the effects ran, and the retire record says gone (states.standing reads it)
+            with states.lock(card, 10):
+                cleanup.mark_retired(card, "archived by hand", archived=True)
+            states.clear(card, "unread")
+    except launcher.LaunchFailure:
+        return fail(f"{card}: a launch, a recover or a flush holds the run; try again", 1)
+    except core.CommandError as error:
+        return fail(error, 1)
+    if moved is False:
+        return fail(f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it", 1)
+    print(json.dumps({"card": card, "state": "gone"}))
+    return 0
+
+
 def card_cmd(args):
     """`muster card <hermes kanban args>`: any kanban verb (the coordinator mostly needs show, comment, complete)."""
     if not config.standalone:
         return fail("use hermes kanban")
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot use the cards")
+    if len(args.args) == 2 and args.args[0] == "archive":  # Home's Archive button: a Sandboxed run moves to gone
+        return archive(argparse.Namespace(card=args.args[1]))
     try:
         print(core.kanban(*args.args))
     except core.CommandError as error:

@@ -1366,6 +1366,18 @@ def test_any_to_gone_by_hand(br):
     assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
 
 
+@walks("any", "gone")
+def test_any_to_gone_by_muster_archive(br):
+    import argparse
+
+    from muster import inbox
+
+    assert state_of(br["card"]) == "working"
+    assert inbox.archive(argparse.Namespace(card=br["card"])) == 0
+    assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
+    assert br["board"]["cards"][br["card"]] == "archived"
+
+
 def merged_outside(p):
     from tests.test_github_walk import hand_merge  # lazy: that module imports this one
 

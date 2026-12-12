@@ -15,6 +15,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "recommend": ("decisions", "recommend"),
     "decisions": ("inbox", "main"),
     "card": ("inbox", "card_cmd"),
+    "archive": ("inbox", "archive"),
     "plan": ("pipeline", "check"),
     "status": ("status", "main"),
     "track": ("track", "track"),
@@ -100,6 +101,7 @@ def setup(parser):
     p.add_argument("--json", action="store_true")
     sub.add_parser("status", help="every live run and what waits on a person, as one JSON object").add_argument(
         "--json", action="store_true")
+    sub.add_parser("archive", help="end a run for good: a Sandboxed run moves to gone and its sessions close").add_argument("card")
     sub.add_parser("card", help="the cards of the files backend: the `hermes kanban` verbs (standalone only)").add_argument(
         "args", nargs=argparse.REMAINDER)
     return sub

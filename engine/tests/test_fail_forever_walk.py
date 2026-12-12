@@ -56,7 +56,6 @@ import muster.publish as publish
 import muster.runs as runs
 import muster.states as states
 import muster.status as status
-from tests import stored
 from tests.test_cleanup_herdr_core import world  # noqa: F401 - fixture
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_design import dz, env, planned  # noqa: F401 - dz, env are fixtures
@@ -313,8 +312,7 @@ def open_agent(pipe, monkeypatch):
 
     agents(pipe, "working")
     at(pipe["card"], "working")
-    core.kanban("archive", pipe["card"])
-    stored.put(pipe["card"], "gone")
+    states.move(pipe["card"], "gone", {"status": "archived"}, ["set_card"])
     if states.check(pipe["card"], 0, confirm=False)[0] != "gone":
         raise RuntimeError("the setup did not archive the run card")
     pipe["posts"] = posts(monkeypatch)

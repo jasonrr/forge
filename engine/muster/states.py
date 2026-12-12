@@ -940,13 +940,14 @@ ENDED_ASKS = ("stopped",)  # end states whose pull request can still merge by ha
 OUTSIDE = "outside muster"  # in the text of each problem outside() records
 
 
-def outside(card, cards):
-    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). The run card archived by
-    hand is the move any > gone. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
+def outside(card, cards=None):
+    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). Under Hermes, where a person archives a card on
+    Hermes's own board, the run card archived by hand is the move any > gone (cards: board(), read once per flush; pull
+    request 3 deletes this with Hermes mode). In standalone muster nothing reads the card: `muster archive` is that move. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
     request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem, and the stored state stays; it is
     cleared once the pull request is open again. An end state is skipped, except one of ENDED_ASKS (a stopped run whose
     draft a person merged, #499): read every tenth minute, and only a merge acts (its draft closed is how it ends).
-    cards: board(), read once per flush."""
+    cards: board(), read once per flush, or None."""
     from . import cards as cards_  # lazy: see told_path; renamed, the parameter is cards
     from . import core, pulls, release, runs
 
@@ -956,7 +957,7 @@ def outside(card, cards):
     ended = state["name"] in ENDED_ASKS
     if not ended and next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
         return  # an end state (a name no row has is not one)
-    if (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
+    if cards is not None and (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
         try:  # confirmed by one read of the card itself: gone is an end, and a board read can miss a card
             archived = cards_.status(card) == "archived"
         except core.CommandError:
