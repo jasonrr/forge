@@ -886,3 +886,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A page part read through `cachedGh` outside `refreshHome` → Refresh clears `force` before that part is read, so it stays old; a new lazy read needs its own forced read in `/refresh`.
 - A row copied to a new page brings the phone rule that hides its small text → look at the page at phone width; no test sees it.
 - `gh` can print `hint:` lines on stderr → a body read with stderr merged and then written back puts them in the pull request; read with `2>/dev/null`.
+
+## one-run-record-no-cards-2 (PR #547, 2026-12-12)
+
+- A plan that replaces a check (`states.name`) by one that skips some rows (`states.placed` skips end states) → the tests that called the old one lose that cover in silence; for each replaced call in a test, name what the old one refused and assert that.
+- `is_file()` and then `stat()` of a file that another process archives → a test that fails one time in 20; stat once and suppress `FileNotFoundError`.

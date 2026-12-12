@@ -69,3 +69,4 @@ None.
 ### Pull request 2, part 1
 
 - T1 commit b7444ed — deviation: five tests are listed in `NO_STATE`, two of them in `tests/test_review_end.py`, whose fixture stores a state now; a test that archives its card by hand and runs no flush stores `gone` itself; the other files of step 3 needed no change, because a shared fixture gives the state — not fixed: none
+- T2 commit 71e659d, 0c5b8bb — deviation: the walk helpers assert `states.fits` and not `states.placed`, because `placed` compares no end state; the walks read the target name inside the fake merge call (`moving=True`), because the merge is an effect of its move; a changed stored name ends the older `differs` row; a race in `states.read` with a request that is archived (a flaky test, older than this plan) is fixed; five test files that the task did not name needed a stored state — not fixed: none
