@@ -870,3 +870,9 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A second time saved beside an old one on the same record (`closed` beside `at` in a session file) → every reader of the old time still reads the old one: the age was fixed first, and the review found `newest` and then `status`'s `updated_at` still on `at`; add one helper (`track.seen`) and grep every reader of the old field in the same change.
 - A live proof in a scratch `MUSTER_HOME` with more than one session of the same run → an old session's newer time can hide the fault (or prove a false fix); delete the old session files of killed scratch sessions before each try.
+
+## one-run-record-no-cards (PR #541, 2026-12-12)
+
+- A plan that names a test table by line number, read before any task ran → after the first task no number holds and the coder picks by name; write the test name first and leave the numbers out.
+- A deletion plan that lists the places to change in one file → the branches in sibling files that the deletion makes unreachable (`conflicts.unrest`, `recover` of an old record, `launcher.other_prompt_since`) stay behind; end each deletion task with a search for arms that test the deleted fact.
+- Two tables marked tests DELETE that also proved kept behaviour (a cut preview, a settle that breaks) → for each deleted test, name the kept line it runs, or port it.
