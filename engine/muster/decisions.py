@@ -1599,13 +1599,11 @@ def delivered(req, froms):
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
-BUSY = ("working", "blocked")  # an agent in one of these is not typed to
-
-
 def type_prompt(rid, run, text, since=0):
     """Type text into the run's pane as its next prompt, once, and wait for the prompt hook's evidence: None once it
-    is seen, else why not. Typed only to an agent that is there and neither working nor at a dialog; text the hook
-    already saw (at or after `since`, epoch seconds) is never typed again. run carries evidence_dir."""
+    is seen, else why not. Typed only to an agent that is there and ready (multiplexers.READY): not at work, not at a
+    dialog, not in a state Muster does not know. Text the hook already saw (at or after `since`, epoch seconds) is
+    never typed again. run carries evidence_dir."""
     evidence, sha = run["evidence_dir"], hashlib.sha256(text.encode()).hexdigest()
     if not launcher.seen(evidence, sha, since):
         multiplexer = multiplexers.of(run)
@@ -1616,8 +1614,11 @@ def type_prompt(rid, run, text, since=0):
             return "Not sent: the multiplexer cannot show the agent's session right now, so Muster did not send it"
         if agent is None:
             return "Not sent: the agent's session is gone, so Muster did not send it"
-        if agent.get("agent_status") in BUSY:
-            return "Not sent: the agent was busy, so Muster did not send it"
+        status = agent.get("agent_status")
+        if status not in multiplexers.READY:
+            if status in multiplexers.DELIVERED:  # at work or at a dialog: "done" is ready, so it is not here
+                return "Not sent: the agent was busy, so Muster did not send it"
+            return "Not sent: Muster cannot tell if the agent is ready, so Muster did not send it"
         try:
             multiplexer.prompt(run["pane"], text)
         except core.CommandError as caught:  # not proof the prompt did not arrive: the hook's evidence decides

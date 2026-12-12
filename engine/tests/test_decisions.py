@@ -719,7 +719,9 @@ def test_send_back_sends_the_cards_feedback_at_once(world):
 
 @pytest.mark.parametrize("agent, delivers, says", [
     ({"agent_status": "idle"}, False, "Delivery could not be confirmed"),
-    ({"agent_status": "working"}, True, "Not sent: the agent was busy, so Muster did not send it")])
+    ({"agent_status": "working"}, True, "Not sent: the agent was busy, so Muster did not send it"),
+    ({"agent_status": "unknown"}, True,
+     "Not sent: Muster cannot tell if the agent is ready, so Muster did not send it")])
 def test_a_send_back_that_does_not_land_says_what_is_known_and_offers_a_retry(world, agent, delivers, says):
     world.agent, world.delivers = agent, delivers
     rid = build(world, {"action": "send-back"})
@@ -912,6 +914,17 @@ def test_a_busy_agent_gets_nothing(world, status):
     rid = feedback(world, {"action": "send"})
     decisions.execute(rid)
     assert state(rid)[0] == "failed" and "busy, so Muster did not send it" in state(rid)[1] and world.prompts == []
+    assert len(decisions.for_run_card("t_1", "feedback")) == 2  # a retry request
+
+
+@pytest.mark.parametrize("status", ["unknown", "orca-thinking", "hc-paused", None])
+def test_an_agent_in_a_state_muster_does_not_know_gets_nothing(world, status):
+    """Each multiplexer passes on a state it does not know (multiplexers/__init__.py): neither ready nor delivered."""
+    world.agent = {"agent_status": status}
+    rid = feedback(world, {"action": "send"})
+    decisions.execute(rid)
+    assert state(rid)[0] == "failed" and world.prompts == []
+    assert "Muster cannot tell if the agent is ready" in state(rid)[1] and "busy" not in state(rid)[1]
     assert len(decisions.for_run_card("t_1", "feedback")) == 2  # a retry request
 
 

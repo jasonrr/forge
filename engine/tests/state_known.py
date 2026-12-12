@@ -45,6 +45,7 @@ DIFFERS_ARTIFICIAL = {
     "tests/test_send_back_follows.py::test_the_worktree_is_at_the_pushed_commit_when_the_prompt_is_typed[role]": _HAND,
     "tests/test_send_back_follows.py::test_the_worktree_follows_in_any_state_the_send_types_into[role]": _HAND,
     "tests/test_send_back_follows.py::test_the_worktree_of_an_agent_at_work_stays[role]": _HAND,
+    "tests/test_send_back_follows.py::test_the_worktree_of_an_agent_in_an_unknown_state_stays[role]": _HAND,
     "tests/test_send_back_follows.py::test_a_worktree_that_cannot_follow_is_logged_and_the_send_goes_on[role]": _HAND,
 }
 

@@ -1469,12 +1469,13 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
 ASKED = f"/bin/muster hook --card {CARD} notification <<'MUSTER_QUESTION'\nWhich file name?\nMUSTER_QUESTION"
 
 
-@pytest.mark.parametrize("kind, kept", [("codex", True), ("claude", False)])
-def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, run1, monkeypatch, kind, kept):
+@pytest.mark.parametrize("kind, command, kept", [
+    ("codex", ASKED, True), ("codex", "set -e\n" + ASKED, True), ("codex", "ls", False), ("claude", ASKED, False)])
+def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, run1, monkeypatch, kind, command, kept):
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": kind}})
     fire(monkeypatch, "notification", raw="Which file name?\n")  # plain text, as ask-the-human-plain.md asks
     assert block_text(board, "t_wait1").startswith("Which file name?")
-    fire(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": ASKED})
+    fire(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": command})
     assert board["cards"]["t_wait1"] == ("blocked" if kept else "archived")  # a Claude run's tool results are not dropped
     if kept:
         fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="Use hello.txt", session_id="s1")
