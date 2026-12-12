@@ -122,9 +122,18 @@ def ignore(event: str, payload: dict) -> bool:
     return event == "session-end" and payload.get("reason") == "clear"
 
 
-# The agent's own ask (ask-the-human-plain.md), on the command's first line: `<muster> hook [--card <card>] notification`, then a here-document, redirect, a pipe, a
+# The agent's own ask (ask-the-human-plain.md), on any line of the command: `<muster> hook [--card <card>] notification`, then a here-document, redirect, a pipe, a
 # separator or the end. Not a word of it inside a quoted message, a search for it, or another hook command.
 ASKED_BY_SHELL = re.compile(r"\bmuster['\"]?\s+hook(?:\s+--card\s+\S+)?\s+notification\s*(?:$|\d*[<>]|[|;&])")
+# A here-document's text is data (a question, a file being written), so an ask it names is not run. Group 1 is the
+# rest of the line that opens it: still a command. The first two lines of the pattern step over what can hold a `<<`
+# that opens none: an escape, quoted text, a comment, a sum, a `<<<`. Quoted text with a here-document inside it,
+# "$(cat <<'EOF', is not stepped over, so the `)"` that ends it is. With no end word there is no match and the text
+# is kept: a wrong ask only keeps a wait card open, a missed one loses a question.
+HERE_DOCUMENT = re.compile(r"""
+    \\. | '[^']*' | "(?:\\[\s\S]|\$(?!\([^()"']*<<)|[^"\\$])*" | ^[ \t]*\)"
+    | (?<!\S)\#.* | \(\(.*?\)\) | <<<
+    | (<<-?[ \t]*(['"]?)\\?(\w+)\2(?![^\s;&|<>)]).*)\n(?:.*\n)*?\t*\3$""", re.M | re.X)
 
 
 def payload(event: str, raw: str) -> dict:
@@ -144,8 +153,11 @@ def asked_by_shell(event: str, payload: dict) -> bool:
     opened. The handlers drop it only for a kind whose adapter has DIALOG False: a Claude run never asks so."""
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
-    return (event == "prompt" and payload.get("hook_event_name") in ("PostToolUse", "PostToolUseFailure")
-            and isinstance(command, str) and bool(ASKED_BY_SHELL.search(command.split("\n", 1)[0])))
+    if event != "prompt" or payload.get("hook_event_name") not in ("PostToolUse", "PostToolUseFailure") \
+            or not isinstance(command, str):
+        return False
+    commands = HERE_DOCUMENT.sub(lambda found: found[1] or found[0], command)  # what was only stepped over stays
+    return any(ASKED_BY_SHELL.search(line) for line in commands.split("\n"))
 
 
 def detail(payload: dict) -> str:
