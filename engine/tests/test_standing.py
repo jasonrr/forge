@@ -72,23 +72,20 @@ def uncarried(run):
         runs.save_key(CARD, "carried", False)
 
 
-def test_carry_takes_a_blocked_cards_kind_and_last_comment_once(run1, board):
+def test_carry_takes_a_blocked_cards_kind_and_last_comment_once(run1, board, monkeypatch):
     uncarried(run1)
     board["cards"][CARD] = "blocked"
     board["kinds"][CARD] = "capability"
     reads = []
     real = core.kanban
-    core.kanban = lambda *a, **k: (reads.append(a), real(*a, **k))[1]
-    try:
-        board["comments"][CARD] = ["first", "last words"]
-        states.carry(CARD)
-        assert runs.load(CARD)["blocked"] == {"kind": "capability", "text": "last words"}
-        assert runs.load(CARD)["carried"] is True
-        n = len(reads)
-        states.carry(CARD)
-        assert len(reads) == n
-    finally:
-        core.kanban = real
+    monkeypatch.setattr(core, "kanban", lambda *a, **k: (reads.append(a), real(*a, **k))[1])
+    board["comments"][CARD] = ["first", "last words"]
+    states.carry(CARD)
+    assert runs.load(CARD)["blocked"] == {"kind": "capability", "text": "last words"}
+    assert runs.load(CARD)["carried"] is True
+    n = len(reads)
+    states.carry(CARD)
+    assert len(reads) == n
 
 
 def test_carry_moves_a_hand_archived_run_to_gone_and_not_when_refused(run1, board, monkeypatch):
@@ -116,3 +113,28 @@ def test_carry_with_an_unreadable_board_sets_no_mark(run1, board, monkeypatch):
 
 def test_a_run_made_by_start_is_carried_from_the_start():
     assert states.start("t_new", {"role": "coder"})["carried"] is True
+
+
+CUT_OFF = {"to": "asking", "args": {}, "n": 1, "effects": [], "done": [], "tries": 0, "error": None}
+
+
+def cut_off(run):
+    with states.lock(CARD):
+        runs.save_key(CARD, "carried", False)
+        runs.save_key(CARD, "state", {**states.stored(CARD), "next": CUT_OFF})
+
+
+def test_a_flush_finishes_a_cut_off_move_before_it_carries_a_hand_archive(run1, board):
+    cut_off(run1)
+    board["cards"][CARD] = "archived"
+    runs.flush()
+    assert states.name_of(CARD) == "gone" and runs.load(CARD)["carried"] is True
+    assert not [p for p in runs.load(CARD).get("problems") or [] if p["kind"] == "dropped"]
+
+
+def test_a_flush_does_not_carry_a_run_whose_move_could_not_finish(run1, board, monkeypatch):
+    cut_off(run1)
+    board["cards"][CARD] = "archived"
+    monkeypatch.setattr(states, "finish", lambda card: False)
+    runs.flush()
+    assert runs.load(CARD)["carried"] is False  # settle left the move; carry waited

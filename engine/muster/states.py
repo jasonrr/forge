@@ -368,10 +368,11 @@ def carry(card):
         run = runs.load(card)
     except (OSError, ValueError):
         return
-    if run.get("carried") or name_of(card) in (None, "gone"):
-        return
+    if run.get("carried") or name_of(card) in (None, "gone") or (stored(card) or {}).get("next"):
+        return  # a move cut off: settle finishes it first, the next flush carries
     try:
         with lock(card):
+            run = runs.load(card)  # again under the lock: the block and the mark as they are now
             shown = json.loads(core.kanban("show", card, "--json"))
             status = shown["task"]["status"]
             if status == "blocked" and not run.get("blocked"):
