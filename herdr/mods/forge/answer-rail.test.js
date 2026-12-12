@@ -32,3 +32,8 @@ test("the rail: each open request has a field, and the line is at its own reques
   await answer(v, 0, 1); const d = v.draw();
   assert.ok(d.indexOf("q1 text 0") < d.indexOf(LINE) && d.indexOf(LINE) < d.indexOf("q2 text 0")); assert.equal(d.filter((x) => x === LINE).length, 1);
 });
+test("the rail: another run's line does not show in this pane", () => {
+  const v = rail(); v.h.ask.said = { id: "q9", card: "t_OTHER", text: LINE, bad: false };
+  const d = v.draw();
+  assert.ok(!d.includes(LINE)); assert.ok(!d.includes("REQUESTS"));
+});

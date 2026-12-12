@@ -795,9 +795,9 @@ export default class Forge extends View {
         .child(this.link(t, `ligh-${n}`, "Open on GitHub", i?.url ?? `${gh}/issues/${n}`));
     }) : [this.empty(t, "no linked issues")]);
     if (this.ask.open === "rail") this.syncAsk(tr);
-    const said = this.ask.said, railReqs = this.ask.open === "rail" ? tr.requests : [];
+    const said = this.ask.said?.card === tr.run?.card ? this.ask.said : null, railReqs = this.ask.open === "rail" ? tr.requests : []; // another run's line never shows in this pane
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
-    const rail =v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
+    const rail = v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
       .when(tr.requests.length || said, (el) => el.child(v_flex().gap(4)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("REQUESTS"))
