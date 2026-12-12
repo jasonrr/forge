@@ -877,3 +877,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A deletion plan that lists the places to change in one file → the branches in sibling files that the deletion makes unreachable (`conflicts.unrest`, `recover` of an old record, `launcher.other_prompt_since`) stay behind; end each deletion task with a search for arms that test the deleted fact.
 - Two tables marked tests DELETE that also proved kept behaviour (a cut preview, a settle that breaks) → for each deleted test, name the kept line it runs, or port it.
 - A task that deletes a fallback and verifies with the test files it names → three other files fed the same fallback and failed only in the full suite; give a deletion task the full suite as its Verify.
+## web-home-track-page (PR #542, 2026-12-12)
+
+- A new POST that starts an agent was modelled on one that trusts the last read (`/next`) → a run that took the worktree since then got a second agent; read the engine (`reload`) first in each tap that starts an agent, and test with a run that appears between the page and the tap.
+- Two buttons that start an agent in one worktree, each with its own "started" key → both start; give every start in a worktree one key.
+- A page part read through `cachedGh` outside `refreshHome` → Refresh clears `force` before that part is read, so it stays old; a new lazy read needs its own forced read in `/refresh`.
+- A row copied to a new page brings the phone rule that hides its small text → look at the page at phone width; no test sees it.
+- `gh` can print `hint:` lines on stderr → a body read with stderr merged and then written back puts them in the pull request; read with `2>/dev/null`.

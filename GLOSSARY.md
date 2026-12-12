@@ -163,6 +163,9 @@ The surface that shows the work of every repository. It is drawn in Herdr, and i
 **Web Home**:
 Home in a browser, served by one machine.
 
+**Track page**:
+The page of web Home that shows one track.
+
 **Lane**:
 One group of work on Home: Needs you, In progress, Up next or Done this week.
 
