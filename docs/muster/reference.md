@@ -189,7 +189,8 @@ round, the run's `text` in `muster status --json` says, for example, `plan fix r
 round, one reviewer rechecks the revised plan: it confirms those findings are fixed and reports anything else only when
 the revision broke it or it is a p1, as a task's review does after its fix round. When the
 plan holds, muster commits the design and the plan, opens the draft pull request, and the tasks run as with
-`--plan`. You approve the design, not the plan. A stuck plan asks once with Retry, Skip and Stop; at the plan review, Skip
+`--plan`. The p3 notes since the last full review go in one pull request comment, after a recheck or a Skip too. You
+approve the design, not the plan. A stuck plan asks once with Retry, Skip and Stop; at the plan review, Skip
 accepts the plan as written (the pull request then stays a draft); with no plan yet, Skip ends the run as Stop does.
 
 `--plan <file>` takes a plan in forge's format: each `## Task N` has a Model and a Verify command, and a task with
