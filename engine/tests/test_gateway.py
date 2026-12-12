@@ -2007,6 +2007,16 @@ def clock(monkeypatch):
     return t
 
 
+def place(monkeypatch, got):
+    """Feed progress.state the state table's answer, as the gateway reads it from a board."""
+    original = progress.state
+    monkeypatch.setattr(progress, "state", lambda run_card, now, waits, ref, archived, _got=None: original(
+        run_card, now, waits, ref, archived, got=got[0]))
+
+
+WORKING = ("working", "agent", None, {}, 0.0)
+
+
 def at(kind, t, run_card=P):
     path = progress.activity(run_card) / kind
     path.touch()
@@ -2031,31 +2041,37 @@ def mtimes():
     return {p.name: p.stat().st_mtime for p in progress.activity(P).iterdir()}
 
 
-def test_a_confirmed_start_posts_one_status_message_and_a_rescan_posts_nothing(clock):
+def test_a_confirmed_start_posts_one_status_message_and_a_rescan_posts_nothing(clock, monkeypatch):
+    place(monkeypatch, [WORKING])
     launched()
     run(gateway.scan())
     run(gateway.scan())
     [(chat, text, thread)] = statuses()
     assert (chat, thread) == (DM, None)
-    assert text == f"{P}\nStarted {progress.hm(NOW - 60)} · no tool activity yet"
+    assert text == f"{P}\n{progress.WORKING}no tool activity yet"
     assert telegram.T.adapter.edits == []
-    assert progress.load(P)["key"] == "received"
+    assert progress.load(P)["key"] == "working"
 
 
-def test_launch_without_confirmed_receipt_says_so_then_turns_into_received(clock):
+def test_the_move_from_launching_to_working_edits_the_one_status_message(clock, monkeypatch):
+    got = [("launching", "engine", None, {}, 0.0)]
+    place(monkeypatch, got)
     launched(received=False)
     run(gateway.scan())
     assert "waiting for the agent to start" in statuses()[0][1]
-    (config.data_dir() / "intake" / P / "prompt-seen.jsonl").write_text('{"sha256": "sha", "at": 1}\n')
+    got[0] = WORKING
     run(gateway.scan())
-    assert len(statuses()) == 1 and f"started {progress.hm(1)}" in telegram.T.adapter.edits[-1][2].lower()
+    assert len(statuses()) == 1 and "no tool activity yet" in telegram.T.adapter.edits[-1][2]
 
 
-def test_activity_times_age_at_most_every_five_minutes_and_no_edit_moves_them(clock):
+def test_activity_times_age_at_most_every_five_minutes_and_no_edit_moves_them(clock, monkeypatch):
+    got = [("launching", "engine", None, {}, 0.0)]
+    place(monkeypatch, got)
     launched()
     run(gateway.scan())
     at("tool", NOW - 30)
-    run(gateway.scan())  # received -> working: a new state, edited at once
+    got[0] = WORKING
+    run(gateway.scan())  # launching -> working: a new state, edited at once
     assert len(telegram.T.adapter.edits) == 1 and "last activity 0 min ago" in telegram.T.adapter.edits[0][2]
     before = mtimes()
     clock[0] = NOW + 120
@@ -2073,16 +2089,20 @@ def test_activity_times_age_at_most_every_five_minutes_and_no_edit_moves_them(cl
     assert mtimes() == before and len(statuses()) == 1
 
 
-def test_a_question_shows_waiting_at_once_below_nothing_and_its_answer_ends_it(clock):
+def test_a_question_shows_waiting_at_once_below_nothing_and_its_answer_ends_it(clock, monkeypatch):
+    got = [WORKING]
+    place(monkeypatch, got)
     launched()
     run(gateway.scan())
     [status_id] = telegram.T.adapter.note_ids
     req = ask(run_card=P)
+    got[0] = ("asking", "human", None, {}, 0.0)  # the table places a run with an open question at asking
     at("tool", NOW)  # a parallel worker's tool: the question is still open
     run(gateway.scan())
     assert "🟡 Your decision: question · since" in telegram.T.adapter.edits[-1][2]
     assert int(sent()[-1]["mid"]) > int(status_id)  # the question lands below the status message, never above
     decisions.transition(req["id"], ("open",), "done", outcome=decisions.ANSWER_SENT)
+    got[0] = WORKING
     run(gateway.scan())
     [*_, last] = [text for _, mid, text in telegram.T.adapter.edits if mid == status_id]  # not the question's own edit
     assert "Your decision" not in last and "last activity" in last

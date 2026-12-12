@@ -155,15 +155,18 @@ async def show_progress(run_card, waits, board=None, requests=None):
     archived = None  # a run with a conversation reference: its state says archived (the channel steps read the board)
     if ref is None and shared.clock() - shared.checked.get(run_card, float("-inf")) >= shared.CLOSED_EVERY:
         archived = await shared.archived(run_card)
-    got = None
+    got, unread = None, board is None
     if board is not None:
         from . import states  # lazy: see progress_pass
 
         try:
             got = await asyncio.to_thread(states.check, run_card, board, now, requests, False)
         except Exception as caught:  # noqa: BLE001 - one unreadable run keeps its old words
+            unread = True
             log(f"{run_card}: progress: state: {caught}")
     key, text, final = await asyncio.to_thread(progress.state, run_card, now, waits, ref, archived, got)
+    if unread and key == "unread" and saved.get("key"):
+        return  # a failed read is not news: the message keeps its words until the table answers
     thread = (await asyncio.to_thread(conversation.target, run_card))["thread_id"]
     posting = not (saved.get("mid") and saved.get("thread") == thread)
     if not (posting or final or progress.due(saved, key, text, now)):

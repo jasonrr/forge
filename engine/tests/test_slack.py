@@ -755,7 +755,7 @@ def test_a_hermes_without_the_slack_surfaces_is_logged(monkeypatch):
 
 import os  # noqa: E402
 
-from muster import events, progress  # noqa: E402
+from muster import events, progress, states  # noqa: E402
 
 P = "t_p1"
 
@@ -918,6 +918,11 @@ def test_without_a_thread_one_channel_message_is_posted_then_edited(channel, mon
     asyncio.run(gateway.scan())
     assert len(channel.client.posts) == 1
     assert channel.client.updates[-1]["ts"] == progress.load(P)["mid"] and "reviewing" in channel.client.updates[-1]["text"]
+    shown = len(channel.client.updates)
+    got[0] = None
+    monkeypatch.setattr(states, "check", lambda *a: 1 / 0)  # not read in this scan: the words it had stay
+    asyncio.run(gateway.scan())
+    assert len(channel.client.updates) == shown and "reviewing" in progress.load(P)["text"]
 
 
 def test_a_refused_channel_post_is_retried_and_an_unanswered_one_never(channel, monkeypatch):
