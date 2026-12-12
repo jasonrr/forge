@@ -14,8 +14,8 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Options | `muster launch --agent KIND --base BRANCH` on any of these. `muster launch --issue N` ties the run to that issue's card, so the pull request closes it. `muster launch --mode ask|auto|yolo` with `--plan`, `--design` or `--bug`: a surface passes the mode the human picked, else the dev-loop file's `mode:` line. `muster launch --model NAME` only with `--brief`: `--plan` and `--design` take no `--model`, `--role` or `--verify` (the plan names them). Each run start prints the run as JSON. The worktree is `worktree` in it when present, otherwise `launch.path`, as Home and `status` read it. For a plan started from a draft, the JSON's `plan` and `design` are the paths it carried to the branch. The caller deletes each of those from the main checkout only when git neither tracks nor ignores it (`git ls-files --error-unmatch PATH` and `git check-ignore -q PATH` both fail), and deletes nothing else. An ignored file is not on the branch, so it stays. |
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
-| Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the old builder's permission prompts only: they go with it in phase 8, and a surface offers them only on a run labelled "not locked in". |
-| Review | `muster recommend RUN-CARD --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). `muster recommend-design RUN-CARD --proposal v1:SHA --choice approve --review FILE --feedback FILE` (choices `approve`, `revise`, `judgment`; the feedback file is needed for revise only): old builder only (its design proposal); it goes with it in phase 8, and a surface offers it only on a run labelled "not locked in". |
+| Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the permission prompts of an old run with no role only (its record can still be on disk); a surface offers them only on a run labelled "not locked in". |
+| Review | `muster recommend RUN-CARD --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). |
 | Check a plan | `muster plan check FILE` (exit 0 valid, 1 refused, 2 could not check) |
 | Housekeeping | `muster tick --dry-run`, `muster flush --once`, `muster cleanup --dry-run`, `muster recover CARD --resend`, `muster recover CARD --adopt` |
 
@@ -38,13 +38,13 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
   followed), `live` (the live check passed), `not-live` (the deploy or the live check failed) and `rolled-back` (the
   revert of its release is live)). `text` is its text unchanged, emoji included.
 - `locked_in` is true for a pipeline run and for a single role run (`role` then names the role). It is false
-  only for a run of the old builder, which a surface labels "not locked in".
+  only for an old record with no `role` (the old builder, which is deleted), which a surface labels "not locked in".
 - `requests`, `reviews` and `blocked` are what `muster decisions list --json` prints today. A request belongs to
   the run whose `card` equals the request's `run_card`. On the Hermes backend `reviews` and `blocked` are read
   from the board's database read-only (`engine/muster/status.py`, `cards()`, through
   `hermes_private.task_rows`): `hermes kanban list` carries no idempotency key and writes to the board.
 
-A labelled feature issue opens a "design needed" card. On the files backend it is listed under `reviews`. On the Hermes backend it wakes the coordinator. The coordinator writes the design with the human and starts a run for it with `--design` and `--issue`.
+A labelled feature issue opens a "design needed" card. On the files backend it is listed under `reviews`. On the Hermes backend it wakes the coordinator. The coordinator writes the design with the human and starts a run for it with `--design` and `--issue`. A labelled issue that no Sandboxed run can take (the configured agent kind cannot be shut in on the multiplexer) starts nothing and gets a "start needed" row: kind `start-needed` under `reviews`, fields `run_card`, `card`, `repo`, `issue`, `title` and `reason`. Home and web Home show it with the button "Start it with Full access". The row goes when the label is removed, the issue closes, or a Sandboxed run takes the issue; Home hides it while a pull request that closes the issue is open.
 
 No push channel is added, and no folder watch. A surface polls `status`. Cut test for a daemon, a watch or
 muster wait: nothing breaks at a one-minute poll, and OpenMausBot has its own schedules (point 6).
@@ -63,7 +63,7 @@ Field detail: [`docs/muster/reference.md`](muster/reference.md#decisions-standal
 
 **What a run starts from.** Something written, which is one of the rows above. A skill with nothing written yet writes the design with the human first. Home's Start work window needs nothing written: it sends the issue or the brief to `/forge:start` with `--sandboxed`, and the skill reads it and picks the start.
 
-**Not locked in.** A brief given with no role still starts an older kind of run that is not shut in, until phase 8 removes it. No surface starts one. A surface that meets one in status (`"locked_in": false`) labels it "not locked in".
+**Not locked in.** A brief given with no role is refused: the older kind of run that is not shut in is deleted. Its old record can still be on disk. A surface that meets one in status (`"locked_in": false`) labels it "not locked in".
 
 ## Words a person reads
 
@@ -107,7 +107,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | Watch | `muster status --json` | It reads both prefixes, refuses `"api": 4`, shows nothing and no warning for a backend that is not set up, and when a set-up backend fails keeps its last runs and shows the error |
 | List | `muster decisions list --json` | It shows each request's `questions` and `choices` unchanged |
 | Answer | `muster decisions answer` | It sends the label exactly as listed, it obeys its row in "Who may answer", and for a Hermes-backend request it says "answer in your chat channel" |
-| Review | `muster recommend`, `muster recommend-design` | Only a coordinator surface calls these, never for its own answer |
+| Review | `muster recommend` | Only a coordinator surface calls it, never for its own answer |
 | Merge | `muster decisions answer ID --choice LABEL` on a `build` request, with the request's own Merge label. There is no merge command. | It never calls `gh pr merge` itself |
 | Release | `muster decisions answer ID --choice LABEL` on a request whose `release` is set, with the request's own label. There is no release, deploy or roll back command. | It never moves a branch, starts a deploy or reverts, and it asks before Release now and Roll back |
 | Clean up | `muster cleanup` runs from cron | It removes no worktree itself |

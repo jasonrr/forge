@@ -755,7 +755,7 @@ def test_a_hermes_without_the_slack_surfaces_is_logged(monkeypatch):
 
 import os  # noqa: E402
 
-from muster import events, progress  # noqa: E402
+from muster import events, progress, states  # noqa: E402
 
 P = "t_p1"
 
@@ -776,12 +776,21 @@ def test_the_thread_parent_carries_the_status_line_and_nothing_is_posted(threads
     assert len(threads.client.posts) == posts
     update = threads.client.updates[-1]
     assert update["ts"] == thread and update["channel"] == CHAN
-    assert update["text"].endswith(f"*\nStarted {progress.hm(940)} · no tool activity yet")
+    assert update["text"].endswith("*\nNo stored state for this run")
     asyncio.run(slack.parent({**conversation.load(P), "parent_text": "running"}))  # a reopen's own parent write
     assert threads.client.updates[-1]["text"] == update["text"]
 
 
+def place(monkeypatch, got):
+    """Feed progress.state the state table's answer, as the gateway reads it from a board."""
+    original = progress.state
+    monkeypatch.setattr(progress, "state", lambda run_card, now, waits, ref, archived, _got=None: original(
+        run_card, now, waits, ref, archived, got=got[0]))
+
+
 def test_only_a_working_run_spins_the_diamond_on_its_parent(threads, monkeypatch):
+    got = [("working", "agent", None, {}, 0.0)]
+    place(monkeypatch, got)
     opened(threads, run_card=P)
     now = threads.clock[0]
     launched(now - 60)
@@ -791,13 +800,9 @@ def test_only_a_working_run_spins_the_diamond_on_its_parent(threads, monkeypatch
     tick(threads)
     assert threads.client.updates[-1]["text"].split("\n")[1].startswith(":diamond_spin: Working · last activity")
     assert ":diamond_spin:" not in progress.load(P)["text"]  # the shared line Telegram shows has no Slack shortcode
-    tick(threads, progress.QUIET)
-    assert threads.client.updates[-1]["text"].split("\n")[1].startswith("Quiet ")
-    stop = progress.activity(P) / "stop"
-    stop.touch()
-    os.utime(stop, (threads.clock[0], threads.clock[0]))
+    got[0] = ("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0)
     tick(threads)
-    assert "\nTurn ended" in threads.client.updates[-1]["text"] and ":diamond_spin:" not in threads.client.updates[-1]["text"]
+    assert "\n🔍" in threads.client.updates[-1]["text"] and ":diamond_spin:" not in threads.client.updates[-1]["text"]
     ask([question("Which store?")], run_card=P)
     tick(threads)
     assert "\n🟡 Your decision" in threads.client.updates[-1]["text"]
@@ -814,28 +819,20 @@ def at(kind, t, text=""):
 
 
 # The design's lifecycle rule (slack-acceptance §4): the diamond spins only while the builder works. Each state is
-# built from its evidence, as progress.state reads it, then rendered as the thread parent shows it.
+# the state table's answer, as progress.state takes it, then rendered as the thread parent shows it.
 STATES = {
-    "working": lambda: at("tool", NOW - 30),
-    "quiet": lambda: at("tool", NOW - progress.QUIET - 60),
-    "received": lambda: None,
-    "launched": lambda: (config.data_dir() / "intake" / P / "prompt-seen.jsonl").unlink(),  # no receipt yet
-    "turn": lambda: (at("tool", NOW - 300), at("stop", NOW - 60)),
-    "ended": lambda: (at("stop", NOW - 300), at("end", NOW - 60)),
-    "reviewing": lambda: at("proposal", NOW - 60, "v1"),
-    "review": lambda: at("review", NOW - 60, "https://github.com/o/r/pull/9"),
-    "reviewed": lambda: (at("review", NOW - 120, "https://github.com/o/r/pull/9"), at("recommended", NOW - 60)),
-    "revision": lambda: at("revision", NOW - 60),
+    "working": ("working", "agent", None, {}, 0.0),
+    "finished": ("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0),
+    "revising": ("revising", "session", None, {}, 0.0),
 }
 
 
-@pytest.mark.parametrize("key", [*STATES, "waiting", "finished", "archived"])
+@pytest.mark.parametrize("key", [*STATES, "waiting", "archived"])
 def test_the_diamond_marks_the_working_state_and_no_other(key):
     launched(NOW - 600)
-    STATES.get(key, lambda: None)()
+    at("tool", NOW - 30)
     waits = [(NOW - 60, "design v1")] if key == "waiting" else []
-    ref = {"resolved_at": NOW} if key == "finished" else None
-    got, line, _ = progress.state(P, NOW, waits, ref, key == "archived")
+    got, line, _ = progress.state(P, NOW, waits, None, key == "archived", got=STATES.get(key))
     assert got.split(":")[0] == key
     shown = slack.parent_line({"run_card": P}, "running", line)
     if key == "working":
@@ -911,16 +908,21 @@ def test_without_a_thread_one_channel_message_is_posted_then_edited(channel, mon
     clock = [1000.0]
     monkeypatch.setattr(shared, "now", lambda: clock[0])
     monkeypatch.setattr(events, "status", lambda card: "ready")
+    got = [None]
+    place(monkeypatch, got)
     launched(940)
     asyncio.run(gateway.scan())
     [post] = channel.client.posts
     assert post["channel"] == CHAN and "thread_ts" not in post and post["text"].startswith(f"*{P}*\n")
-    at = progress.activity(P) / "stop"
-    at.touch()
-    os.utime(at, (990, 990))
+    got[0] = ("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0)
     asyncio.run(gateway.scan())
     assert len(channel.client.posts) == 1
-    assert channel.client.updates[-1]["ts"] == progress.load(P)["mid"] and "Turn ended" in channel.client.updates[-1]["text"]
+    assert channel.client.updates[-1]["ts"] == progress.load(P)["mid"] and "reviewing" in channel.client.updates[-1]["text"]
+    shown = len(channel.client.updates)
+    got[0] = None
+    monkeypatch.setattr(states, "check", lambda *a: 1 / 0)  # not read in this scan: the words it had stay
+    asyncio.run(gateway.scan())
+    assert len(channel.client.updates) == shown and "reviewing" in progress.load(P)["text"]
 
 
 def test_a_refused_channel_post_is_retried_and_an_unanswered_one_never(channel, monkeypatch):
@@ -1012,38 +1014,15 @@ def test_a_long_review_is_one_markdown_file_and_the_card_keeps_its_deploy_caveat
     assert all(p["unfurl_links"] is False and p["unfurl_media"] is False for p in channel.client.posts)
 
 
-def test_a_design_card_attaches_the_pinned_design_and_the_review(channel):
-    req = design_card(summary="Fine.")
-    asyncio.run(gateway.scan())
-    (upload,) = channel.client.uploads
-    assert [(f["filename"], f["content"]) for f in upload["file_uploads"]] == [
-        ("issue-7-design-v2-review.md", "Fine."), ("issue-7-design-v2.md", PLAN_TEXT)]
-    assert upload["initial_comment"] == "Full review and design · Design v2 · Issue #7"
-    assert decisions.load(req["id"])["detail"]["files"] == ["issue-7-design-v2-review.md", "issue-7-design-v2.md"]
-    card = channel.client.posts[-1]
-    row = [e["text"] for b in card["blocks"] if b["type"] == "context" for e in b["elements"]]
-    first = decisions.load(req["id"])["detail"]["id"]  # the upload's file ids, in order: F<n>0, F<n>1
-    url = "https://example.slack.com/files/U1/{}/x.md"
-    assert row == [f"📎 <{url.format(first)}|Full review> · <{url.format(first[:-1] + '1')}|Design v2>"]  # one row
-
-
-def edited_plan(channel):
-    from muster import events
-    (events.proposals("led1") / "v2.md").write_text("edited")
-
-
-@pytest.mark.parametrize("break_it, why", [
-    (lambda c: c.client.fail.__setitem__("files_upload_v2", ["missing_scope"]), "missing_scope"),
-    (edited_plan, "Design v2 changed after it was reviewed")], ids=["refused", "changed-after-review"])
-def test_documents_that_cannot_be_attached_are_said_on_the_card_never_claimed(channel, break_it, why):
-    req = design_card(summary="Fine.")
-    break_it(channel)
+def test_documents_that_cannot_be_attached_are_said_on_the_card_never_claimed(channel):
+    req = build_request("Detail. " * 10, summary="Right.\nDeploy on merge: none.")
+    channel.client.fail["files_upload_v2"] = ["missing_scope"]
     asyncio.run(gateway.scan())
     assert not channel.client.uploads
     (card,) = channel.client.posts
     assert any(b["type"] == "actions" for b in card["blocks"])  # the decision still goes out
     notes = [e["text"] for b in card["blocks"] if b["type"] == "context" for e in b["elements"]]
-    assert notes == [f"⚠️ Full review and design could not be attached ({why}). Ask Coordinator in this thread for it."]
+    assert notes == ["⚠️ Full review could not be attached (missing_scope). Ask Coordinator in this thread for it."]
     decisions.transition(req["id"], ("open",), "stale", outcome="Ended")
     assert slack.link(decisions.load(req["id"])) == []  # an ended card carries no warning
 
@@ -1097,110 +1076,6 @@ def test_agent_text_is_escaped_before_hermes_formats_it(channel):
     assert slack.mrkdwn("**Design v2** <b>") == "*Design v2* &lt;b&gt;"  # without Hermes's converter, muster's own bold
 
 
-# -- one decision surface per design version ---------------------------------------------------------------------------
-
-PLAN_TEXT = "# Design v2\n\nDrop the cache.\n\n## Builder plan\n\n1. Delete cache.py.\n"
-PLAN = {"version": 2, "sha": __import__("hashlib").sha256(PLAN_TEXT.encode()).hexdigest()[:12]}
-
-
-def reviewing_plan(run_card="led1"):
-    from muster import progress
-    progress.activity(run_card).mkdir(parents=True, exist_ok=True)
-    progress.touch(run_card, "proposal", "v2")
-
-
-def approval_ask(**fields):
-    return ask([{"text": "Implement design v2?", "header": "Approval", "multi": False,
-                 "options": [{"label": "Approve", "description": ""}, {"label": "Revise", "description": ""}]}],
-               proposal=PLAN, **fields)
-
-
-def design_card(**fields):
-    from muster import events
-    events.proposals("led1").mkdir(parents=True, exist_ok=True)
-    (events.proposals("led1") / "v2.md").write_text(PLAN_TEXT)
-    labels = ["Approve design v2 (recommended)", "Send revisions to builder", "Leave pending"]
-    return decisions.create("design", "led1", **fields, run={"repo": "o/r", "issue": 7, "branch": "muster/7"}, proposal=PLAN,
-                            review="Fine.", feedback="Drop the cache.", actions=["approve", "send-back", "nothing"],
-                            choices=[labels], questions=[{"text": "**Design v2 · Issue #7**\n**Coordinator recommends: "
-                                                                  "approve**\n\nFine.", "header": "Design",
-                                                          "multi": False, "options": [
-                                                              {"label": x, "description": ""} for x in labels]}])
-
-
-def texts(blocks):
-    return "\n".join(b["text"]["text"] for b in blocks if b["type"] == "section")
-
-
-def ts_of(req, n=0):
-    return decisions.load(req["id"])["presented"]["messages"][str(n)][0]
-
-
-def test_question_then_review_shows_one_live_approval_surface_then_recorded_then_delivered(channel):
-    reviewing_plan()
-    q = approval_ask()
-    asyncio.run(gateway.scan())
-    (first,) = channel.client.posts
-    first_ts = ts_of(q)
-    assert texts(first["blocks"]).startswith("*🔍 Design v2 · Issue #7*\nCoordinator is reviewing design v2; the "
-                                            "recommendation comes next. Nothing to decide yet.")
-    buttons = [e["text"]["text"] for b in first["blocks"] if b["type"] == "actions" for e in b["elements"]]
-    assert buttons == ["Approve without Coordinator's review", "Revise"]  # the early path, labelled
-    d = design_card()
-    asyncio.run(gateway.scan())
-    redirect = channel.client.updates[-1]
-    assert redirect["ts"] == first_ts and redirect["text"] == "Design v2 ready · decide on Coordinator's review below."
-    assert not [b for b in redirect["blocks"] if b["type"] in ("actions", "input")]  # no second set of controls
-    card = channel.client.posts[-1]
-    assert [b["type"] for b in card["blocks"]].count("actions") == 1 and len(channel.client.posts) == 2
-    tap(channel, d, 0, "muster_choice_0", value=f"{d['id']}|0|0", message_ts=ts_of(d))
-    asked = decisions.load(q["id"])
-    assert asked["status"] == "answered" and asked["answer"] == {"Implement design v2?": "Approve: the human approved "
-                                                                                       f"Proposal v2 {PLAN['sha']}."}
-    asyncio.run(gateway.scan())
-    assert channel.client.updates[-1]["text"] == "Approval of design v2 recorded · delivering to the builder"
-    decisions.transition(q["id"], ("answered",), "done", outcome=decisions.ANSWER_SENT)  # the pane's bridge delivered it
-    asyncio.run(gateway.scan())
-    asyncio.run(gateway.scan())
-    assert decisions.load(d["id"])["outcome"].startswith("✅ Approved\nThe builder received your approval of design v2.")
-    settled = texts(channel.client.updates[-1]["blocks"])  # the outcome leads; the request and its buttons are gone
-    assert settled.startswith("*✅ Approved · Design v2 · Issue #7*\nThe builder received your approval")
-    assert "recommends" not in settled and not [b for b in channel.client.updates[-1]["blocks"] if b["type"] in (
-        "actions", "input")]
-    assert len(channel.client.posts) == 2  # nothing asked twice
-
-
-def test_review_before_the_question_never_posts_the_question_and_leave_pending_brings_it_back(channel):
-    d = design_card()
-    asyncio.run(gateway.scan())
-    q = approval_ask()
-    asyncio.run(gateway.scan())
-    assert len(channel.client.posts) == 1  # the review is the one surface; the builder's question is not shown
-    tap(channel, d, 0, "muster_choice_2", value=f"{d['id']}|0|2", message_ts=ts_of(d))  # Leave pending
-    assert decisions.load(d["id"])["outcome"] == "⏸ Left pending\nThe builder's question about design v2 stays open."
-    asyncio.run(gateway.scan())
-    again = channel.client.posts[-1]
-    assert len(channel.client.posts) == 2 and texts(again["blocks"]).startswith("*🟡 Design v2 · Issue #7*\nNeeds your decision.")
-    assert decisions.load(q["id"])["status"] == "open"
-
-
-def test_a_bundled_question_keeps_its_other_question_live_while_the_review_answers_the_approval(channel):
-    q = ask([question("Which store?"), {"text": "Implement design v2?", "header": "Approval", "multi": False,
-                                        "options": [{"label": "Approve", "description": ""}]}],
-            proposal=PLAN)
-    d = design_card()
-    asyncio.run(gateway.scan())
-    other = [p for p in channel.client.posts if "Which store?" in texts(p["blocks"])]
-    assert len(other) == 1 and len(channel.client.posts) == 2  # the other question, and the review
-    tap(channel, d, 0, "muster_choice_0", value=f"{d['id']}|0|0", message_ts=ts_of(d))
-    asyncio.run(gateway.scan())
-    assert channel.client.updates[-1]["text"] == "Approval of design v2 recorded · awaiting your other answer above"
-    tap(channel, q, 0, "muster_choice_1", value=f"{q['id']}|0|1", message_ts=ts_of(q))
-    assert decisions.load(q["id"])["answer"] == {"Which store?": "Beta",
-                                                 "Implement design v2?": "Approve: the human approved Proposal v2 "
-                                                                       f"{PLAN['sha']}."}
-
-
 def test_five_parents_scan_without_opening_a_thread(monkeypatch):
     """Acceptance: from the channel alone, each run's task, state, whether it needs you, and its link."""
     monkeypatch.setitem(config.settings, "repos", ["jasonrr/hermes-muster"])
@@ -1232,16 +1107,13 @@ def test_five_parents_scan_without_opening_a_thread(monkeypatch):
     assert sum("Needs your decision" in line for line in lines) == 1  # the one run that needs you stands out
 
 
-@pytest.mark.parametrize("make", [
-    lambda: build_request("Detail. " * 10, summary="Right.\nDeploy on merge: none."),
-    lambda: design_card(summary="Fine.")], ids=["pr-review", "design-review"])
-def test_an_open_review_is_linked_from_the_thread_parent_above_the_activity(threads, make):
+def test_an_open_review_is_linked_from_the_thread_parent_above_the_activity(threads):
     """The review lands after the coordinator's activity (Hermes posts that at the first tool call), so the thread
     parent, above every reply, links straight to it while the decision is open, and stops once it ends."""
     thread = opened(threads)
     launched(940, run_card="led1")
     tick(threads)
-    req = make()
+    req = build_request("Detail. " * 10, summary="Right.\nDeploy on merge: none.")
     tick(threads)  # one scan: the status line goes to "your decision" first, then the review is posted
     url = decisions.load(req["id"])["detail"]["url"]
     assert threads.client.uploads[-1]["thread_ts"] == thread  # the files land in the run's thread

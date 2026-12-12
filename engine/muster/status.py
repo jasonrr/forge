@@ -32,9 +32,9 @@ def cards(comments=True):  # comments=False reads no card: the blocked reasons a
 
 
 def records():
-    """(card, record, file) of every run: runs/<card>/run.json (old builder, role, pipeline), then intake/<card>/launch.json
-    (issue runs). An unreadable record is skipped: one bad file must not hide every other run."""
-    for file in [*sorted(runs.runs_dir().glob("*/run.json")), *sorted(core.intake_dir().glob("*/launch.json"))]:
+    """(card, record, file) of every run: runs/<card>/run.json. An unreadable record is skipped: one bad file must not hide
+    every other run."""
+    for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):
@@ -106,7 +106,7 @@ def entry(card, rec, file, now, waits, board, requests):
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
     updated = int(max(max(times.values(), default=file.stat().st_mtime), moved_at(rec)))
     # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
-    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing", "working", "revising")
+    if (rec.get("pipeline") and key.split(":", 1)[0] in ("unread", "launching", "merging", "releasing", "working", "revising")
             and now - updated >= 300 and (minutes := unchecked(now))):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
     if step in pipeline.PLAN_STEPS and (n := state.get("plan_rounds", 0)):  # 0: the first plan, no fix round yet

@@ -23,6 +23,6 @@ Hermes gives its temp home the bare service label (see `hermes_kit.py`). The har
 
 ```sh
 python3 -m pytest -q                                   # ordinary suite: the shim and gate unit tests only
-MUSTER_ACCEPTANCE=1 $PY -m pytest tests/acceptance -q  # the lifecycle against a real gateway, offline
+MUSTER_ACCEPTANCE=1 $PY -m pytest tests/acceptance -q  # the rig's preflight and kit against a real gateway, offline
 $PY tests/acceptance/gate.py                           # before installing: only PASS proceeds
 ```

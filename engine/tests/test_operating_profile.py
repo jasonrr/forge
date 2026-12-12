@@ -7,7 +7,7 @@ from types import ModuleType, SimpleNamespace
 
 import pytest
 
-from muster import cli, config, core, decisions, hold, launcher
+from muster import cli, config, core, decisions, launcher
 from muster.channels import shared, slack, telegram
 from tests.test_gateway_readiness import record, runtime  # noqa: F401 - runtime: PR #68's multiplex fixture
 
@@ -58,7 +58,7 @@ def test_an_unknown_other_or_malformed_profile_is_refused(profiles, monkeypatch,
         core.operating_profile()
 
 
-@pytest.mark.parametrize("argv, code", [(["tick"], 2), (["hook", "stop"], 0), (["hook", "propose", "d.md"], 1)])
+@pytest.mark.parametrize("argv, code", [(["tick"], 2), (["hook", "stop"], 0)])
 def test_every_command_and_hook_refuses_a_mismatch_before_it_starts(profiles, monkeypatch, capsys, argv, code):
     """cli.main is the one seam: a command exits 2, a hook its usual failure code, and no subcommand runs."""
     import argparse
@@ -111,8 +111,6 @@ def test_hooks_subscriptions_and_recover_text_carry_the_profile(profiles, monkey
     assert core.hook_cmd() == [config.hermes_bin(), *pin, "muster", "hook"]
     core.subscribe("t_card")
     assert rows[0]["notifier_profile"] == running
-    rec = {"card": "t_held", "repo": "o/r", "issue": 3, "reason": "same", "candidates": [{"card": "t_c", "issue": 2}]}
-    assert f"`{' '.join([config.hermes_bin(), *pin])} muster recover t_held`" in hold.message(rec)
 
 
 def test_a_read_back_stamped_with_another_profile_is_refused(profiles, monkeypatch):

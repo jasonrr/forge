@@ -29,8 +29,6 @@ def parse(argv):
         ["tick", "--dry-run"],
         ["recover", "c1", "--adopt"],
         ["hook", "notification"],
-        ["hook", "done", "https://github.com/o/r/pull/1"],
-        ["hook", "duplicate", "494", "same"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--plan", "p"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--design", "d.md"],
@@ -66,7 +64,7 @@ def test_main_returns_stub_exit_code(stub_intake):
 
 @pytest.mark.parametrize(
     "argv, module, expected",
-    [(["hook", "stop"], "events", 0), (["hook", "done"], "events", 1), (["tick"], "intake", 2)],
+    [(["hook", "stop"], "events", 0), (["tick"], "intake", 2)],
 )
 def test_main_config_error(monkeypatch, argv, module, expected):
     def boom(args):
@@ -77,14 +75,12 @@ def test_main_config_error(monkeypatch, argv, module, expected):
     assert cli.main(parse(argv), StubCtx()) == expected
 
 
-@pytest.mark.parametrize("argv, expected", [(["hook", "notification"], 0), (["hook", "done"], 1),
-                                            (["hook", "duplicate", "494", "different"], 1)])
-def test_main_hook_bug_never_fails_the_agent_but_done_says_so(monkeypatch, argv, expected):
+def test_main_hook_bug_never_fails_the_agent(monkeypatch):
     def boom(args):
         raise AttributeError("bug")
 
     monkeypatch.setitem(sys.modules, "muster.events", types.SimpleNamespace(hook=boom))
-    assert cli.main(parse(argv), StubCtx()) == expected
+    assert cli.main(parse(["hook", "notification"]), StubCtx()) == 0
 
 
 def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
@@ -98,7 +94,7 @@ def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
 
 WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush_command",
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
-         "recommend": "decisions.recommend", "recommend-design": "decisions.recommend_design",
+         "recommend": "decisions.recommend",
          "decisions": "inbox.main", "card": "inbox.card_cmd", "plan": "pipeline.check",
          "status": "status.main", "track": "track.track", "reply": "track.reply"}
 
@@ -187,7 +183,7 @@ def test_every_registered_skill_is_inside_the_plugin_folder_and_covers_the_coord
         assert path.resolve().is_relative_to(ROOT.resolve()) and path.is_file(), path
     text = calls["skills"]["coordinate"].read_text()
     for words in ("muster launch", "--design", "--plan", "--role", "muster status", "muster recommend",
-                  "muster recommend-design", "never"):
+                  "never"):
         assert words in text, f"coordinate lacks {words!r}"
     for line in text.splitlines():
         assert not ("muster launch" in line and "--brief" in line and "--role" not in line), line
@@ -217,24 +213,9 @@ def test_recommend_help_names_the_summary_lines():
     assert "Merge triggers:" in help_text and "After merge:" in help_text
 
 
-def test_recommend_design_takes_its_choices_and_dispatches_to_decisions(monkeypatch):
-    with pytest.raises(SystemExit):
-        parse(["recommend-design", "t_1", "--proposal", "v1:abc", "--choice", "merge", "--review", "r"])
-    monkeypatch.setitem(sys.modules, "muster.decisions", types.SimpleNamespace(recommend_design=lambda args: 7))
-    args = parse(["recommend-design", "t_1", "--proposal", "v1:abc", "--choice", "revise", "--review", "r",
-                  "--feedback", "f"])
-    assert (args.proposal, args.feedback) == ("v1:abc", "f") and cli.main(args, StubCtx()) == 7
-
-
 def test_launch_takes_an_agent_kind_for_one_run():
     base = ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"]
     assert parse(base).agent is None
     assert parse([*base, "--agent", "omp"]).agent == "omp"
     with pytest.raises(SystemExit):
         parse([*base, "--agent", "gemini"])
-
-
-def test_hook_duplicate_takes_only_same_or_different():
-    assert parse(["hook", "duplicate", "494", "different"]).verdict == "different"
-    with pytest.raises(SystemExit):
-        parse(["hook", "duplicate", "494", "maybe"])

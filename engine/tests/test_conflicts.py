@@ -37,8 +37,8 @@ def commit(where, **files):
     return git(where, "rev-parse", "HEAD")
 
 
-@pytest.fixture(params=["coder", None], ids=["role", "plain"])
-def w(request, board, clone, srt, tmp_path, monkeypatch):
+@pytest.fixture
+def w(board, clone, srt, tmp_path, monkeypatch):
     """A finished run whose pull request conflicts with main: in one file's text, and in one that main deleted."""
     origin, here, tree = tmp_path / "origin.git", clone["path"], tmp_path / "tree"
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -100,8 +100,8 @@ def w(request, board, clone, srt, tmp_path, monkeypatch):
     monkeypatch.setattr(events, "muster_pages", lambda *a: False)
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
     monkeypatch.setattr(conflicts, "LOOK", 0)
-    role = {"role": "coder", "verify": "test -f more # with a comment", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
-            "git_dir": str(here / ".git"), "git_pointer": (tree / ".git").read_text()} if request.param else {}
+    role = {"verify": "test -f more # with a comment", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
+            "git_dir": str(here / ".git"), "git_pointer": (tree / ".git").read_text()}
     core.save_json(runs.run_dir(CARD) / "run.json",
                    {**RUN, **role, "clone": str(here), "worktree": str(tree), "closed": True})
     board["cards"][CARD] = "done"

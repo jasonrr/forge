@@ -13,7 +13,6 @@ import pytest
 import muster.adhoc as adhoc
 import muster.config as config
 import muster.core as core
-import muster.intake as intake
 import muster.launcher as launcher
 import muster.multiplexers.herdr as herdr
 import muster.progress as progress
@@ -80,7 +79,7 @@ def saved_before(w, call):
 
 
 def test_the_launch_runs_no_setup_command_before_the_brief(world):
-    """Dependency setup is the builder's (prompts/dependency-setup.md): the launch only makes the checkout, the tab
+    """The launcher installs no dependencies: it only makes the checkout, the tab
     and the agent, then sends the brief once."""
     assert ensure(world, new_rec(world)) == "working"
     calls = [c for c in world.calls if isinstance(c, list)]
@@ -104,11 +103,6 @@ def test_a_record_from_before_multiplexers_launches_on_herdr(world):
     del rec["multiplexer"]
     assert ensure(world, rec) == "working"
     assert {c[0] for c in world.calls if isinstance(c, list)} - {"git", "gh"} == {"herdr"}
-
-
-def test_intake_links_carry_the_multiplexer(world):
-    record = {"card": "t_1", "repo": "o/r", "issue": 3, "title": "x", "launch": {}}
-    assert intake.links(record, new_rec(world))["multiplexer"] == "herdr"
 
 
 def test_start_without_a_task_waits_for_idle_then_submits_the_brief_and_sees_it_working(world):
@@ -547,7 +541,7 @@ def test_a_base_git_would_refuse_is_refused_before_any_side_effect(world, base):
         launcher.plan("t", "o/r", world.clone, "fix/x", base, "l", "run-x", "opus", "/s", "run")
 
 
-@pytest.mark.parametrize("missing", ["issue-dispatch", "ad-hoc-run", "builder-workflow", "launch-envelope", "dependency-setup"])
+@pytest.mark.parametrize("missing", ["role-coder", "launch-envelope"])
 def test_a_missing_prompt_file_fails_the_launch_before_any_agent_starts(world, monkeypatch, tmp_path, missing):
     prompts = tmp_path / "prompts"
     shutil.copytree(config.PROMPTS, prompts)
@@ -557,7 +551,7 @@ def test_a_missing_prompt_file_fails_the_launch_before_any_agent_starts(world, m
     rec = new_rec(world)
     save = world.saved.append
     with pytest.raises(FileNotFoundError):
-        launcher.ensure(rec, save, world.dir, lambda r, g: intake.brief("o/r", 1, False) + adhoc.footer(run), hook=HOOK)
+        launcher.ensure(rec, save, world.dir, lambda r, g: adhoc.role_footer(run, {"prompt": "role-coder"}), hook=HOOK)
     assert not herdr_calls(world, "agent", "start") and not herdr_calls(world, "agent", "prompt")
 
 

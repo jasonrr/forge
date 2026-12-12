@@ -6,6 +6,7 @@ import time
 
 import pytest
 
+import muster.bridge as bridge
 import muster.events as events
 import muster.progress as progress
 import muster.track as track
@@ -173,6 +174,13 @@ def test_events_hook_does_no_sandboxed_work_for_this_kind(card, monkeypatch):
         assert hook(monkeypatch, card, event) == 0
     monkeypatch.setattr(track, "hooked", boom)
     assert hook(monkeypatch, card, "prompt") == 0
+
+
+def test_a_settle_that_breaks_is_logged_and_the_event_is_still_reported(card, monkeypatch):
+    monkeypatch.setattr(bridge, "settle", lambda *a, **k: 1 / 0)
+    assert hook(monkeypatch, card, "prompt", hook_event_name="UserPromptSubmit") == 0
+    assert "settle prompt: division by zero" in events.log_path().read_text()
+    assert saved(card)["state"] == "working"
 
 
 def test_a_card_less_ask_prints_nothing(monkeypatch, capsys, tmp_path):

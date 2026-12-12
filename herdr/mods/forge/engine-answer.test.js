@@ -19,7 +19,7 @@
 // | case                                                                 | result  | issue |
 // |----------------------------------------------------------------------|---------|-------|
 // | files.json t_ad4cb79d: asking, a question waits for you              | agrees  | -     |
-// | files.json t_c0b1c2d3: launched, no run state (old builder)          | agrees  | -     |
+// | files.json t_c0b1c2d3: working, a small job                          | agrees  | -     |
 // | files.json t_f0a1b2c3: Full access, waiting for your message         | agrees  | -     |
 // | hermes.json t_220: working, no run state                             | agrees  | -     |
 // | release.json t_rel1: held release, open request, no run state        | Home's own rule | - |

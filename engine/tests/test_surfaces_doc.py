@@ -9,7 +9,7 @@ from pathlib import Path
 from muster import cli
 
 DOC = Path(__file__).resolve().parents[2] / "docs" / "surfaces.md"
-NEEDED = {"launch", "status", "decisions", "recommend", "recommend-design", "plan", "tick", "flush", "cleanup", "recover"}
+NEEDED = {"launch", "status", "decisions", "recommend", "plan", "tick", "flush", "cleanup", "recover"}
 CHECKLIST = ("Start", "Watch", "List", "Answer", "Review", "Merge", "Clean up")
 
 

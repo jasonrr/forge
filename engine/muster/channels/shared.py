@@ -5,7 +5,6 @@ gateway through it.
 """
 
 import asyncio
-import hashlib
 import re
 import time
 
@@ -79,52 +78,35 @@ DETAIL_OVER = 3000  # characters of a send-back past which its whole text also g
 
 def detail(req):
     """The whole text of a send-back too long for one message, posted once as its own message just above its card,
-    else None. A build or design card's full texts are files instead (documents)."""
+    else None. A build card's full review is a file instead (documents)."""
     if req["kind"] == "feedback" and len(req.get("feedback") or "") > DETAIL_OVER:
         return f"**Feedback, full text · {progress.pr_name(req.get('pr'))} · {title(req)}**\n\n{req['feedback']}"
     return None
 
 
 def documents(req):
-    """A build or design card's full texts as Markdown files, [(file name, text)], posted once above the card: the
-    coordinator's review when the card shows its summary (otherwise the card holds the whole, short review), and a
-    design's proposal exactly as saved. Names carry the version, or the reviewed head, so no file passes for another.
-    Raises ValueError when the saved proposal no longer has the card's pinned hash."""
-    if req["kind"] not in ("build", "design"):
+    """A build card's full review as a Markdown file, [(file name, text)], posted once above the card when the card
+    shows its summary (otherwise the card holds the whole, short review). The name carries the reviewed head, so no
+    file passes for another."""
+    if req["kind"] != "build" or not req.get("summary"):
         return []
     slug = re.sub(r"[^a-z0-9]+", "-", title(req).lower()).strip("-")[:40].strip("-") or "run"
-    if req["kind"] == "build":
-        name = f"{slug}-pr-{str(req.get('pr') or '').rstrip('/').rsplit('/', 1)[-1]}-review-{req['head'][:7]}.md"
-        return [(name, req["review"])] if req.get("summary") else []
-    n, sha = req["proposal"]["version"], req["proposal"]["sha"]
-    try:
-        plan = (events.proposals(req["run_card"]) / f"v{n}.md").read_text()
-    except OSError:  # the reason names no local path: it is shown on the card
-        raise ValueError(f"Design v{n} is not saved") from None
-    if hashlib.sha256(plan.encode()).hexdigest()[:12] != sha:
-        raise ValueError(f"Design v{n} changed after it was reviewed")
-    return ([(f"{slug}-design-v{n}-review.md", req["review"])] if req.get("summary") else []) + [
-        (f"{slug}-design-v{n}.md", plan)]
+    name = f"{slug}-pr-{str(req.get('pr') or '').rstrip('/').rsplit('/', 1)[-1]}-review-{req['head'][:7]}.md"
+    return [(name, req["review"])]
 
 
 def labels(req, docs):
-    """Each document's short name for a link row: a design card's last file is the design, every other the review."""
-    n = (req.get("proposal") or {}).get("version")
-    return [f"Design v{n}" if req["kind"] == "design" and i == len(docs) - 1 else "Full review"
-            for i in range(len(docs))]
+    """Each document's short name for a link row."""
+    return ["Full review" for _ in docs]
 
 
 def detail_label(req):
-    if req["kind"] == "design":
-        return "Full review and design" if req.get("summary") else "Full design"
     return {"build": "Full review"}.get(req["kind"], "Full text")
 
 
 def caption(req):
     """The line the documents are posted under."""
-    n = (req.get("proposal") or {}).get("version")
-    subject = f"Design v{n}" if req["kind"] == "design" else progress.pr_name(req.get("pr"))
-    return f"{detail_label(req)} · {subject} · {title(req)}"
+    return f"{detail_label(req)} · {progress.pr_name(req.get('pr'))} · {title(req)}"
 
 
 def attach_line(req):
@@ -137,7 +119,7 @@ def attach_line(req):
     return f"⚠️ {detail_label(req)} could not be attached ({failed}). Ask {who} in this thread for it."
 
 
-DECISIONS = ("build", "design", "feedback")  # cards whose text decisions writes, outcome first once they end
+DECISIONS = ("build", "feedback")  # cards whose text decisions writes, outcome first once they end
 
 
 def hints(req):
@@ -153,33 +135,18 @@ def settled(req):
     head, _, rest = line.partition("\n")
     if not rest:  # a one-line outcome (a refusal, a stale card): the line itself, under a plain headline
         head, rest = ("⏹ Ended" if req["status"] == "stale" else "⚠️ Needs attention"), line
-    n = (req.get("proposal") or {}).get("version")
-    subject = f"Design v{n}" if req["kind"] == "design" else progress.pr_name(req.get("pr"))
     sent = req.get("resolved")
-    return f"**{head} · {subject} · {title(req)}**\n{rest}" + (f"\n\n{decisions.quote(sent)}" if sent else "")
-
-
-def reviewing(req, n):
-    """True for a builder's Approval question (decisions.approval_slot) whose design version still waits for the
-    coordinator's review: answering it skips that review."""
-    if decisions.approval_slot(req) != n:
-        return False
-    m = progress.mtimes(req["run_card"])
-    return m.get("proposal", 0) > m.get("recommended", 0)
+    return f"**{head} · {progress.pr_name(req.get('pr'))} · {title(req)}**\n{rest}" + (f"\n\n{decisions.quote(sent)}" if sent else "")
 
 
 def lead(req, n):
-    """The lines a question message opens with: the task, and for a design approval the design's state. A build, design
-    or feedback request's text opens with its own (decisions)."""
+    """The lines a question message opens with: the task, and for a design approval the design's version. A build or
+    feedback request's text opens with its own (decisions)."""
     if req["kind"] != "question":
         return ""
     count = len(req["questions"])
     if decisions.approval_slot(req) == n:
         plan = f"Design v{(req.get('proposal') or {}).get('version')}"
-        if reviewing(req, n):
-            who = config.settings.get("coordinator_name") or "Coordinator"
-            return (f"**🔍 {plan} · {title(req)}**\n{who} is reviewing {plan.lower()}; the recommendation comes next. "
-                    f"Nothing to decide yet.\n\nTo decide now without {who}'s review, answer the builder's question:")
         return f"**🟡 {plan} · {title(req)}**\nNeeds your decision."
     return f"**{title(req)}**" + (f" · question {n + 1} of {count}" if count > 1 else "")
 

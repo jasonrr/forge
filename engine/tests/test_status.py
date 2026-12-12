@@ -51,8 +51,9 @@ def adhoc_run(cid, branch="feat/status-json", **fields):
                    {"card": cid, "repo": "jasonrr/forge", "title": "Status JSON", "launch": launch, **fields})
 
 
-def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
-    card(cid)
+def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending"), card_too=True):
+    if card_too:
+        card(cid)
     adhoc_run(cid, pipeline=True, role="coder", worktree="/w/tree")
     steps.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
@@ -74,13 +75,6 @@ def launch(cid):
 def held(cid):
     """The pipeline run waits on a question of its own."""
     steps.save(cid, {**pipeline.load(cid), "request": ask(cid)["id"]})
-
-
-def issue_run(cid):
-    launch = {"clone": "/c/forge", "branch": "muster/12", "base": "main", "path": "/w/muster-12", "multiplexer": "herdr",
-              "kind": "claude"}
-    core.save_json(core.intake_dir() / cid / "launch.json",
-                   {"card": cid, "repo": "jasonrr/forge", "title": "Lens cap", "launch": launch})
 
 
 def ask(cid):
@@ -162,7 +156,7 @@ def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor,
 def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home):
     full_access_run(FULL)
     pipeline_run(PIPE)
-    adhoc_run(OLD)
+    adhoc_run(OLD, role="coder")
     card(OLD)
     run = one(FULL)
     assert (run["kind"], run["run_state"], run["actor"], run["locked_in"], run["role"], run["multiplexer"]) == \
@@ -183,11 +177,16 @@ def files_world(monkeypatch):
     launch(PIPE)
     held(PIPE)
     card(OLD)
-    adhoc_run(OLD, branch="fix/lens-cap")
+    adhoc_run(OLD, branch="fix/lens-cap", role="coder", launched=True,
+              state={"name": "working", "since": time.time(), "count": 1, "next": None})
     progress.launched(OLD, runs.run_dir(OLD), "x")
     card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
          comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
     full_access_run(FULL)
+    (core.intake_dir() / "t_5eed0001").mkdir(parents=True)  # a labelled issue whose agent cannot be shut in
+    core.save_json(core.intake_dir() / "t_5eed0001" / "start-needed.json",
+                   {"card": "t_5eed0001", "repo": "o/r", "issue": 541, "title": "Fix the label parser", "event": 9,
+                    "reason": "omp cannot be shut in on Orca"})
     # a worktree removal that failed, for a card with no run record: the top-level problems row
     states.failed("t_e0f1a2b3", "worktree remove", "fatal: cannot remove the worktree: busy",
                   "fix what git says, or remove /r/wt/old by hand; muster tries again each quiet window", tries=1)
@@ -199,8 +198,8 @@ def hermes_world(monkeypatch):
     monkeypatch.setattr(config, "standalone", False)
     monkeypatch.setattr(status, "cards", lambda: [{"id": "t_220", "title": "T", "status": "ready", "key": None,
                                                    "block_kind": None, "comments": []}])
-    issue_run("t_220")
-    progress.touch("t_220", "launched", json.dumps({"dir": str(core.intake_dir() / "t_220"), "sha256": "x"}))
+    pipeline_run("t_220", tasks=("done", "pending"), card_too=False)
+    progress.touch("t_220", "launched", json.dumps({"dir": str(runs.run_dir("t_220")), "sha256": "x"}))
     progress.touch("t_220", "tool")
     now = time.time()
     monkeypatch.setattr(launcher, "seen_at", lambda directory, sha: now)
@@ -325,33 +324,10 @@ def test_an_open_question_makes_the_state_asking_without_a_suffix(home):
     assert run["state"] == "asking" and run["text"].startswith("🟡 Your decision: ")
 
 
-def test_a_role_run_is_locked_in_and_the_old_builder_is_not(home):
+def test_a_role_run_is_locked_in(home):
     card(PIPE)
     adhoc_run(PIPE, role="debugger")
-    card(OLD)
-    adhoc_run(OLD)
     assert (one(PIPE)["locked_in"], one(PIPE)["role"]) == (True, "debugger")
-    assert (one(OLD)["locked_in"], one(OLD)["role"]) == (False, None)
-
-
-def test_an_old_builder_run_whose_merge_cleanup_recorded_prints_finished(home):
-    """#501: the row Home reads. No run state, no topic; cleanup recorded the merge."""
-    card(OLD, "done")
-    adhoc_run(OLD)
-    progress.launched(OLD, runs.run_dir(OLD), "x")
-    progress.touch(OLD, "review", "https://github.com/jasonrr/forge/pull/70")
-    assert one(OLD)["state"] != "finished"
-    progress.mark_resolved(OLD, time.time())
-    run = one(OLD)
-    assert (run["run_state"], run["actor"], run["why"]) == (None, None, None)
-    assert (run["state"], run["text"]) == ("finished", "✅ Finished · PR #70 merged")
-
-
-def test_an_issue_run_is_read_from_intake(home):
-    card("t_220")
-    issue_run("t_220")
-    run = one("t_220")
-    assert run["branch"] == "muster/12" and run["locked_in"] is False and run["worktree"] == "/w/muster-12"
 
 
 def test_an_archived_or_unreadable_run_is_left_out(home, capsys):
@@ -376,7 +352,8 @@ def test_decisions_list_and_launch_carry_the_api(home, capsys, monkeypatch):
     out = json.loads(capsys.readouterr().out)
     assert list(out)[0] == "api" and out["api"] == 3
     monkeypatch.setattr(adhoc, "launch_run", lambda *args, **kwargs: {"card": "t_1"})
-    assert cli.standalone(["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b.md"]) == 0
+    assert cli.standalone(["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b.md",
+                           "--role", "coder", "--verify", "x"]) == 0
     assert json.loads(capsys.readouterr().out) == {"api": 3, "card": "t_1"}
 
 
@@ -425,6 +402,7 @@ def test_a_run_that_is_not_covered_has_no_actor(home):
     adhoc_run(OLD)
     run = one(OLD)
     assert run["run_state"] is None and run["actor"] is None and run["why"] is None
+    assert run["state"] == "unread"
 
 def test_a_problem_shows_once_the_sweep_told_it(home, monkeypatch):
     cid = working_run()
@@ -455,13 +433,6 @@ def test_a_told_stuck_session_run_shows_no_problem_but_a_finished_one_does(home,
     now = states.read(cid, states.board())["changed"] + 3601
     states.sweep(now)
     assert "finished for 60 min" in status.snapshot(now)["runs"][0]["problem"]
-
-
-def test_a_full_access_run_has_no_state(home):
-    card(OLD)
-    adhoc_run(OLD)
-    run = one(OLD)
-    assert run["run_state"] is None and run["problem"] is None
 
 
 def test_a_state_check_that_raises_still_returns_the_entry(home, monkeypatch):

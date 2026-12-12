@@ -4,7 +4,6 @@ import sys
 
 from . import config
 
-AGENT_RUN = ("done", "propose", "duplicate")  # hook events the pane agent runs from its shell
 SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to this package
     "tick": ("intake", "tick"),
     "recover": ("intake", "recover"),
@@ -14,7 +13,6 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "cleanup": ("cleanup", "cleanup"),
     "open": ("cleanup", "open_workspace"),
     "recommend": ("decisions", "recommend"),
-    "recommend-design": ("decisions", "recommend_design"),
     "decisions": ("inbox", "main"),
     "card": ("inbox", "card_cmd"),
     "plan": ("pipeline", "check"),
@@ -32,7 +30,7 @@ def setup(parser):
     p.add_argument("--resend", action="store_true")
     p.add_argument("--adopt", action="store_true")
     p.add_argument("--state", help="set the run's stored state: any name for an unread run, the read one otherwise")
-    p = sub.add_parser("launch", help="ad-hoc coding run (no issue)")
+    p = sub.add_parser("launch", help="start a Sandboxed run")
     for flag in ("--cwd", "--title"):
         p.add_argument(flag, required=True)
     p.add_argument("--branch", default=None, help="<feat|fix|chore|deps>/<name>; with --issue it may be left out")
@@ -53,17 +51,13 @@ def setup(parser):
     p.add_argument("--agent", default=None, choices=config.KINDS, help="the agent kind for this run (default: the agent_kind setting)")
 
     p.add_argument("--role", default=None, choices=["coder", "debugger"],
-                   help="wall the agent into this role's contract (muster/roles.py); default: the unwalled builder")
+                   help="wall the agent into this role's contract (muster/roles.py); required with --brief")
     p.add_argument("--verify", default=None,
                    help="with --role coder: the command that must pass, inside the wall, before muster publishes")
     sub.add_parser("flush", help="deliver hook events a pane could not").add_argument(
         "--once", action="store_true", help="standalone: do not flush again half a minute later")
     p = sub.add_parser("hook", help="agent hook entry point; reads the hook payload on stdin")
-    p.add_argument("event", choices=["notification", "prompt", "session-end", "stop", "done", "propose", "permission",
-                                       "duplicate", "ask"])
-    p.add_argument("url", nargs="?", help="done: the pull request URL; propose: the design file; "
-                                          "duplicate: the held report's issue number")
-    p.add_argument("verdict", nargs="?", choices=["same", "different"], help="duplicate: your evaluation")
+    p.add_argument("event", choices=["notification", "prompt", "session-end", "stop", "permission", "ask"])
     p.add_argument("--card", default=None)
     p.add_argument("--orchestrator", action="store_true", help="set by the run's orchestrator session's own hooks")
     sub.add_parser("cleanup", help="close finished workspaces").add_argument("--dry-run", action="store_true")
@@ -79,13 +73,6 @@ def setup(parser):
                    "'Merge triggers: …' and 'After merge: …'")
     p.add_argument("--activation", required=True, help="file with the checked activation handoff; its text is "
                                                          "'none: <why>' when there is nothing to activate")
-    p = sub.add_parser("recommend-design", help="record the coordinator's review of one proposal version")
-    p.add_argument("run_card", metavar="run-card")
-    p.add_argument("--proposal", required=True, help="v<n>:<sha>, as in the design review card's heading")
-    p.add_argument("--choice", required=True, choices=["approve", "revise", "judgment"])
-    p.add_argument("--review", required=True, help="file with the review text")
-    p.add_argument("--feedback", default=None, help="file with the revisions Send back gives the agent (needed for revise)")
-    p.add_argument("--summary", default=None, help="file with the card's short summary; the review stays whole above it")
     sub.add_parser("track", help="make the record of a Full access run for a linked worktree").add_argument(
         "--cwd", required=True)
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
@@ -133,8 +120,6 @@ def standalone(argv=None):
 
 def main(args, ctx):
     is_hook = args.muster_command == "hook"
-    # `done`, `propose` and `duplicate` are run by the pane agent, which must see a failure.
-    failed = 1 if is_hook and args.event in AGENT_RUN else 0
     try:
         config.load_file() if ctx is None else config.load(ctx)
         from . import core
@@ -144,9 +129,9 @@ def main(args, ctx):
         return getattr(importlib.import_module(f"{__package__}.{module}"), fn)(args) or 0
     except config.ConfigError as e:
         print(e, file=sys.stderr)
-        return failed if is_hook else 2  # a hook never fails the agent
+        return 0 if is_hook else 2  # a hook never fails the agent
     except Exception as e:  # noqa: BLE001 — same rule; anything else is a bug, logged not raised
         if not is_hook:
             raise
         print(f"muster hook: {e}", file=sys.stderr)
-        return failed
+        return 0

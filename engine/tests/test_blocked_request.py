@@ -286,11 +286,12 @@ def test_a_failed_stop_with_no_newer_prompt_is_tried_again(note, board, monkeypa
     assert files(runs.run_dir(CARD), "outbox") == []
 
 
-def test_a_failed_design_event_with_a_newer_prompt_stays_queued(board, run1, monkeypatch):  # noqa: F811
-    runs.enqueue(CARD, "design", "Proposal v9", proposal={"version": 9, "sha": "0" * 12})  # no v9.md: fails every try
+def test_a_failed_question_with_a_newer_prompt_stays_queued(board, run1, monkeypatch):  # noqa: F811
+    runs.enqueue(CARD, "notification", "Which?")
     runs.enqueue(CARD, "prompt", "")
+    board["fail"]["create"] = 9  # fails every try
     runs.drain(CARD)
-    assert [n.split("-", 1)[1] for n in files(run1, "outbox")] == ["design.json"]
+    assert [n.split("-", 1)[1] for n in files(run1, "outbox")] == ["notification.json", "prompt.json"]
 
 
 # Issue #171: the note arrives while another wait card is open. A run has one wait card, so the question carries the note.

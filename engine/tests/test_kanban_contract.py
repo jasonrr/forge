@@ -91,7 +91,7 @@ def test_a_second_same_kind_block_routes_to_triage_and_triage_is_a_dead_end(k):
 
 
 def test_a_held_card_blocks_without_a_kind_so_its_later_blocks_still_block(k):
-    """muster.hold: a generic block, an unblock on release, then the run's own needs_input or capability block."""
+    """A generic block, an unblock on release, then the run's own needs_input or capability block."""
     for later in ("needs_input", "capability"):
         card = new(k)["id"]
         k("block", "--", card, "Possible duplicate; not dispatched")
@@ -220,8 +220,8 @@ def test_the_run_ack_reads_event_ids_from_the_board_db_and_cursors_from_notify_l
 
 
 def test_a_comment_and_a_create_body_read_back_whole_from_show_json(k):
-    """events.post_proposal skips a version whose header comment is already on the run card, and a reviewer
-    reads the snapshot from `show --json`: both need comments and the create body back verbatim."""
+    """events.open_wait puts the agent's whole question in the card body, and a reader takes it from `show --json`:
+    comments and the create body must come back verbatim."""
     text = "Proposal v1 0123456789ab for review\n\n## Approach\n--kind=x is text\n" + "x" * 20000
     card = json.loads(k("create", "--body", text, "--json", "--", "title"))["id"]
     k("comment", "--", card, text)

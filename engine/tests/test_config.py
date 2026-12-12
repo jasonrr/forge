@@ -90,19 +90,6 @@ def test_data_dir_honors_hermes_home(tmp_path, monkeypatch):
     assert config.notes_dir() == tmp_path / "plugin-data" / "muster" / "repos"
 
 
-def test_workflow_text_reads_bundled_prompt():
-    lines = config.workflow_text().splitlines()
-    assert lines[0].startswith("1. Bug: reproduce it first")
-    assert sum(1 for line in lines if re.match(r"\d+\. ", line)) == 13
-
-
-def test_workflow_prompt_file_override(tmp_path):
-    f = tmp_path / "w.md"
-    f.write_text("  custom  \n")
-    config.settings["workflow_prompt_file"] = str(f)
-    assert config.workflow_text() == "custom"
-
-
 @pytest.mark.parametrize("prefix", [None, "", 7])
 def test_require_rejects_a_branch_prefix_that_is_not_a_non_empty_string(prefix):
     config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, branch_prefix=prefix)
@@ -113,17 +100,6 @@ def test_require_rejects_a_branch_prefix_that_is_not_a_non_empty_string(prefix):
 def test_setting_keys_avoid_hermes_reserved_roots():
     # ctx.get_config rejects these first segments (hermes_cli/plugins_state.py)
     assert not {"model", "plugins", "security", "settings"} & set(config.DEFAULTS)
-
-
-def test_require_rejects_a_missing_or_empty_workflow_prompt_file(tmp_path):
-    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7)
-    for name, text in (("missing.md", None), ("empty.md", " \n")):
-        path = tmp_path / name
-        if text is not None:
-            path.write_text(text)
-        config.settings["workflow_prompt_file"] = str(path)
-        with pytest.raises(config.ConfigError, match="workflow prompt file missing or empty"):
-            config.require()
 
 
 def test_require_rejects_an_unknown_agent_kind():

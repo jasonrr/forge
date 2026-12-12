@@ -264,7 +264,7 @@ def test_a_design_with_an_issue_is_not_given_its_text(issue):
 
 
 def test_a_run_tied_to_an_issue_pages_as_any_ad_hoc_run_does(issue, monkeypatch):
-    """"issue" marks the old builder's links file to events and bridge: an ad-hoc run's own must not reach them."""
+    """The run's "issue" key does not reach events and bridge: they read an "issue" as another kind of record."""
     p = issue
     seen = []
     monkeypatch.setattr(events, "muster_pages", lambda directory, link, bridged: seen.append(link) or True)

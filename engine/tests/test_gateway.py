@@ -62,7 +62,7 @@ def question(text="Which?", labels=("Alpha", "Beta"), multi=False):
 
 def ask(text="Which?", labels=("Alpha", "Beta"), multi=False, run_card="led1", **fields):
     fields = {"questions": [question(text, labels, multi)], "choices": [list(labels)], "tool": {"name": "AskUserQuestion"},
-              "wait": "w1", "run": {"repo": "o/r", "issue": 7, "branch": "muster/7", "pane": "p1", "kind": "issue"},
+              "wait": "w1", "run": {"repo": "o/r", "issue": 7, "branch": "muster/7", "pane": "p1", "kind": "adhoc"},
               "alive": time.time(), **fields}
     return decisions.create("question", run_card, **fields)
 
@@ -128,7 +128,7 @@ def test_a_poisoned_request_does_not_stop_the_others():
 # -- presenting -------------------------------------------------------------------------------------
 
 def test_an_open_request_is_presented_once(hermes):
-    req = ask(proposal={"version": 2, "sha": "abcdef123456"})
+    req = ask()
     run(gateway.scan())
     run(gateway.scan())
     (msg,) = sent()
@@ -724,7 +724,7 @@ def test_a_silent_hook_stales_the_request():
 def _flush_question(**fields):
     """A question with no heartbeat, as the flush asks it, aged ten minutes."""
     fields = {"questions": [question()], "choices": [["Alpha", "Beta"]], "tool": {"name": "AskUserQuestion"},
-              "run": {"repo": "o/r", "issue": 7, "branch": "muster/7", "pane": "p1", "kind": "issue"}, **fields}
+              "run": {"repo": "o/r", "issue": 7, "branch": "muster/7", "pane": "p1", "kind": "adhoc"}, **fields}
     req = decisions.create("question", "led1", **fields)
     decisions.update(req["id"], created_at=time.time() - 600)
     return req
@@ -929,19 +929,19 @@ def tap_request(kind, status="answered", **fields):
     return req["id"]
 
 
-def test_an_answered_build_feedback_or_design_request_is_executed_on_the_pool_with_this_boot(monkeypatch):
+def test_an_answered_build_or_feedback_request_is_executed_on_the_pool_with_this_boot(monkeypatch):
     calls = []
     monkeypatch.setattr(decisions, "execute", lambda rid, boot="": calls.append((rid, boot, threading.current_thread())))
     q = tap_request("question", "open")
-    b, f, d = tap_request("build"), tap_request("feedback"), tap_request("design")
+    b, f = tap_request("build"), tap_request("feedback")
 
     async def go():
-        for rid in (q, b, f, d):
+        for rid in (q, b, f):
             gateway.on_answered(decisions.load(rid))
-        await until(lambda: len(calls) == 3)
+        await until(lambda: len(calls) == 2)
 
     run(go())
-    assert sorted(c[0] for c in calls) == sorted([b, f, d]) and all(c[1] == gateway.BOOT for c in calls)
+    assert sorted(c[0] for c in calls) == sorted([b, f]) and all(c[1] == gateway.BOOT for c in calls)
     assert all(c[2] is not threading.main_thread() for c in calls)
 
 
@@ -1030,15 +1030,14 @@ def test_the_first_scan_recovers_executing_requests_of_an_older_boot_once(monkey
     mine = tap_request("feedback", "executing", executing_boot=gateway.BOOT)
     pending = tap_request("feedback", "answered")
     asked = tap_request("question", "answered")
-    design = tap_request("design", "executing", executing_boot="older")
 
     async def go():
         await gateway.scan()
         await gateway.scan()
-        await until(lambda: len(rec) == 2 and ex)
+        await until(lambda: rec and ex)
 
     run(go())
-    assert sorted(rec) == sorted([old, design]) and ex == [pending] and mine not in rec + ex and asked not in rec + ex
+    assert rec == [old] and ex == [pending] and mine not in rec + ex and asked not in rec + ex
 
 
 # -- run topics (#24) -----------------------------------------------------------------------------
@@ -1561,7 +1560,6 @@ def test_a_move_to_the_main_chat_must_read_back_there(forum, monkeypatch):
     assert ref["state"] == "fallback" and ref["migrating"] == ["led1"] and ref.get("repaired") is None
 
 
-
 # -- retired runs (issue #28) ---------------------------------------------------------------------
 
 def test_an_archived_run_whose_topic_was_deleted_by_hand_never_gets_a_new_one(forum):
@@ -2009,6 +2007,16 @@ def clock(monkeypatch):
     return t
 
 
+def place(monkeypatch, got):
+    """Feed progress.state the state table's answer, as the gateway reads it from a board."""
+    original = progress.state
+    monkeypatch.setattr(progress, "state", lambda run_card, now, waits, ref, archived, _got=None: original(
+        run_card, now, waits, ref, archived, got=got[0]))
+
+
+WORKING = ("working", "agent", None, {}, 0.0)
+
+
 def at(kind, t, run_card=P):
     path = progress.activity(run_card) / kind
     path.touch()
@@ -2033,31 +2041,37 @@ def mtimes():
     return {p.name: p.stat().st_mtime for p in progress.activity(P).iterdir()}
 
 
-def test_a_confirmed_start_posts_one_status_message_and_a_rescan_posts_nothing(clock):
+def test_a_confirmed_start_posts_one_status_message_and_a_rescan_posts_nothing(clock, monkeypatch):
+    place(monkeypatch, [WORKING])
     launched()
     run(gateway.scan())
     run(gateway.scan())
     [(chat, text, thread)] = statuses()
     assert (chat, thread) == (DM, None)
-    assert text == f"{P}\nStarted {progress.hm(NOW - 60)} · no tool activity yet"
+    assert text == f"{P}\n{progress.WORKING}no tool activity yet"
     assert telegram.T.adapter.edits == []
-    assert progress.load(P)["key"] == "received"
+    assert progress.load(P)["key"] == "working"
 
 
-def test_launch_without_confirmed_receipt_says_so_then_turns_into_received(clock):
+def test_the_move_from_launching_to_working_edits_the_one_status_message(clock, monkeypatch):
+    got = [("launching", "engine", None, {}, 0.0)]
+    place(monkeypatch, got)
     launched(received=False)
     run(gateway.scan())
     assert "waiting for the agent to start" in statuses()[0][1]
-    (config.data_dir() / "intake" / P / "prompt-seen.jsonl").write_text('{"sha256": "sha", "at": 1}\n')
+    got[0] = WORKING
     run(gateway.scan())
-    assert len(statuses()) == 1 and f"started {progress.hm(1)}" in telegram.T.adapter.edits[-1][2].lower()
+    assert len(statuses()) == 1 and "no tool activity yet" in telegram.T.adapter.edits[-1][2]
 
 
-def test_activity_times_age_at_most_every_five_minutes_and_no_edit_moves_them(clock):
+def test_activity_times_age_at_most_every_five_minutes_and_no_edit_moves_them(clock, monkeypatch):
+    got = [("launching", "engine", None, {}, 0.0)]
+    place(monkeypatch, got)
     launched()
     run(gateway.scan())
     at("tool", NOW - 30)
-    run(gateway.scan())  # received -> working: a new state, edited at once
+    got[0] = WORKING
+    run(gateway.scan())  # launching -> working: a new state, edited at once
     assert len(telegram.T.adapter.edits) == 1 and "last activity 0 min ago" in telegram.T.adapter.edits[0][2]
     before = mtimes()
     clock[0] = NOW + 120
@@ -2075,16 +2089,20 @@ def test_activity_times_age_at_most_every_five_minutes_and_no_edit_moves_them(cl
     assert mtimes() == before and len(statuses()) == 1
 
 
-def test_a_question_shows_waiting_at_once_below_nothing_and_its_answer_ends_it(clock):
+def test_a_question_shows_waiting_at_once_below_nothing_and_its_answer_ends_it(clock, monkeypatch):
+    got = [WORKING]
+    place(monkeypatch, got)
     launched()
     run(gateway.scan())
     [status_id] = telegram.T.adapter.note_ids
     req = ask(run_card=P)
+    got[0] = ("asking", "human", None, {}, 0.0)  # the table places a run with an open question at asking
     at("tool", NOW)  # a parallel worker's tool: the question is still open
     run(gateway.scan())
     assert "🟡 Your decision: question · since" in telegram.T.adapter.edits[-1][2]
     assert int(sent()[-1]["mid"]) > int(status_id)  # the question lands below the status message, never above
     decisions.transition(req["id"], ("open",), "done", outcome=decisions.ANSWER_SENT)
+    got[0] = WORKING
     run(gateway.scan())
     [*_, last] = [text for _, mid, text in telegram.T.adapter.edits if mid == status_id]  # not the question's own edit
     assert "Your decision" not in last and "last activity" in last
@@ -2231,23 +2249,6 @@ def test_a_remade_topic_gets_one_new_status_message(forum, monkeypatch):
     assert [where for _, _, where in statuses(forum.adapter)].count(new) == 1
 
 
-TG_PLAN = "# Design v2\n\nDrop the cache.\n\n## Builder plan\n\n1. Delete cache.py.\n"
-
-
-def tg_design(run_card="led1"):
-    from muster import events
-    events.proposals(run_card).mkdir(parents=True, exist_ok=True)
-    (events.proposals(run_card) / "v2.md").write_text(TG_PLAN)
-    pin = {"version": 2, "sha": __import__("hashlib").sha256(TG_PLAN.encode()).hexdigest()[:12]}
-    labels = ["Approve design v2", "Send back with these revisions", "Leave pending"]
-    return decisions.create("design", run_card, run={"repo": "o/r", "issue": 7, "branch": "b", "title": "Fix it"},
-                            proposal=pin, review="Full review. " * 400, summary="Approve: small and right.",
-                            feedback=None, actions=["approve", "send-back", "nothing"], choices=[labels],
-                            questions=[{"text": "**🟡 Design v2 · Fix it**\n**Coordinator recommends approving it.**"
-                                                "\n\nApprove: small and right.", "header": "Design", "multi": False,
-                                        "options": [{"label": x, "description": ""} for x in labels]}])
-
-
 def test_telegram_attaches_a_reviews_whole_text_once_above_a_plain_text_card(hermes, monkeypatch):
     review = "Paragraph. " * 800  # longer than one Telegram message
     labels = ["Merge PR (recommended)", "Leave PR open"]
@@ -2273,144 +2274,6 @@ def test_telegram_attaches_a_reviews_whole_text_once_above_a_plain_text_card(her
     telegram.release(req["id"])
 
 
-def test_telegram_attaches_a_design_and_its_review_in_the_runs_topic(hermes, forum, monkeypatch):
-    thread = opened(forum)
-    req = tg_design()
-    run(gateway.scan())
-    docs = telegram.T.adapter.documents
-    assert [(d["filename"], d["thread"]) for d in docs] == [("fix-it-design-v2-review.md", thread),
-                                                             ("fix-it-design-v2.md", thread)]
-    assert docs[1]["text"] == TG_PLAN and docs[0]["text"] == "Full review. " * 400
-    assert sent()[-1]["thread"] == thread
-    assert sent()[-1]["text"].endswith("Full review and design: the Markdown files above.")
-    assert decisions.load(req["id"])["detail"] == {"platform": "telegram", "thread": thread,
-                                                   "files": ["fix-it-design-v2-review.md", "fix-it-design-v2.md"]}
-    telegram.release(req["id"])
-    monkeypatch.setattr(gateway, "S", gateway.State())  # a restart in the same topic: the card again, no file again
-    monkeypatch.setattr(gateway, "BOOT", "boot2")
-    run(gateway.scan())
-    assert len(docs) == 2 and sent()[-1]["thread"] == thread
-    assert sent()[-1]["text"].endswith("Full review and design: the Markdown files above.")
-    telegram.release(req["id"])
-
-
-def test_telegram_says_a_failed_document_and_a_restart_sends_only_the_missing_one(hermes, monkeypatch):
-    req = tg_design()
-    telegram.T.adapter.documents = []
-    real = telegram.T.adapter._send_local_file
-
-    async def second_fails(*a, **kw):  # the review arrives, the design is refused
-        telegram.T.adapter.fail_documents = len(telegram.T.adapter.documents)
-        return await real(*a, **kw)
-
-    monkeypatch.setattr(telegram.T.adapter, "_send_local_file", second_fails)
-    run(gateway.scan())
-    assert [d["filename"] for d in telegram.T.adapter.documents] == ["fix-it-design-v2-review.md"]
-    assert sent()[-1]["text"].endswith("⚠️ Full review and design could not be attached (Request Entity Too Large). "
-                                       "Ask Coordinator in this thread for it.")
-    monkeypatch.setattr(telegram.T.adapter, "_send_local_file", real)
-    telegram.release(req["id"])  # the first boot's prompt dies with it
-    monkeypatch.setattr(gateway, "S", gateway.State())  # a restart presents the card again
-    monkeypatch.setattr(gateway, "BOOT", "boot2")
-    run(gateway.scan())
-    assert [d["filename"] for d in telegram.T.adapter.documents] == ["fix-it-design-v2-review.md",
-                                                                     "fix-it-design-v2.md"]  # only the missing one
-    assert sent()[-1]["text"].endswith("Full review and design: the Markdown files above.")
-    assert "failed" not in decisions.load(req["id"])["detail"]
-    telegram.release(req["id"])
-
-
-def test_telegram_never_lets_a_local_write_failure_hide_the_card(hermes, monkeypatch):
-    tg_design()
-
-    def full(*a, **kw):
-        raise OSError(28, "No space left on device")
-
-    monkeypatch.setattr(telegram.Path, "write_text", full)
-    run(gateway.scan())
-    assert not telegram.T.adapter.documents
-    assert sent()[-1]["text"].endswith("⚠️ Full review and design could not be attached (OSError on the gateway host). "
-                                       "Ask Coordinator in this thread for it.")
-
-
-def test_telegram_sends_a_file_a_crash_left_unsent(hermes, monkeypatch):
-    req = tg_design()
-    decisions.update(req["id"], detail={"platform": "telegram", "files": ["fix-it-design-v2-review.md"], "pending": True})
-    run(gateway.scan())  # a boot that died after the first file
-    assert [d["filename"] for d in telegram.T.adapter.documents] == ["fix-it-design-v2.md"]
-    assert decisions.load(req["id"])["detail"] == {"platform": "telegram", "thread": None,
-                                                   "files": ["fix-it-design-v2-review.md", "fix-it-design-v2.md"]}
-    telegram.release(req["id"])
-
-
-def test_telegram_shows_an_upload_error_redacted(hermes, monkeypatch):
-    tg_design()
-
-    async def refused(label, path, chat_id, reply_to, metadata, media_key, build_kwargs, on_error):
-        return await on_error(RuntimeError("POST https://api.telegram.org/bot123456:AAH-SECRET/sendDocument failed"))
-
-    monkeypatch.setattr(telegram.T.adapter, "_send_local_file", refused)
-    run(gateway.scan())
-    assert "AAH-SECRET" not in sent()[-1]["text"] and "api.telegram.org/bot*/sendDocument" in sent()[-1]["text"]
-
-
-def test_telegram_hides_a_secret_hermes_does_not_know_in_an_upload_error(hermes, monkeypatch):
-    tg_design()
-
-    async def refused(label, path, chat_id, reply_to, metadata, media_key, build_kwargs, on_error):
-        return await on_error(RuntimeError("proxy http://muster:hunter2@proxy.example refused"))
-
-    monkeypatch.setattr(telegram.T.adapter, "_send_local_file", refused)
-    run(gateway.scan())
-    assert "hunter2" not in sent()[-1]["text"] and "http://muster:[redacted]@proxy.example" in sent()[-1]["text"]
-
-
-def test_telegram_does_not_reread_the_design_once_every_file_arrived(hermes, monkeypatch):
-    from muster import events
-    req = tg_design()
-    run(gateway.scan())
-    (events.proposals("led1") / "v2.md").write_text("edited after delivery")
-    telegram.release(req["id"])
-    monkeypatch.setattr(gateway, "S", gateway.State())
-    monkeypatch.setattr(gateway, "BOOT", "boot2")
-    run(gateway.scan())
-    assert len(telegram.T.adapter.documents) == 2 and "failed" not in decisions.load(req["id"])["detail"]
-    assert sent()[-1]["text"].endswith("Full review and design: the Markdown files above.")
-    telegram.release(req["id"])
-
-
-def test_telegram_keeps_the_detail_message_of_a_request_made_before_documents(hermes):
-    req = tg_design()
-    decisions.update(req["id"], detail={"platform": "telegram", "id": "77"})
-    run(gateway.scan())
-    assert not telegram.T.adapter.documents and sent()[-1]["text"].endswith("Full text: the message above.")
-
-
-def test_telegram_points_the_approval_at_the_review_and_a_restart_never_brings_it_back(hermes, monkeypatch):
-    pin = {"version": 2, "sha": "abcdef012345"}
-    q = ask(questions=[{"text": "Implement design v2?", "header": "Approval", "multi": False,
-                        "options": [{"label": "Approve", "description": ""}]}], choices=[["Approve"]], proposal=pin)
-    run(gateway.scan())
-    (asked,) = sent()
-    labels = ["Approve design v2 (recommended)", "Leave pending"]
-    d = decisions.create("design", "led1", run={"repo": "o/r", "issue": 7}, proposal=pin, review="Fine.",
-                         actions=["approve", "nothing"], choices=[labels],
-                         questions=[{"text": "**Design v2 · Issue #7**\n\nFine.", "header": "Design", "multi": False,
-                                     "options": [{"label": x, "description": ""} for x in labels]}])
-    run(gateway.scan())
-    assert (asked["mid"], "Design v2 ready · decide on Coordinator's review below.") in [
-        (mid, text) for _, mid, text in telegram.T.adapter.edits]
-    assert [m["cid"] for m in sent()] == [asked["cid"], f"mu{d['id']}q0"]
-    telegram.release(q["id"])
-    telegram.release(d["id"])
-    monkeypatch.setattr(gateway, "S", gateway.State())  # a restart
-    telegram.T = telegram.State()
-    telegram.T.adapter = fh.Adapter()
-    monkeypatch.setattr(gateway, "BOOT", "boot2")
-    run(gateway.scan())
-    assert [m["cid"] for m in sent()] == [f"mu{d['id']}q0"]  # the review again; the covered question stays retired
-
-
 def test_telegram_attaches_nothing_to_a_build_card_that_shows_its_whole_review(hermes):
     labels = ["Merge PR #9", "Leave PR open"]
     req = decisions.create("build", "led1", run={"repo": "o/r", "issue": 7, "branch": "b", "title": "Fix it"},
@@ -2421,60 +2284,6 @@ def test_telegram_attaches_nothing_to_a_build_card_that_shows_its_whole_review(h
     run(gateway.scan())
     assert not telegram.T.adapter.documents and "detail" not in decisions.load(req["id"])
     assert "the message above" not in sent()[-1]["text"] and "Markdown files" not in sent()[-1]["text"]
-    telegram.release(req["id"])
-
-
-def recreated(forum):
-    """The run's topic is deleted and remade (as test_a_deleted_topic_then_an_agent_prompt_lands_in_a_new_topic):
-    the open requests are presented again in the new topic. Returns (old, new)."""
-    old = conversation.load("led1")["thread_id"]
-    forum.bot.deleted.add(int(old))
-    q = ask()
-    tick(forum, 0)
-    update = fh.update(42, GROUP_CHAT, data=f"cl:mu{q['id']}q0:0", thread=None, mid=forum.adapter.sent[-1]["mid"])
-    with pytest.raises(fh.ApplicationHandlerStop):
-        run(telegram.guard(update, None))
-    tick(forum, 0, n=3)
-    new = conversation.load("led1")["thread_id"]
-    assert new != old and conversation.load("led1")["repaired"] == new
-    return old, new
-
-
-@pytest.mark.parametrize("partial", [False, True], ids=["complete", "partial"])
-def test_telegram_sends_the_files_again_in_a_recreated_topic(forum, monkeypatch, partial):
-    old = opened(forum, cards=["led1"])
-    req = tg_design()
-    if partial:  # the design was refused before the topic went
-        forum.adapter.fail_documents = 0
-        real = forum.adapter._send_local_file
-
-        async def second_fails(*a, **kw):
-            forum.adapter.fail_documents = len(forum.adapter.documents)
-            return await real(*a, **kw)
-
-        monkeypatch.setattr(forum.adapter, "_send_local_file", second_fails)
-    tick(forum, 0)
-    assert {d["thread"] for d in forum.adapter.documents} == {old}
-    if partial:
-        monkeypatch.setattr(forum.adapter, "_send_local_file", real)
-    before = len(forum.adapter.documents)
-    _, new = recreated(forum)
-    here = [d["filename"] for d in forum.adapter.documents[before:] if d["thread"] == new]
-    assert here == ["fix-it-design-v2-review.md", "fix-it-design-v2.md"]  # both, in the topic the card is in
-    card = [s for s in forum.adapter.sent if s["thread"] == new and s["cid"] == f"mu{req['id']}q0"][-1]
-    assert card["text"].endswith("Full review and design: the Markdown files above.")
-    assert decisions.load(req["id"])["detail"]["thread"] == new
-    telegram.release(req["id"])
-
-
-def test_telegram_says_files_it_could_not_send_to_a_recreated_topic(forum):
-    opened(forum, cards=["led1"])
-    req = tg_design()
-    tick(forum, 0)
-    forum.adapter.fail_documents = 2
-    _, new = recreated(forum)
-    card = [s for s in forum.adapter.sent if s["thread"] == new and s["cid"] == f"mu{req['id']}q0"][-1]
-    assert "could not be attached" in card["text"] and "the Markdown files above" not in card["text"]
     telegram.release(req["id"])
 
 

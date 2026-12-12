@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def register(ctx):
-    from .muster import cli, gateway, hold
+    from .muster import cli, gateway
 
     root = Path(__file__).resolve().parent
     ctx.register_cli_command(
@@ -20,15 +20,6 @@ def register(ctx):
                        description="Severities, verdicts, the finding shape and the probe-log rule every review uses.")
     ctx.register_skill("design", root / "prompts" / "standards" / "design.md",
                        description="How to write a design with the human: questions in rounds with a recommended answer, the cut test, the file's four sections, who approves.")
-    hold.CTX = ctx  # ctx.llm: the duplicate check before an automatic approval launches
-    if hasattr(ctx, "register_auxiliary_task"):
-        try:
-            ctx.register_auxiliary_task(
-                hold.TASK, display_name="muster duplicate check",
-                description="Judges whether a new error issue reports the same incident as a run already under way; "
-                            "a cheap model is enough")
-        except Exception as error:  # noqa: BLE001 - never stop the plugin loading: the check then fails open
-            print(f"muster: auxiliary task {hold.TASK} not registered: {error}")
     gateway.setup(ctx)  # the configured channel's surfaces; config loads lazily, when Hermes connects the adapter
     if hasattr(ctx, "register_hook"):
         ctx.register_hook("pre_gateway_dispatch", gateway.on_dispatch)

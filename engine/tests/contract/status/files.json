@@ -39,20 +39,20 @@
       "worktree": "/Users/j/.herdr/worktrees/forge/fix-lens-cap",
       "multiplexer": "herdr-core",
       "agent": "claude",
-      "locked_in": false,
-      "role": null,
-      "state": "launched",
-      "text": "Dispatched 14:00 · waiting for the agent to start",
+      "locked_in": true,
+      "role": "coder",
+      "state": "working",
+      "text": "Working · no tool activity yet",
       "step": null,
       "tasks": null,
       "pr": null,
       "title": "Lens cap",
       "updated_at": 1764424800,
       "release": null,
-      "run_state": null,
+      "run_state": "working",
       "problem": null,
-      "actor": null,
-      "why": null,
+      "actor": "session",
+      "why": "an agent is working",
       "kind": "sandboxed",
       "reply": false,
       "problems": [],
@@ -105,7 +105,9 @@
       "release": null
     }
   ],
-  "reviews": [],
+  "reviews": [
+    {"kind": "start-needed", "run_card": "t_5eed0001", "card": "t_5eed0001", "repo": "o/r", "issue": 541, "title": "Fix the label parser", "reason": "omp cannot be shut in on Orca"}
+  ],
   "blocked": [
     {"card": "t_5e6f7a8b", "title": "Lens cap", "block_kind": "capability", "reason": "launch failed at pane: no window"}
   ],

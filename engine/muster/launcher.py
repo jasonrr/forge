@@ -228,23 +228,6 @@ def seen(directory, sha, since=0):
     return seen_at(directory, sha, since) is not None
 
 
-def other_prompt_since(directory, at, sha):
-    """True when the hook saw a prompt at or after `at` (epoch seconds) that is not the one with this sha256."""
-    from . import events  # lazy: events imports launcher at the top of the module
-    events.drain(directory)  # a shut-in pi or omp role's prompt arrives as a file: every wait for evidence takes it
-    path = Path(directory) / "prompt-seen.jsonl"
-    if not path.is_file():
-        return False
-    for line in path.read_text().splitlines():
-        try:
-            record = json.loads(line)
-            if record.get("at", 0) >= at and sha not in (record.get("sha256"), record.get("inner")):
-                return True
-        except (ValueError, AttributeError):
-            continue
-    return False
-
-
 def seen_at(directory, sha, since=0):
     """When the UserPromptSubmit hook first saw this prompt at or after `since` (its record's `at`), or None."""
     path = Path(directory) / "prompt-seen.jsonl"

@@ -24,13 +24,12 @@ should exist.
 
 Many repositories do not have a complete engineering process written down. Muster therefore supplies
 a default workflow: design approval, implementation planning, test-first development and independent
-reviews. The builder also uses repository guidance, including project-specific review lenses when
+reviews. The agent also uses repository guidance, including project-specific review lenses when
 present. Today's design is a hybrid, not a repository-only process.
 
 The intended direction is to make it easy for a repository to take ownership of more of that workflow
 through its own instructions or configuration. There is no general repository-level delegation setting
-today. Muster's existing `workflow_prompt_file` setting replaces the builder workflow for the configured
-installation; it is not automatic discovery of a process in each repository.
+today. A role's prompt in `engine/prompts/` holds the workflow; it is not automatic discovery of a process in each repository.
 
 Muster's core instructions should increasingly focus on the human-facing layer: when to surface a
 question, how to explain what is happening, what decision is needed and what each choice will do.
@@ -64,14 +63,14 @@ There are separate identity boundaries:
 
 - **Starting issue work:** Muster checks who applied the approving label. Only the configured human,
   or a bot explicitly allowed under an automatic-approval rule, can authorize that route.
-- **Builder access:** by default the builder uses your `gh` login. Set `gh_config_dir` to give it a
+- **Agent access:** by default the agent uses your `gh` login. Set `gh_config_dir` to give it a
   separate GitHub identity. That identity's repository access and GitHub's applicable permission and
   branch rules constrain operations made with those credentials. You choose how restrictive to make it.
 - **Merging:** Muster's merge path uses your own `gh` login after your explicit decision, not the
-  builder's configured bot login.
+  agent's configured bot login.
 
-A restricted builder identity is a useful access control, but it does not isolate the local agent.
-The builder runs as your operating-system user and is not sandboxed; other accessible credentials or
+A restricted agent identity is a useful access control, but it does not isolate the local agent.
+A Full access agent runs as your operating-system user and is not sandboxed; other accessible credentials or
 local resources remain relevant. Prompt instructions are not permission enforcement, and repository
 instructions alone cannot guarantee that every checkout follows a process. Use appropriate GitHub
 rules, credential restrictions and execution isolation where those guarantees are required.

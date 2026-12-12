@@ -27,7 +27,6 @@ config_schema:
   coordinator_name: {type: str, default: Coordinator, description: "The Hermes agent's name in muster's messages (\"Ella is reviewing\")"}
   gh_config_dir: {type: str, default: "", description: Optional GH_CONFIG_DIR for a bot login used by gh/git in the pane}
   notes_dir: {type: str, default: "", description: Per-repo production notes; empty = plugin-data/muster/repos}
-  workflow_prompt_file: {type: str, default: "", description: Replaces prompts/builder-workflow.md in every brief}
   worktrees: {type: str, default: "~/.herdr/worktrees"}
   srt_bin: {type: str, default: srt, description: "Anthropic sandbox-runtime CLI used by role runs (muster launch --role)"}
   sandbox_reads: {type: list, default: [], description: "Extra paths every role may read; the home folder is unreadable otherwise"}

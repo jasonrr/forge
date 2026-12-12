@@ -5,13 +5,13 @@ import time
 
 import pytest
 
-from muster import core, progress, runs
+from muster import adhoc, core, decisions, progress, runs, states
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import CARD, PR, board, fire, run1  # noqa: F401 - board, run1: fixtures
 
 
 def state():
-    return progress.state(CARD, time.time(), [], None, False)[0].rsplit(":", 1)[0]
+    return (states.stored(CARD) or {}).get("name")
 
 
 @pytest.fixture
@@ -25,33 +25,40 @@ def note(board, coder, monkeypatch):  # noqa: F811 - board, coder: fixtures
     for kind, ago in (("stop", 100), ("review", 90), ("recommended", 80), ("prompt", 60), ("revision", 60), ("tool", 30)):
         progress.touch(CARD, kind)
         os.utime(progress.activity(CARD) / kind, (time.time() - ago,) * 2)
-    assert state() == "revision"
+    states.write_state(CARD, name="revising", since=time.time(), count=3, next=None)  # the run the sent-back coder is in
+    assert state() == "revising"
     return coder["tree"] / "BLOCKED.md"
 
 
 def test_a_coder_blocked_on_a_revision_needs_the_human_until_it_works_again(note, monkeypatch):
     note.write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
-    assert state() == "waiting:blocked"
+    assert state() == "asking"
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # the human answered in the pane
-    assert state() == "revision"
+    runs.flush()
+    assert state() == "revising"
 
 
 def test_a_revision_that_ended_with_no_note_reads_revision_until_it_is_reviewed(note, monkeypatch):
     fire(monkeypatch, "stop")
-    assert state() == "revision"  # the stop is saved, and muster has not handled it yet
+    assert state() == "revising"  # the stop is saved, and muster has not handled it yet
     runs.drain(CARD)
-    assert state() == "revision"  # handled, and not published
+    assert state() == "revising"  # handled, and not published
+
+
+def blocked(*status):
+    return [r for r in decisions.for_run_card(CARD, "question")
+            if r["questions"][0]["header"] == adhoc.BLOCKED_HEADER and (not status or r["status"] in status)]
 
 
 def test_another_kinds_open_wait_card_is_not_a_block(note, monkeypatch):
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
     wait = runs.wait_card(runs.run_dir(CARD))
-    assert wait and state() == "revision"
+    assert wait and blocked() == []  # a question of the agent's is no blocked note: the human is not asked about one
     note.write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
-    assert state() == "waiting:blocked"
+    assert state() == "asking" and len(blocked("open")) == 1
     note.unlink()
     flush_stop(monkeypatch)
-    assert runs.wait_card(runs.run_dir(CARD)) == wait and state() == "revision"
+    assert runs.wait_card(runs.run_dir(CARD)) == wait  # the other kind's card is not closed by the note going

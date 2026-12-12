@@ -15,7 +15,7 @@ import pytest
 
 from muster import adhoc, cli, config, core, decisions, events, multiplexers, runs, status, track
 from tests.test_events import ns
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import board, clone, srt  # noqa: F401 - fixtures
 from tests.test_track_merge import Gh as MergeGh
 from tests.test_track_sessions import QUESTION
 
@@ -204,7 +204,7 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
     assert runs.load(card)["retired"]["reason"] == "worktree gone"
 
 
-def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, clone, tmp_path, monkeypatch, capsys):  # noqa: F811
+def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, clone, srt, tmp_path, monkeypatch, capsys):  # noqa: F811
     sim = core.run
     real = tmp_path / "real"
     main, wt = real / "clone", real / "wt"
@@ -222,7 +222,7 @@ def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, 
     assert got["state"] == "ended" and got["actor"] is None
     SEEN.add("ended")
 
-    launched = adhoc.launch_run(clone["path"], "feat/y", "Fix the thing", clone["brief"])
+    launched = adhoc.launch_run(clone["path"], "feat/y", "Fix the thing", clone["brief"], role="coder", verify="true")
     assert runs.load(card)["retired"]["reason"] == "a Sandboxed run took the branch"
     monkeypatch.setattr(status, "cards", lambda comments=True: [
         {"id": c, "title": "T", "status": s, "key": None, "block_kind": None, "comments": []}

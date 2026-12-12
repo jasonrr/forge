@@ -7,8 +7,21 @@ import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
+import muster.states as states
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, PR, block_text, board, calls, fire, review_cards, revised, run1, sent_back  # noqa: F401 - board, revised, run1: fixtures
+from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
+    CARD,
+    PR,
+    block_text,
+    board,
+    board_database,
+    calls,
+    fire,
+    review_cards,
+    revised,
+    run1,
+    sent_back,
+)
 
 
 def closed_then_flushed(board):
@@ -38,7 +51,8 @@ def test_an_agent_still_at_work_is_left_to_its_own_stop(revised):
     assert review_cards(revised) == {}
 
 
-def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends(revised):
+def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends(revised, monkeypatch):
+    board_database(revised, monkeypatch)
     revised["agent"], revised["head"] = "idle", "old"  # the head that was sent back
     closed_then_flushed(revised)
     before = len(revised["calls"])
@@ -46,7 +60,8 @@ def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_i
     assert [c for c in revised["calls"][before:] if c[0] not in ("git", "herdr")] == [] and review_cards(revised) == {}
 
 
-def test_a_run_never_sent_back_is_not_looked_at(board, run1):
+def test_a_run_never_sent_back_is_not_looked_at(board, run1, monkeypatch):
+    board_database(board, monkeypatch)
     board["cards"][CARD], board["prs"], board["agent"] = "done", [PR], "idle"
     closed_then_flushed(board)
     before = len(board["calls"])
@@ -116,10 +131,12 @@ def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
     assert token not in block_text(board, "t_wait1")
 
 
-def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised):
+def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised, monkeypatch):
+    board_database(revised, monkeypatch)
     revised["agent"] = "idle"
     closed_then_flushed(revised)  # the review card is made
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
+    monkeypatch.setattr(states, "settle", lambda card, cards: None)  # that request is made by hand: stored and read differ
     before = len(revised["calls"])
     runs.flush()
     assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {"t_wait1": "done"}
@@ -266,7 +283,7 @@ def test_a_finished_revision_closes_its_stalled_wait_card_with_no_prompt(revised
         assert revised["cards"][wait] == "blocked"
         revised["head"] = f"new{n}"
         revised["prs"] = [{**PR, "headRefOid": f"new{n}"}]
-        fire(monkeypatch, "stop") if by == "stop" else runs.flush()
+        flush_stop(monkeypatch) if by == "stop" else runs.flush()
         assert revised["cards"][wait] == "archived", by
 
 
@@ -286,18 +303,6 @@ def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeyp
     ended(board, "MERGED", time.time() + 5)
     runs.flush()
     assert board["cards"]["t_wait1"] == "blocked"
-
-
-def test_a_closed_pull_request_closes_the_idle_page_once(board, run1, monkeypatch):
-    board["agent"] = "idle"
-    monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
-    runs.flush()
-    runs.flush()
-    assert board["cards"]["t_wait1"] == "blocked"
-    ended(board, "CLOSED", time.time() + 5)
-    for _ in range(4):
-        runs.flush()
-    assert review_cards(board) == {"t_wait1": "archived"}
 
 
 def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeypatch):

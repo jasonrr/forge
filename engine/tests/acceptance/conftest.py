@@ -22,7 +22,7 @@ import pytest
 from tests.acceptance.gate import DISPLAY  # the display the suite runs with, which the gate checks production has
 
 if os.environ.get("MUSTER_ACCEPTANCE") != "1":  # the ordinary suite never shows a green run that skipped these
-    collect_ignore_glob = ["test_lifecycle.py", "test_preflight.py", "test_kit.py"]
+    collect_ignore_glob = ["test_preflight.py", "test_kit.py"]
 
 REPO = Path(__file__).resolve().parents[2]
 SHIM = REPO / "tests" / "acceptance" / "shim"
@@ -53,7 +53,6 @@ class Rig:
     llm: object
     gw: object = None
     server: object = None
-    held: list = field(default_factory=list)  # the builder's held PermissionRequest hooks, killed at teardown
     started: float = field(default_factory=time.monotonic)
 
     @property
@@ -294,9 +293,6 @@ def pytest_runtest_makereport(item, call):
 
 
 def stop(rig):
-    for held in rig.held:
-        held.kill()
-        held.wait()
     if rig.gw:
         rig.gw.stop()  # SIGTERM, then SIGKILL, to the gateway's whole process group
     rig.llm.stop()

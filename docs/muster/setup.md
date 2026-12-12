@@ -111,7 +111,7 @@ or malformed.
 | `approver_login` | (required) | The GitHub login allowed to approve work. Compared case-insensitively; `approver_id` is what authorizes. |
 | `approver_id` | (required) | That account's numeric GitHub id (`gh api user --jq .id`), unquoted. A login can be renamed; an id cannot. |
 | `label` | `agent-ready` | The label that authorizes work when the approver applies it. |
-| `bug_label` | `bug` | Issues with this label are briefed as bugs; all others as features. |
+| `bug_label` | `bug` | A labelled issue with this label starts a bug run; any other labelled issue gets a "design needed" row. |
 | `auto_approvers` | `[]` | Bots allowed to start work on their own issues. See [automatic approvals](#automatic-approvals). |
 | `repos` | (required) | A list of `owner/name` (cloned at `clone_root/<name>`) or `owner/name=/abs/clone/path`. Add `@base` to name the base branch (`you/app@develop`, `you/site=/srv/site@master`). See [base branch](#base-branch). |
 | `clone_root` | `~/Code` | Where clones live when an entry gives no path. |
@@ -120,8 +120,9 @@ or malformed.
 
 With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi or omp on herdr-core), a labelled bug starts a debugger run and any
 other labelled issue waits for a design you write with the coordinator; see
-[issue runs](reference.md#issue-runs). Both need `srt` (see [roles](#roles)). Without it the issue's card is
-blocked and says so.
+[labelled issues](reference.md#labelled-issues). Both need `srt` (see [roles](#roles)). When the agent kind cannot be shut
+in on your multiplexer, nothing starts and the issue gets a "start needed" row. When `srt` is missing, the run
+does not start and the issue's card is blocked with the reason.
 
 ### The agent and the board
 
@@ -136,7 +137,6 @@ blocked and says so.
 | `button_hints` | `true` | `false` drops the "What each button does" list and the input hints from decision cards. The recommendation, the feedback, the reason and the deploy line always stay. |
 | `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. That login must be able to push to every repository muster publishes to: a plan, design or coder launch is refused when it cannot. It must also be able to open issues and comment on them: findings not fixed at a task's round limit go into an issue. |
 | `notes_dir` | `""` | Where [production notes](#production-notes) live. Empty means `$HERMES_HOME/plugin-data/muster/repos`. |
-| `workflow_prompt_file` | `""` | A non-empty file that replaces [`prompts/builder-workflow.md`](../../engine/prompts/builder-workflow.md) in every brief. |
 
 ### Codex, pi and omp
 
@@ -157,7 +157,7 @@ blocked and says so.
   - There is no per-tool list (Codex has none): the role's tool list is ignored, and the profile is the wall.
   - The agent's shell does not put the worktree's `.venv/bin` and `node_modules/.bin` first on `PATH`, so the brief tells the agent to run them by path.
   - The verify command and `role_prepare` still run in `srt`, so a Codex role needs the same `srt` setup as a Claude one.
-- **pi and omp roles** (`--role`, `--plan`, `--design`, `--bug`): on herdr-core only. The herdr TUI starts the agent itself and cannot wrap it (https://github.com/jasonrr/forge/issues/105). Orca's view of an agent under srt is not measured yet (https://github.com/jasonrr/forge/issues/104). Both refuse these roles before any card, and a labelled issue on those multiplexers goes to the old builder.
+- **pi and omp roles** (`--role`, `--plan`, `--design`, `--bug`): on herdr-core only. The herdr TUI starts the agent itself and cannot wrap it (https://github.com/jasonrr/forge/issues/105). Orca's view of an agent under srt is not measured yet (https://github.com/jasonrr/forge/issues/104). Both refuse these roles before any card, and a labelled issue on those multiplexers gets a "start needed" row.
   - The agent runs whole inside `srt`: `srt --settings <run>/settings-N.srt.json -- <pi or omp, as found on PATH> …`. The settings are the role's contract, plus: the session's own agent directory (writable; muster copies its `pi_events.ts` there and the agent loads that copy), the harness's install (readable; for omp also `~/.omp/natives`), a terminal (`allowPty`), and `role_agent_domains` as the only hosts.
   - `role_agent_domains` (default empty) names the model API hosts, for example `api.openai.com`, `api.anthropic.com` or `openrouter.ai`, with no wildcards. With it empty, a pi or omp role is refused before any card.
   - The role's model must be `provider/model` (`--model`, `agent_model`, `reviewer_model` or `model_names`, for example `sonnet=openai/gpt-5.4-mini`), because your own pi or omp settings do not load in a role. A claude or codex role refuses such a name when it comes from `reviewer_model` or `model_names`; one typed with `--model` (a Bedrock ARN, say) is used as typed. A `--bug` or `--design` run needs all three model names mapped.
@@ -200,8 +200,8 @@ Set `operating_profile` in the Hermes desktop app: Settings, pick the profile, P
 - **A profile name** confirms it. Any other name, or an unknown one, stops Muster before it does anything, and
   the error names both profiles. That covers every `hermes muster` command and hook, and in the gateway the
   connect hook, every tap and every typed reply.
-  - Hook events a running agent fires while the setting is wrong are lost, not queued. Its `done`,
-    `propose` and `duplicate` commands fail visibly.
+  - Hook events a running agent fires while the setting is wrong are lost, not queued. Its `hook` commands
+    fail visibly.
   - Fix the setting promptly. Clearing it brings nothing back.
 
 The setting checks the profile that already runs Muster. **It never moves Muster to another profile.** Saving it
@@ -367,7 +367,7 @@ hold:
 
 1. A clean verdict from a branch review that ran every lens. The run is a pipeline run, the review reported no p1 and
    no p2, nothing was skipped, and the pull request is still at the commit the pipeline finished at. A sent-back
-   revision, a small job and a run of the old builder are never clean. A run with findings not fixed at a task's round
+   revision, and a small job are never clean. A run with findings not fixed at a task's round
    limit is not clean either: it waits for a tap.
 2. Green checks. GitHub's merge state is clean and every check on the head has passed. Branch protection is never
    bypassed.
@@ -537,17 +537,14 @@ control.
 Not available standalone:
 
 - Telegram and Slack, and run topics. `notify_topics` is ignored.
-- The duplicate check. Every run launches without it, including an `auto_approvers` launch.
 
 ## Production notes
 
-Each repository can have a note at `<notes_dir>/<owner>__<repo>.md`, for example `you__app.md`. It goes
-into every brief for that repository, issue or ad-hoc, and your Hermes agent reads it to say what a merge
-triggers. Cover where production runs, how to read its config and logs, the tools and read-only credentials
-the work needs, and what the builder must not touch. Also cover activation, which the builder's handoff and
-your agent's check build on: what a merge triggers (often nothing), how a merged change is installed or
-deployed, how to check it is live, and how to roll it back. Without a note, the brief tells the builder to
-ask. You (or your agent) edit the note; the builder only reads it. See
+Each repository can have a note at `<notes_dir>/<owner>__<repo>.md`, for example `you__app.md`. No brief carries
+it. Only your Hermes agent (the coordinator) reads it, when it reviews a build, to say what a merge triggers. Cover
+where production runs, how to read its config and logs, what a merge triggers (often nothing), how a merged change
+is installed or deployed, how to check it is live, and how to roll it back. Without a note, the coordinator says the
+consequence of a merge is unknown. You (or your agent) edit the note. See
 [activation after merge](reference.md#activation-after-merge).
 
 ## Automatic approvals
@@ -566,14 +563,5 @@ auto_approvers:
 automatically when the bot opened it in one of those repositories and the bot made the newest event for
 both `label` and the entry's own label. Entries are tried in order. These runs are briefed as bugs, and
 the brief and card say the bot approved them, not you.
-
-Before an automatic approval launches, Muster asks a model whether it duplicates a live run (see
-[duplicate reports](reference.md#duplicate-reports)). Muster does not pick that model. To use a cheap one:
-
-```yaml
-auxiliary:
-  muster_dedupe:
-    model: <a cheap model your provider offers>
-```
 
 Next: [connect your chat](channels.md).

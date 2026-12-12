@@ -8,8 +8,8 @@ files backend, no chat channel). It then asks two things:
 2. the failing command ran fewer than 10 times, or the row of 1 exists. A retry with a notice is fine; a silent retry
    for ever is the fault.
 
-The pass is runs.flush for a run, cleanup.cleanup (five minutes apart, as cron runs it) for a worktree, and intake.tick
-for a hold. The passes run back to back: a state's own time limit (states.STATES, 10 min or more) never passes here.
+The pass is runs.flush for a run, cleanup.cleanup (five minutes apart, as cron runs it) for a worktree. The passes run
+back to back: a state's own time limit (states.STATES, 10 min or more) never passes here.
 A probe that shows a fault is xfail(strict, raises=AssertionError): it fails the day the fault is fixed. Its setup is
 in a fixture, so a broken setup is an error and never reads as the fault.
 
@@ -27,8 +27,6 @@ What each probe saw, in 10 passes:
   Each failure is only logged.
 - orphan, open-agent: the state check posts its notice card once. That card is "done", and status lists no done notice.
   The orphan has no run.json and the open agent's run card is archived, so status has no run row for either.
-- hold reminder: the read-back of each reminder card fails once. The next tick finds that card by its key. It is
-  blocked, so status shows it as a blocked row.
 
 | probe                                   | result | issue                                     |
 |-----------------------------------------|--------|-------------------------------------------|
@@ -40,7 +38,6 @@ What each probe saw, in 10 passes:
 | test_herdr_core_worktree_removal_fails  | holds  | new                                       |
 | test_orphan_notice_in_standalone        | holds  | new (the orphan itself is #380)           |
 | test_open_agent_notice_in_standalone    | holds  | new                                       |
-| test_hold_reminder_read_back_fails      | holds  | none                                      |
 
 Fixed by docs/decisions/2026-12-11-a-failure-that-repeats-tells-the-human.md: seen() also reads the top-level problems list of status.
 The conclude probe's note above was wrong: its old setup never reached publish.ready (0 calls); its fixture now checks
@@ -60,7 +57,6 @@ import muster.runs as runs
 import muster.states as states
 import muster.status as status
 from tests.test_cleanup_herdr_core import world  # noqa: F401 - fixture
-from tests.test_hold import fake  # noqa: F401 - fixture
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_design import dz, env, planned  # noqa: F401 - dz, env are fixtures
 from tests.test_pipeline_loop import findings, pipe, settle, state, to_review  # noqa: F401 - pipe is a fixture
@@ -358,45 +354,3 @@ def test_open_agent_row_does_not_flap(open_agent, monkeypatch):
     states.record_problem(card, "open-agent", "x", key=f"state:{card}:open-agent")
     states.sweep(now=time.time() + 10)
     assert rows(card, "open-agent")
-
-
-# -- a hold reminder whose read-back fails ---------------------------------------------------------------------------------
-
-@pytest.fixture
-def holding(request, monkeypatch):
-    """test_hold's incident on the files backend: #494 and #495 are held as duplicates of #493, and 24 h on each hold
-    posts its one reminder. The read-back of a reminder card (kanban show) fails each time."""
-    import muster.hold as hold
-    import muster.intake as intake
-    from tests.test_hold import tick
-
-    monkeypatch.setattr(intake, "sandboxed", lambda: False)  # test_hold's old_route: the old builder
-    fake = request.getfixturevalue("fake")
-    made, real = {}, core.kanban  # the reminder's idempotency key -> the card ids its creates returned
-    fake.readback = Fails("database is locked", "kanban show")
-
-    def kanban(*args):
-        if args[0] == "show" and any(args[1] in ids for ids in made.values()):
-            return fake.readback()
-        out = real(*args)
-        if args[0] == "create" and (key := args[args.index("--idempotency-key") + 1]).startswith("muster-hold-reminder:"):
-            made.setdefault(key, set()).add(json.loads(out)["id"])
-        return out
-    monkeypatch.setattr(core, "kanban", kanban)
-    fake.tick, fake.reminders = tick, made
-    fake.tick()
-    # 24 h later: the hold reminds whether #493's agent is gone or only silent (its launch in the fake world can go
-    # either way), so every later tick has a reminder to post
-    later = hold.clock() + hold.REMIND_AFTER
-    monkeypatch.setattr(hold, "clock", lambda: later)
-    return fake
-
-
-def test_hold_reminder_read_back_fails(holding):
-    for _ in range(FLUSHES):
-        holding.tick()
-    assert holding.readback.calls >= 1  # a reminder was posted and its read-back failed
-    assert holding.reminders and all(len(ids) == 1 for ids in holding.reminders.values()), holding.reminders  # one each
-    for ids in holding.reminders.values():
-        told(next(iter(ids)), "This is the only reminder", holding.readback.calls)
-

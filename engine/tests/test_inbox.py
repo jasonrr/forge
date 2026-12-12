@@ -7,9 +7,7 @@ import types
 
 import pytest
 
-from muster import cli, config, core, decisions, events, files_backend, inbox, runs
-
-PROPOSAL = {"version": 1, "sha": "a" * 12}
+from muster import cli, config, core, decisions, files_backend, inbox, runs
 
 
 @pytest.fixture
@@ -186,29 +184,6 @@ def test_answering_twice_says_so(home, capsys):
     assert decisions.load(rid)["answer"] == {"Which db?": "pg"}
 
 
-def test_a_design_card_without_a_request_is_a_review_until_one_exists(home, capsys, monkeypatch):
-    monkeypatch.setattr(events, "versions", lambda run_card: [1])
-    made = card(f"design:t_1:v1:{PROPOSAL['sha']}", "done")
-    reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert reviews == [{"kind": "design", "run_card": "t_1", "proposal": f"v1:{PROPOSAL['sha']}", "card": made["id"]}]
-    decisions.create("design", "t_1", proposal=PROPOSAL)
-    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
-
-
-def test_a_superseded_design_card_is_not_a_review(home, capsys, monkeypatch):
-    monkeypatch.setattr(events, "versions", lambda run_card: [1, 2])
-    card(f"design:t_1:v1:{PROPOSAL['sha']}", "done")
-    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
-
-
-def test_a_design_the_builder_was_asked_directly_is_not_a_review(home, capsys, monkeypatch):
-    monkeypatch.setattr(events, "versions", lambda run_card: [1])
-    card(f"design:t_1:v1:{PROPOSAL['sha']}", "done")
-    rid = question(proposal=PROPOSAL)["id"]
-    decisions.transition(rid, ("open",), "answered", answer={})
-    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
-
-
 def test_a_finished_run_without_a_build_request_is_a_review(home, capsys):
     made = card("run", "done")
     (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
@@ -242,6 +217,24 @@ def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys)
                                               if line.startswith("Next:"))
     (config.data_dir() / "runs" / "t_1").mkdir(parents=True)
     (config.data_dir() / "runs" / "t_1" / "run.json").write_text("{}")
+    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
+
+
+START = {"card": "t_2", "repo": "o/r", "issue": 541, "title": "Fix the parser", "event": 9,
+         "reason": "omp cannot be shut in on Orca"}
+
+
+def test_a_start_needed_record_is_listed_as_a_row(home, capsys):
+    core.save_json(core.intake_dir() / "t_2" / "start-needed.json", START)
+    reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
+    assert reviews == [{"kind": "start-needed", "run_card": "t_2", "card": "t_2", "repo": "o/r", "issue": 541,
+                        "title": "Fix the parser", "reason": "omp cannot be shut in on Orca"}]
+
+
+def test_a_start_needed_record_whose_issue_a_live_run_names_is_not_listed(home, capsys):
+    core.save_json(core.intake_dir() / "t_2" / "start-needed.json", START)
+    made = card("run:o/r:fix/x")
+    core.save_json(config.data_dir() / "runs" / made["id"] / "run.json", {"repo": "o/r", "issue": 541})
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
@@ -322,85 +315,6 @@ def test_rerunning_a_two_question_answer_fills_the_missing_slot(home, capsys):
     assert decisions.load(rid)["answer"] == {"Which db?": "pg", "Which cache?": "sqlite"}
 
 
-def approval(proposal=PROPOSAL):
-    from muster import claude
-
-    rid = question(proposal=proposal)["id"]
-    req = decisions.load(rid)
-    decisions.update(rid, questions=[{**req["questions"][0], "header": claude.APPROVAL}])
-    return rid
-
-
-def test_an_approval_a_design_request_covers_is_hidden_and_refused(home, capsys):
-    rid = approval()
-    assert [r["id"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]] == [rid]
-    decisions.create("design", "t_1", proposal=PROPOSAL)
-    assert rid not in [r["id"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]]
-    code, _, err = run(capsys, "decisions", "answer", rid, "--choice", "pg")
-    assert code == 2 and "design request" in err and decisions.load(rid)["status"] == "open"
-
-
-def test_a_covered_approval_is_left_out_and_the_other_questions_are_answered(home, capsys):
-    """Issue 95: Approval, then two more; the design request decides the Approval, the channel answers the rest."""
-    rid = approval()
-    qs = decisions.load(rid)["questions"]
-    decisions.update(rid, questions=qs + [{**qs[0], "header": "DB", "text": "Which cache?"},
-                                          {**qs[0], "header": "DB", "text": "Which queue?"}],
-                     choices=[["pg", "sqlite"]] * 3)
-    design = decisions.create("design", "t_1", proposal=PROPOSAL)["id"]
-    listed = {r["id"]: r for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]}
-    item = listed[rid]
-    assert [q["text"] for q in item["questions"]] == ["Which cache?", "Which queue?"] and len(item["choices"]) == 2
-    assert design in item["note"]
-    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite")[0] == 0
-    req = decisions.load(rid)
-    assert req["status"] == "open" and set(req["partial"]) == {"1", "2"}  # the Approval waits for the design request
-    assert [r["id"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]] == [design]
-    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "pg", "--choice", "pg")[0] == 2
-
-
-def three(at):
-    """An approval question with its Approval at index `at` of three."""
-    rid = approval()
-    q = decisions.load(rid)["questions"][0]
-    other = [{**q, "header": "DB", "text": t} for t in ("Which cache?", "Which queue?")]
-    decisions.update(rid, questions=other[:at] + [q] + other[at:], choices=[["pg", "sqlite"]] * 3)
-    return rid
-
-
-def listed(capsys):
-    return {r["id"]: r for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]}
-
-
-@pytest.mark.parametrize("at", [1, 2])
-def test_a_covered_approval_in_any_position_is_left_out(home, capsys, at):
-    rid = three(at)
-    design = decisions.create("design", "t_1", proposal=PROPOSAL)["id"]
-    item = listed(capsys)[rid]
-    assert [q["text"] for q in item["questions"]] == ["Which cache?", "Which queue?"] and design in item["note"]
-    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite")[0] == 0
-    req = decisions.load(rid)
-    others = [n for n in range(3) if n != at]
-    assert req["status"] == "open" and req["partial"] == dict(zip(map(str, others), [["pg", [0]], ["sqlite", [1]]]))
-
-
-def test_after_the_design_is_decided_only_the_unanswered_slots_are_listed_and_answered_once(home, capsys):
-    rid = three(0)
-    design = decisions.create("design", "t_1", proposal=PROPOSAL)["id"]
-    decisions.transition(design, ("open",), "answered", answer={"action": "approve"})
-    decisions.transition(design, ("answered",), "executing", intent={"reply": "Approve", "question": rid})
-    decisions.answer_part(rid, 0, ["Approve", None], 3, lambda parts: {})  # what decisions._give does
-    item = listed(capsys)[rid]
-    assert [q["text"] for q in item["questions"]] == ["Which cache?", "Which queue?"] and len(item["choices"]) == 2
-    assert run(capsys, "decisions", "answer", rid, "--choice", "pg")[0] == 2  # one per unanswered question
-    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite", "--choice", "pg")[0] == 2
-    assert decisions.load(rid)["status"] == "open" and "note" not in item  # the design is decided: nothing hides a slot
-    assert run(capsys, "decisions", "answer", rid, "--choice", "pg", "--choice", "sqlite")[0] == 0
-    req = decisions.load(rid)
-    assert req["status"] == "answered" and [a["step"] for a in req["audit"]].count("answered") == 1
-    assert req["answer"] == {"Which db?": "Approve", "Which cache?": "pg", "Which queue?": "sqlite"}
-
-
 def test_a_slot_answered_meanwhile_is_reported_not_sent(home, capsys, monkeypatch):
     rid = two_questions()
     real = decisions.answer_part
@@ -415,9 +329,9 @@ def test_a_slot_answered_meanwhile_is_reported_not_sent(home, capsys, monkeypatc
     assert decisions.load(rid)["answer"] == {"Which db?": "sqlite", "Which cache?": "pg"}
 
 
-def test_a_malformed_design_key_or_corrupt_run_record_does_not_break_list(home, capsys):
-    card("design:t_1:vx:abc", "done")
-    card("design:short", "done")
+def test_a_malformed_review_key_or_corrupt_run_record_does_not_break_list(home, capsys):
+    card("review:t_1", "done")
+    card("design:t_1:v1:abc", "done")  # a design review card of an older muster: not listed
     made = card("run", "done")
     (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
     (config.data_dir() / "runs" / made["id"] / "run.json").write_text("{not json")
@@ -516,15 +430,6 @@ def test_sweep_does_not_recover_a_request_that_finished_since_the_snapshot(home,
     monkeypatch.setattr(decisions, "open_requests", lambda: [snapshot])
     monkeypatch.setattr(decisions, "recover", lambda req: pytest.fail("recovered a finished request"))
     inbox.sweep()
-
-
-def test_sweep_settles_an_executing_design(home, monkeypatch):
-    rid = decisions.create("design", "t_1", proposal=PROPOSAL)["id"]
-    decisions.transition(rid, ("open",), "executing", executing_boot="cli:1")
-    seen = []
-    monkeypatch.setattr(decisions, "settle_design", lambda req: seen.append(req["id"]))
-    inbox.sweep()
-    assert seen == [rid]
 
 
 def test_sweep_goes_on_after_a_request_raises(home, monkeypatch):

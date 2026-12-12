@@ -78,7 +78,7 @@ export function planTasks(planText, prBody) {
   return out;
 }
 
-const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision", "deploying"]);
+const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "review", "revision", "deploying"]);
 // A run the engine's state table covers says itself who must act (status key actor): nothing else decides for it.
 export const covered = (r) => !!r && typeof r.runState === "string" && r.runState !== "";
 const ACTS = new Set(["engine", "session", "agent", "coordinator", "nobody"]); // someone other than the human is at work; "nobody": in progress, and no one acts now (a Full access run that is idle or quiet)
@@ -201,7 +201,7 @@ export function runs(status, backend) {
     checks: str(q.checks?.result), // what GitHub's checks said at the engine's last reading: "passed", "running", or why not. Its time is left out: it changes with each reading
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
   }));
-  const needed = list(status.reviews).filter((v) => v?.kind === "design-needed" && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "" }));
+  const needed = list(status.reviews).filter((v) => (v?.kind === "design-needed" || v?.kind === "start-needed") && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, kind: v.kind, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "", reason: str(v.reason) ?? "" }));
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
   return { ok: true, runs: rs, requests: qs, needed, problems };
 }
@@ -354,7 +354,9 @@ export function nextStep(t) {
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start" } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
 export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });
-export const designStep = (it) => ({ label: "Write the design", task: { skill: "brainstorm", args: designArgs(it.needed.issue) } });
+export const designStep = (it) => it.needed.kind === "start-needed"
+  ? { label: "Start it with Full access", task: { skill: "start", args: `#${it.needed.issue} --build-with full-access` } } // no --mode: the repository's dev-loop file names the mode
+  : { label: "Write the design", task: { skill: "brainstorm", args: designArgs(it.needed.issue) } };
 
 const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : path + "/");
 
@@ -567,7 +569,7 @@ export const askKey = (open, card, rows) => (!open || open === "rail" || !card |
 // key: a track's is its machine + worktree (or PR url), never its lane, so Home's selection stays on a track that changes lane.
 export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
-  if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta("needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
+  if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta(it.needed.kind === "start-needed" ? (it.needed.reason || "no Sandboxed run can start") : "needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
   if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), url: null };
   if (lane === "planned") {
     const i = it.issue;
