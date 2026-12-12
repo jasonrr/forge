@@ -252,3 +252,15 @@ test("Pause comes back after the minute while the step's agent works in a place 
   const b = (await app(GET("/track", at))).body;
   assert.ok(b.includes("Started") && pauses(b));
 });
+
+test("a broken Hermes is judged by the repository of the row, not by the one Home shows (#545)", async () => {
+  for (const [clone, opened] of [["/r/forge", 0], ["/r/other", 1]]) {
+    const { f, app } = setup();
+    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+    f.core.refreshHome = async () => {};
+    f.core.repos.push({ root: "/r/other", on: null, error: null, data: { ...f.core.repos[0].data, worktrees: [{ path: "/r/other", branch: "main", main: true }], docs: {}, prs: [], drafts: [] } });
+    f.core.loadMuster = async () => { f.store.get("forge.muster.").hermes = { ok: true, error: "plugin off", runs: [{ card: "h1", backend: "hermes", state: "working", branch: "feat/y", clone }], requests: [] }; };
+    await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/other", branch: "feat/x", step }));
+    assert.equal(f.opened.length, opened, clone);
+  }
+});

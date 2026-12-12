@@ -97,13 +97,13 @@ export function createApp({ core, A, auto = true, script }) {
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   const reload = () => core.loadMuster(null, call, true);
-  // What Pause and a step read before an agent starts in a worktree. Gives why it must not start, or null.
+  // Why Pause or a step must start no agent after that read of the engine, or null.
   // A run can own the worktree since the last read, so a failed read stops the tap: the last good data may not show that run. No engine here is no failure.
   // Hermes stops a tap only where its last good read had a run in this repository: its plugin can be off for good, and it must not hold back all other work.
-  const unread = async (root) => {
-    await A.look();
-    const ok = (await reload()) !== false, e = A.cache.get(MUSTER), lost = !!e?.files?.error || (!!e?.hermes?.error && (e.hermes.runs ?? []).some((r) => !r.clone || r.clone === root));
-    return ok && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
+  // root: the repository of the row, which can be another than the one Home shows. Call it after look() and reload(); read: what reload() gave.
+  const unread = (read, root) => {
+    const e = A.cache.get(MUSTER), lost = !!e?.files?.error || (!!e?.hermes?.error && (e.hermes.runs ?? []).some((r) => !r.clone || r.clone === root));
+    return read !== false && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
   };
   // The skill works on the branch the folder is on now. Git says which: the loaded data can be as old as the page.
   const moved = async (it, branch) => {
@@ -143,10 +143,11 @@ export function createApp({ core, A, auto = true, script }) {
       return { status: 200, body };
     }
     if (method === "POST" && path === "/pause") return act(async () => {
-      const no = await unread(hereOf(form)?.root);
-      if (no) return gone(no);
+      await A.look(); const read = await reload(); // a run can own the worktree since the last read
       const row = trackOf(hereOf(form), form.get("track"))?.row, it = row?.item;
       if (!it || !pausable(it)) return gone("That track cannot be paused now.");
+      const no = unread(read, it.root);
+      if (no) return gone(no);
       if (started(tapKey(row), "pause")) return gone("That was started already.");
       const other = await moved(it, form.get("branch") ?? "");
       if (other) return gone(other);
@@ -225,14 +226,15 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
-      const no = await unread(hereOf(form)?.root);
-      if (no) return gone(no);
+      await A.look(); const read = await reload(); // a run can own the worktree since the last read
       const here = hereOf(form), lanes = core.homeLanes(here).lanes;
       const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
       const now = row && actOf(lane, row, { here, up: A.up(), started });
       if (!now?.post) return gone("That row has no step to start now.");
       if (now.label !== form.get("step")) return gone(`This row changed. It now shows “${now.label}”. Nothing ran.`);
-      const it = row.item, other = it.path ? await moved(it, form.get("branch") ?? "") : null;
+      const it = row.item, no = unread(read, it.root);
+      if (no) return gone(no);
+      const other = it.path ? await moved(it, form.get("branch") ?? "") : null;
       if (other) return gone(other);
       let folder, p;
       if (it.needed) { folder = it.root; p = core.openAgent(it.root, designStep(it).task, { on: null }); }

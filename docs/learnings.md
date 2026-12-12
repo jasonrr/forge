@@ -886,3 +886,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A page part read through `cachedGh` outside `refreshHome` → Refresh clears `force` before that part is read, so it stays old; a new lazy read needs its own forced read in `/refresh`.
 - A row copied to a new page brings the phone rule that hides its small text → look at the page at phone width; no test sees it.
 - `gh` can print `hint:` lines on stderr → a body read with stderr merged and then written back puts them in the pull request; read with `2>/dev/null`.
+
+## web-home-track-page-faults (PR #546, 2026-12-12)
+
+- A web Home tap checked against the repository its form names (`repo`) → Home draws rows of every repository, so the check reads the wrong one; after the row is found, use the row's own `root`.
+- An agent list that could not be read passed on as an empty list → "no agents" frees a button while its agent still works; a failed read is null, and the last list stays.
