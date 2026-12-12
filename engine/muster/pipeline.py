@@ -2293,10 +2293,19 @@ def heard(run, state, choices):
     or LOST at two flushes in a row); a ready one with no Stop hook and no answer file is taken as done after
     IDLE_AFTER with no tool in it."""
     card, asking, rec = run["card"], state["asking"], state.get("orchestrator")
+    answer = orchestrator_dir(run) / f"answer-{asking['n']}.json"
     try:
         if rec is None or asking["at"] is None:  # a crash between "asking saved" and its put: ask again
             return ask_orchestrator(run, state)
         if asking["at"] and time.time() - asking["at"] > ORCH_MAX:
+            if os.path.lexists(answer):  # the machine slept: it answered, and nothing looked until now
+                with contextlib.suppress(*runs.ERRORS):  # unread: it stays open, and its answer is used all the same
+                    agent = multiplexers.of(rec).agent(rec["pane"])
+                    rec["open"] = (agent is not None and agent.get("agent") == core.kind_of(rec)
+                                   and agent.get("agent_status") not in multiplexers.READY)
+                    save(card, state)
+                got, why = read_answer(answer, choices)
+                return ("answer", got) if got else ("unusable", f"its answer file cannot be used: {why}")
             return "failed", f"it did not answer in {ORCH_MAX // 60} minutes"
         ensure_sessions(run, state)  # delivers a first prompt a crash cut
         agent = multiplexers.of(rec).agent(rec["pane"])
@@ -2316,7 +2325,6 @@ def heard(run, state, choices):
             rec["lost"] = now
             save(card, state)
         return "wait", None
-    answer = orchestrator_dir(run) / f"answer-{asking['n']}.json"
     seen = progress.mtimes(card)
     if seen.get("stop", 0) < asking["at"] and not os.path.lexists(answer):
         if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > asking["idle_since"]:

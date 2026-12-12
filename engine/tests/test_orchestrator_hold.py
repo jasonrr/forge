@@ -190,6 +190,47 @@ def test_heard_gives_up_after_orch_max(auto):
     assert heard(auto) == ("failed", "it did not answer in 10 minutes")
 
 
+@pytest.mark.parametrize("session", ["idle", "working", "gone"])
+def test_heard_reads_an_answer_that_is_there_after_orch_max(auto, session):
+    """The machine slept past the limit. Whatever the session does now, its answer is used, and not asked for again."""
+    stopped(auto)
+    answers(auto, 1, choice="Skip", reason="done already")
+    s = state(auto)
+    s["asking"]["at"] -= pipeline.ORCH_MAX + 1
+    steps.save(auto["card"], s)
+    if session == "gone":
+        auto["world"].agents.pop(orch(auto)["pane"])
+    else:
+        auto["world"].agents[orch(auto)["pane"]]["agent_status"] = session
+    got, a = heard(auto)
+    assert got == "answer" and a["choice"] == "Skip" and a["reason"] == "done already"
+    assert orch(auto)["open"] is (session == "working")  # only a session at work has its Stop still to come
+
+
+def test_heard_reads_a_late_answer_when_its_session_cannot_be_read(auto, monkeypatch):
+    stopped(auto)
+    answers(auto, 1, choice="Skip", reason="done already")
+    s = state(auto)
+    s["asking"]["at"] -= pipeline.ORCH_MAX + 1
+    steps.save(auto["card"], s)
+
+    def unread(rec):
+        raise core.CommandError("the multiplexer is down")
+    monkeypatch.setattr(pipeline.multiplexers, "of", unread)
+    assert heard(auto)[0] == "answer"
+    assert state(auto)["asking"]["failed"] == 0
+
+
+def test_heard_says_why_a_late_answer_cannot_be_used(auto):
+    stopped(auto)
+    answers(auto, 1, choice="Dance")
+    s = state(auto)
+    s["asking"]["at"] -= pipeline.ORCH_MAX + 1
+    steps.save(auto["card"], s)
+    got, why = heard(auto)
+    assert got == "unusable" and "is not one of the choices" in why
+
+
 def test_a_dialog_in_its_pane_hands_the_question_up_and_keeps_the_pane(auto):
     stopped(auto)
     auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "blocked"
