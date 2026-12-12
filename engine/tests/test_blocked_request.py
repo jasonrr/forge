@@ -9,7 +9,7 @@ import pytest
 from muster import adhoc, core, decisions, events, gateway, progress, runs, states, status
 from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, board, calls, run1  # noqa: F401 - board, run1: fixtures
+from tests.test_runs import CARD, board, calls, files, fire, run1  # noqa: F401 - board, run1: fixtures
 
 NOTE = ("Doing: the parser\nStuck on: two readers disagree\n"
         "Need: pick one: A) keep both, B) drop the old, C) ask upstream\n")
@@ -97,7 +97,6 @@ def test_an_answer_the_pane_cannot_take_asks_again_with_the_reason(board, coder,
 
 def test_a_run_that_left_asking_another_way_keeps_no_request(board, coder, monkeypatch):
     asked(board, coder, monkeypatch)
-    from tests.test_runs import fire
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # the human typed in the pane
     runs.flush()
     assert states.stored(CARD)["name"] == "working" and [r["status"] for r in blocked()] == ["stale"]
@@ -237,3 +236,141 @@ def test_a_sent_back_coder_in_yolo_mode_still_asks_the_human(note, monkeypatch):
     flush_stop(monkeypatch)
     [req] = blocked("open")
     assert not req.get("holder")
+
+
+def revising(pipeline):
+    """The sent-back coder of the note fixture, stored as revising; a finished pipeline run's coder when pipeline is true."""
+    with_launch()
+    if pipeline:
+        core.save_json(runs.run_dir(CARD) / "run.json", {**runs.load(CARD), "pipeline": True})
+    states.write_state(CARD, name="revising", since=time.time(), count=3, next=None)
+    runs.drain(CARD)  # nothing is queued: conftest's look sees the revision before a test changes it
+
+
+def wait_cards(board):  # noqa: F811 - board: the fixture's value
+    return [s for c, s in board["cards"].items() if c.startswith("t_wait")]
+
+
+BOTH = pytest.mark.parametrize("pipeline", [False, True], ids=["small-job", "pipeline"])
+
+
+@BOTH
+def test_a_failed_stop_with_a_newer_prompt_opens_no_late_card(note, board, monkeypatch, pipeline):  # noqa: F811
+    """#171: the human answered in the pane, so the old stop must not say "blocked" at the next flush."""
+    revising(pipeline)
+    note.write_text(NOTE)
+    fire(monkeypatch, "stop")
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
+    board["fail"]["create"] = 1
+    runs.drain(CARD)
+    assert board["fail"]["create"] == 0  # the stop did fail
+    assert files(runs.run_dir(CARD), "outbox") == [] and states.stored(CARD)["name"] == "revising"
+    runs.flush()
+    runs.flush()
+    assert wait_cards(board) == [] and states.stored(CARD)["name"] == "revising" and blocked("open") == []
+    assert "stop: dropped, a newer prompt shows the agent works again" in runs.log_path().read_text()
+
+
+@BOTH
+def test_a_failed_stop_with_no_newer_prompt_is_tried_again(note, board, monkeypatch, pipeline):  # noqa: F811
+    revising(pipeline)
+    note.write_text(NOTE)
+    runs.enqueue(CARD, "prompt", "")  # older than the stop: no reason to drop it
+    fire(monkeypatch, "stop")
+    board["fail"]["create"] = 1
+    runs.drain(CARD)
+    assert board["fail"]["create"] == 0 and wait_cards(board) == []
+    assert [n.split("-", 1)[1] for n in files(runs.run_dir(CARD), "outbox")] == ["stop.json"]
+    runs.drain(CARD)
+    assert wait_cards(board) == ["blocked"] and states.stored(CARD)["name"] == "asking"
+    assert files(runs.run_dir(CARD), "outbox") == []
+
+
+def test_a_failed_design_event_with_a_newer_prompt_stays_queued(board, run1, monkeypatch):  # noqa: F811
+    runs.enqueue(CARD, "design", "Proposal v9", proposal={"version": 9, "sha": "0" * 12})  # no v9.md: fails every try
+    runs.enqueue(CARD, "prompt", "")
+    runs.drain(CARD)
+    assert [n.split("-", 1)[1] for n in files(run1, "outbox")] == ["design.json"]
+
+
+# Issue #171: the note arrives while another wait card is open. A run has one wait card, so the question carries the note.
+
+@pytest.fixture(params=[False, True], ids=["small-job", "pipeline"])
+def behind(request, note, board, monkeypatch):  # noqa: F811 - note, board: fixtures
+    """The open Blocked request of a sent-back coder whose stop found another wait card open."""
+    revising(request.param)
+    events.open_wait(runs.run_dir(CARD), adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
+                     f"{CARD}:conflicts:x")  # as conflicts.tell opens it: no move
+    other = runs.wait_card(runs.run_dir(CARD))
+    note.write_text(NOTE)
+    flush_stop(monkeypatch)
+    assert runs.pending(CARD) == [] and runs.wait_card(runs.run_dir(CARD)) == other and wait_cards(board) == ["blocked"]
+    assert states.stored(CARD)["name"] == "asking"
+    [req] = blocked("open")
+    return req
+
+
+def test_a_note_behind_another_wait_card_reaches_the_human_whole(behind):
+    text = behind["questions"][0]["text"]
+    assert behind["held"] and not behind.get("holder") and all(line in text for line in NOTE.splitlines())
+    runs.flush()  # never two
+    assert [r["id"] for r in blocked()] == [behind["id"]] and runs.load(CARD)["blocked_request"]
+
+
+def test_a_typed_answer_behind_another_wait_card_resumes_the_revision(behind, board, note, monkeypatch):  # noqa: F811
+    sent = []
+
+    def pane_takes(rid, run, text, since=0):  # the pane's prompt hook marks the typed words, as the real one does
+        sent.append(text)
+        progress.touch(CARD, "prompt")
+        os.utime(progress.activity(CARD) / "prompt", (time.time() + 5,) * 2)
+    monkeypatch.setattr(decisions, "type_prompt", pane_takes)
+    answer(behind, "Take A")
+    runs.flush()
+    assert sent == ["Take A"] and states.stored(CARD)["name"] == "revising" and wait_cards(board) == ["archived"]
+    assert [(r["status"], r["outcome"]) for r in blocked()] == [("done", adhoc.SENT)]
+    assert "blocked_request" not in runs.load(CARD)
+
+
+def test_stop_the_run_behind_another_wait_card_archives_the_run(behind, board, typed):  # noqa: F811
+    answer(behind, "Stop the run")
+    runs.flush()
+    assert typed == [] and states.stored(CARD)["name"] == "gone"
+    assert board["cards"][CARD] == "archived" and wait_cards(board) == ["archived"]
+    assert [(r["status"], r["outcome"]) for r in blocked()] == [("done", adhoc.STOPPED)]
+
+
+def test_a_prompt_in_the_pane_behind_another_wait_card_answers_the_note(behind, board, typed, monkeypatch):  # noqa: F811
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # its hook ends the question, and saves the prompt
+    runs.flush()  # not runs.drain: the flush looks at the question before it delivers the prompt
+    assert states.stored(CARD)["name"] == "revising" and wait_cards(board) == ["archived"]
+    runs.flush()
+    assert [r["status"] for r in blocked()] == ["stale"] and typed == [] and "blocked_request" not in runs.load(CARD)
+
+
+def test_a_finished_pipelines_prompt_leaves_another_wait_card_open_when_no_note_asks(note, board, monkeypatch):  # noqa: F811
+    revising(True)
+    events.open_wait(runs.run_dir(CARD), adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
+                     f"{CARD}:conflicts:x")
+    states.write_state(CARD, name="asking")  # the records read asking while the card is open
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
+    runs.drain(CARD)
+    assert wait_cards(board) == ["blocked"] and states.stored(CARD)["name"] == "asking"
+
+
+def test_a_question_that_was_not_saved_makes_a_prompt_close_no_other_card(note, board, monkeypatch):  # noqa: F811
+    """The mark is set before the move that makes the request. The move fails, so the mark stays with no request."""
+    revising(True)
+    events.open_wait(runs.run_dir(CARD), adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
+                     f"{CARD}:conflicts:x")
+    note.write_text(NOTE)
+    fire(monkeypatch, "stop")
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
+
+    def fails(*a, **k):
+        raise OSError("disk full")
+    with monkeypatch.context() as broken:
+        broken.setattr(decisions, "create", fails)
+        runs.drain(CARD)
+    assert runs.load(CARD)["blocked_request"] and blocked() == [] and runs.pending(CARD) == []
+    assert wait_cards(board) == ["blocked"] and states.stored(CARD)["name"] == "revising"

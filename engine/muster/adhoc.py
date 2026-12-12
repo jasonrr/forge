@@ -184,8 +184,9 @@ def wait_says(directory, *phrases):
 def close_note_wait(run, directory, event, always=False):
     """Closes the open wait card when a blocked note (issue 161) or a stalled revision (issue 167) opened it, or always.
 
-    Cut test: a prompt closes any wait, but a finished pipeline's prompt closes none, and a block cleared by a later
-    turn sends no prompt it would be closed by. That wait would stay open, and its marker swallows the next block.
+    Cut test: a prompt closes any wait, but a finished pipeline's prompt closes none unless its coder's Blocked request is
+    open (deliver), and a block cleared by a later turn sends no prompt it would be closed by. That wait would stay
+    open, and its marker swallows the next block.
     The card's own block text says whose it is, so nothing is kept here and a retry decides the same way. A
     question's wait is not the note's, so a turn end does not close it."""
     notes = (STALLED, note_text(run["role"])) if run.get("role") else (STALLED,)
@@ -250,8 +251,15 @@ def deliver(run, entry):
         events.review(card, entry["proposal"], run.get("title"))
         return None  # wake only: Hermes retries the wake itself, and there is no ping to ack
     if event == "prompt":
-        # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened.
-        close_note_wait(run, directory, event, always=not run.get("pipeline"))
+        # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened. With no marker
+        # there is no card to own: a stop that failed to open one still left a revision asking (issue #171). When
+        # the run asks with a Blocked request, the prompt answers the note, whatever card is open, as a typed answer does
+        # (answer_blocked). An open request is no test: the prompt's own hook ended it already (bridge.settle). The mark
+        # alone is none either: a move that failed leaves it, and the stored state is then not asking. Both are read from
+        # the disk, as a stop of this same drain may have changed them.
+        asks = runs.load(card).get("blocked_request") and (states.stored(card) or {}).get("name") == "asking"
+        close_note_wait(run, directory, event,
+                        always=not run.get("pipeline") or not (directory / core.WAIT_KIND).exists() or bool(asks))
         return None
     clear_dead_claim(directory)
     if event == "notification":
@@ -662,8 +670,9 @@ def mark_blocked(card, on):
 
 def with_blocked_request(run, args, names):
     """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
-    open or answered. Checked here, not in the effect: a replayed move makes a request with a new id."""
-    if run.get("pipeline") or not run.get("role") or blocked_questions(run["card"], "open", "answered"):
+    open or answered. A finished pipeline run's sent-back coder gets it too: another wait card can hide the note's own
+    (issue #171). Checked here, not in the effect: a replayed move makes a request with a new id."""
+    if not run.get("role") or blocked_questions(run["card"], "open", "answered"):
         return args, names
     request = blocked_request(run, roles.resolve(run))
     if request is None:
@@ -681,7 +690,8 @@ def answer_blocked(run):
     asked = blocked_questions(card, "open", "answered")
     stored = states.stored(card) or {}
     if not asked:
-        mark_blocked(card, False)
+        if not runs.pending(card):  # a prompt in the pane ended the request (bridge.settle): its delivery reads the mark
+            mark_blocked(card, False)
         return
     if stored.get("next"):
         return

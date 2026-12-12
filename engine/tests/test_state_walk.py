@@ -656,6 +656,111 @@ def test_asking_to_revising(ship, tmp_path, monkeypatch):
     assert runs.wait_card(runs.run_dir(ship["card"])) is None and ship["board"]["cards"][wait] in ("done", "archived")
 
 
+def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revising(ship, tmp_path, monkeypatch):
+    """Issue #171: the note's wait card failed to open, and the human answered in the pane before the next try."""
+    import io
+    from pathlib import Path
+
+    from muster import events
+
+    sent_back_run(ship, tmp_path)
+    card = ship["card"]
+    (Path(run(ship)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
+    real, failed = events.open_wait, []
+
+    def fails_once(*a, **k):
+        if not failed:
+            failed.append(1)
+            raise core.CommandError("kanban create failed")
+        return real(*a, **k)
+    monkeypatch.setattr(events, "open_wait", fails_once)
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    adhoc.hook(argparse.Namespace(card=card, event="stop", url=None))  # saved only: a role's hook delivers nothing
+    prompt_hook(ship, monkeypatch)  # saved behind the stop
+    runs.drain(card)
+    assert run(ship)["pipeline"] and failed and runs.pending(card) == []
+    assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
+    runs.flush()
+    runs.flush()
+    assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
+    assert runs.wait_card(runs.run_dir(card)) is None and adhoc.blocked_questions(card, "open") == []
+
+
+def blocked_behind(p, tmp_path, monkeypatch):
+    """A real pipeline run's sent-back coder whose note arrives while a merge conflict notice is open: (that notice's
+    wait card, the Blocked request). Issue #171."""
+    from pathlib import Path
+
+    from muster import events
+
+    sent_back_run(p, tmp_path)
+    card = p["card"]
+    events.open_wait(runs.run_dir(card), adhoc.as_link(run(p)), "Muster is stuck on the merge conflicts of x.",
+                     f"{card}:conflicts:x")  # as conflicts.tell opens it: no move
+    other = runs.wait_card(runs.run_dir(card))
+    (Path(run(p)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
+    stop_hook(p, monkeypatch)
+    [req] = adhoc.blocked_questions(card, "open")
+    assert run(p)["pipeline"] and other and runs.wait_card(runs.run_dir(card)) == other and state_of(card) == "asking"
+    assert "I cannot edit the pull request body" in req["questions"][0]["text"]
+    return other, req
+
+
+def answer_note(req, value):
+    """What muster decisions answer does for one question."""
+    from muster import gateway
+
+    decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1, lambda parts: gateway.compose(req, parts))
+
+
+@pytest.mark.parametrize("behind", [False, True], ids=["own-wait-card", "another-wait-card"])
+def test_a_finished_pipelines_blocked_coder_asks_and_a_typed_answer_resumes_it(ship, tmp_path, monkeypatch, behind):
+    from pathlib import Path
+
+    card, typed = ship["card"], []
+    if behind:
+        req = blocked_behind(ship, tmp_path, monkeypatch)[1]
+    else:
+        blocked_revision(ship, tmp_path, monkeypatch)
+        [req] = adhoc.blocked_questions(card, "open")
+
+    def pane_takes(rid, to, text, since=0):
+        (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()  # the agent goes on: its note is gone
+        prompt_hook(ship, monkeypatch, text)
+        typed.append((to["pane"], text))
+    monkeypatch.setattr(decisions, "type_prompt", pane_takes)
+    answer_note(req, "Leave the body")
+    runs.flush()
+    assert typed == [(run(ship)["pane"], "Leave the body")] and state_of(card) == "revising"
+    assert states.stored(card)["name"] == "revising" and runs.wait_card(runs.run_dir(card)) is None
+    assert decisions.load(req["id"])["status"] == "done"
+
+
+def test_stop_the_run_on_a_finished_pipelines_blocked_coder_archives_it(ship, tmp_path, monkeypatch):
+    other, req = blocked_behind(ship, tmp_path, monkeypatch)
+    answer_note(req, adhoc.STOP)
+    runs.flush()
+    card = ship["card"]
+    assert state_of(card) == "gone" and states.stored(card)["name"] == "gone"
+    assert ship["board"]["cards"][card] == "archived" and ship["board"]["cards"][other] == "archived"
+    assert decisions.load(req["id"])["outcome"] == adhoc.STOPPED
+
+
+def test_a_prompt_in_the_pane_answers_a_finished_pipelines_blocked_coder(ship, tmp_path, monkeypatch):
+    from pathlib import Path
+
+    other, req = blocked_behind(ship, tmp_path, monkeypatch)
+    card = ship["card"]
+    (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()  # the agent goes on: its note is gone
+    prompt_hook(ship, monkeypatch)  # its hook ends the question, and saves the prompt
+    runs.flush()  # not runs.drain: the flush looks at the question before it delivers the prompt
+    assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
+    assert runs.wait_card(runs.run_dir(card)) is None and ship["board"]["cards"][other] == "archived"
+    runs.flush()
+    assert decisions.load(req["id"])["status"] == "stale" and state_of(card) == "revising"
+    assert "blocked_request" not in run(ship)
+
+
 def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkeypatch):
     """The other exit of that asking mix: the human answers, and the agent finishes its revision before the flush
     delivers the prompt. One drain delivers the prompt, then the stop: the looks see asking, then finished."""

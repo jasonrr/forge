@@ -205,10 +205,18 @@ def read_entry(card, path):
     return None
 
 
+def prompt_behind(card, path):
+    """Whether a prompt was saved after this event: the human answered, or the agent works again (names start with the
+    time they were saved)."""
+    return any(p.name > path.name and p.name.endswith("-prompt.json") for p in pending(card))
+
+
 def drain(card, wait=False):
     """Deliver every saved event of one run in order, then check the acks of the delivered ones.
 
-    A delivery failure stops the queue: a prompt must not overtake the wait it closes. A process
+    A delivery failure stops the queue: a prompt must not overtake the wait it closes. A failed stop does not stop it, so
+    a stop with a newer prompt behind it is dropped: tried again after that prompt, it would open a wait nobody is in
+    (issue #171). The agent's next turn end sends a new stop. A process
     killed between a move and its record redelivers; every move reads state first, so none repeats.
     An issue run's events (no run.json) are replayed by events.replay and need no ack. False when
     another hook or the flush held the lock (`wait` blocks for it instead).
@@ -242,6 +250,10 @@ def drain(card, wait=False):
                 return True
             except ERRORS as error:
                 note(card, path, entry, error)
+                if entry["event"] == "stop" and prompt_behind(card, path):
+                    path.unlink()
+                    log(f"{card} stop: dropped, a newer prompt shows the agent works again")
+                    continue
                 stuck(card, entry)
                 if entry["event"] in ("stop", "design"):
                     continue  # a PR check, or the coordinator's wake: a later ask must not wait behind it
