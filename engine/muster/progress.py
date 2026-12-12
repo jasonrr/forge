@@ -13,8 +13,9 @@ Writers touch one file per kind in <data dir>/runs/<run_card>/activity/; its mti
   blocked   the role ended a revision's turn with a blocked note (BLOCKED.md): adhoc.deliver
   resolved  cleanup.resolve: the work of a run with no conversation reference resolved (text: the time)
 Only `launched` and `resolved` make the directory, so a run from before this feature, or one cleanup removed, gets nothing.
-Brief receipt is the prompt hook's own evidence (launcher.seen_at), and "needs your decision" is the open requests the
-human must answer (muster.decisions), which only their own paths end. herdr's screen state is never read.
+"Needs your decision" is the open requests the human must answer (muster.decisions), which only their own paths end.
+A run with a stored state gets its words from the state table (told); the times of these files only feed those words.
+herdr's screen state is never read.
 
 <data dir>/runs/<run_card>/progress.json is the message record the gateway keeps: {mid, thread, key, text, edited_at,
 final, posting, lost, retry_at}. Only hooks and completions write activity, so a message edit never moves a time.
@@ -27,7 +28,7 @@ import os
 import re
 import time
 
-from . import config, conversation, core, launcher, sendback
+from . import config, conversation, core
 
 QUIET = 15 * 60  # s without a tool before the message says no new activity was observed
 REFRESH = 5 * 60  # s between edits that only age the same state's times
@@ -222,8 +223,9 @@ def ago(t, now):
 def state(run_card, now, waits, ref, archived, got=None):
     """(key, text, final) for the run's message, in human terms: what is happening and whether it needs the human.
     `waits`: (created_at, what) of each open request the human must answer (needs). `ref`: its conversation reference
-    or None. `archived`: the run card reads archived (True), or not. The first match wins: a decision the human owes
-    outranks everything but the run's end."""
+    or None. `archived`: the run card reads archived (True), or not. `got`: the state table's answer for the run. The
+    first match wins: a decision the human owes outranks everything but the run's end. A run the table does not place
+    says only an open request, else that it has no stored state."""
     ref, who = ref or {}, config.settings.get("coordinator_name") or "Coordinator"
     m = mtimes(run_card)
 
@@ -252,47 +254,13 @@ def state(run_card, now, waits, ref, archived, got=None):
         key, text, final = told(got, run_card, now, waits, m, read, rel, who)
         # cleanup's record ends the message, as it does above, unless the release moves again
         return key, text, final or bool(resolved and not release.owns(run_card))
-    try:
-        launch = json.loads((activity(run_card) / "launched").read_text())
-        seen = launcher.seen_at(launch["dir"], launch["sha256"])
-    except (OSError, ValueError, KeyError, TypeError):
-        seen = None
-    tool, prompt, stop = m.get("tool"), m.get("prompt", 0), m.get("stop", 0)
-    latest = max(tool or 0, prompt)
-    if waits:  # before the session's end: a merge or plan decision outlives the agent's session
+    # No stored state: a record from before every run had one, or a run whose records cannot be read (its problem row says
+    # so). Its words are not worked out from the activity files: only an open request is said.
+    if waits:
         first, counts = min(t for t, _ in waits), collections.Counter(w for _, w in waits)
         what = ", ".join(w if n == 1 else f"{n} {w}s" for w, n in counts.items())
         return f"waiting:{len(waits)}:{first}", f"🟡 Your decision: {what} · since {hm(first)}", False
-    if m.get("end", 0) > max(latest, stop):
-        return "ended", f"Session ended {hm(m['end'])} · the agent is not running", False
-    recommended, review = m.get("recommended", 0), m.get("review", 0)
-    if m.get("proposal", 0) > recommended:
-        plan = f"design {read('proposal')}" if read("proposal") else "the design"
-        return f"reviewing:{m['proposal']}", f"🔍 {who} is reviewing {plan} · nothing to decide yet", False
-    revision = sendback.state(m)
-    if revision == "blocked":  # this turn's end left a note; its wait card is no open request
-        return f"waiting:blocked:{stop}", f"🟡 Your decision: the agent is blocked · since {hm(stop)}", False
-    if revision:
-        return (f"revision:{m['revision']}",
-                f"↩️ Feedback delivered {hm(m['revision'])} · revisions pending" + (
-                    f" · last activity {ago(tool, now)}" if revision == "working" else ""), False)
-    if review > prompt:
-        pr = pr_name(read("review"))
-        if review > recommended:
-            return f"review:{review}", f"🔍 {who} is reviewing {pr} · nothing to decide yet", False
-        return f"reviewed:{recommended}", f"{pr} open · {who} reviewed it", False
-    if stop > latest:
-        return "turn", f"Turn ended {hm(stop)} · the agent is waiting at its prompt, no question open", False
-    if seen is None:  # prompt evidence is best effort: a verified review or a turn end above outranks its absence
-        return "launched", f"Dispatched {hm(m.get('launched', now))} · waiting for the agent to start", False
-    last = tool if tool is not None else seen
-    if now - last >= QUIET:
-        return "quiet", (f"Quiet {int((now - last) // 60)} min · " + (
-            f"last tool {hm(tool)}" if tool is not None else f"started {hm(seen)}, no tool activity yet") +
-            " · long tools can be quiet"), False
-    if tool is None:
-        return "received", f"Started {hm(seen)} · no tool activity yet", False
-    return "working", f"{WORKING}last activity {ago(tool, now)}", False
+    return "unread", "No stored state for this run", False
 
 
 def build_request(run_card):

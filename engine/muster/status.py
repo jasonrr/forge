@@ -106,7 +106,7 @@ def entry(card, rec, file, now, waits, board, requests):
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
     updated = int(max(max(times.values(), default=file.stat().st_mtime), moved_at(rec)))
     # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
-    if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing", "working", "revising")
+    if (rec.get("pipeline") and key.split(":", 1)[0] in ("unread", "launching", "merging", "releasing", "working", "revising")
             and now - updated >= 300 and (minutes := unchecked(now))):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
     if step in pipeline.PLAN_STEPS and (n := state.get("plan_rounds", 0)):  # 0: the first plan, no fix round yet

@@ -330,19 +330,6 @@ def test_a_role_run_is_locked_in(home):
     assert (one(PIPE)["locked_in"], one(PIPE)["role"]) == (True, "debugger")
 
 
-def test_an_old_builder_run_whose_merge_cleanup_recorded_prints_finished(home):
-    """#501: the row Home reads. No run state, no topic; cleanup recorded the merge."""
-    card(OLD, "done")
-    adhoc_run(OLD)
-    progress.launched(OLD, runs.run_dir(OLD), "x")
-    progress.touch(OLD, "review", "https://github.com/jasonrr/forge/pull/70")
-    assert one(OLD)["state"] != "finished"
-    progress.mark_resolved(OLD, time.time())
-    run = one(OLD)
-    assert (run["run_state"], run["actor"], run["why"]) == (None, None, None)
-    assert (run["state"], run["text"]) == ("finished", "✅ Finished · PR #70 merged")
-
-
 def test_an_archived_or_unreadable_run_is_left_out(home, capsys):
     card(PIPE, "archived")
     adhoc_run(PIPE)
@@ -415,6 +402,7 @@ def test_a_run_that_is_not_covered_has_no_actor(home):
     adhoc_run(OLD)
     run = one(OLD)
     assert run["run_state"] is None and run["actor"] is None and run["why"] is None
+    assert run["state"] == "unread"
 
 def test_a_problem_shows_once_the_sweep_told_it(home, monkeypatch):
     cid = working_run()
@@ -445,13 +433,6 @@ def test_a_told_stuck_session_run_shows_no_problem_but_a_finished_one_does(home,
     now = states.read(cid, states.board())["changed"] + 3601
     states.sweep(now)
     assert "finished for 60 min" in status.snapshot(now)["runs"][0]["problem"]
-
-
-def test_a_full_access_run_has_no_state(home):
-    card(OLD)
-    adhoc_run(OLD)
-    run = one(OLD)
-    assert run["run_state"] is None and run["problem"] is None
 
 
 def test_a_state_check_that_raises_still_returns_the_entry(home, monkeypatch):

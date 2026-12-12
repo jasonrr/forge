@@ -9,7 +9,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, decisions, progress, release
+from muster import config, decisions, release
 from muster.channels import shared, slack
 from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_slack import channel  # noqa: F401
@@ -119,24 +119,6 @@ def test_settled_cards(cards):
     assert "could not be confirmed" in cards.shown["pr-not-confirmed"]
     assert "did not send" not in cards.shown["pr-not-confirmed"]
     assert "Muster did not send it" in cards.shown["pr-not-sent-busy"]
-
-
-def test_status_lines(cards, monkeypatch):
-    run_card = "t_1"
-    progress.touch(run_card, "launched", '{"dir": "/nowhere", "sha256": "x"}')
-    lines = [progress.opened("https://github.com/acme/app/pull/57")]
-    progress.touch(run_card, "proposal", "v1")
-    lines.append(progress.state(run_card, 0, [], None, False)[1])
-    lines.append(progress.state(run_card, 0, [(0, "PR #57")], None, False)[1])
-    progress.touch(run_card, "recommended")
-    progress.touch(run_card, "review", "https://github.com/acme/app/pull/57")
-    lines.append(progress.state(run_card, 0, [], None, False)[1])
-    progress.touch(run_card, "revision")
-    lines.append(progress.state(run_card, 0, [], None, False)[1])
-    lines.append(progress.state(run_card, 0, [], {"resolved_at": 1}, False)[1])
-    cards.shown["status-lines"] = "\n".join(re.sub(r"\d\d:\d\d", "HH:MM", line) for line in lines) + "\n"
-    compare(cards.shown)
-    assert not any("done" in line.lower() or "no action needed" in line.lower() for line in lines)
 
 
 def test_a_question_card_shows_agent_text_as_hermes_shows_its_own_clarify(world):

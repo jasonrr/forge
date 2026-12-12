@@ -776,12 +776,21 @@ def test_the_thread_parent_carries_the_status_line_and_nothing_is_posted(threads
     assert len(threads.client.posts) == posts
     update = threads.client.updates[-1]
     assert update["ts"] == thread and update["channel"] == CHAN
-    assert update["text"].endswith(f"*\nStarted {progress.hm(940)} · no tool activity yet")
+    assert update["text"].endswith("*\nNo stored state for this run")
     asyncio.run(slack.parent({**conversation.load(P), "parent_text": "running"}))  # a reopen's own parent write
     assert threads.client.updates[-1]["text"] == update["text"]
 
 
+def place(monkeypatch, got):
+    """Feed progress.state the state table's answer, as the gateway reads it from a board."""
+    original = progress.state
+    monkeypatch.setattr(progress, "state", lambda run_card, now, waits, ref, archived, _got=None: original(
+        run_card, now, waits, ref, archived, got=got[0]))
+
+
 def test_only_a_working_run_spins_the_diamond_on_its_parent(threads, monkeypatch):
+    got = [("working", "agent", None, {}, 0.0)]
+    place(monkeypatch, got)
     opened(threads, run_card=P)
     now = threads.clock[0]
     launched(now - 60)
@@ -791,13 +800,9 @@ def test_only_a_working_run_spins_the_diamond_on_its_parent(threads, monkeypatch
     tick(threads)
     assert threads.client.updates[-1]["text"].split("\n")[1].startswith(":diamond_spin: Working · last activity")
     assert ":diamond_spin:" not in progress.load(P)["text"]  # the shared line Telegram shows has no Slack shortcode
-    tick(threads, progress.QUIET)
-    assert threads.client.updates[-1]["text"].split("\n")[1].startswith("Quiet ")
-    stop = progress.activity(P) / "stop"
-    stop.touch()
-    os.utime(stop, (threads.clock[0], threads.clock[0]))
+    got[0] = ("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0)
     tick(threads)
-    assert "\nTurn ended" in threads.client.updates[-1]["text"] and ":diamond_spin:" not in threads.client.updates[-1]["text"]
+    assert "\n🔍" in threads.client.updates[-1]["text"] and ":diamond_spin:" not in threads.client.updates[-1]["text"]
     ask([question("Which store?")], run_card=P)
     tick(threads)
     assert "\n🟡 Your decision" in threads.client.updates[-1]["text"]
@@ -814,28 +819,20 @@ def at(kind, t, text=""):
 
 
 # The design's lifecycle rule (slack-acceptance §4): the diamond spins only while the builder works. Each state is
-# built from its evidence, as progress.state reads it, then rendered as the thread parent shows it.
+# the state table's answer, as progress.state takes it, then rendered as the thread parent shows it.
 STATES = {
-    "working": lambda: at("tool", NOW - 30),
-    "quiet": lambda: at("tool", NOW - progress.QUIET - 60),
-    "received": lambda: None,
-    "launched": lambda: (config.data_dir() / "intake" / P / "prompt-seen.jsonl").unlink(),  # no receipt yet
-    "turn": lambda: (at("tool", NOW - 300), at("stop", NOW - 60)),
-    "ended": lambda: (at("stop", NOW - 300), at("end", NOW - 60)),
-    "reviewing": lambda: at("proposal", NOW - 60, "v1"),
-    "review": lambda: at("review", NOW - 60, "https://github.com/o/r/pull/9"),
-    "reviewed": lambda: (at("review", NOW - 120, "https://github.com/o/r/pull/9"), at("recommended", NOW - 60)),
-    "revision": lambda: at("revision", NOW - 60),
+    "working": ("working", "agent", None, {}, 0.0),
+    "finished": ("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0),
+    "revising": ("revising", "session", None, {}, 0.0),
 }
 
 
-@pytest.mark.parametrize("key", [*STATES, "waiting", "finished", "archived"])
+@pytest.mark.parametrize("key", [*STATES, "waiting", "archived"])
 def test_the_diamond_marks_the_working_state_and_no_other(key):
     launched(NOW - 600)
-    STATES.get(key, lambda: None)()
+    at("tool", NOW - 30)
     waits = [(NOW - 60, "design v1")] if key == "waiting" else []
-    ref = {"resolved_at": NOW} if key == "finished" else None
-    got, line, _ = progress.state(P, NOW, waits, ref, key == "archived")
+    got, line, _ = progress.state(P, NOW, waits, None, key == "archived", got=STATES.get(key))
     assert got.split(":")[0] == key
     shown = slack.parent_line({"run_card": P}, "running", line)
     if key == "working":
@@ -911,16 +908,16 @@ def test_without_a_thread_one_channel_message_is_posted_then_edited(channel, mon
     clock = [1000.0]
     monkeypatch.setattr(shared, "now", lambda: clock[0])
     monkeypatch.setattr(events, "status", lambda card: "ready")
+    got = [None]
+    place(monkeypatch, got)
     launched(940)
     asyncio.run(gateway.scan())
     [post] = channel.client.posts
     assert post["channel"] == CHAN and "thread_ts" not in post and post["text"].startswith(f"*{P}*\n")
-    at = progress.activity(P) / "stop"
-    at.touch()
-    os.utime(at, (990, 990))
+    got[0] = ("finished", "coordinator", None, {"build": "none", "review": "due"}, 0.0)
     asyncio.run(gateway.scan())
     assert len(channel.client.posts) == 1
-    assert channel.client.updates[-1]["ts"] == progress.load(P)["mid"] and "Turn ended" in channel.client.updates[-1]["text"]
+    assert channel.client.updates[-1]["ts"] == progress.load(P)["mid"] and "reviewing" in channel.client.updates[-1]["text"]
 
 
 def test_a_refused_channel_post_is_retried_and_an_unanswered_one_never(channel, monkeypatch):

@@ -64,3 +64,12 @@ def test_a_run_with_no_role_is_gone():
     assert has("adhoc", "footer") == [] and has("core", "ask_text") == []
     for name in ("ad-hoc-run", "ask-the-human", "ask-the-human-plain"):
         assert not (ROOT / "prompts" / f"{name}.md").exists()
+
+
+def test_the_fallback_ladder_is_gone():
+    import inspect
+
+    from muster import progress
+    source = inspect.getsource(progress.state)
+    for word in ('"turn"', '"launched"', '"received"', '"quiet"', "reviewing:", "revision:", "sendback.state"):
+        assert word not in source, word

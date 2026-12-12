@@ -37,145 +37,8 @@ def state(waits=(), ref=None, archived=False, now=NOW):
     return progress.state(L, now, list(waits), ref, archived)
 
 
-def test_launch_without_confirmed_receipt_says_so():
-    launched(NOW - 120)
-    key, text, final = state()
-    assert key == "launched" and not final
-    assert text == f"Dispatched {hm(NOW - 120)} · waiting for the agent to start"
-
-
-def test_a_verified_review_outranks_a_missing_receipt():
-    directory = launched()
-    received(directory, NOW - 60, sha="other")  # no matching receipt record
-    at("review", NOW - 600, "https://github.com/o/r/pull/9")
-    assert state() == (f"review:{NOW - 600}", "🔍 Coordinator is reviewing PR #9 · nothing to decide yet", False)
-
-
-def test_a_turn_end_outranks_a_missing_receipt():
-    launched()
-    at("stop", NOW - 300)
-    key, text, _ = state()
-    assert key == "turn" and "Started" not in text  # no receipt time is made up
-
-
-def test_a_prompt_that_is_not_the_brief_confirms_nothing():
-    directory = launched()
-    received(directory, NOW - 60, sha="other")
-    at("prompt", NOW - 60)
-    assert state()[0] == "launched"
-
-
-def test_confirmed_receipt_without_a_tool_is_not_called_tool_activity():
-    directory = launched()
-    received(directory, NOW - 120)
-    at("prompt", NOW - 120)
-    key, text, _ = state()
-    assert key == "received"
-    assert text == f"Started {hm(NOW - 120)} · no tool activity yet"
-
-
-def test_a_later_prompt_does_not_move_the_receipt_time():
-    directory = launched()
-    received(directory, NOW - 600)
-    received(directory, NOW - 60, sha="later")
-    at("prompt", NOW - 60)
-    at("tool", NOW - 30)
-    at("tool", NOW - 30 * 60)
-    assert state()[1] == f"Quiet 30 min · last tool {hm(NOW - 1800)} · long tools can be quiet"
-    (progress.activity(L) / "tool").unlink()
-    assert state(now=NOW - 30)[1].startswith(f"Started {hm(NOW - 600)} · ")
-
-
-def test_working_shows_the_last_tool_time_and_its_age():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("tool", NOW - 180)
-    key, text, _ = state()
-    assert key == "working"
-    assert text == f"Working · last activity 3 min ago ({hm(NOW - 180)})"
-
-
-def test_a_long_running_build_with_fresh_activity_is_still_working():
-    directory = launched(NOW - 7200)
-    received(directory, NOW - 7200)
-    at("tool", NOW - 60)
-    assert state()[0] == "working"
-
-
-def test_silence_is_unknown_never_a_failure():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("tool", NOW - 20 * 60)
-    key, text, final = state()
-    assert key == "quiet" and not final and "stalled" not in text
-    assert text == f"Quiet 20 min · last tool {hm(NOW - 1200)} · long tools can be quiet"
-
-
-def test_no_tool_for_long_after_receipt_is_quiet_too():
-    directory = launched()
-    received(directory, NOW - 20 * 60)
-    key, text, _ = state()
-    assert key == "quiet" and text == f"Quiet 20 min · started {hm(NOW - 1200)}, no tool activity yet · long tools can be quiet"
-
-
-def test_an_open_question_stays_waiting_whatever_tool_finishes():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("tool", NOW - 10)  # a parallel subagent's tool, newer than the question
-    key, text, _ = state(waits=[(NOW - 300, "question"), (NOW - 100, "question"), (NOW - 50, "permission")])
-    assert key == f"waiting:3:{NOW - 300}"
-    assert text == f"🟡 Your decision: 2 questions, permission · since {hm(NOW - 300)}"
-
-
-def test_once_the_request_ends_the_message_shows_activity_again():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("tool", NOW - 10)
-    assert state(waits=[])[0] == "working"
-
-
-def test_review_ready_until_a_send_back_arrives():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("prompt", NOW - 900)
-    at("review", NOW - 600, "https://github.com/o/r/pull/9")
-    at("tool", NOW - 590)  # the done command's own PostToolUse
-    at("stop", NOW - 580)
-    key, text, _ = state()
-    assert key == f"review:{NOW - 600}"
-    assert text == "🔍 Coordinator is reviewing PR #9 · nothing to decide yet"
-    at("prompt", NOW - 60)  # the send-back
-    at("tool", NOW - 30)
-    assert state()[0] == "working"
-
-
-def test_an_empty_review_file_still_reads():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("review", NOW - 600)
-    assert state()[1] == "🔍 Coordinator is reviewing the pull request · nothing to decide yet"
-
-
-def test_a_turn_end_with_nothing_open_says_the_agent_waits_at_its_prompt():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("tool", NOW - 400)
-    at("stop", NOW - 300)
-    assert state() == ("turn", f"Turn ended {hm(NOW - 300)} · the agent is waiting at its prompt, no question open",
-                       False)
-
-
-def test_session_end():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("tool", NOW - 400)
-    at("end", NOW - 300)
-    assert state() == ("ended", f"Session ended {hm(NOW - 300)} · the agent is not running", False)
-
-
 def test_finished_only_once_the_work_resolved():
     launched()
-    assert state(ref={"state": "closed", "closed_by": "human"})[0] == "launched"  # a human's close is not finished
     assert state(ref={"state": "closing", "resolved_at": 5}) == ("finished", "✅ Finished · the pull request merged", True)
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
     assert state(ref={"state": "closing", "resolved_at": 5})[1] == "✅ Finished · PR #9 merged"
@@ -308,28 +171,6 @@ def test_build_and_feedback_requests_name_what_waits():
     assert [w for _, w in progress.needs(reqs)[L]] == ["PR #47", "feedback to send"]
 
 
-def test_delivered_feedback_reads_revision_pending_until_the_revision_is_reviewed():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("review", NOW - 900, "https://github.com/o/r/pull/9")
-    at("recommended", NOW - 800)
-    assert state()[1] == "PR #9 open · Coordinator reviewed it"
-    at("prompt", NOW - 600)
-    at("revision", NOW - 600)
-    at("tool", NOW - 120)
-    assert state() == (f"revision:{NOW - 600}", f"↩️ Feedback delivered {hm(NOW - 600)} · revisions pending · last "
-                                                f"activity 2 min ago ({hm(NOW - 120)})", False)
-    at("review", NOW - 60, "https://github.com/o/r/pull/9")  # the revision, verified
-    assert state()[1] == "🔍 Coordinator is reviewing PR #9 · nothing to decide yet"
-
-
-def test_a_decision_outlives_the_builders_session():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("end", NOW - 300)
-    assert state(waits=[(NOW - 100, "PR #9")])[1] == f"🟡 Your decision: PR #9 · since {hm(NOW - 100)}"
-
-
 def released_change(state, deploy=None, branch="production", **fields):
     """A change as release.of returns it for L."""
     return {"card": L, "number": 7, "pr": "https://github.com/o/r/pull/7", "sha": "c7", "title": "Export CSV",
@@ -377,8 +218,8 @@ def test_an_open_request_still_outranks_the_release(monkeypatch):
     monkeypatch.setattr(release, "of", lambda run_card: released_change("held"))
     waits = [(NOW - 100, "question")]
     for ref in (None, {"state": "closing", "resolved_at": 5}):
-        key, _, final = state(waits=waits, ref=ref)
-        assert key.startswith("waiting:") and not final
+        key, text, final = progress.state(L, NOW, waits, ref, False, got=("asking", "human", None, {}, 0.0))
+        assert key.startswith("asking") and text.startswith("🟡 Your decision") and not final
 
 
 def test_a_run_with_no_release_reads_as_before(monkeypatch):
@@ -464,9 +305,13 @@ def test_state_uses_the_table_for_a_covered_run():
     at("tool", NOW - 500)
     at("prompt", NOW - 400)
     at("stop", NOW - 100)
-    assert progress.state(L, NOW, [], None, False)[0] == "turn"
     assert progress.state(L, NOW, [], None, False, got=("working", "session", None, {}, 0.0))[0] == "working"
-    assert progress.state(L, NOW, [], None, False, got=(None, None, "illegal", {}, 0.0))[0] == "turn"
+
+
+def test_a_run_with_no_stored_state_says_only_that_and_an_open_request():
+    launched()
+    assert progress.state(L, NOW, [], {}, False) == ("unread", "No stored state for this run", False)
+    assert progress.state(L, NOW, [(100.0, "question")], {}, False)[0].startswith("waiting:1:")
 
 
 def test_checks_tail_gives_the_words_of_a_reading(monkeypatch):

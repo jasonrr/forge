@@ -78,7 +78,7 @@ export function planTasks(planText, prBody) {
   return out;
 }
 
-const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "reviewing", "review", "revision", "deploying"]);
+const RUN_FLIGHT = new Set(["working", "quiet", "launched", "received", "review", "revision", "deploying"]);
 // A run the engine's state table covers says itself who must act (status key actor): nothing else decides for it.
 export const covered = (r) => !!r && typeof r.runState === "string" && r.runState !== "";
 const ACTS = new Set(["engine", "session", "agent", "coordinator", "nobody"]); // someone other than the human is at work; "nobody": in progress, and no one acts now (a Full access run that is idle or quiet)
