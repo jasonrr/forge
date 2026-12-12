@@ -53,7 +53,7 @@ blocker never pings again.
 A finished run whose worktree is already gone, whoever removed it (issue #33), is retired too: its work ended
 (runs.ended), its topic is still open or closed (or it has no conversation reference), its run.json names the path,
 herdr no longer lists that path and it is not on disk, no pull request from its branch is open, and nothing still
-owns the run. The gateway then deletes its topic, as for any archived run card. This includes a run cleanup just
+owns the run. The gateway then deletes its topic, as for any run that is gone. This includes a run cleanup just
 removed: its topic closes, then is deleted on the next pass.
 
 A finished worktree (its pull requests merged as the merged gate says, whatever its HEAD; or its stored state gone) that is
@@ -583,13 +583,14 @@ def escalate(link, reason, signature, made, run_card=None, overdue=False):
     else:
         body = (f"Cleanup warning. {where}\nNot removed: {reason}.\nDecision for the human: push or commit the "
                 f"work, discard it, or keep the workspace? Cleanup waits until the checkout is clean and pushed.")
+        archive = f"`{config.muster_name()} archive {run_card}`"
         if "cannot preserve" in reason:
-            choices = ("- Resolve that in the workspace: once the work is finished (its pull request merged, or its "
-                       "run card archived), cleanup backs up what is left and removes the workspace. The branch is "
-                       "kept.")
+            choices = ("- Resolve that in the workspace: once the work is finished (its pull request merged"
+                       + (f", or the run archived with {archive}" if run_card else "")
+                       + "), cleanup backs up what is left and removes the workspace. The branch is kept.")
         else:
             choices = ("- Commit and push it, and open a pull request: the work carries on. Nothing is removed.\n"
-                       + (f"- Archive its run card {run_card}: cleanup then backs up the unsaved work (its "
+                       + (f"- Archive the run ({archive}): cleanup then backs up the unsaved work (its "
                           f"manifest.json holds the restore command) and removes the workspace. The branch is kept."
                           if run_card else "- Discard it in the workspace."))
         title, block = f"Workspace kept · unsaved work in {name}", (
@@ -932,7 +933,7 @@ def settle(dry):
             if standing == "gone" and not dry:
                 with run_card_lock(run_card):
                     if states.standing(run_card) == "gone":
-                        mark_retired(run_card, "run card archived", archived=True)
+                        mark_retired(run_card, "the run was archived", archived=True)
             if not runs.ended(run_card, standing):
                 continue  # no topic left to retire, or not finished: nothing to say every five minutes
             link = provenance(run_card)
@@ -945,12 +946,12 @@ def settle(dry):
             vanished(run_card, link)
             comment = f"retired {run_card}: worktree {link['worktree']} already gone; no open PR; branch kept"
             if dry:
-                say(f"{run_card}: would retire run card {run_card}: worktree {link['worktree']} already gone")
+                say(f"{run_card}: would retire the run: worktree {link['worktree']} already gone")
                 continue
             with run_card_lock(run_card):
                 vanished(run_card, link)
                 retired(run_card, "worktree gone", comment)
-            say(f"{run_card}: run card retired: worktree {link['worktree']} already gone")
+            say(f"{run_card}: retired the run: worktree {link['worktree']} already gone")
         except NotReady as why:
             say(f"{run_card}: kept, {why}")
         except launcher.LaunchFailure:

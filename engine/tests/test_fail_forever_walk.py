@@ -343,7 +343,8 @@ def test_open_agent_row_ends_when_the_agent_stops(open_agent):
     from tests.test_pipeline_loop import agents
 
     states.sweep()
-    assert rows(open_agent["card"], "open-agent")
+    [row] = rows(open_agent["card"], "open-agent")
+    assert "The run is archived and an agent of it still works." in row["text"]
     agents(open_agent, "idle")
     states.sweep()
     assert not rows(open_agent["card"], "open-agent")

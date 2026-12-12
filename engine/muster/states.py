@@ -551,7 +551,7 @@ def notify(card, run, state, problem, facts, age):
             "orphan": (f"{who}: a run with no run record",
                        "There is a pipeline.json with no run.json. No flush reads this run."),
             "open-agent": (f"{who}: archived, but an agent is still open",
-                           "The run card is archived and an agent of this run still works. Close its terminal."),
+                           "The run is archived and an agent of it still works. Close its terminal."),
         }[problem]
         k = key(card, state, problem)
         if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows it where the notice card reaches no one
