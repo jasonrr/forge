@@ -1051,6 +1051,64 @@ def test_a_release_by_itself_is_refused_when_the_commits_ci_run_failed(shipped):
     assert "CI did not pass on c7 (the workflow deploy ended with: failure, " in standing_text()
 
 
+def test_release_now_is_refused_at_once_while_ci_still_runs(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    shipped.ci["c7"] = [deploy_run("in_progress", "")]
+    config.settings.update(release_rule=["o/r=by-itself"])  # a tap is a tap under this rule too
+    answer(rid, release.NOW)
+    release.releases()
+    assert patches(shipped) == [] and (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    assert "The last release was refused: CI still runs on c7. production is unchanged." in standing_text()
+
+
+@pytest.mark.parametrize("ended", ["success", "failure"])
+def test_a_release_by_itself_waits_while_ci_still_runs(shipped, ended):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    shipped.ci["c7"] = [deploy_run("queued", "")]
+    merged_and_asked(shipped, "t_1", 7)
+    release.releases()
+    assert patches(shipped) == [] and opened() == []
+    assert (changes()[7]["state"], release.load("o/r")["refused"]) == ("merged", None)
+    shipped.ci["c7"] = [deploy_run(conclusion=ended)]
+    release.releases()
+    assert changes()[7]["state"] == ("deploying" if ended == "success" else "held")
+    assert len(patches(shipped)) == (ended == "success")
+
+
+def test_a_move_a_crash_cut_short_waits_while_ci_runs_again(shipped):
+    """By itself, `moving` saved and the branch not moved: the wait drops `moving`, which would hold back a roll back."""
+    config.settings.update(release_rule=["o/r=by-itself"])
+    shipped.ci["c7"] = [deploy_run("in_progress", "")]
+    merged_and_asked(shipped, "t_1", 7)
+    release.save({**release.load("o/r"), "moving": {"sha": "c7", "commits": ["c7"]}})
+    release.releases()
+    assert release.load("o/r")["moving"] is None and changes()[7]["state"] == "merged" and opened() == []
+    del shipped.ci["c7"]
+    release.releases()
+    assert len(patches(shipped)) == 1 and changes()[7]["state"] == "deploying"
+
+
+def test_a_release_by_itself_that_waits_an_hour_for_ci_says_so_once(deploying):
+    """A run can wait for days (no runner, an approval). The release goes on waiting, and the human knows. A newer merge
+    does not start the hour again."""
+    config.settings.update(release_rule=["o/r=by-itself"])
+    deploying.ci.update(c7=[deploy_run("waiting", "")], c9=[deploy_run("queued", "")])
+    merged_and_asked(deploying, "t_1", 7)
+    later(deploying, 50)
+    merged_and_asked(deploying, "t_2", 9, "Import CSV")
+    assert deploying.told == []
+    for minutes in (61, 62, 130):
+        later(deploying, minutes)
+        release.releases()
+    assert deploying.told == [("t_1", "ci-waits:c7", (
+        "⚠️ production is not released yet: CI still runs on c9. It has waited for more than 60 minutes. Muster looks "
+        "again about once a minute, and releases it by itself when CI passes."))]
+    assert [c["state"] for c in changes().values()] == ["merged", "merged"] and opened() == []
+    del deploying.ci["c9"]  # it passed
+    release.releases()
+    assert [argv for argv, _ in patches(deploying)] == [patch_to("c9")]
+
+
 def test_a_change_already_on_the_deploy_branch_is_not_moved_again(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
     shipped.branches["production"] = ["c0", "c7", "c9"]
@@ -2349,6 +2407,43 @@ def merged_revert(deploying, not_live, run):
     for _ in range(3):  # merge it, read it merged, release it
         release.rollbacks()
     assert deploy()["revert"]["step"] == "merged" and patch_to("r90") not in [argv for argv, _ in patches(deploying)]
+
+
+def test_a_merged_revert_waits_for_its_ci_run_and_is_released(deploying, not_live):
+    merged_revert(deploying, not_live, deploy_run("in_progress", ""))
+    later(deploying, 59)
+    release.rollbacks()
+    assert deploy()["state"] == "failed" and told(deploying, "stuck:c7") == []
+    del deploying.ci["r90"]  # it passed
+    later(deploying, 61)  # however late it is read: a run that passed is released
+    release.rollbacks()
+    assert [argv for argv, _ in patches(deploying)].count(patch_to("r90")) == 1
+    assert (deploy()["sha"], deploy()["rollback"], deploy()["state"]) == ("r90", True, "following")
+
+
+def test_a_merged_revert_stops_when_its_ci_run_still_goes_after_an_hour(deploying, not_live):
+    merged_revert(deploying, not_live, deploy_run("in_progress", ""))
+    later(deploying, 61)
+    release.rollbacks()
+    release.rollbacks()
+    d = deploy()
+    assert (d["sha"], d["state"]) == ("c7", "stuck") and patch_to("r90") not in [a for a, _ in patches(deploying)]
+    assert d["revert"]["why"] == "The roll back was merged and not released: CI still runs on r90 after 60 minutes"
+    [line] = told(deploying, "stuck:c7")
+    assert line.startswith("⚠️ The roll back was merged and not released: CI still runs on r90 after 60 minutes.")
+
+
+def test_the_wait_for_a_merged_reverts_ci_run_has_its_own_hour(deploying, not_live):
+    """Its pull request took 50 minutes of the first hour: the wait for CI on main still gets a whole one."""
+    reverting(deploying, not_live)
+    deploying.ci["r90"] = [deploy_run("in_progress", "")]
+    for minutes in (50, 51, 52, 111):
+        later(deploying, minutes)
+        release.rollbacks()
+    assert deploy()["state"] == "failed"
+    later(deploying, 113)
+    release.rollbacks()
+    assert deploy()["state"] == "stuck"
 
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled"])

@@ -668,11 +668,15 @@ class Refused(Exception):
     """Why a release did not move the deploy branch, in words a person reads."""
 
 
+class NotYet(Refused):
+    """CI has no result for the commit yet. A tap is refused with it; a release with no tap waits for a later pass."""
+
+
 # run state: merged -> releasing (muster/states.py): the commit's CI run passed
 def tested(repo, base, sha):
-    """Refused(why) when a run that a push to `base` started for `sha` did not pass, or there is none. A commit with
-    [skip ci] in its message starts none (issue 280). A run GitHub runs again keeps its number and gives its newest
-    result, so it can pass later."""
+    """Refused(why) when a run that a push to `base` started for `sha` did not pass, or there is none; else NotYet(why)
+    while one has not ended. A commit with [skip ci] in its message starts none (issue 280). A run GitHub runs again
+    keeps its number and gives its newest result, so it can pass later."""
     try:
         found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", sha, "--branch", base, "--event",
                                      "push", "--json", RUNS], env=decisions.human_gh_env()))
@@ -684,6 +688,8 @@ def tested(repo, base, sha):
     if broke:
         raise Refused(f"CI did not pass on {sha[:7]} (the workflow {broke['workflowName']} ended with: "
                       f"{broke['conclusion']}, {broke['url']})")
+    if any(r["status"] != "completed" for r in found):
+        raise NotYet(f"CI still runs on {sha[:7]}")
 
 
 def advance(repo, rec, sha):
@@ -755,8 +761,31 @@ def move(repo, rec, change):
     try:
         commits, tip = advance(repo, rec, change["sha"])
         begin_deploy(repo, rec, change["sha"], commits, tip=tip)
+    except NotYet as why:
+        if change["decision"] == "release":  # a tap is answered at once
+            refuse(repo, rec, change, str(why))
+        else:
+            wait_for_ci(repo, rec, change, why)
     except Refused as why:
         refuse(repo, rec, change, str(why))
+
+
+def wait_for_ci(repo, rec, change, why):
+    """A release by itself that has no CI result yet: the change stays `merged`, so take tries it again on the next
+    pass. A `moving` a crash left is dropped: advance compared, and the branch had not moved. The wait has no end, so
+    once DEPLOY_WAIT is past the human is told, once. That clock is the oldest waiting change's: a newer merge does not
+    start it again. Told before it is saved: the key makes a replay after a crash the same card."""
+    now = time.time()
+    change.setdefault("ci_since", now)
+    rec["moving"] = None
+    first = min((c for c in rec["changes"] if c["state"] == "merged" and c.get("ci_since")),
+                key=lambda c: c["ci_since"], default=change)
+    if now - first["ci_since"] > DEPLOY_WAIT and not first.get("ci_told"):
+        tell_about(repo, rec, first, f"ci-waits:{first['sha']}", "release waits for CI",
+                   f"⚠️ {rec['branch']} is not released yet: {why}. It has waited for more than {DEPLOY_WAIT // 60} "
+                   "minutes. Muster looks again about once a minute, and releases it by itself when CI passes.")
+        first["ci_told"] = True
+    save(rec)
 
 
 def stale(rid, outcome):
@@ -1778,7 +1807,8 @@ def also(repo, rec, sha):
 
 def revert_release(repo, rec):
     """The step `merged`: released like any release, as a roll back carrying the failed deploy's cards. advance
-    compares first, so a replay after a crash moves nothing twice."""
+    compares first, so a replay after a crash moves nothing twice. While the revert has no CI result it waits for the
+    next pass, up to DEPLOY_WAIT from the first pass that saw none: the pull request's own checks used `at`'s hour."""
     d = rec["deploy"]
     sha = tip = d["revert"]["sha"]
     if rec["branch"] != rec["base"]:
@@ -1789,6 +1819,12 @@ def revert_release(repo, rec):
             return
         try:
             _, tip = advance(repo, rec, sha)
+        except NotYet as why:
+            since = d["revert"].setdefault("ci_since", time.time())
+            save(rec)
+            if time.time() - since > DEPLOY_WAIT:
+                stuck(repo, rec, f"The roll back was merged and not released: {why} after {DEPLOY_WAIT // 60} minutes")
+            return
         except Refused as why:
             stuck(repo, rec, f"The roll back was merged and not released: {why}")
             return
