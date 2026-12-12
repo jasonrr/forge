@@ -26,7 +26,7 @@ export function herdrApp(exec, env = {}) {
       }
       return {
         up: st?.code === 0,
-        agents,
+        agents: hc ? agents : null, // null: the terminals could not be read, which is not "no agents"
         folders: [...new Set([...here.map((t) => t.cwd), ...spaces.map((s) => s.folder)])],
         spaces,
       };

@@ -209,7 +209,9 @@ test("a line that a track is gone never shows on another track (#545)", async ()
 });
 
 test("Pause and the next step run nothing when the engine's runs cannot be read (#545)", async () => {
-  for (const path of ["/pause", "/next"]) for (const load of [(f) => async () => false, (f) => async () => { f.store.get("forge.muster.").files.error = "status exited 1"; }]) {
+  for (const path of ["/pause", "/next"]) for (const load of [(f) => async () => false, (f) => async () => { f.store.get("forge.muster.").files.error = "status exited 1"; },
+    (f) => async () => { f.store.set("forge.muster.", { files: { ok: false, error: "database is locked" } }); }, // the first read after the server started
+    (f) => async () => { f.store.get("forge.muster.").hermes = { ok: true, error: "plugin off", runs: [{ card: "h1", backend: "hermes", state: "working", branch: "feat/y", clone: "/r/forge" }], requests: [] }; }]) {
     const { f, app } = setup();
     const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
     f.core.loadMuster = load(f);
@@ -231,4 +233,22 @@ test("a run that appears within the minute does not give Pause or the step back 
     await app(POST("/pause", from));
     assert.equal(f.opened.length, 1, path);
   }
+});
+
+test("a Hermes that stopped answering holds nothing back where it had no run (#545)", async () => {
+  const { f, app } = setup();
+  f.core.loadMuster = async () => { f.store.get("forge.muster.").hermes = { ok: true, error: "plugin off", runs: [{ card: "h1", backend: "hermes", state: "working", branch: "feat/y", clone: "/r/other" }], requests: [] }; };
+  await app(POST("/pause", from));
+  assert.equal(f.opened.length, 1);
+});
+
+test("Pause comes back after the minute while the step's agent works in a place the track does not show", async (t) => {
+  const agents = [], { f, app } = setup({ agents, over: { openAgent: async (o) => { f.opened.push(o); return { folder: o.folder, address: "t9" }; } } });
+  f.core.refreshHome = async () => {};
+  const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+  await app(POST("/next", { ...from, key: "t::/w/feat-x", step }));
+  agents.push({ address: "t9", status: "working", key: "claude", cwd: "/elsewhere" });
+  later(t, 10 * 60000);
+  const b = (await app(GET("/track", at))).body;
+  assert.ok(b.includes("Started") && pauses(b));
 });

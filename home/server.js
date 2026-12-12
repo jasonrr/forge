@@ -98,10 +98,11 @@ export function createApp({ core, A, auto = true, script }) {
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   const reload = () => core.loadMuster(null, call, true);
   // What Pause and a step read before an agent starts in a worktree. Gives why it must not start, or null.
-  // A run can own the worktree since the last read, so a failed read stops the tap: the last good data may not show that run. An engine that never answered here stops nothing.
-  const unread = async () => {
+  // A run can own the worktree since the last read, so a failed read stops the tap: the last good data may not show that run. No engine here is no failure.
+  // Hermes stops a tap only where its last good read had a run in this repository: its plugin can be off for good, and it must not hold back all other work.
+  const unread = async (root) => {
     await A.look();
-    const ok = (await reload()) !== false, e = A.cache.get(MUSTER), lost = Object.values(e ?? {}).some((b) => b?.ok && b.error);
+    const ok = (await reload()) !== false, e = A.cache.get(MUSTER), lost = !!e?.files?.error || (!!e?.hermes?.error && (e.hermes.runs ?? []).some((r) => !r.clone || r.clone === root));
     return ok && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
   };
   // The skill works on the branch the folder is on now. Git says which: the loaded data can be as old as the page.
@@ -136,13 +137,13 @@ export function createApp({ core, A, auto = true, script }) {
       const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       const detail = await core.trackDetail(it, tab);
-      const acts = actions(here, extra)(lane, row), pause = !pausable(it) || acts.startsWith("Started") ? "" : started(tapKey(row), "pause") ? "Started" : post("/pause", { ...at, branch: it.branch }, "Pause → issue");
+      const acts = actions(here, extra)(lane, row), pause = !pausable(it) ? "" : started(tapKey(row), "pause") ? (acts.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue");
       const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said });
       if (!quiet) said = null;
       return { status: 200, body };
     }
     if (method === "POST" && path === "/pause") return act(async () => {
-      const no = await unread();
+      const no = await unread(hereOf(form)?.root);
       if (no) return gone(no);
       const row = trackOf(hereOf(form), form.get("track"))?.row, it = row?.item;
       if (!it || !pausable(it)) return gone("That track cannot be paused now.");
@@ -224,7 +225,7 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
-      const no = await unread();
+      const no = await unread(hereOf(form)?.root);
       if (no) return gone(no);
       const here = hereOf(form), lanes = core.homeLanes(here).lanes;
       const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
@@ -301,7 +302,7 @@ export function createApp({ core, A, auto = true, script }) {
         if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
         const done = async (text, opened) => {
           said = { text, bad: false };
-          if (key) tapped(key, "", opened);
+          if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
           await fresh({ root: repo.root, on: null });
           return go("/", { repo: repo.root });
         };

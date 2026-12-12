@@ -37,8 +37,8 @@ test("look: no label, an empty label or a failed hc get leaves the row as it was
 
 test("look survives failures", async () => {
   assert.equal((await herdrApp(fx(base({ "herdr-app status": { code: 1 } })).exec).look()).up, false);
-  assert.deepEqual((await herdrApp(fx(base({ "hc ls": new Error("x") })).exec).look()).agents, []);
-  assert.deepEqual((await herdrApp(fx(base({ "hc ls": { stdout: "not json" } })).exec).look()).agents, []);
+  assert.deepEqual((await herdrApp(fx(base({ "hc ls": new Error("x") })).exec).look()).agents, null);
+  assert.deepEqual((await herdrApp(fx(base({ "hc ls": { stdout: "not json" } })).exec).look()).agents, null);
 });
 
 test("kinds", async () => {
