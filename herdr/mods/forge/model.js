@@ -328,7 +328,7 @@ export function runArgv({ root, branch, title, from, file, verify = "", kind, is
 
 // The branch a draft's run takes: the one its plan's header names (the engine's branch rule, engine/muster/adhoc.py BRANCH), else feat/<slug>.
 export function draftBranch(planText, slug) {
-  return /^\**Branch:?\**:?\s*`((?:feat|fix|chore|deps)\/[a-z0-9][a-z0-9._-]*)`/m.exec(planText ?? "")?.[1] ?? `feat/${slug.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "")}`;
+  return /^\**Branch:?\**:?\s*`((?:feat|fix|chore|deps)\/[a-z0-9][a-z0-9._-]*)`/m.exec(planText ?? "")?.[1] ?? `feat/${slug.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "") || "work"}`;
 }
 
 // The action button's label: the forge verb the branch is at. The PR decides first (docs vanish from `diff base...HEAD` after a rebase onto
