@@ -396,9 +396,16 @@ by a release:
   you are told and the changes are held. Set `release_rule` to `never` for such a repo.
 - A release is a fast-forward to a commit of the base branch. It never cherry-picks and never forces, so it releases
   everything merged before that commit too. Each request lists those changes.
+- The commit's CI must have passed. Muster reads every GitHub Actions run that the push to the base branch started for
+  that commit, of any workflow. It moves nothing when one failed or was cancelled, or when there is no run. The changes
+  are held, and the next request says why, with a link to the run. Run it again on GitHub, then tap `Release now` again.
+  To release in spite of it, move the deploy branch to that commit yourself, then tap: muster records the release.
+- While CI still runs, a tap on `Release now` is refused at once with `CI still runs on <commit>`. A release by itself
+  waits, and muster looks again about once a minute. After an hour it tells you once, and goes on waiting. A roll back
+  also waits, for up to an hour, and then it stops and you are told.
 
-`release_rule` decides what happens after a merge. `by-itself` releases each merged change at once, and `never` stops
-at the merge. With `ask-me` there are two requests:
+`release_rule` decides what happens after a merge. `by-itself` releases each merged change
+when its CI has passed, and `never` stops at the merge. With `ask-me` there are two requests:
 
 - **One change.** A merged piece of work asks `Release now` or `Don't release`. Its request lists every change it
   would release. Only one release request is open at a time for a repository and its deploy branch. When work merges

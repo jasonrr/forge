@@ -774,6 +774,20 @@ def test_merged_to_releasing(rship, tmp_path):
                and argv[argv.index("--branch") + 1] == "main" for argv, _ in rship["gh"].calls)
 
 
+@walks("merged", "releasing")
+def test_merged_to_releasing_needs_a_ci_run_that_passed(rship, tmp_path):
+    """Issue #379: a tap on a commit whose CI run failed moves nothing. Run again and passed, the next tap releases it."""
+    rid = release_asked(rship, tmp_path)["id"]
+    rship["gh"].ci["c1"] = [deploy_run("failure")]
+    decisions.transition(rid, ("open",), "answered", answer={"q": release.NOW})
+    release.releases()
+    assert state_of(rship["card"]) == "merged" and rship["gh"].branches["production"] == ["c0"]
+    rship["gh"].ci["c1"] = [deploy_run()]
+    decisions.transition(release.load("o/r")["standing"], ("open",), "answered", answer={"q": release.NOW})
+    release.releases()
+    assert state_of(rship["card"]) == "releasing" and rship["gh"].branches["production"] == ["c0", "c1"]
+
+
 def not_released_run(p, tmp_path, standing=False):
     """Don't release on the request the merge made, or (`standing`) on the one a refused release leaves."""
     rid = release_asked(p, tmp_path)["id"]
