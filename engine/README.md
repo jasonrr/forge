@@ -29,8 +29,7 @@ are in [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
 1. **You start it:** label a GitHub issue (`agent-ready` by default), or ask your Hermes agent for the work.
 2. **Muster launches it:** a new git worktree and a terminal pane (herdr TUI, Orca or the Herdr app), Claude Code with a brief, and a card on
    Muster's Hermes kanban board.
-3. **The builder asks you:** questions and permission prompts arrive in your chat. For a feature, it
-   proposes a design and waits for your approval before writing code.
+3. **The agent asks you:** questions and permission prompts arrive in your chat. A feature starts from a design you approved with your coordinator.
 4. **It opens one pull request.** Your Hermes agent reviews it and recommends merge or send-back.
 5. **You decide:** Merge, send feedback to the agent, or leave it open.
 6. **You activate it:** a merge is not activation. An Activate card gives you the checked steps to install or
@@ -48,10 +47,7 @@ Use this for work you have already written up. Apply the approval label (`agent-
 repository. Only the GitHub account you configured as the approver can start work this way; a label from
 anyone else is refused.
 
-Within a minute Muster starts a builder on branch `muster/<issue number>` (the prefix is configurable). It comments "Picked up by
-muster." on the issue, asks you what it needs in chat, and opens one pull request that closes the issue.
-Issues labeled `bug` are worked as bugs (reproduce, root cause, failing test, fix); the rest as features
-(design first).
+Within a minute Muster looks at the issue. A bug starts a Sandboxed bug run on branch `muster/<issue number>` (the prefix is configurable): a debugger finds the root cause. Any other issue gets a "design needed" row: write the design with your coordinator, and a run starts from the approved file. When the configured agent kind cannot be shut in on your multiplexer, nothing starts and the issue gets a "start needed" row, with the button "Start it with Full access" in Home.
 
 A monitoring bot, such as an error tracker, can also start work on its own issues:
 see [automatic approvals](../docs/muster/setup.md#automatic-approvals).
@@ -65,11 +61,10 @@ GitHub issue. Tell your Hermes agent what you want and in which repository:
 
 Your Hermes agent writes your request into a brief and launches the run. A new branch (`feat/…`,
 `fix/…`, `chore/…` or `deps/…`), worktree and pane open, and it tells you the run's card id. Questions
-and permission prompts arrive in the same chat as for issue runs.
+and permission prompts arrive in the same chat as for any run.
 
-If your request already states the approach and scope, as above, the builder builds straight away.
-Otherwise it proposes a design for you to approve first. You review one pull request into the
-repository's base branch, exactly as for an issue run.
+A request that starts a run needs something written: a plan, an approved design, a bug report, or a brief with `--role coder --verify <command>` or `--role debugger`. A brief with no `--role` is refused. You review one pull request into the
+repository's base branch.
 
 Command and flags: [`hermes muster launch`](../docs/muster/reference.md#ad-hoc-runs).
 
@@ -86,7 +81,7 @@ Claude Code, Codex and MausBot can direct muster with no Hermes. See [standalone
 - Start a run with `muster launch`.
 - Poll `muster decisions list --json` for questions, permission prompts and work awaiting review.
 - Answer with `muster decisions answer`.
-- Review a finished build or design with `muster recommend` or `muster recommend-design`.
+- Review a finished build with `muster recommend`.
 
 The coordinator skill is `coordinate`, shipped with the forge plugin: install forge in the harness. Nothing is
 copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-standard` folder you linked there by hand.
@@ -95,7 +90,7 @@ copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-s
 
 Every decision is a message with buttons in your chat; you can also answer in the pane.
 
-- **Questions** from the builder: tap an option or answer in your own words.
+- **Questions** from the agent: tap an option or answer in your own words.
 - **Permission prompts:** Allow once or Deny. Nothing is allowed for a whole session, and an unanswered
   prompt is denied.
 - **Designs:** your Hermes agent reviews each version first. Approve it, send revisions, or leave it
@@ -127,10 +122,8 @@ If a launch fails, the run's card says why; fix the cause and run `hermes muster
   only recommends. When the deploy branch is the base branch, the merge is the release. A repository that sets
   no rule and no deploy branch behaves as before. See
   [merge, release and the live check](../docs/muster/setup.md#merge-release-and-the-live-check).
-- **The builder is not sandboxed.** It runs as you, in Claude Code's auto permission mode, so it runs
-  most tools without asking. Its brief forbids pushing to the base branch, merging, deploying,
-  force-pushing, editing CI, deployment config, secrets or lockfiles, and adding dependencies.
-- **GitHub access is configurable.** The builder uses your `gh` login by default; `gh_config_dir` can
+- **A Full access run is not sandboxed.** Its agent runs as you and muster only watches it. A Sandboxed run is shut in by the operating system.
+- **GitHub access is configurable.** An agent uses your `gh` login by default; `gh_config_dir` can
   give it a restricted identity. GitHub permissions constrain that identity's repository operations,
   not the agent's local access. Merges use your own login, on your explicit decision or by a rule you set.
 - **Issue text is data.** It never enters the agent's instructions.

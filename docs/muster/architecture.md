@@ -7,12 +7,12 @@ This page shows how a piece of work moves through muster's code. The [README](..
 ## The path of one run
 
 1. **Approved work.** There are two routes in:
-   - **Issue route:** the human labels a GitHub issue. The `tick` cron reads the label event and checks who applied it (`intake.approve`). It then creates one kanban card for that event (`intake.intake`).
+   - **Issue route:** the human labels a GitHub issue. The `tick` cron reads the label event and checks who applied it (`intake.approve`). It then creates one kanban card for that event (`intake.intake`). A bug starts a bug run; any other issue gets a "design needed" row; when the agent kind cannot be shut in, the issue gets a "start needed" row (`intake/<card>/start-needed.json`) and nothing starts.
    - **Ad-hoc route:** the Hermes agent runs `hermes muster launch` with a brief. That creates a card keyed `run:<repo>:<branch>` (`adhoc.launch_run`).
-2. **Agent launch.** Both routes subscribe the card notify+wake to the human's chat (`core.subscribe`). Both then call the same launch engine, `launcher.ensure`. It creates a trusted worktree on the run's multiplexer (herdr TUI, Orca or herdr-core), opens a terminal, starts Claude with no task, and sends the brief as the first prompt. Each step is recorded before it runs, so `hermes muster recover <card>` resumes the launch where it stopped (`intake.recover`).
-3. **Agent events.** The pane's Claude Code hooks run `hermes muster hook <event>` (`events.hook`); an ad-hoc pane passes `--card`, which goes to `adhoc.hook`. Every event is saved to the run's outbox first (`runs.enqueue`), then delivered in order (`runs.drain`). An issue run's events go through `events.replay`, an ad-hoc run's through `adhoc.deliver`. The `flush` cron (`runs.flush`) retries anything a hook could not deliver. For ad-hoc runs, it also notices hooks that never ran (`adhoc.reconcile`).
-4. **Human decisions.** When the builder asks a question or needs approval, the hook records a request in `muster.decisions` (`bridge` waits on permission prompts). The gateway shows the request in Telegram or Slack (`gateway`, `channels`) and passes the human's answer back. A finished build or design gets the coordinator's recommendation (`hermes muster recommend` / `recommend-design`). The human's tap carries it out (`decisions.execute`).
-5. **Verified completion.** A turn end alone is not success. An issue run's card completes when the builder runs `hook done <PR url>` and gh names the run's branch as that pull request's head (`events`). An ad-hoc run's card completes only when:
+2. **Agent launch.** Every run is Sandboxed and has a run record (`runs/<card>/run.json`). The launch subscribes the card notify+wake to the human's chat (`core.subscribe`), then calls the launch engine, `launcher.ensure`. It creates a trusted worktree on the run's multiplexer (herdr TUI, Orca or herdr-core), opens a terminal, starts Claude with no task, and sends the brief as the first prompt. Each step is recorded before it runs, so `hermes muster recover <card>` resumes the launch where it stopped (`intake.recover`).
+3. **Agent events.** The pane's Claude Code hooks run `hermes muster hook <event>` (`events.hook`), with the events `notification`, `prompt`, `session-end`, `stop`, `permission` and `ask`; a run's pane passes `--card`, which goes to `adhoc.hook`. Every event is saved to the run's outbox first (`runs.enqueue`), then delivered in order (`runs.drain`). A run's events go through `adhoc.deliver`. The `flush` cron (`runs.flush`) retries anything a hook could not deliver, and notices hooks that never ran (`adhoc.reconcile`).
+4. **Human decisions.** When the agent asks a question or needs approval, the hook records a request in `muster.decisions` (`bridge` waits on permission prompts). The gateway shows the request in Telegram or Slack (`gateway`, `channels`) and passes the human's answer back. A finished build gets the coordinator's recommendation (`hermes muster recommend`). The human's tap carries it out (`decisions.execute`).
+5. **Verified completion.** A turn end alone is not success. A run is finished by its pull request, never by a command of the agent. A run's card completes only when:
    - exactly one open or merged, non-draft pull request from its branch into its base (never a fork's branch of the same name) has the worktree's HEAD as its head, and
    - no tracked file has uncommitted changes.
 
@@ -47,7 +47,7 @@ service this machine serves on loopback.
 | Process | What starts it | Entry | Main modules |
 |---|---|---|---|
 | CLI / cron | `hermes muster <command>`: cron runs `tick`, `flush` and `cleanup`; the Hermes agent runs `launch`, `recover`, `recommend` and `open` | `cli.SUBCOMMANDS` | `intake`, `adhoc`, `runs`, `cleanup`, `decisions` |
-| Pane hook | Claude Code in the agent's pane runs `hermes muster hook <event>`. The old builder also runs `hook propose`, `done` and `duplicate` itself | `events.hook` → `adhoc.hook` with `--card` | `events`, `adhoc`, `runs`, `bridge`, `progress`, `launcher.prompt_seen` |
+| Pane hook | Claude Code in the agent's pane runs `hermes muster hook <event>`. | `events.hook` → `adhoc.hook` with `--card` | `events`, `adhoc`, `runs`, `bridge`, `progress`, `launcher.prompt_seen` |
 | Hermes gateway | loads the plugin at startup (`__init__.register`) | `gateway.setup`, `gateway.on_dispatch` | `gateway`, `channels/*`, `decisions`, `conversation`, `progress` |
 
 The three processes share no memory. They communicate only through files under `<data dir>` (`$HERMES_HOME/plugin-data/muster/`), through the kanban board, and through Hermes's notifier.
@@ -60,9 +60,8 @@ The three processes share no memory. They communicate only through files under `
 | `config` | Settings, their validation, the prompt files, and `data_dir()` |
 | `core` | Shared plumbing: the files muster writes, the data paths, the one subprocess seam (`run`, which tests replace), `kanban()`, the environment, the board check, the chat target and `subscribe()`, and `save_json` |
 | `cards` | The small board cards muster posts about a run: who hears of one, how it ends, and what a repeat does. Not the wait card (`events`) or a run's own card |
-| `launcher` | The launch engine both routes use: the launch record (`plan`), `ensure` and its worktree, tab, agent and prompt steps, the launch lock, the prompt-seen evidence, and launch-failure reporting and `recoverable` |
-| `intake` | The issue route: approval rules, the issue brief, the card, `launch`, `recover_card`, `intake` and `tick`, plus `recover`, which dispatches `hermes muster recover` for every kind of card |
-| `hold` | Duplicate holds: a cheap model judges an automatic approval before it launches |
+| `launcher` | The launch engine every run uses: the launch record (`plan`), `ensure` and its worktree, tab, agent and prompt steps, the launch lock, the prompt-seen evidence, and launch-failure reporting and `recoverable` |
+| `intake` | The issue route: approval rules, the card, `intake` and `tick`, the "design needed" and "start needed" records, plus `recover`, which dispatches `hermes muster recover` |
 | `adhoc` | The ad-hoc route: `launch_run`, `recover`, its `hook --card`, and what its events mean (`deliver`, `reconcile`, `verify`, `complete`) |
 | `roles` | What each role may touch: the contracts (`ROLES`) and one run's filled-in paths (`resolve`) |
 | `sandbox` | One command inside a role's wall, under `srt`: the verify command and `role_prepare` |
@@ -70,7 +69,7 @@ The three processes share no memory. They communicate only through files under `
 | `conflicts` | A finished pull request that conflicts with its base: start the pipeline run that resolves it, and push the result |
 | `lands` | What a conflict run (`run["lands"]`) does differently in the pipeline and in publish: the pull request it works on, an empty first round, no Skip, and landing after its task. Reads the run only and imports nothing |
 | `runs` | Every run's directory `<data dir>/runs/<card>/` and its durable event delivery: `enqueue`, `drain`, gateway acks and `flush` |
-| `events` | The issue route's hooks, wait cards, design proposals and their approval gate, and `replay` for issue-run outbox entries |
+| `events` | The hooks, wait cards, and `drain` for outbox entries |
 | `bridge` | The pane side of a permission prompt: record it, wait for the human's answer, then print it as the hook's decision |
 | `decisions` | The request store (one JSON file per question, approval or build), the actions a tap carries out, and the activation handoff after a merge |
 | `gateway`, `channels/` | The gateway side: present requests in Telegram or Slack and take the answers |
@@ -104,10 +103,10 @@ design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/202
 
 | Path | Written by | Holds |
 |---|---|---|
-| kanban board (`board` setting) | `intake`, `adhoc`, `events`, `runs`, `decisions` | One run card per run; wait, review and Activate cards; card comments such as the links (with `multiplexer`) and proposal versions |
-| `<data dir>/intake/<card>/` | `intake`, `launcher`, `hold` | `launch.json` (the issue launch record, with its `multiplexer`), `launch.lock`, `prompt-seen.jsonl`, and a held duplicate's record |
-| `<data dir>/runs/<card>/` | `runs`, `adhoc`, `events`, `progress`, `conversation` | `outbox/`, `sent/` and `lock` for every run. Only an ad-hoc run has `run.json` (its launch record is `run.json`'s `launch`), `brief.md`, `caller-brief.md`, `settings.json`, `launch.lock` and `prompt-seen.jsonl`. Every run has `proposals/`, `activity/`, `progress.json` and `conversation.json`. A pipeline run's steps record is `run.json`'s `"pipeline_state"`, and its state is `run.json`'s `"state"`, changed only by `states.move` |
-| `<git dir>/muster-card.json`, `muster-brief.md`, `muster-launch-owner.json` | `intake`, `launcher`, `track` | The issue worktree's link to its card (it carries `multiplexer`; for a Full access run it is the run's link, made by `muster track`), the audit copy of its brief, and which launch owns the checkout |
+| kanban board (`board` setting) | `intake`, `adhoc`, `events`, `runs`, `decisions` | One run card per run; wait, review and Activate cards; card comments such as the links (with `multiplexer`) |
+| `<data dir>/intake/<card>/` | `intake`, `launcher` | `needed.json` (a "design needed" record), `start-needed.json` (a "start needed" record) and `started.json` (a bug run's). An old record can still be on disk: `launch.json` (an issue run's launch record, with its `multiplexer`) and `held.json` (a held duplicate); nothing writes them now |
+| `<data dir>/runs/<card>/` | `runs`, `adhoc`, `events`, `progress`, `conversation` | `outbox/`, `sent/` and `lock` for every run. Every run has `run.json` (its launch record is `run.json`'s `launch`), `brief.md`, `caller-brief.md`, `settings.json`, `launch.lock` and `prompt-seen.jsonl`. Every run has `activity/`, `progress.json` and `conversation.json`. A pipeline run's steps record is `run.json`'s `"pipeline_state"`, and its state is `run.json`'s `"state"`, changed only by `states.move` |
+| `<git dir>/muster-card.json`, `muster-brief.md`, `muster-launch-owner.json` | `intake`, `launcher`, `track` | A run worktree's link to its card (it carries `multiplexer`; for a Full access run it is the run's link, made by `muster track`), the audit copy of its brief, and which launch owns the checkout |
 | `<data dir>/runs/<card>/sessions/*.json`, `pr.json` | `track` | A Full access run only: one file per agent session (`state`, `at`, `agent`, `address`, `ask`, `gone`) and the last read of its pull request |
 | `<data dir>/decisions/` | `decisions`, `bridge`, `gateway` | One request per file; finished requests move to `archive/` |
 | `<data dir>/workspaces/`, `<data dir>/backups/cleanup/` | `cleanup` | Analysis workspaces muster opened (each with its `multiplexer`), and backups made before cleanup |
@@ -115,7 +114,7 @@ design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/202
 
 ## Tracing
 
-- **Issue launch:** `intake.tick` → `intake.intake` → `intake.launch` → `launcher.ensure`. Its record is `<data dir>/intake/<card>/launch.json`, and the cron's output says which step failed.
+- **Issue start:** `intake.tick` → `intake.intake`, which starts a bug run (`adhoc.launch_run`) or writes a "design needed" or "start needed" record. The cron's output says which step failed.
 - **Ad-hoc launch:** `adhoc.launch` → `adhoc.launch_run` → `adhoc.relaunch` → `launcher.ensure`. Its record is `<data dir>/runs/<card>/run.json`.
-- **Recovery:** `intake.recover` takes the tick lock, then routes the card. A card with `run.json` goes to `adhoc.recover`. A held card goes to `hold.release`. Anything else goes to `intake.recover_card`. Both routes resume through `launcher.ensure`, from the step the record names.
-- **One hook:** `events.hook`, or `adhoc.hook` with `--card`, saves the event to `runs/<card>/outbox/`, then calls `runs.drain`. A delivered event moves to `sent/` until the gateway acks it, and `<data dir>/logs/runs.log` records every delivery and failure. A failed `stop` with a newer `prompt` behind it is dropped, because the agent works again. If an event is stuck, look at the entry left in `outbox/`: its `error` field says why.
+- **Recovery:** `intake.recover` takes the tick lock, then routes the card. A card with `run.json` goes to `adhoc.recover`, which resumes through `launcher.ensure` from the step the record names. A card with no run record is refused.
+- **One hook:** `adhoc.hook` (`events.hook` without `--card`) saves the event to `runs/<card>/outbox/`, then calls `runs.drain`. A delivered event moves to `sent/` until the gateway acks it, and `<data dir>/logs/runs.log` records every delivery and failure. A failed `stop` with a newer `prompt` behind it is dropped, because the agent works again. If an event is stuck, look at the entry left in `outbox/`: its `error` field says why.

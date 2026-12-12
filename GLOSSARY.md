@@ -70,8 +70,8 @@ The written proposal that a person approves before a plan.
 **Plan**:
 The list of tasks that builds an approved design.
 
-**Issue run, brief run, plan run, design run**:
-A run, named by what it started from.
+**Brief run, plan run, design run, bug run**:
+A run, named by what it started from. A brief run always has a role. The issue run and the old builder (a brief run with no role, not shut in) are deleted kinds; their old records can still be on disk.
 _Avoid_: ad-hoc run
 
 **Fix round**:
