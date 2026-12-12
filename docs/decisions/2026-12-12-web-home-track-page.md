@@ -58,3 +58,4 @@ None.
 
 - T1 commit 3966ee7 — deviation: none — not fixed: none
 - T2 commit 1a90bc4 — deviation: none — not fixed: none (two p3 notes left as they are: the `/issues/` filter and the quiet cache time are the rules native Home uses)
+- T3 commits b898b3a, db1a262 — deviation: one CSS rule was added after a look at phone width, because web Home hides the small text of a dense row there, and on this page that is the commit's time and the state of a pull request or issue — not fixed: none
