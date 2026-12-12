@@ -2005,28 +2005,46 @@ def wait_detail(run, state):
     return f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}"
 
 
-def answer(run, state):
+def applied(req, asking):
+    """The orchestrator's answer as the request holds it, which is what was applied. Its answer file is not read
+    again: the agent can have changed it since. Typed words (apply_answer) are a Retry, or a Fix it, with that note."""
+    value, chosen = req["partial"]["0"]
+    reason = next((e.get("reason") for e in req["audit"] if e["step"] == "part" and e.get("by") == "orchestrator"), None)
+    if chosen:
+        return {"choice": value, "reason": reason}
+    return {"choice": "Fix it" if asking["header"] == ROOT_HEADER else "Retry", "note": value, "reason": reason}
+
+
+def answer(run, state, ans=None):
     """Read the open request. True when it ended without an answer (bridge.settle stales it when someone types in
-    the pane): it is cleared and the sessions decide what happens next."""
+    the pane): it is cleared and the sessions decide what happens next. ans: the orchestrator's answer that
+    apply_answer just saved in it; after a crash the request tells it (applied)."""
     card = run["card"]
     try:
         req = decisions.load(state["request"])
     except FileNotFoundError:
         req = None
+    asking = state.get("asking") or {}
     if req is None or req["status"] not in ("open", "answered"):
+        if asking.get("request") == state["request"]:
+            state["asking"] = None  # saved by the move: a question that ended is never read as a later one
         answered(run, state)
         return True
     if req["status"] == "open":
         if req.get("holder"):
-            if (state.get("asking") or {}).get("request") == req["id"]:
+            if asking.get("request") == req["id"]:
                 return await_orchestrator(run, state, req)
             hand_up(run, state, req, "muster lost track of the question it gave the orchestrator", None)
         page(run, state)
         return False
-    if (state.get("asking") or {}).get("request") == req["id"]:  # the human answered first: theirs stands
-        log_answer(run, state["asking"], None, applied=False, handed_up="the human answered first")
+    if asking.get("request") == req["id"]:
+        if req.get("answered_by") == "orchestrator":  # the request says whose answer it is, after a crash too
+            log_answer(run, asking, ans or applied(req, asking), applied=True)
+            state["orchestrated"] = [*(state.get("orchestrated") or []), asking["mark"]]
+        else:  # the human answered first: theirs stands
+            log_answer(run, asking, None, applied=False, handed_up="the human answered first")
         state["asking"] = None
-        save(card, state)
+        save(card, state)  # the count and the cleared question in one write: a replay never counts an answer twice
         decisions.update(req["id"], holder=None)  # back in open_requests while it is answered, as any request is
     values = list(req["answer"].values()) if isinstance(req.get("answer"), dict) else []
     if len(values) != 1 or not isinstance(values[0], str):
@@ -2355,23 +2373,17 @@ def await_orchestrator(run, state, req):
 
 def apply_answer(run, state, req, ans):
     """Save the orchestrator's allowed choice as the request's answer, as a tap's is saved, then act on whatever the
-    request now holds: a human who answered first wins (answer_part keeps the first answer)."""
+    request now holds: a human who answered first wins (answer_part keeps the first answer). answer() alone logs and
+    counts it, from the request's answered_by, so a crash after the save changes neither."""
     from . import gateway  # lazy, as inbox uses it: the channels' own shape and compose
 
     asking, value, note = state["asking"], ans["choice"], ans["note"]
     if note and ((asking["header"] == QUESTION_HEADER and value == "Retry" and kind(note) == "note")
                  or (asking["header"] == ROOT_HEADER and value == "Fix it" and root_kind(note) == "note")):
         value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
-    _, result = decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1,
-                                      lambda parts: gateway.compose(req, parts), by="orchestrator",
-                                      reason=ans["reason"])
-    log_answer(run, asking, ans, applied=result == "completed")
-    if result == "completed":
-        state["orchestrated"] = [*(state.get("orchestrated") or []), asking["mark"]]
-    state["asking"] = None
-    save(run["card"], state)
-    decisions.update(req["id"], holder=None)
-    return answer(run, state)
+    decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1,
+                          lambda parts: gateway.compose(req, parts), by="orchestrator", reason=ans["reason"])
+    return answer(run, state, ans)
 
 
 def close_orchestrator(run, state):
