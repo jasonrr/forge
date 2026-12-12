@@ -78,7 +78,7 @@ What to expect:
   request from the run, such as a reviewer's question, reopens it.
 - **Closing or reopening a topic by hand** is respected: nothing reopens it except a new request, and a
   topic you reopen stays open until you close it.
-- **When you archive the run's run card,** its open prompts end with "The run is archived" and its
+- **When you archive the run (`muster archive <run>`),** its open prompts end with "The run is archived" and its
   topic is deleted within about 30 seconds (5 minutes for a closed topic). The archived card keeps the
   pull request and comments.
 
