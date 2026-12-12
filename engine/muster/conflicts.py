@@ -123,9 +123,8 @@ def unrest(run, *known):
         if any(r["kind"] in ("build", "feedback") and r["status"] in ("answered", "executing")
                for r in decisions.for_run_card(run["card"])):
             return "a send-back or a merge of the pull request has not finished"
-        if run.get("role"):
-            publish.guard(run)
-        git = publish.git_of(run) if run.get("role") else ["git", "-C", tree]
+        publish.guard(run)
+        git = publish.git_of(run)
         if core.run([*git, "status", "--porcelain", "--untracked-files=no"]).strip():
             return f"{tree} has changes that are not committed"
         if core.run([*git, "rev-list", "-n1", "HEAD", "--not", *known]).strip():

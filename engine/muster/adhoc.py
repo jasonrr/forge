@@ -226,13 +226,8 @@ def deliver(run, entry):
     # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
     if event == "ended":  # before the archived check: an archived run card's wait card closes too
         events.close_wait(directory, event)
-        run_card_status, path = events.status(card), directory / "idle.json"
-        if run_card_status == "done":  # the human is asked anew about a reopened pull request's stopped revision
-            path.unlink(missing_ok=True)
-        elif run_card_status != "archived" and (idle := read_idle(path)):
-            # An ad-hoc run's idle page (end_wait). Its "paged" mark goes with it, and "ended" holds the next page until
-            # the pull request is open again (reconcile, issue #225).
-            core.save_json(path, {"seq": idle.get("seq"), "since": int(time.time()), "ended": True})
+        if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
+            (directory / "idle.json").unlink(missing_ok=True)
         return None
     run_card_status = events.status(card)
     if run_card_status == "archived":
@@ -328,8 +323,7 @@ def reconcile(run):
 
     Only while the run card is ready, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
     multiplexer shows the pane's agent: gone -> session-end; blocked -> runs.multiplexer_block; newly idle -> stop (completes it
-    if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages). A
-    page that closed with its pull request (deliver, "ended") comes back only once a pull request is open again.
+    if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages).
     """
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched") or runs.owned(card):
@@ -365,9 +359,6 @@ def reconcile(run):
         core.save_json(idle_file, {"seq": agent.get("state_change_seq"), "since": int(time.time())})
         runs.enqueue(card, "stop", "the agent is idle")
     elif time.time() - idle["since"] >= IDLE_AFTER and not idle.get("paged"):
-        if idle.get("ended") and ended(run) is not None:  # as stall: it can be reopened, look again after IDLE_AFTER
-            core.save_json(idle_file, {**idle, "since": int(time.time())})
-            return
         runs.enqueue(card, "idle", f"{IDLE}{IDLE_AFTER // 60} minutes")
         core.save_json(idle_file, {**idle, "paged": True})  # after: a crash between the two pages twice, not never
 
@@ -1228,22 +1219,6 @@ def recover(card, resend=False, adopt=False, state=None):
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
                 return 0
-            if "launch" not in run:
-                # A run from before launch records: what it delivered is not recorded. Only a person may
-                # adopt it, and a live agent in its pane then counts as an unknown delivery. Such a run was
-                # named before names carried the repo.
-                if not adopt:
-                    raise launcher.LaunchFailure("refused", f"run {card} predates launch records. Check its "
-                                                        f"worktree and pane, then recover with --adopt")
-                plan = launcher.plan(card, run["repo"], run["clone"], run["branch"], run["base"], run["title"][:40],
-                                 launcher.agent_name("run", run["branch"].split("/", 1)[1]), config.model_for("claude"),
-                                 directory / "settings.json", "run", launcher.pane_env(), kind="claude")
-                plan["multiplexer"] = "herdr"  # a run from before launch records lives in herdr, whatever the setting says now
-                plan["path"] = plan["planned"] = multiplexers.get("herdr").worktree_path(run["clone"], run["branch"])
-                live = multiplexers.of(plan).agent(run["pane"]) if run.get("pane") else None
-                plan.update(workspace=run.get("workspace"), pane=run.get("pane") if live else None,
-                            prompt={"state": "unknown", "at": None, "seq": None} if live else None)
-                run["launch"] = plan
             step = "pull requests"
             prs = launcher.pull_requests(run["repo"], run["branch"])
             if prs:
