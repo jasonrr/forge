@@ -60,3 +60,4 @@ None.
 - T2 commit 1a90bc4 — deviation: none — not fixed: none (two p3 notes left as they are: the `/issues/` filter and the quiet cache time are the rules native Home uses)
 - T3 commits b898b3a, db1a262 — deviation: one CSS rule was added after a look at phone width, because web Home hides the small text of a dense row there, and on this page that is the commit's time and the state of a pull request or issue — not fixed: none
 - T4 commit f68dc74 — deviation: none — not fixed: none
+- review commit c2e2549 — deviation: Pause and the next step read the engine before they start an agent, and share one "started" key, so that they stop each other; Refresh on the Track page reads the open tab again; a page that loads itself keeps the one-time line when its track is gone — not fixed: https://github.com/jasonrr/forge/issues/543 https://github.com/jasonrr/forge/issues/544 https://github.com/jasonrr/forge/issues/545

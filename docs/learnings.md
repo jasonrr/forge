@@ -870,3 +870,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A second time saved beside an old one on the same record (`closed` beside `at` in a session file) → every reader of the old time still reads the old one: the age was fixed first, and the review found `newest` and then `status`'s `updated_at` still on `at`; add one helper (`track.seen`) and grep every reader of the old field in the same change.
 - A live proof in a scratch `MUSTER_HOME` with more than one session of the same run → an old session's newer time can hide the fault (or prove a false fix); delete the old session files of killed scratch sessions before each try.
+
+## web-home-track-page (PR #542, 2026-12-12)
+
+- A new POST that starts an agent was modelled on one that trusts the last read (`/next`) → a run that took the worktree since then got a second agent; read the engine (`reload`) first in each tap that starts an agent, and test with a run that appears between the page and the tap.
+- Two buttons that start an agent in one worktree, each with its own "started" key → both start; give every start in a worktree one key.
+- A page part read through `cachedGh` outside `refreshHome` → Refresh clears `force` before that part is read, so it stays old; a new lazy read needs its own forced read in `/refresh`.
+- A row copied to a new page brings the phone rule that hides its small text → look at the page at phone width; no test sees it.
+- `gh` can print `hint:` lines on stderr → a body read with stderr merged and then written back puts them in the pull request; read with `2>/dev/null`.
