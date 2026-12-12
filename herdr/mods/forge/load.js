@@ -315,6 +315,24 @@ export function createLoader(A) {
       await this.loadMuster(on, call, true);
       return { ok: true, started: true, worktree: launched.worktree ?? launched.launch?.path ?? null, branch };
     },
+    // What web Home's Track page shows of one track beside its row. t: a track row's item (with root and on). tab: design, plan, pr or issues; only that one is read.
+    // error: what could not be read. log: the last commits, or null when git failed. Native Home's track pane reads its own (loadDoc in main.js), for its editor.
+    async trackDetail(t, tab) {
+      const on = t.on ?? null, out = { text: null, issues: [], log: null, error: null };
+      if (tab === "design" || tab === "plan") {
+        if (t[tab]) try { out.text = await A.readText(`${t.path}/${t[tab]}`, on); } catch (e) { out.error = `can't read ${t[tab]}: ${e?.message ?? e}`; }
+      } else if (tab === "pr" && t.pr) {
+        const r = await this.cachedGh(`prbody:${on ?? ""}:${t.root}:${t.pr.number}`, ["pr", "view", String(t.pr.number), "--json", "body"], t.root, on);
+        out.text = r ? r.body ?? "" : null; if (!r) out.error = "couldn't load the description";
+      } else if (tab === "issues") {
+        const nwo = this.repos.find((r) => r.root === t.root && (r.on ?? null) === on)?.data.nwo;
+        const got = await oneByOne(t.issues.map((n) => async () => (await this.cachedGh(`issue:${on ?? ""}:${t.root}:${n}`, ["issue", "view", String(n), "--json", "number,title,url,state"], t.root, on)) ?? { number: n, failed: true, url: nwo ? `https://github.com/${nwo}/issues/${n}` : null }));
+        out.issues = got.filter((i) => i.failed || i.url?.includes("/issues/")); // gh issue view resolves PR numbers too
+      }
+      const lg = await this.git(["log", "-6", "--format=%h%x09%cr%x09%s"], t.path, on);
+      if (lg.ok) out.log = lg.out.split("\n").filter(Boolean).map((l) => { const [hash, when, ...s] = l.split("\t"); return { hash, when, subject: s.join("\t") }; });
+      return out;
+    },
     musterOf(on) { return musterView(A.cache.get(MUSTER + (on ?? ""))); },
     agentList(on) { return A.cache.get(AGENTS)?.[on ?? ""] ?? null; }
   };

@@ -395,3 +395,27 @@ test("openAgent gives back the adapter's result, and its failure", async () => {
   const bad = fake(undefined, { openAgent: async () => { throw new Error("no window"); } });
   await assert.rejects(createLoader(bad.A).openAgent("/w", "hello", { agent }), /no window/);
 });
+
+// The Track page of web Home (docs/decisions/2026-12-12-web-home-track-page.md).
+test("trackDetail: reads only the open tab, and the last commits", async () => {
+  const log = "a1b2c3d\t2 hours ago\tAdd a\ttab\nb2c3d4e\t3 days ago\tStart\n";
+  const f = fake((cmd, args) => (cmd === "git" ? ok(log) : args[0] === "pr" ? ok({ body: "Full text" }) : args[2] === "8" ? bad : args[2] === "6" ? ok({ number: 6, title: "A PR", url: "https://github.com/o/r/pull/6", state: "OPEN" }) : ok({ number: 5, title: "Five", url: "https://github.com/o/r/issues/5", state: "OPEN" })), { readText: async (p) => "text of " + p });
+  const L = createLoader(f.A), t = { path: "/w/x", root: "/r", on: null, design: "docs/decisions/x.md", plan: null, pr: { number: 9, body: "#5" }, issues: [5, 6, 8] };
+  L.repos = [{ root: "/r", on: null, data: { nwo: "o/r" } }];
+  const d = await L.trackDetail(t, "design");
+  assert.equal(d.text, "text of /w/x/docs/decisions/x.md");
+  assert.deepEqual(d.log, [{ hash: "a1b2c3d", when: "2 hours ago", subject: "Add a\ttab" }, { hash: "b2c3d4e", when: "3 days ago", subject: "Start" }]);
+  assert.equal(f.calls.filter((c) => c.cmd === "gh").length, 0);
+  const p = await L.trackDetail(t, "plan");
+  assert.equal(p.text, null); assert.equal(p.error, null);
+  assert.equal((await L.trackDetail(t, "pr")).text, "Full text");
+  assert.ok(f.store.has("forge.gh.prbody::/r:9"));
+  assert.deepEqual((await L.trackDetail(t, "issues")).issues.map((i) => [i.number, !!i.failed, i.url]), [[5, false, "https://github.com/o/r/issues/5"], [8, true, "https://github.com/o/r/issues/8"]]); // #6 is a pull request
+});
+
+test("trackDetail: says what it could not read", async () => {
+  const L = createLoader(fake(() => bad).A), t = { path: "/w/x", root: "/r", on: null, design: "d.md", plan: null, pr: { number: 9 }, issues: [] };
+  const d = await L.trackDetail(t, "design");
+  assert.equal(d.text, null); assert.match(d.error, /^can't read d\.md: no file/); assert.equal(d.log, null);
+  assert.equal((await L.trackDetail(t, "pr")).error, "couldn't load the description");
+});
