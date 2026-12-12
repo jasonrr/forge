@@ -227,15 +227,16 @@ def test_send_back_to_a_gone_agent(sending):
 
 @pytest.fixture
 def removing(request, tmp_path, monkeypatch):
-    """test_cleanup_herdr_core's merged, quiet issue worktree, and herdr-core's `git worktree remove` fails each time."""
+    """test_cleanup_herdr_core's merged, quiet run worktree, and herdr-core's `git worktree remove` fails each time."""
     import muster.cleanup as cleanup
-    from tests.test_cleanup import REPO
+    from tests.test_cleanup import REPO, standing
 
     clone = tmp_path / "clone"
     clone.mkdir()
     monkeypatch.setitem(config.settings, "repos", [*config.settings["repos"], f"{REPO}={clone}"])
     cleanup.lock_path().parent.mkdir(parents=True, exist_ok=True)
     world = request.getfixturevalue("world")
+    standing(world, "finished")  # status shows a Sandboxed run's rows by its stored state
     os.makedirs(world.path)  # the worktree stays on disk, as a failed removal leaves it
     gh, inner = Fails("fatal: cannot remove the worktree: busy", "sh -c git worktree remove"), world.run
 

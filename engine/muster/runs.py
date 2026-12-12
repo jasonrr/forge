@@ -39,14 +39,14 @@ def run_dir(card):
 
 
 def ended(run_card, standing):
-    """Whether the run's work ended: its run card reads done, or blocked with its pipeline stopped or finished with
-    skipped work (states.py: stopped, finished-skipped)."""
+    """Whether the run's work ended, from states.standing: it reads ended, or blocked with its pipeline stopped or
+    finished with skipped work (states.py: stopped, finished-skipped)."""
     if standing == "blocked":
         try:
             return step(load(run_card)) in ("stopped", "finished")
         except (OSError, ValueError):
             return False
-    return standing == "done"
+    return standing == "ended"
 
 
 def step(run):

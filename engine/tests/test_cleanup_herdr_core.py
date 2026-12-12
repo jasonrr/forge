@@ -7,7 +7,14 @@ import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
 from tests.fake_herdr_core import HcWorld
-from tests.test_cleanup import BASE, World, cleanup_state, main, window  # noqa: F401 (the autouse fixture)
+from tests.test_cleanup import (  # noqa: F401 (cleanup_state: the autouse fixture)
+    BASE,
+    World,
+    cleanup_state,
+    main,
+    standing,
+    window,
+)
 
 
 class HcCleanupWorld(World):
@@ -24,7 +31,7 @@ class HcCleanupWorld(World):
         self.address = self.inner.term("run-15", self.path, {"muster.path": self.path,
                                                              "herdr.space": made["space"]})
         self.inner.hc_claude(self.address, "done")
-        self.card.update(multiplexer="herdr-core", workspace=self.path)
+        self.card.update(multiplexer="herdr-core", workspace=self.path, launch={})  # launch: status lists the run by it
         self._write_card()
 
     def run(self, argv, env=None, timeout=300):
@@ -100,6 +107,8 @@ def test_an_analysis_workspace_closes_only_its_terminal(world, tmp_path):
 def stuck(world, standalone_home, monkeypatch):
     """herdr-core's `git worktree remove` fails each time, in standalone muster (status reads the files)."""
     config.load_file()
+    world._write_card()  # into the standalone data folder
+    standing(world, "finished")  # status shows a Sandboxed run's rows by its stored state
     inner = world.run
 
     def run(argv, env=None, timeout=300):

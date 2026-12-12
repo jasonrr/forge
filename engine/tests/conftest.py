@@ -109,6 +109,9 @@ NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's cor
     # write a decision request with no id, as an owner cleanup must respect; the look's read of the run's requests raises
     "tests/test_cleanup.py::test_an_untapped_design_review_or_a_retrying_wake_does_not_hold_an_archived_run",
     "tests/test_cleanup.py::test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence[decision]",
+    # write a run.json that cannot be read, which a cleanup pass must report; the look's read of the run raises
+    "tests/test_cleanup.py::test_an_unreadable_record_keeps_the_run_and_the_pass_goes_on[{oops]",
+    "tests/test_cleanup.py::test_an_unreadable_record_keeps_the_run_and_the_pass_goes_on[[]]",
     # assert what a flush of a closed run calls; the look reads the run card (show)
     "tests/test_runs.py::test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush",
     "tests/test_revision_retry.py::test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends",

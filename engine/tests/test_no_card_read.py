@@ -88,3 +88,15 @@ def test_archive_is_a_command():
     assert cli.SUBCOMMANDS["archive"] == ("inbox", "archive")
     assert "archive(" in source("inbox", "card_cmd")
     assert "cards is not None" in source("states", "outside")
+
+
+def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
+    """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no run card (point 5), and
+    the part that only an issue worktree reached is deleted (point 9)."""
+    assert not has("cleanup", "run_card_status", "intake_link", "closure", "card_of", "run_card_of", "retire")
+    code = source("cleanup")
+    for word in ("events.status", '"show"', "CARD_FILE", "branch_prefix", "intake_dir", "launch.json", "stranded",
+                 "Closes #", '"issue"'):
+        assert word not in code, word
+    assert "states.standing(" in source("cleanup", "coding") and "states.standing(" in source("cleanup", "settle")
+    assert '"done"' not in source("runs", "ended") and '"ended"' in source("runs", "ended")

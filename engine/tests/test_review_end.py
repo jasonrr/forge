@@ -63,7 +63,8 @@ def merge_by_hand(p):
 
 def test_cleanup_archives_the_run_and_its_review_card(ship, tmp_path):
     outside_push(ship, tmp_path)
-    cleanup.retire(ship["card"], "worktree gone", f"retired {ship['card']}: worktree gone")
+    with cleanup.run_card_lock(ship["card"]):
+        cleanup.retired(ship["card"], "worktree gone", f"retired {ship['card']}: worktree gone")
     assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
 
 
@@ -115,11 +116,13 @@ def test_an_issue_run_with_no_run_record_ends_its_review_card_too(revised):
 
 
 def test_cleanup_ends_the_review_cards_of_a_run_already_archived(revised, capsys):
-    """A run with no stored state that the human archived makes no move, and one archived before this fix left its card."""
+    """A run archived before the move to gone ended review cards left its card."""
     review_card(CARD)
     review_card("t_gone")
     revised["cards"]["t_gone"] = "archived"
-    review_card("t_unknown")  # the board does not know this run card: never taken for archived
+    core.save_json(runs.run_dir("t_gone") / "run.json", {"card": "t_gone", "role": "coder"})
+    stored.put("t_gone", "gone")  # cleanup reads the stored state, not the run card
+    review_card("t_unknown")  # no stored state: never taken for gone
     assert cleanup.end_left_reviews(dry=True) is False and live(revised, "t_gone") == ["review:t_gone:h2"]
     assert cleanup.end_left_reviews(dry=False) is False
     assert live(revised, "t_gone") == [] and len(live(revised, CARD)) == len(live(revised, "t_unknown")) == 1

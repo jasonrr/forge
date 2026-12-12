@@ -1533,7 +1533,8 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
     board["cards"]["t_walled"] = "done"
     for name in ("pi-agent-1", "omp-2"):
         (d / name).mkdir()
-    cleanup.retire("t_walled", "merged", "retired t_walled: merged")  # retire takes the lock retired's caller holds
+    with cleanup.run_card_lock("t_walled"):
+        cleanup.retired("t_walled", "merged", "retired t_walled: merged")
     assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
     assert board["cards"]["t_walled"] == "archived"
 
