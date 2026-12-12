@@ -250,8 +250,10 @@ def deliver(run, entry):
         events.review(card, entry["proposal"], run.get("title"))
         return None  # wake only: Hermes retries the wake itself, and there is no ping to ack
     if event == "prompt":
-        # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened.
-        close_note_wait(run, directory, event, always=not run.get("pipeline"))
+        # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened. With no marker
+        # there is no card to own: a stop that failed to open one still left a revision asking (issue #171).
+        close_note_wait(run, directory, event,
+                        always=not run.get("pipeline") or not (directory / core.WAIT_KIND).exists())
         return None
     clear_dead_claim(directory)
     if event == "notification":

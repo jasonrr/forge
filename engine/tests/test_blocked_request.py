@@ -9,7 +9,7 @@ import pytest
 from muster import adhoc, core, decisions, events, gateway, progress, runs, states, status
 from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
-from tests.test_runs import CARD, board, calls, run1  # noqa: F401 - board, run1: fixtures
+from tests.test_runs import CARD, board, calls, files, fire, run1  # noqa: F401 - board, run1: fixtures
 
 NOTE = ("Doing: the parser\nStuck on: two readers disagree\n"
         "Need: pick one: A) keep both, B) drop the old, C) ask upstream\n")
@@ -97,7 +97,6 @@ def test_an_answer_the_pane_cannot_take_asks_again_with_the_reason(board, coder,
 
 def test_a_run_that_left_asking_another_way_keeps_no_request(board, coder, monkeypatch):
     asked(board, coder, monkeypatch)
-    from tests.test_runs import fire
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")  # the human typed in the pane
     runs.flush()
     assert states.stored(CARD)["name"] == "working" and [r["status"] for r in blocked()] == ["stale"]
@@ -237,3 +236,58 @@ def test_a_sent_back_coder_in_yolo_mode_still_asks_the_human(note, monkeypatch):
     flush_stop(monkeypatch)
     [req] = blocked("open")
     assert not req.get("holder")
+
+
+def revising(pipeline):
+    """The sent-back coder of the note fixture, stored as revising; a finished pipeline run's coder when pipeline is true."""
+    with_launch()
+    if pipeline:
+        core.save_json(runs.run_dir(CARD) / "run.json", {**runs.load(CARD), "pipeline": True})
+    states.write_state(CARD, name="revising", since=time.time(), count=3, next=None)
+    runs.drain(CARD)  # nothing is queued: conftest's look sees the revision before a test changes it
+
+
+def wait_cards(board):  # noqa: F811 - board: the fixture's value
+    return [s for c, s in board["cards"].items() if c.startswith("t_wait")]
+
+
+BOTH = pytest.mark.parametrize("pipeline", [False, True], ids=["small-job", "pipeline"])
+
+
+@BOTH
+def test_a_failed_stop_with_a_newer_prompt_opens_no_late_card(note, board, monkeypatch, pipeline):  # noqa: F811
+    """#171: the human answered in the pane, so the old stop must not say "blocked" at the next flush."""
+    revising(pipeline)
+    note.write_text(NOTE)
+    fire(monkeypatch, "stop")
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
+    board["fail"]["create"] = 1
+    runs.drain(CARD)
+    assert board["fail"]["create"] == 0  # the stop did fail
+    assert files(runs.run_dir(CARD), "outbox") == [] and states.stored(CARD)["name"] == "revising"
+    runs.flush()
+    runs.flush()
+    assert wait_cards(board) == [] and states.stored(CARD)["name"] == "revising" and blocked("open") == []
+    assert "stop: dropped, a newer prompt shows the agent works again" in runs.log_path().read_text()
+
+
+@BOTH
+def test_a_failed_stop_with_no_newer_prompt_is_tried_again(note, board, monkeypatch, pipeline):  # noqa: F811
+    revising(pipeline)
+    note.write_text(NOTE)
+    runs.enqueue(CARD, "prompt", "")  # older than the stop: no reason to drop it
+    fire(monkeypatch, "stop")
+    board["fail"]["create"] = 1
+    runs.drain(CARD)
+    assert board["fail"]["create"] == 0 and wait_cards(board) == []
+    assert [n.split("-", 1)[1] for n in files(runs.run_dir(CARD), "outbox")] == ["stop.json"]
+    runs.drain(CARD)
+    assert wait_cards(board) == ["blocked"] and states.stored(CARD)["name"] == "asking"
+    assert files(runs.run_dir(CARD), "outbox") == []
+
+
+def test_a_failed_design_event_with_a_newer_prompt_stays_queued(board, run1, monkeypatch):  # noqa: F811
+    runs.enqueue(CARD, "design", "Proposal v9", proposal={"version": 9, "sha": "0" * 12})  # no v9.md: fails every try
+    runs.enqueue(CARD, "prompt", "")
+    runs.drain(CARD)
+    assert [n.split("-", 1)[1] for n in files(run1, "outbox")] == ["design.json"]

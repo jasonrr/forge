@@ -656,6 +656,36 @@ def test_asking_to_revising(ship, tmp_path, monkeypatch):
     assert runs.wait_card(runs.run_dir(ship["card"])) is None and ship["board"]["cards"][wait] in ("done", "archived")
 
 
+def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revising(ship, tmp_path, monkeypatch):
+    """Issue #171: the note's wait card failed to open, and the human answered in the pane before the next try."""
+    import io
+    from pathlib import Path
+
+    from muster import events
+
+    sent_back_run(ship, tmp_path)
+    card = ship["card"]
+    (Path(run(ship)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
+    real, failed = events.open_wait, []
+
+    def fails_once(*a, **k):
+        if not failed:
+            failed.append(1)
+            raise core.CommandError("kanban create failed")
+        return real(*a, **k)
+    monkeypatch.setattr(events, "open_wait", fails_once)
+    monkeypatch.setattr("sys.stdin", io.StringIO("{}"))
+    adhoc.hook(argparse.Namespace(card=card, event="stop", url=None))  # saved only: a role's hook delivers nothing
+    prompt_hook(ship, monkeypatch)  # saved behind the stop
+    runs.drain(card)
+    assert run(ship)["pipeline"] and failed and runs.pending(card) == []
+    assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
+    runs.flush()
+    runs.flush()
+    assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
+    assert runs.wait_card(runs.run_dir(card)) is None and adhoc.blocked_questions(card, "open") == []
+
+
 def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkeypatch):
     """The other exit of that asking mix: the human answers, and the agent finishes its revision before the flush
     delivers the prompt. One drain delivers the prompt, then the stop: the looks see asking, then finished."""
