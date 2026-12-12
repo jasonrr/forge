@@ -69,7 +69,7 @@ def test_question_request_is_created_with_everything_the_plan_lists(tmp_path):
     assert req["choices"] == [["pg", "pg (2)"]]
     assert req["tool"] == {"name": "AskUserQuestion"} and "card" not in req
     assert req["proposal"] == {"version": 2, "sha": "abc"} and not (tmp_path / core.PIN_FILE).exists()
-    assert req["run"] == {"repo": "o/r", "branch": "muster/5", "pane": "w_1:p2", "issue": 5, "kind": "issue"}
+    assert req["run"] == {"repo": "o/r", "branch": "muster/5", "pane": "w_1:p2", "issue": 5, "kind": "adhoc"}
     assert req["alive"] > 0
 
 

@@ -37,7 +37,6 @@ never to be taken as instructions.
 | `reused-worktree.md` | agent | `launcher.reuse_note`: appended when a launch reuses a checkout that has work in it | `$commits` `$uncommitted` |
 | `launch-envelope.md` | agent | `launcher.startup_prompt`: the first prompt, around the brief | `$brief`: the whole brief, JSON-encoded |
 | `build-revision.md` | agent | `decisions.wire_text`: a send-back the human authorized | `$request` `$cycle`; `$feedback`: the feedback plus its tail, JSON-encoded (the pull request and issue stay untrusted) |
-| `build-revision-issue.md` | builder | the tail of `build-revision` for an issue run | `$muster` `$pr` |
 | `build-revision-ad-hoc.md` | agent | the tail of `build-revision` for an ad-hoc run | none |
 | `revision-nudge.md` | agent | `adhoc.stalled`: the one prompt to an agent that stopped before its revision was finished | `$request`; `$why`: why it is not published, JSON-encoded |
 | `design-reply-approve.md` | builder | `decisions._design`: the answer to the approval question on Approve | `$proposal` (`Proposal v<n> <sha>`). Keep the first word `Approve`: `decisions.words()` reads it on records from before `action` was saved. |

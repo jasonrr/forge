@@ -143,7 +143,7 @@ def completion(pr):
     merged = pr["state"] == "MERGED"
     # One line (the board keeps a completion's first summary line only), stating only what gh said.
     # Provenance stays on the card's links comment and in run.json.
-    # No ping for an open one: the status message says the review started (as events.move done).
+    # No ping for an open one: the status message says the review started (as adhoc.complete).
     args = {"status": "done", "text": f"Merged: {pr['url']} (not checked live)" if merged else progress.opened(pr["url"]),
             "wake": not merged, "event": "complete"}
     if merged:  # merged is no longer waiting for a review
@@ -1295,9 +1295,6 @@ def recover(card, resend=False, adopt=False, state=None):
 def hook(args):
     """A hook of the run's pane. Never fails the agent; prints only a denied approval request's decision."""
     card, event = args.card, args.event
-    if event == "done":  # an ad-hoc run finishes by its pull request; reading stdin here would hang
-        print("done: an ad-hoc run is finished by its pull request, nothing to report", file=sys.stderr)
-        return 1
     if event == "session-end" and getattr(args, "orchestrator", False):
         return 0  # issue 174: its end is not the coder's, and a finish would publish a standby coder's half-done work
     return handle(card, event, sys.stdin)

@@ -542,7 +542,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
   added when a launch reuses a checkout with work in it.
 - **Ad-hoc builder:** `launch-envelope.md` wraps your brief plus `ad-hoc-run.md`, which includes the same
   `ask-the-human.md`, `dependency-setup.md`, `builder-workflow.md`, production note and `activation-handoff.md`.
-- **Later in a run:** `build-revision.md` (with `build-revision-issue.md` or `build-revision-ad-hoc.md`),
+- **Later in a run:** `build-revision.md` (with `build-revision-ad-hoc.md`),
   `revision-nudge.md`, `design-reply-approve.md`, `design-reply-revise.md` and `duplicate-report.md`.
 - **Your Hermes agent:** `skills/coordinate/SKILL.md`, `prompts/standards/review.md` and
   `prompts/standards/design.md` are the skills `muster:coordinate`, `muster:review` and `muster:design`. `design-review-cue.md` and

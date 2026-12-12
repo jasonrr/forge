@@ -730,11 +730,6 @@ def test_the_launch_entry_prints_the_run_and_defaults_the_model(board, clone, mo
     assert json.loads(capsys.readouterr().out)["launch"]["model"] == "sonnet"
 
 
-def test_a_done_hook_on_a_run_is_refused_without_reading_stdin_or_queueing(board, run1, capsys):
-    assert adhoc.hook(argparse.Namespace(card=CARD, event="done", url=None)) == 1
-    assert "pull request" in capsys.readouterr().err and not (run1 / "outbox").exists()
-
-
 def test_launch_carries_the_pane_env_and_recover_refreshes_it(board, clone, monkeypatch, tmp_path):
     board["world"].start = "none"
     with pytest.raises(core.LaunchError):
@@ -1216,150 +1211,80 @@ def test_a_merged_pr_is_not_called_ready_for_review(board, run1, monkeypatch):
 AUTH = {"app": "claude-code", "state": "blocked", "kind": "auth", "msg": "Login reached its time limit · Please run /login"}
 
 
-@pytest.fixture
-def issue_run(board, monkeypatch, tmp_path):
-    """An issue run on herdr-core whose terminal shows board["hc"] as its status; its links file in a git dir."""
-    git_dir, worktree = tmp_path / "gitdir", tmp_path / "wt220"
-    git_dir.mkdir()
-    worktree.mkdir()
-    link = {"card": "t_220", "repo": "o/r", "issue": 220, "title": "T", "pane": "muster-r-220", "workspace": str(worktree),
-            "worktree": str(worktree), "branch": "muster/220", "base": "main", "multiplexer": "herdr-core"}
-    (git_dir / core.CARD_FILE).write_text(json.dumps(link))
-    record = core.intake_dir() / "t_220" / "launch.json"
-    core.save_json(record, {"card": "t_220", "repo": "o/r", "issue": 220, "launch": {
-        "pane": "muster-r-220", "path": str(worktree), "multiplexer": "herdr-core", "name": "muster-r-220"}})
-    board["cards"]["t_220"] = "ready"
-    board["hc"] = AUTH
-    inner = core.run
-
-    def run(argv, timeout=300):
-        if argv[:2] == ["hc", "get"]:
-            board["calls"].append(argv)
-            if board["hc"] is None:  # the pane closed
-                raise core.CommandError('hc get: exit 1\n{"error": {"kind": "not_found"}}')
-            return json.dumps({"address": "t1", "name": "muster-r-220", "state": "live", "status": board["hc"],
-                               "status_ms": 5, "labels": {}, "foreground": {"argv": ["claude"], "cwd": str(worktree)}})
-        if argv[:1] == ["git"] and argv[-1] == "--absolute-git-dir":
-            return f"{git_dir}\n"
-        return inner(argv, timeout=timeout)
-    monkeypatch.setattr(core, "run", run)
-    return {"git_dir": git_dir, "record": record}
+def flag(on):
+    with launcher.launch_lock(runs.run_dir(CARD)):
+        runs.patch(CARD, multiplexer_blocked=on)
 
 
-def flag_of(issue_run):
-    return json.loads(issue_run["record"].read_text()).get("multiplexer_blocked")
-
-
-def test_a_logged_out_issue_run_is_blocked_with_the_multiplexers_reason_on_the_second_flush_and_unblocked_after(board,
-                                                                                                         issue_run):
+def test_a_logged_out_run_is_blocked_with_the_multiplexers_reason_on_the_second_flush_and_unblocked_after(board, run1):
+    board["agent"] = "blocked"
     runs.flush()
-    assert calls(board, "create") == [] and flag_of(issue_run) == "seen"  # one sighting: a late hook may still come
+    assert calls(board, "create") == [] and runs.load(CARD)["multiplexer_blocked"] == "seen"  # one sighting: a late hook may still come
     runs.flush()
-    assert board["cards"] == {"t_220": "ready", "t_wait1": "blocked"}
-    assert block_text(board, "t_wait1") == "The agent is blocked: auth: Login reached its time limit · Please run /login."
-    assert flag_of(issue_run) is True
+    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
+    assert block_text(board, "t_wait1") == "The agent is waiting on a dialog."
+    assert runs.load(CARD)["multiplexer_blocked"] is True
     runs.flush()
     assert board["blocks"] == {"t_wait1": 1}  # still blocked: reported once
-    board["hc"] = {"app": "claude-code", "state": "working"}
+    board["agent"] = "working"
     runs.flush()
-    assert board["cards"] == {"t_220": "ready", "t_wait1": "archived"}
-    assert flag_of(issue_run) is False and not (issue_run["git_dir"] / core.WAIT_KIND).exists()
+    assert board["cards"] == {CARD: "ready", "t_wait1": "archived"}
+    assert runs.load(CARD)["multiplexer_blocked"] is False and not (run1 / core.WAIT_KIND).exists()
 
 
-@pytest.mark.parametrize("kind, after", [("codex", "blocked"), ("claude", "ready")])
-def test_an_issue_run_on_codex_whose_agent_left_is_ended_by_the_multiplexer_check(board, issue_run, kind, after):
-    record = json.loads(issue_run["record"].read_text())
-    core.save_json(issue_run["record"], {**record, "launch": {**record["launch"], "kind": kind}})
-    board["hc"] = None
+@pytest.mark.parametrize("after", [None, {"agent_status": "error"}])
+def test_a_gone_pane_or_an_unknown_status_is_no_news_the_block_card_stays(board, run1, after):
+    board["agent"] = "blocked"
     runs.flush()
-    assert board["cards"] == {"t_220": after}  # claude: its own SessionEnd hook reports an end, as before
-    if kind == "codex":
-        assert block_text(board, "t_220") == "The agent's session ended before it opened a pull request."
+    runs.flush()
+    runs.multiplexer_block(CARD, run1, after, runs.load(CARD)["multiplexer_blocked"], flag)
+    runs.multiplexer_block(CARD, run1, after, runs.load(CARD)["multiplexer_blocked"], flag)
+    assert board["cards"]["t_wait1"] == "blocked" and calls(board, "archive") == []
+    assert runs.load(CARD)["multiplexer_blocked"] is True
 
 
-def test_an_open_wait_holds_off_the_codex_gone_agent_check(board, issue_run):
-    record = json.loads(issue_run["record"].read_text())
-    core.save_json(issue_run["record"], {**record, "launch": {**record["launch"], "kind": "codex"}})
-    (issue_run["git_dir"] / core.WAIT_KIND).write_text("t_wait9")  # the hook's own wait: the hook closes it
-    board["hc"] = None
+def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(board, run1):
+    board["agent"] = "blocked"
     runs.flush()
-    assert board["cards"] == {"t_220": "ready"}
-
-
-@pytest.mark.parametrize("after", [None, {"app": "claude-code", "state": "error"}])
-def test_a_gone_pane_or_an_unknown_status_is_no_news_the_block_card_stays(board, issue_run, after):
-    runs.flush()
-    runs.flush()
-    board["hc"] = after
-    runs.flush()
-    runs.flush()
-    assert board["cards"]["t_wait1"] == "blocked" and calls(board, "archive") == [] and flag_of(issue_run) is True
-
-
-def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(board, issue_run):
-    runs.flush()
-    (issue_run["git_dir"] / core.WAIT_KIND).write_text("t_wait9")  # the hook's own wait, with its question
+    (run1 / core.WAIT_KIND).write_text("t_wait9")  # the hook's own wait, with its question
     board["cards"]["t_wait9"] = "blocked"
     runs.flush()
     runs.flush()
-    assert calls(board, "create") == [] and flag_of(issue_run) is False
+    assert calls(board, "create") == [] and runs.load(CARD)["multiplexer_blocked"] is False
 
 
-def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(board, issue_run):
+def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(board, run1):
+    board["agent"] = "blocked"
     runs.flush()
     runs.flush()
-    (issue_run["git_dir"] / core.WAIT_KIND).unlink()  # the human typed: the prompt hook archived it
+    (run1 / core.WAIT_KIND).unlink()  # the human typed: the prompt hook archived it
     board["cards"]["t_wait1"] = "archived"
     runs.flush()
     runs.flush()
-    assert len(calls(board, "create")) == 1 and flag_of(issue_run) is True
-    board["hc"] = {"app": "claude-code", "state": "working"}
+    assert len(calls(board, "create")) == 1 and runs.load(CARD)["multiplexer_blocked"] is True
+    board["agent"] = "working"
     runs.flush()
-    assert flag_of(issue_run) is False and runs.pending("t_220") == [] and len(calls(board, "create")) == 1
+    assert runs.load(CARD)["multiplexer_blocked"] is False and runs.pending(CARD) == [] and len(calls(board, "create")) == 1
 
 
-def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_stop(board, issue_run, monkeypatch):
+def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_stop(board, run1, monkeypatch):
     monkeypatch.setattr(core, "display", lambda text, prose=False: "<" + text + ">")
-    board["hc"] = AUTH | {"msg": "Login expired.\n\nRun /login " + "x" * 400 + "."}
-    runs.flush()
-    runs.flush()
+    agent = {"agent_status": "blocked", "reason": "auth: Login expired.\n\nRun /login " + "x" * 400 + "."}
+    runs.multiplexer_block(CARD, run1, agent, "seen", flag)
+    runs.drain(CARD)
     text = block_text(board, "t_wait1")
     assert text.startswith("The agent is blocked: <auth: Login expired. Run /login x") and "\n" not in text
     assert text.endswith(">.") and len(text) < 340
 
 
-def test_a_recover_keeps_the_multiplexer_check_flag(board, issue_run, monkeypatch):
-    record = json.loads(issue_run["record"].read_text())  # loaded before the multiplexer check flags it
-    record["title"] = "T"
-    record["launch"].update(branch="muster/220", workspace="w", base="main")
-    runs.flush()
-    runs.flush()
-    monkeypatch.setattr(launcher, "pull_requests", lambda repo, branch: [])
-    monkeypatch.setattr(launcher, "ensure", lambda rec, save, *rest, **kw: save(rec) or "working")
-    monkeypatch.setattr(core, "kanban", lambda *args: "")
-    intake.relaunch(record, issue_run["record"].parent, {})
-    assert flag_of(issue_run) is True
-
-
-def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(board, issue_run):
-    (issue_run["git_dir"] / core.WAIT_KIND).write_text("t_wait9")
+def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(board, run1):
+    (run1 / core.WAIT_KIND).write_text("t_wait9")
     board["cards"]["t_wait9"] = "blocked"
+    board["agent"] = "blocked"
     runs.flush()
-    board["hc"] = {"app": "claude-code", "state": "idle"}
+    board["agent"] = "idle"
     runs.flush()
     assert calls(board, "create") == [] and calls(board, "archive") == [] and board["cards"]["t_wait9"] == "blocked"
-
-
-@pytest.mark.parametrize("why", ["retired", "run_card-done", "worktree-gone"])
-def test_the_multiplexer_check_skips_an_issue_run_that_is_not_live(board, issue_run, why):
-    if why == "retired":
-        core.save_json(issue_run["record"], json.loads(issue_run["record"].read_text()) | {"retired": {"reason": "x"}})
-    elif why == "run_card-done":
-        board["cards"]["t_220"] = "done"
-    else:
-        (issue_run["git_dir"].parent / "wt220").rmdir()
-    runs.flush()
-    assert calls(board, "create") == [] and not [c for c in board["calls"] if c[:1] == ["hc"]]
 
 
 def test_an_adhoc_runs_multiplexer_block_closes_its_own_wait_when_the_agent_leaves_blocked(board, run1):
@@ -1382,20 +1307,15 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
     assert cli.standalone(["decisions", "list", "--json"]) == 0  # loads the files backend's config
     assert "blocked" in json.loads(capsys.readouterr().out)
     card = json.loads(core.kanban("create", "--json", "--", "T"))["id"]
-    git_dir, worktree = tmp_path / "gitdir", tmp_path / "wt220"
-    git_dir.mkdir()
+    worktree = tmp_path / "wt220"
     worktree.mkdir()
-    (git_dir / core.CARD_FILE).write_text(json.dumps({"card": card, "repo": "o/r", "issue": 220, "title": "T",
-                                                      "pane": "p", "workspace": "w", "worktree": str(worktree)}))
-    core.save_json(core.intake_dir() / card / "launch.json", {"card": card, "repo": "o/r", "issue": 220, "launch": {
+    core.save_json(runs.run_dir(card) / "run.json", RUN | {"card": card, "pane": "p", "worktree": str(worktree), "launch": {
         "pane": "p", "path": str(worktree), "multiplexer": "herdr-core", "name": "p"}})
 
     def run(argv, timeout=300):
-        if argv[:2] == ["hc", "get"]:
-            return json.dumps({"address": "t1", "name": "p", "state": "live", "status": AUTH, "status_ms": 5,
-                               "labels": {}, "foreground": {"argv": ["claude"], "cwd": str(worktree)}})
-        assert argv[:1] == ["git"] and argv[-1] == "--absolute-git-dir", argv
-        return f"{git_dir}\n"
+        assert argv[:2] == ["hc", "get"], argv
+        return json.dumps({"address": "t1", "name": "p", "state": "live", "status": AUTH, "status_ms": 5,
+                           "labels": {}, "foreground": {"argv": ["claude"], "cwd": str(worktree)}})
     monkeypatch.setattr(core, "run", run)
     runs.flush()
     runs.flush()

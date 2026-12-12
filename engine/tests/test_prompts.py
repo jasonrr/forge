@@ -42,7 +42,6 @@ def render(monkeypatch):
     run = {"card": "t_{c}$d", "repo": "o/r`x`", "branch": "feat/a{b}", "base": "ma$in"}
     out["ad-hoc-footer"] = adhoc.footer(run)
     req = {"origin": None, "id": "r{1}$q", "cycle": 2, "pr": "https://github.com/o/r/pull/1?$a={b}"}
-    out["revision-issue"] = decisions.wire_text(req, {"kind": "issue"}, NASTY)
     out["revision-ad-hoc"] = decisions.wire_text({**req, "origin": "o`r`"}, {"kind": "adhoc"}, NASTY)
     out["design-needed-cue"] = config.prompt("design-needed-cue", repo="o/r{x}$y", number=7)
     out["cleanup-warning-cue"] = cleanup.ASK_LINE
@@ -174,9 +173,7 @@ def test_muster_cli_names_the_command_for_each_mode(standalone_home, monkeypatch
 
 def test_the_standalone_briefs_tell_the_agent_to_run_muster(standalone_home, monkeypatch):
     monkeypatch.setattr(config, "standalone", True)
-    texts = [intake.brief("o/r", 1, True), adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"}),
-             decisions.wire_text({"origin": None, "id": "r1", "cycle": 1, "pr": "https://github.com/o/r/pull/1"},
-                                 {"kind": "issue"}, "text")]
+    texts = [intake.brief("o/r", 1, True), adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})]
     for text in texts:
         assert "/bin/muster hook" in text
         assert "hermes muster" not in text

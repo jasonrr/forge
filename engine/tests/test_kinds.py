@@ -843,7 +843,6 @@ def test_each_adapter_states_its_multiplexers_and_events(monkeypatch):
     adapters = [core.adapter(k) for k in config.KINDS]
     assert [a.ROLE_MULTIPLEXERS for a in adapters] == [None, None, ("herdr-core",), ("herdr-core",)]
     assert [a.EVENT_FILES for a in adapters] == [False, False, True, True]
-    assert [a.SESSION_END for a in adapters] == [True, False, True, True]
     for multiplexer in ("herdr", "orca", "herdr-core"):
         monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
         assert roles.multiplexer_refusal("claude") is None

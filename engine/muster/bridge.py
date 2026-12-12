@@ -128,7 +128,7 @@ def wait(directory, link, payload, session=None):
             wait_card = (directory / core.WAIT_KIND).read_text().strip() or None
         except OSError:
             wait_card = None
-        run = {"repo": link["repo"], "pane": pane_of(link), "kind": "issue" if "issue" in link else "full-access" if own else "adhoc",
+        run = {"repo": link["repo"], "pane": pane_of(link), "kind": "full-access" if own else "adhoc",
                "branch": link.get("branch") or config.settings["branch_prefix"] + str(link.get("issue", "")),
                **({"issue": link["issue"]} if "issue" in link else {})}
         rid = decisions.create(kind, link["card"], tool={"name": name}, tool_sha=tool_sha(name, tool_input), proposal=pin, wait=wait_card, run=run,

@@ -16,7 +16,6 @@ ENV_FILE = True  # its shell commands source CLAUDE_ENV_FILE, so env.sh puts the
 LOST = re.compile(r"^[^\w\s●⎿] Waiting for API response · will retry in \d", re.M)
 ROLE_MULTIPLEXERS = None  # the multiplexers a role can start on; None: every multiplexer
 EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
-SESSION_END = True
 SESSION_CREDENTIAL = False
 # Claude Code notification_type values that mean a dialog waits on a person. Not idle_prompt: Claude
 # sends it while background work runs and after the job is done (F11).

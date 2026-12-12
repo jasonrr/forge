@@ -1,6 +1,9 @@
 """What the pull request "one run record, part 1" deleted stays deleted (docs/decisions/2026-12-12-one-run-record-no-cards.md)."""
+import argparse
 import importlib
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parent.parent  # engine/
 
@@ -30,3 +33,15 @@ def test_the_old_builders_design_flow_is_gone():
         assert not (ROOT / "prompts" / f"{name}.md").exists()
     from muster import cli
     assert "recommend-design" not in cli.SUBCOMMANDS
+
+
+def test_the_issue_runs_hooks_and_poll_are_gone():
+    assert has("events", "replay", "move", "AGENT_RUN") == []
+    assert has("runs", "issue_runs") == []
+    assert not (ROOT / "prompts" / "build-revision-issue.md").exists()
+    from muster import cli
+    assert not hasattr(cli, "AGENT_RUN")
+    parser = argparse.ArgumentParser()
+    cli.setup(parser)
+    with pytest.raises(SystemExit):
+        parser.parse_args(["hook", "done", "https://github.com/o/r/pull/1"])

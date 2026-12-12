@@ -26,11 +26,10 @@ ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
 ROLE_MULTIPLEXERS = None  # the multiplexers a role can start on; None: every multiplexer
 EVENT_FILES = False  # True: a role's hook events arrive as files (events.drain), never from its pane
-SESSION_END = False  # it registers no SessionEnd hook (HOOKS)
 SESSION_CREDENTIAL = False
 # Codex hook -> muster hook event, as claude.hook_settings maps Claude Code's. No SessionEnd: its reason is always
 # "other", so /new or /clear in the TUI would read as the end of the session; the multiplexer check ends a run whose pane
-# lost its agent (adhoc.reconcile, runs.issue_runs).
+# lost its agent (adhoc.reconcile).
 # No PermissionRequest either: a plain run bypasses approvals so it never fires, and registering it would replace the
 # user's own hook for the run.
 HOOKS = {"UserPromptSubmit": "prompt", "PostToolUse": "prompt", "Stop": "stop"}

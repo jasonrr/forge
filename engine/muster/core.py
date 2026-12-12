@@ -47,7 +47,7 @@ def adapter(kind):
     and role_env(cache, settings, codex_home=None) (the kind's own pairs for a role pane: cache is the run's cache
     folder, settings the session's settings file, codex_home the run's saved Codex home or None), ROLE_MULTIPLEXERS (the multiplexers
     a role of this kind can start on, or None for every multiplexer), EVENT_FILES (True when a role's hook events arrive as
-    files its extension writes, never from its pane), SESSION_END (False when it registers no SessionEnd hook) and
+    files its extension writes, never from its pane) and
     SESSION_CREDENTIAL (True when each write makes a session agent directory holding a credential, which pi.forget
     removes).
     No base class, as multiplexers/ and channels/."""

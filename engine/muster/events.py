@@ -12,8 +12,6 @@ Telegram ping for the human and a queued agent turn.
   prompt         archive the open wait card (silent): the human answered, or (via PostToolUse,
                  registered on the same event) the agent resumed on its own
   session-end    block the run card, if it is still ready (not on /clear)
-  done <PR url>  complete the run card (from ready or blocked), archive any open wait card;
-                 refused unless gh names the run's branch as the pull request's head
 
 Every block reason and completion summary is written for the human to read whole: the board's
 "human_notices" setting makes the gateway's Telegram ping lead with the card's title and show the
@@ -22,11 +20,10 @@ full text. Provenance (pane, branch, worktree, issue) stays on the card: its bod
 A card per wait because hermes routes a second same-kind block of one card to triage, where
 unblock, block and complete all fail (tests/test_kanban_contract.py). The run card is blocked
 at most once and completed once. Each event is saved to <data dir>/runs/<card>/outbox/ before any
-kanban call and delivered from there in order (runs.drain, then replay here); one that does not land
+kanban call and delivered from there in order (runs.drain, adhoc.deliver); one that does not land
 in two tries stays queued, and the flush (runs.flush, every minute) delivers it. A hook never fails
-the agent: the error goes to <data dir>/logs/events.log and it exits 0. Only `done`
-(run by the agent, not by a hook) prints or exits non-zero, because a UserPromptSubmit hook's stdout
-reaches the agent's context; the one other print is a denied approval request's PreToolUse decision.
+the agent: the error goes to <data dir>/logs/events.log and it exits 0. A UserPromptSubmit hook's stdout
+reaches the agent's context, so the only print is a denied approval request's PreToolUse decision.
 """
 
 import contextlib
@@ -40,7 +37,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import bridge, claude, config, core, decisions, launcher, progress, states, track
+from . import bridge, claude, config, core, decisions, states, track
 from .cards import expect, status  # this module's callers read them here
 
 STALE_CLAIM = 120  # s: an empty wait marker this old is from a hook killed at its 30 s timeout
@@ -72,10 +69,7 @@ class Unfinished(core.CommandError):
 
 
 def where(link):
-    """(title prefix, body reference) of a wait card: a muster pane's issue, an ad-hoc run's branch."""
-    if "issue" in link:
-        return (f"{link['repo']}#{link['issue']}",
-                f"issue https://github.com/{link['repo']}/issues/{link['issue']}")
+    """(title prefix, body reference) of a wait card: the run's repository and branch."""
     return f"{link['repo']} {link['branch']}", f"branch {link['branch']}"
 
 
@@ -104,10 +98,8 @@ def muster_pages(directory, link, bridged):
 
     if not bridged or config.settings["notify_platform"] not in channels.NAMES:
         return False
-    settings = (core.intake_dir() / link["card"] / core.SETTINGS_FILE if "issue" in link
-                else directory / "settings.json")
     try:
-        return '"PermissionRequest"' in settings.read_text() and decisions.gateway_up()
+        return '"PermissionRequest"' in (directory / "settings.json").read_text() and decisions.gateway_up()
     except OSError:
         return False
 
@@ -196,12 +188,12 @@ def asked(questions):
     return "".join(lines)
 
 
-def enqueue(card, event, detail, payload, pin=None, **issue):
+def enqueue(card, event, detail, payload, pin=None):
     """Save one hook event. An AskUserQuestion also saves its questions."""
     # pin: always None since the design flow went; pull request 2 removes it with the wait card
     from . import runs  # lazy: runs imports events at the top of the module
     questions = claude.ask(payload) if event == "notification" else None
-    return runs.enqueue(card, event, detail, ask=questions, proposal=pin, bridged=is_bridged(event, payload), **issue)
+    return runs.enqueue(card, event, detail, ask=questions, proposal=pin, bridged=is_bridged(event, payload))
 
 
 def deny(why):
@@ -228,63 +220,8 @@ def moved(card, froms, to, args, names):
             raise core.CommandError(f"run {card}: no wait card opened; the next flush tries again")
 
 
-def move(event, git_dir, link, detail, key, ask=None, proposal=None, bridged=False):
-    """This event's moves, each read back. Returns a report line; raises when a move did not land."""
-    if event == "notification":
-        return open_wait(git_dir, link, detail, key, ask, proposal, bridged)
-    if event == "prompt":
-        return close_wait(git_dir, event)
-    card = link["card"]
-    now = status(card)
-    if event == "session-end" and now == "ready":
-        moved(card, ("working",), "asking", {"status": "blocked", "ping": True, "event": event,
-                                             "text": "The agent's session ended before it opened a pull request."},
-              ["set_card"])
-        return f"{event}: card {card} ready -> blocked"
-    if event == "done":
-        if now in ("ready", "blocked"):
-            # One line: the board keeps a completion's first summary line only. The agent reports done
-            # right after opening its pull request; nothing here has merged or deployed it. No ping: the status
-            # message says the review started, and a ping would stay in the thread after the decision card.
-            moved(card, ("working",), "finished",
-                  {"status": "done", "wake": True, "text": progress.opened(detail), "name": "review", "url": detail,
-                   "at": time.time()}, ["set_card", "touch"])
-        elif now != "done":
-            raise core.CommandError(f"done: card {card} is {now}; complete it by hand")
-        else:  # already done: a revision after a send-back goes back to review
-            why = decisions.rereview(card)[1]
-            if why:
-                raise Unfinished(f"done: {why}")
-        close_wait(git_dir, event)
-        return f"{event}: card {card} {now} -> done"
-    return f"{event}: card {card} is {now}, nothing to do"
-
-
-def replay(entry):
-    """One saved event's moves (runs.drain), tried twice. Safe to repeat: every move reads state first."""
-    git_dir, link, event = Path(entry["git_dir"]), entry["link"], entry["event"]
-    if status(link["card"]) == "archived":
-        close_wait(git_dir, event)  # nothing to move, but a wait card it opened still closes
-        return
-    if event == "notification" and not git_dir.is_dir():
-        return  # the worktree is gone: no agent is left waiting
-    for attempt in range(2):
-        try:
-            move(event, git_dir, link, entry["detail"], entry["key"], entry.get("ask"), entry.get("proposal"),
-                 entry.get("bridged", False))
-            return
-        except Unfinished:
-            raise
-        except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError):
-            if attempt:
-                raise
-
-
 def log(line):
     core.log("events", line)
-
-
-AGENT_RUN = ("done",)  # run by the pane agent from its shell, never by Claude's hooks
 
 
 def hook(args):
@@ -292,124 +229,36 @@ def hook(args):
         from . import adhoc  # lazy: adhoc imports events at the top of the module
         return adhoc.hook(args)
     event = args.event
-    payload = {}
-    if event not in AGENT_RUN:  # run by the agent from its shell: stdin is no hook payload
-        payload = claude.payload(event, sys.stdin.read())
+    payload = claude.payload(event, sys.stdin.read())
     if claude.ignore(event, payload):
         return 0  # /clear ends a session, but the agent keeps working in the same pane
     core.prepare_env()
     try:
         found = context(payload.get("cwd") or os.getcwd())
-    except (OSError, ValueError) as caught:
-        # An unreadable links file or a missing git binary: no card to retry against, but the
-        # hook still must not crash the agent, and `done` still must not report false success.
-        line = f"{event}: {' '.join(str(caught).split())}"
-        log(line)
-        if event in AGENT_RUN:
-            print(line, file=sys.stderr)
-            return 1
+    except (OSError, ValueError) as caught:  # an unreadable links file or no git: a hook never fails the agent
+        log(f"{event}: {' '.join(str(caught).split())}")
         return 0
     if found is None:
-        if event in AGENT_RUN:
-            cwd = payload.get("cwd") or os.getcwd()
-            line = f"{event}: not inside a muster worktree (cwd {cwd})"
-            log(line)
-            print(line, file=sys.stderr)
-            return 1
         return 0
     git_dir, link = found
-    if link.get("kind") == track.KIND:  # a Full access run: every event is reported; its own agent's dialog is also held
-        session = track.session_name(payload)
-        held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
-        ended, still = [], False
-        try:
-            if event in ("prompt", "stop"):  # the terminal may have ended a dialog a held hook still has open
-                ended = bridge.settle(link["card"], payload, session=session)
-                still = any(r.get("run_card") == link["card"] and r.get("session") == session
-                            and r.get("kind") in ("question", "permission") for r in decisions.open_requests())
-        except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
-            log(f"settle {event}: {' '.join(str(caught).split())}")
-        try:
-            track.hooked(link, "ask" if event == "permission" else event, payload, closed=bool(ended), held=still, bridged=held)
-        except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
-            log(f"track {event}: {' '.join(str(caught).split())}")
-        return bridge.wait(git_dir, link, payload, session=session) if held else 0
-    if event == "ask":
-        return 0
-    if claude.asked_by_shell(event, payload) and not core.adapter(link.get("agent_kind") or "claude").DIALOG:
-        return 0  # the agent's own ask command finished: no answer, its wait card stays open
-    progress.hooked(link.get("card"), event, payload)  # the status message's evidence; never raises
-    if payload.get("hook_event_name") == "Heartbeat":
-        return 0  # evidence only (progress.hooked)
-    if event == "stop":
-        return 0  # fires at every turn end; an issue run has nothing else to do with it
-    if event == "permission":  # before the outbox: it waits, and prints only a decision
-        return bridge.wait(git_dir, link, payload)
-    if event == "prompt":
-        try:  # before the early returns: the pane may have ended a dialog muster still holds open
-            bridge.settle(link["card"], payload)
-        except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
-            log(f"settle card {link['card']}: {' '.join(str(caught).split())}")
-    if event == "prompt" and link.get("launch_dir"):
-        with contextlib.suppress(OSError, ValueError):  # the launch's evidence that its brief arrived
-            launcher.prompt_seen(link["launch_dir"], payload)
-    if event == "done":
-        match = PR_URL.fullmatch(args.url or "")
-        if not match or match.group(1).lower() != link["repo"].lower():
-            print(f"usage: {config.muster_name()} hook done https://github.com/{link['repo']}/pull/<n>", file=sys.stderr)
-            return 2
-        # A links file from before "branch" was recorded: the branch every intake launch uses.
-        branch = link.get("branch") or f"{config.settings['branch_prefix']}{link['issue']}"
-        try:
-            head = json.loads(core.run(["gh", "pr", "view", args.url, "--json", "headRefName"]))["headRefName"]
-            line = None if head == branch else f"done: {args.url} is from {head}, not {branch}"
-        except (core.CommandError, ValueError, KeyError, TypeError) as caught:
-            line = f"done: cannot read the head branch of {args.url}: {' '.join(str(caught).split())}"
-        if line:
-            log(line)
-            print(line, file=sys.stderr)
-            return 1
-        detail = args.url
-    else:
-        detail = claude.detail(payload)
-    from . import runs  # lazy: runs imports events at the top of the module
-    card = link["card"]
-    pin = None  # always None since the design flow went
-    if event == "notification" and claude.approval(payload):
-        log(f"{event} card {card}: approval request denied: {NO_APPROVAL}")
-        return deny(NO_APPROVAL)
-    if event == "notification" and claude.ask(payload) is not None:
-        with contextlib.suppress(OSError):
-            bridge.write_pin(git_dir, pin)  # the bridge's request for this question carries it
-    queued = runs.pending(card)
-    if event == "prompt" and (queued[-1].name.endswith("-prompt.json") if queued
-                              else not (git_dir / core.WAIT_KIND).exists()):
-        return 0  # every PostToolUse lands here: nothing open, or one queued prompt is enough
+    if link.get("kind") != track.KIND:
+        return 0  # the worktree of an issue run from before: that kind of run is deleted, and its hooks do nothing
+    # a Full access run: every event is reported; its own agent's dialog is also held
+    session = track.session_name(payload)
+    held = event == "permission" and not payload.get("agent_id")  # a subagent's dialog shows only after the hook returns
+    ended, still = [], False
     try:
-        # Saved before any move, so a hook killed mid-move leaves its event for the flush.
-        path = enqueue(card, event, detail, payload, pin, git_dir=str(git_dir), link=link)
-        drained = runs.drain(card, wait=event == "done")  # only done waits: the agent reads its answer
-        if not path.exists():
-            if event != "done":
-                return 0
-            now = status(card)  # an archived run card's entry is dropped, not completed
-            if now != "done":
-                raise core.CommandError(f"done: card {card} is {now}; complete it by hand")
-            print(f"done: card {card} -> done")
-            return 0
-        if not drained:
-            return 0  # another hook or the flush holds the queue and delivers it
-        # The queue stops at its oldest failure, which may be an earlier event's.
-        first = json.loads(runs.pending(card)[0].read_text())
-        error = first.get("error") or "not delivered"
-        raise core.CommandError(error if first.get("unfinished") else f"{error} (queued for the flush)")
-    except Exception as caught:  # a hook must never crash the agent
-        line = f"{event} card {card}: {' '.join(str(caught).split())}"
-        log(line)
-        if event == "done":
-            print(line, file=sys.stderr)
-            return 1
-        return 0
+        if event in ("prompt", "stop"):  # the terminal may have ended a dialog a held hook still has open
+            ended = bridge.settle(link["card"], payload, session=session)
+            still = any(r.get("run_card") == link["card"] and r.get("session") == session
+                        and r.get("kind") in ("question", "permission") for r in decisions.open_requests())
+    except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
+        log(f"settle {event}: {' '.join(str(caught).split())}")
+    try:
+        track.hooked(link, "ask" if event == "permission" else event, payload, closed=bool(ended), held=still, bridged=held)
+    except Exception as caught:  # noqa: BLE001 - a hook never fails the agent
+        log(f"track {event}: {' '.join(str(caught).split())}")
+    return bridge.wait(git_dir, link, payload, session=session) if held else 0
 
 
 # A shut-in pi or omp role's events (pi_events.ts, MUSTER_EVENTS): the hook names each file may carry, per event.

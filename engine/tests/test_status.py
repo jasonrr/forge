@@ -51,8 +51,9 @@ def adhoc_run(cid, branch="feat/status-json", **fields):
                    {"card": cid, "repo": "jasonrr/forge", "title": "Status JSON", "launch": launch, **fields})
 
 
-def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending")):
-    card(cid)
+def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending"), card_too=True):
+    if card_too:
+        card(cid)
     adhoc_run(cid, pipeline=True, role="coder", worktree="/w/tree")
     steps.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
@@ -74,13 +75,6 @@ def launch(cid):
 def held(cid):
     """The pipeline run waits on a question of its own."""
     steps.save(cid, {**pipeline.load(cid), "request": ask(cid)["id"]})
-
-
-def issue_run(cid):
-    launch = {"clone": "/c/forge", "branch": "muster/12", "base": "main", "path": "/w/muster-12", "multiplexer": "herdr",
-              "kind": "claude"}
-    core.save_json(core.intake_dir() / cid / "launch.json",
-                   {"card": cid, "repo": "jasonrr/forge", "title": "Lens cap", "launch": launch})
 
 
 def ask(cid):
@@ -199,8 +193,8 @@ def hermes_world(monkeypatch):
     monkeypatch.setattr(config, "standalone", False)
     monkeypatch.setattr(status, "cards", lambda: [{"id": "t_220", "title": "T", "status": "ready", "key": None,
                                                    "block_kind": None, "comments": []}])
-    issue_run("t_220")
-    progress.touch("t_220", "launched", json.dumps({"dir": str(core.intake_dir() / "t_220"), "sha256": "x"}))
+    pipeline_run("t_220", tasks=("done", "pending"), card_too=False)
+    progress.touch("t_220", "launched", json.dumps({"dir": str(runs.run_dir("t_220")), "sha256": "x"}))
     progress.touch("t_220", "tool")
     now = time.time()
     monkeypatch.setattr(launcher, "seen_at", lambda directory, sha: now)
@@ -345,13 +339,6 @@ def test_an_old_builder_run_whose_merge_cleanup_recorded_prints_finished(home):
     run = one(OLD)
     assert (run["run_state"], run["actor"], run["why"]) == (None, None, None)
     assert (run["state"], run["text"]) == ("finished", "✅ Finished · PR #70 merged")
-
-
-def test_an_issue_run_is_read_from_intake(home):
-    card("t_220")
-    issue_run("t_220")
-    run = one("t_220")
-    assert run["branch"] == "muster/12" and run["locked_in"] is False and run["worktree"] == "/w/muster-12"
 
 
 def test_an_archived_or_unreadable_run_is_left_out(home, capsys):

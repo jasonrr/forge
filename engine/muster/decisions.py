@@ -229,7 +229,7 @@ def skipper(run_card):
 
 
 def run_of(run_card):
-    """The run a run card stands for: an ad-hoc run's run.json, else its newest `muster links:` comment."""
+    """The run a run card stands for: its run.json."""
     from . import runs  # runs imports events, which imports core
 
     run_dir = runs.run_dir(run_card)
@@ -243,16 +243,6 @@ def run_of(run_card):
                 "pane": run["launch"]["pane"], "title": run["title"], "evidence_dir": str(run_dir),
                 "kind": "adhoc", "card": run_card, "multiplexer": run["launch"].get("multiplexer"),
                 "agent_kind": core.kind_of(run["launch"])}
-    comments = json.loads(core.kanban("show", run_card, "--json"))["comments"]
-    for comment in reversed(comments):
-        if comment["body"].startswith(core.LINKS_PREFIX):
-            link = json.loads(comment["body"][len(core.LINKS_PREFIX):])
-            return {"repo": link["repo"], "issue": link["issue"],
-                    "branch": link.get("branch") or config.settings["branch_prefix"] + str(link["issue"]),
-                    "base": link.get("base"), "worktree": link.get("worktree"), "pane": link.get("pane"),
-                    "title": link.get("title"), "evidence_dir": link.get("launch_dir"),
-                    "kind": "issue", "card": run_card, "multiplexer": link.get("multiplexer"),
-                    "agent_kind": link.get("agent_kind") or "claude"}
     raise core.CommandError(f"no run found for card {run_card}")
 
 
@@ -1325,8 +1315,7 @@ def activate(req, head, repo=None):
 
 
 def wire_text(req, run, text):
-    tail = "\n\n" + (config.prompt("build-revision-issue", muster=config.muster_cli(), pr=req["pr"])
-                      if run.get("kind") == "issue" else config.prompt("build-revision-ad-hoc"))
+    tail = "\n\n" + config.prompt("build-revision-ad-hoc")
     return config.prompt("build-revision", request=req.get("origin") or req["id"], cycle=req["cycle"],
                          feedback=json.dumps(text + tail, ensure_ascii=True))
 

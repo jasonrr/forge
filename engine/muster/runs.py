@@ -1,13 +1,10 @@
-"""runs: every run's directory and its durable event delivery, for issue runs and ad-hoc runs alike. A pane's
+"""runs: every run's directory and its durable event delivery. A pane's
 hook saves each event to the run's outbox before any kanban call (enqueue), drain() delivers the queue in
 order under the run's lock, and the flush cron retries what a hook could not deliver and checks the gateway's
-acks. What an ad-hoc run's event means is muster.adhoc (deliver, reconcile); an issue run's entries replay
-through events.replay.
+acks. What a run's event means is muster.adhoc (deliver, reconcile).
 
 One run is the directory <data dir>/runs/<card>/: run.json, lock, the wait marker (core.WAIT_KIND),
-brief.md, settings.json, outbox/<ns>-<event>.json and sent/<ns>-<event>.json. An issue run's card
-(events.hook) has only lock and outbox/: its entries carry their git_dir and link, and the flush
-replays them through events.replay.
+brief.md, settings.json, outbox/<ns>-<event>.json and sent/<ns>-<event>.json.
 """
 
 import contextlib
@@ -17,7 +14,6 @@ import json
 import os
 import sqlite3
 import time
-from pathlib import Path
 
 from . import config, core, events, launcher, multiplexers
 
@@ -102,18 +98,15 @@ def create(card, run):
     core.save_json(run_dir(card) / "run.json", run)
 
 
-def enqueue(card, event, detail, **issue):
-    """Save one event before any kanban call, so a failed or killed delivery is tried again. Returns its path.
-
-    An issue run's event (events.hook) has no run.json: it carries its git_dir and link instead.
-    """
-    if "git_dir" not in issue and not (run_dir(card) / "run.json").is_file():
+def enqueue(card, event, detail, **extra):
+    """Save one event before any kanban call, so a failed or killed delivery is tried again. Returns its path."""
+    if not (run_dir(card) / "run.json").is_file():
         raise core.LaunchError(f"no run {card}")
     ns = time.time_ns()
     path = run_dir(card) / "outbox" / f"{ns}-{event}.json"
     # The key is fixed here, so a redelivery finds the wait card the first attempt made.
     core.save_json(path, {"event": event, "detail": detail, "key": f"{card}:wait:{ns}", "at": int(time.time()),
-                          **issue})
+                          **extra})
     return path
 
 
@@ -218,18 +211,20 @@ def drain(card, wait=False):
     a stop with a newer prompt behind it is dropped: tried again after that prompt, it would open a wait nobody is in
     (issue #171). The agent's next turn end sends a new stop. A process
     killed between a move and its record redelivers; every move reads state first, so none repeats.
-    An issue run's events (no run.json) are replayed by events.replay and need no ack. False when
-    another hook or the flush held the lock (`wait` blocks for it instead).
+    A card with no run.json delivers nothing. False when another hook or the flush held the lock (`wait` blocks for it
+    instead).
     """
     from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     directory = run_dir(card)
+    if not (directory / "run.json").is_file():
+        return False
     with open(directory / "lock", "w") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | (0 if wait else fcntl.LOCK_NB))
         except BlockingIOError:
             return False  # the holder or the next flush delivers what is left
-        run = load(card) if (directory / "run.json").is_file() else None
+        run = load(card)
         for path in pending(card):
             entry = read_entry(card, path)
             if entry is None:
@@ -239,7 +234,7 @@ def drain(card, wait=False):
                 log(f"{card} {entry['event']}: dropped after reporting: {entry.get('error')}")
                 continue
             try:
-                ack = adhoc.deliver(run, entry) if run else events.replay(entry)
+                ack = adhoc.deliver(run, entry)
                 if ack:
                     core.save_json(directory / "sent" / path.name,
                                    {**entry, "ack": ack, "moved_at": int(time.time()), "error": None})
@@ -259,7 +254,7 @@ def drain(card, wait=False):
                     continue  # a PR check: a later ask must not wait behind it
                 return True
             log(f"{card} {entry['event']}: delivered, ack {ack}")
-        if run and not pending(card):
+        if not pending(card):
             from . import states  # lazy: see stuck
 
             try:
@@ -288,7 +283,7 @@ def closed(card):
             and events.status(card) in ("done", "archived"))
 
 
-def multiplexer_block(card, directory, agent, flagged, flag, **issue):
+def multiplexer_block(card, directory, agent, flagged, flag):
     """A block no hook reported (a logged-out agent runs none, #96): the multiplexer's word opens a wait card with its reason,
     and closes it once the multiplexer shows the agent past it. `flagged` is the run record's multiplexer_blocked, saved by
     flag(value): "seen" after one flush showed the block, True once this check opened its card.
@@ -297,7 +292,7 @@ def multiplexer_block(card, directory, agent, flagged, flag, **issue):
     - A wait a hook opened is the hook's: not reported twice, never closed here.
     - Only a positive reading (working, or ready) ends the block: a gone pane or an unknown status is no news, and
       while the multiplexer still shows the block no second card opens, even after the human closed the first.
-    The caller has checked that nothing is queued. directory holds the run's wait marker; issue as for enqueue."""
+    The caller has checked that nothing is queued. directory holds the run's wait marker."""
     from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     status = (agent or {}).get("agent_status")
@@ -305,49 +300,17 @@ def multiplexer_block(card, directory, agent, flagged, flag, **issue):
     if flagged is True:
         if status in ("working", *multiplexers.READY):
             if wait:
-                enqueue(card, "prompt", "the multiplexer shows the agent past its block", **issue)  # its delivery closes it
+                enqueue(card, "prompt", "the multiplexer shows the agent past its block")  # its delivery closes it
             flag(False)
     elif status == "blocked" and not wait and flagged == "seen":
         flag(True)  # first: a crash before the enqueue leaves no card, and a positive reading clears the key
         reason = agent.get("reason") and core.display(adhoc.said(agent["reason"])).rstrip(".")
         enqueue(card, "notification", f"The agent is blocked: {reason}." if reason
-                else "The agent is waiting on a dialog.", **issue)
+                else "The agent is waiting on a dialog.")
     elif status == "blocked" and not wait:
         flag("seen")
     elif flagged:
         flag(False)  # the sighting was not repeated, or a hook's wait reports it
-
-
-def issue_runs():
-    """multiplexer_block for every live issue run: its hooks are its only other signal. Before the flush's loop, so what it
-    queues is delivered by the same flush."""
-    # ponytail: one board read a minute per issue run whose worktree is still there (cleanup removes it once merged).
-    for record in sorted(core.intake_dir().glob("*/launch.json")):
-        card = record.parent.name
-        try:
-            with launcher.launch_lock(record.parent):  # a launch or recover saves launch.json under it
-                rec = json.loads(record.read_text())
-                launch = rec.get("launch") or {}
-                if (rec.get("retired") or not launch.get("pane") or not launch.get("path")
-                        or not Path(launch["path"]).is_dir() or pending(card) or events.status(card) != "ready"):
-                    continue
-                if not (found := events.context(launch["path"])):
-                    continue
-                git_dir, link = found
-
-                def flag(on):
-                    core.save_json(record, {**json.loads(record.read_text()), "multiplexer_blocked": on})
-                agent = multiplexers.of(launch).agent(launch["pane"])
-                # Codex registers no SessionEnd hook (muster/codex.py): the multiplexer's word is its only end signal.
-                if (agent is None and not core.adapter(core.kind_of(launch)).SESSION_END
-                        and not ((git_dir / core.WAIT_KIND).exists() and not rec.get("multiplexer_blocked"))):
-                    enqueue(card, "session-end", "the pane's agent is gone", git_dir=str(git_dir), link=link)
-                    continue
-                multiplexer_block(card, git_dir, agent, rec.get("multiplexer_blocked"), flag, git_dir=str(git_dir), link=link)
-        except launcher.LaunchFailure:
-            continue  # busy: a launch or recover holds it; the next flush looks
-        except ERRORS as error:
-            log(f"{card} multiplexer check: {error}")
 
 
 AGAIN = 30  # s after its flush the standalone command flushes once more: a once-a-minute timer checks twice a minute
@@ -373,7 +336,6 @@ def flush(args=None):
         except BlockingIOError:
             return 0
         os.utime(lock.fileno())  # status reads this file's time as the last flush
-        issue_runs()
         board = functools.cache(states.board)  # one read for the pass
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
@@ -383,8 +345,6 @@ def flush(args=None):
                 except ERRORS as error:  # a run adopt cannot read still flushes as before
                     log(f"{card} adopt: {error}")
                 if not (directory / "run.json").is_file():
-                    if pending(card):
-                        drain(card)  # an issue run's hook events (events.hook): nothing to reconcile
                     continue
                 if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
                     continue

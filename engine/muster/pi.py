@@ -30,7 +30,6 @@ ENV_FILE = False
 LOST = None  # no screen line of its own for a lost connection
 ROLE_MULTIPLEXERS = ("herdr-core",)  # the multiplexers a role can start on; None: every multiplexer
 EVENT_FILES = True  # True: a role's hook events arrive as files (events.drain), never from its pane
-SESSION_END = True
 SESSION_CREDENTIAL = True  # True: each write makes a session agent directory holding a credential (pi.forget)
 EXTENSION = Path(__file__).resolve().with_name("pi_events.ts")
 # A role's --tools, by its prompt (roles.ROLES), in pi's names (pi 1.7 --help: read, bash, edit, write, grep, find,

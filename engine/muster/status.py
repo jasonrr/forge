@@ -32,9 +32,9 @@ def cards(comments=True):  # comments=False reads no card: the blocked reasons a
 
 
 def records():
-    """(card, record, file) of every run: runs/<card>/run.json (old builder, role, pipeline), then intake/<card>/launch.json
-    (issue runs). An unreadable record is skipped: one bad file must not hide every other run."""
-    for file in [*sorted(runs.runs_dir().glob("*/run.json")), *sorted(core.intake_dir().glob("*/launch.json"))]:
+    """(card, record, file) of every run: runs/<card>/run.json. An unreadable record is skipped: one bad file must not hide
+    every other run."""
+    for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):
