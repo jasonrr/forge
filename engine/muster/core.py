@@ -55,14 +55,6 @@ def adapter(kind):
     return importlib.import_module(f"{__package__}.{kind}")
 
 
-def ask_text(kind, hook):
-    """A brief's "Asking the human" section: through the ask dialog muster answers, or, for an agent without one, by
-    running `hook notification <<'MUSTER_QUESTION'` and waiting for the answer as its next prompt."""
-    if adapter(kind).DIALOG:
-        return config.prompt("ask-the-human", hook=hook)
-    return config.prompt("ask-the-human-plain", hook=hook)
-
-
 def operating_profile():
     """The Hermes profile muster runs as: the one its home names (a served profile's home in a multiplexed gateway or
     cron tick, `-p` or HERMES_HOME elsewhere), which is how a gateway names itself to its kanban notifier

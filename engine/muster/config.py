@@ -29,7 +29,6 @@ DEFAULTS = {
     "button_hints": True,  # False → decision cards drop "what each button does" and the input's hint
     "gh_config_dir": "",  # "" → your own gh login; else GH_CONFIG_DIR for gh/git in the pane, GH_TOKEN/GITHUB_TOKEN blanked
     "notes_dir": "",  # "" → data_dir()/"repos"
-    "workflow_prompt_file": "",  # "" → <plugin>/prompts/builder-workflow.md
     "worktrees": "~/.herdr/worktrees",
     "srt_bin": "srt",  # Anthropic's sandbox-runtime CLI; role runs only (muster.sandbox)
     "sandbox_reads": [],  # extra paths every role may read (a toolchain under your home); home is unreadable otherwise
@@ -196,9 +195,6 @@ def require():
         if "*" in domain:
             raise ConfigError(f"muster: role_agent_domains entry {domain!r} has a wildcard: name each API host")
     require_rules()
-    wf = workflow_path()
-    if not wf.is_file() or not wf.read_text().strip():
-        raise ConfigError(f"muster: workflow prompt file missing or empty: {wf}")
     if not standalone and not shutil.which("hermes") and not (Path.home() / ".local/bin/hermes").exists():
         raise ConfigError("muster: cannot find the hermes executable on PATH or in ~/.local/bin")
 
@@ -329,24 +325,6 @@ def prompt(name, **values) -> str:
         elif key in PARTIALS:
             values.setdefault(key, (PROMPTS / f"{PARTIALS[key]}.md").read_text().strip("\n"))
     return template.substitute(values)
-
-
-def workflow_path() -> Path:
-    if settings["workflow_prompt_file"]:
-        return Path(settings["workflow_prompt_file"]).expanduser()
-    return PROMPTS / "builder-workflow.md"
-
-
-def workflow_text() -> str:
-    return workflow_path().read_text().strip()
-
-
-def production_note(repo):
-    """This repository's production note from the notes directory (or the line that says there is none), then the
-    rule for the pull request's activation handoff."""
-    path = notes_dir() / (repo.replace("/", "__") + ".md")
-    note = path.read_text().strip() if path.is_file() else prompt("no-production-note")
-    return note + "\n\n" + prompt("activation-handoff")
 
 
 def hermes_bin() -> str:  # call AFTER core.prepare_env() so PATH is extended

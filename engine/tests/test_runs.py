@@ -6,6 +6,7 @@ import hashlib
 import io
 import json
 import os
+import shutil
 import subprocess
 import time
 from pathlib import Path
@@ -22,14 +23,19 @@ import muster.intake as intake
 import muster.launcher as launcher
 import muster.multiplexers as multiplexers
 import muster.progress as progress
+import muster.publish as publish
 import muster.pulls as pulls
 import muster.runs as runs
+import muster.sandbox as sandbox
+import muster.states as states
 from tests import steps
 from tests.fake_herdr import World
 
 CARD = "t_run1"
 RUN = {"card": CARD, "repo": "o/r", "clone": "/clone", "branch": "fix/x", "base": "main", "title": "T",
-       "workspace": "w_1", "worktree": "/wt", "pane": "w_1:p2", "launched": True}
+       "workspace": "w_1", "worktree": "/wt", "pane": "w_1:p2", "launched": True,
+       "role": "coder", "verify": "pytest -q", "tree_git_dir": "/clone/.git/worktrees/wt", "git_dir": "/clone/.git",
+       "git_pointer": ""}
 PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "abc", "baseRefName": "main",
       "isDraft": False}
 
@@ -48,11 +54,11 @@ def board(tmp_path, monkeypatch):
             return subprocess.run(argv, capture_output=True, text=True).stdout
         state["calls"].append(argv)
         if argv[:1] == ["git"]:
-            if argv[3:] == ["rev-parse", "HEAD"]:
+            if argv[-2:] == ["rev-parse", "HEAD"]:
                 return state["head"] + "\n"
             if argv[3:] == ["rev-parse", "--absolute-git-dir"]:  # status.worktree_own: a git dir with no owner mark
                 return str(tmp_path / "no-git-dir") + "\n"
-            if argv[3:5] == ["status", "--porcelain"]:
+            if "status" in argv:
                 assert "--untracked-files=no" in argv, argv
                 return state["dirty"]
             if argv[-3:-1] == ["ls-remote", "origin"]:  # no push from another checkout
@@ -131,8 +137,19 @@ def board_rows(state):
     return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items() if s != "archived"]
 
 
+def board_database(state, monkeypatch):
+    """states.board as Hermes's reads it: one read of the board database, no command (conftest's FakeBoard runs kanban
+    show for each card, which a real flush never does)."""
+    monkeypatch.setattr(states, "board", lambda: {c: {"id": c, "status": s, "block_kind": state["kinds"].get(c)}
+                                                  for c, s in state["cards"].items() if s != "archived"})
+
+
 @pytest.fixture
-def run1(board):
+def run1(board, monkeypatch):
+    """A launched coder run. Its verify command passes; what muster stages and publishes is not run (tests/test_publish.py)."""
+    for name in ("stage", "exclude_untracked", "publish"):
+        monkeypatch.setattr(publish, name, lambda run: None)
+    monkeypatch.setattr(sandbox, "run", lambda *args: "")
     core.save_json(runs.run_dir(CARD) / "run.json", RUN)
     board["cards"][CARD] = "ready"
     return runs.run_dir(CARD)
@@ -141,6 +158,12 @@ def run1(board):
 def fire(monkeypatch, event, raw=None, card=CARD, **payload):
     monkeypatch.setattr("sys.stdin", io.StringIO(raw if raw is not None else json.dumps(payload)))
     return adhoc.hook(argparse.Namespace(card=card, event=event, url=None))
+
+
+def told(monkeypatch, event, raw=None, card=CARD, **payload):
+    """A hook of the pane, then the flush's delivery of what it saved."""
+    assert fire(monkeypatch, event, raw, card, **payload) == 0
+    runs.drain(card)
 
 
 def recover(card, resend=False, adopt=False):
@@ -160,7 +183,7 @@ def files(run_dir, box):
 
 
 def test_blocked_an_ask_opens_one_subscribed_wait_card_and_waits_for_the_gateway_ack(board, run1, monkeypatch, capsys):
-    assert fire(monkeypatch, "notification", message="Claude needs your permission") == 0
+    told(monkeypatch, "notification", message="Claude needs your permission")
     assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
     assert block_text(board, "t_wait1") == "Claude needs your permission"
     assert [c[5] for c in calls(board, "notify-subscribe")] == ["t_wait1"]
@@ -177,7 +200,7 @@ def test_blocked_an_ask_opens_one_subscribed_wait_card_and_waits_for_the_gateway
 
 def test_a_turn_end_without_a_pull_request_is_not_success_and_pages_no_one(board, run1, monkeypatch):
     """A turn also ends while background work runs (issue #15): only the flush's idle page follows."""
-    fire(monkeypatch, "stop", last_assistant_message="I think I am done.")
+    told(monkeypatch, "stop", last_assistant_message="I think I am done.")
     assert board["cards"] == {CARD: "ready"} and calls(board, "complete") == []
     assert calls(board, "block") == [] and files(run1, "outbox") == [] and files(run1, "sent") == []
 
@@ -189,22 +212,22 @@ def test_a_turn_end_without_a_pull_request_is_not_success_and_pages_no_one(board
 ], ids=["unpushed", "dirty", "draft", "wrong-base", "two-prs", "closed-unmerged"])
 def test_each_unfinished_pr_shape_is_not_success(board, run1, monkeypatch, change):
     board.update({"prs": [PR]} | change)
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert board["cards"] == {CARD: "ready"} and calls(board, "complete") == []
 
 
-def test_a_merged_pr_whose_head_is_head_is_finished(board, run1, monkeypatch):
-    board["prs"] = [PR | {"state": "MERGED"}, PR | {"state": "CLOSED", "url": "https://github.com/o/r/pull/6"}]
-    fire(monkeypatch, "stop")
+def test_a_merged_pr_completes_the_run_card_as_merged(board, run1):
+    board["prs"] = [PR | {"state": "MERGED"}]
+    adhoc.complete(runs.load(CARD), board["prs"][0])
     assert board["cards"][CARD] == "done"
     # Merged is what gh said; deployed or live is not, so the summary does not claim it.
     assert calls(board, "complete")[0][7] == f"Merged: {PR['url']} (not checked live)"
 
 
 def test_a_verified_pr_completes_the_run_card_with_run_pr_pane_links(board, run1, monkeypatch):
-    fire(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "notification", message="Claude needs your permission")
     board["prs"] = [PR]
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert board["cards"] == {CARD: "done", "t_wait1": "archived"}
     [complete] = calls(board, "complete")
     assert complete[5:7] == [CARD, "--summary"]
@@ -219,16 +242,16 @@ def moves(state, card):
 
 
 @pytest.mark.parametrize("state, want", [("OPEN", ["wake", "complete"]), ("MERGED", ["complete"])])
-def test_an_open_pr_completes_the_run_card_without_a_ping(board, run1, monkeypatch, state, want):
+def test_an_open_pr_completes_the_run_card_without_a_ping(board, run1, state, want):
     """"PR opened · is reviewing" would stay in the thread after the decision card; "Merged" is no review notice."""
     board["prs"] = [PR | {"state": state}]
-    fire(monkeypatch, "stop")
+    adhoc.complete(runs.load(CARD), board["prs"][0])
     assert moves(board, CARD) == want
 
 
 def test_a_session_end_block_after_a_wake_run_card_pings_again(board, run1, monkeypatch):
     board["modes"][CARD] = "wake"  # a completion that switched the run card, then failed
-    fire(monkeypatch, "session-end", reason="logout")
+    told(monkeypatch, "session-end", reason="logout")
     assert moves(board, CARD) == ["notify+wake", "block"]
 
 
@@ -243,9 +266,9 @@ def test_a_wake_subscription_is_acked_without_a_ping(monkeypatch, mode, cursor, 
 
 def test_duplicate_delivery_completes_once(board, run1, monkeypatch):
     board["prs"] = [PR]
-    fire(monkeypatch, "stop")
-    fire(monkeypatch, "stop")
-    fire(monkeypatch, "session-end", reason="logout")
+    told(monkeypatch, "stop")
+    told(monkeypatch, "stop")
+    told(monkeypatch, "session-end", reason="logout")
     runs.drain(CARD)
     assert len(calls(board, "complete")) == 1 and calls(board, "block") == []
     assert files(run1, "outbox") == []
@@ -275,7 +298,7 @@ def test_a_kill_after_the_move_before_the_record_redelivers_without_a_second_mov
 
 def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
     board.update(prs=[PR], gh_fail=1)
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert board["cards"] == {CARD: "ready"} and calls(board, "complete") == []
     [saved] = (run1 / "outbox").glob("*.json")
     assert "HTTP 502" in json.loads(saved.read_text())["error"]
@@ -285,7 +308,7 @@ def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
 
 def test_crash_restart_a_saved_event_survives_a_kanban_outage(board, run1, monkeypatch):
     board["down"] = True
-    assert fire(monkeypatch, "notification", message="Claude needs your permission") == 0
+    told(monkeypatch, "notification", message="Claude needs your permission")
     assert len(files(run1, "outbox")) == 1 and calls(board, "create") == []
     board["down"] = False
     runs.drain(CARD)  # a fresh process: everything it needs is on disk
@@ -298,8 +321,8 @@ def test_a_prompt_with_nothing_open_writes_nothing(board, run1, monkeypatch):
 
 
 def test_a_prompt_closes_the_open_wait_silently_and_the_archive_acks_it(board, run1, monkeypatch):
-    fire(monkeypatch, "notification", message="Claude needs your permission")
-    fire(monkeypatch, "prompt")
+    told(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "prompt")
     assert board["cards"]["t_wait1"] == "archived" and not (run1 / "muster-wait").exists()
     assert files(run1, "sent") == [] and board["blocks"] == {"t_wait1": 1}
 
@@ -307,9 +330,9 @@ def test_a_prompt_closes_the_open_wait_silently_and_the_archive_acks_it(board, r
 def test_session_end_without_a_pr_blocks_the_run_card_once_and_clear_does_nothing(board, run1, monkeypatch):
     fire(monkeypatch, "session-end", reason="clear")
     assert board["calls"] == []
-    fire(monkeypatch, "notification", message="Claude needs your permission")
-    fire(monkeypatch, "session-end", reason="logout")
-    fire(monkeypatch, "session-end", reason="logout")
+    told(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "session-end", reason="logout")
+    told(monkeypatch, "session-end", reason="logout")
     assert board["cards"] == {CARD: "blocked", "t_wait1": "archived"}
     assert board["blocks"][CARD] == 1
     assert block_text(board, CARD) == ("The agent's session ended without a finished pull request: there is no open pull request yet.")
@@ -317,14 +340,14 @@ def test_session_end_without_a_pr_blocks_the_run_card_once_and_clear_does_nothin
 
 def test_an_empty_wait_marker_left_by_a_killed_hook_does_not_swallow_the_next_wait(board, run1, monkeypatch):
     (run1 / "muster-wait").write_text("")  # claimed, then killed before the card id was recorded
-    fire(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "notification", message="Claude needs your permission")
     assert board["cards"]["t_wait1"] == "blocked" and (run1 / "muster-wait").read_text() == "t_wait1"
 
 
 def test_the_hook_never_raises_or_prints(board, run1, monkeypatch, capsys):
     assert fire(monkeypatch, "stop", raw="not json") == 0
     assert fire(monkeypatch, "stop", raw="[1]", card="t_nope") == 0
-    monkeypatch.setattr(runs, "drain", lambda card: 1 / 0)
+    monkeypatch.setattr(events, "enqueue", lambda *args: 1 / 0)
     assert fire(monkeypatch, "notification") == 0
     assert capsys.readouterr().out == ""
     log = runs.log_path().read_text()
@@ -332,7 +355,7 @@ def test_the_hook_never_raises_or_prints(board, run1, monkeypatch, capsys):
 
 
 def test_an_unacked_event_is_logged_once_after_15_minutes(board, run1, monkeypatch):
-    fire(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "notification", message="Claude needs your permission")
     [path] = (run1 / "sent").glob("*.json")
     path.write_text(json.dumps(json.loads(path.read_text()) | {"moved_at": int(time.time()) - 16 * 60}))
     runs.drain(CARD)
@@ -351,8 +374,8 @@ def test_a_held_lock_leaves_the_event_for_the_flush(board, run1, monkeypatch):
 
 def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(board, run1, monkeypatch):
     board["fail"]["create"] = 2
-    fire(monkeypatch, "notification", message="Claude needs your permission")
-    fire(monkeypatch, "prompt")  # the wait fails again: the prompt waits behind it, not run first
+    told(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "prompt")  # the wait fails again: the prompt waits behind it, not run first
     assert len(files(run1, "outbox")) == 2 and board["cards"] == {CARD: "ready"}
     runs.drain(CARD)
     assert board["cards"]["t_wait1"] == "archived" and not (run1 / "muster-wait").exists()
@@ -362,7 +385,8 @@ def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(board, run1, 
 # flush: the backstop for a hook that never ran, and the page for an agent that stopped unfinished
 
 
-def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(board, run1):
+def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(board, run1, monkeypatch):
+    board_database(board, monkeypatch)
     board.update(agent="idle", prs=[PR])
     runs.flush()
     assert board["cards"][CARD] == "done"
@@ -387,8 +411,7 @@ def test_an_idle_pane_without_a_pr_pages_once_after_ten_minutes(board, run1, mon
     assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"} and board["blocks"] == {"t_wait1": 1}
     assert block_text(board, "t_wait1") == ("The agent has been idle for 10 minutes and is not finished: "
                                             "there is no open pull request yet.")
-    (run1 / "muster-wait").unlink()  # the human closed the page; the agent is still idle: it is not paged again
-    board["cards"]["t_wait1"] = "archived"
+    told(monkeypatch, "prompt", prompt="ok")  # the human closed the page; the agent is still idle: it is not paged again
     runs.flush()
     runs.flush()
     assert board["cards"] == {CARD: "ready", "t_wait1": "archived"} and board["blocks"] == {"t_wait1": 1}
@@ -405,50 +428,6 @@ def test_an_agent_that_moves_restarts_the_idle_clock(board, run1):
     board["agent"] = "working"
     runs.flush()
     assert not idle.exists()
-
-
-def closed_under_the_idle_page(board, run1):
-    """The idle page opened, then its pull request closed: muster closed the page. Returns ten_minutes_on()."""
-    board.update(agent="idle", prs=[PR], dirty=" M a.py\n")
-    idle = run1 / "idle.json"
-
-    def ten_minutes_on():
-        idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
-        runs.flush()
-        runs.flush()
-
-    runs.flush()
-    ten_minutes_on()
-    assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
-    closed_at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 5))  # after the page opened
-    board["prs"] = [PR | {"state": "CLOSED", "closedAt": closed_at}]
-    runs.flush()
-    assert board["cards"]["t_wait1"] == "archived" and not (run1 / "muster-wait").exists()
-    return ten_minutes_on
-
-
-def test_a_reopened_pull_request_is_paged_again(board, run1):
-    """Issue #225: the pull request closed under the idle page and opened again, and the agent never moved."""
-    ten_minutes_on = closed_under_the_idle_page(board, run1)
-    ten_minutes_on()
-    assert board["blocks"] == {"t_wait1": 1}  # nobody is asked while it stays closed
-    board["prs"] = [PR]  # the human reopens it
-    ten_minutes_on()
-    assert board["cards"]["t_wait2"] == "blocked" and board["blocks"] == {"t_wait1": 1, "t_wait2": 1}
-    assert block_text(board, "t_wait2") == ("The agent has been idle for 10 minutes and is not finished: "
-                                            "some changes are not committed.")
-    ten_minutes_on()
-    assert board["blocks"] == {"t_wait1": 1, "t_wait2": 1}  # once per reopen
-
-
-def test_a_failed_github_read_delays_the_page_of_a_reopened_pull_request(board, run1):
-    """Unknown is not closed and not open: no page, and the next flush asks again."""
-    ten_minutes_on = closed_under_the_idle_page(board, run1)
-    board.update(prs=[PR], gh_fail=2)
-    ten_minutes_on()  # two flushes, one failed read each
-    assert board["gh_fail"] == 0 and board["blocks"] == {"t_wait1": 1} and files(run1, "outbox") == []
-    runs.flush()
-    assert board["blocks"] == {"t_wait1": 1, "t_wait2": 1}
 
 
 def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page(board, run1):
@@ -508,13 +487,26 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
 
 def test_flush_retries_a_failed_event(board, run1, monkeypatch):
     board.update(prs=[PR], gh_fail=1)
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert board["cards"][CARD] == "ready"
     runs.flush()
     assert board["cards"][CARD] == "done"
 
 
 # launch: the run is registered and subscribed before any worktree or pane exists
+
+
+@pytest.fixture
+def srt(monkeypatch):
+    """srt is installed; every sandboxed command is recorded, not run."""
+    ran = []
+    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{Path(name).name}")
+
+    def fake(command, cwd, contract, directory, name):
+        ran.append({"command": command, "cwd": str(cwd), "contract": contract, "name": name})
+        return "?? .venv/\0" if name == "untracked" else ""
+    monkeypatch.setattr(sandbox, "run", fake)
+    return ran
 
 
 @pytest.fixture
@@ -540,10 +532,10 @@ def clone(board, tmp_path, monkeypatch):
 
 
 def launch(clone, branch="fix/x"):
-    return adhoc.launch_run(clone["path"], branch, "Fix the thing", clone["brief"])
+    return adhoc.launch_run(clone["path"], branch, "Fix the thing", clone["brief"], role="coder", verify="pytest -q")
 
 
-def test_launch_registers_and_subscribes_before_any_herdr_call(board, clone):
+def test_launch_registers_and_subscribes_before_any_herdr_call(board, clone, srt):
     run = launch(clone)
     card = run["card"]
     verbs = [c[4] if c[:2] == ["hermes", "kanban"] else " ".join(c[:3]) for c in board["calls"]]
@@ -554,45 +546,47 @@ def test_launch_registers_and_subscribes_before_any_herdr_call(board, clone):
     assert core.PROVENANCE in create[create.index("--body") + 1]
     saved = json.loads((runs.run_dir(card) / "run.json").read_text())
     worktree = str(launcher.worktree_path(clone["path"].resolve(), "fix/x"))
+    assert saved.pop("state")["name"] == "working"  # the run state; run's own is the launch's outcome
     assert saved == {k: v for k, v in run.items() if k != "state"} and {k: v for k, v in run.items() if k != "launch"} == {
         "card": card, "repo": "o/r", "clone": str(clone["path"].resolve()), "branch": "fix/x", "base": "main",
         "title": "Fix the thing", "workspace": "w1", "worktree": worktree, "pane": "w1:p2", "launched": True,
-        "state": "working"}
+        "state": "working", "role": "coder", "verify": "pytest -q",
+        **{k: run[k] for k in ("tree_git_dir", "git_dir", "git_pointer")}}
     assert run["launch"]["name"] == "run-r-x" and run["launch"]["prompt"]["state"] == "working"
     [comment] = calls(board, "comment")
     assert comment[5] == card and comment[6].startswith(core.LINKS_PREFIX)
     assert board["cards"][card] == "ready"
 
 
-def test_launch_without_base_uses_origin_head_and_base_wins_when_given(board, clone):
+def test_launch_without_base_uses_origin_head_and_base_wins_when_given(board, clone, srt):
     board["world"].origin_head = "master"
     run = launch(clone)
     assert run["base"] == run["launch"]["base"] == "master"
     create = next(c for c in board["calls"] if c[:3] == ["herdr", "worktree", "create"])
     assert create[create.index("--base") + 1] == "origin/master"
-    other = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], base="develop")
+    other = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], base="develop", role="coder", verify="pytest -q")
     assert other["base"] == "develop"
 
 
-def test_launch_a_configured_at_base_wins_over_origin_head(board, clone, monkeypatch):
+def test_launch_a_configured_at_base_wins_over_origin_head(board, clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "repos", [f"o/r={clone['path']}@develop"])
     board["world"].origin_head = "master"
     assert launch(clone)["base"] == "develop" and board["world"].set_heads == 0
 
 
-def test_launch_sets_an_unset_origin_head_from_the_remote_once(board, clone):
+def test_launch_sets_an_unset_origin_head_from_the_remote_once(board, clone, srt):
     board["world"].origin_head, board["world"].remote_head = None, "master"
     assert launch(clone)["base"] == "master" and board["world"].set_heads == 1
 
 
-def test_launch_with_no_origin_head_and_no_suffix_starts_from_main_and_records_why(board, clone):
+def test_launch_with_no_origin_head_and_no_suffix_starts_from_main_and_records_why(board, clone, srt):
     board["world"].origin_head = None
     run = launch(clone)
     assert run["base"] == "main" and board["world"].set_heads == 1
     assert any("launched from main" in line for line in run["launch"]["evidence"])
 
 
-def test_launch_settings_hook_the_run_card_including_stop_and_session_end(board, clone):
+def test_launch_settings_hook_the_run_card_including_stop_and_session_end(board, clone, srt):
     card = launch(clone)["card"]
     hooks = json.loads((runs.run_dir(card) / "settings.json").read_text())["hooks"]
     command = {name: entry[0]["hooks"][0]["command"] for name, entry in hooks.items()}
@@ -608,48 +602,38 @@ def test_launch_settings_hook_the_run_card_including_stop_and_session_end(board,
     assert start[start.index("--settings") + 1] == str(runs.run_dir(card) / "settings.json")
 
 
-def test_launch_brief_is_the_callers_text_plus_the_run_footer(board, clone):
-    card = launch(clone)["card"]
-    brief = (runs.run_dir(card) / "brief.md").read_text()
-    assert brief.startswith("Fix the thing.\n")
-    assert f"## This run: {card}" in brief and "`fix/x`" in brief and "You never report it yourself" in brief
-    assert f"`{config.hermes_bin()} muster hook --card {card} propose <file>`" in brief and "the header `Approval`" in brief
-    assert "## Dependency setup" in brief  # the builder owns setup (prompts/dependency-setup.md)
-
-
-@pytest.mark.parametrize("role", [None, "debugger"])
-def test_issue_is_refused_for_a_brief_alone_and_for_a_debugger(board, clone, role):
+def test_issue_is_refused_for_a_debugger(board, clone):
     with pytest.raises(core.LaunchError, match="--issue goes with --design, --plan, --bug or --role coder: "
                                                "the run whose pull request closes it"):
-        adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role=role, issue=12)
+        adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="debugger", issue=12)
     assert calls(board, "create") == []
 
 
-def test_launch_opens_a_trusted_worktree_and_starts_claude_in_auto_mode(board, clone):
+def test_launch_opens_a_trusted_worktree_and_starts_claude_in_dont_ask_mode(board, clone, srt):
     launch(clone)
     create = next(c for c in board["calls"] if c[:3] == ["herdr", "worktree", "create"])
     assert "--trust-repository" in create
     start = next(c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"])
-    assert start[start.index("--permission-mode") + 1] == "auto" and start[-2] == "--settings"
+    assert start[start.index("--permission-mode") + 1] == "dontAsk" and "--settings" in start
     assert "bypassPermissions" not in start and "--dangerously-skip-permissions" not in start
 
 
-def test_launch_saves_the_settings_kind_and_agent_overrides_it_for_one_run(board, clone, monkeypatch):
+def test_launch_saves_the_settings_kind_and_agent_overrides_it_for_one_run(board, clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "agent_kind", "codex")
     board["world"].kind = "codex"
     assert launch(clone)["launch"]["kind"] == "codex"
-    board["world"].kind = "pi"
-    run = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], agent="pi")
-    assert run["launch"]["kind"] == "pi" and config.settings["agent_kind"] == "codex"
+    board["world"].kind = "claude"
+    run = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], agent="claude", role="coder", verify="pytest -q")
+    assert run["launch"]["kind"] == "claude" and config.settings["agent_kind"] == "codex"
     starts = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
-    assert [c[c.index("--kind") + 1] for c in starts] == ["codex", "pi"]
+    assert [c[c.index("--kind") + 1] for c in starts] == ["codex", "claude"]
 
 
-def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(board, clone, monkeypatch):
+def test_agent_model_is_the_configured_kinds_and_another_kind_gets_only_model(board, clone, srt, monkeypatch):
     monkeypatch.setitem(config.settings, "agent_model", "sonnet")  # agent_kind stays "claude"
     board["world"].kind = "codex"
-    run = adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], agent="codex")
-    other = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], model="gpt-x", agent="codex")
+    run = adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], agent="codex", role="coder", verify="pytest -q")
+    other = adhoc.launch_run(clone["path"], "fix/y", "Fix another", clone["brief"], model="gpt-x", agent="codex", role="coder", verify="pytest -q")
     assert run["launch"]["model"] == "" and other["launch"]["model"] == "gpt-x"
     first, second = [c[c.index("--") + 1:] for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
     assert "-m" not in first
@@ -696,7 +680,7 @@ def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(boa
         adhoc.launch_run(clone["path"], "fix/x", "Fix", clone["brief"], role="coder", verify="true", agent="claude")
 
 
-def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(board, clone):
+def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(board, clone, srt):
     card = launch(clone)["card"]
     [start] = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]
     [submit] = [c for c in board["calls"] if c[:3] == ["herdr", "agent", "prompt"]]
@@ -708,7 +692,7 @@ def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(board, c
     assert board["calls"].index(start) < board["calls"].index(submit)
 
 
-def test_a_failed_subscribe_blocks_the_card_and_opens_no_worktree(board, clone):
+def test_a_failed_subscribe_blocks_the_card_and_opens_no_worktree(board, clone, srt):
     board["fail"]["notify-subscribe"] = 1
     with pytest.raises(core.LaunchError, match="launch failed at subscribe"):
         launch(clone)
@@ -716,7 +700,7 @@ def test_a_failed_subscribe_blocks_the_card_and_opens_no_worktree(board, clone):
     assert [c for c in board["calls"] if c[:1] == ["herdr"]] == []
 
 
-def test_a_second_launch_on_the_same_branch_is_refused(board, clone):
+def test_a_second_launch_on_the_same_branch_is_refused(board, clone, srt):
     launch(clone)
     board["created_at"]["t_wait1"] = 0
     board["calls"].clear()
@@ -726,34 +710,34 @@ def test_a_second_launch_on_the_same_branch_is_refused(board, clone):
 
 
 @pytest.mark.parametrize("branch", ["main", "feature/x", "fix/", "fix/X y"])
-def test_a_bad_branch_is_refused_before_any_card(board, clone, branch):
+def test_a_bad_branch_is_refused_before_any_card(board, clone, srt, branch):
     with pytest.raises(core.LaunchError, match="is not <feat"):
         launch(clone, branch)
     assert board["calls"] == []
 
 
-def test_the_launch_entry_exits_one_on_a_refused_launch(board, clone, monkeypatch, capsys):
+def test_the_launch_entry_exits_one_on_a_refused_launch(board, clone, srt, monkeypatch, capsys):
     monkeypatch.setattr(config, "require", lambda: None)
-    args = argparse.Namespace(cwd="/c", branch="main", title="t", brief="/b", base="main", model=None)
+    args = argparse.Namespace(cwd="/c", branch="main", title="t", brief="/b", base="main", model=None, role="coder", verify="pytest -q")
     assert adhoc.launch(args) == 1
     assert "is not <feat" in capsys.readouterr().err
 
 
-def test_the_launch_entry_prints_the_run_and_defaults_the_model(board, clone, monkeypatch, capsys):
+def test_the_launch_entry_prints_the_run_and_defaults_the_model(board, clone, srt, monkeypatch, capsys):
     monkeypatch.setattr(config, "require", lambda: None)
     monkeypatch.setitem(config.settings, "agent_model", "sonnet")
     args = argparse.Namespace(cwd=str(clone["path"]), branch="fix/x", title="T", brief=str(clone["brief"]),
-                              base="main", model=None)
+                              base="main", model=None, role="coder", verify="pytest -q")
     assert adhoc.launch(args) == 0
     assert json.loads(capsys.readouterr().out)["launch"]["model"] == "sonnet"
 
 
-def test_launch_carries_the_pane_env_and_recover_refreshes_it(board, clone, monkeypatch, tmp_path):
+def test_launch_carries_the_pane_env_and_recover_refreshes_it(board, clone, srt, monkeypatch, tmp_path):
     board["world"].start = "none"
     with pytest.raises(core.LaunchError):
         launch(clone)
-    assert runs.load("t_wait1")["launch"]["env"] == launcher.pane_env()
-    assert any(e.startswith("GH_CONFIG_DIR=") for e in launcher.pane_env())
+    env = runs.load("t_wait1")["launch"]["env"]
+    assert env == adhoc.role_env("t_wait1") and set(env) > {e for e in launcher.pane_env() if not e.startswith("GH")}
     monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path / "moved"))
     board["world"].start = "ready"
     assert recover("t_wait1") == 0
@@ -762,7 +746,7 @@ def test_launch_carries_the_pane_env_and_recover_refreshes_it(board, clone, monk
 
 @pytest.mark.parametrize("gap", ["no-event-in-the-db", "subscription-gone-on-a-live-card"])
 def test_an_ack_that_cannot_be_read_is_not_an_ack(board, run1, monkeypatch, gap):
-    fire(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "notification", message="Claude needs your permission")
     board["cursor"] = 99
     if gap == "no-event-in-the-db":
         board["events"].clear()
@@ -772,7 +756,7 @@ def test_an_ack_that_cannot_be_read_is_not_an_ack(board, run1, monkeypatch, gap)
     assert len(files(run1, "sent")) == 1
 
 
-def test_a_failed_links_comment_leaves_the_running_pane_unblocked(board, clone):
+def test_a_failed_links_comment_leaves_the_running_pane_unblocked(board, clone, srt):
     board["fail"]["comment"] = 1
     run = launch(clone)
     assert run["launched"] and board["cards"][run["card"]] == "ready"
@@ -781,8 +765,8 @@ def test_a_failed_links_comment_leaves_the_running_pane_unblocked(board, clone):
 
 def test_an_unverifiable_stop_does_not_hold_up_a_later_ask(board, run1, monkeypatch):
     board["gh_fail"] = 99
-    fire(monkeypatch, "stop")
-    fire(monkeypatch, "notification", message="Claude needs your permission")
+    told(monkeypatch, "stop")
+    told(monkeypatch, "notification", message="Claude needs your permission")
     assert board["cards"]["t_wait1"] == "blocked"
     assert [json.loads(p.read_text())["event"] for p in (run1 / "outbox").glob("*.json")] == ["stop"]
 
@@ -815,19 +799,19 @@ def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, 
 
 def test_queued_prompts_collapse_to_one(board, run1, monkeypatch):
     board["down"] = True
-    fire(monkeypatch, "notification", message="m")
+    told(monkeypatch, "notification", message="m")
     for _ in range(5):
-        fire(monkeypatch, "prompt")
+        told(monkeypatch, "prompt")
     assert [p.name.split("-", 1)[1] for p in runs.pending(CARD)] == ["notification.json", "prompt.json"]
 
 
-def test_a_killed_launch_still_blocks_its_card(board, clone, monkeypatch):
+def test_a_killed_launch_still_blocks_its_card(board, clone, srt, monkeypatch):
     real = core.run
 
-    def run(argv, timeout=300):
+    def run(argv, env=None, timeout=300):
         if argv[:3] == ["herdr", "agent", "start"]:
             raise KeyboardInterrupt
-        return real(argv, timeout=timeout)
+        return real(argv, env=env, timeout=timeout)
     monkeypatch.setattr(core, "run", run)
     with pytest.raises(KeyboardInterrupt):
         launch(clone)
@@ -836,7 +820,7 @@ def test_a_killed_launch_still_blocks_its_card(board, clone, monkeypatch):
                                             "trouble, not a product decision.\nDetails: KeyboardInterrupt")
 
 
-def test_a_second_launch_in_the_same_second_is_refused(board, clone):
+def test_a_second_launch_in_the_same_second_is_refused(board, clone, srt):
     launch(clone)  # the fake hands the same card back with the same created_at
     with pytest.raises(core.LaunchError, match="already has run t_wait1"):
         launch(clone)
@@ -845,7 +829,7 @@ def test_a_second_launch_in_the_same_second_is_refused(board, clone):
 # recover: resume a failed launch from its record, never sending the brief twice on a guess
 
 
-def test_an_unconfirmed_brief_blocks_as_unknown_and_recover_needs_a_person_to_resend(board, clone, capsys):
+def test_an_unconfirmed_brief_blocks_as_unknown_and_recover_needs_a_person_to_resend(board, clone, srt, capsys):
     world = board["world"]
     world.prompt = "lost"
     with pytest.raises(core.LaunchError, match="launch failed at prompt"):
@@ -867,7 +851,7 @@ def test_an_unconfirmed_brief_blocks_as_unknown_and_recover_needs_a_person_to_re
     assert len(world.submitted) == 2
 
 
-def test_recover_resumes_a_launch_whose_agent_never_became_ready(board, clone):
+def test_recover_resumes_a_launch_whose_agent_never_became_ready(board, clone, srt):
     world = board["world"]
     world.start = "blocked"
     with pytest.raises(core.LaunchError):
@@ -879,7 +863,7 @@ def test_recover_resumes_a_launch_whose_agent_never_became_ready(board, clone):
     assert len([c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"]]) == 1
 
 
-def test_recover_refuses_a_run_with_a_pull_request(board, clone, capsys):
+def test_recover_refuses_a_run_with_a_pull_request(board, clone, srt, capsys):
     board["world"].start = "none"
     with pytest.raises(core.LaunchError):
         launch(clone)
@@ -889,7 +873,7 @@ def test_recover_refuses_a_run_with_a_pull_request(board, clone, capsys):
     assert board["cards"]["t_wait1"] == "blocked" and not calls(board, "unblock")
 
 
-def test_recover_refuses_while_another_recover_holds_the_run(board, clone, capsys):
+def test_recover_refuses_while_another_recover_holds_the_run(board, clone, srt, capsys):
     board["world"].start = "none"
     with pytest.raises(core.LaunchError):
         launch(clone)
@@ -906,48 +890,15 @@ def test_recover_refuses_a_session_that_ended_after_its_launch(board, run1, caps
     assert "only a ready card or one blocked by a launch failure" in capsys.readouterr().err
 
 
-def test_a_run_from_before_launch_records_needs_adopt_and_reuses_its_worktree(board, clone, capsys):
-    world = board["world"]
-    path, _ = world.worktree(clone["path"].resolve(), "fix/x", path=clone["path"].parent / "old-wt")
-    old = {"card": "t_old", "repo": "o/r", "clone": str(clone["path"].resolve()), "branch": "fix/x", "base": "main",
-           "title": "Old run", "workspace": world.worktrees[path]["workspace"], "worktree": path, "pane": "w9:p9"}
-    core.save_json(runs.run_dir("t_old") / "run.json", old)
-    (runs.run_dir("t_old") / "brief.md").write_text("Old brief.\n\n## This run: t_old\nfooter\n")
-    board["cards"]["t_old"], board["kinds"]["t_old"] = "blocked", "capability"
-    world.dirty[path] = ["wip.py"]
-    assert recover("t_old") == 1
-    assert "predates launch records" in capsys.readouterr().err and world.submitted == []
-    assert recover("t_old", adopt=True) == 0
-    assert not [c for c in board["calls"] if c[:3] == ["herdr", "worktree", "create"]]
-    brief = json.loads(world.submitted[0].split("(JSON): ", 1)[1])
-    assert brief.startswith("Old brief.\n") and "1 uncommitted or untracked files" in brief
-    assert runs.load("t_old")["worktree"] == path and board["cards"]["t_old"] == "ready"
-
-
-def test_a_run_from_before_launch_records_is_planned_on_herdr_whatever_the_multiplexer_setting(board, clone, monkeypatch):
-    path = str(clone["path"].parent / "old-wt")
-    old = {"card": "t_old", "repo": "o/r", "clone": str(clone["path"].resolve()), "branch": "fix/x", "base": "main",
-           "title": "Old run", "workspace": "w9", "worktree": path, "pane": "w9:p9"}
-    core.save_json(runs.run_dir("t_old") / "run.json", old)
-    (runs.run_dir("t_old") / "brief.md").write_text("Old brief.\n\n## This run: t_old\nfooter\n")
-    board["cards"]["t_old"], board["kinds"]["t_old"] = "blocked", "capability"
-    monkeypatch.setitem(config.settings, "multiplexer", "orca")
-    planned = []
-    monkeypatch.setattr(launcher, "ensure", lambda rec, *a, **k: planned.append(dict(rec)) or "working")
-    assert recover("t_old", adopt=True) == 0
-    herdr_path = multiplexers.get("herdr").worktree_path(old["clone"], "fix/x")
-    assert (planned[0]["multiplexer"], planned[0]["path"], planned[0]["planned"]) == ("herdr", herdr_path, herdr_path)
-
-
-def test_the_same_branch_in_two_repos_launches_two_agents(board, clone):
+def test_the_same_branch_in_two_repos_launches_two_agents(board, clone, srt):
     first = launch(clone, "feat/docs")
     board["origin"] = "o/s"
-    second = adhoc.launch_run(clone["path"].parent / "other", "feat/docs", "Docs too", clone["brief"])
+    second = adhoc.launch_run(clone["path"].parent / "other", "feat/docs", "Docs too", clone["brief"], role="coder", verify="pytest -q")
     assert (first["launch"]["name"], second["launch"]["name"]) == ("run-r-docs", "run-s-docs")
     assert second["state"] == "working"
 
 
-def test_a_long_or_dotted_branch_gets_a_valid_agent_name(board, clone):
+def test_a_long_or_dotted_branch_gets_a_valid_agent_name(board, clone, srt):
     run = launch(clone, "fix/v1.2-a-really-long-branch-name-for-the-agent")
     assert launcher.AGENT_NAME.fullmatch(run["launch"]["name"])
 
@@ -1056,7 +1007,7 @@ def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
 
 
 def test_an_approval_request_of_a_run_is_denied(board, run1, monkeypatch, capsys):
-    fire(monkeypatch, "notification", message="", tool_name="AskUserQuestion",
+    told(monkeypatch, "notification", message="", tool_name="AskUserQuestion",
          tool_input={"questions": [{"question": "Approve?", "header": "Approval", "options": []}]})
     decision = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
     assert decision["permissionDecision"] == "deny" and decision["permissionDecisionReason"] == events.NO_APPROVAL
@@ -1076,8 +1027,8 @@ def sent_back(run_card, head, cycle=1, build=None):
 
 
 @pytest.fixture
-def revised(board, tmp_path):
-    """A done ad-hoc run whose worktree exists, its first review at head 'old', and its PR pushed at 'abc'."""
+def revised(board, run1, tmp_path):
+    """A done coder run whose worktree exists, its first review at head 'old', and its PR pushed at 'abc'."""
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path)})
     board["cards"][CARD] = "done"
     board["prs"] = [PR]
@@ -1091,7 +1042,7 @@ def review_cards(board):
 
 def test_a_revised_pull_request_after_a_send_back_makes_a_ready_for_re_review_card(revised, monkeypatch):
     open_build = decisions.create("build", CARD, head="old")["id"]
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert review_cards(revised) == {"t_wait1": "done"}
     create = calls(revised, "create")[0]
     assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:abc"
@@ -1109,23 +1060,23 @@ def test_a_revised_pull_request_after_a_send_back_makes_a_ready_for_re_review_ca
 
 def test_the_same_head_never_notifies_twice(revised, monkeypatch):
     for _ in range(3):
-        fire(monkeypatch, "stop")
+        told(monkeypatch, "stop")
         runs.flush()
     assert len(calls(revised, "create")) == 3 and len(calls(revised, "complete")) == 1
     assert review_cards(revised) == {"t_wait1": "done"}
 
 
 def test_a_repeated_stop_keeps_the_recommendation_for_the_current_head(revised, monkeypatch):
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     current = decisions.create("build", CARD, head="abc")["id"]  # the coordinator recommends on the new head
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     runs.flush()
     assert decisions.load(current)["status"] == "open"
 
 
 def test_a_card_left_ready_by_a_killed_hook_is_finished_once(revised, monkeypatch):
     revised["fail"]["complete"] = 1
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert review_cards(revised) == {"t_wait1": "ready"}
     runs.drain(CARD)
     runs.drain(CARD)
@@ -1133,29 +1084,28 @@ def test_a_card_left_ready_by_a_killed_hook_is_finished_once(revised, monkeypatc
 
 
 def test_two_send_back_cycles_make_two_cards_with_two_keys(revised, monkeypatch):
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     sent_back(CARD, "abc", cycle=2)
     for prs in ({**PR, "headRefOid": "def"},):
         revised["prs"], revised["head"] = [prs], "def"
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     keys = [c[c.index("--idempotency-key") + 1] for c in calls(revised, "create")]
     assert keys == [f"review:{CARD}:abc", f"review:{CARD}:def"]
     assert review_cards(revised) == {"t_wait1": "archived", "t_wait2": "done"}  # the older commit's card ended (#434)
     assert "cycle 3" in calls(revised, "create")[1][calls(revised, "create")[1].index("--body") + 1]
 
 
-def test_no_send_back_means_no_review_card_and_no_git_or_gh_call(board, run1, monkeypatch):
+def test_no_send_back_means_no_review_card(board, run1, monkeypatch):
     board["cards"][CARD] = "done"
     board["prs"] = [PR]
     decisions.create("feedback", CARD, head="old")  # offered, never sent
-    fire(monkeypatch, "stop")
-    assert [c[0] for c in board["calls"] if c[0] in ("git", "gh")] == []
+    told(monkeypatch, "stop")
     assert calls(board, "create") == []
 
 
 def test_the_head_that_was_reviewed_is_not_a_revision(revised, monkeypatch):
     sent_back(CARD, "abc")
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert calls(revised, "create") == []
 
 
@@ -1167,26 +1117,26 @@ def test_unfinished_work_is_not_ready_and_a_stop_only_logs_it(revised, monkeypat
         revised["head"] = "newer"
     else:
         revised["prs"] = [{**PR, "isDraft": True}]
-    assert fire(monkeypatch, "stop") == 0
+    told(monkeypatch, "stop")
     assert calls(revised, "create") == [] and revised["cards"][CARD] == "done"
-    assert "no re-review yet" in runs.log_path().read_text()
+    assert "the revision is not published and verified yet" in runs.log_path().read_text()
 
 
 def test_a_missing_worktree_is_logged_and_nothing_is_made(revised, monkeypatch, tmp_path):
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path / "gone")})
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert calls(revised, "create") == [] and "worktree gone" in runs.log_path().read_text()
 
 
 def test_a_stale_build_request_cannot_merge(revised, monkeypatch):
     stale = decisions.create("build", CARD, head="old", status="open")["id"]
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     decisions.execute(stale)
     assert decisions.load(stale)["status"] == "stale"
     assert not [c for c in revised["calls"] if c[:3] == ["gh", "pr", "merge"]]
 
 
-def test_launch_asks_for_the_runs_topic_before_subscribing_in_it(board, clone, monkeypatch):
+def test_launch_asks_for_the_runs_topic_before_subscribing_in_it(board, clone, srt, monkeypatch):
     order = []
     monkeypatch.setattr(launcher, "topic", lambda card, repo, title, issue=None, branch=None:
                         order.append(("topic", card, repo, title, branch)))
@@ -1206,20 +1156,20 @@ def test_the_run_hook_settles_a_question_answered_in_the_pane(board, run1, monke
 
 def test_hooks_and_a_verified_pr_leave_observations_for_the_status_message(board, run1, monkeypatch):
     progress.launched(CARD, run1, "sha")
-    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="hi")
-    fire(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash")
-    fire(monkeypatch, "stop", hook_event_name="Stop")  # no pull request yet: not review-ready
+    told(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="hi")
+    told(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash")
+    told(monkeypatch, "stop", hook_event_name="Stop")  # no pull request yet: not review-ready
     assert sorted(p.name for p in progress.activity(CARD).iterdir()) == ["launched", "prompt", "stop", "tool"]
     board["prs"] = [PR]
-    fire(monkeypatch, "stop", hook_event_name="Stop")  # adhoc.complete: the ad-hoc run's verified completion
+    told(monkeypatch, "stop", hook_event_name="Stop")  # adhoc.complete: the ad-hoc run's verified completion
     assert board["cards"][CARD] == "done"
     assert (progress.activity(CARD) / "review").read_text() == PR["url"]
 
 
-def test_a_merged_pr_is_not_called_ready_for_review(board, run1, monkeypatch):
+def test_a_merged_pr_is_not_called_ready_for_review(board, run1):
     progress.launched(CARD, run1, "sha")
     board["prs"] = [PR | {"state": "MERGED"}]
-    fire(monkeypatch, "stop", hook_event_name="Stop")
+    adhoc.complete(runs.load(CARD), board["prs"][0])
     assert board["cards"][CARD] == "done" and not (progress.activity(CARD) / "review").exists()
 
 
@@ -1260,22 +1210,22 @@ def test_a_gone_pane_or_an_unknown_status_is_no_news_the_block_card_stays(board,
     assert runs.load(CARD)["multiplexer_blocked"] is True
 
 
-def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(board, run1):
+def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(board, run1, monkeypatch):
     board["agent"] = "blocked"
     runs.flush()
-    (run1 / core.WAIT_KIND).write_text("t_wait9")  # the hook's own wait, with its question
-    board["cards"]["t_wait9"] = "blocked"
+    told(monkeypatch, "notification", message="Which file?")  # the hook's own wait, with its question
     runs.flush()
     runs.flush()
-    assert calls(board, "create") == [] and runs.load(CARD)["multiplexer_blocked"] is False
+    assert len(calls(board, "create")) == 1 and block_text(board, "t_wait1") == "Which file?"
+    assert board["cards"]["t_wait1"] == "blocked" and runs.load(CARD)["multiplexer_blocked"] is False
 
 
-def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(board, run1):
+def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_paged_again(board, run1, monkeypatch):
     board["agent"] = "blocked"
     runs.flush()
     runs.flush()
-    (run1 / core.WAIT_KIND).unlink()  # the human typed: the prompt hook archived it
-    board["cards"]["t_wait1"] = "archived"
+    told(monkeypatch, "prompt", prompt="ok")  # the human typed: the prompt hook archived it
+    assert board["cards"]["t_wait1"] == "archived"
     runs.flush()
     runs.flush()
     assert len(calls(board, "create")) == 1 and runs.load(CARD)["multiplexer_blocked"] is True
@@ -1349,12 +1299,12 @@ ASKED = f"/bin/muster hook --card {CARD} notification <<'MUSTER_QUESTION'\nWhich
     ("codex", ASKED, True), ("codex", "set -e\n" + ASKED, True), ("codex", "ls", False), ("claude", ASKED, False)])
 def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, run1, monkeypatch, kind, command, kept):
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": kind}})
-    fire(monkeypatch, "notification", raw="Which file name?\n")  # plain text, as ask-the-human-plain.md asks
+    told(monkeypatch, "notification", raw="Which file name?\n")  # plain text, as an ask command sends it
     assert block_text(board, "t_wait1").startswith("Which file name?")
-    fire(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": command})
+    told(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": command})
     assert board["cards"]["t_wait1"] == ("blocked" if kept else "archived")  # a Claude run's tool results are not dropped
     if kept:
-        fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="Use hello.txt", session_id="s1")
+        told(monkeypatch, "prompt", hook_event_name="UserPromptSubmit", prompt="Use hello.txt", session_id="s1")
         assert board["cards"]["t_wait1"] == "archived"
 
 
@@ -1657,7 +1607,7 @@ def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind)
     assert board["cards"]["t_wait1"] == "archived" and not (d / core.WAIT_KIND).exists()
 
 
-PULLS_RUN = {"card": "t_v", "repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt"}
+PULLS_RUN = {"card": "t_v", "repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt", "tree_git_dir": "/git"}
 
 
 def test_verify_judges_what_pulls_names(monkeypatch):
@@ -1675,3 +1625,20 @@ def test_ended_is_the_last_close_of_what_pulls_names(monkeypatch):
     assert adhoc.ended(PULLS_RUN) == 1796169600  # 2026-12-02T00:00:00Z
     monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: [{"state": "OPEN", "closedAt": None}])
     assert adhoc.ended(PULLS_RUN) is None
+
+
+OLD = {k: v for k, v in RUN.items() if k not in ("role", "verify", "tree_git_dir", "git_dir", "git_pointer")}  # a run with no role
+
+
+def test_the_flush_skips_the_record_of_a_run_with_no_role(board, run1):
+    core.save_json(run1 / "run.json", OLD)
+    runs.enqueue(CARD, "stop", "the agent is idle")
+    runs.flush()
+    assert [c for c in board["calls"] if c[:2] == ["hermes", "kanban"]] == [] and len(files(run1, "outbox")) == 1
+
+
+def test_recover_refuses_a_run_with_no_role(board, run1, capsys):
+    core.save_json(run1 / "run.json", OLD)
+    assert recover(CARD) == 1
+    assert "a run with no role is not resumed" in capsys.readouterr().err
+    assert [c for c in board["calls"] if c[:2] == ["hermes", "kanban"]] == []

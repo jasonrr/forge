@@ -34,8 +34,6 @@ def render(monkeypatch):
     out = {}
     monkeypatch.setitem(config.settings, "gh_config_dir", "")
     out["launch-envelope"] = launcher.startup_prompt(NASTY + launcher.reuse_note({"commits": 2, "uncommitted": "3{x}"}))
-    run = {"card": "t_{c}$d", "repo": "o/r`x`", "branch": "feat/a{b}", "base": "ma$in"}
-    out["ad-hoc-footer"] = adhoc.footer(run)
     req = {"origin": None, "id": "r{1}$q", "cycle": 2, "pr": "https://github.com/o/r/pull/1?$a={b}"}
     out["revision-ad-hoc"] = decisions.wire_text({**req, "origin": "o`r`"}, {"kind": "adhoc"}, NASTY)
     out["design-needed-cue"] = config.prompt("design-needed-cue", repo="o/r{x}$y", number=7)
@@ -62,8 +60,7 @@ def test_every_prompt_the_code_names_ships_in_git_and_none_is_orphaned():
 
     tracked = (ls() | ls("--others", "--exclude-standard")) - ls("--deleted")  # a new prompt not yet staged is in no index
     source = "".join(p.read_text() for p in [ROOT / "__init__.py", *(ROOT / "muster").glob("*.py")])
-    named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"builder-workflow",
-                                                                                "role-coder", "role-debugger", "role-reviewer", "role-planner", "role-orchestrator", "plain-words", "blocked-note"}
+    named = set(re.findall(r'\b(?:config\.)?prompt\("([\w-]+)"', source)) | {"role-coder", "role-debugger", "role-reviewer", "role-planner", "role-orchestrator", "plain-words", "blocked-note"}
     named |= {f"standards/{n}" for n in ("design", "review", "plan-format", "implement", "debug")}
     assert {f"prompts/{n}.md" for n in named} | {"prompts/README.md"} == tracked
 
@@ -122,31 +119,12 @@ def test_no_standard_or_role_prompt_uses_a_word_the_design_bans():
         assert found is None, (path.name, found)
 
 
-def test_the_workflow_override_replaces_the_bundled_workflow_in_the_brief(tmp_path, monkeypatch):
-    custom = tmp_path / "w.md"
-    custom.write_text("\n  My own ${rules} {here}\n")
-    monkeypatch.setitem(config.settings, "workflow_prompt_file", str(custom))
-    footer = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})
-    assert footer.endswith("## How to work\n\nMy own ${rules} {here}\n")
-
-
 def test_every_skill_a_prompt_or_the_readme_names_is_registered():
     registered = set(re.findall(r'register_skill\("([\w-]+)"', (ROOT / "__init__.py").read_text()))
     texts = [p.read_text() for p in [*config.PROMPTS.glob("*.md"), ROOT / "README.md",
                                          ROOT / "skills" / "coordinate" / "SKILL.md", *(ROOT / "muster").rglob("*.py")]]
     named = {m for t in texts for m in re.findall(r"`muster:([\w-]+)`", t)}  # a skill is named in backticks
     assert named <= registered, named - registered
-
-
-def test_both_briefs_carry_the_dependency_setup_section():
-    """The builder owns setup: find it, never start a second run, verify it, report a failure as setup trouble."""
-    body = config.prompt("dependency-setup")
-    for phrase in ("never start a second run", "setup trouble, not a finding about your task",
-                   "Ask the human with your ask tool"):
-        assert phrase in body
-    section = "## Dependency setup\n\n" + body + "\n\n"
-    footer = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})
-    assert footer.index("Never push to main") < footer.index(section) < footer.index("## Production and activation")
 
 
 def test_a_placeholder_without_a_value_raises():
@@ -159,21 +137,3 @@ def test_muster_cli_names_the_command_for_each_mode(standalone_home, monkeypatch
     assert config.muster_cli() == f"{HERMES} muster"
     monkeypatch.setattr(config, "standalone", True)
     assert config.muster_cli() == "/bin/muster"
-
-
-def test_the_standalone_briefs_tell_the_agent_to_run_muster(standalone_home, monkeypatch):
-    monkeypatch.setattr(config, "standalone", True)
-    text = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})
-    assert "/bin/muster hook" in text
-    assert "hermes muster" not in text
-
-@pytest.mark.parametrize("kind", ["codex", "pi", "omp"])
-def test_a_kind_without_an_ask_dialog_asks_by_hook_notification(kind, tmp_path):
-    footer = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main", "launch": {"kind": kind}})
-    for text, hook in ((footer, f"{config.muster_cli()} hook --card t_1"),):
-        assert f"`{hook} notification <<'MUSTER_QUESTION'`" in text and f"`{hook} propose <file>`" in text
-        assert '{"message"' not in text  # plain text in a here-document, no JSON
-        assert "/tmp/" not in text.replace(str(tmp_path), "")  # no shared file; inside a role's wall tmp_path is under a tmp/
-        assert "AskUserQuestion" not in text
-        assert "never use a built-in question or input-request tool" in text and "not watching this pane" in text
-    assert "AskUserQuestion" in adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})  # claude, the default, is unchanged

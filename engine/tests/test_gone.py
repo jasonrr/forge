@@ -51,3 +51,16 @@ def test_the_issue_launch_is_gone():
     assert has("intake", "launch", "relaunch", "recover_card", "brief", "links", "intake_known") == []
     assert has("intake", "need_start", "start_needed", "unwalled_reason") == ["need_start", "start_needed", "unwalled_reason"]
     assert not (ROOT / "prompts" / "issue-dispatch.md").exists()
+
+
+def test_a_run_with_no_role_is_gone():
+    from muster import adhoc, core
+    with pytest.raises(core.LaunchError, match="--brief needs --role"):
+        adhoc.launch_run("/nowhere", "fix/x", "T", "/nowhere/brief.md")
+    try:  # conflicts.notice gives tasks and no role: it fails later, on the clone that does not exist, never on the role
+        adhoc.launch_run("/nowhere", "fix/x", "T", None, tasks=[{"verify": "true", "model": "sonnet"}], lands={})
+    except Exception as error:  # noqa: BLE001 - any later failure will do
+        assert "--brief needs --role" not in str(error)
+    assert has("adhoc", "footer") == [] and has("core", "ask_text") == []
+    for name in ("ad-hoc-run", "ask-the-human", "ask-the-human-plain"):
+        assert not (ROOT / "prompts" / f"{name}.md").exists()

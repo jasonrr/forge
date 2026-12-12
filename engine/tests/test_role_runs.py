@@ -23,22 +23,9 @@ import muster.publish as publish
 import muster.roles as roles
 import muster.runs as runs
 import muster.sandbox as sandbox
-from tests.test_runs import CARD, PR, RUN, block_text, board, calls, clone, fire, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, PR, RUN, block_text, board, calls, clone, fire, run1, srt  # noqa: F401 - fixtures
 
 REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
-
-
-@pytest.fixture
-def srt(monkeypatch):
-    """srt is installed; every sandboxed command is recorded, not run."""
-    ran = []
-    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{Path(name).name}")
-
-    def fake(command, cwd, contract, directory, name):
-        ran.append({"command": command, "cwd": str(cwd), "contract": contract, "name": name})
-        return "?? .venv/\0" if name == "untracked" else ""
-    monkeypatch.setattr(sandbox, "run", fake)
-    return ran
 
 
 def launch(clone, role="coder", verify="pytest -q", branch="fix/x"):
@@ -80,7 +67,7 @@ def test_a_debugger_takes_no_verify_command(board, clone, srt):
 
 
 def test_verify_without_a_role_is_refused(board, clone, srt):
-    with pytest.raises(core.LaunchError, match="--verify needs --role"):
+    with pytest.raises(core.LaunchError, match="--brief needs --role"):
         launch(clone, role=None)
     assert not calls(board, "create")
 
@@ -152,18 +139,12 @@ def test_a_role_brief_ends_with_the_roles_own_footer(board, clone, srt):
     brief = (runs.run_dir(run["card"]) / "brief.md").read_text()
     assert brief.startswith("Fix the thing.\n")
     assert "(coder)" in brief and "    pytest -q" in brief
-    assert "You never report it yourself" not in brief  # ad-hoc-run.md's text: the builder's footer is not sent
 
 
-def test_a_launch_with_no_role_is_unchanged(board, clone, srt):
-    run = adhoc.launch_run(clone["path"], "fix/x", "Fix the thing", clone["brief"])
-    assert "role" not in run and "tools" not in run["launch"] and "tree_git_dir" not in run
-    settings = json.loads((runs.run_dir(run["card"]) / "settings.json").read_text())
-    assert set(settings) == {"hooks"}
-    start = next(c for c in board["calls"] if c[:3] == ["herdr", "agent", "start"])
-    assert start[start.index("--permission-mode") + 1] == "auto" and "--tools" not in start
-    assert not srt
-    assert not [c for c in board["calls"] if c[:3] == ["herdr", "pane", "run"]]  # the tab's own shell, as before
+def test_a_launch_with_no_role_is_refused(board, clone, srt):
+    with pytest.raises(core.LaunchError, match="--brief needs --role coder or --role debugger"):
+        adhoc.launch_run(clone["path"], "fix/x", "Fix the thing", clone["brief"])
+    assert not calls(board, "create") and not runs.runs_dir().exists()
 
 
 @pytest.fixture
@@ -172,7 +153,8 @@ def unprepared(board, run1, srt, tmp_path):
     tree = tmp_path / "wt"
     tree.mkdir()
     (tree / ".git").write_text("gitdir: /clone/.git/worktrees/wt\n")
-    return {**RUN, "role": "coder", "verify": "pytest -q", "worktree": str(tree)}, tree
+    new = {k: v for k, v in RUN.items() if k not in ("tree_git_dir", "git_dir", "git_pointer")}
+    return {**new, "worktree": str(tree)}, tree
 
 
 def test_role_prepare_records_git_once_and_never_rereads_it(unprepared, srt):
@@ -214,7 +196,6 @@ def test_with_no_prepare_command_the_marker_is_still_written(unprepared, srt, mo
 
 
 def test_a_role_runs_stop_hook_saves_the_event_and_delivers_nothing(board, run1, monkeypatch):
-    core.save_json(run1 / "run.json", {**RUN, "role": "coder", "verify": "pytest -q"})
     monkeypatch.setattr(adhoc, "finish", lambda run: pytest.fail("a hook must not run the finish"))
     before = len(board["calls"])
     assert fire(monkeypatch, "stop") == 0
@@ -226,11 +207,10 @@ def test_a_role_runs_stop_hook_saves_the_event_and_delivers_nothing(board, run1,
 @pytest.fixture
 def coder(board, run1, srt, monkeypatch, tmp_path):
     """A launched coder run whose worktree is a real folder. Publish steps are recorded, not run; muster's git on
-    the role worktree (publish.git_of) answers from the board's state, as `git -C` does for a run with no role."""
+    the role worktree (publish.git_of) answers from the board's state."""
     tree = tmp_path / "wt"
     tree.mkdir()
-    run = {**RUN, "role": "coder", "verify": "pytest -q", "worktree": str(tree),
-           "tree_git_dir": "/clone/.git/worktrees/wt", "git_dir": "/clone/.git", "git_pointer": ""}
+    run = {**RUN, "worktree": str(tree)}
     core.save_json(run1 / "run.json", run)
     steps = []
     for name in ("refuse_merged", "stage", "exclude_untracked", "publish"):
@@ -296,7 +276,6 @@ def test_a_stop_that_does_not_publish_logs_why(board, coder, monkeypatch):
 
 
 def test_a_stop_with_no_pull_request_yet_logs_why(board, run1, monkeypatch):
-    core.save_json(run1 / "run.json", RUN)
     fire(monkeypatch, "stop")
     runs.drain(CARD)
     assert not runs.pending(CARD)

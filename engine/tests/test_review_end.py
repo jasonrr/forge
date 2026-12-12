@@ -20,7 +20,7 @@ from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe: fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, board, clone, fire, revised  # noqa: F401 - fixtures, but CARD and fire
+from tests.test_runs import CARD, board, clone, revised, run1, told  # noqa: F401 - fixtures, but CARD and told
 from tests.test_state_walk import (  # noqa: F401 - ship: fixture
     finished_run,
     recommend,
@@ -203,16 +203,16 @@ def test_a_run_with_no_stored_state_ends_its_revision_at_a_review_card_that_exis
     assert states.stored(CARD) is None
     review_card(CARD, "abc")
     due(CARD)
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert sendback.state(progress.mtimes(CARD)) is None
 
 
 def test_a_repeated_stop_does_not_move_the_review_time(revised, monkeypatch):
     due(CARD)
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     since = progress.mtimes(CARD)["review"]
     time.sleep(0.02)
-    fire(monkeypatch, "stop")
+    told(monkeypatch, "stop")
     assert progress.mtimes(CARD)["review"] == since
 
 

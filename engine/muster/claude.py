@@ -121,7 +121,8 @@ def ignore(event: str, payload: dict) -> bool:
     return event == "session-end" and payload.get("reason") == "clear"
 
 
-# The agent's own ask (ask-the-human-plain.md), on any line of the command: `<muster> hook [--card <card>] notification`, then a here-document, redirect, a pipe, a
+# An agent of a kind with no ask dialog may run an ask command from its shell, and this still filters it. It is on any
+# line of the command: `<muster> hook [--card <card>] notification`, then a here-document, redirect, a pipe, a
 # separator or the end. Not a word of it inside a quoted message, a search for it, or another hook command.
 ASKED_BY_SHELL = re.compile(r"\bmuster['\"]?\s+hook(?:\s+--card\s+\S+)?\s+notification\s*(?:$|\d*[<>]|[|;&])")
 # A here-document's text is data (a question, a file being written), so an ask it names is not run. Group 1 is the
@@ -137,7 +138,8 @@ HERE_DOCUMENT = re.compile(r"""
 
 def payload(event: str, raw: str) -> dict:
     """A hook's stdin: Claude Code's JSON object. For a notification, anything else is the agent's own question in
-    plain text (`$hook notification <<'MUSTER_QUESTION'`, ask-the-human-plain.md), so it becomes the message claude.detail reads."""
+    plain text (an agent of a kind with no ask dialog may run `$hook notification <<'MUSTER_QUESTION'` from its shell), so
+    it becomes the message claude.detail reads."""
     try:
         value = json.loads(raw or "{}")
     except ValueError:

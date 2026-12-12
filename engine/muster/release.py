@@ -146,7 +146,7 @@ CUT = ("cancelled", "stale")  # a deploy run that did not end on its own (a late
 
 
 def path(repo):
-    return config.data_dir() / "release" / (repo.replace("/", "__") + ".json")  # as config.production_note names a repo
+    return config.data_dir() / "release" / (repo.replace("/", "__") + ".json")  # named as a repository's production note is
 
 
 def load(repo):

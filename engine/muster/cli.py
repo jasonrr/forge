@@ -30,7 +30,7 @@ def setup(parser):
     p.add_argument("--resend", action="store_true")
     p.add_argument("--adopt", action="store_true")
     p.add_argument("--state", help="set the run's stored state: any name for an unread run, the read one otherwise")
-    p = sub.add_parser("launch", help="ad-hoc coding run (no issue)")
+    p = sub.add_parser("launch", help="start a Sandboxed run")
     for flag in ("--cwd", "--title"):
         p.add_argument(flag, required=True)
     p.add_argument("--branch", default=None, help="<feat|fix|chore|deps>/<name>; with --issue it may be left out")
@@ -51,7 +51,7 @@ def setup(parser):
     p.add_argument("--agent", default=None, choices=config.KINDS, help="the agent kind for this run (default: the agent_kind setting)")
 
     p.add_argument("--role", default=None, choices=["coder", "debugger"],
-                   help="wall the agent into this role's contract (muster/roles.py); default: the unwalled builder")
+                   help="wall the agent into this role's contract (muster/roles.py); required with --brief")
     p.add_argument("--verify", default=None,
                    help="with --role coder: the command that must pass, inside the wall, before muster publishes")
     sub.add_parser("flush", help="deliver hook events a pane could not").add_argument(

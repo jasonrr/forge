@@ -100,7 +100,7 @@ NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's cor
     # (ready at step stopped) is issue #381, so it is not looked at
     "tests/test_pipeline_loop.py::test_stop_the_pipeline_blocks_the_card_and_ends_the_run",
     # asserts a flush makes no hermes call when nothing was pushed; the release pass's look reads the run card (show)
-    "tests/test_outside_push.py::test_no_new_push_reads_neither_the_board_nor_the_pull_request[role]",
+    "tests/test_outside_push.py::test_no_new_push_reads_neither_the_board_nor_the_pull_request",
     # waits 2 s for the tap's execute; the look after the nested execute reads the board through the stand-in hermes, a
     # subprocess per read, and outlasts the wait
     "tests/test_gateway.py::test_build_free_text_is_sent_back_with_the_humans_words_and_no_second_confirmation",
@@ -109,6 +109,19 @@ NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's cor
     # write a decision request with no id, as an owner cleanup must respect; the look's read of the run's requests raises
     "tests/test_cleanup.py::test_an_untapped_design_review_or_a_retrying_wake_does_not_hold_an_archived_run",
     "tests/test_cleanup.py::test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence[decision]",
+    # assert what a flush of a closed run calls; the look reads the run card (show)
+    "tests/test_runs.py::test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush",
+    "tests/test_revision_retry.py::test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends",
+    "tests/test_revision_retry.py::test_a_run_never_sent_back_is_not_looked_at",
+    "tests/test_revision_retry.py::test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request",
+    # assert that the pane's hook, or a recover that is refused, makes no board call at all
+    "tests/test_runs.py::test_a_prompt_with_nothing_open_writes_nothing",
+    "tests/test_runs.py::test_session_end_without_a_pr_blocks_the_run_card_once_and_clear_does_nothing",
+    "tests/test_runs.py::test_the_run_hook_records_the_submitted_prompt_for_the_launcher",
+    "tests/test_runs.py::test_the_run_hook_settles_a_question_answered_in_the_pane",
+    "tests/test_runs.py::test_recover_refuses_while_another_recover_holds_the_run",
+    # makes every hermes kanban call raise on purpose; the look would read the run as gone
+    "tests/test_runs.py::test_crash_restart_a_saved_event_survives_a_kanban_outage",
 }
 
 

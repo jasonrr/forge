@@ -548,7 +548,7 @@ test("pickAgent: the track's agent when installed, else the most-picked installe
 const fx = (name) => JSON.parse(readFileSync(new URL(`../../../engine/tests/contract/${name}`, import.meta.url), "utf8"));
 test("runs: a status fixture as plain data, tagged with its backend; another API number is refused", () => {
   const s = runs(fx("status/files.json"), "files");
-  assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, false, false]);
+  assert.equal(s.ok, true); assert.deepEqual(s.runs.map((r) => r.lockedIn), [true, true, false]);
   const w = s.runs.find((r) => r.lockedIn);
   assert.equal(w.backend, "files"); assert.equal(w.state, "asking"); assert.ok(w.tasks.total > 0); assert.ok(w.step); assert.ok(w.at > 0);
   assert.equal(s.requests.length, 1); assert.equal(s.requests[0].backend, "files"); assert.equal(s.requests[0].run_card, w.card);

@@ -12,7 +12,7 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
 import muster.states as states
-from tests.test_runs import CARD, PR, RUN, board, calls, review_cards, sent_back  # noqa: F401 - board: fixture
+from tests.test_runs import CARD, PR, RUN, board, board_database, calls, review_cards, sent_back  # noqa: F401 - board: fixture
 
 ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a",
        "GIT_AUTHOR_EMAIL": "a@a", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@a"}
@@ -30,8 +30,8 @@ def commit(where, name):
     return git(where, "rev-parse", "HEAD")
 
 
-@pytest.fixture(params=[None, "coder"], ids=["plain", "role"])
-def outside(request, board, tmp_path, monkeypatch):
+@pytest.fixture
+def outside(board, tmp_path, monkeypatch):
     """A closed run, reviewed and sent back at `old`, its agent idle. `other` is a second clone of its branch."""
     origin, clone, tree, other = (tmp_path / name for name in ("origin.git", "clone", "tree", "other"))
     git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
@@ -55,14 +55,11 @@ def outside(request, board, tmp_path, monkeypatch):
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
     monkeypatch.setattr(states, "settle", lambda card, cards: None)  # these tests make requests by hand: stored and read differ
-    # states.board as Hermes's reads it: one read of the board database, no command (conftest's FakeBoard runs kanban show
-    # for each card, which a real flush never does)
-    monkeypatch.setattr(states, "board", lambda: {c: {"id": c, "status": s, "block_kind": board["kinds"].get(c)}
-                                                  for c, s in board["cards"].items() if s != "archived"})
-    role = {"role": request.param, "verify": "true", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
-            "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()} if request.param else {}
+    board_database(board, monkeypatch)
+    git_dirs = {"tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
+                "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()}
     # stored state as a launch writes it: a run with none is adopted, which reads the board once
-    core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **role, "worktree": str(tree), "closed": True}))
+    core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **git_dirs, "worktree": str(tree), "closed": True}))
     board["cards"][CARD], board["prs"], board["agent"] = "done", [{**PR, "headRefOid": old}], "idle"
     sent_back(CARD, old)
     return {"board": board, "clone": clone, "tree": tree, "other": other, "old": old}
@@ -227,7 +224,6 @@ def test_a_stopped_builder_is_not_prompted_about_a_branch_reset_on_github(outsid
     assert prompts(outside, monkeypatch) == [] and review_cards(outside["board"]) == {}
 
 
-@pytest.mark.parametrize("outside", ["coder"], indirect=True)
 def test_a_role_worktree_whose_git_file_changed_does_not_move(outside):
     core.save_json(runs.run_dir(CARD) / "run.json", {**runs.load(CARD), "git_pointer": "gitdir: /recorded\n"})
     push(outside)

@@ -73,7 +73,7 @@ def test_a_merged_fork_pull_request_does_not_stop_a_run_publishing(gh):
 def test_an_open_fork_pull_request_does_not_make_a_finished_run_look_unfinished(gh):
     own = {**OWN, "headRefOid": "h1", "baseRefName": "main", "isDraft": False}
     gh["prs"] = [{**FORK_OPEN, "headRefOid": "evil", "baseRefName": "main", "isDraft": False}, own]
-    run = {"repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt"}
+    run = {"repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt", "tree_git_dir": "/git"}
     assert adhoc.verify(run) == (own, None)  # was (None, "2 pull requests are open from this branch")
 
 

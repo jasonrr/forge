@@ -340,6 +340,8 @@ def flush(args=None):
                     continue
                 if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
                     continue
+                if not (load(card).get("role") or load(card).get("pipeline")):
+                    continue  # a record of the old builder (a run with no role): that kind is deleted, nothing is done for it
                 try:  # a cut-off move finished, a stored launching run moved on, stored and read compared
                     states.settle(card, board())
                 except Exception as error:  # noqa: BLE001 - the state work never stops a flush

@@ -359,6 +359,7 @@ def test_a_wait_without_a_bridged_question_stays_notify_wake_with_everything_in_
 def test_a_permission_prompt_hook_reaches_open_wait_as_bridged(board, monkeypatch):
     bridge_ready(board, runs.run_dir("t_abc123"))
     assert run_hook(monkeypatch, "notification", notification_type="permission_prompt") == 0
+    runs.drain("t_abc123")  # the hook saves, the flush delivers
     assert "create" in verbs(board)
     assert wait_mode(board) == "none"
 

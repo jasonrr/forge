@@ -4,8 +4,10 @@ decision answered from the command line."""
 import argparse
 import io
 import json
+import shutil
 import sys
 import time
+from pathlib import Path
 
 import muster.adhoc as adhoc
 import muster.cli as cli
@@ -14,6 +16,7 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.files_backend as files_backend
 import muster.runs as runs
+import muster.sandbox as sandbox
 from tests.fake_herdr import World
 
 
@@ -22,34 +25,37 @@ def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch
         monkeypatch.setitem(sys.modules, name, None)  # the top-level packages; muster.gateway is muster's own
     w = World(tmp_path)
 
-    def run(argv):
+    def run(argv, env=None):
         assert argv[0] != "hermes", argv
         if argv[:1] == ["git"] and argv[3:] == ["remote", "get-url", "origin"]:
             return "git@github.com:Radical-Candor-LLC/radicalcandorai.git\n"
+        if argv[:2] == ["gh", "api"]:  # publish.can_push
+            return "true\n"
         out = w.handle(argv)
         assert out is not None, argv
         return out
     monkeypatch.setattr(core, "run", run)
+    monkeypatch.setattr(sandbox, "run", lambda *args: "")  # srt's own tests: tests/test_role_sandbox.py
+    monkeypatch.setattr(shutil, "which", lambda name: f"/bin/{Path(name).name}")
     clone = tmp_path / "clones" / "radicalcandorai"
     brief = tmp_path / "brief.md"
     brief.write_text("Add a --json flag. Keep text output.")
 
     assert cli.standalone(["launch", "--cwd", str(clone), "--branch", "feat/x", "--title", "t",
-                           "--brief", str(brief)]) == 0
+                           "--brief", str(brief), "--role", "coder", "--verify", "true"]) == 0
     launched = json.loads(capsys.readouterr().out)
     card = launched["card"]
     [rec] = files_backend.cards(config.settings["board"])
     assert rec["id"] == card and rec["status"] == "ready"
     directory = runs.run_dir(card)
-    texts = [directory / "settings.json", directory / "brief.md"]
-    for path in texts:
-        text = path.read_text()
-        assert "/bin/muster hook" in text and "hermes muster" not in text, path
+    assert "/bin/muster hook" in (directory / "settings.json").read_text()
+    for path in (directory / "settings.json", directory / "brief.md"):
+        assert "hermes muster" not in path.read_text(), path
 
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps({"message": "Claude needs your permission"})))
     assert adhoc.hook(argparse.Namespace(card=card, event="notification", url=None)) == 0
+    assert runs.flush(argparse.Namespace()) in (0, None)  # it delivers what the hook saved
     assert any(c["status"] == "blocked" for c in files_backend.cards(config.settings["board"]) if c["id"] != card)
-    assert runs.flush(argparse.Namespace()) in (0, None)
 
     req = decisions.create("question", card, tool={"name": "AskUserQuestion"}, proposal=None, wait=None,
                            run={"repo": "radicalcandorai", "pane": "p1", "kind": "adhoc", "branch": "feat/x"},

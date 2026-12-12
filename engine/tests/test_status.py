@@ -156,7 +156,7 @@ def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor,
 def test_a_full_access_run_prints_the_rows_and_every_run_a_kind(home):
     full_access_run(FULL)
     pipeline_run(PIPE)
-    adhoc_run(OLD)
+    adhoc_run(OLD, role="coder")
     card(OLD)
     run = one(FULL)
     assert (run["kind"], run["run_state"], run["actor"], run["locked_in"], run["role"], run["multiplexer"]) == \
@@ -177,7 +177,8 @@ def files_world(monkeypatch):
     launch(PIPE)
     held(PIPE)
     card(OLD)
-    adhoc_run(OLD, branch="fix/lens-cap")
+    adhoc_run(OLD, branch="fix/lens-cap", role="coder", launched=True,
+              state={"name": "working", "since": time.time(), "count": 1, "next": None})
     progress.launched(OLD, runs.run_dir(OLD), "x")
     card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
          comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
@@ -323,13 +324,10 @@ def test_an_open_question_makes_the_state_asking_without_a_suffix(home):
     assert run["state"] == "asking" and run["text"].startswith("🟡 Your decision: ")
 
 
-def test_a_role_run_is_locked_in_and_the_old_builder_is_not(home):
+def test_a_role_run_is_locked_in(home):
     card(PIPE)
     adhoc_run(PIPE, role="debugger")
-    card(OLD)
-    adhoc_run(OLD)
     assert (one(PIPE)["locked_in"], one(PIPE)["role"]) == (True, "debugger")
-    assert (one(OLD)["locked_in"], one(OLD)["role"]) == (False, None)
 
 
 def test_an_old_builder_run_whose_merge_cleanup_recorded_prints_finished(home):
@@ -367,7 +365,8 @@ def test_decisions_list_and_launch_carry_the_api(home, capsys, monkeypatch):
     out = json.loads(capsys.readouterr().out)
     assert list(out)[0] == "api" and out["api"] == 3
     monkeypatch.setattr(adhoc, "launch_run", lambda *args, **kwargs: {"card": "t_1"})
-    assert cli.standalone(["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b.md"]) == 0
+    assert cli.standalone(["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b.md",
+                           "--role", "coder", "--verify", "x"]) == 0
     assert json.loads(capsys.readouterr().out) == {"api": 3, "card": "t_1"}
 
 

@@ -79,7 +79,7 @@ def saved_before(w, call):
 
 
 def test_the_launch_runs_no_setup_command_before_the_brief(world):
-    """Dependency setup is the builder's (prompts/dependency-setup.md): the launch only makes the checkout, the tab
+    """The launcher installs no dependencies: it only makes the checkout, the tab
     and the agent, then sends the brief once."""
     assert ensure(world, new_rec(world)) == "working"
     calls = [c for c in world.calls if isinstance(c, list)]
@@ -541,7 +541,7 @@ def test_a_base_git_would_refuse_is_refused_before_any_side_effect(world, base):
         launcher.plan("t", "o/r", world.clone, "fix/x", base, "l", "run-x", "opus", "/s", "run")
 
 
-@pytest.mark.parametrize("missing", ["ad-hoc-run", "builder-workflow", "launch-envelope", "dependency-setup"])
+@pytest.mark.parametrize("missing", ["role-coder", "launch-envelope"])
 def test_a_missing_prompt_file_fails_the_launch_before_any_agent_starts(world, monkeypatch, tmp_path, missing):
     prompts = tmp_path / "prompts"
     shutil.copytree(config.PROMPTS, prompts)
@@ -551,7 +551,7 @@ def test_a_missing_prompt_file_fails_the_launch_before_any_agent_starts(world, m
     rec = new_rec(world)
     save = world.saved.append
     with pytest.raises(FileNotFoundError):
-        launcher.ensure(rec, save, world.dir, lambda r, g: adhoc.footer(run), hook=HOOK)
+        launcher.ensure(rec, save, world.dir, lambda r, g: adhoc.role_footer(run, {"prompt": "role-coder"}), hook=HOOK)
     assert not herdr_calls(world, "agent", "start") and not herdr_calls(world, "agent", "prompt")
 
 

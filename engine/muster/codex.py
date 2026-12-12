@@ -5,7 +5,8 @@ reason), so each runs `muster hook <event>` unchanged. They load per run from -c
 config, and run unattended only with --dangerously-bypass-hook-trust (measured 2026-11-29, codex 0.171). A plain run
 is unconfined, as a Claude run in auto mode: Codex's own sandbox keeps a worktree's git directory read-only and the
 network off, so an agent could not commit or push. The human's review of the pull request is the control. Codex has
-no ask dialog muster can answer, so it asks by `hook notification <<'MUSTER_QUESTION'` (prompts/ask-the-human-plain.md).
+no ask dialog muster can answer, so an agent may run `hook notification <<'MUSTER_QUESTION'`
+from its shell (claude.ASKED_BY_SHELL still filters it).
 A role is walled by Codex's own permission profile, given on the command line on the user's real CODEX_HOME (a per-run
 CODEX_HOME cannot share the login: Codex saves auth.json by rename).
 """

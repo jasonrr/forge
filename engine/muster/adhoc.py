@@ -2,7 +2,7 @@
 session end and a turn end with a finished pull request become verified kanban events that ping the
 human and wake the agent.
 
-  launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> [--base <branch>] [--model m] [--role coder|debugger] [--verify <command>] [--agent claude|codex|pi|omp]
+  launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> --role coder|debugger [--verify <command>] [--base <branch>] [--model m] [--agent claude|codex|pi|omp]
       [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
       [--issue <n>]   the run's pull request closes the issue; --branch may then be left out
       (--base defaults to the repos entry's @base, else origin's default branch, else main)
@@ -71,7 +71,7 @@ IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
 ORIGIN = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
 STALLED = "The revision is not finished and its agent has stopped: "  # opens its wait card's text (close_note_wait)
-IDLE = "The agent has been idle for "  # opens the idle page's text (end_wait)
+IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 
 
@@ -80,9 +80,8 @@ def verify(run):
 
     Raises CommandError when git or gh cannot answer: unknown is never success.
     """
-    tree = run["worktree"]
     # A role worktree is asked through the git directory recorded at launch, never through its own .git file.
-    git = publish.git_of(run) if run.get("role") else ["git", "-C", tree]
+    git = publish.git_of(run)
     head = core.run([*git, "rev-parse", "HEAD"]).strip()
     dirty = core.run([*git, "status", "--porcelain", "--untracked-files=no"]).strip()
     prs = [pr for pr in pulls.of_branch(run["repo"], run["branch"]) if pr["state"] in ("OPEN", "MERGED")]
@@ -112,8 +111,7 @@ def ended(run):
 def end_wait(run):
     """Queue the close of a wait card whose pull request was merged or closed after it opened (issue 170): no event of
     the pane says so. A question asked after that still stands. An unfinished run keeps its wait, as its agent may
-    still need the answer, except an ad-hoc run's idle page: that closes, and a stop then checks whether the merge
-    finished the run. A failure never holds up the run's other events.
+    still need the answer. A failure never holds up the run's other events.
     ponytail: one GitHub read a minute per open wait card."""
     card, marker = run["card"], runs.run_dir(run["card"]) / core.WAIT_KIND
     try:
@@ -122,12 +120,9 @@ def end_wait(run):
         at = ended(run)
         if at is None or at < marker.stat().st_mtime:
             return
-        over = events.status(card) in ("done", "archived")
-        if not over and (run.get("role") or run.get("pipeline") or not wait_says(marker.parent, IDLE)):
+        if events.status(card) not in ("done", "archived"):
             return
         runs.enqueue(card, "ended", "the pull request was merged or closed")
-        if not over:
-            runs.enqueue(card, "stop", "the pull request was merged or closed")
     except runs.ERRORS as error:
         runs.log(f"{card} wait card: {error}")
 
@@ -189,7 +184,7 @@ def close_note_wait(run, directory, event, always=False):
     open, and its marker swallows the next block.
     The card's own block text says whose it is, so nothing is kept here and a retry decides the same way. A
     question's wait is not the note's, so a turn end does not close it."""
-    notes = (STALLED, note_text(run["role"])) if run.get("role") else (STALLED,)
+    notes = (STALLED, note_text(run["role"]))
     if always or wait_says(directory, *notes):
         status = events.status(run["card"])
         if status == "done":  # a role that asked during a revision goes on with it
@@ -268,29 +263,27 @@ def deliver(run, entry):
         card = runs.wait_card(directory)
         # A wait muster pages itself has no subscription, so no notifier event to ack.
         return card if card and json.loads(core.kanban("notify-list", card, "--json")) else None
-    role = run.get("role")
     if run_card_status == "done":
-        if role:
-            # A coder's revision after a send-back is published the same way, then re-reviewed as any run's.
-            result, why = finish(run)
-            if not result or "report" in result:
-                if why:  # issue 149: this return said nothing, and the revision stayed unreviewed
-                    runs.log(f"{card} {event}: the revision is not published and verified yet: {why}")
-                reason = blocked_reason(roles.resolve(run))
-                if reason is None:
-                    if event == "stalled":
-                        return stalled(run, directory, entry, why or "there is no result")
-                    close_note_wait(run, directory, event)  # the note is gone: so is its wait
-                elif ended(run) is None:  # else nobody waits: issue 170
-                    # Issue 161: the run card is done, so no idle page follows (reconcile). The role's own note is a
-                    # wait, as on a first build's idle page. One card: a later event finds the marker.
-                    progress.touch(card, "blocked")  # progress.state reads it
-                    events.moved(card, ("revising",), "asking", *with_blocked_request(
-                        run, {"detail": f"{note_text(role)}{core.display(reason).rstrip('.')}.", "key": entry["key"]},
-                        ["open_wait"]))
-                    return runs.wait_card(directory) or card
-                return card
-            close_note_wait(run, directory, event)  # a verified revision is not blocked
+        # A coder's revision after a send-back is published the same way, then re-reviewed as any run's.
+        result, why = finish(run)
+        if not result or "report" in result:
+            if why:  # issue 149: this return said nothing, and the revision stayed unreviewed
+                runs.log(f"{card} {event}: the revision is not published and verified yet: {why}")
+            reason = blocked_reason(roles.resolve(run))
+            if reason is None:
+                if event == "stalled":
+                    return stalled(run, directory, entry, why or "there is no result")
+                close_note_wait(run, directory, event)  # the note is gone: so is its wait
+            elif ended(run) is None:  # else nobody waits: issue 170
+                # Issue 161: the run card is done, so no idle page follows (reconcile). The role's own note is a
+                # wait, as on a first build's idle page. One card: a later event finds the marker.
+                progress.touch(card, "blocked")  # progress.state reads it
+                events.moved(card, ("revising",), "asking", *with_blocked_request(
+                    run, {"detail": f"{note_text(run['role'])}{core.display(reason).rstrip('.')}.", "key": entry["key"]},
+                    ["open_wait"]))
+                return runs.wait_card(directory) or card
+            return card
+        close_note_wait(run, directory, event)  # a verified revision is not blocked
         # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
         # send-back a verified revision is a new review card, and that card is the one to ack.
         # nudged once, the nudge delivered, and still stopped at the head sent back: the revision ends with a review card
@@ -303,7 +296,7 @@ def deliver(run, entry):
         if review:
             close_note_wait(run, directory, event)  # a revision under review is not stalled
         return review or card
-    pr, why = finish(run) if role else verify(run)
+    pr, why = finish(run)
     if pr:
         return complete_report(run, pr) if "report" in pr else complete(run, pr)
     if event == "stop":  # a turn end is not success, and not a wait: the flush pages if it stays idle
@@ -382,7 +375,7 @@ def reconcile(run):
 def branch_heads(run):
     """(git, head, tip): the run's git command, its worktree's commit, and its branch's newest commit on GitHub (the
     worktree's own when the branch is deleted there, or git cannot read it: logged)."""
-    git = publish.git_of(run) if run.get("role") else ["git", "-C", run["worktree"]]  # as verify
+    git = publish.git_of(run)
     head = core.run([*git, "rev-parse", "HEAD"]).strip()
     try:
         listed = core.run([*git, *publish.HELPER, "ls-remote", "origin", f"refs/heads/{run['branch']}"],
@@ -402,11 +395,10 @@ def follow(run, git, tip):
     branch = f"refs/heads/{run['branch']}"
     if core.run([*git, "rev-parse", "--symbolic-full-name", "HEAD"]).strip() != branch or not publish.pr_url(run):
         return False
-    if run.get("role"):
-        publish.guard(run)
+    publish.guard(run)
     core.run([*git, *publish.SAFE, *publish.HELPER, "fetch", "-q", "origin", branch], env=publish.bot_env())
     core.run([*git, *publish.SAFE, "merge", "-q", "--ff-only", "--no-autostash", "--no-overwrite-ignore", tip],
-             env=publish.repo_only_env() if run.get("role") else None)
+             env=publish.repo_only_env())
     if core.run([*git, "rev-parse", "HEAD"]).strip() != tip:  # git calls an older commit "already up to date"
         raise core.LaunchError(f"the worktree has commits that {run['branch']} on GitHub does not have: they are not "
                                f"pushed, or the branch was reset there")
@@ -511,15 +503,6 @@ def catch_up(card):
             follow(run, git, tip)
     except runs.ERRORS as error:
         runs.log(f"{card} send-back: the worktree does not follow its branch: {error}")
-
-
-def footer(run):
-    return "\n" + config.prompt("ad-hoc-run", card=run["card"], repo=run["repo"], branch=run["branch"],
-                                base=run["base"], workflow=config.workflow_text(),
-                                production=config.production_note(run["repo"]),
-                                setup=config.prompt("dependency-setup"),
-                                ask=core.ask_text(core.kind_of(run.get("launch")),
-                                                  f"{config.muster_cli()} hook --card {run['card']}")) + "\n"
 
 
 def role_env(card, kind="claude", codex_home=None, settings=None):
@@ -666,7 +649,7 @@ def with_blocked_request(run, args, names):
     """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
     open or answered. A finished pipeline run's sent-back coder gets it too: another wait card can hide the note's own
     (issue #171). Checked here, not in the effect: a replayed move makes a request with a new id."""
-    if not run.get("role") or blocked_questions(run["card"], "open", "answered"):
+    if blocked_questions(run["card"], "open", "answered"):
         return args, names
     request = blocked_request(run, roles.resolve(run))
     if request is None:
@@ -804,11 +787,10 @@ def relaunch(run, prepare_text):
 
     def prepare(rec, git_dir):
         run.update(workspace=rec["workspace"], worktree=rec["path"], pane=rec["pane"])
-        contract = role_prepare(run, rec["path"], git_dir) if run.get("role") else None
-        prompt = prepare_text.rstrip() + "\n" + (role_footer(run, contract) if contract else footer(run))
+        contract = role_prepare(run, rec["path"], git_dir)
+        prompt = prepare_text.rstrip() + "\n" + role_footer(run, contract)
         (directory / "brief.md").write_text(prompt)  # the audit copy of what the agent was told
-        core.adapter(core.kind_of(rec)).write(hook, rec["settings"], contract and {**contract, "model": rec["model"]},
-                                              cwd=rec["path"])
+        core.adapter(core.kind_of(rec)).write(hook, rec["settings"], {**contract, "model": rec["model"]}, cwd=rec["path"])
         return prompt
 
     def known(git_dir):
@@ -845,6 +827,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     tasks, lands: a plan's tasks with no plan file, on the pull request in lands; only conflicts.notice passes them.
     Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
     """
+    if not (role or plan or design or tasks or bug is not None):  # tasks: conflicts.notice starts its fix run with them
+        raise core.LaunchError("--brief needs --role coder or --role debugger: muster starts no run without a role")
     from . import intake, pipeline  # lazy: pipeline imports adhoc at the top of the module
 
     clone = Path(clone).expanduser().resolve()
@@ -878,7 +862,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     refused = (roles.multiplexer_refusal(kind) if kind in roles.ROLE_KINDS else
                f"--role, --plan, --design and --bug run on {', '.join(roles.ROLE_KINDS)} only; this run's agent is "
                f"{kind} (the agent_kind setting, or --agent claude for this run)")
-    if (role or plan or design or tasks or bug is not None) and refused:
+    if refused:
         raise core.LaunchError(refused)
     design_name = design_text = None
     if plan:
@@ -901,17 +885,14 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
         bug_name = f"{time.strftime('%Y-%m-%d')}-{design_slug(branch)}.md"
     elif tasks:
         role, verify, model = "coder", tasks[0]["verify"], tasks[0]["model"]
-    if role:
-        contract = roles.get(role)  # raises before any card, like a bad branch
-        if contract["done"] == "verify" and not (verify or "").strip():
-            raise core.LaunchError(f"--role {role} needs --verify: the command that must pass before muster publishes")
-        if contract["done"] != "verify" and verify:
-            raise core.LaunchError(f"--role {role} takes no --verify")
-        if not shutil.which(config.settings["srt_bin"]):
-            raise core.LaunchError(f"--role needs the sandbox runtime: {config.settings['srt_bin']} is not on PATH "
-                                   f"(https://github.com/jasonrr/forge/blob/main/docs/muster/setup.md#roles)")
-    elif verify:
-        raise core.LaunchError("--verify needs --role")
+    contract = roles.get(role)  # raises before any card, like a bad branch
+    if contract["done"] == "verify" and not (verify or "").strip():
+        raise core.LaunchError(f"--role {role} needs --verify: the command that must pass before muster publishes")
+    if contract["done"] != "verify" and verify:
+        raise core.LaunchError(f"--role {role} takes no --verify")
+    if not shutil.which(config.settings["srt_bin"]):
+        raise core.LaunchError(f"--role needs the sandbox runtime: {config.settings['srt_bin']} is not on PATH "
+                               f"(https://github.com/jasonrr/forge/blob/main/docs/muster/setup.md#roles)")
     text = (pipeline.coder_brief(tasks[0]) if tasks else pipeline.planner_brief(design_name) if design
             else bug if bug is not None else Path(brief).read_text())
     if not text.strip():
@@ -927,7 +908,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             text = bug + "\n\n" + pipeline.quoted_issue(repo, found, comments)
     configured = next((b for slug, (_, _, b) in config.repos().items() if slug.lower() == repo.lower()), None)
     base, why = launcher.base_of(clone, base or configured)
-    if role and (contract["done"] == "verify" or bug is not None):  # muster publishes this run itself: refuse now, not after the whole task
+    if contract["done"] == "verify" or bug is not None:  # muster publishes this run itself: refuse now, not after the whole task
         try:
             pushes = publish.can_push(repo)
         except (core.CommandError, OSError) as error:  # OSError: no gh on PATH
@@ -936,27 +917,27 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             raise core.LaunchError(f"the login muster publishes with cannot push to {repo}: give it write access, "
                                    f"or change gh_config_dir")
     chosen = config.model_for(kind, model)
-    if role:  # every model name this run can reach, mapped now: a missing one refuses before any card or worktree
-        reach = {chosen}
-        if tasks is not None:  # a pipeline: branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any model name
-            reach |= {pipeline.FIX_MODEL, roles.reviewer_model(repo), *(t["model"] for t in tasks),
-                      *(config.MODEL_NAMES if design or bug is not None else ()),
-                      *((orchestrator.MODEL,) if mode not in (None, "ask") else ())}
-        for each in reach:
-            roles.mapped_model(kind, each)
-        adapter = core.adapter(kind)
-        # only names from reviewer_model or model_names: one typed with --model passes (a Bedrock ARN has a "/")
-        if not adapter.PROVIDER_MODELS:
-            configured = {roles.mapped_model(kind, t) for t in reach if t in config.MODEL_NAMES}
-            if tasks is not None:
-                configured.add(roles.reviewer_model(repo))
-            if any("/" in m for m in configured):
-                raise core.LaunchError(f"a provider/model name from reviewer_model or model_names is for a pi or omp "
-                                       f"role; this {kind} role reaches {sorted(m for m in configured if '/' in m)}: "
-                                       f"set reviewer_model or model_names to {kind} models")
-        chosen = roles.mapped_model(kind, chosen)
-        # each start checks again (the adapter's write); here before any card or worktree
-        codex_home = adapter.check_role({roles.mapped_model(kind, each) for each in reach}, clone, base)
+    # every model name this run can reach, mapped now: a missing one refuses before any card or worktree
+    reach = {chosen}
+    if tasks is not None:  # a pipeline: branch fix and standby coder: sonnet; reviewers: reviewer_model; a planner's plan: any model name
+        reach |= {pipeline.FIX_MODEL, roles.reviewer_model(repo), *(t["model"] for t in tasks),
+                  *(config.MODEL_NAMES if design or bug is not None else ()),
+                  *((orchestrator.MODEL,) if mode not in (None, "ask") else ())}
+    for each in reach:
+        roles.mapped_model(kind, each)
+    adapter = core.adapter(kind)
+    # only names from reviewer_model or model_names: one typed with --model passes (a Bedrock ARN has a "/")
+    if not adapter.PROVIDER_MODELS:
+        configured = {roles.mapped_model(kind, t) for t in reach if t in config.MODEL_NAMES}
+        if tasks is not None:
+            configured.add(roles.reviewer_model(repo))
+        if any("/" in m for m in configured):
+            raise core.LaunchError(f"a provider/model name from reviewer_model or model_names is for a pi or omp "
+                                   f"role; this {kind} role reaches {sorted(m for m in configured if '/' in m)}: "
+                                   f"set reviewer_model or model_names to {kind} models")
+    chosen = roles.mapped_model(kind, chosen)
+    # each start checks again (the adapter's write); here before any card or worktree
+    codex_home = adapter.check_role({roles.mapped_model(kind, each) for each in reach}, clone, base)
     if design_name:  # the worktree is cut from the base: its copy would be read, or replaced by an older one
         try:
             published = core.run(["git", "-C", str(clone), "show", f"origin/{base}:docs/decisions/{design_name}"])
@@ -1033,9 +1014,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 run["mode"] = mode
             if lands is not None:
                 run["lands"] = lands
-            if role:
-                rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
-                run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
+            rec.update(tools=list(roles.get(role)["tools"]), env=role_env(card, kind, codex_home, rec["settings"]))
+            run.update(role=role, verify=verify, **({"codex_home": str(codex_home)} if codex_home else {}))
             steps = None
             if tasks is not None:  # in run.json, the commit point: never a pipeline run without its state
                 run["pipeline"] = True
@@ -1049,7 +1029,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                     (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
             # A role run is stored from its launch, as a pipeline is: adopt is only for a run live at a deploy
             runs.create(card, states.start(card, {**run, "pipeline_state": steps}) if steps is not None
-                        else states.start(card, run) if role else run)
+                        else states.start(card, run))
             (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
         step = "subscribe"
         try:
@@ -1188,6 +1168,9 @@ def recover(card, resend=False, adopt=False, state=None):
     try:
         with launcher.launch_lock(directory):
             run = runs.load(card)
+            if not (run.get("role") or run.get("pipeline")):  # a record of the old builder
+                print(f"recover {card}: a run with no role is not resumed: muster starts no such run now", file=sys.stderr)
+                return 1
             if state is not None:  # the human names the run's stored state: a legal name, the read one for a read run
                 names = [s["name"] for s in states.STATES]
                 now_ = states.stored(card)
@@ -1267,8 +1250,8 @@ def recover(card, resend=False, adopt=False, state=None):
                 raise launcher.LaunchFailure("refused", f"{prs[0]} is already open or merged from {run['branch']}; "
                                                     f"nothing to relaunch")
             # The recorded env pairs were fixed at launch; the hermes homes may have moved since.
-            run["launch"]["env"] = (role_env(card, core.kind_of(run["launch"]), run.get("codex_home"),
-                                             run["launch"].get("settings")) if run.get("role") else launcher.pane_env())
+            run["launch"]["env"] = role_env(card, core.kind_of(run["launch"]), run.get("codex_home"),
+                                            run["launch"].get("settings"))
             if resend:
                 run["launch"]["resend"] = True
             if adopt:
@@ -1336,9 +1319,7 @@ def handle(card, event, stream):
         queued = runs.pending(card)
         if not (event == "prompt" and queued and queued[-1].name.endswith("-prompt.json")):
             events.enqueue(card, event, claude.detail(payload), payload)  # one queued prompt is enough
-        if runs.load(card).get("role"):
-            return 0  # saved, not delivered: the finish runs the verify command, which no 30 s hook can wait for
-        runs.drain(card)
+        return 0  # saved, not delivered: the finish runs the verify command, which no 30 s hook can wait for
     except Exception as error:  # a hook must never crash the agent; the flush retries what was saved
         with contextlib.suppress(Exception):
             runs.log(f"{card} hook {event}: {error}")
