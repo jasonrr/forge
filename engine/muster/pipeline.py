@@ -2109,6 +2109,7 @@ def skip(run, state):
     if state["step"] == "conclude" and state.get("unpushed"):  # the branch review ran: nothing is skipped or discarded
         text = (f"The plan removal and Deviations record {state['unpushed']}, so the pull request stays a draft: "
                 f"{state['pr']}")
+        close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes
         answered(run, state)
         return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
                     ["set_card", "save_step"])

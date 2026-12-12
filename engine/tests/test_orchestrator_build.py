@@ -19,7 +19,7 @@ from tests import steps
 from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_orchestrator_hold import Died, answers, dies, logged, orch  # noqa: F401
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
-from tests.test_pipeline_loop import PR, advance, agents, closed, pipe, run, settle, state  # noqa: F401
+from tests.test_pipeline_loop import PR, advance, agents, answer, closed, pipe, run, settle, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
@@ -355,6 +355,24 @@ def test_auto_closes_the_orchestrator_before_the_card_completes(br, monkeypatch)
     assert state(br)["step"] == "finished" and pane in closed(br)
     assert len(orchestrator_comments(br)) == 1
     assert order.index("orchestrator") < order.index("complete")
+
+
+def test_skip_with_the_record_not_published_closes_the_orchestrator(br):
+    to_conclude(br)
+    with steps.lock(br["card"]):
+        s = state(br)
+        pipeline.start_session(run(br), s, "orchestrator", "opus", "hi", label="orchestrator")
+        s["orchestrator"]["open"] = False  # its turn is over
+        pipeline.save(br["card"], s)
+        pipeline.stop(run(br), state(br), "refused", "publish", unpushed="were not published")
+    pane = orch(br)["pane"]
+    (runs.run_dir(br["card"]) / pipeline.ORCHESTRATOR_LOG).write_text(json.dumps(
+        {"n": 1, "question": "Pipeline", "class": "stuck", "choice": "Retry", "reason": "r", "handed_up": None}) + "\n")
+    answer(br, "Skip")
+    advance(br)
+    assert state(br)["step"] == "finished"
+    assert pane in closed(br) and state(br)["orchestrator"] is None
+    assert len(orchestrator_comments(br)) == 1
 
 
 def test_through_runs_flush_at_yolo(yb):
