@@ -53,3 +53,7 @@ ACTIVITY     a1b2c3d  Add the track page · 2 hours ago
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 3966ee7 — deviation: none — not fixed: none
