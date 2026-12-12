@@ -74,13 +74,15 @@ const out = (url, label) => (typeof url === "string" && url.startsWith("https://
 
 const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back" };
 const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
+const repoField = (repo) => `<input type="hidden" name="repo" value="${esc(repo)}">`;
 
 // One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
-export function requestBlock(q) {
+// repo: the repository Home shows now, so that the answer comes back to it.
+export function requestBlock(q, repo = "") {
   const head = `<div class="cap"><b>${esc(CAPTION[q.kind] ?? q.kind)}</b>${q.tool ? ` <code>${esc(q.tool)}</code>` : ""}${q.note ? ` ${esc(q.note)}` : ""}</div>`;
   const box = (inner) => `<div class="rq">${head}${inner}</div>`;
   if (q.backend === "hermes") return box(`${q.questions.map((x) => `<div class="q">${esc(x.text)}</div>`).join("")}${note("Answer in your chat channel. A question or a permission prompt can also be answered in the agent's tab.")}`);
-  const form = (inner) => `<form method="post" action="/answer">${hid(q.id)}${inner}</form>`;
+  const form = (inner) => `<form method="post" action="/answer">${hid(q.id)}${repoField(repo)}${inner}</form>`;
   const one = q.questions.length === 1;
   let main;
   if (q.kind === "permission") {
@@ -106,8 +108,8 @@ export const confirmPage = ({ text, action, fields, label, back }) =>
   dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${post(action, fields, label, "danger")}</div></div>`, "", "small");
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
-export const askUnder = (lane, row) => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q)).join("")}</div>`
-  : row.reply ? `<div class="ask"><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}"><input type="text" name="text" placeholder="message to the agent"><button>Reply</button></form></div>` : "");
+export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
+  : row.reply ? `<div class="ask"><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Reply</button></form></div>` : "");
 
 function rowHtml(view, lane, row) {
   const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? "Open on GitHub")}</span>`, under = view.under ? view.under(lane, row) : "";

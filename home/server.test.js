@@ -185,8 +185,7 @@ test("a tap refused as busy keeps its repository", async () => {
   const first = app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=rq1&pick=Send back") }));
   while (!f.calls.some((c) => c.cmd === "muster")) await new Promise((r) => setTimeout(r, 1));
   const form = new URLSearchParams("repo=/r/forge&issue=8");
-  assert.equal((await app(rq({ method: "POST", path: "/refresh", form }))).headers.location, "/?repo=%2Fr%2Fforge");
-  assert.equal((await app(rq({ method: "POST", path: "/next", form }))).headers.location, "/?repo=%2Fr%2Fforge");
+  for (const path of ["/refresh", "/next", "/answer", "/reply", "/archive"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
   assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/?repo=%2Fr%2Fforge");
   release(); await first;
 });

@@ -67,3 +67,11 @@ test("a text with markup is one argument and shows only escaped", async () => {
   assert.ok(!b.includes("<b>\"x\"</b>"));
   assert.ok(b.includes("&lt;b&gt;&quot;x&quot;&lt;/b&gt;"));
 });
+
+// #422: a reply goes back to the repository Home showed.
+test("a reply keeps its repository, sent or refused", async () => {
+  const { app } = setup();
+  assert.ok((await app(rq())).body.includes('<input type="hidden" name="card" value="f1"><input type="hidden" name="repo" value="/r/forge">'));
+  assert.equal((await app(POST("/reply", "card=f1&text=go on&repo=/r/forge"))).headers.location, "/?repo=%2Fr%2Fforge");
+  assert.equal((await app(POST("/reply", "card=nope&text=hi&repo=/r/forge"))).headers.location, "/?repo=%2Fr%2Fforge");
+});

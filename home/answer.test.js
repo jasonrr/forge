@@ -148,3 +148,33 @@ test("a hand-made q0 Release now asks first", async () => {
   await app(POST("/answer", "id=rq3&q0=Release now&confirmed=1"));
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq3", "--choice=Release now"]]);
 });
+
+// #422: an answer, Archive and Cancel go back to the repository Home showed.
+const HOME = "/?repo=%2Fr%2Fforge";
+// The hidden fields of the first form that posts to `action`, as a browser sends them.
+const hidden = (html, action) => {
+  const form = html.split(`<form method="post" action="${action}">`)[1].split("</form>")[0], un = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return new URLSearchParams([...form.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/g)].map((m) => [un(m[1]), un(m[2])]));
+};
+const plus = (fields, more) => { const p = new URLSearchParams(fields); for (const [k, v] of Object.entries(more)) p.set(k, v); return p; };
+
+test("an answer keeps its repository: sent, refused, cancelled and confirmed", async () => {
+  const { f, app } = setup();
+  const fields = hidden((await app(rq())).body, "/answer");
+  assert.equal(fields.get("repo"), "/r/forge");
+  assert.equal((await app(POST("/answer", plus(fields, { pick: "Send back" })))).headers.location, HOME);
+  assert.equal((await app(POST("/answer", plus(fields, { pick: "Nope" })))).headers.location, HOME);
+  const ask = (await app(POST("/answer", plus(fields, { pick: "Merge" })))).body;
+  assert.ok(ask.includes(`<a class="shade" href="${HOME}"`) && ask.includes(`<a href="${HOME}" class="btn secondary">Cancel</a>`));
+  assert.equal((await app(POST("/answer", hidden(ask, "/answer")))).headers.location, HOME);
+  assert.equal(musters(f).length, 2);
+});
+
+test("Archive keeps its repository: refused, cancelled and confirmed", async () => {
+  const { app } = setup();
+  const fields = hidden((await app(rq())).body, "/archive");
+  assert.equal((await app(POST("/archive", plus(fields, { card: "nope" })))).headers.location, HOME);
+  const ask = (await app(POST("/archive", fields))).body;
+  assert.ok(ask.includes(`<a class="shade" href="${HOME}"`) && ask.includes(`<a href="${HOME}" class="btn secondary">Cancel</a>`));
+  assert.equal((await app(POST("/archive", hidden(ask, "/archive")))).headers.location, HOME);
+});
