@@ -2434,6 +2434,9 @@ def build_step(run, state):
         if got == "failed":
             build_done(run, state, why)
         return
+    if req := own_build(run, head, "send-back"):  # a crash after it was made: that one is finished, nothing is asked
+        ans = {"choice": "send-back", "note": req["feedback"], "reason": req["review"]}
+        return send_back(run, state, ans)
     got, value = heard(run, state, [o["label"] for o in BUILD_OPTIONS])
     if got == "wait":
         return
@@ -2451,12 +2454,17 @@ def build_step(run, state):
             return build_done(run, state, "it already sent this run back once", ans)
         if not ans["note"]:
             return build_done(run, state, "it chose send-back with no feedback to send", ans)
-        state["sent_back"] = True  # first: a crash after it sends nothing twice
-        save(run["card"], state)
-        return build_done(run, state, send_back(run, state, ans), ans)
+        return send_back(run, state, ans)
     state["merging"] = {**ans, "since": time.time()}
     save(run["card"], state)
     return build_merge(run, state, state["merging"])
+
+
+def own_build(run, head, action):
+    """The newest build request the run's orchestrator answered with action at this head, or None. A repeat after a
+    crash reads it back before it makes one."""
+    return next((r for r in decisions.for_run_card(run["card"], "build") if r.get("head") == head
+                 and (r.get("answer") or {}).get("by") == "orchestrator" and r["answer"].get("action") == action), None)
 
 
 def merged_on_github(pr):
@@ -2478,9 +2486,7 @@ def build_merge(run, state, ans):
     from . import release  # lazy: release imports adhoc
 
     pr, head = state["pr"], state["verdict"]["head"]
-    made = [r for r in decisions.for_run_card(run["card"], "build")
-            if r.get("head") == head and (r.get("answer") or {}).get("by") == "orchestrator"]
-    req = made[0] if made else None
+    req = own_build(run, head, "merge")
     merged = merged_on_github(pr)
     if merged is None:
         return
@@ -2506,8 +2512,7 @@ def build_merge(run, state, ans):
                            "multi": False, "options": [{"label": "Merge", "description": ""}]}],
             "rule": {"state": "merge", "why": None}, "status": "answered",
             "answer": {"action": "merge", "by": "orchestrator"}}}, ["make_request", "merge_request"])
-        req = next((r for r in decisions.for_run_card(run["card"], "build") if r.get("head") == head
-                    and (r.get("answer") or {}).get("by") == "orchestrator"), None)
+        req = own_build(run, head, "merge")
         if req is None:
             return  # the move is refused or not finished: the next flush tries again
         merged = merged_on_github(pr)
@@ -2519,11 +2524,28 @@ def build_merge(run, state, ans):
     build_done(run, state, None, ans, merged=merged, ask=False)
 
 
+def carry(req):
+    """Take a request as far as it goes now, and read it again: one that was only made is executed, and one cut
+    mid-way is recovered. One that another live process has is left to it."""
+    from . import inbox  # lazy: inbox imports gateway
+
+    mine = f"cli:{os.getpid()}"
+    if req["status"] == "answered":
+        decisions.execute(req["id"], mine)
+        req = decisions.load(req["id"])
+    boot = req.get("executing_boot") or ""  # empty: a recovery started it
+    if req["status"] == "executing" and (boot in ("", mine) or not inbox.running(boot)):
+        decisions.recover(req)
+        req = decisions.load(req["id"])
+    return req
+
+
 def send_back(run, state, ans):
     """The orchestrator's send-back, carried out as a tap's: a build request answered send-back, which decisions sends
-    to the standby coder (_feedback_from_build: the same pull request at the reviewed head). None when it was sent,
-    else why not."""
-    req = decisions.create(
+    to the standby coder (_feedback_from_build: the same pull request at the reviewed head). Safe to repeat: the
+    request an earlier try made is carried on, never made again. While it is under way nothing is saved, and the next
+    flush reads it again; once it ended, build_done gets what became of it."""
+    req = own_build(run, state["verdict"]["head"], "send-back") or decisions.create(
         "build", run["card"], run=decisions.run_of(run["card"]), head=state["verdict"]["head"], base=run["base"],
         pr=state["pr"], review=ans["reason"], summary=None, feedback=ans["note"][:decisions.FEEDBACK_MAX],
         activation=None, cycle=1, proposal=None, wait=None, actions=["send-back"], choices=[["Send back"]],
@@ -2531,11 +2553,19 @@ def send_back(run, state, ans):
         questions=[{"text": f"The run's orchestrator sent {state['pr']} back: {ans['reason']}", "header": BUILD_HEADER,
                     "multi": False, "options": [{"label": "Send back", "description": ""}]}],
         status="answered", answer={"action": "send-back", "by": "orchestrator"})
-    decisions.execute(req["id"], f"cli:{os.getpid()}")
-    done = decisions.load(req["id"])
-    if sendback.arrived(done):
-        return None
-    return f"its send-back did not go through: {adhoc.said(done.get('outcome') or done['status'])}"
+
+    def feedback():  # the request the build request sends its note with
+        return next((carry(r) for r in decisions.for_run_card(run["card"], "feedback")
+                     if r.get("source") == req["id"]), None)
+
+    feedback()  # first: a build request recovered while its feedback is under way ends as "Sending", no result
+    req = carry(req)
+    end = feedback() or req
+    if not {req["status"], end["status"]} <= set(decisions.TERMINAL):
+        return
+    state["sent_back"] = True  # build_done saves it with the outcome: until then the request is the record
+    build_done(run, state, None if sendback.arrived(end) else
+               f"its send-back did not go through: {adhoc.said(end.get('outcome') or end['status'])}", ans)
 
 
 def build_done(run, state, why, ans=None, merged=False, ask=True):

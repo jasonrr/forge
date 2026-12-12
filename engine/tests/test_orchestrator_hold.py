@@ -22,6 +22,14 @@ STUCK = "the coder changed nothing for this task"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 
 
+class Died(BaseException):
+    """muster's process is killed: no `except Exception` of muster's runs."""
+
+
+def dies(*a, **kw):
+    raise Died("muster died")
+
+
 def launched(board, clone, srt, tmp_path, monkeypatch, mode):
     p = fakes(board, srt, monkeypatch)
     plan = tmp_path / "plan.md"
