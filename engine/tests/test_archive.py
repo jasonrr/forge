@@ -76,6 +76,16 @@ def test_archive_ends_a_pipeline_run(mux, capsys):
     assert states.stored(run)["name"] == "gone"
 
 
+def test_archive_closes_the_orchestrators_pane(mux):
+    run = role_run(pipeline=True, pipeline_state={"sessions": [], "orchestrator": {"pane": "po", "kind": "claude"}})
+    assert archive(run) == 0
+    assert mux.closed == ["po"]
+    assert runs.load(run)["pipeline_state"]["orchestrator"] is None
+    states.sweep()
+    assert states.standing(run) == "gone"
+    assert not [p for p in states.record(run).get("problems", []) if p["kind"] == "open-agent"]
+
+
 def test_card_archive_does_the_same(mux, capsys):
     run = role_run()
     assert cli.standalone(["card", "archive", run]) == 0

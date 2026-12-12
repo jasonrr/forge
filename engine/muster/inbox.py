@@ -298,7 +298,7 @@ def archive(args):
     """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone from any state (states.MOVES, "any" to
     "gone"): its sessions close, its wait ends and its card is archived. Any other card (a Full access run's, a card
     that is no run) is archived on the board, as `muster card archive` did."""
-    from . import cleanup, launcher, runs, states  # lazy: states imports status, which imports this module
+    from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
 
     card = args.card
     if os.environ.get("MUSTER_PANE"):
@@ -314,8 +314,11 @@ def archive(args):
         if states.standing(card) == "gone":  # archived already: nothing runs twice
             print(json.dumps({"card": card, "state": "gone"}))
             return 0
-        moved = states.move(card, "gone", {"status": "archived", "event": "archive"},
-                            ["close_sessions", "set_card", "close_wait"], wait=10)
+        with states.lock(card, 10):  # re-entrant: move takes it again
+            if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
+                pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
+            moved = states.move(card, "gone", {"status": "archived", "event": "archive"},
+                                ["close_sessions", "set_card", "close_wait"], wait=10)
         if moved is None:  # no stored state: the effects ran, and the retire record says gone (states.standing reads it)
             with states.lock(card, 10):
                 cleanup.mark_retired(card, "archived by hand", archived=True)
