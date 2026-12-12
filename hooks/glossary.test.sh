@@ -18,7 +18,7 @@ RETIRED=('(^|[^s.])park' '(^|[^l])\.park' 'ispark' 'shel[fv]' '--decide' 'decide
   'host[:=] *"?(herdr|orca)' 'host = "'
   'muster[./ ]ledger' 'ledger\.py' 'ledger (card|id|comment)s?' $'["\']ledger["\']'
   'release[ _-]?cards?([^a-z]|$)')
-SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!engine/muster/gitleaks.toml')
+SKIP=(':!docs/decisions' ':!docs/learnings.md' ':!docs/plans' ':!engine/docs/plans' ':!GLOSSARY.md' ':!hooks/glossary.test.sh' ':!scripts/renames' ':!home/vendor' ':!engine/muster/gitleaks.toml')
 [ $# -gt 0 ] || set -- .
 for p in "$@"; do [ -e "$p" ] || { echo "glossary.test.sh: no such path: $p" >&2; exit 2; }; done
 bad=0
