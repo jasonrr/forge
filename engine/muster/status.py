@@ -109,6 +109,9 @@ def entry(card, rec, file, now, waits, board, requests):
     if (rec.get("pipeline") and key.split(":", 1)[0] in ("launched", "turn", "launching", "merging", "releasing", "working", "revising")
             and now - updated >= 300 and (minutes := unchecked(now))):
         text += f" · nothing has run `muster flush` for {minutes} min, so muster is not checking this run"
+    if step in pipeline.PLAN_STEPS and (n := state.get("plan_rounds", 0)):  # 0: the first plan, no fix round yet
+        allowed = state.get("plan_rounds_allowed", pipeline.MAX_ROUNDS)  # a Retry at the limit allows one more
+        text += f" · plan fix round {min(n, allowed)} of {allowed}"  # min: an older muster counted a round that never ran
     if problem:
         text += f" · {problem}"
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),

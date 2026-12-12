@@ -445,7 +445,8 @@ def write_question(run, state, n, question):
 
 
 def keep(run, state, found):
-    """Add this round's findings to the run's findings.jsonl: the comment on the pull request holds only the last round.
+    """Add this round's findings to the run's findings.jsonl: the comment on the pull request does not hold every round.
+    plan_notes reads the plan reviews back.
     ponytail: a step repeated after a failed publish adds its line twice; dedupe by reading the last line if it matters."""
     task = state["tasks"][state["at"]]["n"] if state["step"] == "review" else None
     try:
@@ -1161,15 +1162,18 @@ def round_findings(run, state, lenses=None, who="reviewer"):
     return found
 
 
+def plan_lenses(state):
+    """The lenses of the plan review state["sessions"] hold. By the sessions, not by plan_recheck: a crash after plan_fix
+    saved it, before goto cleared the two reviewers, must read both again."""
+    return [["recheck", ""]] if [rec.get("tab") for rec in state["sessions"]] == ["plan-recheck"] else PLAN_LENSES
+
+
 def plan_review_step(run, state):
     # The human accepted it: a crash or a stop after their Skip must not un-accept it, and a note a reviewer of the
     # skipped review left must not stop the accept.
     if state.get("plan_skipped"):
         return accept_plan(run, state, [])
-    # By the sessions, not by plan_recheck: a crash after plan_fix saved it, before goto cleared the two reviewers,
-    # must read both again.
-    rechecked = [rec.get("tab") for rec in state["sessions"]] == ["plan-recheck"]
-    if (found := round_findings(run, state, [["recheck", ""]] if rechecked else PLAN_LENSES)) is None:
+    if (found := round_findings(run, state, plan_lenses(state))) is None:
         return
     if blocking(found):
         # The next round is a recheck of these findings against this plan, as a task's review after a fix round.
@@ -1190,6 +1194,38 @@ def plan_fix(run, state, feedback):
         state["plan_rounds"] = state.get("plan_rounds", 0) + 1
         save(run["card"], state)
         goto(run, state, "plan")  # the last round's plan file is still there for the new planner to edit
+
+
+def plan_notes(run, state, found):
+    """The p3 notes to post with the accepted plan, each once, oldest first. The last review's own come from found, or
+    from its sessions' files after a Skip, which brings no list. A full review stands alone: an older note can be about
+    an older plan. A recheck does not report the earlier notes again: findings.jsonl holds them, back to the last full
+    review."""
+    lenses = plan_lenses(state)
+    own = found or lens_findings(lenses, state["sessions"])[0] or []
+    rounds, text, start = [own], "", '{"at": '  # start: how keep begins a record; JSON escapes a quote inside a text
+    if lenses is not PLAN_LENSES:
+        try:
+            text = (runs.run_dir(run["card"]) / "findings.jsonl").read_text()
+        except (OSError, ValueError) as error:  # a side record: the last review's own notes are still posted
+            runs.log(f"{run['card']} pipeline: earlier plan notes not read: {error}")
+    for part in reversed(text.split(start)[1:]):  # not by line: a full disk can cut one before its newline
+        try:
+            kept = json.loads(start + part)
+        except ValueError:  # cut short by a full disk
+            continue
+        if kept["step"] != "plan-review" or kept["findings"] == own:
+            continue
+        if not blocking(kept["findings"]):  # a full review came after it, and its record was lost
+            break
+        rounds.insert(0, kept["findings"])
+        if any(not f["summary"].startswith("[recheck] ") for f in kept["findings"]):  # the last full review
+            break
+    notes = []
+    for f in (f for each in rounds for f in each):
+        if f["severity"] == "p3" and f not in notes:  # a step repeated after a crash writes its record twice
+            notes.append(f)
+    return notes
 
 
 def accept_plan(run, state, found):
@@ -1228,7 +1264,7 @@ def accept_plan(run, state, found):
         state["plan_link"] = (None if publish.ignored(run, f"docs/plans/{name}")  # not on the branch: no link
                               else f"https://github.com/{run['repo']}/blob/{publish.head(run)}/docs/plans/{name}")
         publish.set_body(run, checklist(tasks, state["plan_link"]))
-        if p3s := [f for f in found if f["severity"] == "p3"]:
+        if p3s := plan_notes(run, state, found):
             publish.comment(run, comment("Plan review: notes, not fixed", p3s), "plan-review")
     except core.LaunchError as error:
         return stop(run, state, adhoc.said(error))
