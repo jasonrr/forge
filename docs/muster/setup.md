@@ -111,7 +111,7 @@ or malformed.
 | `approver_login` | (required) | The GitHub login allowed to approve work. Compared case-insensitively; `approver_id` is what authorizes. |
 | `approver_id` | (required) | That account's numeric GitHub id (`gh api user --jq .id`), unquoted. A login can be renamed; an id cannot. |
 | `label` | `agent-ready` | The label that authorizes work when the approver applies it. |
-| `bug_label` | `bug` | Issues with this label are briefed as bugs; all others as features. |
+| `bug_label` | `bug` | A labelled issue with this label starts a bug run; any other labelled issue gets a "design needed" row. |
 | `auto_approvers` | `[]` | Bots allowed to start work on their own issues. See [automatic approvals](#automatic-approvals). |
 | `repos` | (required) | A list of `owner/name` (cloned at `clone_root/<name>`) or `owner/name=/abs/clone/path`. Add `@base` to name the base branch (`you/app@develop`, `you/site=/srv/site@master`). See [base branch](#base-branch). |
 | `clone_root` | `~/Code` | Where clones live when an entry gives no path. |
@@ -121,7 +121,8 @@ or malformed.
 With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi or omp on herdr-core), a labelled bug starts a debugger run and any
 other labelled issue waits for a design you write with the coordinator; see
 [labelled issues](reference.md#labelled-issues). Both need `srt` (see [roles](#roles)). When the agent kind cannot be shut
-in on your multiplexer, or `srt` is missing, nothing starts and the issue gets a "start needed" row.
+in on your multiplexer, nothing starts and the issue gets a "start needed" row. When `srt` is missing, the run
+does not start and the issue's card is blocked with the reason.
 
 ### The agent and the board
 
@@ -539,13 +540,11 @@ Not available standalone:
 
 ## Production notes
 
-Each repository can have a note at `<notes_dir>/<owner>__<repo>.md`, for example `you__app.md`. It goes
-into every brief for that repository, issue or ad-hoc, and your Hermes agent reads it to say what a merge
-triggers. Cover where production runs, how to read its config and logs, the tools and read-only credentials
-the work needs, and what the builder must not touch. Also cover activation, which the builder's handoff and
-your agent's check build on: what a merge triggers (often nothing), how a merged change is installed or
-deployed, how to check it is live, and how to roll it back. Without a note, the brief tells the builder to
-ask. You (or your agent) edit the note; the builder only reads it. See
+Each repository can have a note at `<notes_dir>/<owner>__<repo>.md`, for example `you__app.md`. No brief carries
+it. Only your Hermes agent (the coordinator) reads it, when it reviews a build, to say what a merge triggers. Cover
+where production runs, how to read its config and logs, what a merge triggers (often nothing), how a merged change
+is installed or deployed, how to check it is live, and how to roll it back. Without a note, the coordinator says the
+consequence of a merge is unknown. You (or your agent) edit the note. See
 [activation after merge](reference.md#activation-after-merge).
 
 ## Automatic approvals

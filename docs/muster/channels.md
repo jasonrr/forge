@@ -2,7 +2,7 @@
 
 Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
 
-Muster brings every decision a run needs into one chat: questions, permission prompts, design approvals,
+Muster brings every decision a run needs into one chat: questions, permission prompts, build
 reviews and merges. You never need to open herdr to decide anything; the panes stay there for watching a
 run or typing into it. This guide covers what you see in each channel and how to set it up. The settings
 themselves are in [setup](setup.md#chat).
@@ -12,31 +12,28 @@ themselves are in [setup](setup.md#chat).
 Only the approvers listed in `notify_user_id` (or, for a Telegram DM, the DM's user) can tap or reply to a
 Muster prompt, and only in the configured chat. Being allowed to talk to your Hermes agent is not enough.
 Anyone else's tap is refused and logged, and anyone else's message goes to the Hermes agent as an ordinary
-message. If you try to answer a builder's question by talking to your Hermes agent, it tells you to answer
+message. If you try to answer an agent's question by talking to your Hermes agent, it tells you to answer
 on the question's own message.
 
 ## What you see
 
 - **A status message per run,** edited in place, so you can tell a working run from a quiet or waiting
   one. See [run status](#run-status).
-- **Questions** with the builder's context and one button per option, plus a way to answer in your own
+- **Questions** with the agent's context and one button per option, plus a way to answer in your own
   words. A question waits up to 24 hours.
 - **Permission prompts** with the command, **Allow once** and **Deny**. You can deny with a message, which
-  the builder is told. There is no "allow for the session". An unanswered prompt is denied after at most
+  the agent is told. There is no "allow for the session". An unanswered prompt is denied after at most
   10 minutes.
-- **Design approvals:** your Hermes agent's summary and any revisions, and **Approve design**,
-  **Send revisions to builder** or **Leave pending**. The full review and the whole design arrive just above
-  as Markdown files named for the version (`<task>-design-v3-review.md`, `<task>-design-v3.md`).
 - **Build reviews:** your Hermes agent's summary, its recommendation and any feedback, and **Merge**,
   **Review feedback…** or **Leave PR open**. The full review arrives above as `<task>-pr-9-review-<commit>.md`.
   If a file cannot be attached, the card says so and still works. On Slack the card ends with a short row,
-  `📎 Full review · Design v3`, linking each file. Slack has no setting an app can use to collapse a file's
+  `📎 Full review`, linking the file. Slack has no setting an app can use to collapse a file's
   preview; you can hide previews of uploaded files under Preferences → Messages & media.
   While the checks of a pull request recommended for merge did not pass, the Slack card says not to merge it yet and
   highlights no button. Every button still works, and the recommendation comes back once the checks pass.
 
 You can also answer any question in the pane; the first answer wins. After you answer, each message is
-edited to say what happened, such as "Answer sent to the builder" or "Answered in the pane". "Sent" means
+edited to say what happened, such as "Answer sent to the agent" or "Answered in the pane". "Sent" means
 Muster handed your answer to Claude Code; an allow is permission, not proof that the command succeeded.
 A double tap, replay or gateway restart never repeats an effect. Details of each decision are in the
 [reference](reference.md#during-a-run).
@@ -46,7 +43,7 @@ A double tap, replay or gateway restart never repeats an effect. Details of each
 - **Questions** use Hermes's own clarify prompt. Tap an option, tap Other and type, or reply to the
   message. For several choices, type the numbers (`1,3`).
 - **Permission prompts** use Hermes's own approval card. Replying to the card denies the prompt and passes
-  your words to the builder. Hermes's `approvals.timeout` applies, capped at Muster's 10 minutes.
+  your words to the agent. Hermes's `approvals.timeout` applies, capped at Muster's 10 minutes.
 - **After a gateway restart,** unanswered questions are shown again. Older copies say "Replaced after a
   restart", and answers already given are kept.
 
@@ -61,7 +58,7 @@ This does not move runs already recorded as channel fallback or resend their dec
 
 Turn on `notify_topics: true` to give each run its own Telegram forum topic in the notify group. The
 topic is named `<short title> · #<issue>` or `<short title> · <branch>` (with several repositories,
-`<repo>#<issue>`). Everything about the run happens there: its status message, questions, designs,
+`<repo>#<issue>`). Everything about the run happens there: its status message, questions,
 reviews, buttons and send-backs. Your Hermes agent's comments on the run land there too. General planning
 stays in the main chat.
 
@@ -83,7 +80,7 @@ What to expect:
   topic you reopen stays open until you close it.
 - **When you archive the run's run card,** its open prompts end with "The run is archived" and its
   topic is deleted within about 30 seconds (5 minutes for a closed topic). The archived card keeps the
-  pull request, proposals and comments.
+  pull request and comments.
 
 **Not verified live:** if Telegram creates a topic but its reply is lost, Muster relies on Telegram's
 "topic created" notice to find it. Whether Telegram delivers that notice to the bot that made the topic
@@ -150,11 +147,10 @@ Claude Code hooks:
 | Started 14:02 · no tool activity yet | The agent received the brief. |
 | Working · last activity 3 min ago (14:37) | A tool finished recently, in the agent or one of its subagents. |
 | Quiet 40 min · last tool 14:37 · long tools can be quiet | No tool has finished for 15 minutes. Unknown, not failed. |
-| Needs your decision: question, design v2 · since 14:41 | Something is waiting for you. |
-| Ella is reviewing design v2 · no action needed | Your Hermes agent is reviewing a design. |
+| Needs your decision: question · since 14:41 | Something is waiting for you. |
 | PR #9 opened · Ella is reviewing · no action needed | A verified pull request is under review. |
 | PR #9 open · Ella reviewed it | The review is done and you decided. |
-| Feedback delivered 15:10 · revision pending | The agent received your send-back or design revisions. |
+| Feedback delivered 15:10 · revision pending | The agent received your send-back. |
 | Your decision: the agent is blocked · since 15:18 | The agent stopped on your send-back and needs your help. `BLOCKED.md` in the run's worktree says why. |
 | Turn ended 15:20 · the agent is waiting at its prompt, no question open | The agent stopped without asking anything. |
 | Session ended 15:30 · the agent is not running | Claude Code exited. |

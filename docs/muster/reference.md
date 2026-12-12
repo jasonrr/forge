@@ -63,8 +63,9 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
   hides it while a pull request that closes the issue is open.
 - There are no duplicate holds: a labelled issue is never compared with live runs. Issue #540 keeps that question.
 - The approval rule, the card key and the tick lock decide who may label and how often a label starts work.
-- A tick skips an issue whose card already has a launch record, a run, or a "design needed" record whose cue card
-  was sent; a record a killed tick left half done is finished by the next tick. It skips an issue that a live run
+- A tick skips an issue whose card already has a launch record (an old one still counts), a run record, or a settled
+  "design needed" record (its cue card was made and is no longer ready). A "design needed" record a killed tick left
+  half done, and a "start needed" record, are looked at again at each tick. It skips an issue that a live run
   (card ready or blocked) already names before making any card. A run whose card is done does not mute a deliberate
   relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
 - A label event that a run was started under never starts another, whatever became of that run (done, retired by
@@ -338,17 +339,14 @@ again.
 A merge is not activation. Each repository installs or deploys differently, and some steps live outside the
 pull request (a Hermes setting, a cron script, a gateway restart). So the work carries a handoff:
 
-1. **The builder prepares it.** Every brief asks for a `## Activation` section in the pull request body:
-   what a merge triggers, ordered steps (including changes outside the pull request, with exact config text and
-   secrets named, never given), who runs each, a live check with its expected output, and rollback; or
-   "Nothing to activate: <why>". The builder never runs a step.
-2. **Your Hermes agent checks it** against the diff, the production note and the repository's docs, and records
-   the checked version with `--activation` (`none: <why>` needs a reason; a bare `none:` is refused). A
-   missing or wrong section is a reason to send the build back.
+1. **No prompt asks the agent for it.** The agent's pull request body may say what a merge triggers, but nothing
+   requires a section for it.
+2. **Your Hermes agent writes it.** It checks the diff, the production note and the repository's docs, and records
+   the handoff with `--activation` (`none: <why>` needs a reason; a bare `none:` is refused). A change that needs
+   a step outside the pull request with no step in the handoff is incomplete.
 3. **Every merge Muster learns of gets it:** your Merge tap, a merge found after a restart, and a merge made on
    GitHub or by hand, which cleanup finds. If a reviewed handoff matches the merged commit, an **Activate card**
-   carries it; if none matches, the card says "Activation unknown" and points to the agent's unreviewed
-   section. A matching `none` makes no card. One card per merged commit, however often Muster sees the merge.
+   carries it; if none matches, the card says "Activation unknown" and points to the agent's pull request body. A matching `none` makes no card. One card per merged commit, however often Muster sees the merge.
 4. **The card is the current record.** It pings you with the steps (in the run's thread while that is open,
    else the main chat) and stays blocked on the board, so `hermes kanban list --board muster` shows everything
    merged but not verified. The run's final status line is history: "✅ PR #9 merged · activation not verified
@@ -393,8 +391,7 @@ Each run is tracked on Muster's Hermes kanban board.
 - **Run card:** the record of one run. Blocked when the launch fails or the session
   ends without a pull request; completed when the pull request is done.
 - **Wait card:** opened each time the agent waits for you, archived once you answer.
-- **Review cards:** wake your Hermes agent, one per design version and one per revised pull request head.
-  The card of a pull request head ends (it is archived) when its run is merged or archived, and
+- **Review cards:** wake your Hermes agent, one per revised pull request head. The card of a pull request head ends (it is archived) when its run is merged or archived, and
   when a newer head is up for review or recommended.
 - **Cleanup warnings:** see [cleanup](#cleanup).
 - **Activate cards:** one per merged commit with something left to activate; see
@@ -516,7 +513,7 @@ commands refuse: answer in your chat channel. An agent pane cannot run `answer` 
 ```json
 {
   "api": 1,
-  "requests": [{"id": "...", "kind": "question|permission|build|feedback|design", "run_card": "<card>", "run": "...",
+  "requests": [{"id": "...", "kind": "question|permission|build|feedback", "run_card": "<card>", "run": "...",
                 "questions": [], "choices": [], "actions": null, "recommended": null, "card": "...", "tool": null}],
   "reviews": [{"kind": "build|design-needed|start-needed", "run_card": "<card>", "head": "<sha>",
                "card": "<card>", "repo": "owner/name", "issue": 7, "title": "..."}],

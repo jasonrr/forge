@@ -93,8 +93,8 @@ Every decision is a message with buttons in your chat; you can also answer in th
 - **Questions** from the agent: tap an option or answer in your own words.
 - **Permission prompts:** Allow once or Deny. Nothing is allowed for a whole session, and an unanswered
   prompt is denied.
-- **Designs:** your Hermes agent reviews each version first. Approve it, send revisions, or leave it
-  pending. No code is written for a feature before you approve.
+- **Designs:** you write a design with your Hermes agent, which then starts the run. No code is written for a
+  feature before you agree on the design.
 - **Pull requests:** your Hermes agent reviews the build and says what a merge triggers and what is left
   after it. Merge, send feedback to the same agent, or leave it open. A merge is a squash of exactly the
   reviewed commit, made with your own `gh` login.
