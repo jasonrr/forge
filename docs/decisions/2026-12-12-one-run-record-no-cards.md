@@ -81,3 +81,4 @@ None.
 ### Pull request 2, part 2
 
 - T1 commit 9cb6272 — deviation: the review that is due also ends where an older commit's review card ended: the new `states.end_due` is called by the effect `end_reviews`, by `decisions.superseded` (a recommendation for a newer commit) and by `cleanup.resolve` (a run with no stored state); the plan cleared it only on a move to merged or gone — not fixed: none
+- T2 commit d8d0fd0 — deviation: one existing test sets the age of its fake card, so that the second tick sees the card as old; the row of a failed start whose issue a person started by hand is hidden in T3 — not fixed: none
