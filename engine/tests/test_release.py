@@ -21,7 +21,7 @@ import muster.pulls as pulls
 import muster.release as release
 import muster.runs as runs
 import muster.status as status
-from tests import steps
+from tests import steps, stored
 
 URL = "https://github.com/o/r/pull/7"
 HEAD = "a" * 40
@@ -466,10 +466,22 @@ def finished(gh, card, number, title="Export CSV", review=True):
     it (its pull request was merged before its completion was recorded)."""
     cards, records = gh.registered
     cards.append({"id": card, "status": "done"})
-    records.append((card, {"repo": "o/r", "title": title, "launch": {"base": "main", "branch": "feat/" + card}}, None))
+    rec = {"repo": "o/r", "title": title, "launch": {"base": "main", "branch": "feat/" + card}}
+    records.append((card, rec, None))
+    stored.make(card, rec)
     progress.touch(card, "launched")
     if review:
         progress.touch(card, "review", f"https://github.com/o/r/pull/{number}")
+
+
+def test_discover_enrolls_a_finished_run_and_not_a_working_one(shipped):
+    finished(shipped, "t_1", 7)
+    finished(shipped, "t_2", 8, "Import CSV")
+    stored.put("t_2", "working")
+    shipped.merge(7, "Export CSV")
+    shipped.merge(8, "Import CSV")
+    release.releases()
+    assert set(changes()) == {7}
 
 
 def changes():

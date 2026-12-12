@@ -16,7 +16,7 @@ import sys
 import time
 import urllib.parse
 
-from . import cards, config, core, launcher
+from . import cards, config, core, launcher, states
 
 
 def approval(events):
@@ -134,7 +134,8 @@ def issue_card(repo, number):
         if str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") != number:
             continue
         card = rec.get("card")
-        if launcher.card_status(card) in ("done", "archived"):
+        standing = states.standing(card)  # a run took this record: its stored state speaks, not the card
+        if standing in ("ended", "gone") if standing is not None else launcher.card_status(card) in ("done", "archived"):
             continue
         if not (config.data_dir() / "runs" / card / "run.json").exists():
             return card
@@ -186,8 +187,8 @@ def needed(card):
 
 
 def issue_run(repo, number):
-    """The card of a live run (card ready or blocked) that already names this issue (launch --issue), or None."""
-    from . import events, runs
+    """The card of a live run (active or blocked) that already names this issue (launch --issue), or None."""
+    from . import runs
 
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
@@ -195,7 +196,7 @@ def issue_run(repo, number):
         except (OSError, ValueError):
             continue
         if (str(rec.get("repo", "")).lower() == repo.lower() and rec.get("issue") == number
-                and events.status(file.parent.name) in ("ready", "blocked")):  # done: a relabel starts anew
+                and states.standing(file.parent.name) in ("active", "blocked")):  # done: a relabel starts anew
             return file.parent.name
     return None
 

@@ -1,4 +1,5 @@
 """A run's stored state, written by hand for a test. In the engine only states.move writes the name."""
+import json
 import time
 
 from muster import runs, states
@@ -10,6 +11,14 @@ def put(card, name):
     states.write_state(card, name=name, since=old.get("since", time.time()), count=old.get("count", 0), next=None)
     with states.lock(card):
         runs.save_key(card, "carried", True)
+
+
+def make(card, record, name="finished"):
+    """The run.json of a run that a test fakes in status.records, with the stored state name (role coder)."""
+    path = runs.run_dir(card) / "run.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"role": "coder", "launched": True, **record}))
+    put(card, name)
 
 
 def block(card, kind="needs_input", text="blocked"):

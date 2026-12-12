@@ -23,6 +23,7 @@ from . import (
     pulls,
     runs,
     sendback,
+    states,
     status,
 )
 
@@ -50,7 +51,7 @@ def notice(run):
         return  # its landing may wait, with a card that says so (land)
     if pr["isDraft"] or pr["mergeable"] == "MERGEABLE" or left_open(card, head):
         return tell(run)
-    if pr["mergeable"] != "CONFLICTING" or events.status(card) != "done":  # archived: the human ended this run
+    if pr["mergeable"] != "CONFLICTING" or states.standing(card) != "ended":  # gone: the human ended this run
         return
     since = seen["since"] if seen.get("head") == head else now
     try:
@@ -165,7 +166,7 @@ def over(run, state):
     lands = run["lands"]
     pr = decisions.view(lands["pr"], "state,headRefOid", publish.bot_env())
     if pr["state"] == "OPEN" and (pr["headRefOid"] == state.get("merge") or pr["headRefOid"] == lands["head"]
-                                  and events.status(lands["card"]) == "done" and not left_open(lands["card"], lands["head"])):
+                                  and states.standing(lands["card"]) == "ended" and not left_open(lands["card"], lands["head"])):
         return False
     end(run, state)
     return True

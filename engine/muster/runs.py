@@ -270,9 +270,11 @@ def drain(card, wait=False):
 
 
 def closed(card):
-    """Nothing left to do: the run card is done or archived, nothing queued, every ack seen or given up."""
+    """Nothing left to do: the run has ended or is gone, nothing queued, every ack seen or given up."""
+    from . import states  # lazy: states calls this module
+
     return (not pending(card) and all(json.loads(p.read_text()).get("warned") for p in sent(card))
-            and events.status(card) in ("done", "archived"))
+            and states.standing(card) in ("ended", "gone"))
 
 
 def multiplexer_block(card, directory, agent, flagged, flag):

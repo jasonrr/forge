@@ -962,7 +962,7 @@ def advance(run):
     if not run.get("launched"):  # the launch command is still at work, or failed and blocked the card
         with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
             states.finish(card)  # a cut-off launching > launch-failed
-        if run.get("lands") and events.status(card) == "ready":  # a flush launches these, and that one was killed
+        if run.get("lands") and states.standing(card) == "active":  # a flush launches these, and that one was killed
             core.subscribe(card, card)
             adhoc.recover(card)
         return
@@ -979,11 +979,9 @@ def advance(run):
             return
         if state["decision"]:  # before the card's status: a stop that blocked the card, then crashed, finishes
             return act(run, state)
-        status = events.status(card)
         if state["step"] == "build" and state.get("build_outcome"):
             return build_finish(run, state)  # a crash or a failure in build_done, before the run was finished
-        # run state: none fits a run card moved by hand mid-run (muster/states.py); the run freezes here, issue #381
-        if status != "ready":
+        if states.standing(card) != "active":  # blocked, ended or gone: nothing to advance
             return
         if run.get("lands"):
             from . import conflicts  # lazy: conflicts imports pipeline

@@ -568,7 +568,7 @@ def test_flush_sweeps_once_and_survives_a_failing_sweep(home, monkeypatch):
 
 
 DIFFERENCES = {375: "pipeline.py", 376: "progress.py",
-               381: "pipeline.py", 385: "pipeline.py", 386: "pipeline.py",
+               385: "pipeline.py", 386: "pipeline.py",
                397: "adhoc.py"}
 
 

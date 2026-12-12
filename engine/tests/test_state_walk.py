@@ -349,6 +349,7 @@ import muster.config as config  # noqa: E402
 import muster.launcher as launcher  # noqa: E402
 import muster.release as release  # noqa: E402
 import muster.status as status  # noqa: E402
+from tests import stored  # noqa: E402
 from tests.test_decisions import LINES  # noqa: E402
 from tests.test_release import FakeGh  # noqa: E402
 
@@ -936,9 +937,11 @@ def next_merge(p, monkeypatch):
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records, real_cards = status.records, status.cards
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    stored.make("t_fix", fix)
     monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
+    progress.mark_resolved("t_fix", time.time())  # its stored state must fit the records the release pass moves it on
     p["gh"].merge(2, "Fix it")
     release.releases()
     [req] = [r for r in decisions.for_run_card("t_fix", "question") if r["status"] == "open"]
@@ -1059,9 +1062,11 @@ def test_not_live_to_live(rship, tmp_path, monkeypatch):
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records, real_cards = status.records, status.cards
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    stored.make("t_fix", fix)
     monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
+    progress.mark_resolved("t_fix", time.time())  # its stored state must fit the records the release pass moves it on
     rship["gh"].merge(2, "Fix it")
     release.releases()
     [req] = [r for r in decisions.for_run_card("t_fix", "question") if r["status"] == "open"]

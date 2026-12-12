@@ -45,16 +45,13 @@ def requests():
 
 
 def reviewed_run(card):
-    """Whether this done card is a run that built something: its record exists and is not a debugger's, which ends in a
-    report (listed until a build request or archiving covers it)."""
-    for path in (config.data_dir() / "runs" / card / "run.json", config.data_dir() / "intake" / card / "launch.json"):
-        if path.is_file():
-            try:
-                record = json.loads(path.read_text())
-            except (OSError, ValueError):
-                return False  # a corrupt record is skipped, not a reason to hide every other card
-            return not (isinstance(record, dict) and record.get("role") == "debugger")  # a report, not a pull request
-    return False
+    """Whether this ended run built something: its record is not a debugger's, which ends in a report (listed until a
+    build request or archiving covers it)."""
+    try:
+        record = json.loads((config.data_dir() / "runs" / card / "run.json").read_text())
+    except (OSError, ValueError):
+        return False  # a corrupt record is skipped, not a reason to hide every other card
+    return not (isinstance(record, dict) and record.get("role") == "debugger")  # a report, not a pull request
 
 
 def with_run(entry):
@@ -69,13 +66,13 @@ def reviews(cards):
     labelled issues that wait for a design no run has taken (kind design-needed), or for a Full access agent because
     theirs cannot be shut in (kind start-needed)."""
     from . import cards as cards_  # renamed: the parameter is cards
-    from . import intake
+    from . import intake, states
 
     every = decisions.read_all(False) + decisions.read_all(True)
     builds = [r for r in every if r.get("kind") == "build"]
     found = []
     for card in cards:
-        key, status = card.get("key") or "", card["status"]
+        key = card.get("key") or ""
         if key.startswith("review:"):
             parts = cards_.review_key(key)
             if parts is None:
@@ -90,8 +87,11 @@ def reviews(cards):
             if rec and not (config.data_dir() / "runs" / led / "run.json").is_file():
                 found.append({"kind": "design-needed", "run_card": led, "card": card["id"], "repo": rec["repo"],
                               "issue": rec["issue"], "title": rec["title"]})
-        elif status == "done" and reviewed_run(card["id"]) and not any(r.get("run_card") == card["id"] for r in builds):
-            found.append(with_run({"kind": "build", "run_card": card["id"], "card": card["id"]}))
+    for file in sorted((config.data_dir() / "runs").glob("*/run.json")):  # an ended run no build request covers yet
+        led = file.parent.name
+        if (states.standing(led) == "ended" and reviewed_run(led)
+                and not any(r.get("run_card") == led for r in builds)):
+            found.append(with_run({"kind": "build", "run_card": led, "card": led}))
     for file in sorted(core.intake_dir().glob(f"*/{intake.START_NEEDED}")):  # no card stands for this row: the record is the row
         rec = intake.start_needed(file.parent.name)
         if (rec and not (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()
@@ -102,15 +102,36 @@ def reviews(cards):
 
 
 def blocked(cards):
-    return [{"card": c["id"], "title": c["title"], "block_kind": c["block_kind"],
-             "reason": c["comments"][-1]["body"] if c["comments"] else ""} for c in cards if c["status"] == "blocked"]
+    """What is blocked and needs a person: a Sandboxed run from its record (run.json "blocked"), any other blocked card
+    from the board."""
+    from . import states  # lazy: states imports status, which imports this module
+
+    found, mine = [], set()
+    for file in sorted((config.data_dir() / "runs").glob("*/run.json")):
+        card = file.parent.name
+        standing = states.standing(card)
+        if standing is None:
+            continue  # a Full access run, or a run with no stored state: its card speaks below
+        mine.add(card)
+        if standing == "blocked":
+            why = states.blocked(card) or {}
+            try:
+                title = json.loads(file.read_text()).get("title") or ""
+            except (OSError, ValueError):
+                title = ""
+            found.append({"card": card, "title": title, "block_kind": why.get("kind"), "reason": why.get("text") or ""})
+    return found + [{"card": c["id"], "title": c["title"], "block_kind": c["block_kind"],
+                     "reason": c["comments"][-1]["body"] if c["comments"] else ""}
+                    for c in cards if c["status"] == "blocked" and c["id"] not in mine]
 
 
 def list_(args):
+    from . import status  # lazy: status imports this module
+
     out = {"api": core.API, "requests": requests()}
     if config.standalone:
         cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-        out.update(reviews=reviews(cards), blocked=blocked(cards))
+        out.update(reviews=reviews(cards), blocked=blocked(cards), problems=status.run_problems({c["id"] for c in cards}))
     if args.json:
         print(json.dumps(out))
         return

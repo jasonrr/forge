@@ -68,3 +68,15 @@ def test_the_hook_path_and_recover_read_no_run_card():
     assert "card_status(" not in source("launcher", "recoverable")
     assert "block_kind(" not in source("launcher", "recoverable") + source("launcher", "report_failure")
     assert "states.standing(" in source("launcher", "report_failure")  # its card read is for an intake record only
+
+
+def test_the_flush_the_release_pass_and_the_lists_read_no_run_card():
+    assert "events.status(" not in source("pipeline", "advance")
+    assert "events.status(" not in source("conflicts", "notice") + source("conflicts", "over")
+    assert "events.status(" not in source("runs", "closed")
+    assert "events.status(" not in source("intake", "issue_run")
+    assert "states.standing(" in source("intake", "issue_card")
+    assert "status.cards(" not in source("release", "discover")
+    assert 'status == "done"' not in source("inbox", "reviews")
+    assert "states.blocked(" in source("inbox", "blocked")
+    assert has("status", "run_problems") == ["run_problems"]

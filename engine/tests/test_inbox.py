@@ -8,6 +8,7 @@ import types
 import pytest
 
 from muster import cli, config, core, decisions, files_backend, inbox, runs
+from tests import stored
 
 
 @pytest.fixture
@@ -186,13 +187,11 @@ def test_answering_twice_says_so(home, capsys):
 
 def test_a_finished_run_without_a_build_request_is_a_review(home, capsys):
     made = card("run", "done")
-    (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
-    (config.data_dir() / "runs" / made["id"] / "run.json").write_text("{}")
+    stored.make(made["id"], {})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
     assert [(r["kind"], r["run_card"]) for r in reviews] == [("build", made["id"])]
     unfinished = card("working")  # a run whose card is not done yet is not a review
-    (config.data_dir() / "runs" / unfinished["id"]).mkdir(parents=True)
-    (config.data_dir() / "runs" / unfinished["id"] / "run.json").write_text("{}")
+    stored.make(unfinished["id"], {}, "working")
     assert [r["run_card"] for r in json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]] == [made["id"]]
     decisions.create("build", made["id"], head="h")
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
@@ -200,8 +199,7 @@ def test_a_finished_run_without_a_build_request_is_a_review(home, capsys):
 
 def test_a_closed_run_is_still_a_review_until_a_request_exists(home, capsys):
     made = card("run", "done")
-    (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
-    (config.data_dir() / "runs" / made["id"] / "run.json").write_text('{"closed": true}')
+    stored.make(made["id"], {"closed": True})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
     assert [(r["kind"], r["run_card"]) for r in reviews] == [("build", made["id"])]
 
@@ -234,15 +232,14 @@ def test_a_start_needed_record_is_listed_as_a_row(home, capsys):
 def test_a_start_needed_record_whose_issue_a_live_run_names_is_not_listed(home, capsys):
     core.save_json(core.intake_dir() / "t_2" / "start-needed.json", START)
     made = card("run:o/r:fix/x")
-    core.save_json(config.data_dir() / "runs" / made["id"] / "run.json", {"repo": "o/r", "issue": 541})
+    stored.make(made["id"], {"repo": "o/r", "issue": 541}, "working")
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
 def test_a_malformed_review_key_and_a_foreign_run_card_file_are_skipped(home, capsys):
     card("review:abc")
     made = card("ok", "done")
-    (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
-    (config.data_dir() / "runs" / made["id"] / "run.json").write_text("{}")
+    stored.make(made["id"], {})
     root = files_backend.root(config.settings["board"])
     (root / "junk.json").write_text("{not json")
     (root / "t_00000000.json").write_text("{}")  # no created_at
@@ -449,13 +446,23 @@ def test_sweep_goes_on_after_a_request_raises(home, monkeypatch):
 
 def test_a_finished_debugger_run_is_not_a_build_to_review(home):
     made = card("run", "done")
-    (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
-    record = config.data_dir() / "runs" / made["id"] / "run.json"
     cards = [{"id": made["id"], "key": "run", "status": "done"}]
-    record.write_text('{"role": "debugger"}')
+    stored.make(made["id"], {"role": "debugger"})
     assert inbox.reviews(cards) == []
-    record.write_text('{"role": "coder"}')
+    stored.make(made["id"], {"role": "coder"})
     assert [r["run_card"] for r in inbox.reviews(cards)] == [made["id"]]
+
+
+def test_a_blocked_run_is_one_row_from_its_record(home, capsys):
+    made = card("run")
+    files_backend.call(config.settings["board"], ["block", made["id"], "x", "--kind", "capability"])
+    stored.make(made["id"], {"title": "Run T"}, "working")
+    stored.block(made["id"], "capability", "no window")
+    other = card("plain")  # a blocked card that is no run
+    files_backend.call(config.settings["board"], ["block", other["id"], "stuck"])
+    rows = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
+    assert [(r["card"], r["title"], r["block_kind"], r["reason"]) for r in rows] == [
+        (made["id"], "Run T", "capability", "no window"), (other["id"], "plain", None, "stuck")]
 
 
 def test_a_second_review_of_a_commit_is_listed_until_its_own_cycle_has_a_request(home, capsys):

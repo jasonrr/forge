@@ -11,4 +11,9 @@ DIFFERS_ARTIFICIAL = {
     "tests/test_stored_state.py::test_status_shows_the_stored_state": "the test sets the stored name by hand",
     "tests/test_stored_state.py::test_recover_state_takes_a_new_name_only_when_the_records_do_not_fit_the_stored_one":
         "the test sets the stored name by hand",
+    # a death before the release pass reached the second run (t_fix, stored by hand): its state waits for the next flush
+    "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[not-live-live-0]":
+        "the walk's second run is stored by hand and not yet moved",
+    "tests/test_move_crash_walk.py::test_a_death_at_each_kill_point_is_finished_by_the_next_flush[not-released-releasing-0]":
+        "the walk's second run is stored by hand and not yet moved",
 }

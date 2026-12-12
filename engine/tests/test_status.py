@@ -334,12 +334,33 @@ def test_a_role_run_is_locked_in(home):
 
 def test_an_archived_or_unreadable_run_is_left_out(home, capsys):
     card(PIPE, "archived")
-    adhoc_run(PIPE)
+    adhoc_run(PIPE, role="coder")
+    stored.put(PIPE, "gone")
     card(OLD)
     runs.run_dir(OLD).mkdir(parents=True)
     (runs.run_dir(OLD) / "run.json").write_text("{not json")
     assert cli.standalone(["status", "--json"]) == 0
     assert json.loads(capsys.readouterr().out)["runs"] == []
+
+
+def test_decisions_list_prints_the_run_problems_status_does(home, capsys):
+    pipeline_run(PIPE)
+    stored.put(PIPE, "working")
+    states.problem(PIPE, "refused", "x")
+    assert cli.standalone(["decisions", "list", "--json"]) == 0
+    got = json.loads(capsys.readouterr().out)["problems"]
+    assert [(p["card"], p["kind"], p["text"]) for p in got] == [(PIPE, "refused", "x")]
+    assert got == status.snapshot()["problems"]
+
+
+def test_a_run_is_listed_by_its_stored_state_not_its_card(home):
+    pipeline_run(PIPE, card_too=False)
+    stored.put(PIPE, "working")
+    card(PIPE, "archived")  # the card is not asked
+    adhoc_run(OLD, branch="fix/x", role="coder", worktree="/w/x")
+    stored.put(OLD, "gone")
+    card(OLD)  # still ready on the board
+    assert [r["card"] for r in status.snapshot()["runs"]] == [PIPE]
 
 
 def test_status_prints_one_object_with_the_api(home, capsys):

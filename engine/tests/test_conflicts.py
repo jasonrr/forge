@@ -317,6 +317,7 @@ def test_a_builder_at_work_is_not_disturbed(w, busy):
     work()
     assert flushed(w, run)["step"] == "land" and tip(w) == w["head"] and decisions.for_run_card(run["card"]) == []
     w["board"]["cards"][run["card"]] = "archived"
+    stored.put(run["card"], "gone")
     look()
     assert len(made()) == 1
 
@@ -458,6 +459,7 @@ def test_a_landing_the_human_has_since_declined_is_not_pushed(w, choice):
     run = ready_to_land(w)
     if choice == "archived":
         w["board"]["cards"][CARD] = "archived"
+        stored.put(CARD, "gone")
     else:
         rid = decisions.create("build", CARD, head=w["head"])["id"]
         decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})

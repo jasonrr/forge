@@ -161,30 +161,23 @@ def worktree_own(card, path):
     return isinstance(link, dict) and link.get("card") == card
 
 
-def snapshot(now=None):
+def sandboxed(rec):
+    return bool(rec.get("role") or rec.get("pipeline")) and not track.is_ours(rec)
+
+
+def run_problems(known):
+    """Every run problem a person should see, as {card, kind, text, at}. known: the ids of the cards on the board.
+    A Sandboxed run that is gone, and any other run whose card is off the board, gives only the kinds that may still
+    be going on (LASTING)."""
     from . import states  # lazy: states imports status
 
-    now = time.time() if now is None else now
-    track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
-    live = cards()
-    known, waits, found, problems = {c["id"] for c in live}, progress.needs(decisions.open_requests()), [], []
-    requests = states.grouped()
     def row(card, p):
         return {"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}}
 
-    for card, rec, file in records():
-        if card not in known:  # archived or off the board: only a failure that may still be going on
-            problems += [row(card, p) for p in rec.get("problems") or [] if p.get("kind") in LASTING]
-            continue
-        try:
-            found.append({**entry(card, rec, file, now, waits, requests), "problems": rec.get("problems") or []})
-        except runs.ERRORS as error:
-            runs.log(f"{card} status: {error}")
-        problems += [row(card, p) for p in rec.get("problems") or []]
-    if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each
-        with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
-            for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
-                run["worktree_own"] = own  # the last key, after problems
+    problems = []
+    for card, rec, _ in records():
+        gone = states.standing(card) == "gone" if sandboxed(rec) else card not in known
+        problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
             got = json.loads(file.read_text())
@@ -192,8 +185,30 @@ def snapshot(now=None):
             continue
         if isinstance(got, dict) and not (file.parent / "run.json").is_file():
             problems += [row(file.parent.name, p) for p in got.get("problems") or []]
+    return problems
+
+
+def snapshot(now=None):
+    from . import states  # lazy: states imports status
+
+    now = time.time() if now is None else now
+    track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
+    live = cards()
+    known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
+    requests = states.grouped()
+    for card, rec, file in records():
+        if (states.standing(card) == "gone") if sandboxed(rec) else card not in known:
+            continue
+        try:
+            found.append({**entry(card, rec, file, now, waits, requests), "problems": rec.get("problems") or []})
+        except runs.ERRORS as error:
+            runs.log(f"{card} status: {error}")
+    if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each
+        with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
+            for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
+                run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
-            "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live), "problems": problems}
+            "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live), "problems": run_problems(known)}
 
 
 def main(args):
