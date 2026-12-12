@@ -65,3 +65,7 @@ None.
 - T7 commit 6caf417 — deviation: the plan named no test of `tests/test_gateway.py` and `tests/test_blocked_revision.py`, which fed the ladder too: they read the state table now; `gateway.show_progress` keeps the words of a chat message when the table could not be read in a scan, because the ladder no longer fills that gap — not fixed: none
 - T8 commit 2044b39 — deviation: the manual also lost what it said about production notes in briefs, the `## Activation` section, the design request and the words of the old status message: no code does these now; a missing account of activation is no longer a reason to send a build back, as no prompt asks for one — not fixed: none
 - review commit 00eac0f — deviation: a run started with `--issue` takes the card of a "start needed" record, as it takes the card of a "design needed" one, so the row ends for good and the same label event starts nothing again; the plan hid the row only while the run was live — not fixed: none
+
+### Pull request 2, part 1
+
+- T1 commit b7444ed — deviation: five tests are listed in `NO_STATE`, two of them in `tests/test_review_end.py`, whose fixture stores a state now; a test that archives its card by hand and runs no flush stores `gone` itself; the other files of step 3 needed no change, because a shared fixture gives the state — not fixed: none
