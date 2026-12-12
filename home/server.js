@@ -2,11 +2,11 @@
 import http from "node:http";
 import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
+import { createLoader, GH_TTL, CLAUDE, MUSTER } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
 import { answerArgv, replyArgv, confirmOf, isMerge, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
+  MODES, WAYS, REFUSED, musterErrors, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -25,13 +25,16 @@ export function gate(req, { tailnet, allow, origins, names }) {
   return origins.includes(String(req.headers.origin ?? "")) ? null : { status: 403, body: "Wrong origin." };
 }
 
+// tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
+const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
+
 // A row's step on the page (native Home's homeView act, without what only shows a Herdr window): null, a link, a post to /next, or "Started".
 // A run that owns its worktree gets none: a second agent must never start in the engine's worktree.
 export function actOf(lane, row, { here, up, started = () => false }) {
   const it = row.item;
-  const once = (key, v) => (started(key) ? { label: "Started", done: true } : v);
-  // step: the label shown, sent back only as a check (POST /next acts when the row still shows it), never as what runs.
-  const step = (label) => once(row.key, { label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", step: label } });
+  const once = (key, v, what) => (started(key, what) ? { label: "Started", done: true } : v);
+  // step: the label shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
+  const step = (label) => once(tapKey(row), { label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: label } }, label);
   if (lane.key === "backlog") return up ? once(`issue:${here.root}#${row.issue.number}`, { label: pausedBranch(row.issue) !== null ? "Resume" : "Start", href: `/start?repo=${encodeURIComponent(here.root)}&issue=${row.issue.number}` }) : null;
   if (row.requests?.length) return null;
   if (it.needed) return up && it.root ? step(designStep(it).label) : null;
@@ -45,8 +48,13 @@ export function actOf(lane, row, { here, up, started = () => false }) {
 
 export function createApp({ core, A, auto = true, script }) {
   let last = 0, pending = Promise.resolve(), said = null, busy = false;
-  const recent = new Map(); // what a button started, for one minute: a second tap must not start it again while the data still shows the old state
-  const started = (key) => { const t = recent.get(key); if (t && Date.now() - t < 60000) return true; recent.delete(key); return false; };
+  // What each button started: a second tap must not start it again. For one minute a tap stops every button of its key, because the data still shows the old state.
+  // After that it stops only its own button (what: Pause, or the step's label), and only while the agent it opened is at work.
+  // ponytail: in memory, so a restart of the server forgets it; an agent that stopped with a plain-text question reads as done. A label on the terminal when that hurts.
+  const taps = new Map();
+  const tapped = (key, what, agent) => taps.set(`${key}\n${what}`, { key, what, at: Date.now(), address: agent?.address ?? null });
+  const atWork = (address) => address !== null && A.agents(null).some((a) => a.address === address && (a.status === "working" || a.status === "blocked"));
+  const started = (key, what = "") => [...taps.values()].some((t) => t.key === key && (Date.now() - t.at < 60000 || (t.what === what && atWork(t.address))));
   const call = { changed() {}, spawn(fn) { Promise.resolve().then(() => fn(call)).catch(() => {}); } }; // a page is drawn once: nothing to redraw
   const hereOf = (params) => { const r = core.repos.find((x) => x.root === params.get("repo")) ?? core.repos[0]; return r ? { root: r.root, on: null } : null; };
   const go = (path, params = {}) => { const q = Object.entries(params).filter(([, v]) => v !== "" && v != null).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&"); return { status: 303, headers: { location: q ? `${path}?${q}` : path } }; };
@@ -89,6 +97,21 @@ export function createApp({ core, A, auto = true, script }) {
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   const reload = () => core.loadMuster(null, call, true);
+  // Why Pause or a step must start no agent after that read of the engine, or null.
+  // A run can own the worktree since the last read, so a failed read stops the tap: the last good data may not show that run. No engine here is no failure.
+  // Hermes stops a tap only where its last good read had a run in this repository: its plugin can be off for good, and it must not hold back all other work.
+  // root: the repository of the row, which can be another than the one Home shows. Call it after look() and reload(); read: what reload() gave.
+  const unread = (read, root) => {
+    const e = A.cache.get(MUSTER), lost = !!e?.files?.error || (!!e?.hermes?.error && (e.hermes.runs ?? []).some((r) => !r.clone || r.clone === root));
+    return read !== false && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
+  };
+  // The skill works on the branch the folder is on now. Git says which: the loaded data can be as old as the page.
+  const moved = async (it, branch) => {
+    const r = await core.git(["branch", "--show-current"], it.path, null);
+    if (!r.ok) return "The branch of that worktree could not be read. Nothing ran.";
+    const now = r.out || "(detached)"; // as tracks() names it
+    return now === branch ? null : `That worktree is now on ${now}, not on ${branch || "the branch the page showed"}. Nothing ran. Tap Refresh, then try again.`;
+  };
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   return async function app(req) {
     const { method, path, query, form } = req;
@@ -101,31 +124,36 @@ export function createApp({ core, A, auto = true, script }) {
       const here = await open(query);
       // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
+      // gone: a Track page led here because its track is gone. The address says it, not `said`, which would wait and then show on another track's page.
+      const lost = query.get("gone") !== "1" ? null : { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false };
       core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: quiet ? null : said });
+      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: (quiet ? null : said) ?? lost }); // a line that waits says more: what the tap that ended the track did
       if (!quiet) said = null;
       return { status: 200, body };
     }
     if (method === "GET" && path === "/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
-      if (!found) { said ??= { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false }; return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame") }); } // a line that waits says more: what the tap that ended the track did. auto, frame: maybe nobody reads Home either
+      if (!found) return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame"), gone: "1" }); // auto, frame: maybe nobody reads Home either
       const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       const detail = await core.trackDetail(it, tab);
-      const acts = actions(here, extra)(lane, row), pause = !pausable(it) || acts.startsWith("Started") ? "" : started(row.key) ? "Started" : post("/pause", at, "Pause → issue");
+      const acts = actions(here, extra)(lane, row), pause = !pausable(it) ? "" : started(tapKey(row), "pause") ? (acts.startsWith("Started") ? "" : "Started") : post("/pause", { ...at, branch: it.branch }, "Pause → issue");
       const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said });
       if (!quiet) said = null;
       return { status: 200, body };
     }
     if (method === "POST" && path === "/pause") return act(async () => {
-      await A.look(); await reload(); // a run can own the worktree since the last read
+      await A.look(); const read = await reload(); // a run can own the worktree since the last read
       const row = trackOf(hereOf(form), form.get("track"))?.row, it = row?.item;
       if (!it || !pausable(it)) return gone("That track cannot be paused now.");
-      if (started(row.key)) return gone("That was started a moment ago.");
+      const no = unread(read, it.root);
+      if (no) return gone(no);
+      if (started(tapKey(row), "pause")) return gone("That was started already.");
+      const other = await moved(it, form.get("branch") ?? "");
+      if (other) return gone(other);
       try {
-        await core.openAgent(it.path, { skill: "pause" }, { on: null, track: it });
+        tapped(tapKey(row), "pause", await core.openAgent(it.path, { skill: "pause" }, { on: null, track: it })); // the key of the row's next step: for a minute, Pause and the step stop each other
         said = startedText(it.path);
-        recent.set(row.key, Date.now()); // the key of the row's next step: Pause and the step stop each other
       } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
       return home;
     }, gone);
@@ -198,13 +226,16 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
-      await A.look(); await reload(); // as /pause
+      await A.look(); const read = await reload(); // a run can own the worktree since the last read
       const here = hereOf(form), lanes = core.homeLanes(here).lanes;
       const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
       const now = row && actOf(lane, row, { here, up: A.up(), started });
       if (!now?.post) return gone("That row has no step to start now.");
       if (now.label !== form.get("step")) return gone(`This row changed. It now shows “${now.label}”. Nothing ran.`);
-      const it = row.item;
+      const it = row.item, no = unread(read, it.root);
+      if (no) return gone(no);
+      const other = it.path ? await moved(it, form.get("branch") ?? "") : null;
+      if (other) return gone(other);
       let folder, p;
       if (it.needed) { folder = it.root; p = core.openAgent(it.root, designStep(it).task, { on: null }); }
       else {
@@ -213,9 +244,8 @@ export function createApp({ core, A, auto = true, script }) {
         else { folder = s.path; p = core.openAgent(s.path, s.task, { on: null, track: it }); }
       }
       try {
-        await p;
+        tapped(tapKey(row), now.label, await p);
         said = startedText(folder);
-        recent.set(row.key, Date.now());
         await fresh(here);
       } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
       return home;
@@ -266,22 +296,22 @@ export function createApp({ core, A, auto = true, script }) {
         if (!repo) return go("/start");
         const slug = form.get("draft"), from = form.get("from");
         const key = slug ? `draft:${repo.root}:${slug}` : from === "issue" ? `issue:${repo.root}#${Number(form.get("issue"))}` : `scratch:${repo.root}:${slugify((form.get("title") ?? "").trim()) || (form.get("title") ?? "").trim()}`;
-        if (key && started(key)) return gone("That was started a moment ago.");
+        if (key && started(key)) return gone("That was started already.");
         const kinds = kindsNow(), agent = kinds.find((a) => a.key === form.get("agent")) ?? pickAgent(kinds) ?? CLAUDE;
         const dl = await core.devLoop(repo.root, null, script);
         const mode = MODES.some(([k]) => k === form.get("mode")) ? form.get("mode") : modeFor(null, dl?.fileMode ?? null);
         const sandboxed = form.get("way") === "sandboxed";
         if (sandboxed && !canStartRun({ muster: !!core.musterOf(null)?.starts, kind: kindFor(agent.key) })) return back(REFUSED);
-        const done = async (text) => {
+        const done = async (text, opened) => {
           said = { text, bad: false };
-          if (key) recent.set(key, Date.now());
+          if (key) tapped(key, "", key.startsWith("scratch:") ? null : opened); // the same title later can be other work
           await fresh({ root: repo.root, on: null });
           return go("/", { repo: repo.root });
         };
         if (slug) {
           const draft = draftOf(repo, slug);
           if (!draft) return gone("That draft is gone.");
-          if (!sandboxed) { await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null }); return done(startedText(repo.root).text); }
+          if (!sandboxed) { const opened = await core.openAgent(repo.root, draftStep(draft, mode).task, { agent, on: null }); return done(startedText(repo.root).text, opened); }
           const r = await core.draftRun({ root: repo.root, on: null, draft, agent, mode, say() {}, call });
           if (r.ok === false) return back(r.message);
           return done(r.message ?? `The run started on the branch ${r.branch}. It works by itself now, and messages you when it has a question.`);
@@ -297,8 +327,8 @@ export function createApp({ core, A, auto = true, script }) {
         const p = await core.prepareStart({ root: repo.root, on: null, base: core.snap(repo.root, null)?.base ?? "origin/main", repoName: repo.root.split("/").pop(), issue, title,
           brief: issue ? "" : (form.get("brief") ?? "").trim(), alsoIssue: !issue && form.get("also") === "on", mode, agent, way: sandboxed ? "sandboxed" : "full-access", say() {} });
         if (!p.ok) return back(p.message);
-        await core.openAgent(p.path, p.task, { agent, on: null });
-        return done(startedText(p.path).text);
+        const opened = await core.openAgent(p.path, p.task, { agent, on: null });
+        return done(startedText(p.path).text, opened);
       } catch (e) { return back(String(e?.message ?? e)); }
     }, back);
     return { status: 404, body: link("/", "Home") };

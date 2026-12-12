@@ -894,3 +894,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A new step put before the step that finishes a cut-off move (`states.carry` before `states.settle`) → the pending move of a run archived by hand was dropped and its effects never ran; a new flush step that moves a run goes after `settle`, with a flush test that has `next` set.
 - A plan that gives an end of a run the effect `close_sessions` alone → the orchestrator's pane stayed open, because it is no step's session; copy the whole end of a sibling path (`leave`, `halt`), not only its effects.
 - A read that moves to another record (the card's `archived` to the stored state) → texts in other files (`cleanup.py`, `lands.py`) went on telling the person to do the old thing, which then did nothing; with the read, search each text that tells a person how to cause it.
+## web-home-track-page-faults (PR #546, 2026-12-12)
+
+- A web Home tap checked against the repository its form names (`repo`) → Home draws rows of every repository, so the check reads the wrong one; after the row is found, use the row's own `root`.
+- An agent list that could not be read passed on as an empty list → "no agents" frees a button while its agent still works; a failed read is null, and the last list stays.

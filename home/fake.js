@@ -5,7 +5,9 @@ import { createLoader, emptyData } from "../herdr/mods/forge/load.js";
 export function fakeCore(over = {}, run = () => ({})) {
   const store = new Map(), calls = [], opened = [];
   const A = {
-    exec: async (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); const v = await run(cmd, args, opts); if (v instanceof Error) throw v; return { code: 1, stdout: "", stderr: "", ...v }; },
+    exec: async (cmd, args, opts = {}) => { calls.push({ cmd, args, opts }); const v = await run(cmd, args, opts); if (v instanceof Error) throw v;
+      if (cmd === "git" && args.includes("--show-current")) return { code: 0, stdout: core.repos.flatMap((r) => r.data.worktrees).find((w) => w.path === opts.cwd)?.branch ?? "", stderr: "", ...(v.branch != null ? { stdout: v.branch } : {}) }; // the branch the seeded data names; { branch } gives another
+      return { code: 1, stdout: "", stderr: "", ...v }; },
     cache: { get: (k) => store.get(k), set: (k, v) => { if (v === null) store.delete(k); else store.set(k, v); } },
     home: () => "/home/u",
     readText: async (path) => { throw new Error("no file " + path); },
@@ -17,7 +19,9 @@ export function fakeCore(over = {}, run = () => ({})) {
     look: async () => {},
     ...over,
   };
-  return { core: createLoader(A), A, store, calls, opened };
+  const core = createLoader(A), load = core.loadMuster.bind(core);
+  core.loadMuster = async (...a) => { await load(...a); }; // the default command fails, and Pause and the next step refuse after a failed read: a test of that gives its own loadMuster
+  return { core, A, store, calls, opened };
 }
 
 // One repository /r/forge with: a linked worktree /w/feat-x (a track with no agent: its next step is "Start"), a draft "web-home", one run that waits on a

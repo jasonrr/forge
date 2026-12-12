@@ -26,7 +26,7 @@ export function herdrApp(exec, env = {}) {
       }
       return {
         up: st?.code === 0,
-        agents,
+        agents: hc ? agents : null, // null: the terminals could not be read, which is not "no agents"
         folders: [...new Set([...here.map((t) => t.cwd), ...spaces.map((s) => s.folder)])],
         spaces,
       };
@@ -54,7 +54,7 @@ export function herdrApp(exec, env = {}) {
         ? ["do", "tab.new", "--space", space.id, "--folder", folder, ...tail]
         : ["do", "space.new", "--folder", folder, ...tail]);
       if (r.code !== 0) throw new Error((r.stderr || r.stdout || "the multiplexer refused").trim());
-      return { folder };
+      return { folder, address: (await json(r))?.terminal ?? null }; // the new agent's terminal, as look() lists it
     },
   };
 }

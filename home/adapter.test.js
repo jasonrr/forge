@@ -59,3 +59,11 @@ test("the core takes it", async () => {
   assert.deepEqual(r.repos, []);
   assert.equal(r.ready, true);
 });
+
+test("a terminal list that cannot be read keeps the last agents", async () => {
+  const a = { address: "t9", status: "working", key: "claude", cwd: "/w" }; let agents = [a];
+  const A = nodeAdapter({ env: { HOME: "/h" }, mux: { look: async () => ({ up: true, agents, folders: [], spaces: [] }) }, fs: { readText: async () => "", readdir: async () => [] } });
+  await A.look(); agents = null; await A.look(); assert.deepEqual(A.agents(null), [a]);
+  await A.folders(); assert.deepEqual(A.agents(null), [a]);
+  agents = []; await A.look(); assert.deepEqual(A.agents(null), []);
+});
