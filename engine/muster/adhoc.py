@@ -1157,8 +1157,9 @@ def caller_brief(directory):
 
 def recover(card, resend=False, adopt=False, state=None):
     """Resume a failed launch of one run. 0 once its brief is delivered; the reason on stderr otherwise. state: the
-    stored state the human names for a run that has none, or whose records do not fit the stored one; the run's block
-    (run.json blocked) is not changed."""
+    stored state the human names for a run that has none, or whose records do not fit the stored one. The block
+    (run.json blocked) follows the name: a state that is always blocked gets one if it has none, a state that is
+    never blocked loses it, any other keeps it."""
     directory = runs.run_dir(card)
     if not (directory / "run.json").is_file():
         print(f"recover {card}: no run {directory}", file=sys.stderr)
@@ -1185,6 +1186,12 @@ def recover(card, resend=False, adopt=False, state=None):
                           "only when its records do not fit the stored one, and only a state they fit")
                     return 1
                 states.write_state(card, name=state, since=time.time(), count=(now_ or {}).get("count", 0), next=None)
+                if state in states.BLOCKED:
+                    if not states.blocked(card):
+                        states.block(card, {"kind": "capability" if state == "launch-failed" else "needs_input",
+                                            "text": f"A person named this state: {state}"})
+                elif state in ("launching", "working", "deciding-merge", "finished", "revising", "dismissed"):  # never blocked
+                    states.block(card, None)
                 states.clear(card, "differs")
                 states.clear(card, "unread")
                 print(json.dumps({"card": card, "state": state}))
@@ -1224,8 +1231,7 @@ def recover(card, resend=False, adopt=False, state=None):
                 if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
                     states.move(card, "working", {"status": "ready"}, ["set_card"])
                 elif status == "blocked":
-                    states.block(card, None)
-                    core.kanban("unblock", card)
+                    effects.EFFECTS["set_card"][1](card, {"status": "ready"}, 0)
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
                 return 0
@@ -1247,8 +1253,7 @@ def recover(card, resend=False, adopt=False, state=None):
             if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
                 states.move(card, "working", {"status": "ready"}, ["set_card"])
             elif status == "blocked":
-                states.block(card, None)
-                core.kanban("unblock", card)  # once: recover never blocks again (report_failure)
+                effects.EFFECTS["set_card"][1](card, {"status": "ready"}, 0)  # once: recover never blocks again (report_failure)
     except runs.ERRORS as error:
         if step == "launch":
             step = run["launch"].get("phase") or step

@@ -49,7 +49,12 @@ def set_card(card, args, n):
             states.block(card, None)
         elif states.standing(card) == "active":
             states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
-    now = events.status(card)
+    try:
+        now = events.status(card)
+    except core.CommandError as error:
+        if status == "archived" and "no such task" in str(error):  # a card deleted by hand: nothing to archive
+            return
+        raise
     if now == status:
         return
     if status == "done":
@@ -199,15 +204,16 @@ def save_step(card, args, n):
 def close_sessions(card, args, n):
     """Close the tabs of the step's sessions that are still recorded, then clear them. A role run has one session, its
     pane: that tab is closed (a tab that is already gone is logged, not an error) and its session credential goes."""
-    from . import core, multiplexers, pi, pipeline, runs  # lazy: see the module docstring
+    from . import core, launcher, multiplexers, pi, pipeline, runs  # lazy: see the module docstring
 
     if not pipeline.exists(card):
         run = runs.load(card)
         if run.get("pane"):
             try:  # read first: only the run's own agent is closed, never a pane that is gone or that runs another agent
-                multiplexer = multiplexers.of(run.get("launch"))
+                launch = run.get("launch") or {}
+                multiplexer = multiplexers.of(launch)
                 agent = multiplexer.agent(run["pane"])
-                if agent is not None and agent.get("agent") == core.kind_of(run.get("launch")):
+                if agent is not None and launch.get("name") and launch.get("path") and launcher.is_ours(agent, launch):
                     multiplexer.close_tab(run["pane"])
             except core.CommandError as error:
                 runs.log(f"{card}: could not close pane {run['pane']}: {error}")

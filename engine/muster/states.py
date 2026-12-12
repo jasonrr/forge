@@ -296,6 +296,7 @@ def fits(state, facts):
 
 
 ACTIVE = ("launching", "working", "deciding-merge")  # the run's own steps go on
+BLOCKED = ("launch-failed", "stopped", "finished-skipped")  # always blocked: they stand so even before the block is saved
 
 
 def standing_of(name, blocked, step, revising):
@@ -305,7 +306,7 @@ def standing_of(name, blocked, step, revising):
         return None
     if name == "gone":
         return "gone"
-    if blocked:
+    if blocked or name in BLOCKED:
         return "blocked"
     if name in ACTIVE or name == "merging" and step == "build" or name == "asking" and not revising:
         return "active"

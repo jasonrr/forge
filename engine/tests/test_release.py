@@ -484,6 +484,14 @@ def test_discover_enrolls_a_finished_run_and_not_a_working_one(shipped):
     assert set(changes()) == {7}
 
 
+def test_discover_never_enrolls_a_stopped_run_with_no_block(shipped):
+    finished(shipped, "t_1", 7)
+    stored.put("t_1", "stopped")
+    shipped.merge(7, "Export CSV")
+    release.releases()
+    assert changes() == {}
+
+
 def changes():
     return {c["number"]: c for c in release.load("o/r")["changes"]}
 

@@ -23,7 +23,7 @@ def files_backend(standalone_home):
 @pytest.fixture
 def mux(monkeypatch):
     """A multiplexer that records close_tab; its pane runs the agent in mux.agent."""
-    m = types.SimpleNamespace(closed=[], agent={"agent": "claude"}, calls=0)
+    m = types.SimpleNamespace(closed=[], agent={"agent": "claude", "name": "coder", "cwd": "/wt"}, calls=0)
 
     def agent(pane):
         m.calls += 1
@@ -44,7 +44,8 @@ def status(card_):
 
 def role_run(name="working", **record):
     run = card()
-    stored.make(run, {"card": run, "pane": PANE, "worktree": "/wt", **record}, name)
+    stored.make(run, {"card": run, "pane": PANE, "worktree": "/wt", "launch": {"name": "coder", "path": "/wt"},
+                      **record}, name)
     return run
 
 
@@ -125,7 +126,9 @@ def test_a_second_archive_touches_nothing(mux, capsys, monkeypatch):
     assert mux.calls == 0 and mux.closed == []
 
 
-@pytest.mark.parametrize("agent", [{"agent": "codex"}, None])
+@pytest.mark.parametrize("agent", [
+    {"agent": "codex", "name": "coder", "cwd": "/wt"}, None,
+    {"agent": "claude", "name": "other", "cwd": "/wt"}, {"agent": "claude", "name": "coder", "cwd": "/elsewhere"}])
 def test_another_agent_in_the_pane_is_not_closed(mux, agent):
     mux.agent = agent
     run = role_run()
@@ -156,3 +159,16 @@ def test_a_flush_does_not_read_the_run_card(mux):
     core.kanban("archive", run)
     runs.flush()
     assert states.stored(run)["name"] == "working"
+
+
+def test_a_launch_with_no_name_or_path_closes_nothing(mux):
+    run = role_run(launch={})
+    assert archive(run) == 0
+    assert mux.closed == [] and states.stored(run)["name"] == "gone"
+
+
+def test_a_run_whose_card_the_board_lost_can_still_be_archived(mux, capsys):
+    run = role_run()
+    next((config.data_dir() / "cards").glob(f"*/{run}.json")).unlink()
+    assert archive(run) == 0
+    assert states.stored(run)["name"] == "gone"

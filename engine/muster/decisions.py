@@ -879,10 +879,11 @@ def _execute(rid, boot):
         return  # a second delivery of the same tap: nothing new happens
     answer = req.get("answer") or {}
     action, text = answer.get("action"), answer.get("text")
+    cancels = req["kind"] != "build" and text is None and action == "cancel"
+    if not cancels and states.standing(req["run_card"]) == "gone":  # the human archived the run: nothing here is undone by a tap
+        fail(rid, "refused: the run was archived; nothing was merged or sent")
+        return
     if req["kind"] == "build":
-        if (states.stored(req["run_card"]) or {}).get("name") == "gone":  # the human archived the run: nothing here is undone by a tap
-            fail(rid, "refused: the run was archived; nothing was merged or sent")
-            return
         if text is None and action == "nothing":
             tapped(req, "done", {"outcome": "⏸ Left open\nNothing was merged; the pull request stays open on GitHub."},
                    "finished", ("recommended",))
@@ -895,7 +896,7 @@ def _execute(rid, boot):
             _merge(req, boot)
         else:
             fail(rid, f"unknown action {action!r}")
-    elif text is None and action == "cancel":
+    elif cancels:
         transition(rid, ("answered",), "done", outcome="Not sent\nYou chose not to send it; Muster sent nothing.")
     else:
         _send(req, boot)
