@@ -929,7 +929,7 @@ test("a draft's run start: the branch its plan names, else feat/<slug>", () => {
 const NEED = { kind: "design-needed", run_card: "t_1", card: "t_2", repo: "o/r", issue: 12, title: "Add export" };
 test("design needed: only that review kind is kept, and it is a Needs-you row that hides the issue's Up-next row", () => {
   const st = runs({ api: 3, runs: [], requests: [], reviews: [NEED, { kind: "build", run_card: "t_3", card: "t_3" }, { kind: "design-needed", card: "t_4" }] }, "files");
-  assert.deepEqual(st.needed, [{ backend: "files", card: "t_2", run_card: "t_1", repo: "o/r", issue: 12, title: "Add export" }]);
+  assert.deepEqual(st.needed, [{ backend: "files", kind: "design-needed", card: "t_2", run_card: "t_1", repo: "o/r", issue: 12, title: "Add export", reason: "" }]);
   assert.deepEqual(musterView({ files: { ...st, has: [] } }).needed, st.needed);
   const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];
   const assigned = [{ repository: { name: "r", nameWithOwner: "o/r" }, number: 12, title: "Add export", url: "u", labels: [], createdAt: "2026-11-01T00:00:00Z" }];
@@ -938,6 +938,16 @@ test("design needed: only that review kind is kept, and it is a Needs-you row th
   assert.equal(g.find((x) => x.key === "planned").items.length, 0);
   assert.deepEqual(homeRow("needs", it), { key: "needed::o/r#12", lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: "#12", title: "Add export", meta: "r · needs a design before it can be built", url: "https://github.com/o/r/issues/12" });
   assert.equal(it.root, "/c/r");
+});
+test("start needed: the row says why no Sandboxed run can start, and its button starts the issue with Full access", () => {
+  const row = { kind: "start-needed", run_card: "t_9", card: "t_9", repo: "o/r", issue: 541, title: "Fix the label parser", reason: "omp cannot be shut in on Orca" };
+  const st = runs({ api: 3, runs: [], requests: [], reviews: [row] }, "files");
+  assert.deepEqual(st.needed, [{ backend: "files", kind: "start-needed", card: "t_9", run_card: "t_9", repo: "o/r", issue: 541, title: "Fix the label parser", reason: "omp cannot be shut in on Orca" }]);
+  const g = homeGroups({ repos: [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }], assigned: [], muster: { "": { runs: [], requests: [], needed: st.needed } } });
+  const [it] = g.find((x) => x.key === "needs").items;
+  assert.equal(homeRow("needs", it).meta, "r · omp cannot be shut in on Orca");
+  assert.deepEqual(designStep(it), { label: "Start it with Full access", task: { skill: "start", args: "#541 --build-with full-access" } });
+  assert.equal(designStep({ needed: { ...st.needed[0], kind: "design-needed" } }).label, "Write the design");
 });
 test("problems: a well-formed entry is kept as the engine says it, a malformed one is dropped", () => {
   const good = { card: "t_1", kind: "failing", text: "gh tick keeps failing", at: 5 };

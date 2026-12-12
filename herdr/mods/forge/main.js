@@ -449,7 +449,7 @@ export default class Forge extends View {
     const s = draftStep(d, mode);
     return { label: s.label, pick: { on, track: null }, go: (_cx, agent) => this.openAgent(root, s.task, { agent, on }) };
   }
-  designStart(it) { const s = designStep(it); return { label: s.label, pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, s.task, { agent, on: it.on }) }; } // Full access, in the main checkout: the skill starts a run for the approved design with --issue
+  designStart(it) { const s = designStep(it); return { label: s.label, pick: { on: it.on, track: null }, go: (_cx, agent) => this.openAgent(it.root, s.task, { agent, on: it.on }) }; } // Full access, in the main checkout: a design-needed row starts /forge:brainstorm, which starts a run for the approved design with --issue; a start-needed row starts the issue with /forge:start and Full access
   // A draft's button asks "Where does it work?" (in the Start dialog) only where a run can be started; elsewhere it starts as before.
   draftAct(d, root, on) {
     const ds = this.draftStart(d, root, on), agent = pickAgent(this.core.agentList(on)) ?? CLAUDE;
