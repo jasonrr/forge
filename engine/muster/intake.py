@@ -363,7 +363,7 @@ def start():
 
 
 def recover(args):
-    """Resume a failed intake launch of one card, under its current approval. 0 once its brief is delivered."""
+    """Resume the run of one card (adhoc.recover). 1 for a card with no run record."""
     start()
     with open(core.lock_path("tick"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # never beside a cron tick: both may touch the issue branch
@@ -437,7 +437,7 @@ def intake(repo, dry=False):
             before = int(time.time())
             task = json.loads(core.kanban(*card_argv(repo, issue, event, auto)[4:]))
             # The create is idempotent: an existing card comes back with its old created_at,
-            # and only a card made just now gets a pane.
+            # and only a card made just now is started.
             if task["created_at"] < before and (task.get("status") != "ready"
                                                 or (core.intake_dir() / task["id"] / "launch.json").is_file()
                                                 or waiting(task["id"])
