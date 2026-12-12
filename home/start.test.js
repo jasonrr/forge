@@ -174,3 +174,45 @@ test("two From-scratch starts with the same title start one worktree", async () 
   assert.equal(f.calls.filter((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("add")).length, 1);
   assert.ok((await page(app)).includes("That was started a moment ago."));
 });
+
+// #423: a start that fails comes back with everything the person typed and picked.
+const noWindow = { openAgent: async () => { throw new Error("no window"); } };
+const typed = { repo: "/r/forge", from: "scratch", title: 'Fix <the> "thing"', brief: "\nLine one\nLine & </textarea>", also: "on", way: "sandboxed", mode: "yolo", agent: "codex" };
+const keepsAll = (b) => {
+  assert.ok(b.includes("no window"));
+  for (const s of ['name="from" id="from-scratch" value="scratch" checked', 'name="title" value="Fix &lt;the&gt; &quot;thing&quot;"', 'name="also" checked',
+    'name="way" value="sandboxed" checked', 'name="mode" value="yolo" checked', 'value="codex" checked']) assert.ok(b.includes(s), s);
+};
+
+test("a failed start keeps the tab, the text and every choice", async () => {
+  const { app } = setup(noWindow);
+  const r = await app(POST("/start", typed));
+  assert.equal(r.status, 303);
+  const b = (await app(rq({ path: "/start", query: new URL(r.headers.location, "http://x").searchParams }))).body;
+  keepsAll(b);
+  assert.ok(b.includes('rows="5">\n\nLine one\nLine &amp; &lt;/textarea&gt;</textarea>')); // a browser drops the first line break after the tag
+});
+
+test("a failed start with a brief too long for an address answers with the form itself", async () => {
+  const { app } = setup(noWindow);
+  const brief = "é".repeat(5000), r = await app(POST("/start", { ...typed, brief }));
+  assert.equal(r.status, 200);
+  keepsAll(r.body);
+  assert.ok(r.body.includes(brief));
+  assert.ok(!(await page(app)).includes("no window")); // the form showed the line
+});
+
+test("GET /start: a value that is no choice gives the default", async () => {
+  const { app } = setup();
+  const b = (await app(GET("/start", { repo: "/r/forge", way: "x", mode: "x", agent: "x" }))).body;
+  for (const s of ['name="way" value="full-access" checked', 'name="mode" value="ask" checked', 'value="claude" checked']) assert.ok(b.includes(s), s);
+});
+
+test("GET /start draws the picked issue when it is past the first 50", async () => {
+  const { f, app } = setup();
+  const one = f.store.get(f.core.issuesKey(null, "/r/forge")).data[0];
+  f.store.set(f.core.issuesKey(null, "/r/forge"), { at: Date.now(), data: Array.from({ length: 60 }, (_, i) => ({ ...one, number: i + 1 })) });
+  const b = (await app(GET("/start", { repo: "/r/forge", from: "issue", issue: "60" }))).body;
+  assert.ok(b.includes('name="issue" value="60" checked'));
+  assert.equal(b.split('name="issue"').length - 1, 51);
+});

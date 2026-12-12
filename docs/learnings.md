@@ -751,7 +751,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 ## web-home-busy-redirect (PR #420, 2026-12-08)
 
-- A web Home redirect back to `/start` → GET /start draws the form with the repo's default way, mode and agent, so a second tap starts with choices the person did not pick; send a refused tap to `/?repo=` instead (#423 tracks the other error paths).
+- A web Home redirect back to `/start` → GET /start draws the form with the repo's default way, mode and agent, so a second tap starts with choices the person did not pick; send back every value the form sent. Until #423 was fixed, a refused tap went to `/?repo=` instead; now it goes back to its filled form.
 
 ## one-answer-who-must-act (PR #440, 2026-12-08)
 

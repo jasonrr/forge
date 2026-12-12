@@ -65,8 +65,10 @@ form.start{display:flex;flex-direction:column;align-items:stretch;gap:0;flex:1;m
 @media(max-width:520px){.dlg{inset:0;transform:none;width:auto;height:auto;border:0;border-radius:0;overflow-y:auto}.dlg .fill{flex:none}.dlg .list{max-height:45dvh}.list .opt .meta{display:none}.dense>.meta{display:none}.row.dense{padding:6px 8px}.t{white-space:normal}.bar{padding:10px 12px}.opt{flex-wrap:wrap}.opt .hint{flex-basis:100%;padding-left:21px}}
 @media(pointer:coarse){body{font-size:15px}button,.btn{height:36px;padding:0 12px;font-size:14px}.icon{width:36px;padding:0}.row.dense{min-height:44px}.meta,.sub,.ref,.cap,code{font-size:12px}.sec,.note,.said,.foot,.opt .hint{font-size:13px}input[type=text],textarea{height:36px;font-size:16px}textarea{height:auto}.pop .opt{padding:9px 10px;font-size:14px}.chip{padding:6px 10px;font-size:13px}}`;
 
-export const layout = (title, body) =>
-  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
+// The tag that loads a page again after a minute (no script). A page where the person types or ticks must not have it: the new page is empty.
+const again = (url = "") => `<meta http-equiv="refresh" content="60${url ? `;url=${esc(url)}` : ""}">`;
+export const layout = (title, body, head = "") =>
+  `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">${head}<title>${esc(title)}</title><style>${CSS}</style></head><body>${body}</body></html>`;
 // The bar at the top of every page: the title, a small line beside it, and its buttons at the right (right is HTML).
 const bar = (title, sub, right = "") => `<header class="bar"><h1>${esc(title)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}</header>`;
 const note = (text) => `<p class="note">${esc(text)}</p>`;
@@ -74,13 +76,15 @@ const out = (url, label) => (typeof url === "string" && url.startsWith("https://
 
 const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back" };
 const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
+const repoField = (repo) => `<input type="hidden" name="repo" value="${esc(repo)}">`;
 
 // One request under its row: the same things native Home shows (main.js requestBlock), as forms. Every answer is POST /answer with the request's id.
-export function requestBlock(q) {
+// repo: the repository Home shows now, so that the answer comes back to it.
+export function requestBlock(q, repo = "") {
   const head = `<div class="cap"><b>${esc(CAPTION[q.kind] ?? q.kind)}</b>${q.tool ? ` <code>${esc(q.tool)}</code>` : ""}${q.note ? ` ${esc(q.note)}` : ""}</div>`;
   const box = (inner) => `<div class="rq">${head}${inner}</div>`;
   if (q.backend === "hermes") return box(`${q.questions.map((x) => `<div class="q">${esc(x.text)}</div>`).join("")}${note("Answer in your chat channel. A question or a permission prompt can also be answered in the agent's tab.")}`);
-  const form = (inner) => `<form method="post" action="/answer">${hid(q.id)}${inner}</form>`;
+  const form = (inner) => `<form method="post" action="/answer">${hid(q.id)}${repoField(repo)}${inner}</form>`;
   const one = q.questions.length === 1;
   let main;
   if (q.kind === "permission") {
@@ -99,15 +103,15 @@ export function requestBlock(q) {
 }
 
 // A window over Home, as native Home's Start dialog is: Home sits behind it in a frame that takes no clicks, and a click beside the window goes back.
-const dialog = (title, head, sub, back, inner, right = "", cls = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`);
+const dialog = (title, head, sub, back, inner, right = "", cls = "", meta = "") => layout(title, `<iframe class="back" src="${esc(back + (back.includes("?") ? "&" : "?") + "frame=1")}" tabindex="-1" aria-hidden="true"></iframe><a class="shade" href="${esc(back)}" aria-label="Cancel"></a><div class="dlg${cls ? " " + cls : ""}"><header class="bar"><h1>${esc(head)}</h1>${sub ? `<span class="sub">${esc(sub)}</span>` : ""}<span class="grow"></span>${right}${link(back, "✕", "btn secondary")}</header>${inner}</div>`, meta);
 
 // The page that asks before an answer that cannot be taken back. Nothing has run when it is drawn.
 export const confirmPage = ({ text, action, fields, label, back }) =>
   dialog("Confirm", "Confirm", "", back, `<div class="pad"><p>${esc(text)}</p><div class="line"><span class="grow"></span>${link(back, "Cancel", "btn secondary")}${post(action, fields, label, "danger")}</div></div>`, "", "small");
 
 // Native Home opens this block with the row's Answer button. A page with no script shows it open.
-export const askUnder = (lane, row) => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q)).join("")}</div>`
-  : row.reply ? `<div class="ask"><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}"><input type="text" name="text" placeholder="message to the agent"><button>Reply</button></form></div>` : "");
+export const askUnder = (lane, row, repo = "") => (row.requests?.length ? `<div class="ask">${row.requests.map((q) => requestBlock(q, repo)).join("")}</div>`
+  : row.reply ? `<div class="ask"><form method="post" action="/reply"><input type="hidden" name="card" value="${esc(row.reply)}">${repoField(repo)}<input type="text" name="text" placeholder="message to the agent"><button>Reply</button></form></div>` : "");
 
 function rowHtml(view, lane, row) {
   const acts = `<span class="acts">${view.actions ? view.actions(lane, row) : ""}${out(row.url, row.urlLabel ?? "Open on GitHub")}</span>`, under = view.under ? view.under(lane, row) : "";
@@ -144,7 +148,7 @@ const pick = ([k, label, text], name, on) => radio(name, k, k === on, `<span cla
 
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
 export function startPage(view) {
-  const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [] } = view;
+  const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {} } = view; // typed: what a start that failed sent
   if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `${saidLine(said)}<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
   const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
@@ -152,13 +156,13 @@ export function startPage(view) {
   else {
     // The search is its own GET form: its field and button sit inside the POST form and name it with form="sf".
     search = `<form id="sf" method="get" action="/start">${hid("repo", repo.root)}</form>`;
-    const fromIssue = !!picked || !!issues?.length || !!q, now = Date.now(); // a search with no match stays on its tab
+    const fromIssue = typed.from ? typed.from === "issue" : !!picked || !!issues?.length || !!q, now = Date.now(); // a search with no match stays on its tab
     const tab = (v, on) => `<input class="tabr" type="radio" name="from" id="from-${v}" value="${v}"${on ? " checked" : ""}>`;
     const list = issues === null ? note("gh unavailable — the backlog may be stale") : !issues.length ? note("no open issues") : issues.map((i) => radio("issue", i.number, i.number === picked, `<span class="ref">#${esc(i.number)}</span><span class="t"><b>${esc(i.title)}</b></span><span class="meta">${esc(backlogRow(i, now).meta)}</span>`)).join("");
     what = `${tab("issue", fromIssue)}${tab("scratch", !fromIssue)}<div class="tabs"><label for="from-issue">From an issue</label><label for="from-scratch">From scratch</label></div>
 <div class="p-issue fill"><div class="line pad2"><input type="text" name="q" form="sf" value="${esc(q)}" placeholder="search issues"><button class="secondary" form="sf">Search</button></div><div class="list fill">${list}</div></div>
-<div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5"></textarea>
-<label class="opt"><input type="checkbox" name="also"> Also open an issue so it shows in the backlog if this stalls</label></div>`;
+<div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" value="${esc(typed.title)}"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5">\n${esc(typed.brief)}</textarea>
+<label class="opt"><input type="checkbox" name="also"${typed.also === "on" ? " checked" : ""}> Also open an issue so it shows in the backlog if this stalls</label></div>`;
   }
   const ways = WAYS.filter(([k]) => k !== "sandboxed" || offer).map((w) => pick(w, "way", way)).join("");
   const modes = MODES.map((m) => pick(m, "mode", mode)).join("");
@@ -168,7 +172,8 @@ export function startPage(view) {
 }
 
 // The Backlog view: every open issue of one repository, with search, label chips and Start.
-export function backlogPage({ here, issues, shown, picked, q, up, now, stale = false }) {
+// find: the page with the search box, which must not load itself again. The plain page has a link to it in place of the box.
+export function backlogPage({ here, issues, shown, picked, q, up, now, stale = false, find = false }) {
   const name = here.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`;
   const href = (labels) => "/backlog?" + [["repo", here.root], ...(q ? [["q", q]] : []), ...labels.map((l) => ["label", l])].map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join("&");
   const chips = labelCounts(issues).map(([n, c]) => link(href(picked.includes(n) ? picked.filter((p) => p !== n) : [...picked, n]), `${n} ${c}`, picked.includes(n) ? "chip on" : "chip")).join(" ");
@@ -179,9 +184,9 @@ export function backlogPage({ here, issues, shown, picked, q, up, now, stale = f
     return `<div class="row">${ref}<span class="two"><span class="t">${esc(r.title)}</span><span class="meta">${esc(r.meta)}</span></span><span class="acts">${start}</span></div>`;
   }).join("");
   const empty = !issues.length ? note("No open issues.") : !shown.length ? note("No issue matches.") : "";
-  const search = `<form method="get" action="/backlog" style="flex:0 1 300px;min-width:140px">${hid("repo", here.root)}${picked.map((l) => hid("label", l)).join("")}<input type="text" name="q" value="${esc(q)}" placeholder="search issues"><button class="secondary">Search</button></form>`;
+  const search = !find ? link(href(picked) + "&find=1", q ? `Search: ${q}` : "Search", "btn secondary") : `<form method="get" action="/backlog" style="flex:0 1 300px;min-width:140px">${hid("repo", here.root)}${picked.map((l) => hid("label", l)).join("")}<input type="text" name="q" value="${esc(q)}" placeholder="search issues" autofocus><button class="secondary">Search</button></form>`;
   return dialog(`Backlog · ${name}`, "Backlog", name, "/?repo=" + encodeURIComponent(here.root), `
-${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${rows}${empty}</main>`, search, "wide");
+${chips ? `<div class="chips"><span class="caps">LABELS</span>${chips}</div>` : ""}<main class="bl list fill" style="padding-top:8px">${stale ? note("gh unavailable — the backlog may be stale") : ""}${rows}${empty}</main>`, search, "wide", find ? "" : again());
 }
 
 export function homePage(view) {
@@ -197,5 +202,6 @@ export function homePage(view) {
     ...view.lanes.map((lane) => laneHtml(view, lane)),
     "</main>",
   ];
-  return layout("Forge", body.join(""));
+  const html = body.join(""), fields = /<textarea|<input type="(?:text|radio|checkbox)"/.test(html);
+  return layout("Forge", html, view.framed || fields ? "" : again("/?" + (here ? `repo=${encodeURIComponent(here.root)}&` : "") + "auto=1"));
 }

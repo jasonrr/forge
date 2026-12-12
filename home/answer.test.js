@@ -36,7 +36,7 @@ test("a merge asks first, then runs once", async () => {
   assert.equal(r.status, 200);
   assert.ok(r.body.includes("Merge now, as it stands? Nothing is deployed."));
   assert.equal(musters(f).length, 0);
-  const r2 = await app(POST("/answer", "id=rq1&pick=Merge&confirmed=1"));
+  const r2 = await app(POST("/answer", hidden(r.body, "/answer")));
   assert.equal(r2.status, 303);
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", "--choice=Merge"]]);
   assert.ok((await app(rq())).body.includes("Merged."));
@@ -134,7 +134,7 @@ test("a q0 Merge asks first, then runs with every choice", async () => {
   assert.ok(r.body.includes("Merge now, as it stands?"));
   assert.ok(r.body.includes('name="q0" value="Merge"') && r.body.includes('name="q0" value="Send back"'));
   assert.equal(musters(f).length, 0);
-  await app(POST("/answer", "id=rq1&q0=Merge&q0=Send back&confirmed=1"));
+  await app(POST("/answer", hidden(r.body, "/answer")));
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", '--choice=["Merge","Send back"]']]);
 });
 
@@ -145,6 +145,90 @@ test("a hand-made q0 Release now asks first", async () => {
   assert.equal(r.status, 200);
   assert.ok(r.body.includes("Release now? This moves production"));
   assert.equal(musters(f).length, 0);
-  await app(POST("/answer", "id=rq3&q0=Release now&confirmed=1"));
+  await app(POST("/answer", hidden(r.body, "/answer")));
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq3", "--choice=Release now"]]);
+});
+
+// #422: an answer, Archive and Cancel go back to the repository Home showed.
+const HOME = "/?repo=%2Fr%2Fforge";
+// The hidden fields of the first form that posts to `action`, as a browser sends them.
+const hidden = (html, action) => {
+  const form = html.split(`<form method="post" action="${action}">`)[1].split("</form>")[0], un = (s) => s.replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+  return new URLSearchParams([...form.matchAll(/<input type="hidden" name="([^"]*)" value="([^"]*)">/g)].map((m) => [un(m[1]), un(m[2])]));
+};
+const plus = (fields, more) => { const p = new URLSearchParams(fields); for (const [k, v] of Object.entries(more)) p.set(k, v); return p; };
+
+test("an answer keeps its repository: sent, refused, cancelled and confirmed", async () => {
+  const { f, app } = setup();
+  const fields = hidden((await app(rq())).body, "/answer");
+  assert.equal(fields.get("repo"), "/r/forge");
+  assert.equal((await app(POST("/answer", plus(fields, { pick: "Send back" })))).headers.location, HOME);
+  assert.equal((await app(POST("/answer", plus(fields, { pick: "Nope" })))).headers.location, HOME);
+  const ask = (await app(POST("/answer", plus(fields, { pick: "Merge" })))).body;
+  assert.ok(ask.includes(`<a class="shade" href="${HOME}"`) && ask.includes(`<a href="${HOME}" class="btn secondary">Cancel</a>`));
+  assert.equal((await app(POST("/answer", hidden(ask, "/answer")))).headers.location, HOME);
+  assert.equal(musters(f).length, 2);
+});
+
+test("Archive keeps its repository: refused, cancelled and confirmed", async () => {
+  const { app } = setup();
+  const fields = hidden((await app(rq())).body, "/archive");
+  assert.equal((await app(POST("/archive", plus(fields, { card: "nope" })))).headers.location, HOME);
+  const ask = (await app(POST("/archive", fields))).body;
+  assert.ok(ask.includes(`<a class="shade" href="${HOME}"`) && ask.includes(`<a href="${HOME}" class="btn secondary">Cancel</a>`));
+  assert.equal((await app(POST("/archive", hidden(ask, "/archive")))).headers.location, HOME);
+});
+
+// #367: a yes counts only for the request the confirm page showed.
+const release = (n, over = {}) => ({ id: "rq3", kind: "release", backend: "files", questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]],
+  release: { branch: "production", changes: Array.from({ length: n }, (_, i) => ({ number: i + 1, sha: "s" + i })) }, ...over });
+
+test("a confirmed answer to a request that changed asks again and runs nothing", async () => {
+  for (const changed of [release(3), release(2, { questions: [{ text: "Release? A check failed." }] }), release(2, { choices: [["Release now", "Later"]] })]) {
+    const { f, app } = setup();
+    setReq(f, release(2));
+    const first = hidden((await app(POST("/answer", "id=rq3&pick=Release now"))).body, "/answer");
+    setReq(f, changed);
+    const r = await app(POST("/answer", first));
+    assert.equal(r.status, 200);
+    assert.ok(r.body.includes(`This request changed. Nothing ran yet. Release now? This moves production and starts the deploy. It releases ${changed.release.changes.length} changes.`));
+    assert.equal(musters(f).length, 0);
+    await app(POST("/answer", hidden(r.body, "/answer")));
+    assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq3", "--choice=Release now"]]);
+  }
+});
+
+test("a confirmed answer runs nothing when the changed request needs no confirm", async () => {
+  const { f, app } = setup();
+  setReq(f, release(2));
+  const fields = hidden((await app(POST("/answer", "id=rq3&pick=Release now"))).body, "/answer");
+  setReq(f, release(2, { release: null }));
+  assert.equal((await app(POST("/answer", fields))).status, 303);
+  assert.equal(musters(f).length, 0);
+  assert.ok((await app(rq())).body.includes("That request changed. Nothing ran. Read it again, then answer."));
+});
+
+test("a Merge whose checks changed after the confirm page asks again, with the checks of now", async () => {
+  // The engine's newest status. The server has not read it yet when the person taps yes: nobody had Home open.
+  let checks = { head: "abc", result: "passed", at: 1 };
+  const status = () => JSON.stringify({ api: 3, runs: [{ card: "c1", repo: "o/forge", clone: "/r/forge", branch: "feat/labels", base: "main", state: "reviewed" }],
+    requests: [{ id: "rq1", kind: "build", run_card: "c1", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], checks, release: null }] });
+  const { f, app } = setup((cmd) => (cmd === "muster" ? { code: 0, stdout: "Merged." } : cmd === "sh" ? { code: 0, stdout: `@@files 0\n${status()}\n` } : {}));
+  await f.core.loadMuster(null, { changed() {} }, true);
+  const ask = (await app(POST("/answer", "id=rq1&pick=Merge"))).body;
+  assert.ok(ask.includes("Merge now, as it stands? Nothing is deployed. Checks: passed."));
+  checks = { head: "abc", result: "the check lint did not pass", at: 2 };
+  const r = await app(POST("/answer", hidden(ask, "/answer")));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("This request changed. Nothing ran yet. Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass."));
+  assert.equal(musters(f).length, 0);
+  checks = { ...checks, at: 3 }; // a new reading that says the same is no change
+  assert.equal((await app(POST("/answer", hidden(r.body, "/answer")))).status, 303);
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "rq1", "--choice=Merge"]]);
+});
+
+test("a hand-made confirmed=1 asks, it does not run", async () => {
+  const { f, app } = setup();
+  assert.equal((await app(POST("/answer", "id=rq1&pick=Merge&confirmed=1"))).status, 200);
+  assert.equal(musters(f).length, 0);
 });

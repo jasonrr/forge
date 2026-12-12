@@ -1,11 +1,12 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ } from "./page.js";
-import { answerArgv, replyArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
+import { answerArgv, replyArgv, confirmOf, isMerge, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+  MODES, WAYS, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -57,33 +58,37 @@ export function createApp({ core, A, auto = true, script }) {
   };
   const fresh = async (here) => { if (core.refreshing) await pending; await refresh(here); };
   // One action at a time (native Home's busy and launching flags): a double tap must not answer twice or start two agents.
-  const act = async (fn, back = go("/")) => {
-    if (busy) { said = { text: "Another action is running. Wait, then try again.", bad: true }; return back; }
+  // refuse(text): the answer to a tap that comes while another action runs.
+  const act = async (fn, refuse) => {
+    if (busy) return refuse("Another action is running. Wait, then try again.");
     busy = true; try { return await fn(); } finally { busy = false; }
   };
   const actions = (here) => (lane, row) => {
     const a = actOf(lane, row, { here, up: A.up(), started });
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, a.fields, a.label);
-    return step + (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card }, "Archive") : "");
+    return step + (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card, repo: here?.root ?? "" }, "Archive") : "");
   };
   const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it from your chat channel, or at the multiplexer.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
-  const gone = (text) => { said = { text, bad: true }; return go("/"); };
   const reload = () => core.loadMuster(null, call, true);
   // ponytail: one `said` line for every browser; with two devices open, the device that loads first shows it. Per-device lines when that hurts.
   return async function app(req) {
     const { method, path, query, form } = req;
+    // The server keeps no page state: each form sends the repository it was drawn for, and each way back to Home (a redirect, Cancel) names it again.
+    const home = go("/", { repo: form.get("repo") ?? query.get("repo") });
+    const gone = (text) => { said = { text, bad: true }; return home; };
     if (method === "GET" && path === "/") {
       await A.look();
       let here = hereOf(query);
-      const framed = query.get("frame") === "1"; // Home behind a window (page.js dialog): nobody reads it, so it must not use up the one-time line
+      // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
+      const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       if (auto && Date.now() - last > GH_TTL) refresh(here);
       if (auto && !core.loaded) { await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]); here = hereOf(query); }
       core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: askUnder, here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: framed ? null : said });
-      if (!framed) said = null;
+      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: quiet ? null : said });
+      if (!quiet) said = null;
       return { status: 200, body };
     }
     if (method === "POST" && path === "/refresh") return act(async () => {
@@ -91,9 +96,10 @@ export function createApp({ core, A, auto = true, script }) {
       core.force = true;
       await refresh(here);
       if (core.force) await refresh(here);
-      return go("/", { repo: form.get("repo") });
-    }, go("/", { repo: form.get("repo") }));
+      return home;
+    }, gone);
     if (method === "POST" && path === "/answer") return act(async () => {
+      if (form.has("confirmed")) await reload(); // the confirm page can be open for long: compare its yes with the engine's words of now, not with the last read
       const q = (core.musterOf(null)?.requests ?? []).find((x) => x.id === form.get("id"));
       if (!q) return gone("That request is gone: it was answered or it ended.");
       if (q.backend !== "files") return gone("Answer in your chat channel.");
@@ -108,9 +114,14 @@ export function createApp({ core, A, auto = true, script }) {
         const rows = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows);
         const run = rows.find((r) => (r.requests ?? []).some((x) => x.id === q.id))?.run ?? null;
         const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), run));
-        if (label != null && form.get("confirmed") !== "1") {
-          const fields = { id: q.id, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: "1" };
-          return { status: 200, body: confirmPage({ text: confirmOf(q, q.choices[0].indexOf(label), run), action: "/answer", fields, label, back: "/" }) };
+        // The confirm page sends back a digest of what it asked about: a yes counts only for that. A request that changed since is asked again, or runs nothing.
+        const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
+        const text = label == null ? null : confirmOf(q, j, run) + checks, yes = form.get("confirmed");
+        const now = createHash("sha1").update(JSON.stringify([text, q.questions, q.choices, q.release ?? null])).digest("hex");
+        if (yes !== null && yes !== now && text === null) return gone("That request changed. Nothing ran. Read it again, then answer.");
+        if (text !== null && yes !== now) {
+          const fields = { id: q.id, repo: form.get("repo") ?? "", ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: now };
+          return { status: 200, body: confirmPage({ text: yes === null ? text : `This request changed. Nothing ran yet. ${text}`, action: "/answer", fields, label, back: home.headers.location }) };
         }
       }
       const a = answerArgv(q, input);
@@ -120,8 +131,8 @@ export function createApp({ core, A, auto = true, script }) {
         const r = await A.exec(cmd, args, { on: null, timeout: 120000 });
         said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, bad: r.code !== 0 };
       } catch (e) { said = { text: `The answer could not be sent: ${e?.message ?? e}`, bad: true }; } finally { await reload(); }
-      return go("/");
-    });
+      return home;
+    }, gone);
     if (method === "POST" && path === "/reply") return act(async () => {
       const run = (core.musterOf(null)?.runs ?? []).find((r) => r.card === form.get("card"));
       if (!run || !run.reply || run.backend !== "files") return gone("A reply cannot be sent to that run now.");
@@ -132,20 +143,20 @@ export function createApp({ core, A, auto = true, script }) {
         const r = await A.exec(cmd, args, { on: null, timeout: 60000 });
         said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, bad: r.code !== 0 };
       } catch (e) { said = { text: `The reply could not be sent: ${e?.message ?? e}`, bad: true }; } finally { await reload(); }
-      return go("/");
-    });
+      return home;
+    }, gone);
     if (method === "POST" && path === "/archive") return act(async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
       if (!row) return gone("That run cannot be archived now.");
-      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, confirmed: "1" }, label: "Archive", back: "/" }) };
+      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", confirmed: "1" }, label: "Archive", back: home.headers.location }) };
       const [cmd, args] = musterCmd("files", archiveArgv(row.item.run));
       try {
         const r = await A.exec(cmd, args, { on: null, timeout: 30000 });
         if (r.code !== 0) said = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true };
       } catch (e) { said = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
       await reload();
-      return go("/");
-    });
+      return home;
+    }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
       await A.look();
       const here = hereOf(form), lanes = core.homeLanes(here).lanes;
@@ -167,8 +178,8 @@ export function createApp({ core, A, auto = true, script }) {
         recent.set(row.key, Date.now());
         await fresh(here);
       } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
-      return go("/", { repo: form.get("repo") });
-    }, go("/", { repo: form.get("repo") }));
+      return home;
+    }, gone);
     if (method === "GET" && path === "/backlog") {
       await A.look();
       const here = hereOf(query);
@@ -176,13 +187,15 @@ export function createApp({ core, A, auto = true, script }) {
       let all = A.cache.get(core.issuesKey(null, here.root))?.data;
       if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
       const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
-      const body = backlogPage({ here, issues, shown: withLabels(issues, picked).filter((i) => matchQ(i, q)), picked, q, up: A.up(), now: Date.now(), stale: !all });
+      const body = backlogPage({ here, issues, shown: withLabels(issues, picked).filter((i) => matchQ(i, q)), picked, q, up: A.up(), now: Date.now(), stale: !all, find: query.get("find") === "1" });
       return { status: 200, body };
     }
     if (method === "GET" && path === "/start") {
       const repo = repoOf(query);
       if (!repo) { const body = startPage({ repos: core.repos, said }); said = null; return { status: 200, body }; }
-      const kinds = kindsNow(), def = pickAgent(kinds) ?? CLAUDE;
+      // A start that failed comes back here with what the person typed and picked (POST /start's back). A value that is not a choice gives the default.
+      const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null);
+      const kinds = kindsNow(), def = kinds.find((a) => a.key === sent.agent) ?? pickAgent(kinds) ?? CLAUDE;
       const dl = await core.devLoop(repo.root, null, script);
       const muster = !!core.musterOf(null)?.starts, offer = kinds.some((a) => canStartRun({ muster, kind: kindFor(a.key) }));
       let draft = null, issues = null;
@@ -192,14 +205,21 @@ export function createApp({ core, A, auto = true, script }) {
         let all = A.cache.get(core.issuesKey(null, repo.root))?.data;
         if (all === undefined) all = await core.loadIssues(repo.root, null);
         issues = all ? all.filter((i) => matchQ(i, q)).slice(0, 50) : null;
+        const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
+        if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
       }
-      const body = startPage({ repo, draft, issues, q, picked: Number(query.get("issue")) || null, kinds, def, offer,
-        way: offer ? wayOf(null, dl?.buildWith ?? null) : "full-access", mode: modeFor(null, dl?.fileMode ?? null), said });
+      const body = startPage({ repo, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent,
+        way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), said });
       said = null;
       return { status: 200, body };
     }
+    // Back to the form with every value the person sent. Node refuses an address near 16 KB (431), so a long brief is answered with the form itself, not a redirect.
+    const back = (text) => {
+      said = { text, bad: true };
+      const r = go("/start", Object.fromEntries(form));
+      return r.headers.location.length > MAX_LINK ? app({ ...req, method: "GET", query: form }) : r;
+    };
     if (method === "POST" && path === "/start") return act(async () => {
-      const back = (text) => { said = { text, bad: true }; return go("/start", { repo: form.get("repo"), issue: form.get("issue"), draft: form.get("draft") }); };
       try {
         await A.look();
         const repo = repoOf(form);
@@ -240,12 +260,12 @@ export function createApp({ core, A, auto = true, script }) {
         await core.openAgent(p.path, p.task, { agent, on: null });
         return done(startedText(p.path).text);
       } catch (e) { return back(String(e?.message ?? e)); }
-    }, go("/", { repo: form.get("repo") })); // not back to /start: that form would come back with its default choices, and a second tap would start with them
+    }, back);
     return { status: 404, body: link("/", "Home") };
   };
 }
 
-const MAX_BODY = 65536;
+const MAX_BODY = 65536, MAX_LINK = 8000;
 
 function handler(app, opts) {
   return async (request, response) => {

@@ -556,6 +556,10 @@ test("runs: a status fixture as plain data, tagged with its backend; another API
   const bad = runs(fx("status/unknown-api.json"), "files");
   assert.equal(bad.ok, false); assert.match(bad.error, /surface API 4.*update forge/);
 });
+test("runs: a request keeps what its checks said, without the time of the reading", () => {
+  const of = (checks) => runs({ api: 3, runs: [], requests: [{ id: "r1", run_card: "t_1", checks }] }, "files").requests[0].checks;
+  assert.deepEqual([{ head: "a", result: "running", at: 5 }, null, undefined, "x"].map(of), ["running", null, null, null]);
+});
 test("runs: a raw progress key is cut to its word, an archived run is dropped, only an explicit locked_in is shut in, a blocked card gives its run the reason, garbage is refused", () => {
   const run = { card: "t_1", repo: "me/r", clone: "/r", branch: "feat/x", state: "waiting:1:1764424920", text: "Your decision: question" };
   const s = runs({ api: 3, runs: [run, { ...run, card: "t_2", state: "archived" }, { branch: "feat/y" }, { ...run, card: "t_3", locked_in: true, role: "debugger" }], requests: [{ id: "a".repeat(16) }], blocked: [{ card: "t_3", reason: "launch failed at pane: no window" }] }, "files");
