@@ -86,6 +86,14 @@ def make_request(card, args, n):
 
 
 @effect("checked")
+def end_reviews(card, args, n):
+    """Archive the run's review cards, but those of the commit args["keep"] when given (cards.end_reviews)."""
+    from . import cards  # lazy: see the module docstring
+
+    cards.end_reviews(card, args.get("keep"))
+
+
+@effect("checked")
 def note_merged(card, args, n):
     """A pull request merged outside muster, recorded where states.build_fact reads it: each open or answered build
     request ends stale, then a done build request (id decisions.move_rid, so a replay finds it) says merged. Its
