@@ -876,3 +876,4 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A plan that names a test table by line number, read before any task ran → after the first task no number holds and the coder picks by name; write the test name first and leave the numbers out.
 - A deletion plan that lists the places to change in one file → the branches in sibling files that the deletion makes unreachable (`conflicts.unrest`, `recover` of an old record, `launcher.other_prompt_since`) stay behind; end each deletion task with a search for arms that test the deleted fact.
 - Two tables marked tests DELETE that also proved kept behaviour (a cut preview, a settle that breaks) → for each deleted test, name the kept line it runs, or port it.
+- A task that deletes a fallback and verifies with the test files it names → three other files fed the same fallback and failed only in the full suite; give a deletion task the full suite as its Verify.
