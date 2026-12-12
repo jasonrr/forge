@@ -2293,6 +2293,19 @@ def test_a_run_with_no_topic_gets_the_same_handoff_and_its_saved_approvals_end(w
     assert "t_1: work resolved, PR #16 merged; activation" in capsys.readouterr().out
 
 
+def test_a_merge_by_hand_ends_the_review_card_of_a_run_with_no_stored_state(world, monkeypatch):
+    """Such a run makes no move to merged, so the pass that resolves it ends the card (#434)."""
+    import muster.hermes_private as hermes_private
+
+    without_topic(world)
+    world.cards["t_review"] = {"status": "done", "comments": []}
+    keys = {"t_review": "review:t_1:h2"}
+    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [
+        (card, card, c["status"], keys.get(card), None) for card, c in world.cards.items() if c["status"] != "archived"])
+    assert main(["--dry-run"]) == 0 and world.cards["t_review"]["status"] == "done"
+    assert main([]) == 0 and world.cards["t_review"]["status"] == "archived" and world.cards["t_1"]["status"] == "done"
+
+
 def test_a_run_with_no_topic_waits_for_its_release(world, monkeypatch, capsys):
     from muster import progress, release
     without_topic(world)

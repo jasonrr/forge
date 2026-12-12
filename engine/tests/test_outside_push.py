@@ -97,7 +97,7 @@ def test_a_second_push_after_the_recommendation_is_re_reviewed_too(outside):
     decisions.create("build", CARD, head=first)
     push(outside, "again")
     runs.flush()
-    assert review_cards(board) == {"t_wait1": "done", "t_wait2": "done"}
+    assert review_cards(board) == {"t_wait1": "archived", "t_wait2": "done"}  # the older commit's card ended (#434)
 
 
 def test_no_new_push_reads_neither_the_board_nor_the_pull_request(outside):

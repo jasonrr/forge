@@ -17,6 +17,7 @@ import muster.claude as claude
 import muster.config as config
 import muster.core as core
 import muster.events as events
+import muster.hermes_private as hermes_private
 import muster.intake as intake
 import muster.launcher as launcher
 import muster.multiplexers as multiplexers
@@ -122,7 +123,14 @@ def board(tmp_path, monkeypatch):
         cards[card] = {"block": "blocked", "archive": "archived", "complete": "done", "unblock": "ready"}[verb]
         return ""
     monkeypatch.setattr(core, "run", fake_run)
+    monkeypatch.setattr(hermes_private, "task_rows", lambda db: board_rows(state))
     return state
+
+
+def board_rows(state):
+    """hermes_private.task_rows over the fake board: (id, title, status, key, block kind) of each card not archived."""
+    keys = {card: key for key, card in state["keys"].items()}
+    return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items() if s != "archived"]
 
 
 @pytest.fixture
@@ -1189,7 +1197,7 @@ def test_two_send_back_cycles_make_two_cards_with_two_keys(revised, monkeypatch)
     fire(monkeypatch, "stop")
     keys = [c[c.index("--idempotency-key") + 1] for c in calls(revised, "create")]
     assert keys == [f"review:{CARD}:abc", f"review:{CARD}:def"]
-    assert review_cards(revised) == {"t_wait1": "done", "t_wait2": "done"}
+    assert review_cards(revised) == {"t_wait1": "archived", "t_wait2": "done"}  # the older commit's card ended (#434)
     assert "cycle 3" in calls(revised, "create")[1][calls(revised, "create")[1].index("--body") + 1]
 
 

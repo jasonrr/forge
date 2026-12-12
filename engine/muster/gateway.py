@@ -35,6 +35,7 @@ class State:
         self.edit_failed = set()
         self.swept = False
         self.vetted = {}  # build or feedback request id -> clock() of the last read of its pull request
+        self.advice = {}  # build request id -> the check reading its card was shown with (decisions.held_off)
         self.covered = set()  # (run_card, proposal) of each open design review: it stands in for that approval question
         self.final = set()  # run cards whose status message is final: never read again this boot
 
@@ -279,6 +280,23 @@ async def offer(req):
     await presented(rid, messages, sent["failure"])
 
 
+async def readvise(req):
+    """A build card already posted says "recommends merging" after its checks failed, or not to merge after they passed:
+    shown again when that reading changed (#437). What it was shown with is kept in memory only, so a restart shows it
+    once more. Only on a channel whose prompts outlive an edit; Telegram's status message says it there."""
+    if req["kind"] != "build" or not CHANNEL.durable_prompts:
+        return
+    rid, why = req["id"], await asyncio.to_thread(decisions.held_off, req)
+    if rid in S.advice and S.advice[rid] == why:
+        return  # shown already
+    req = await asyncio.to_thread(decisions.load, rid)  # again: a tap during the read of GitHub must not get its buttons back
+    if req["status"] != "open":
+        return
+    if (req.get("presented") or {}).get("messages") and not await CHANNEL.refresh(req):
+        return  # refused: the next read of its checks tries again
+    S.advice[rid] = why
+
+
 def pinned(req):
     return json.dumps(req.get("proposal"), sort_keys=True)
 
@@ -319,6 +337,7 @@ async def obsolete(req):
     S.vetted[rid] = shared.clock()
     why = await asyncio.to_thread(decisions.obsolete, req)
     if not why:
+        await readvise(req)  # the checks were read just now
         return False
     await asyncio.to_thread(decisions.transition, rid, ("open",), "stale", outcome=f"Not shown: {why}")
     CHANNEL.release(rid)

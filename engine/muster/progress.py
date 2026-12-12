@@ -348,6 +348,7 @@ def told(got, run_card, now, waits, m, read, rel, who):
     """(key, text, final) for a run the state table places (states.check's tuple `got`): its words follow the table's
     state and who acts, not file times. A pair the table lacks gets the state's name and its one-line reason."""
     from . import (
+        decisions,  # lazy: decisions imports progress
         release,  # lazy: release imports decisions, which imports progress
         states,  # lazy: states imports this module's neighbours
     )
@@ -365,6 +366,8 @@ def told(got, run_card, now, waits, m, read, rel, who):
     req = build_request(run_card)
     rec = (req or {}).get("recommended")
     c, tail = checks_tail(req, now)
+    if req and decisions.held_off(req):
+        rec = decisions.NOT_YET  # shown only: the saved advice stays (decisions.advised)
     reviewed = (f" · reviewed: {rec}" if rec else "") + tail
     if actor == "human" and decision and state in HELD_BY_OTHERS:
         return f"{state}:{len(waits)}:{first}", decision, False

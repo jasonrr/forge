@@ -585,6 +585,9 @@ def start(card, run):
     return {**run, "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
 
 
+ENDS_REVIEWS = ("merged", "gone")  # a move to one of these ends every review card of the run: nothing is left to review (#434)
+
+
 def legal(name, to):
     return any(row[:2] in ((name, to), ("any", to)) for row in MOVES) or (name, to) in DIFFERS_MOVES
 
@@ -595,6 +598,8 @@ def move(card, to, args=None, effects=(), wait=0):
     no stored state (its effects ran, nothing recorded). Raises launcher.LaunchFailure when the lock stays busy."""
     from . import runs  # lazy: see told_path
 
+    if to in ENDS_REVIEWS:  # here, not in each caller: one that names no effect ends them too, and a run with no stored state
+        effects = [*effects, "end_reviews"]
     if not (runs.run_dir(card) / "run.json").is_file():  # no lock: launch_lock would make the folder
         for name in effects:
             EFFECTS[name][1](card, args or {}, 0)

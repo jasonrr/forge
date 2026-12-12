@@ -119,6 +119,28 @@ def says(cid, name, row_actor, facts):
     SEEN.add((name, actor))
 
 
+@pytest.fixture(autouse=True)
+def an_old_review_card(request, monkeypatch):
+    """Every walk into a state of states.ENDS_REVIEWS takes a review card of an older commit along: it is on the board just
+    before the move, and archived after it."""
+    if "board" not in request.fixturenames:
+        yield
+        return
+    board_, real, made = request.getfixturevalue("board"), states.move, {}
+
+    def move(card, to, *a, **k):
+        if to in states.ENDS_REVIEWS and card not in made and (states.stored(card) or {}).get("name") != to:
+            made[card] = board_["keys"][f"review:{card}:old"] = f"t_old{len(made)}"
+            board_["cards"][made[card]] = "done"
+        return real(card, to, *a, **k)
+    monkeypatch.setattr(states, "move", move)
+    yield
+    if any(name == request.node.name and b in states.ENDS_REVIEWS for (_, b), name in WALKED.items()):
+        assert made, "the walk made no move that ends review cards"
+    for card, old in made.items():
+        assert board_["cards"][old] == "archived", (card, states.stored(card))
+
+
 def test_every_move_is_walked():
     import re
 
@@ -828,12 +850,10 @@ RUN_DEPLOY = {"repo": "o/r", "branch": "production", "sha": "c1"}
 @pytest.fixture
 def rship(ship, clone, monkeypatch):
     """ship, in a repo that deploys from production and asks before releasing. The run's card is the only run the release
-    pass knows (the board's list of done cards, status.cards, is the fake's); GitHub is FakeGh."""
+    pass knows; GitHub is FakeGh."""
     monkeypatch.setitem(config.settings, "repos", [f"o/r={clone['path']}"])
     monkeypatch.setitem(config.settings, "deploy_branch", ["o/r=production"])
     monkeypatch.setitem(config.settings, "live_check", [f"o/r={CHECK}"])
-    cards = ship["board"]["cards"]
-    monkeypatch.setattr(status, "cards", lambda: [{"id": c, "status": s} for c, s in cards.items() if s != "archived"])
     monkeypatch.setattr(launcher, "base_of", lambda clone, configured=None: ("main", None))
     return ship
 
@@ -924,7 +944,7 @@ def next_merge(p, monkeypatch):
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records, real_cards = status.records, status.cards
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
-    monkeypatch.setattr(status, "cards", lambda: [*real_cards(), {"id": "t_fix", "status": "done"}])
+    monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
     p["gh"].merge(2, "Fix it")
@@ -1047,7 +1067,7 @@ def test_not_live_to_live(rship, tmp_path, monkeypatch):
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records, real_cards = status.records, status.cards
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
-    monkeypatch.setattr(status, "cards", lambda: [*real_cards(), {"id": "t_fix", "status": "done"}])
+    monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
     rship["gh"].merge(2, "Fix it")

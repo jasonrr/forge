@@ -14,6 +14,7 @@ tests/test_channels.py is its test):
 - `async present(req, meta, questions) -> Sent`: post only the question indexes given.
 - `async present_approval(req, meta) -> Sent`. `Sent = {"messages": {str(n): [new ids]}, "failure": str | None}`.
 - `async outcome(req) -> bool`: edit every message of an ended request to `req["outcome"]`.
+- `async refresh(req) -> bool`: durable prompts only: an open request's messages again as it reads now, controls kept.
 - `async edit(chat, mid, text)`: a message's text in place of its controls (a superseded message, or an approval
   question a design review stands in for).
 - `release(rid)`, `release_ended(live)`, `track(req)`: the in-process state of a request (no-ops on Slack).

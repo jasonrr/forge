@@ -50,11 +50,11 @@ def requests():
         keep = slots(r, cover)
         if r["status"] != "open" or r.get("questions") and not keep:
             continue
-        choices = r.get("choices") or []
+        choices, shown = r.get("choices") or [], decisions.advised(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
-                    "questions": [r["questions"][n] for n in keep],
+                    "questions": [shown["questions"][n] for n in keep],
                     "choices": [choices[n] for n in keep] if r.get("questions") else choices,
-                    "actions": r.get("actions"), "recommended": r.get("recommended"), "card": r.get("card"),
+                    "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"),
                     "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
         if cover:
@@ -86,6 +86,7 @@ def with_run(entry):
 def reviews(cards):
     """Work the coordinator must review: design versions and finished builds that no request covers yet, and
     labelled issues that wait for a design no run has taken."""
+    from . import cards as cards_  # renamed: the parameter is cards
     from . import intake
 
     every = decisions.read_all(False) + decisions.read_all(True)
@@ -105,11 +106,12 @@ def reviews(cards):
                                 for r in decisions.for_run_card(led, "question"))):
                 found.append({"kind": "design", "run_card": led, "proposal": f"{v}:{sha}", "card": card["id"]})
         elif key.startswith("review:"):
-            parts = key.split(":", 2)
-            if len(parts) < 3:
+            parts = cards_.review_key(key)
+            if parts is None:
                 continue  # a malformed key is skipped, as for design:
-            _, led, head = parts
-            if not any(r.get("run_card") == led and r.get("head") == head for r in builds):
+            led, head, cycle = parts  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
+            if not any(r.get("run_card") == led and r.get("head") == head and cycle in (None, str(r.get("cycle")))
+                       for r in builds):
                 found.append(with_run({"kind": "build", "run_card": led, "head": head, "card": card["id"]}))
         elif key.startswith("design-needed:"):
             led = key.split(":", 1)[1]

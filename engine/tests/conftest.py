@@ -122,6 +122,16 @@ def no_checks_on_status(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def no_board_database(monkeypatch):
+    """The test world has no Hermes board database: a board with none holds no cards. tests/test_runs.py's board
+    fixture gives its own cards."""
+    from muster import hermes_private
+
+    real = hermes_private.task_rows
+    monkeypatch.setattr(hermes_private, "task_rows", lambda db: real(db) if Path(db).is_file() else [])
+
+
+@pytest.fixture(autouse=True)
 def state_problems(monkeypatch, request):
     """No test gets a notice card from the state sweep: what it would tell lands in the list this yields."""
     from muster import states

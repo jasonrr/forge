@@ -175,6 +175,7 @@ def typed(req):
 def blocks(req, n):
     """Question n as its own message: the text, its choices and an input for free text. Each block_id carries the
     request and the question, so a tap or a typed answer names exactly what it answers."""
+    req = decisions.advised(req)  # no primary Merge button while a check of it failed
     rid, q, choices = req["id"], req["questions"][n], req["choices"][n]
     multi = bool(q.get("multi"))
     if len(choices) > (MULTI_MAX if multi else CHOICES_MAX):
@@ -351,6 +352,16 @@ async def present_approval(req, meta):
         await asyncio.to_thread(decisions.transition, rid, ("open",), "stale",
                                 outcome="Command too long for Slack: answer it in the pane")
     return {"messages": {"0": [ts]}, "failure": None}
+
+
+async def refresh(req):
+    """Every message of an open build card shown again from the request as it reads now, its buttons kept: the advice on
+    it changed. True when every update took."""
+    ok = True
+    for n, ids in ((req.get("presented") or {}).get("messages") or {}).items():
+        for ts in ids:
+            ok = await update(ts, blocks(req, int(n)), shared.fallback(req, int(n))) and ok
+    return ok
 
 
 async def outcome(req):

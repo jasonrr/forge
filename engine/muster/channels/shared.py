@@ -68,7 +68,7 @@ def plain(text):
 
 def fallback(req, n):
     """A message's notification and screen-reader text: its first lines, never a whole review."""
-    first = plain(core.display(req["questions"][n]["text"], prose=True)).strip().split("\n\n")[0]
+    first = plain(core.display(decisions.advised(req)["questions"][n]["text"], prose=True)).strip().split("\n\n")[0]
     if decisions.approval_slot(req) == n:
         first = plain(lead(req, n)).split("\n")[0]
     return (first if req["kind"] != "question" or decisions.approval_slot(req) == n else f"{title(req)}: {first}")[:300]
@@ -187,6 +187,7 @@ def lead(req, n):
 def render(req, n, *, cap, label_max, tail, number_multi=True):
     """Question n's message text, at most `cap` characters; `tail` is the channel's hint lines. The text names only
     what the buttons (see `buttons`) lack."""
+    req = decisions.advised(req)  # the advice as the checks read now
     q, question = req["questions"][n], core.display(req["questions"][n]["text"], prose=True)
     head = [h for h in [lead(req, n)] if h]
     tail = list(tail)

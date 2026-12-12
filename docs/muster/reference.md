@@ -465,6 +465,8 @@ Each run is tracked on Muster's Hermes kanban board.
   `muster links: {...}` comment names the issue, pane and worktree.
 - **Wait card:** opened each time the agent waits for you, archived once you answer.
 - **Review cards:** wake your Hermes agent, one per design version and one per revised pull request head.
+  The card of a pull request head ends (it is archived) when its run is merged or archived, and
+  when a newer head is up for review or recommended.
 - **Cleanup warnings:** see [cleanup](#cleanup).
 - **Activate cards:** one per merged commit with something left to activate; see
   [activation after merge](#activation-after-merge).
@@ -494,6 +496,7 @@ Your Hermes agent never runs `recover`; it tells you when the retry is yours.
 
 `hermes muster cleanup` runs every 5 minutes and touches only workspaces Muster recorded: issue
 worktrees, ad-hoc runs and analysis workspaces. Cleanup never discards anything it has not preserved.
+It also archives the review cards of a run whose run card is archived.
 
 - **Finished work:** a worktree is removed, and its branch kept, once its pull requests are merged and
   every pane has been quiet for 30 minutes (agents idle or done, no job running in a shell). On Orca, quiet is
@@ -606,6 +609,9 @@ version's Approval question, so answer the design request, not the question.
 A `design-needed` entry (keys `run_card`, `card`, `repo`, `issue` and `title`) is a labelled issue that waits for a
 design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `run_card`. It
 leaves the list once a run takes that card.
+
+A build request recommended for merge whose checks did not pass is listed with `recommended` null, and its text says
+not to merge it yet and why. The saved recommendation stays: it is listed again once the checks pass or run again.
 
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
 already answered or ended, or when carrying it out failed, and 2 on a bad argument.

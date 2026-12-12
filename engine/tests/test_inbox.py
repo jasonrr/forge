@@ -551,3 +551,39 @@ def test_a_finished_debugger_run_is_not_a_build_to_review(home):
     assert inbox.reviews(cards) == []
     record.write_text('{"role": "coder"}')
     assert [r["run_card"] for r in inbox.reviews(cards)] == [made["id"]]
+
+
+def test_a_second_review_of_a_commit_is_listed_until_its_own_cycle_has_a_request(home, capsys):
+    decisions.create("build", "t_1", head="abc123", cycle=1)  # the request that was sent back at this commit
+    made = card("review:t_1:abc123:2", "done")
+    reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
+    assert reviews == [{"kind": "build", "run_card": "t_1", "head": "abc123", "card": made["id"]}]
+    decisions.create("build", "t_1", head="abc123", cycle=2)
+    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
+
+
+def test_end_reviews_archives_the_runs_review_cards_but_those_of_one_commit(home):
+    from muster import cards
+
+    keys = ("review:t_1:h1", "review:t_1:h1:2", "review:t_1:h2", "review:t_2:h2", "design:t_1:v1:h2", "review:t_1")
+    ids = {key: card(key, "done")["id"] for key in keys}
+
+    def left():
+        return {key for key, id_ in ids.items() if cards.status(id_) != "archived"}
+    cards.end_reviews("t_1", keep="h1")
+    assert left() == set(keys) - {"review:t_1:h2"}  # both cards of h1 stay: only the commit is compared
+    cards.end_reviews("t_1")
+    cards.end_reviews("t_1")  # safe to repeat
+    assert left() == {"review:t_2:h2", "design:t_1:v1:h2", "review:t_1"}
+
+
+def test_end_reviews_says_when_the_board_cannot_be_read(monkeypatch):
+    import sqlite3
+
+    from muster import cards, hermes_private
+
+    def locked(db):
+        raise sqlite3.OperationalError("database is locked")
+    monkeypatch.setattr(hermes_private, "task_rows", locked)
+    with pytest.raises(core.CommandError, match="database is locked"):
+        cards.end_reviews("t_1")
