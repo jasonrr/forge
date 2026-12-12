@@ -123,8 +123,8 @@ STARTED = "started.json"  # <intake dir>/<card>/started.json: the label event a 
 
 
 def issue_card(repo, number):
-    """The card of this issue's open "design needed" or "start needed" record, or None. A done or archived card's record is not open;
-    of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
+    """The card of this issue's open "design needed" or "start needed" record, or None. A record is not open once its run
+    ended or is gone, or, when no run took it, once its card is done or archived; of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
     started = None
     for file in sorted([*core.intake_dir().glob(f"*/{NEEDED}"), *core.intake_dir().glob(f"*/{START_NEEDED}")]):
         try:

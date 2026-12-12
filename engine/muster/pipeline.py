@@ -959,7 +959,7 @@ def advance(run):
     """One flush's work for one pipeline run. A step failure never raises: it is recorded and the human is asked. A
     multiplexer or git failure does (runs.flush logs it), and the next flush tries again."""
     card, directory = run["card"], runs.run_dir(run["card"])
-    if not run.get("launched"):  # the launch command is still at work, or failed and blocked the card
+    if not run.get("launched"):  # the launch command is still at work, or failed and blocked the run
         with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
             states.finish(card)  # a cut-off launching > launch-failed
         if run.get("lands") and states.standing(card) == "active":  # a flush launches these, and that one was killed
@@ -977,7 +977,7 @@ def advance(run):
         state = load(card)
         if state["step"] in ("finished", "stopped", "left"):
             return
-        if state["decision"]:  # before the card's status: a stop that blocked the card, then crashed, finishes
+        if state["decision"]:  # before standing: a stop that blocked the run, then crashed, finishes
             return act(run, state)
         if state["step"] == "build" and state.get("build_outcome"):
             return build_finish(run, state)  # a crash or a failure in build_done, before the run was finished
