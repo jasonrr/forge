@@ -902,3 +902,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A web Home tap checked against the repository its form names (`repo`) → Home draws rows of every repository, so the check reads the wrong one; after the row is found, use the row's own `root`.
 - An agent list that could not be read passed on as an empty list → "no agents" frees a button while its agent still works; a failed read is null, and the last list stays.
+
+## one-run-record-no-cards-3 (PR #549, 2026-12-12)
+
+- A plan that moves a fact from a card to a record and names only the main place that ended the card (`end_reviews` on a move) → a recommendation for a newer commit left the old review listed; list every caller of the function that archives the card, and end the record in each.
