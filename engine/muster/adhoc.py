@@ -244,12 +244,6 @@ def deliver(run, entry):
         return None
     if run.get("pipeline") and run_card_status != "done" and event in ("stop", "idle", "session-end"):
         return None  # the flush advances a pipeline run (pipeline.advance)
-    if event == "proposal":
-        events.post_proposal(card, entry["proposal"])
-        return None  # a comment is no notifier event: nothing to ack
-    if event == "design":
-        events.review(card, entry["proposal"], run.get("title"))
-        return None  # wake only: Hermes retries the wake itself, and there is no ping to ack
     if event == "prompt":
         # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened. With no marker
         # there is no card to own: a stop that failed to open one still left a revision asking (issue #171). When
@@ -1304,12 +1298,6 @@ def hook(args):
     if event == "done":  # an ad-hoc run finishes by its pull request; reading stdin here would hang
         print("done: an ad-hoc run is finished by its pull request, nothing to report", file=sys.stderr)
         return 1
-    if event == "propose":  # run by the agent from its shell: no hook payload on stdin
-        if not (runs.run_dir(card) / "run.json").is_file():
-            print(f"propose card {card}: no run {card}", file=sys.stderr)
-            return 1
-        core.prepare_env()
-        return events.propose(card, args.url)
     if event == "session-end" and getattr(args, "orchestrator", False):
         return 0  # issue 174: its end is not the coder's, and a finish would publish a standby coder's half-done work
     return handle(card, event, sys.stdin)
@@ -1327,7 +1315,7 @@ def handle(card, event, stream):
         progress.hooked(card, event, payload)  # the status message's evidence; never raises
         if payload.get("hook_event_name") == "Heartbeat":
             return 0  # evidence only (progress.hooked)
-        if event == "permission":  # before the gate and the outbox: it waits, and prints only a decision
+        if event == "permission":  # before the outbox: it waits, and prints only a decision
             core.prepare_env()
             return bridge.wait(runs.run_dir(card), as_link(runs.load(card)), payload)
         if event == "prompt":
@@ -1342,27 +1330,15 @@ def handle(card, event, stream):
         if event == "prompt" and not (runs.run_dir(card) / core.WAIT_KIND).exists() and not runs.pending(card):
             return 0  # every PostToolUse lands here: nothing open, nothing queued, nothing to do
         core.prepare_env()
-        try:
-            pin, why = events.gate(card, runs.run_dir(card), event, payload,
-                                   f"{config.muster_cli()} hook --card {card} propose <file>")
-        except Exception as error:  # noqa: BLE001 - fail closed, and say why
-            pin, why = None, f"muster could not check this approval request: {' '.join(str(error).split())}"
-        if why:
-            runs.log(f"{card} hook {event}: approval request denied: {why}")
-            return events.deny(why)
+        if event == "notification" and claude.approval(payload):  # denied before, too: no proposal could be saved
+            runs.log(f"{card} hook {event}: approval request denied: {events.NO_APPROVAL}")
+            return events.deny(events.NO_APPROVAL)
         if event == "notification" and claude.ask(payload) is not None:
             with contextlib.suppress(OSError):
-                bridge.write_pin(runs.run_dir(card), pin)  # the bridge's request for this question carries it
+                bridge.write_pin(runs.run_dir(card), None)  # always None since the design flow went
         queued = runs.pending(card)
         if not (event == "prompt" and queued and queued[-1].name.endswith("-prompt.json")):
-            try:
-                events.enqueue(card, event, claude.detail(payload), payload, pin)  # one queued prompt is enough
-            except Exception as error:
-                if not pin:
-                    raise
-                why = events.unsaved(pin, error)  # an unsaved approval dialog would be one no card tracks
-                runs.log(f"{card} hook {event}: approval request denied: {why}")
-                return events.deny(why)
+            events.enqueue(card, event, claude.detail(payload), payload)  # one queued prompt is enough
         if runs.load(card).get("role"):
             return 0  # saved, not delivered: the finish runs the verify command, which no 30 s hook can wait for
         runs.drain(card)

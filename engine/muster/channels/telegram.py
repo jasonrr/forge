@@ -264,7 +264,6 @@ async def outcome(req):
     chat = core.notify_target()["chat_id"]
     newest = [ids[-1] for ids in (presented.get("messages") or {}).values() if ids]
     newest += [mid for ids in (presented.get("replies") or {}).values() for mid in ids]
-    newest += [ids[-1] for ids in (presented.get("redirected") or {}).values() if ids]
     text = shared.plain(shared.settled(req)) if req["kind"] in shared.DECISIONS else req.get("outcome") or req["status"]
     return all([await edit(chat, mid, text) for mid in newest])
 
@@ -288,10 +287,10 @@ def buttons(req, n):
 
 
 async def post_detail(req, chat, meta):
-    """The request's full texts, once, above its card: a build or design card's documents (attach), else its detail
+    """The request's full texts, once, above its card: a build card's documents (attach), else its detail
     message (Hermes formats and splits it). The card still goes out: a missing detail never hides the decision."""
     found = req.get("detail") or {}
-    if req["kind"] in ("build", "design") and not (found.get("platform") == name and "files" not in found):
+    if req["kind"] == "build" and not (found.get("platform") == name and "files" not in found):
         return await attach(req, chat, meta)  # (a request made before documents keeps its detail message)
     text = shared.detail(req)
     if text and found.get("platform") != name:
@@ -304,7 +303,7 @@ async def post_detail(req, chat, meta):
 
 
 async def attach(req, chat, meta):
-    """A build or design card's documents as Telegram files in the run's topic, each saved on the request once it
+    """A build card's documents as Telegram files in the run's topic, each saved on the request once it
     arrives with the topic it went to: a re-presentation after a restart sends only what is missing, one in a new topic
     (a deleted one remade) sends them all again there, and a failure is saved, so the card says so and nothing claims
     a file the human did not get."""
@@ -327,8 +326,6 @@ async def attach(req, chat, meta):
                 sent.append(fname)  # saved per file, pending until the last: a restart sends only what is missing
                 req["detail"] = {"platform": name, "thread": thread, "files": sent, "pending": True}
                 await asyncio.to_thread(decisions.update, req["id"], detail=req["detail"])
-    except ValueError as caught:  # a changed or missing proposal: muster's own words, no path
-        failed = str(caught)
     except OSError as caught:  # the temporary file: its text would name a local path
         failed = f"{type(caught).__name__} on the gateway host"
         log(f"request {req['id']}: documents not attached: {caught}")

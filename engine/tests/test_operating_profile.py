@@ -58,7 +58,7 @@ def test_an_unknown_other_or_malformed_profile_is_refused(profiles, monkeypatch,
         core.operating_profile()
 
 
-@pytest.mark.parametrize("argv, code", [(["tick"], 2), (["hook", "stop"], 0), (["hook", "propose", "d.md"], 1)])
+@pytest.mark.parametrize("argv, code", [(["tick"], 2), (["hook", "stop"], 0)])
 def test_every_command_and_hook_refuses_a_mismatch_before_it_starts(profiles, monkeypatch, capsys, argv, code):
     """cli.main is the one seam: a command exits 2, a hook its usual failure code, and no subcommand runs."""
     import argparse

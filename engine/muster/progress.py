@@ -8,9 +8,8 @@ Writers touch one file per kind in <data dir>/runs/<run_card>/activity/; its mti
   stop      Stop: the agent ended its turn
   end       SessionEnd (not /clear)
   review    a verified pull request (text: its url): events.move done, adhoc.complete, decisions.rereview
-  proposal  a saved design version (text: "v2"): events.propose
-  recommended  the coordinator's recommendation was recorded: decisions.recommend, recommend_design
-  revision  the human's feedback or plan revisions reached the agent (delivery evidence): decisions
+  recommended  the coordinator's recommendation was recorded: decisions.recommend
+  revision  the human's feedback reached the agent (delivery evidence): decisions
   blocked   the role ended a revision's turn with a blocked note (BLOCKED.md): adhoc.deliver
   resolved  cleanup.resolve: the work of a run with no conversation reference resolved (text: the time)
 Only `launched` and `resolved` make the directory, so a run from before this feature, or one cleanup removed, gets nothing.
@@ -185,33 +184,20 @@ HELD_BY_OTHERS = ("working", "revising", "finished")  # rows whose actor is not 
 
 
 def needs(reqs):
-    """run_card -> [(created_at, what)]: each open request, and each unanswered question, the human must answer now.
-    A builder's Approval question is not one while its version waits for the coordinator's review (no recommendation
-    since the proposal was saved), nor while an open design review for its version stands in for it: that review is
-    the one decision shown."""
-    from . import decisions  # decisions writes progress evidence: imported here, not at the top
-
-    designs = {(r["run_card"], json.dumps(r.get("proposal"), sort_keys=True)) for r in reqs
-               if r["kind"] == "design" and r["status"] == "open"}
+    """run_card -> [(created_at, what)]: each open request, and each unanswered question, the human must answer now."""
     out = {}
     for r in reqs:
         if r.get("status") != "open":
             continue
         kind = r["kind"]
         if kind == "question":
-            slot, partial = decisions.approval_slot(r), r.get("partial") or {}
+            partial = r.get("partial") or {}
             left = [n for n in range(len(r["questions"])) if str(n) not in partial]
-            if slot in left:
-                m = mtimes(r["run_card"])
-                if ((r["run_card"], json.dumps(r["proposal"], sort_keys=True)) in designs
-                        or m.get("proposal", 0) > m.get("recommended", 0)):
-                    left.remove(slot)
             word = {"Release": "release", "Root cause": "root cause", "Not live": "not live"}.get(
                 r["questions"][0].get("header"), "question") if r.get("held") else "question"
             what = [word] * len(left)
         else:
-            what = [{"permission": "permission", "feedback": "feedback to send"}.get(kind) or (
-                f"design v{(r.get('proposal') or {}).get('version')}" if kind == "design" else pr_name(r.get("pr")))]
+            what = [{"permission": "permission", "feedback": "feedback to send"}.get(kind) or pr_name(r.get("pr"))]
         out.setdefault(r["run_card"], []).extend((r.get("created_at", 0), w) for w in what)
     return out
 
@@ -235,10 +221,9 @@ def ago(t, now):
 
 def state(run_card, now, waits, ref, archived, got=None):
     """(key, text, final) for the run's message, in human terms: what is happening and whether it needs the human.
-    `waits`: (created_at, what) of each open request the human must answer (gateway.needs: an Approval question
-    still under the coordinator's review is not one). `ref`: its conversation reference or None. `archived`: the
-    run card reads archived (True), or not. The first match wins: a decision the human owes outranks everything but
-    the run's end."""
+    `waits`: (created_at, what) of each open request the human must answer (needs). `ref`: its conversation reference
+    or None. `archived`: the run card reads archived (True), or not. The first match wins: a decision the human owes
+    outranks everything but the run's end."""
     ref, who = ref or {}, config.settings.get("coordinator_name") or "Coordinator"
     m = mtimes(run_card)
 
@@ -371,9 +356,6 @@ def told(got, run_card, now, waits, m, read, rel, who):
     reviewed = (f" · reviewed: {rec}" if rec else "") + tail
     if actor == "human" and decision and state in HELD_BY_OTHERS:
         return f"{state}:{len(waits)}:{first}", decision, False
-    if state == "asking" and actor == "coordinator":
-        plan = f"design {read('proposal')}" if read("proposal") else "the design"
-        return f"asking:reviewing:{m.get('proposal', 0)}", f"🔍 {who} is reviewing {plan} · nothing to decide yet", False
     if state == "gone":
         return "gone", "Archived", True
     if state == "launching":
@@ -438,10 +420,6 @@ def who_acts(got, waits, run_card):
     )
 
     state, actor = got[0], states.acts(got[0], got[1], got[3])
-    if state == "asking" and actor == "human" and not waits:
-        m = mtimes(run_card)
-        if m.get("proposal", 0) > m.get("recommended", 0):
-            return "coordinator"  # an Approval question for a design the coordinator has not reviewed: needs() leaves it out
     if waits and state in HELD_BY_OTHERS and actor in ("session", "coordinator", None):
         return "human"  # a permission, a role's question, a send-back retry: open requests the table does not read
     if state == "merged" and actor == "human" and not any(

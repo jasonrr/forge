@@ -140,7 +140,7 @@ def body(req, n):
             else "Pick one, or type your own answer below." if req["choices"][n] else "Type your answer below.")
     if req["kind"] == "question":
         tail += " Typing here answers the agent; a thread reply goes to the coordinator."
-    tails = [] if req["kind"] in ("build", "design") or not shared.hints(req) else [tail]  # their hints say it
+    tails = [] if req["kind"] == "build" or not shared.hints(req) else [tail]  # their hints say it
     out = sections(shared.render(req, n, cap=TEXT_MAX, label_max=LABEL_MAX, tail=tails, number_multi=False))
     return out + link(req)
 
@@ -157,8 +157,8 @@ def link(req):
 
 
 # A decision card's input: its label, and its hint (shown unless `button_hints` is off). Enter there sends it back,
-# with the proposed feedback or revisions when the card has them.
-TYPED = {"build": "feedback", "design": "revisions"}
+# with the proposed feedback when the card has it.
+TYPED = {"build": "feedback"}
 
 
 def typed(req):
@@ -181,10 +181,6 @@ def blocks(req, n):
     if len(choices) > (MULTI_MAX if multi else CHOICES_MAX):
         raise ValueError(f"{len(choices)} choices: a Slack message shows at most {MULTI_MAX if multi else CHOICES_MAX}")
     labels = shared.buttons(req, n, label_max=LABEL_MAX, number_multi=False)
-    if shared.reviewing(req, n):  # answering now skips the coordinator's review: an approve button says so
-        who = config.settings.get("coordinator_name") or "Coordinator"
-        labels = [shared.fit(f"{label} without {who}'s review", LABEL_MAX) if label.lower().startswith("approve")
-                  else label for label in labels]
     out = body(req, n)
     if multi:
         out.append({"type": "actions", "block_id": f"mu:{rid}:{n}:multi", "elements": [
@@ -192,7 +188,7 @@ def blocks(req, n):
              "options": [{"text": plain(label), "value": str(i)} for i, label in enumerate(labels)]},
             {"type": "button", "action_id": "muster_submit", "text": plain("Submit"), "value": f"{rid}|{n}"}]})
     elif choices:
-        recommended = [a == req.get("recommended") for a in req.get("actions") or []]  # a build or design review's
+        recommended = [a == req.get("recommended") for a in req.get("actions") or []]  # a build review's
         out.append({"type": "actions", "block_id": f"mu:{rid}:{n}:choices", "elements": [
             {"type": "button", "action_id": f"muster_choice_{i}", "text": plain(label), "value": f"{rid}|{n}|{i}",
              **({"style": "primary"} if i < len(recommended) and recommended[i] else {})}
@@ -217,12 +213,12 @@ async def post(blocks_, text, meta=None):
 
 
 async def post_detail(req, meta):
-    """The request's full texts, posted once, above its card: a build or design card's documents (attach), else its
+    """The request's full texts, posted once, above its card: a build card's documents (attach), else its
     detail message, whose permalink goes on the card. Saved before the permalink is asked, so a lost permalink never
     posts it twice. Returns None: the card still goes out, a missing detail never hides the decision."""
     if (req.get("detail") or {}).get("platform") == name:
         return None  # posted already, or (a request made before documents) its detail message was
-    if req["kind"] in ("build", "design"):
+    if req["kind"] == "build":
         return await attach(req, meta)
     text = shared.detail(req)
     if not text:
@@ -250,7 +246,7 @@ async def post_detail(req, meta):
 
 
 async def attach(req, meta):
-    """A build or design card's documents as Markdown files, in one upload, in the run's thread above the card. A
+    """A build card's documents as Markdown files, in one upload, in the run's thread above the card. A
     failure is saved on the request, so the card says so and nothing claims the files arrived (a Slack card is never
     presented again, so neither is the upload)."""
     try:
@@ -261,7 +257,7 @@ async def attach(req, meta):
             channel=chat(), initial_comment=shared.slack_text(shared.caption(req)),
             file_uploads=[{"content": text, "filename": fname, "title": fname} for fname, text in docs],
             **({"thread_ts": meta["thread_id"]} if meta else {}))
-    except Exception as caught:  # noqa: BLE001 - a refused upload or a changed proposal: said on the card
+    except Exception as caught:  # noqa: BLE001 - a refused upload: said on the card
         why = error_of(caught)
         log(f"request {req['id']}: documents not attached: {why}")
         req["detail"] = {"platform": name, "files": [], "failed": why[:200]}
@@ -371,7 +367,7 @@ async def outcome(req):
         return True  # another platform's messages: not ours to edit
     line = req.get("outcome") or req["status"]
     ok = True
-    for n, ids in [*(presented.get("messages") or {}).items(), *(presented.get("redirected") or {}).items()]:
+    for n, ids in (presented.get("messages") or {}).items():
         if req["kind"] in shared.DECISIONS:  # the outcome is the headline; the request text goes
             kept = [*sections(shared.settled(req)), *link(req)]
         else:
@@ -600,12 +596,11 @@ async def destination(req):
 
 
 def review_url(run_card):
-    """The permalink of the full review behind the run's open build or design decision (post_detail), or None. Without
-    a summary a card attaches no review (shared.documents): its first file is the design, not a review."""
+    """The permalink of the full review behind the run's open build decision (post_detail), or None."""
     for req in decisions.open_requests():
         found = req.get("detail") or {}
-        if req["run_card"] == run_card and req["status"] == "open" and req["kind"] in ("build", "design") and (
-                found.get("platform") == name and found.get("url")) and (req.get("summary") or "files" not in found):
+        if req["run_card"] == run_card and req["status"] == "open" and req["kind"] == "build" and (
+                found.get("platform") == name and found.get("url")):
             return found["url"]
     return None
 

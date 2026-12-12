@@ -96,7 +96,7 @@ def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
 
 WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush_command",
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
-         "recommend": "decisions.recommend", "recommend-design": "decisions.recommend_design",
+         "recommend": "decisions.recommend",
          "decisions": "inbox.main", "card": "inbox.card_cmd", "plan": "pipeline.check",
          "status": "status.main", "track": "track.track", "reply": "track.reply"}
 
@@ -185,7 +185,7 @@ def test_every_registered_skill_is_inside_the_plugin_folder_and_covers_the_coord
         assert path.resolve().is_relative_to(ROOT.resolve()) and path.is_file(), path
     text = calls["skills"]["coordinate"].read_text()
     for words in ("muster launch", "--design", "--plan", "--role", "muster status", "muster recommend",
-                  "muster recommend-design", "never"):
+                  "never"):
         assert words in text, f"coordinate lacks {words!r}"
     for line in text.splitlines():
         assert not ("muster launch" in line and "--brief" in line and "--role" not in line), line
@@ -213,15 +213,6 @@ def test_recommend_help_names_the_summary_lines():
     choices = next(a.choices for a in parser._actions if isinstance(a, argparse._SubParsersAction))
     help_text = " ".join(choices["recommend"].format_help().split())
     assert "Merge triggers:" in help_text and "After merge:" in help_text
-
-
-def test_recommend_design_takes_its_choices_and_dispatches_to_decisions(monkeypatch):
-    with pytest.raises(SystemExit):
-        parse(["recommend-design", "t_1", "--proposal", "v1:abc", "--choice", "merge", "--review", "r"])
-    monkeypatch.setitem(sys.modules, "muster.decisions", types.SimpleNamespace(recommend_design=lambda args: 7))
-    args = parse(["recommend-design", "t_1", "--proposal", "v1:abc", "--choice", "revise", "--review", "r",
-                  "--feedback", "f"])
-    assert (args.proposal, args.feedback) == ("v1:abc", "f") and cli.main(args, StubCtx()) == 7
 
 
 def test_launch_takes_an_agent_kind_for_one_run():

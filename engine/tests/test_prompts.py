@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import adhoc, cleanup, config, core, decisions, intake, launcher, pipeline, runs
+from muster import adhoc, cleanup, config, decisions, intake, launcher, pipeline, runs
 
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,14 +44,6 @@ def render(monkeypatch):
     req = {"origin": None, "id": "r{1}$q", "cycle": 2, "pr": "https://github.com/o/r/pull/1?$a={b}"}
     out["revision-issue"] = decisions.wire_text(req, {"kind": "issue"}, NASTY)
     out["revision-ad-hoc"] = decisions.wire_text({**req, "origin": "o`r`"}, {"kind": "adhoc"}, NASTY)
-    replies = []
-    monkeypatch.setattr(decisions, "transition", lambda rid, frm, to, **kw: replies.append(kw) or ({}, False))
-    proposal = {"version": 3, "sha": "abc{d}$e"}
-    decisions._design({"id": "d1", "proposal": proposal, "answer": {"action": "approve"}}, "boot")
-    decisions._design({"id": "d2", "proposal": proposal, "answer": {"action": "send-back"}, "feedback": NASTY}, "boot")
-    decisions._design({"id": "d3", "proposal": proposal, "answer": {"text": "more `x` {y}"}, "feedback": NASTY}, "boot")
-    out["design-approve"], out["design-revise"], out["design-revise-typed"] = (r["intent"]["reply"] for r in replies)
-    out["design-review-cue"] = core.REVIEW_CUE
     out["design-needed-cue"] = config.prompt("design-needed-cue", repo="o/r{x}$y", number=7)
     out["cleanup-warning-cue"] = cleanup.ASK_LINE
     return out
@@ -170,7 +162,7 @@ def test_both_briefs_carry_the_dependency_setup_section():
 
 def test_a_placeholder_without_a_value_raises():
     with pytest.raises(KeyError):
-        config.prompt("design-reply-approve")
+        config.prompt("design-needed-cue")
 
 
 def test_muster_cli_names_the_command_for_each_mode(standalone_home, monkeypatch):

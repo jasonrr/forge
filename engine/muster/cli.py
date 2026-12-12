@@ -4,7 +4,7 @@ import sys
 
 from . import config
 
-AGENT_RUN = ("done", "propose")  # hook events the pane agent runs from its shell
+AGENT_RUN = ("done",)  # hook events the pane agent runs from its shell
 SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to this package
     "tick": ("intake", "tick"),
     "recover": ("intake", "recover"),
@@ -14,7 +14,6 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "cleanup": ("cleanup", "cleanup"),
     "open": ("cleanup", "open_workspace"),
     "recommend": ("decisions", "recommend"),
-    "recommend-design": ("decisions", "recommend_design"),
     "decisions": ("inbox", "main"),
     "card": ("inbox", "card_cmd"),
     "plan": ("pipeline", "check"),
@@ -59,9 +58,8 @@ def setup(parser):
     sub.add_parser("flush", help="deliver hook events a pane could not").add_argument(
         "--once", action="store_true", help="standalone: do not flush again half a minute later")
     p = sub.add_parser("hook", help="agent hook entry point; reads the hook payload on stdin")
-    p.add_argument("event", choices=["notification", "prompt", "session-end", "stop", "done", "propose", "permission",
-                                       "ask"])
-    p.add_argument("url", nargs="?", help="done: the pull request URL; propose: the design file")
+    p.add_argument("event", choices=["notification", "prompt", "session-end", "stop", "done", "permission", "ask"])
+    p.add_argument("url", nargs="?", help="done: the pull request URL")
     p.add_argument("--card", default=None)
     p.add_argument("--orchestrator", action="store_true", help="set by the run's orchestrator session's own hooks")
     sub.add_parser("cleanup", help="close finished workspaces").add_argument("--dry-run", action="store_true")
@@ -77,13 +75,6 @@ def setup(parser):
                    "'Merge triggers: …' and 'After merge: …'")
     p.add_argument("--activation", required=True, help="file with the checked activation handoff; its text is "
                                                          "'none: <why>' when there is nothing to activate")
-    p = sub.add_parser("recommend-design", help="record the coordinator's review of one proposal version")
-    p.add_argument("run_card", metavar="run-card")
-    p.add_argument("--proposal", required=True, help="v<n>:<sha>, as in the design review card's heading")
-    p.add_argument("--choice", required=True, choices=["approve", "revise", "judgment"])
-    p.add_argument("--review", required=True, help="file with the review text")
-    p.add_argument("--feedback", default=None, help="file with the revisions Send back gives the agent (needed for revise)")
-    p.add_argument("--summary", default=None, help="file with the card's short summary; the review stays whole above it")
     sub.add_parser("track", help="make the record of a Full access run for a linked worktree").add_argument(
         "--cwd", required=True)
     p = sub.add_parser("reply", help="send the human's text to the agent of a Full access run")
@@ -131,7 +122,7 @@ def standalone(argv=None):
 
 def main(args, ctx):
     is_hook = args.muster_command == "hook"
-    # `done` and `propose` are run by the pane agent, which must see a failure.
+    # `done` is run by the pane agent, which must see a failure.
     failed = 1 if is_hook and args.event in AGENT_RUN else 0
     try:
         config.load_file() if ctx is None else config.load(ctx)

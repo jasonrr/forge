@@ -60,9 +60,7 @@ def board(tmp_path, monkeypatch):
                 state["on_create"], nested = None, state["on_create"]
                 nested()
             key = argv[argv.index("--idempotency-key") + 1]
-            # A design review card gets its own series, so the wait cards keep their numbers.
-            series = "t_design" if key.startswith("design:") else "t_wait"
-            card = state["keys"].setdefault(key, f"{series}{sum(c.startswith(series) for c in state['keys'].values()) + 1}")
+            card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
             cards.setdefault(card, "ready")
             state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
             return json.dumps({"id": card, "status": cards[card]})
@@ -659,12 +657,6 @@ QUESTION = {"question": "Approve this design, as described above?", "header": "A
                         {"label": "Change something", "description": "Say what to change.", "preview": "a\nb"}]}
 
 
-def propose(tmp_path, text, name="design.md"):
-    path = tmp_path / name
-    path.write_text(text)
-    return events.hook(ns("propose", str(path)))
-
-
 def ask(monkeypatch, *questions):
     return hook(monkeypatch, "notification", message="", tool_name="AskUserQuestion",
                 tool_input={"questions": list(questions or [QUESTION])})
@@ -674,164 +666,11 @@ def sha(text):
     return hashlib.sha256(text.encode()).hexdigest()[:12]
 
 
-def test_a_proposal_is_one_run_card_comment_and_the_next_ask_carries_it_and_every_option(board, monkeypatch, tmp_path, capsys):
-    text = "## Approach\nA propose hook.\n## Non-goals\nNo auto-approval."
-    assert propose(tmp_path, text) == 0
-    head = f"Proposal v1 {sha(text)}"
-    assert capsys.readouterr().out == f"proposal: {head} on run card t_abc123\n"
-    assert board["comments"]["t_abc123"] == [f"{head}\n\n{text}"]
-    assert ask(monkeypatch) == 0
-    shown = json.loads(core.kanban("show", "t_wait1", "--json"))["task"]["body"]
-    assert "run card t_abc123 | issue https://github.com/acme/app/issues/397 | pane p_agent" in shown  # provenance kept
-    assert f"# {head} (also on run card t_abc123" in shown and shown.endswith(text)
-    assert "## Approve this design, as described above?" in shown
-    assert "- Approve (Recommended): Build it as proposed." in shown and "\n    a\n    b" in shown
-    reason = next(c for c in board["calls"] if c[4:5] == ["block"])[-1]
-    assert reason == (f"Approve this design, as described above?\n{head}: full text on this card and run card t_abc123.")  # the ping stays short: the text is on the cards
-
-
-def test_a_revision_is_a_new_version_the_old_one_stays_and_the_next_ask_names_the_new_one(board, monkeypatch, tmp_path):
-    first, second = "plan one", "plan two"
-    propose(tmp_path, first)
-    ask(monkeypatch)
-    hook(monkeypatch, "prompt")
-    assert propose(tmp_path, first) == 0  # unchanged: still v1, and no second comment
-    assert propose(tmp_path, second) == 0
-    assert [c.split("\n")[0] for c in board["comments"]["t_abc123"]] == [
-        f"Proposal v1 {sha(first)}", f"Proposal v2 {sha(second)}"]
-    ask(monkeypatch)
-    body = board["bodies"]["t_wait2"]
-    assert f"Proposal v2 {sha(second)}" in body and "Proposal v1" not in body and body.endswith(second)
-    assert propose(tmp_path, first) == 0  # a revert is a new revision to review, not v1 again
-    assert board["comments"]["t_abc123"][-1] == f"Proposal v3 {sha(first)}\n\n{first}"
-    assert sorted(p.name for p in events.proposals("t_abc123").glob("v*.md")) == ["v1.md", "v2.md", "v3.md"]
-
-
-def completes(state, card):
-    return [c[c.index("--summary") + 1] for c in state["calls"] if c[4:6] == ["complete", card]]
-
-
-def test_each_proposal_version_wakes_the_coordinator_once_in_the_run_topic(board, tmp_path):
-    first, second = "plan one", "plan two"
-    assert propose(tmp_path, first) == 0
-    head = f"Proposal v1 {sha(first)}"
-    assert board["keys"][f"design:t_abc123:v1:{sha(first)}"] == "t_design1"
-    body = board["bodies"]["t_design1"]
-    assert body.startswith(f"Design review; {core.REVIEW_CUE}. run card t_abc123 | {head}\n")  # the pin, in the body
-    assert body.endswith(first)  # the pinned text
-    subscribe = next(c for c in board["calls"] if c[4:6] == ["notify-subscribe", "t_design1"])
-    # no ping: the run's status message says the review started (progress.state); a ping would stay after the card
-    assert subscribe[subscribe.index("--delivery-mode") + 1] == "wake"
-    assert completes(board, "t_design1") == ["🔍 Coordinator is reviewing design v1. Nothing to decide yet."]
-    assert board["cards"]["t_design1"] == "done"
-    assert propose(tmp_path, first) == 0  # the same version again: no second review
-    runs.enqueue("t_abc123", "design", head, proposal={"version": 1, "sha": sha(first)},
-                 git_dir=str(board["git_dir"]), link=LINKS)
-    runs.drain("t_abc123")  # a replay
-    assert completes(board, "t_design1") == ["🔍 Coordinator is reviewing design v1. Nothing to decide yet."]
-    assert propose(tmp_path, second) == 0  # a revision is a new review; v1's card stays as it was
-    assert board["keys"][f"design:t_abc123:v2:{sha(second)}"] == "t_design2"
-    assert completes(board, "t_design2") == ["🔍 Coordinator is reviewing design v2. Nothing to decide yet."]
-    assert len(completes(board, "t_design1")) == 1
-
-
-def test_a_proposal_already_on_the_run_card_still_wakes_the_coordinator(board, tmp_path):
-    (events.proposals("t_abc123")).mkdir(parents=True)
-    (events.proposals("t_abc123") / "v1.md").write_text("the plan")
-    board["comments"]["t_abc123"] = [f"Proposal v1 {sha('the plan')}\n\nthe plan"]  # posted by a killed attempt
-    assert propose(tmp_path, "the plan") == 0
-    assert len(board["comments"]["t_abc123"]) == 1 and board["cards"]["t_design1"] == "done"
-
-
-def test_a_failed_wake_keeps_the_proposal_armed_and_a_later_question_lands(board, monkeypatch, tmp_path):
-    board["fail"]["complete"] = 6  # both tries at each of the three drains before the flush
-    assert propose(tmp_path, "the plan") == 0
-    assert (events.proposals("t_abc123") / "armed").is_file()
-    assert [p.name.split("-", 1)[1] for p in runs.pending("t_abc123")] == ["design.json"]
-    assert ask(monkeypatch) == 0
-    assert board["cards"]["t_wait1"] == "blocked"  # not held behind the wake
-    runs.drain("t_abc123")  # the flush
-    assert board["cards"]["t_design1"] == "done" and not runs.pending("t_abc123")
-
-
-def test_a_wake_the_board_ignored_stays_queued_and_is_logged(board, monkeypatch, tmp_path):
-    real = core.run
-    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["complete"] else real(argv, timeout=timeout))
-    assert propose(tmp_path, "the plan") == 0
-    assert "card t_design1 read back ready, wanted done" in core.log_path("runs").read_text()
-    assert [p.name.split("-", 1)[1] for p in runs.pending("t_abc123")] == ["design.json"]
-
-
-def test_a_proposal_comment_the_board_ignored_is_reported_and_not_armed(board, monkeypatch, tmp_path, capsys):
-    real = core.run
-    monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["comment"] else real(argv, timeout=timeout))
-    assert propose(tmp_path, "the plan") == 1
-    assert "did not read back on run card t_abc123" in capsys.readouterr().err
-    assert not (events.proposals("t_abc123") / "armed").exists()
-
-
-def test_a_new_proposal_version_leaves_its_observation_and_a_repeat_keeps_its_time(board, tmp_path):
-    progress.launched("t_abc123", "/launch", "sha")
-    propose(tmp_path, "plan one")
-    assert (activity() / "proposal").read_text() == "v1"
-    os.utime(activity() / "proposal", (1000, 1000))
-    propose(tmp_path, "plan one")
-    assert (activity() / "proposal").stat().st_mtime == 1000
-    propose(tmp_path, "plan two")
-    assert (activity() / "proposal").read_text() == "v2"
-
-
-def test_a_redelivered_proposal_posts_no_second_comment(board, tmp_path):
-    propose(tmp_path, "the plan")
-    entry = {"version": 1, "sha": sha("the plan")}
-    runs.enqueue("t_abc123", "proposal", "Proposal v1", proposal=entry, git_dir=str(board["git_dir"]), link=LINKS)
-    runs.drain("t_abc123")  # a hook killed after the comment, before its entry was removed
-    assert len(board["comments"]["t_abc123"]) == 1 and not runs.pending("t_abc123")
-
-
-@pytest.mark.parametrize("content", [None, "", " \n", "x" * (events.PROPOSAL_MAX + 1)])
-def test_propose_refuses_a_missing_empty_or_oversized_file_before_saving_anything(board, tmp_path, capsys, content):
-    path = tmp_path / "design.md"
-    if content is not None:
-        path.write_text(content)
-    assert events.hook(ns("propose", str(path))) == 1
-    assert capsys.readouterr().err.startswith("propose card t_abc123: ")
-    assert verbs(board) == [] and not events.proposals("t_abc123").exists()
-    assert "propose card t_abc123: " in events.log_path().read_text()  # the agent's stderr is not the only record
-
-
-def test_propose_redacts_a_github_token(board, tmp_path):
-    propose(tmp_path, "use ghp_abcdefghijklmnop to push")
-    assert board["comments"]["t_abc123"][0].endswith("use [redacted] to push")
-
-
-def test_propose_on_an_archived_run_card_says_it_was_not_posted(board, tmp_path, capsys):
-    board["cards"]["t_abc123"] = "archived"
-    assert propose(tmp_path, "the plan") == 1
-    assert "archived: not posted" in capsys.readouterr().err and "t_abc123" not in board["comments"]
-
-
-def test_a_wait_reopened_past_a_stale_claim_still_carries_the_question_and_proposal(board, monkeypatch, tmp_path):
-    """The retry for a hook killed at its timeout: the pin and the questions must survive it."""
-    propose(tmp_path, "the plan")
-    marker = board["git_dir"] / core.WAIT_KIND
-    marker.write_text("")
-    os.utime(marker, (1, 1))
-    ask(monkeypatch)
-    body = board["bodies"]["t_wait1"]
-    assert "Proposal v1" in body and "- Approve (Recommended)" in body and body.endswith("the plan")
-
-
 def test_a_long_preview_is_cut_and_says_so(board, monkeypatch):
     big = dict(QUESTION, header="Pick", options=[{"label": "A", "description": "d", "preview": "p" * (events.PREVIEW_MAX + 50)}])
     ask(monkeypatch, big)
     assert "p" * (events.PREVIEW_MAX + 1) not in board["bodies"]["t_wait1"]
     assert "[preview cut at 2 KB; the whole of it is in the pane]" in board["bodies"]["t_wait1"]
-
-
-def test_propose_without_a_file_prints_its_usage(board, capsys):
-    assert events.hook(ns("propose")) == 1
-    assert "usage: hermes muster hook propose <file>" in capsys.readouterr().err
 
 
 def denied(capsys):
@@ -844,127 +683,10 @@ def denied(capsys):
     return decision["permissionDecisionReason"]
 
 
-def test_an_approval_request_without_a_saved_proposal_is_denied_before_its_dialog(board, monkeypatch, capsys):
+def test_an_approval_request_is_denied_before_its_dialog(board, monkeypatch, capsys):
     assert ask(monkeypatch) == 0
-    why = denied(capsys)
-    assert why.startswith("No proposal is saved on the run card") and "muster hook propose <file>" in why
-    assert "t_wait1" not in board["cards"] and not runs.pending("t_abc123")  # nothing queued, nothing pinged
-
-
-def test_only_a_question_headed_approval_takes_the_proposal_and_it_is_used_once(board, monkeypatch, tmp_path, capsys):
-    propose(tmp_path, "the plan")
-    ask(monkeypatch, dict(QUESTION, header="Path", question="Which file?"))
-    hook(monkeypatch, "prompt")
-    hook(monkeypatch, "notification", message="Claude needs your permission to use Bash")
-    hook(monkeypatch, "prompt")
-    capsys.readouterr()
-    ask(monkeypatch)  # the approval request: the question and the permission prompt left it armed
-    assert denied(capsys) is None
-    hook(monkeypatch, "prompt")
-    assert ["Proposal" in board["bodies"][f"t_wait{n}"] for n in (1, 2, 3)] == [False, False, True]
-    assert ["Proposal" in c[-1] for c in board["calls"] if c[4:5] == ["block"]] == [False, False, True]
-    ask(monkeypatch)  # carried once: approving again needs a proposal saved again
-    assert denied(capsys).startswith("No proposal is saved") and "t_wait4" not in board["cards"]
-
-
-def test_an_approval_request_while_another_wait_is_open_is_denied_and_its_proposal_kept(board, monkeypatch, tmp_path, capsys):
-    hook(monkeypatch, "notification", message="Claude needs your permission to use Bash")  # t_wait1, unanswered
-    propose(tmp_path, "the plan")
-    capsys.readouterr()
-    ask(monkeypatch)
-    why = denied(capsys)
-    assert why.startswith("Wait card t_wait1 for an earlier question is still open")
-    assert f"Proposal v1 {sha('the plan')} stays saved" in why
-    assert "t_wait2" not in board["cards"] and events.proposals("t_abc123").joinpath("armed").is_file()
-    hook(monkeypatch, "prompt")  # the human answers the open wait
-    ask(monkeypatch)
-    assert denied(capsys) is None and board["bodies"]["t_wait2"].endswith("the plan")
-    assert not events.proposals("t_abc123").joinpath("armed").exists()  # consumed: a card carries it
-
-
-def test_an_approval_request_behind_a_fresh_empty_claim_is_denied_naming_it(board, monkeypatch, tmp_path, capsys):
-    propose(tmp_path, "the plan")
-    (board["git_dir"] / core.WAIT_KIND).write_text("")  # another hook is mid-create
-    capsys.readouterr()
-    ask(monkeypatch)
-    assert denied(capsys).startswith("Wait card (being opened) for an earlier question is still open")
-    assert "approval request denied" in events.log_path().read_text()
-
-
-def test_an_approval_gate_that_breaks_fails_closed_and_says_why(board, monkeypatch, capsys):
-    monkeypatch.setattr(events, "gate", lambda *a: 1 / 0)
-    assert ask(monkeypatch) == 0
-    assert denied(capsys) == "muster could not check this approval request: division by zero"
-    assert verbs(board) == []
-
-
-def test_a_pinned_request_that_finds_a_wait_open_at_delivery_keeps_its_proposal_armed(board, tmp_path):
-    """Past the gate, a wait opened in between: open_wait does not open a second card, and the pin is not lost."""
-    propose(tmp_path, "the plan")
-    pin = {"version": 1, "sha": sha("the plan")}
-    events.open_wait(board["git_dir"], LINKS, "Permission?", "k1")  # t_wait1 blocked
-    line = events.open_wait(board["git_dir"], LINKS, "Approve?", "k2", [QUESTION], pin)
-    assert line == "notification: wait card t_wait1 already open"
-    assert json.loads(events.proposals("t_abc123").joinpath("armed").read_text()) == pin
-
-
-def test_a_proposal_not_yet_on_the_run_card_is_not_armed_and_the_flush_posts_it_once(board, monkeypatch, tmp_path, capsys):
-    board["fail"]["comment"] = 2
-    assert propose(tmp_path, "the plan") == 1
-    assert "comment failed (queued for the flush)" in capsys.readouterr().err
-    board["fail"]["comment"] = 2  # the gate's drain tries twice more
-    ask(monkeypatch)
-    assert denied(capsys).startswith("No proposal is saved") and "t_wait1" not in board["cards"]
-    runs.flush()
-    assert len(board["comments"]["t_abc123"]) == 1
-    assert propose(tmp_path, "the plan") == 0  # finds its comment, posts nothing, arms it
-    capsys.readouterr()
-    ask(monkeypatch)
-    assert denied(capsys) is None and len(board["comments"]["t_abc123"]) == 1
-    assert board["cards"]["t_wait1"] == "blocked" and "Proposal v1" in board["bodies"]["t_wait1"]
-
-
-def test_the_answered_approval_requests_posttooluse_closes_its_wait_and_prints_nothing(board, monkeypatch, tmp_path, capsys):
-    """PostToolUse carries the ask's own payload as a `prompt`: the gate must not take it for a new request."""
-    propose(tmp_path, "the plan")
-    ask(monkeypatch)
-    capsys.readouterr()
-    hook(monkeypatch, "prompt", message="", tool_name="AskUserQuestion", tool_input={"questions": [QUESTION]})
-    assert capsys.readouterr().out == "" and board["cards"]["t_wait1"] == "archived"
-
-
-def test_an_approval_request_behind_a_question_not_yet_on_the_board_is_denied(board, monkeypatch, tmp_path, capsys):
-    propose(tmp_path, "the plan")
-    board["fail"]["create"] = 99  # the board is down for wait cards
-    hook(monkeypatch, "notification", message="Which file?")
-    capsys.readouterr()
-    ask(monkeypatch)
-    assert denied(capsys).startswith("An earlier question is not on the board yet")
-    assert [p.name.split("-", 1)[1] for p in runs.pending("t_abc123")] == ["notification.json"]
-    assert events.proposals("t_abc123").joinpath("armed").is_file()
-
-
-def test_an_approval_request_whose_outbox_save_fails_is_denied_and_keeps_its_proposal(board, monkeypatch, tmp_path, capsys):
-    """The gate passed, but the durable entry was not saved: no card would track the dialog, so deny it."""
-    propose(tmp_path, "the plan")
-    capsys.readouterr()
-    real = runs.enqueue
-
-    def full_disk(card, event, *a, **k):
-        if event == "notification":
-            raise OSError(28, "No space left on device")
-        return real(card, event, *a, **k)
-    monkeypatch.setattr(runs, "enqueue", full_disk)
-    assert ask(monkeypatch) == 0
-    why = denied(capsys)  # a deny decision, not a silent 0 that lets the dialog show
-    assert why.startswith("muster could not save this approval request ([Errno 28] No space left on device)")
-    assert f"Proposal v1 {sha('the plan')} stays saved" in why
-    assert "t_wait1" not in board["cards"] and not runs.pending("t_abc123")
-    assert json.loads(events.proposals("t_abc123").joinpath("armed").read_text()) == {"version": 1, "sha": sha("the plan")}
-    monkeypatch.setattr(runs, "enqueue", real)
-    ask(monkeypatch)  # the retry
-    assert denied(capsys) is None and board["bodies"]["t_wait1"].endswith("the plan")
-    assert "approval request denied: muster could not save this approval request" in events.log_path().read_text()
+    assert denied(capsys) == events.NO_APPROVAL
+    assert verbs(board) == [] and runs.pending("t_abc123") == []
 
 
 def test_a_plain_question_whose_outbox_save_fails_is_still_never_denied(board, monkeypatch, capsys):
@@ -991,25 +713,6 @@ def test_permission_outside_a_muster_worktree_prints_nothing(board, monkeypatch,
     monkeypatch.setattr(core, "run", lambda argv: (_ for _ in ()).throw(core.CommandError("not a repo")))
     assert hook(monkeypatch, "permission", **ASK) == 0
     assert capsys.readouterr().out == ""
-
-
-def test_an_ask_leaves_its_pin_for_the_bridge_and_another_notification_does_not(board, monkeypatch):
-    git_dir = board["git_dir"]
-    core.save_json(events.proposals("t_abc123") / "armed", {"version": 1, "sha": "aaa"})
-    hook(monkeypatch, "notification", **ASK)  # not an approval: no pin
-    assert not (git_dir / core.PIN_FILE).exists()
-    core.save_json(git_dir / core.PIN_FILE, {"version": 9, "sha": "old"})
-    hook(monkeypatch, "notification", message="x")  # not an ask: the file is left alone
-    assert json.loads((git_dir / core.PIN_FILE).read_text())["version"] == 9
-    hook(monkeypatch, "notification", **ASK)  # an ask that is no approval request pins nothing: the old pin goes
-    assert not (git_dir / core.PIN_FILE).exists()
-
-
-def test_an_approval_ask_writes_the_armed_pin(board, monkeypatch):
-    core.save_json(events.proposals("t_abc123") / "armed", {"version": 3, "sha": "bbb"})
-    approval = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "Ok?", "header": "Approval", "options": []}]}}
-    hook(monkeypatch, "notification", **approval)
-    assert json.loads((board["git_dir"] / core.PIN_FILE).read_text()) == {"version": 3, "sha": "bbb"}
 
 
 # --- wait mode: wake only when muster itself can deliver the page (#17 task 4) ---
@@ -1227,10 +930,3 @@ def test_a_question_answered_in_the_pane_is_settled_by_the_prompt_hook(board, mo
          tool_input={"questions": [q], "answers": {"Which db?": "pg"}})
     assert decisions.load(rid)["outcome"] == "Answered in the pane"
     assert verbs(board) == []  # no wait card open: the hook's early return still settled it
-
-
-def test_standalone_tells_the_builder_to_run_muster_to_propose(board, standalone_home, monkeypatch, capsys):
-    monkeypatch.setattr(config, "standalone", True)
-    assert ask(monkeypatch) == 0
-    why = denied(capsys)
-    assert "`/bin/muster hook propose <file>`" in why and "hermes" not in why

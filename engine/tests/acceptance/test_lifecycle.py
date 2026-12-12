@@ -179,12 +179,6 @@ def checkpoint_b(rig, subtests, decision, *patterns, recommends=1):
         assert len(recommended(rig)) == recommends and all(m["patched"] for m in recommended(rig))
 
 
-def text_input(message):
-    """The card's typed-answer box, as a block_action for it: Enter in the box sends its value (slack.py:194-197)."""
-    block = next(b for b in message.extra["blocks"] if b["type"] == "input")
-    return {"action_id": block["element"]["action_id"], "block_id": block["block_id"], "type": "plain_text_input"}
-
-
 def to_design_card(rig, token, subtests=None, **kwargs):
     """Launch, work (A: the diamond), propose v1 and ask; returns (card id, the parent, the held dialog) once the
     decision card is up and three scans have passed."""
@@ -208,25 +202,6 @@ def files(version):
 DESIGN_V1 = (files(1), r"^🟡 Design v1 ·.*Approve design v1")
 
 
-def test_design_approve(rig, subtests):
-    card_id, top, held = to_design_card(rig, "d1", subtests)
-    checkpoint_b(rig, subtests, "design v1", *DESIGN_V1)
-    with subtests.test("the coordinator's tool bubble was shown, then removed"):  # cleanup ran, not just no bubble
-        shown_ = [(c.response or {}).get("ts") for c in rig.standin.calls_of("chat.postMessage")
-                  if "recommend-design" in json.dumps(c.params) and "terminal" in json.dumps(c.params)]
-        deleted = [c.params.get("ts") for c in rig.standin.calls_of("chat.delete")]
-        assert shown_ and all(ts in deleted for ts in shown_), (shown_, deleted)
-    decision = card(rig)
-    rig.standin.block_action(APPROVER, CHANNEL, decision.message_id, button(rig, decision, "Approve design v1"))
-    got = answered(held)
-    answer = got["hookSpecificOutput"]["decision"]["updatedInput"]["answers"]["Approve design v1?"]
-    assert answer.startswith("Approve: the human approved Proposal v1 "), got
-    settle(rig, decision, r"^✅ Approved\b.*The builder received your approval of design v1")
-    assert len(prompts(rig)) == 1  # the brief only: the approval went back through the held dialog, once
-    wait("the parent is back to working", lambda: ":diamond_spin: Working" in parent(rig).text, 3 * SCAN)
-    assert parent(rig).message_id == top.message_id
-
-
 def test_bubble_rule_detects(make_rig):
     """Positive control: with Hermes's cleanup off for Slack, the coordinator's tool bubble stays, and the rule sees it."""
     from tests.acceptance.conftest import DISPLAY, start
@@ -240,41 +215,6 @@ def test_bubble_rule_detects(make_rig):
         assert "recommend-design" in str(caught), caught  # the rule saw the bubble, not just something else
         return
     raise AssertionError("the bubble rule passed a thread with a tool bubble in it")
-
-
-def test_design_send_back(rig, subtests):
-    _, top, held = to_design_card(rig, "s1", subtests, choice="revise", feedback="Split step 2 in two.\n")
-    checkpoint_b(rig, subtests, "design v1", files(1), r"^🟡 Design v1 ·.*Split step 2 in two.*Send back")
-    decision = card(rig)
-    rig.standin.block_action(APPROVER, CHANNEL, decision.message_id, {**text_input(decision), "value": "Tighten section 2"})
-    answer = answered(held)["hookSpecificOutput"]["decision"]["updatedInput"]["answers"]["Approve design v1?"]
-    assert "Tighten section 2" in answer, answer
-    settle(rig, decision, r"^↩️ Revisions sent")
-    wait("the parent says the feedback reached the builder", lambda: "↩️ Feedback delivered" in parent(rig).text, 30)
-    assert len(prompts(rig)) == 1 and parent(rig).message_id == top.message_id
-
-
-def test_design_late_recommendation(rig, subtests):
-    """The coordinator's turn ends about 5 s after its card is up: nothing it leaves behind may land after B."""
-    slow = kit.Text("[SILENT]" + " " * 160, chunk_chars=8, delay_per_chunk=0.25)
-    to_design_card(rig, "l1", subtests, final=slow)
-    wait("the coordinator's turn has ended", lambda: not rig.director.scripts.get("l1"), 30)
-    hold(5 + 3 * SCAN)
-    checkpoint_b(rig, subtests, "design v1", *DESIGN_V1)
-
-
-def test_design_v2_while_v1_is_open(rig, subtests):
-    card_id, _, _ = to_design_card(rig, "v1", subtests, ask=False)
-    first = card(rig)
-    held = propose(rig, card_id, "v1", version=2)
-    wait("v2's card", lambda: (c := card(rig)) and c.message_id != first.message_id, 60)
-    hold(3 * SCAN)
-    with subtests.test("only v2's card has buttons"):
-        assert {str(b["message_id"]) for b in rig.standin.buttons(CHANNEL)} == {card(rig).message_id}
-        assert "Design v1" in message(rig, first.message_id) and card(rig).message_id != first.message_id
-    checkpoint_b(rig, subtests, "design v2", files(1), r"⏹ Ended · Design v1\b.*superseded by a newer design review",
-                 files(2), r"^🟡 Design v2 ·.*Approve design v2", recommends=2)
-    held.kill()
 
 
 PR = "https://github.com/demo/demo/pull/7"

@@ -17,3 +17,16 @@ def test_duplicate_holds_are_gone():
     assert has("intake", "records", "resolved", "archive") == ["records", "resolved", "archive"]
     assert not (ROOT / "prompts" / "duplicate-report.md").exists()
     assert not (ROOT / "prompts" / "duplicate-classifier.md").exists()
+
+
+def test_the_old_builders_design_flow_is_gone():
+    assert has("decisions", "recommend_design", "design_card", "settle_design", "_design", "_answer_approval",
+               "_give", "_type_design", "_design_done", "DESIGN_LABELS") == []
+    assert has("events", "propose", "review", "proposals", "versions", "post_proposal", "attached", "disarm",
+               "heading", "gate", "unsaved") == []
+    assert has("inbox", "covered") == []
+    assert has("core", "REVIEW_CUE") == []
+    for name in ("design-reply-approve", "design-reply-revise", "design-review-cue"):
+        assert not (ROOT / "prompts" / f"{name}.md").exists()
+    from muster import cli
+    assert "recommend-design" not in cli.SUBCOMMANDS

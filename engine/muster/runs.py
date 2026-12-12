@@ -255,8 +255,8 @@ def drain(card, wait=False):
                     log(f"{card} stop: dropped, a newer prompt shows the agent works again")
                     continue
                 stuck(card, entry)
-                if entry["event"] in ("stop", "design"):
-                    continue  # a PR check, or the coordinator's wake: a later ask must not wait behind it
+                if entry["event"] == "stop":
+                    continue  # a PR check: a later ask must not wait behind it
                 return True
             log(f"{card} {entry['event']}: delivered, ack {ack}")
         if run and not pending(card):

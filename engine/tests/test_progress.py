@@ -286,54 +286,15 @@ def test_a_recover_of_a_run_from_before_the_feature_starts_no_tracking():
     assert json.loads((progress.activity(L) / "launched").read_text())["dir"] == "/d"
 
 
-def ask(rid, *headers, pin=None, partial=None, kind="question", **fields):
+def ask(rid, *headers, partial=None, kind="question", **fields):
     return {"id": rid, "kind": kind, "run_card": L, "status": "open", "created_at": NOW - 100,
-            "questions": [{"text": h, "header": h, "options": []} for h in headers], "proposal": pin,
+            "questions": [{"text": h, "header": h, "options": []} for h in headers],
             "partial": partial or {}, **fields}
 
 
-PIN = {"version": 2, "sha": "abcdef012345"}
-
-
-def test_an_approval_under_review_alone_reads_reviewing_not_needs_your_decision():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("recommended", NOW - 900)
-    at("proposal", NOW - 600, "v2")
-    reqs = [ask("a", "Approval", pin=PIN)]
-    assert progress.needs(reqs) == {L: []}
-    assert state(waits=progress.needs(reqs)[L]) == (f"reviewing:{NOW - 600}",
-                                                    "🔍 Coordinator is reviewing design v2 · nothing to decide yet", False)
-
-
-def test_a_separate_question_or_permission_still_needs_your_decision_while_a_plan_is_reviewed():
-    directory = launched()
-    received(directory, NOW - 3000)
-    at("proposal", NOW - 600, "v2")
-    reqs = [ask("a", "Approval", pin=PIN), ask("q", "Which?"), ask("p", kind="permission")]
-    waits = progress.needs(reqs)[L]
-    assert [w for _, w in waits] == ["question", "permission"]
-    assert state(waits=waits)[1] == f"🟡 Your decision: question, permission · since {hm(NOW - 100)}"
-
-
-def test_a_bundled_approval_counts_only_its_other_questions_while_under_review():
-    at("proposal", NOW - 600, "v2")
-    assert [w for _, w in progress.needs([ask("a", "Approval", "Which?", pin=PIN)])[L]] == ["question"]
-    answered = ask("a", "Approval", "Which?", pin=PIN, partial={"1": ["X", [0]]})
-    assert progress.needs([answered]) == {L: []}
-
-
-def test_the_open_design_review_is_the_decision_not_the_approval_it_answers():
-    at("proposal", NOW - 600, "v2")
-    at("recommended", NOW - 300)
-    reqs = [ask("a", "Approval", pin=PIN), ask("d", "Design", kind="design", pin=PIN)]
-    assert [w for _, w in progress.needs(reqs)[L]] == ["design v2"]
-
-
-def test_an_approval_already_reviewed_with_no_review_card_open_needs_your_decision():
-    at("proposal", NOW - 600, "v2")
-    at("recommended", NOW - 300)  # reviewed; the human tapped Leave pending, so no design request is open
-    assert [w for _, w in progress.needs([ask("a", "Approval", pin=PIN)])[L]] == ["question"]
+def test_an_open_question_and_an_open_permission_need_your_decision():
+    reqs = [ask("q", "Which?"), ask("p", kind="permission")]
+    assert [w for _, w in progress.needs(reqs)[L]] == ["question", "permission"]
 
 
 @pytest.mark.parametrize("header, what", [("Release", "release"), ("Root cause", "root cause"), ("Not live", "not live"),
@@ -468,18 +429,6 @@ def test_who_acts_names_the_human_when_an_open_request_waits(monkeypatch):
         key, text, _ = told(got, waits=waits)
         assert key.startswith(state) and text.startswith("🟡 Your decision: permission"), (state, key, text)
         assert states.why(state, "human")
-
-
-def test_a_design_the_coordinator_has_not_reviewed_is_the_coordinators(monkeypatch):
-    monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
-    launched()
-    at("proposal", NOW - 100)
-    got = ("asking", "human", None, {"ask": "human"}, 0.0)
-    assert progress.who_acts(got, [], L) == "coordinator" and states.why("asking", "coordinator")
-    key, text, _ = told(got, {"proposal": NOW - 100})
-    assert key.startswith("asking") and "is reviewing" in text and "Your decision" not in text
-    at("recommended", NOW - 50)
-    assert progress.who_acts(got, [], L) == "human"
 
 
 def test_a_merged_run_is_the_humans_only_with_its_own_release_request(monkeypatch):

@@ -92,9 +92,7 @@ def board(tmp_path, monkeypatch):
                                 "last_event_id": state["cursor"], "last_ping_event_id": state["cursor"]}])
         if verb == "create":
             key = argv[argv.index("--idempotency-key") + 1]
-            # A design review card gets its own series, so the wait cards keep their numbers.
-            series = "t_design" if key.startswith("design:") else "t_wait"
-            card = state["keys"].setdefault(key, f"{series}{sum(c.startswith(series) for c in state['keys'].values()) + 1}")
+            card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
             state["created_at"].setdefault(card, int(time.time()))
             cards.setdefault(card, "ready")
             state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
@@ -375,13 +373,6 @@ def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(boar
     board["calls"].clear()
     runs.flush()
     assert board["calls"] == []  # a closed run costs nothing
-
-
-def test_a_design_wake_that_keeps_failing_leaves_the_backstop_on(board, run1):
-    runs.enqueue(CARD, "design", "Proposal v9", proposal={"version": 9, "sha": "0" * 12})  # no v9.md: fails every try
-    board.update(agent="idle", prs=[PR])
-    runs.flush()
-    assert board["cards"][CARD] == "done" and [p.name.split("-", 1)[1] for p in runs.pending(CARD)] == ["design.json"]
 
 
 def test_an_idle_pane_without_a_pr_pages_once_after_ten_minutes(board, run1, monkeypatch):
@@ -1052,72 +1043,12 @@ def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
     assert json.loads((run1 / "run.json").read_text())["closed"] is True
 
 
-def test_an_ad_hoc_proposal_is_a_run_card_comment_and_the_next_ask_carries_it(board, run1, monkeypatch, tmp_path, capsys):
-    design = tmp_path / "design.md"
-    design.write_text("## Approach\nOne propose hook.")
-    monkeypatch.setattr("sys.stdin", io.StringIO(""))  # the agent's shell: no hook payload
-    assert adhoc.hook(argparse.Namespace(card=CARD, event="propose", url=str(design))) == 0
-    head = f"Proposal v1 {hashlib.sha256(design.read_bytes()).hexdigest()[:12]}"
-    assert capsys.readouterr().out == f"proposal: {head} on run card {CARD}\n"
-    assert board["comments"][CARD] == [f"{head}\n\n## Approach\nOne propose hook."]
-    assert files(run1, "outbox") == [] and files(run1, "sent") == []  # a comment and a wake: no ping to ack
-    assert board["cards"]["t_design1"] == "done" and f"| {head}" in board["bodies"]["t_design1"]
-    fire(monkeypatch, "notification", message="", tool_name="AskUserQuestion",
-         tool_input={"questions": [{"question": "Approve?", "header": "Approval",
-                                 "options": [{"label": "Yes", "description": "build"}]}]})
-    body = board["bodies"]["t_wait1"]
-    assert "| branch fix/x |" in body and f"# {head}" in body and "- Yes: build" in body
-    assert block_text(board, "t_wait1") == f"Approve?\n{head}: full text on this card and run card {CARD}."
-
-
-def test_an_ad_hoc_propose_without_a_run_fails_loudly(board, tmp_path, capsys):
-    design = tmp_path / "design.md"
-    design.write_text("plan")
-    assert adhoc.hook(argparse.Namespace(card="t_nope", event="propose", url=str(design))) == 1
-    assert "no run t_nope" in capsys.readouterr().err and not runs.run_dir("t_nope").exists()
-
-
-def test_an_ad_hoc_approval_request_without_a_saved_proposal_is_denied(board, run1, monkeypatch, capsys):
+def test_an_approval_request_of_a_run_is_denied(board, run1, monkeypatch, capsys):
     fire(monkeypatch, "notification", message="", tool_name="AskUserQuestion",
          tool_input={"questions": [{"question": "Approve?", "header": "Approval", "options": []}]})
-    why = json.loads(capsys.readouterr().out)["hookSpecificOutput"]["permissionDecisionReason"]
-    assert why.startswith("No proposal is saved") and f"muster hook --card {CARD} propose <file>" in why
-    assert "t_wait1" not in board["cards"] and files(run1, "outbox") == []
-
-
-def test_an_ad_hoc_approval_requests_posttooluse_closes_its_wait(board, run1, monkeypatch, tmp_path, capsys):
-    design = tmp_path / "design.md"
-    design.write_text("plan")
-    monkeypatch.setattr("sys.stdin", io.StringIO(""))
-    adhoc.hook(argparse.Namespace(card=CARD, event="propose", url=str(design)))
-    ask = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "Approve?", "header": "Approval"}]}}
-    fire(monkeypatch, "notification", message="", **ask)
-    capsys.readouterr()
-    fire(monkeypatch, "prompt", **ask)  # PostToolUse: the same payload, the human answered
-    assert capsys.readouterr().out == "" and board["cards"]["t_wait1"] == "archived"
-
-
-def test_an_ad_hoc_approval_request_whose_outbox_save_fails_is_denied_and_keeps_its_proposal(board, run1, monkeypatch, tmp_path, capsys):
-    design = tmp_path / "design.md"
-    design.write_text("plan")
-    monkeypatch.setattr("sys.stdin", io.StringIO(""))
-    adhoc.hook(argparse.Namespace(card=CARD, event="propose", url=str(design)))
-    capsys.readouterr()
-    real = runs.enqueue
-
-    def full_disk(card, event, *a, **k):
-        if event == "notification":
-            raise OSError(28, "No space left on device")
-        return real(card, event, *a, **k)
-    monkeypatch.setattr(runs, "enqueue", full_disk)
-    ask = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question": "Approve?", "header": "Approval"}]}}
-    assert fire(monkeypatch, "notification", message="", **ask) == 0
     decision = json.loads(capsys.readouterr().out)["hookSpecificOutput"]
-    assert decision["permissionDecision"] == "deny"
-    assert decision["permissionDecisionReason"].startswith("muster could not save this approval request")
-    assert "stays saved" in decision["permissionDecisionReason"]
+    assert decision["permissionDecision"] == "deny" and decision["permissionDecisionReason"] == events.NO_APPROVAL
     assert "t_wait1" not in board["cards"] and files(run1, "outbox") == []
-    assert (runs.run_dir(CARD) / "proposals" / "armed").is_file()
 
 
 # -- re-review after a send-back (#17 task 7) ------------------------------------------------------

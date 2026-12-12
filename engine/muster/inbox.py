@@ -10,7 +10,7 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, events, files_backend, gateway
+from . import config, core, decisions, files_backend, gateway
 
 ID = re.compile(r"[0-9a-f]{16}")
 STALE = gateway.STALE
@@ -21,33 +21,17 @@ def fail(message, code=2):
     return code
 
 
-def covered(req):
-    """(slot, design request id) when a design request of the same version stands in for the builder's Approval
-    question: that request decides the slot (the channels hide it), else None. One still in play counts unless it chose
-    another question: decisions._answer_approval gives its reply to this one."""
-    slot = decisions.approval_slot(req)
-    if slot is None or str(slot) in (req.get("partial") or {}):
-        return None
-    return next(((slot, r["id"]) for r in decisions.for_run_card(req["run_card"], "design")
-                 if r["status"] in decisions.OPEN and r.get("proposal") == req["proposal"]
-                 and (r.get("intent") or {}).get("question") in (None, req["id"])), None)
-
-
-def slots(req, cover):
-    """The questions answered here, in order: every one not answered yet (gateway.scan likewise), but the Approval
-    question a design request decides (cover)."""
-    return [n for n in range(len(req.get("questions") or []))
-            if str(n) not in (req.get("partial") or {}) and not (cover and n == cover[0])]
+def slots(req):
+    """The questions answered here, in order: every one not answered yet (gateway.scan likewise)."""
+    return [n for n in range(len(req.get("questions") or [])) if str(n) not in (req.get("partial") or {})]
 
 
 def requests():
-    """The open requests; a covered Approval question is left out and its note names who decides it. A request with
-    nothing else left to answer is not listed. A request the run's orchestrator holds is listed with `with`: it
-    answers first unless you do."""
+    """The open requests. A request with nothing left to answer is not listed. A request the run's
+    orchestrator holds is listed with `with`: it answers first unless you do."""
     out = []
     for r in decisions.open_requests(orchestrated=True):
-        cover = covered(r) if r["status"] == "open" else None
-        keep = slots(r, cover)
+        keep = slots(r)
         if r["status"] != "open" or r.get("questions") and not keep:
             continue
         choices, shown = r.get("choices") or [], decisions.advised(r)
@@ -57,9 +41,6 @@ def requests():
                     "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"),
                     "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
-        if cover:
-            out[-1]["note"] = (f"Its {r['questions'][cover[0]].get('header')} question is decided by design request "
-                               f"{cover[1]}: answer that one; the questions here take one --choice each, in order.")
     return out
 
 
@@ -84,7 +65,7 @@ def with_run(entry):
 
 
 def reviews(cards):
-    """Work the coordinator must review: design versions and finished builds that no request covers yet, and
+    """Work the coordinator must review: finished builds that no request covers yet, and
     labelled issues that wait for a design no run has taken."""
     from . import cards as cards_  # renamed: the parameter is cards
     from . import intake
@@ -94,21 +75,10 @@ def reviews(cards):
     found = []
     for card in cards:
         key, status = card.get("key") or "", card["status"]
-        if key.startswith("design:"):
-            _, led, v, sha = (key.split(":", 3) + [""] * 4)[:4]
-            if not v[1:].isdigit():
-                continue  # a malformed key is skipped, not a reason to hide every other card
-            pin = {"version": int(v[1:]), "sha": sha}
-            if (pin["version"] == (events.versions(led) or [0])[-1]
-                    and not any(r.get("kind") == "design" and r.get("run_card") == led and r.get("proposal") == pin
-                                for r in every)
-                    and not any(r.get("proposal") == pin and r["status"] != "open"
-                                for r in decisions.for_run_card(led, "question"))):
-                found.append({"kind": "design", "run_card": led, "proposal": f"{v}:{sha}", "card": card["id"]})
-        elif key.startswith("review:"):
+        if key.startswith("review:"):
             parts = cards_.review_key(key)
             if parts is None:
-                continue  # a malformed key is skipped, as for design:
+                continue  # a malformed key is skipped, not a reason to hide every other card
             led, head, cycle = parts  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
             if not any(r.get("run_card") == led and r.get("head") == head and cycle in (None, str(r.get("cycle")))
                        for r in builds):
@@ -142,11 +112,9 @@ def list_(args):
         first = " (the run's orchestrator answers it first unless you do)" if r.get("with") else ""
         print(f"{r['id']} {r['kind']} {r['run_card']} {json.dumps(asked)}{first}")
     for r in out.get("reviews", []):
-        print(f"review {r['kind']} {r['run_card']} {r.get('proposal') or r.get('head') or '-'} card {r['card']}")
+        print(f"review {r['kind']} {r['run_card']} {r.get('head') or '-'} card {r['card']}")
     for b in out.get("blocked", []):
         print(f"blocked {b['card']} {json.dumps(b['title'])} {b['block_kind']} {json.dumps(b['reason'])}")
-    if any(r["kind"] == "design" for r in out.get("reviews", [])):
-        print("Next: muster recommend-design <run card> --proposal v<n>:<sha> --choice approve|revise|judgment --review FILE")
     if any(r["kind"] == "build" for r in out.get("reviews", [])):
         print("Next: muster recommend <run card> --pr URL --head SHA --choice merge|send-back|nothing --review FILE "
               "--activation FILE")
@@ -207,9 +175,7 @@ def sweep():
             try:
                 if req["status"] == "executing":  # the snapshot may predate an `answer` command that has since finished
                     req = decisions.load(rid)
-                if kind == "design" and req["status"] == "executing":
-                    decisions.settle_design(req)
-                elif kind in ("build", "feedback", "design") and req["status"] == "answered":
+                if kind in ("build", "feedback") and req["status"] == "answered":
                     decisions.execute(rid, f"cli:{os.getpid()}")
                 elif kind in ("build", "feedback") and req["status"] == "executing" and not running(req.get("executing_boot", "")):
                     # ponytail: a cli:<pid> whose pid was reused after a reboot stays executing; add a start-time check if seen
@@ -231,7 +197,7 @@ def values(req, args, keep):
     """The answer for each question in `keep`, or an error string."""
     count = len(keep)
     if not count:
-        return []  # nothing left to answer: answered, ended, or decided by a design request (answer says which)
+        return []  # nothing left to answer: answered or ended (answer says which)
     if args.text is not None:
         return [args.text] if count == 1 else "--text answers one question; this request has several"
     if len(args.choice or []) != count:
@@ -261,10 +227,7 @@ def answer(args):
     elif args.allow or args.deny:
         return fail("--allow and --deny answer a permission request only")
     else:
-        cover = covered(req)  # a covered Approval slot waits for the design request's answer (decisions._give)
-        keep = slots(req, cover)
-        if cover and not keep:
-            return fail("the design request decides this design: answer that one")
+        keep = slots(req)
         got = values(req, args, keep)
         if isinstance(got, str):
             return fail(got)
@@ -289,7 +252,7 @@ def answer(args):
     if result == "closed":
         print("already answered or ended")
         return 1
-    if result == "completed" and kind in ("build", "feedback", "design"):
+    if result == "completed" and kind in ("build", "feedback"):
         decisions.execute(rid, f"cli:{os.getpid()}")
     final = decisions.load(rid)
     print(f"{final['status']}: {final.get('outcome') or ''}".rstrip(": "))

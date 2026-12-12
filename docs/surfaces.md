@@ -15,7 +15,7 @@ A surface is anything a human uses to start, watch and decide. All surfaces use 
 | Watch | `muster status --json` |
 | List | `muster decisions list --json`, `muster decisions show ID` |
 | Answer | `muster decisions answer ID --choice LABEL`, `muster decisions answer ID --text WORDS`. Files backend only. Refused inside a muster pane. `muster decisions answer ID --allow` and `muster decisions answer ID --deny --message WHY` answer the old builder's permission prompts only: they go with it in phase 8, and a surface offers them only on a run labelled "not locked in". |
-| Review | `muster recommend RUN-CARD --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). `muster recommend-design RUN-CARD --proposal v1:SHA --choice approve --review FILE --feedback FILE` (choices `approve`, `revise`, `judgment`; the feedback file is needed for revise only): old builder only (its design proposal); it goes with it in phase 8, and a surface offers it only on a run labelled "not locked in". |
+| Review | `muster recommend RUN-CARD --pr URL --head SHA --choice merge --review FILE --activation FILE --feedback FILE --summary FILE` (choices `merge`, `send-back`, `nothing`; the feedback file is needed for send-back only, the summary is optional). |
 | Check a plan | `muster plan check FILE` (exit 0 valid, 1 refused, 2 could not check) |
 | Housekeeping | `muster tick --dry-run`, `muster flush --once`, `muster cleanup --dry-run`, `muster recover CARD --resend`, `muster recover CARD --adopt` |
 
@@ -107,7 +107,7 @@ A new surface's tests cover every row, or its page in this file says why a row d
 | Watch | `muster status --json` | It reads both prefixes, refuses `"api": 4`, shows nothing and no warning for a backend that is not set up, and when a set-up backend fails keeps its last runs and shows the error |
 | List | `muster decisions list --json` | It shows each request's `questions` and `choices` unchanged |
 | Answer | `muster decisions answer` | It sends the label exactly as listed, it obeys its row in "Who may answer", and for a Hermes-backend request it says "answer in your chat channel" |
-| Review | `muster recommend`, `muster recommend-design` | Only a coordinator surface calls these, never for its own answer |
+| Review | `muster recommend` | Only a coordinator surface calls it, never for its own answer |
 | Merge | `muster decisions answer ID --choice LABEL` on a `build` request, with the request's own Merge label. There is no merge command. | It never calls `gh pr merge` itself |
 | Release | `muster decisions answer ID --choice LABEL` on a request whose `release` is set, with the request's own label. There is no release, deploy or roll back command. | It never moves a branch, starts a deploy or reverts, and it asks before Release now and Roll back |
 | Clean up | `muster cleanup` runs from cron | It removes no worktree itself |
