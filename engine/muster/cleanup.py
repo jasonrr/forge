@@ -74,8 +74,9 @@ those, and work that is not finished, keep the worktree.
 
 A coding worktree kept that way is never removed. Unless a pull request from its branch is open (work under way),
 once per state, a card on the muster board, subscribed notify+wake and blocked, pings the human and wakes the agent
-with the workspace, branch, reason and what each choice does. The card is archived when that state changes; a new
-problem opens a new card. This job never pushes, commits, discards, deletes a branch, merges or deploys.
+with the workspace, branch, reason and what each choice does. The card is archived when that state changes, or
+when the worktree is gone from the disk; a new problem opens a new card. This job never pushes, commits, discards,
+deletes a branch, merges or deploys.
 """
 
 import contextlib
@@ -786,6 +787,36 @@ def forget(name, key, warned):
         trace(error)
 
 
+def gone(path):
+    """True only on proof that the folder was removed: the disk says it is not there, and the folder that held it is. An
+    unmounted disk takes both away, and a folder that cannot be read proves nothing (os.path.lexists is False for each)."""
+    try:
+        os.lstat(path)
+    except FileNotFoundError:
+        return os.path.isdir(os.path.dirname(path))
+    except OSError:
+        return False
+    return False
+
+
+def forget_gone(warned, found):
+    """Archive the warning card of each worktree that is gone from the disk: no target visits it any more, so `forget`
+    never runs for it. A folder that is still there keeps its warning: a worktree list that failed names no target either.
+    A failed archive keeps the entry, so the next pass tries again. True on a failure."""
+    visited, failed = {target["key"] for target in found}, False
+    for key in [k for k in warned if k not in visited and gone(k)]:
+        try:
+            card = end_warning(warned[key])
+        except FAILURES as error:
+            say(f"{key}: worktree gone; archiving its warning card failed, the next pass tries again: {error}")
+            trace(error)
+            failed = True
+            continue
+        del warned[key]
+        say(f"{key}: worktree gone; warning card {card} archived")
+    return failed
+
+
 def resolved(run_card):
     """When the run's work resolved (conversation.json `resolved_at`), or None."""
     with contextlib.suppress(OSError, ValueError, AttributeError):
@@ -1287,7 +1318,6 @@ def run_once(dry):
     quiet_old = old.get("quiet") if isinstance(old.get("quiet"), dict) else {}
     warned = old.get("warned") if isinstance(old.get("warned"), dict) else {}
     # Only targets seen this run carry a quiet record forward: a removed one drops out by itself.
-    # ponytail: a warning for a worktree removed by hand stays in `warned`; its card stays for the human to close.
     new = {}
     failed = resolve(dry)  # first: a resolved run's stale requests no longer hold its removal
     found, listing_failed = targets(dry)
@@ -1302,6 +1332,7 @@ def run_once(dry):
             failed = True
     if not dry:
         clear_gone()
+        failed = forget_gone(warned, found) or failed
     failed = settle(dry) or failed
     try:
         state_path().parent.mkdir(parents=True, exist_ok=True)

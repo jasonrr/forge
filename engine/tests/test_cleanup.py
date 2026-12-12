@@ -609,6 +609,126 @@ def test_a_warning_whose_post_crashed_is_sent_by_the_next_pass(world, monkeypatc
     assert world.cards[card]["status"] == "blocked" and world.blocks == {card: 1}
 
 
+def warned_folder(world, monkeypatch, fault=None):
+    """A worktree with a real folder, and its warning card. `fault`: how the card's subscription fails."""
+    Path(world.path).mkdir()
+    world.status = "UU a.py\n"
+    subscribe = core.subscribe
+    if fault:
+        monkeypatch.setattr(core, "subscribe", fault)
+    if fault is dies:
+        with pytest.raises(KeyboardInterrupt):
+            window(world)
+    else:
+        window(world)
+    monkeypatch.setattr(core, "subscribe", subscribe)
+    [card] = world.cards
+    return card
+
+
+def remove_by_hand(world):
+    shutil.rmtree(world.path)
+    world.removed = True
+
+
+@pytest.mark.parametrize("fault", [None, unread, dies])
+def test_a_warning_ends_when_its_worktree_is_removed_by_hand(world, monkeypatch, fault):
+    """Issue #301: only a visit to the worktree archived its warning, and a worktree that is gone gets no visit."""
+    card = warned_folder(world, monkeypatch, fault)
+    remove_by_hand(world)
+    assert tick(world, 5) == 0
+    assert world.cards[card]["status"] == "archived" and list(world.cards) == [card] and saved_warnings() == {}
+
+
+def test_an_overdue_warning_ends_when_its_worktree_is_removed_by_hand(world, monkeypatch):
+    resolvable(world)
+    Path(world.path).mkdir()
+    world.agent_status["wR:p2"] = "working"
+    assert main([]) == 0
+    subscribe = core.subscribe
+    monkeypatch.setattr(core, "subscribe", dies)
+    with pytest.raises(KeyboardInterrupt):
+        tick(world, 60 * 25)
+    monkeypatch.setattr(core, "subscribe", subscribe)
+    [card] = overdue_cards(world)
+    remove_by_hand(world)
+    tick(world, 5)
+    assert world.cards[card]["status"] == "archived" and list(overdue_cards(world)) == [card]
+
+
+def test_a_failed_worktree_list_keeps_the_warning_of_a_folder_that_is_there(world, monkeypatch):
+    card = warned_folder(world, monkeypatch)
+    before = saved_warnings()
+    world.fail_on = {("herdr", "worktree", "list")}
+    assert tick(world, 5) == 1
+    assert world.cards[card]["status"] == "blocked" and saved_warnings() == before
+
+
+def test_a_warning_stays_while_the_disk_of_its_worktree_is_away(world, monkeypatch, tmp_path):
+    """An unmounted disk takes the folder above the worktree away too: the worktree may come back, with the same card."""
+    disk = tmp_path / "disk"
+    disk.mkdir()
+    world.path = world.card["worktree"] = str(disk / "wt15")
+    world._write_card()
+    card = warned_folder(world, monkeypatch)
+    before = saved_warnings()
+    disk.rename(tmp_path / "away")
+    world.removed = True  # git calls it prunable, so cleanup has no target for it
+    assert tick(world, 5) == 0
+    assert world.cards[card]["status"] == "blocked" and saved_warnings() == before
+    (tmp_path / "away").rename(disk)
+    world.removed = False
+    window(world)
+    assert list(world.cards) == [card] and world.blocks == {card: 1}  # the human is not asked again
+
+
+def test_a_warning_stays_while_its_worktree_cannot_be_read(world, monkeypatch):
+    card = warned_folder(world, monkeypatch)
+    before, real = saved_warnings(), os.lstat
+
+    def denied(path, *args, **kwargs):
+        if str(path) == world.path:
+            raise PermissionError(13, "Permission denied", world.path)
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(os, "lstat", denied)
+    world.removed = True
+    assert tick(world, 5) == 0
+    assert world.cards[card]["status"] == "blocked" and saved_warnings() == before
+
+
+def test_a_locked_worktree_whose_folder_is_gone_keeps_its_overdue_warning(world):
+    """git still lists it, so cleanup still visits it: its card asks the human to unlock it."""
+    resolvable(world)
+    world.locked = "held"
+    assert main([]) == 0
+    tick(world, 60 * 25)
+    [card] = overdue_cards(world)
+    tick(world, 5)
+    assert not Path(world.path).exists()
+    assert world.cards[card]["status"] == "blocked" and list(overdue_cards(world)) == [card]
+
+
+@pytest.mark.parametrize("verb", ["show", "archive"])
+def test_a_warning_of_a_gone_worktree_that_cannot_be_archived_is_tried_again(world, monkeypatch, capsys, verb):
+    card = warned_folder(world, monkeypatch)
+    remove_by_hand(world)
+    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], verb)}
+    assert tick(world, 5) == 1
+    assert "the next pass tries again" in capsys.readouterr().out
+    assert world.cards[card]["status"] == "blocked" and saved_warnings()[world.path]["card"] == card
+    world.fail_on = set()
+    assert tick(world, 5) == 0
+    assert world.cards[card]["status"] == "archived" and saved_warnings() == {}
+
+
+def test_a_dry_run_keeps_the_warning_of_a_gone_worktree(world, monkeypatch):
+    card = warned_folder(world, monkeypatch)
+    remove_by_hand(world)
+    tick(world, 5, ["--dry-run"])
+    assert world.cards[card]["status"] == "blocked" and saved_warnings()[world.path]["card"] == card
+
+
 # 7b. agent scaffolding copied from the main checkout --------------------------------
 
 HOOKS = '{{"hooks": {{"PostToolUse": [{{"command": "{root}/.codex/hooks/post-edit-checks.sh"}}]}}}}'

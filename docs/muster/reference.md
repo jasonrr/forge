@@ -523,6 +523,9 @@ worktrees, ad-hoc runs and analysis workspaces. Cleanup never discards anything 
   card names the blocker and the safe next step, and is replaced or archived as the blocker changes.
   Archive it to keep the worktree.
 
+When you remove the worktree by hand, the next cleanup archives its warning card. If the folder that held the worktree
+is gone too, or its disk is not mounted, the card stays: archive it yourself when you no longer need it.
+
 Your Hermes agent never pushes, commits, discards or removes anything for you.
 
 ## Prompts
