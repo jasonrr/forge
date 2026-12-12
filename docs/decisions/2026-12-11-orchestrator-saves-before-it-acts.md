@@ -244,3 +244,13 @@ cd "${ENGINE:-$root/engine}"
 env -u MUSTER_PANE PYTHONDONTWRITEBYTECODE=1 PYTHONPATH="$PWD" "$py" -m pytest -q -p no:cacheprovider -p tests.conftest \
   --rootdir="$tmp" --tb=short "$tmp/test_issue_261.py" "$@"
 ~~~~
+
+## Deviations
+
+- T1 commit fab6bd1 — deviation: none — not fixed: none
+- T2 commit f3d8ffa — deviation: none — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
+- T3 commit 1b3ca79 — deviation: none — not fixed: none
+- T4 commit 8f5c9c3 — deviation: none — not fixed: none
+- T5 commit 58c00f5 — deviation: none — not fixed: none
+- T6 commit 574106d — deviation: none — not fixed: none
+- T7 commit 9598490 — deviation: none — not fixed: none
