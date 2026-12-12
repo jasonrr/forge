@@ -323,12 +323,15 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
     return card
 
 
-def superseded(run_card, head):
-    """`head` is the commit under review or recommended now: the review cards of the run's other commits end. Never
-    raises: one the board kept ends with the run's next move that ends them."""
+def superseded(run_card, head, url=None):
+    """`head` is the commit under review or recommended now: the review cards of the run's other commits end. With `url`,
+    only while the pull request is still at `head`: a push since has a card of its own, which must stay. Never raises:
+    one the board kept ends with the run's next move that ends them."""
     from . import runs  # runs imports events, which imports decisions
 
     try:
+        if url and view(url, "headRefOid").get("headRefOid") != head:
+            return
         cards.end_reviews(run_card, head)
     except runs.ERRORS as caught:
         core.log("decisions", f"{run_card}: review cards of older commits not ended: {caught}")
@@ -645,7 +648,7 @@ def recommend(args):
             return 1
         req = for_run_card(args.run_card, "build")[0]
     stale_others(args.run_card, ("build",), req["id"], "superseded by a newer recommendation")
-    superseded(args.run_card, args.head)
+    superseded(args.run_card, args.head, args.pr)
     print(req["id"])
     return 0
 

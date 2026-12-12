@@ -171,3 +171,13 @@ def test_a_busy_run_keeps_the_old_request_open(ship, tmp_path, monkeypatch):
         assert inbox.stale(req) is None
     assert decisions.load(req["id"])["status"] == "open"
     assert inbox.stale(req) and listed(ship["card"]) == ["h2"]
+
+
+def test_a_push_after_the_check_keeps_its_own_review_card(ship, tmp_path, monkeypatch):
+    """recommend checked the head at h1; h2 was pushed and its card posted before recommend ended the others."""
+    outside_push(ship, tmp_path)  # h1 recommended, h2 pushed: the card of h2 waits
+    monkeypatch.setattr(decisions, "view", lambda url, fields, **k: {"headRefOid": "h2"})
+    decisions.superseded(ship["card"], "h1", PR)
+    assert listed(ship["card"]) == ["h2"]
+    decisions.superseded(ship["card"], "h2", PR)
+    assert listed(ship["card"]) == ["h2"] and live(ship["board"], ship["card"]) == [f"review:{ship['card']}:h2"]
