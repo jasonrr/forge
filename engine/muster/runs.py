@@ -229,20 +229,12 @@ def drain(card, wait=False):
             entry = read_entry(card, path)
             if entry is None:
                 continue
-            if entry.get("unfinished"):  # the agent was told why once; it reruns done after fixing it
-                path.unlink()
-                log(f"{card} {entry['event']}: dropped after reporting: {entry.get('error')}")
-                continue
             try:
                 ack = adhoc.deliver(run, entry)
                 if ack:
                     core.save_json(directory / "sent" / path.name,
                                    {**entry, "ack": ack, "moved_at": int(time.time()), "error": None})
                 path.unlink()
-            except events.Unfinished as error:
-                note(card, path, entry, error)
-                core.save_json(path, {**entry, "error": " ".join(str(error).split()), "unfinished": True})
-                return True
             except ERRORS as error:
                 note(card, path, entry, error)
                 if entry["event"] == "stop" and prompt_behind(card, path):

@@ -112,6 +112,13 @@ def test_a_long_question_is_kept_whole(board, monkeypatch):
     assert next(c for c in board["calls"] if c[4:5] == ["block"])[-1] == f"{question}"
 
 
+def test_a_long_preview_is_cut_and_says_so():
+    said = events.asked([{"header": "Pick", "question": "Which?", "multiSelect": False, "options": [
+        {"label": "A", "description": "d", "preview": "p" * (events.PREVIEW_MAX + 50)}]}])
+    assert "p" * events.PREVIEW_MAX in said and "p" * (events.PREVIEW_MAX + 1) not in said
+    assert "[preview cut at 2 KB; the whole of it is in the pane]" in said
+
+
 def test_a_question_that_starts_like_a_flag_is_passed_as_the_reason(board, monkeypatch):
     wait("notification", message="--kind=capability please")
     block = next(c for c in board["calls"] if c[4:5] == ["block"])

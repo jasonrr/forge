@@ -64,10 +64,6 @@ def context(cwd):
     return (git_dir, json.loads(path.read_text())) if path.is_file() else None
 
 
-class Unfinished(core.CommandError):
-    """A revised build that is not a finished pull request yet: told to the agent once, never retried."""
-
-
 def where(link):
     """(title prefix, body reference) of a wait card: the run's repository and branch."""
     return f"{link['repo']} {link['branch']}", f"branch {link['branch']}"
