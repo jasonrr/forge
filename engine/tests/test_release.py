@@ -53,6 +53,7 @@ class FakeGh:
         self.runs, self.check = {}, 0  # deploy runs by commit; the live check's exit status, or what it raises
         self.runs_error = None  # what `gh run list` fails with
         self.untested = set()  # commits a push to main started no run for (a [skip ci] commit)
+        self.ci_error = None  # what release.tested's `gh run list` fails with
         self.ci = {}  # the CI runs of a commit of main, while main is not the deploy branch; one that passed if not here
         self.log = ""  # what `gh run view --log-failed` prints
         self.revert_fails = False  # `git revert` raises CommandError
@@ -140,6 +141,8 @@ class FakeGh:
             assert argv == ["gh", "run", "list", "-R", "o/r", "--commit", sha, "--branch", branch, "--event", "push",
                             "--json", "databaseId,status,conclusion,url,workflowName"], argv
             if branch == "main" and config.repo_value("deploy_branch", "o/r") != "main":  # release.tested: its CI runs
+                if self.ci_error:
+                    raise core.CommandError(self.ci_error)
                 return json.dumps([] if sha in self.untested else self.ci.get(sha, [deploy_run(n=99)]))
             if self.runs_error:
                 raise core.CommandError(self.runs_error)
@@ -1107,6 +1110,47 @@ def test_a_release_by_itself_that_waits_an_hour_for_ci_says_so_once(deploying):
     del deploying.ci["c9"]  # it passed
     release.releases()
     assert [argv for argv, _ in patches(deploying)] == [patch_to("c9")]
+
+
+def test_a_release_by_itself_waits_five_minutes_for_its_ci_run_to_be_listed(deploying):
+    """GitHub lists a push's run some seconds after the merge, and the pass after a merge can be sooner."""
+    config.settings.update(release_rule=["o/r=by-itself"])
+    deploying.untested.update(("c7", "c9"))
+    merged_and_asked(deploying, "t_1", 7)
+    later(deploying, 4)
+    release.releases()
+    assert (changes()[7]["state"], opened(), patches(deploying)) == ("merged", [], [])
+    deploying.untested.discard("c7")
+    release.releases()
+    assert [argv for argv, _ in patches(deploying)] == [patch_to("c7")]
+    merged_and_asked(deploying, "t_2", 9, "Import CSV")
+    later(deploying, 10)
+    release.releases()
+    assert changes()[9]["state"] == "held" and len(patches(deploying)) == 1
+    assert "The last release was refused: no CI run tested c9 on main" in standing_text()
+
+
+@pytest.mark.parametrize("compare", [True, False])
+def test_a_release_by_itself_tries_again_after_a_failed_read(shipped, monkeypatch, compare):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    if compare:
+        failing_compare(shipped, monkeypatch, "c7...main", 1)
+    else:
+        shipped.ci_error = "gh: HTTP 502"
+    merged_and_asked(shipped, "t_1", 7)
+    assert (changes()[7]["state"], opened(), patches(shipped)) == ("merged", [], [])
+    shipped.ci_error = None
+    release.releases()
+    assert changes()[7]["state"] == "deploying" and len(patches(shipped)) == 1
+
+
+def test_release_now_is_refused_at_once_when_githubs_runs_cannot_be_read(shipped):
+    rid = merged_and_asked(shipped, "t_1", 7)
+    shipped.ci_error = "gh: HTTP 502"
+    answer(rid, release.NOW)
+    release.releases()
+    assert patches(shipped) == [] and changes()[7]["state"] == "held"
+    assert "GitHub's runs for c7 on main could not be read (gh: HTTP 502)" in standing_text()
 
 
 def test_a_change_already_on_the_deploy_branch_is_not_moved_again(shipped):
@@ -2444,6 +2488,60 @@ def test_the_wait_for_a_merged_reverts_ci_run_has_its_own_hour(deploying, not_li
     later(deploying, 113)
     release.rollbacks()
     assert deploy()["state"] == "stuck"
+
+
+def test_a_merged_revert_waits_five_minutes_for_its_ci_run_to_be_listed(deploying, not_live):
+    reverting(deploying, not_live)
+    deploying.untested.add("r90")
+    for minutes in (0, 0, 0, 4):  # merge it, read it merged, release it, and again
+        later(deploying, minutes)
+        release.rollbacks()
+    assert (deploy()["state"], deploy()["revert"]["step"]) == ("failed", "merged")
+    later(deploying, 6)
+    release.rollbacks()
+    assert deploy()["state"] == "stuck" and patch_to("r90") not in [argv for argv, _ in patches(deploying)]
+    assert deploy()["revert"]["why"].startswith("The roll back was merged and not released: no CI run tested r90 on main")
+
+
+def test_a_failed_read_does_not_stop_a_merged_revert(deploying, not_live):
+    """Before the hour, and after it: only three failed reads in a row over five minutes stop it, as for its pull
+    request."""
+    merged_revert(deploying, not_live, deploy_run("in_progress", ""))
+    for minutes in (30, 61):
+        deploying.ci_error = "gh: HTTP 502"
+        later(deploying, minutes)
+        release.rollbacks()
+        assert deploy()["state"] == "failed" and told(deploying, "stuck:c7") == []
+    deploying.ci_error = None
+    del deploying.ci["r90"]  # it passed
+    release.rollbacks()
+    assert (deploy()["sha"], deploy()["state"]) == ("r90", "following")
+
+
+def test_failed_reads_that_are_not_in_a_row_do_not_stop_a_merged_revert(deploying, not_live):
+    """Its pull request took 50 minutes, so the wait for CI goes on past the hour that failed reads are counted after."""
+    reverting(deploying, not_live)
+    deploying.ci["r90"] = [deploy_run("in_progress", "")]
+    for minutes, error in ((50, None), (51, None), (52, None), (61, "gh: HTTP 502"), (65, None), (67, "gh: HTTP 502"),
+                           (68, "gh: HTTP 502")):
+        later(deploying, minutes)
+        deploying.ci_error = error
+        release.rollbacks()
+    assert deploy()["state"] == "failed"
+
+
+def test_a_merged_revert_whose_runs_stay_unreadable_after_the_hour_stops(deploying, not_live):
+    merged_revert(deploying, not_live, deploy_run("in_progress", ""))
+    deploying.ci_error = "gh: HTTP 502"
+    for minutes in (61, 63):
+        later(deploying, minutes)
+        release.rollbacks()
+        assert deploy()["state"] == "failed"
+    later(deploying, 67)
+    release.rollbacks()
+    assert deploy()["state"] == "stuck"
+    assert deploy()["revert"]["why"] == ("The roll back was merged and not released: CI's result for r90 could not be "
+                                         "read within 60 minutes (gh: HTTP 502)")
 
 
 @pytest.mark.parametrize("conclusion", ["failure", "cancelled"])

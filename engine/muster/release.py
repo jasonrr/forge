@@ -670,20 +670,30 @@ class Refused(Exception):
 
 class NotYet(Refused):
     """CI has no result for the commit yet. A tap is refused with it; a release with no tap waits for a later pass."""
+    limit = DEPLOY_WAIT  # s a roll back waits for it
+
+
+class NoRun(NotYet):
+    """GitHub lists no run. It lists one some seconds after the push, so a release with no tap waits RUN_GRACE."""
+    limit = RUN_GRACE
+
+
+class Unread(NotYet):
+    """GitHub could not be read; `__cause__` is the error."""
 
 
 # run state: merged -> releasing (muster/states.py): the commit's CI run passed
 def tested(repo, base, sha):
-    """Refused(why) when a run that a push to `base` started for `sha` did not pass, or there is none; else NotYet(why)
-    while one has not ended. A commit with [skip ci] in its message starts none (issue 280). A run GitHub runs again
-    keeps its number and gives its newest result, so it can pass later."""
+    """Refused(why) when a run that a push to `base` started for `sha` did not pass, NoRun when there is none, Unread
+    when GitHub cannot be read, else NotYet while one has not ended. A commit with [skip ci] in its message starts none
+    (issue 280). A run GitHub runs again keeps its number and gives its newest result, so it can pass later."""
     try:
         found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", sha, "--branch", base, "--event",
                                      "push", "--json", RUNS], env=decisions.human_gh_env()))
     except (core.CommandError, ValueError) as error:
-        raise Refused(f"GitHub's runs for {sha[:7]} on {base} could not be read ({adhoc.last_line(error)})") from error
+        raise Unread(f"GitHub's runs for {sha[:7]} on {base} could not be read ({adhoc.last_line(error)})") from error
     if not found:
-        raise Refused(f"no CI run tested {sha[:7]} on {base} (a commit with [skip ci] in its message starts none)")
+        raise NoRun(f"no CI run tested {sha[:7]} on {base} (a commit with [skip ci] in its message starts none)")
     broke = next((r for r in found if r["status"] == "completed" and r["conclusion"] not in PASSED), None)
     if broke:
         raise Refused(f"CI did not pass on {sha[:7]} (the workflow {broke['workflowName']} ended with: "
@@ -707,7 +717,7 @@ def advance(repo, rec, sha):
         if (rec.get("moving") or {}).get("sha") == sha:  # a PATCH may have been sent: compared again on the next pass
             raise
         why = f"GitHub did not compare {branch} with {base} for {sha[:7]} ({adhoc.last_line(error)})"
-        raise Refused(why) from error
+        raise Unread(why) from error
     if status in ("identical", "behind"):  # the branch holds it already: a replay, or a release made by hand
         return (rec.get("moving") or {}).get("commits") or [sha], tip
     if status != "ahead":
@@ -777,6 +787,9 @@ def wait_for_ci(repo, rec, change, why):
     start it again. Told before it is saved: the key makes a replay after a crash the same card."""
     now = time.time()
     change.setdefault("ci_since", now)
+    if isinstance(why, NoRun) and now - change["ci_since"] > why.limit:
+        refuse(repo, rec, change, str(why))
+        return
     rec["moving"] = None
     first = min((c for c in rec["changes"] if c["state"] == "merged" and c.get("ci_since")),
                 key=lambda c: c["ci_since"], default=change)
@@ -1783,8 +1796,8 @@ def revert_merge(repo, rec):
         stuck(repo, rec, f"The roll back was not merged: its checks did not pass within {DEPLOY_WAIT // 60} minutes")
 
 
-def unread(repo, rec, error):
-    """The revert's pull request could not be read: tried again each pass. Before DEPLOY_WAIT the error reaches the
+def unread(repo, rec, error, what="The roll back's pull request"):
+    """`what` of the revert could not be read: tried again each pass. Before DEPLOY_WAIT the error reaches the
     pass. After it, the roll back stops only once CHECK_TRIES reads in a row spanning RUN_GRACE failed, as the live
     check does, so one failed read on waking never stops a revert GitHub already merged."""
     revert, now = rec["deploy"]["revert"], time.time()
@@ -1794,7 +1807,7 @@ def unread(repo, rec, error):
     tries["tries"] += 1
     save(rec)
     if tries["tries"] >= CHECK_TRIES and now - tries["since"] >= RUN_GRACE:
-        stuck(repo, rec, f"The roll back's pull request could not be read within {DEPLOY_WAIT // 60} minutes "
+        stuck(repo, rec, f"{what} could not be read within {DEPLOY_WAIT // 60} minutes "
                          f"({adhoc.last_line(error)})")
 
 
@@ -1819,11 +1832,16 @@ def revert_release(repo, rec):
             return
         try:
             _, tip = advance(repo, rec, sha)
+        except Unread as why:
+            unread(repo, rec, why.__cause__,
+                   f"The roll back was merged and not released: CI's result for {sha[:7]}")
+            return
         except NotYet as why:
             since = d["revert"].setdefault("ci_since", time.time())
+            d["revert"].pop("unread", None)  # GitHub was read: only failed reads in a row stop the roll back
             save(rec)
-            if time.time() - since > DEPLOY_WAIT:
-                stuck(repo, rec, f"The roll back was merged and not released: {why} after {DEPLOY_WAIT // 60} minutes")
+            if time.time() - since > why.limit:
+                stuck(repo, rec, f"The roll back was merged and not released: {why} after {why.limit // 60} minutes")
             return
         except Refused as why:
             stuck(repo, rec, f"The roll back was merged and not released: {why}")
