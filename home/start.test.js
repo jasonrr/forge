@@ -26,9 +26,9 @@ test("actOf gives each row its step", () => {
   assert.equal(act(f, "backlog:#7", { up: false }), null);
   assert.equal(act(f, "run::c1:/r/forge"), null);
   assert.equal(act(f, "run::c2:/r/forge"), null);
-  assert.deepEqual(act(f, "t::/w/feat-x"), { label: "Start", post: "/next", fields: { key: "t::/w/feat-x", repo: "/r/forge", step: "Start" } });
+  assert.deepEqual(act(f, "t::/w/feat-x"), { label: "Start", post: "/next", fields: { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" } });
   assert.deepEqual(act(f, "draft::/r/forge:web-home"), { label: "Plan", href: "/start?repo=%2Fr%2Fforge&draft=web-home" });
-  assert.deepEqual(act(f, "t::/w/feat-x", { started: (k) => k === "t::/w/feat-x" }), { label: "Started", done: true });
+  assert.deepEqual(act(f, "t::/w/feat-x", { started: (k) => k === "track:/w/feat-x" }), { label: "Started", done: true });
   const g = setup({ agents: () => [{ address: "t1", status: "working", key: "claude", cwd: "/w/feat-x" }] }).f;
   assert.equal(act(g, "t::/w/feat-x"), null);
 });
@@ -43,7 +43,7 @@ test("GET / draws the steps and Start work", async () => {
 
 test("POST /next starts the track's agent once", async () => {
   const { f, app } = setup();
-  const r = await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", step: "Start" }));
+  const r = await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
   assert.equal(r.status, 303);
   assert.equal(f.opened.length, 1);
   assert.equal(f.opened[0].folder, "/w/feat-x");
@@ -51,7 +51,7 @@ test("POST /next starts the track's agent once", async () => {
   assert.equal(f.opened[0].task, "/forge:start");
   assert.ok((await page(app)).includes("Agent started in /w/feat-x"));
   seed(f);
-  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", step: "Start" }));
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
   assert.equal(f.opened.length, 1);
 });
 
@@ -64,7 +64,7 @@ test("POST /next with an unknown key starts nothing", async () => {
 
 test("POST /next says why an agent did not start", async () => {
   const { app } = setup({ openAgent: async () => { throw new Error("no window"); } });
-  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", step: "Start" }));
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
   assert.ok((await page(app)).includes("The agent did not start: no window"));
 });
 
@@ -157,7 +157,7 @@ test("two starts at once open one agent", async () => {
 // #349: the Next form carries the step it showed; a tap acts only when the row still shows that step.
 test("POST /next refuses when the row now shows another step", async () => {
   const { f, app } = setup();
-  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", step: "Remove worktree" }));
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }));
   assert.equal(f.opened.length, 0);
   assert.ok((await page(app)).includes("This row changed. It now shows “Start”. Nothing ran."));
   await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge" }));
@@ -172,7 +172,7 @@ test("two From-scratch starts with the same title start one worktree", async () 
   await app(POST("/start", { ...scratch, title: " Fix the thing " }));
   assert.equal(f.opened.length, 1);
   assert.equal(f.calls.filter((c) => c.cmd === "git" && c.args.includes("worktree") && c.args.includes("add")).length, 1);
-  assert.ok((await page(app)).includes("That was started a moment ago."));
+  assert.ok((await page(app)).includes("That was started already."));
 });
 
 // #423: a start that fails comes back with everything the person typed and picked.

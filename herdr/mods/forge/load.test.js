@@ -101,7 +101,10 @@ test("loadMuster: reads, stores, skips when fresh, ignores failures", async () =
   for (const run of [() => bad, boom]) {
     const g = fake(run); await createLoader(g.A).loadMuster(null, g.call);
     assert.equal(g.changes(), 0); assert.equal(g.store.size, 0);
+    assert.equal(await createLoader(g.A).loadMuster(null, g.call), false); // false: the status could not be read
   }
+  assert.equal(await L.loadMuster("box", f.call, true), true);
+  assert.equal(await createLoader(fake(() => ok("")).A).loadMuster(null, f.call), true); // no engine on this machine is an answer
 });
 
 test("loadAgentKinds: stores per machine, writes on change only, swallows rejection", async () => {

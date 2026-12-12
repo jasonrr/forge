@@ -37,8 +37,8 @@ test("look: no label, an empty label or a failed hc get leaves the row as it was
 
 test("look survives failures", async () => {
   assert.equal((await herdrApp(fx(base({ "herdr-app status": { code: 1 } })).exec).look()).up, false);
-  assert.deepEqual((await herdrApp(fx(base({ "hc ls": new Error("x") })).exec).look()).agents, []);
-  assert.deepEqual((await herdrApp(fx(base({ "hc ls": { stdout: "not json" } })).exec).look()).agents, []);
+  assert.deepEqual((await herdrApp(fx(base({ "hc ls": new Error("x") })).exec).look()).agents, null);
+  assert.deepEqual((await herdrApp(fx(base({ "hc ls": { stdout: "not json" } })).exec).look()).agents, null);
 });
 
 test("kinds", async () => {
@@ -56,12 +56,15 @@ test("kinds", async () => {
 
 test("open", async () => {
   let f = fx(base());
-  assert.deepEqual(await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "/forge:start #1" }), { folder: "/w" });
+  assert.deepEqual(await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "/forge:start #1" }), { folder: "/w", address: null });
   assert.deepEqual(f.calls.at(-1), ["herdr-app", "do", "space.new", "--folder", "/w", "--argv", '["claude"]', "--task", "/forge:start #1", "--focus", "false"]);
 
   f = fx(base({ "herdr-app ls": { stdout: '{"spaces":[{"id":"sp1","folder":"/w","machine":null}]}' } }));
   await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "t" });
   assert.deepEqual(f.calls.at(-1).slice(0, 7), ["herdr-app", "do", "tab.new", "--space", "sp1", "--folder", "/w"]);
+
+  f = fx(base({ "herdr-app do": { stdout: '{\n  "space": "sp1",\n  "tab": "tb1",\n  "terminal": "t9"\n}\n' } }));
+  assert.deepEqual(await herdrApp(f.exec).open({ folder: "/w", argv: ["claude"], task: "t" }), { folder: "/w", address: "t9" });
 
   f = fx(base({ "herdr-app do": { code: 1, stderr: "no window" } }));
   await assert.rejects(herdrApp(f.exec).open({ folder: "/w", argv: [], task: "t" }), /no window/);
