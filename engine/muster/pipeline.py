@@ -752,7 +752,7 @@ def ensure_sessions(run, state):
             run["state"] = got
         run["launched"] = True
         save_rec(rec)
-        if state["seq"] == 1:
+        if state["seq"] == 1 and own(rec):  # the links are a step's session's, never the orchestrator's
             # The pane runs now: a failed comment must not block it. run.json holds the same links.
             try:
                 core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(

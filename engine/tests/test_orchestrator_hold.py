@@ -314,6 +314,19 @@ def test_the_orchestrator_s_session_is_saved_open(auto, monkeypatch):
     assert seen[0] is True
 
 
+def test_an_orchestrator_that_is_the_first_session_posts_no_links(auto, monkeypatch):
+    """Issue 183. The state is made by hand (seq 0): no launch path was found that reaches it."""
+    s, seen, real = state(auto), [], core.kanban
+    auto["world"].agents.pop(s["sessions"][0]["pane"])  # its agent name ends in s1, the one the next session gets
+    s.update(seq=0, sessions=[])
+    steps.save(auto["card"], s)
+    monkeypatch.setattr(core, "kanban", lambda *a, **kw: (seen.append(a), real(*a, **kw))[1])
+    with steps.lock(auto["card"]):
+        pipeline.start_session(run(auto), state(auto), "orchestrator", "opus", "hi", label="orchestrator")
+    assert orch(auto)["prompt"]["state"] and state(auto)["seq"] == 1
+    assert not [a for a in seen if a[0] == "comment" and a[2].startswith(core.LINKS_PREFIX)]
+
+
 def test_the_orchestrators_hooks_carry_its_marker_and_its_session_end_runs_nothing(auto, monkeypatch):
     """Issue 174: every session of a card writes the same hook, so a session end after a send-back (the card done, the
     standby coder editing) could not be told from the coder's and ran finish. The orchestrator's names itself."""
