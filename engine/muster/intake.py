@@ -123,10 +123,10 @@ STARTED = "started.json"  # <intake dir>/<card>/started.json: the label event a 
 
 
 def issue_card(repo, number):
-    """The card of this issue's open "design needed" record, or None. A done or archived card's record is not open;
+    """The card of this issue's open "design needed" or "start needed" record, or None. A done or archived card's record is not open;
     of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
     started = None
-    for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
+    for file in sorted([*core.intake_dir().glob(f"*/{NEEDED}"), *core.intake_dir().glob(f"*/{START_NEEDED}")]):
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):
@@ -202,9 +202,9 @@ def issue_run(repo, number):
 
 def started_run(repo, number, event_id):
     """The card of a registered run that this approval event was already started for, or None: a bug run
-    (started.json), or a design run that took the event's "design needed" record (launch --design --issue). Whatever
+    (started.json), or a run that took the event's "design needed" or "start needed" record (launch --issue). Whatever
     became of that run since (done, retired, archived), the same event never starts another: a relabel does."""
-    for file in sorted([*core.intake_dir().glob(f"*/{STARTED}"), *core.intake_dir().glob(f"*/{NEEDED}")]):
+    for file in sorted(f for name in (STARTED, NEEDED, START_NEEDED) for f in core.intake_dir().glob(f"*/{name}")):
         try:
             rec = json.loads(file.read_text())
         except (OSError, ValueError):

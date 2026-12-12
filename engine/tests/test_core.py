@@ -619,6 +619,22 @@ def test_a_start_needed_record_goes_when_a_run_can_take_the_issue(tmp_path, monk
     assert not (core.intake_dir() / "t_abc123" / "start-needed.json").exists()
 
 
+def test_a_run_that_took_a_start_needed_issue_ends_its_row_for_good(tmp_path, monkeypatch, capsys):
+    # launch --issue N --agent claude takes the record's card, as it takes a "design needed" one. The run is done and the
+    # label is still on: the row does not come back under the same label event.
+    calls = []
+    start_run(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_abc123",))
+    monkeypatch.setattr(intake, "unwalled_reason", lambda: "omp cannot be shut in on Orca")
+    core.save_json(core.intake_dir() / "t_s" / "start-needed.json", {"card": "t_s", "repo": REPO, "issue": 397,
+                   "title": "Add a unit test", "event": 407, "reason": "omp cannot be shut in on Orca"})
+    assert intake.issue_card(REPO, 397) == "t_s"
+    core.save_json(config.data_dir() / "runs" / "t_s" / "run.json", {"card": "t_s", "repo": REPO, "issue": 397})
+    monkeypatch.setattr(intake, "issue_run", lambda repo, number: None)  # the run is over
+    assert tick() == 0
+    assert not (core.intake_dir() / "t_abc123" / "start-needed.json").exists() and not kanban_calls(calls, "create")
+    assert "already started run t_s; a new label event is needed" in capsys.readouterr().out
+
+
 def test_a_ready_card_a_killed_tick_left_without_a_run_is_started(tmp_path, monkeypatch, capsys):
     """A tick killed between `kanban create` and the start: the next tick sees "card exists", no record."""
     calls = []

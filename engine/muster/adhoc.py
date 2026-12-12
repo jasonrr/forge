@@ -812,7 +812,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     design: an approved design a walled planner turns into the plan first; then as plan.
     bug: a bug report's text: a walled debugger finds the root cause, and the human's "Fix it" makes it the design.
     issue: the GitHub issue number the run's pull request closes; branch may then be None.
-    card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" card).
+    card: an existing ready card with no run yet that this run takes (default: the issue's "design needed" or "start needed" card).
     deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
     mode: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
     tasks, lands: a plan's tasks with no plan file, on the pull request in lands; only conflicts.notice passes them.
