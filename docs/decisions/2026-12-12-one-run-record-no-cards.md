@@ -53,3 +53,7 @@ A card on the board is a second copy of a run's state. `run.json` holds the stat
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 031a201 — deviation: `engine/__init__.py` (not on the list) imported `hold` and registered the `muster_dedupe` task: both lines went; three docstrings that named the hold were corrected — not fixed: none
