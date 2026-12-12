@@ -922,6 +922,8 @@ test("a draft's run start: the branch its plan names, else feat/<slug>", () => {
   assert.equal(draftBranch("**Branch:** `Feature/Bad Name`", "lens-cap"), "feat/lens-cap");
   assert.equal(draftBranch(null, "lens-cap"), "feat/lens-cap");
   assert.equal(draftBranch(null, "My_Feature v2"), "feat/my_feature-v2"); // the engine's branch rule takes lowercase only
+  assert.equal(draftBranch(null, "---"), "feat/work"); // nothing usable is left: the same name as branchFor
+  assert.equal(draftBranch(null, "日本語"), "feat/work");
 });
 
 const NEED = { kind: "design-needed", run_card: "t_1", card: "t_2", repo: "o/r", issue: 12, title: "Add export" };

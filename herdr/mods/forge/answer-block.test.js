@@ -1,0 +1,81 @@
+// The open Answer block belongs to the requests the person opened, not to the row it is drawn under.
+// Design: docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
+import test from "node:test";
+import assert from "node:assert/strict";
+import { herdr, cx, runRow, question, find, home, FIELD, REPLY } from "./fake-herdr.js";
+
+const LINE = "PRINTED LINE";
+const one = (...ids) => ({ runs: [runRow("t_1")], requests: ids.map((id) => question(id, "t_1")) });
+const opened = (...ids) => { const v = home(one(...ids)); v.draw(); v.open("t_1"); v.draw(); return v; };
+const answer = async (v, id) => { herdr.exec = async () => ({ code: 0, stdout: LINE, stderr: "" }); await v.h.sendAnswer(v.q(id), null, { picks: ["A"] }, cx); };
+const fields = (d) => d.filter((x) => x === FIELD).length;
+
+test("#448: the row left the lists: the block is closed, its line stays, and a later request of the run does not open by itself", async () => {
+  const v = opened("q1"), field = v.h.ask.notes.q1; await answer(v, "q1");
+  v.box.status = { runs: [], requests: [] };
+  assert.ok(v.draw().includes(LINE)); assert.equal(v.h.ask.open, null); assert.equal(v.h.ask.card, null); assert.equal(field.released, false); // a render releases nothing
+  v.box.status = one("q2"); const d = v.draw();
+  assert.ok(!d.includes("q2 text 0")); assert.ok(d.indexOf(LINE) > d.indexOf("Run t_1")); // the old line, under its run's row
+  v.open("t_1"); const e = v.draw(); assert.ok(e.includes("q2 text 0")); assert.equal(fields(e), 1); assert.ok(!e.includes(LINE));
+  assert.equal(field.released, true); // the next tap does
+});
+test("#448: the same when the row stays with no request for a while", async () => {
+  const v = opened("q1"); await answer(v, "q1");
+  v.box.status = { runs: [runRow("t_1", { state: "working" })], requests: [] };
+  assert.ok(v.draw().includes(LINE)); assert.ok(v.row("t_1")); assert.equal(v.h.ask.open, null);
+  v.box.status = one("q2"); assert.ok(!v.draw().includes("q2 text 0"));
+});
+test("#448: the same when the next status has a new request in place of the old one", () => {
+  const v = opened("q1"); v.box.status = one("q2");
+  assert.ok(!v.draw().includes("q2 text 0")); assert.equal(v.h.ask.open, null);
+});
+test("#130: a request that comes while the block is open gets its own field, and typed text stays", () => {
+  const v = opened("q1"), field = v.h.ask.notes.q1; field.v = "half an ans";
+  v.box.status = one("q1", "q2"); const d = v.draw(); assert.ok(d.includes("q2 text 0")); assert.equal(fields(d), 2);
+  v.draw(); assert.equal(v.h.ask.notes.q1, field); assert.equal(field.v, "half an ans"); assert.equal(field.released, false);
+  v.box.status = one("q2"); assert.ok(v.draw().includes("q2 text 0")); // the person saw q2 in the open block: it stays open
+  assert.deepEqual(Object.keys(v.h.ask.notes), ["q2"]); assert.equal(field.released, false);
+  v.open("t_1"); assert.equal(v.h.ask.open, null); assert.equal(field.released, true); assert.deepEqual(v.h.ask.dropped, []); // closing releases all of them
+});
+test("#130: a new field sends the answer of its own request", async () => {
+  const v = opened("q1"); v.box.status = one("q1", "q2"); v.draw();
+  const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args.join(" ")); return { code: 0, stdout: LINE, stderr: "" }; };
+  const s = v.h.ask.notes.q2; s.v = "yes"; await s.ons.submit({}, cx);
+  assert.equal(seen.length, 1); assert.match(seen[0], /q2/);
+});
+test("two requests that come before the next tap: the first takes the spare field, the second gets its field from a button", async () => {
+  const v = opened("q1"); v.box.status = one("q1", "q2", "q3"); let d = v.draw();
+  assert.ok(d.includes("q3 text 0")); assert.equal(fields(d), 2); assert.equal(v.h.ask.notes.q3, undefined);
+  const kept = v.h.ask.notes.q2; kept.v = "half an ans";
+  find(v.h.requestBlock(v.q("q3"), null), "rq-q3-write").click({}, cx);
+  d = v.draw(); assert.equal(fields(d), 3); assert.equal(v.h.ask.notes.q2, kept); assert.equal(kept.v, "half an ans");
+  assert.equal(find(v.h.requestBlock(v.q("q3"), null), "rq-q3-write"), undefined); // the button is gone
+  v.box.status = one("q1", "q2", "q3", "q4"); assert.equal(fields(v.draw()), 4); // that tap made a new spare too
+});
+test("a later request gets the field of its own kind", () => {
+  const v = opened("q1"), late = (id, over) => ({ ...question(id, "t_1"), ...over });
+  v.box.status = { runs: [runRow("t_1")], requests: [question("q1", "t_1"), late("p1", { kind: "permission", questions: [], choices: [] }), late("b1", { kind: "build" })] };
+  const d = v.draw(); assert.ok(d.includes("[field reason, if you deny]")); assert.ok(d.includes("[field or type what to change: it is sent back]")); assert.equal(fields(d), 1);
+});
+test("a request with many questions has no note field and no button for one", () => {
+  const v = home({ runs: [runRow("t_1")], requests: [question("q1", "t_1", 2)] }); v.draw(); v.open("t_1");
+  assert.equal(fields(v.draw()), 0); assert.equal(find(v.h.requestBlock(v.q("q1"), null), "rq-q1-write"), undefined);
+});
+test("a focused field whose request left gives Home's keys back, and only that field", () => {
+  const v = opened("q1", "q2"); v.h.ask.notes.q1.ons.focus(); v.box.status = one("q2"); v.draw(); assert.equal(v.h.ask.typing, false);
+  const w = opened("q1", "q2"); w.h.ask.notes.q2.ons.focus(); w.box.status = one("q2"); w.draw(); assert.equal(w.h.ask.typing, "q2");
+});
+test("#130: a pick is kept by request id, then question", () => {
+  const v = home({ runs: [runRow("t_1")], requests: [question("q1", "t_1", 2), question("q2", "t_1", 2)] }); v.draw(); v.open("t_1");
+  find(v.h.requestBlock(v.q("q1"), null), "rq-q1-1-1").click({ }, cx);
+  const p = v.h.ask.picks; assert.equal(p.q1[1], "B"); assert.equal(p.q1[0], undefined); assert.equal(p.q2, undefined);
+});
+test("a request that comes while a Reply field is open does not open by itself", () => {
+  const v = home({ runs: [runRow("t_1", { reply: true })], requests: [] }); v.draw(); v.open("t_1"); assert.ok(v.draw().includes(REPLY));
+  v.box.status = one("q1"); const d = v.draw();
+  assert.ok(!d.includes("q1 text 0")); assert.ok(!d.includes(REPLY)); assert.equal(v.h.ask.open, null);
+});
+test("the block follows its run to the row's new key", () => {
+  const v = opened("q1"), key = v.h.ask.open; v.h.ask.open = "t::/wt/gone";
+  assert.ok(v.draw().includes("q1 text 0")); assert.equal(v.h.ask.open, key);
+});

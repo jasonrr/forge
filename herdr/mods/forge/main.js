@@ -17,6 +17,9 @@ const since = (iso) => ago(Date.parse(iso) / 1000);
 // theme() colors are "#rrggbb" or "#rrggbbaa" (border is #ffffff18); add alpha only to the 6-digit ones.
 const NONE = "#00000000"; // gpui takes only #rgb/#rrggbb/#rrggbbaa literals — never "transparent"
 const alpha = (c, aa) => (/^#[0-9a-f]{6}$/i.test(c) ? c + aa : c);
+// A request's note field: the placeholder of each kind, and the kind a request takes (null: no field, its answer is in its buttons or its chat channel).
+const NOTES = { permission: "reason, if you deny", question: "or type an answer", change: "or type what to change: it is sent back" };
+const noteKind = (q) => (q.backend !== "files" || (q.kind !== "permission" && q.questions.length !== 1) ? null : NOTES[q.kind] ? q.kind : "change");
 
 // Where the person is: the space, the focused pane, or a terminal pane in the same tab. Read once at init by the views opened without a root (init: this.here), and on clicks.
 function location() {
@@ -250,61 +253,102 @@ export default class Forge extends View {
   repoUrl() { return this.data.repoUrl ?? "https://github.com"; }
 
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
-  initAsk() { this.ask = { open: null, card: null, on: null, notes: {}, reply: null, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
+  // open: the key under which a block is open. ids: the requests that block draws. said: the last printed line (askSaid). typing: whose field has the keyboard (keysBack), or false.
+  // spare, dropped: see makeFields.
+  initAsk() { this.ask = { open: null, card: null, on: null, ids: [], notes: {}, spare: {}, dropped: [], reply: null, picks: {}, busy: null, said: null, confirm: null, confirmJ: null, typing: false }; }
+  // Closes the open block. The printed line (said) and a running command (busy) stay: neither belongs to the block.
+  closeAsk() {
+    this.ask.dropped.push(...Object.values(this.ask.notes), ...Object.values(this.ask.spare).map((f) => f.s));
+    Object.assign(this.ask, { open: null, card: null, ids: [], notes: {}, spare: {}, reply: null, picks: {}, confirm: null, confirmJ: null, typing: false });
+  }
   // Opens or closes the request blocks under `key` (a Home row's key, or "rail" in a track pane).
   toggleAsk(key, reqs, on, cx) {
     const open = this.ask.open === key;
-    for (const s of Object.values(this.ask.notes)) s.release();
-    Object.assign(this.ask, { open: open ? null : key, card: open ? null : reqs[0]?.run_card ?? null, on, notes: {}, reply: null, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
-    if (!open) for (const q of reqs) if (q.backend === "files" && (q.kind === "permission" || q.questions.length === 1)) {
-      const s = this.ask.notes[q.id] = InputState.new({ placeholder: q.kind === "permission" ? "reason, if you deny" : q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back" });
-      s.on("focus", () => { this.ask.typing = true; }); s.on("blur", () => { this.ask.typing = false; });
-      s.on("submit", (_e, cx) => { if (q.kind !== "permission") cx.spawn((cx) => this.sendAnswer(q, on, { text: s.value() }, cx)); });
-    }
+    this.closeAsk(); this.freeFields(); Object.assign(this.ask, { on, said: null });
+    if (!open) { Object.assign(this.ask, { open: key, card: reqs[0]?.run_card ?? null }); this.makeFields(reqs); this.holdRequests(reqs); }
     cx.notify();
+  }
+  // It is not known if Herdr lets a render make or release a field, so only a tap or a key does: makeFields and freeFields run in a handler, never in a render.
+  // makeFields gives each of `reqs` its note field and keeps one spare of each kind. A render hands a spare to a request that comes later (holdRequests)
+  // and puts the field of a request that left in `dropped`, which the next tap releases.
+  makeFields(reqs) {
+    const { notes, spare } = this.ask;
+    const make = (kind, q = null) => {
+      const f = { q, s: InputState.new({ placeholder: NOTES[kind] }) }, { s } = f; // f.q: the request this field answers, null while it is a spare
+      s.on("focus", () => { this.ask.typing = f.q.id; }); s.on("blur", () => { if (f.q && this.ask.typing === f.q.id) this.ask.typing = false; });
+      s.on("submit", (_e, cx) => { if (f.q.kind !== "permission") cx.spawn((cx) => this.sendAnswer(f.q, this.ask.on, { text: s.value() }, cx)); });
+      return f;
+    };
+    for (const q of reqs) if (noteKind(q) && !notes[q.id]) notes[q.id] = make(noteKind(q), q).s;
+    for (const kind of Object.keys(NOTES)) spare[kind] ??= make(kind);
+  }
+  freeFields() { for (const s of this.ask.dropped.splice(0)) s.release(); }
+  // The open block draws `reqs`. Runs in a render too: a request without a note field takes the spare of its kind. With no spare left (two of one kind came since
+  // the last tap) its block shows a "Write a note" button, which makes the field (requestBlock).
+  holdRequests(reqs) {
+    const { notes, spare, dropped } = this.ask, ids = this.ask.ids = reqs.map((q) => q.id);
+    for (const id of Object.keys(notes)) if (!ids.includes(id)) { dropped.push(notes[id]); delete notes[id]; if (this.ask.typing === id) this.ask.typing = false; } // it left without a blur (answered elsewhere): give Home's keys back
+    for (const q of reqs) { const f = notes[q.id] ? null : spare[noteKind(q)]; if (f) { f.q = q; notes[q.id] = f.s; delete spare[noteKind(q)]; } }
+  }
+  // Each render, before the block is drawn: the block belongs to the requests the person opened, not to the row. row: the row (or track) it is open
+  // under, null when that left. It closes when none of its requests is left, so a later request never opens by itself. A request that comes while
+  // one of them is still open joins the block.
+  syncAsk(row) {
+    if (!this.ask.open) return;
+    const reqs = row?.requests ?? [];
+    if (!row || (this.ask.reply ? reqs.length : !reqs.some((q) => this.ask.ids.includes(q.id)))) this.closeAsk();
+    else if (!this.ask.reply) this.holdRequests(reqs);
+    else if (!row.reply) this.ask.typing = false; // the Reply button left the row: give Home's keys back
   }
   // Opens or closes the Reply field under `key`: one line typed into the terminal of a Full access run's agent. It shares the block state of toggleAsk.
   toggleReply(key, run, on, cx) {
     const open = this.ask.open === key;
-    for (const s of Object.values(this.ask.notes)) s.release();
-    Object.assign(this.ask, { open: open ? null : key, card: open ? null : run.card, on, notes: {}, reply: open ? null : run, picks: {}, said: null, confirm: null, confirmJ: null, typing: false });
+    this.closeAsk(); this.freeFields(); Object.assign(this.ask, { on, said: null });
     if (!open) {
+      Object.assign(this.ask, { open: key, card: run.card, reply: run });
       const s = this.ask.notes.reply = InputState.new({ placeholder: "message to the agent" });
-      s.on("focus", () => { this.ask.typing = true; }); s.on("blur", () => { this.ask.typing = false; });
+      s.on("focus", () => { this.ask.typing = run.card; }); s.on("blur", () => { if (this.ask.typing === run.card) this.ask.typing = false; });
       s.on("submit", (_e, cx) => { cx.spawn((cx) => this.sendReply(run, on, s.value(), cx)); });
     }
     cx.notify();
   }
-  // Runs one Reply (`muster reply`); its printed line stays under the row. The field is emptied after a send that worked.
+  // The field of `id` (a request's id, or a run's card for its Reply field) left the screen, maybe without a blur: Home's keys work again.
+  // A slow command must not take the keyboard from another field, or from a terminal, that the person uses now.
+  keysBack(id) {
+    if (this.ask.typing && this.ask.typing !== id) return;
+    this.ask.typing = false;
+    if (!focused()?.terminal) this.keys?.focus();
+  }
+  // Runs one Reply (`muster reply`); its printed line stays with the run (askSaid). The field is emptied after a send that worked.
   async sendReply(run, on, text, cx) {
-    const a = replyArgv(run, text), say = (t, bad) => { this.ask.said = { text: t, bad }; };
+    const a = replyArgv(run, text), field = this.ask.notes.reply, say = (t, bad) => { this.ask.said = { id: null, card: run.card, text: t, bad }; };
     if (a.error) { say(a.error, true); cx.notify(); return; }
-    this.ask.busy = "reply"; cx.notify();
+    this.ask.busy = run.card; cx.notify();
     try {
       const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 60000 });
       say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, r.code !== 0);
-      if (r.code === 0) this.ask.notes.reply?.set_value("");
+      if (r.code === 0 && field && this.ask.notes.reply === field) field.set_value(""); // another run's Reply field may be open by now
     } catch (e) { say(`The reply could not be sent: ${e?.message ?? e}`, true); }
-    finally { this.ask.typing = false; this.keys?.focus(); try { await this.core.loadMuster(on, callOf(cx), true); } finally { this.ask.busy = null; cx.notify(); } } // the busy spinner replaces the focused field without a blur: give the keys back
+    finally { this.keysBack(run.card); try { await this.core.loadMuster(on, callOf(cx), true); } finally { if (this.ask.busy === run.card) this.ask.busy = null; cx.notify(); } } // the busy spinner replaces the focused field without a blur: give the keys back
   }
   // The Reply line under an open row: the field and Send, or a spinner while it sends.
   replyBlock(run, on) {
     const k = tokens(), s = this.ask.notes.reply, box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none();
     if (!s) return null;
-    if (this.ask.busy === "reply") return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
+    if (this.ask.busy === run.card) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
     return box.child(h_flex().gap(6).items_center().child(Field(s)).child(Button("reply-send", { label: "Send", size: "sm", onClick: (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendReply(run, on, s.value(), cx)); } })));
   }
-  // Runs one answer on the files backend (no button is drawn for a hermes request). What the engine printed stays under the row while its
-  // block is open: after a success, a failed merge or "already answered or ended" the request itself is gone from the next status.
+  // Runs one answer on the files backend (no button is drawn for a hermes request). What the engine printed is kept with the request's id and its
+  // run's card (askSaid): after a success, a failed merge or "already answered or ended" the request itself is gone from the next status.
   async sendAnswer(q, on, input, cx) {
-    const a = answerArgv(q, input), say = (text, bad) => { this.ask.said = { text, bad }; };
+    const a = answerArgv(q, input), say = (text, bad) => { this.ask.said = { id: q.id, card: q.run_card, text, bad }; };
     if (a.error) { say(a.error, true); cx.notify(); return; }
     this.ask.busy = q.id; this.ask.confirm = null; this.ask.confirmJ = null; cx.notify();
     try {
       const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 120000 }); // a Merge runs `gh pr merge` inside this call
       say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, r.code !== 0);
     } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
-    finally { this.ask.typing = false; this.keys?.focus(); try { await this.core.loadMuster(on, callOf(cx), true); } finally { this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
+    finally { this.keysBack(q.id); try { await this.core.loadMuster(on, callOf(cx), true); } finally { if (this.ask.busy === q.id) this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
   }
   // Archive button: the first tap arms that run (10 s), the second runs `muster card archive <card>` and rereads status. A failure shows in Home's warnings.
   async archive(run, on, cx) {
@@ -316,7 +360,8 @@ export default class Forge extends View {
     } catch (e) { this.archiveErr = `Archive failed: ${e?.message ?? e}`; }
     await this.core.loadMuster(on, callOf(cx), true); cx.notify();
   }
-  // The last answer's line, drawn under the open blocks: in tokens().blocked when `bad`, else muted. null: nothing was sent yet.
+  // The last answer's or Reply's line: in tokens().blocked when `bad`, else muted. null: nothing was sent yet. renderHome draws it at its request
+  // (said.id), else under the row of the same run (said.card), until the person opens another block or presses Escape.
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
   // One request as a block under its row: the question or review card, one button per choice, and (files backend) a note field.
   requestBlock(q, on, run = null) {
@@ -329,6 +374,7 @@ export default class Forge extends View {
     }
     const send = (input) => (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendAnswer(q, on, input(), cx)); };
     const note = this.ask.notes[q.id], id = (s) => `rq-${q.id}-${s}`;
+    const write = () => Button(id("write"), { label: "Write a note", size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); this.makeFields([q]); cx.notify(); } }); // no spare field was left for it (holdRequests)
     if (this.ask.busy === q.id) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
     if (q.kind === "permission") {
       if (q.card?.command) box.child(Mono(q.card.command));
@@ -336,7 +382,7 @@ export default class Forge extends View {
       return box.child(h_flex().gap(6).items_center()
         .child(Button(id("allow"), { label: "Allow", size: "sm", onClick: send(() => ({ allow: true })) }))
         .child(Button(id("deny"), { label: "Deny", size: "sm", variant: "outline", onClick: send(() => ({ deny: true, message: note?.value() })) }))
-        .when(note, (e) => e.child(Field(note))));
+        .when(note, (e) => e.child(Field(note))).when(!note, (e) => e.child(write())));
     }
     const single = q.questions.length === 1 && !q.questions[0].multi;
     q.questions.forEach((x, i) => {
@@ -363,6 +409,7 @@ export default class Forge extends View {
         .child(Button(id("merge"), { label: label, size: "sm", variant: "destructive", onClick: send(() => ({ picks: [label] })) }))
         .child(Button(id("cancel"), { label: "Cancel", size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); this.ask.confirm = null; this.ask.confirmJ = null; cx.notify(); } })));
     } else if (!single) box.child(Button(id("answer"), { label: "Answer", size: "sm", onClick: send(() => ({ picks: this.ask.picks[q.id] })) }));
+    if (!note && noteKind(q)) box.child(h_flex().child(write()));
     if (note) box.child(h_flex().gap(6).items_center().child(Field(note)).child(Button(id("note"), { label: "Send note", size: "sm", variant: "ghost", onClick: send(() => ({ text: note.value() })) })));
     return box;
   }
@@ -451,7 +498,7 @@ export default class Forge extends View {
   homeKey(e, cx) {
     if (this.menu) return false; // an open launch menu has the keyboard: Enter must not run the selected row's action behind it
     if (this.ask.typing) return false; // a note field has the keyboard
-    if (this.ask.open && e.keystroke === "escape") { this.toggleAsk(this.ask.open, [], this.ask.on, cx); this.keys.focus(); return true; }
+    if ((this.ask.open || this.ask.said) && e.keystroke === "escape") { this.toggleAsk(this.ask.open, [], this.ask.on, cx); this.keys.focus(); return true; }
     const order = this.order ?? [], i = Math.max(0, order.findIndex((r) => r.key === this.cur)), r = order[i];
     const move = (n) => { const to = order[Math.max(0, Math.min(order.length - 1, n))]; if (to) { this.cur = to.key; this.reveal = true; } };
     if (e.is_held && !["j", "k", "up", "down"].includes(e.keystroke)) return true; // key repeat moves the selection, never re-runs an action or opens a second browser tab
@@ -502,8 +549,8 @@ export default class Forge extends View {
   renderHome(cx) {
     const k = tokens(), { lanes, order, errs, musterErrs } = this.homeView(), warns = [...errs, ...musterErrs, ...(this.archiveErr ? [this.archiveErr] : [])];
     this.order = order;
-    this.ask.open = askKey(this.ask.open, this.ask.card, order); // the answered run's row has a new key (its worktree went): the block and its result line stay under it
-    if (this.ask.typing) { const open = order.find((r) => r.key === this.ask.open); if (this.ask.reply ? !open?.reply || open.requests?.length : !(open?.requests ?? []).some((q) => this.ask.notes[q.id])) this.ask.typing = false; } // the focused note field left without a blur (answered elsewhere): give Home's keys back
+    this.ask.open = askKey(this.ask.open, this.ask.card, order); // the run's row has a new key (its worktree went): the block stays under it
+    this.syncAsk(order.find((r) => r.key === this.ask.open));
     if (!errs.length) this.syncBadge(lanes.find((l) => l.key === "needs")?.rows.length ?? 0); // live: a newly blocked agent re-renders Home by itself
     if (!order.some((r) => r.key === this.cur)) this.cur = order[0]?.key ?? null; // the selection follows the data: a row that left hands over to the first
     const note = (text) => div().px(8).py(4).text_size(TEXT.sm).text_color(k.dim).child(text);
@@ -534,8 +581,8 @@ export default class Forge extends View {
     };
     const openBacklog = (r) => openOverlay({ mod: "forge", props: { view: "backlog", root: r.root, on: r.on }, kind: "dialog", width: BACKLOG[0], height: BACKLOG[1] }); // a window over Home, as Start work is
     const kids = [], at = {}; // the scroll area's direct children, and each row's index among them (scroll_to_item counts direct children)
-    const drawn = new Set(lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows.map((r) => r.key))));
-    if (this.ask.open && this.ask.open !== "rail" && !drawn.has(this.ask.open)) { const said = this.askSaid(); if (said) kids.push(said); } // the answered row left the lists: its result line still shows (Escape closes it)
+    const said = this.ask.said, saidRow = said && order.find((r) => r.run?.card === said.card); // order holds exactly the rows drawn below
+    if (said && !saidRow && !order.some((r) => r.key === this.ask.open)) kids.push(this.askSaid()); // the run left the lists: its line still shows, but never beside another run's open block (Escape closes it)
     for (const l of lanes) {
       const folded = l.key === "done" && !this.doneOpen;
       const title = l.key === "backlog" && this.core.repos.length > 1 ? h_flex().min_w(0).gap(2).items_center().child(div().flex_none().child("Backlog ·")).child(this.repoMenu(l.here)) : div().min_w(0).truncate().child(l.title); // an element, so a long "Backlog · repo @ machine" truncates instead of wrapping (SectionHeader's own text cannot shrink)
@@ -546,7 +593,11 @@ export default class Forge extends View {
       if (l.key === "backlog" && l.loading) kids.push(this.core.hereErr ? note(this.core.hereErr) : v_flex().px(8).py(4).gap(8).child(Skeleton({ h: 14 })).child(Skeleton({ h: 14, w: 320 })));
       if (l.key === "backlog" && !l.loading && !l.rows.length) kids.push(note("No open issues."));
       if (!folded) for (const r of l.rows) { at[r.key] = kids.length; kids.push(rowEl(r));
-        if (this.ask.open === r.key) { if (this.ask.reply && !r.requests?.length) kids.push(this.replyBlock(this.ask.reply, r.on) ?? div()); else for (const q of r.requests ?? []) kids.push(this.requestBlock(q, r.on, r.run)); const said = this.askSaid(); if (said) kids.push(said); } }
+        const open = this.ask.open === r.key, reply = open ? this.ask.reply : null, reqs = open && !reply ? r.requests ?? [] : [];
+        const inBlock = said && (reply ? !said.id && said.card === reply.card : reqs.some((q) => q.id === said.id)); // the line's own request (or Reply field) is drawn: the line goes there
+        if (r === saidRow && !inBlock) kids.push(this.askSaid());
+        if (reply) { kids.push(this.replyBlock(reply, r.on) ?? div()); if (inBlock) kids.push(this.askSaid()); }
+        for (const q of reqs) { kids.push(this.requestBlock(q, r.on, r.run)); if (q.id === said?.id) kids.push(this.askSaid()); } }
       if (l.key === "backlog" && l.count > l.rows.length) kids.push(note(`${l.count - l.rows.length} more in the backlog`));
     }
     if (this.reveal) { this.reveal = false; if (at[this.cur] != null) this.scroll.scroll_to_item(at[this.cur]); } // only after a key moved the selection: a wheel scroll is never undone
@@ -743,13 +794,16 @@ export default class Forge extends View {
         .child(div().flex_1().min_w(0).truncate().text_color(i?.state === "CLOSED" || !i || i.failed ? t.dim : t.foreground).child(!i ? "loading…" : i.failed ? "couldn't load" : i.title))
         .child(this.link(t, `ligh-${n}`, "Open on GitHub", i?.url ?? `${gh}/issues/${n}`));
     }) : [this.empty(t, "no linked issues")]);
+    if (this.ask.open === "rail") this.syncAsk(tr);
+    const said = this.ask.said?.card === tr.run?.card ? this.ask.said : null, railReqs = this.ask.open === "rail" ? tr.requests : []; // another run's line never shows in this pane
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
     const rail = v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
-      .when(tr.requests.length || this.ask.open === "rail", (el) => el.child(v_flex().gap(4)
+      .when(tr.requests.length || said, (el) => el.child(v_flex().gap(4)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("REQUESTS"))
-        .child(h_flex().child(Button("rail-ask", { label: "Answer", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
-        .children(this.ask.open === "rail" ? [...tr.requests.map((q) => this.requestBlock(q, this.on, tr.run)), this.askSaid()].filter(Boolean) : [])))
+        .child(h_flex().child(Button("rail-ask", { label: tr.requests.length ? "Answer" : "Close", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
+        .children(said && !railReqs.some((q) => q.id === said.id) ? [this.askSaid()] : []) // its request is gone or not drawn: the line stays under the button
+        .children(railReqs.flatMap((q) => [this.requestBlock(q, this.on, tr.run), ...(q.id === said?.id ? [this.askSaid()] : [])]))))
       .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
