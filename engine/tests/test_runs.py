@@ -574,6 +574,24 @@ def test_launch_without_base_uses_origin_head_and_base_wins_when_given(board, cl
     assert other["base"] == "develop"
 
 
+def test_launch_a_configured_at_base_wins_over_origin_head(board, clone, monkeypatch):
+    monkeypatch.setitem(config.settings, "repos", [f"o/r={clone['path']}@develop"])
+    board["world"].origin_head = "master"
+    assert launch(clone)["base"] == "develop" and board["world"].set_heads == 0
+
+
+def test_launch_sets_an_unset_origin_head_from_the_remote_once(board, clone):
+    board["world"].origin_head, board["world"].remote_head = None, "master"
+    assert launch(clone)["base"] == "master" and board["world"].set_heads == 1
+
+
+def test_launch_with_no_origin_head_and_no_suffix_starts_from_main_and_records_why(board, clone):
+    board["world"].origin_head = None
+    run = launch(clone)
+    assert run["base"] == "main" and board["world"].set_heads == 1
+    assert any("launched from main" in line for line in run["launch"]["evidence"])
+
+
 def test_launch_settings_hook_the_run_card_including_stop_and_session_end(board, clone):
     card = launch(clone)["card"]
     hooks = json.loads((runs.run_dir(card) / "settings.json").read_text())["hooks"]
@@ -668,7 +686,7 @@ def test_a_plan_or_design_on_pi_is_refused_on_the_herdr_tui_before_its_file_is_r
 def test_a_labelled_issue_starts_a_sandboxed_run_on_pi_and_omp_only_where_their_roles_run(monkeypatch, multiplexer, kind, starts):
     monkeypatch.setitem(config.settings, "multiplexer", multiplexer)
     monkeypatch.setitem(config.settings, "agent_kind", kind)
-    assert intake.sandboxed() is starts
+    assert (intake.unwalled_reason() is None) is starts
 
 
 def test_a_role_on_claude_is_not_refused_when_the_setting_names_another_kind(board, clone, monkeypatch):
@@ -945,11 +963,10 @@ def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
     monkeypatch.setattr(core, "board_exists", lambda: None)
     seen = []
     monkeypatch.setattr(adhoc, "recover", lambda card, resend, adopt, state=None: seen.append((card, resend, adopt)) or 0)
-    monkeypatch.setattr(intake, "recover_card", lambda card, resend, adopt: seen.append(("core", card)) or 0)
     assert intake.recover(argparse.Namespace(card=CARD, resend=True, adopt=False)) == 0
     (runs.run_dir("t_issue") / "outbox").mkdir(parents=True)  # an issue card's hook outbox is not a run
-    assert intake.recover(argparse.Namespace(card="t_issue", resend=False, adopt=False)) == 0
-    assert seen == [(CARD, True, False), ("core", "t_issue")]
+    assert intake.recover(argparse.Namespace(card="t_issue", resend=False, adopt=False)) == 1  # no run.json: nothing to resume
+    assert seen == [(CARD, True, False)]
 
 
 # A file cut short by a crash, or not an event at all, is dropped with a log line: it never wedges the card.

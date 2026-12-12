@@ -105,7 +105,9 @@
       "release": null
     }
   ],
-  "reviews": [],
+  "reviews": [
+    {"kind": "start-needed", "run_card": "t_5eed0001", "card": "t_5eed0001", "repo": "o/r", "issue": 541, "title": "Fix the label parser", "reason": "omp cannot be shut in on Orca"}
+  ],
   "blocked": [
     {"card": "t_5e6f7a8b", "title": "Lens cap", "block_kind": "capability", "reason": "launch failed at pane: no window"}
   ],

@@ -182,6 +182,10 @@ def files_world(monkeypatch):
     card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
          comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
     full_access_run(FULL)
+    (core.intake_dir() / "t_5eed0001").mkdir(parents=True)  # a labelled issue whose agent cannot be shut in
+    core.save_json(core.intake_dir() / "t_5eed0001" / "start-needed.json",
+                   {"card": "t_5eed0001", "repo": "o/r", "issue": 541, "title": "Fix the label parser", "event": 9,
+                    "reason": "omp cannot be shut in on Orca"})
     # a worktree removal that failed, for a card with no run record: the top-level problems row
     states.failed("t_e0f1a2b3", "worktree remove", "fatal: cannot remove the worktree: busy",
                   "fix what git says, or remove /r/wt/old by hand; muster tries again each quiet window", tries=1)

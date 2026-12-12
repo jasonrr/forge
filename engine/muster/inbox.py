@@ -66,7 +66,8 @@ def with_run(entry):
 
 def reviews(cards):
     """Work the coordinator must review: finished builds that no request covers yet, and
-    labelled issues that wait for a design no run has taken."""
+    labelled issues that wait for a design no run has taken (kind design-needed), or for a Full access agent because
+    theirs cannot be shut in (kind start-needed)."""
     from . import cards as cards_  # renamed: the parameter is cards
     from . import intake
 
@@ -91,6 +92,12 @@ def reviews(cards):
                               "issue": rec["issue"], "title": rec["title"]})
         elif status == "done" and reviewed_run(card["id"]) and not any(r.get("run_card") == card["id"] for r in builds):
             found.append(with_run({"kind": "build", "run_card": card["id"], "card": card["id"]}))
+    for file in sorted(core.intake_dir().glob(f"*/{intake.START_NEEDED}")):  # no card stands for this row: the record is the row
+        rec = intake.start_needed(file.parent.name)
+        if (rec and not (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()
+                and not intake.issue_run(rec["repo"], rec["issue"])):
+            found.append({"kind": "start-needed", "run_card": rec["card"], "card": rec["card"], "repo": rec["repo"],
+                          "issue": rec["issue"], "title": rec["title"], "reason": rec["reason"]})
     return found
 
 

@@ -45,3 +45,9 @@ def test_the_issue_runs_hooks_and_poll_are_gone():
     cli.setup(parser)
     with pytest.raises(SystemExit):
         parser.parse_args(["hook", "done", "https://github.com/o/r/pull/1"])
+
+
+def test_the_issue_launch_is_gone():
+    assert has("intake", "launch", "relaunch", "recover_card", "brief", "links", "intake_known") == []
+    assert has("intake", "need_start", "start_needed", "unwalled_reason") == ["need_start", "start_needed", "unwalled_reason"]
+    assert not (ROOT / "prompts" / "issue-dispatch.md").exists()

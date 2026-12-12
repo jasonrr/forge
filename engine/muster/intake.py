@@ -1,15 +1,11 @@
-"""intake: the issue route. An open issue labeled with the approving label BY THE APPROVER gets one run card and one herdr pane.
-So does a bot's own issue that an auto_approvers entry approves (automatic()).
+"""intake: the issue route. An open issue labeled with the approving label BY THE APPROVER gets one run card. So does a bot's
+own issue that an auto_approvers entry approves (automatic()).
 
-Cron runs `hermes muster tick` every minute. GitHub is read through the operator's own `gh` login.
-The card lives on the configured kanban board with NO assignee, so no dispatcher ever runs it: it
-is the run card and the event carrier. It is keyed by the label event, so one approval makes one card
-and one pane. A card made this tick is subscribed notify+wake to the configured chat: on every
-blocked or completed event the gateway pings the human and queues a fresh agent turn. Then a herdr
-worktree of the repository's local clone gets a new tab in which an interactive coding agent runs.
-The pane's own agent settings carry the hooks that move the card. The card is subscribed first, so
-a later launch step that fails blocks it and pings the human; a failed subscribe or block is only in
-the cron log. Nothing is retried until the approver labels again.
+Cron runs `hermes muster tick` every minute. GitHub is read through the operator's own `gh` login. The card lives on the
+configured kanban board with NO assignee, so no dispatcher ever runs it: it is the run card and the event carrier. It is
+keyed by the label event, so one approval makes one card. A bug starts a Sandboxed run on that card, anything else gets a
+"design needed" record, and an agent kind that cannot be shut in gets a "start needed" record. No pane is started here.
+Nothing is retried until the approver labels again.
 """
 
 import contextlib
@@ -19,7 +15,6 @@ import re
 import sys
 import time
 import urllib.parse
-from pathlib import Path
 
 from . import cards, config, core, launcher
 
@@ -92,18 +87,6 @@ def approved_by(repo, number, auto=None):
     return f"{s['approver_login']} approved issue {repo}#{number} for work by labeling it `{s['label']}`."
 
 
-def brief(repo, number, bug, base="main", auto=None, kind="claude"):
-    """What the pane agent reads first. Fixed text and numbers only: issue text never enters it."""
-    s = config.settings
-    bot = (f" `gh` and `git push` act as the login configured in `{core.gh_config_dir()}`." if s["gh_config_dir"] else "")
-    return config.prompt("issue-dispatch", repo=repo, number=number, approved_by=approved_by(repo, number, auto),
-                         bot=bot, branch=f"{s['branch_prefix']}{number}", base=base, kind="bug" if bug else "feature",
-                         muster=config.muster_cli(), workflow=config.workflow_text(),
-                         ask=core.ask_text(kind, f"{config.muster_cli()} hook"),
-                         setup=config.prompt("dependency-setup"),
-                         production=config.production_note(repo)) + "\n"
-
-
 def card_argv(repo, issue, event, auto=None):
     number = issue["number"]
     return [
@@ -159,112 +142,39 @@ def issue_card(repo, number):
     return started
 
 
-def intake_known(repo, number):
-    """A checkout of the same issue from before launch records: its links file names it."""
-    def known(git_dir):
-        path = Path(git_dir) / core.CARD_FILE
-        link = json.loads(path.read_text()) if path.is_file() else {}
-        if link.get("repo") == repo and link.get("issue") == number:
-            return f"muster card {link.get('card')}"
-        return None
-    return known
+START_NEEDED = "start-needed.json"  # <intake dir>/<card>/start-needed.json: a labelled issue no Sandboxed run can take (need_start)
 
 
-def links(record, rec):
-    return {"card": record["card"], "repo": record["repo"], "issue": record["issue"], "title": record["title"],
-            "pane": rec["pane"], "workspace": rec["workspace"], "worktree": rec["path"], "base": rec["base"], "branch": rec["branch"],
-            "multiplexer": rec.get("multiplexer") or "herdr", "agent_kind": core.kind_of(rec), "launch_dir": str(core.intake_dir() / record["card"])}
-
-
-def relaunch(record, directory, at):
-    """Every step after the card is subscribed and checked, safe to repeat. Returns (prompt state, pane)."""
-    repo, number, card = record["repo"], record["issue"], record["card"]
-
-    def save(rec):
-        record["launch"] = rec
-        with contextlib.suppress(OSError, ValueError):  # the flush's multiplexer check (runs.multiplexer_block) owns this key
-            record.update((k, v) for k, v in json.loads((directory / "launch.json").read_text()).items()
-                          if k == "multiplexer_blocked")
-        core.save_json(directory / "launch.json", record)
-
-    at["step"] = "pull requests"
-    prs = launcher.pull_requests(repo, record["launch"]["branch"])
-    if prs:
-        raise launcher.LaunchFailure("refused", f"{prs[0]} is already open or merged from {record['launch']['branch']}; "
-                                       f"nothing to relaunch")
-
-    def prepare(rec, git_dir):
-        text = brief(repo, number, record["bug"], rec["base"], record.get("auto"), core.kind_of(rec))  # no "auto" before #2
-        (git_dir / core.BRIEF_FILE).write_text(text)  # the audit copy of what the agent was told
-        core.adapter(core.kind_of(rec)).write(core.hook_cmd(), rec["settings"])
-        (git_dir / core.CARD_FILE).write_text(json.dumps(links(record, rec)))
-        return text
-
-    at["step"] = "launch"
-    state = launcher.ensure(record["launch"], save, directory, prepare, intake_known(repo, number),
-                            hook=core.hook_cmd())
-    at["step"] = "links"
-    core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(links(record, record["launch"])))
-    return state, record["launch"]["pane"]
-
-
-def step_of(at, record):
-    return (record["launch"].get("phase") or "launch") if at["step"] == "launch" and record else at["step"]
-
-
-def launch(repo, issue, card, event=None, auto=None):
-    """Open the pane for a card made this tick. Returns (prompt state, pane), or None after blocking the card."""
-    number = issue["number"]
-    clone, short, configured = config.repos()[repo]
-    directory = core.intake_dir() / card
-    at, record = {"step": "record"}, None
-    try:
-        with launcher.launch_lock(directory):
-            base, why = launcher.base_of(clone, configured)
-            record = {"card": card, "repo": repo, "issue": number, "title": issue["title"],
-                      "event": (event or {}).get("id"), "auto": auto, "bug": bool(auto) or is_bug(issue),
-                      "created": issue.get("created_at"),
-                      "launch": launcher.plan(card, repo, clone, f"{config.settings['branch_prefix']}{number}", base,
-                                     f"{short}#{number}", launcher.agent_name("muster", f"{short}-{number}"),
-                                     config.model_for(config.settings["agent_kind"]), directory / core.SETTINGS_FILE, "muster", launcher.pane_env())}
-            if why:
-                launcher.note(record["launch"], why)
-            core.save_json(directory / "launch.json", record)
-            # Subscribe first, so a block at any later step pings the human. The topic comes just before: the
-            # subscription names it. topic() never raises.
-            launcher.topic(card, repo, issue["title"], issue=number)
-            at["step"] = "subscribe"
-            core.subscribe(card, card)
-            at["step"] = "card readback"
-            task = json.loads(core.kanban("show", card, "--json"))["task"]
-            if task.get("status") != "ready" or task.get("assignee"):
-                raise core.LaunchError(f"card is {task.get('status')} assigned to {task.get('assignee')}")
-            if config.settings["gh_config_dir"]:
-                at["step"] = "bot identity"
-                hosts = core.gh_config_dir() / "hosts.yml"
-                if not hosts.is_file():
-                    raise core.LaunchError(f"gh-bot login missing: {hosts}")
-            return relaunch(record, directory, at)
-    except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        step = step_of(at, record)
-        print(f"{repo}#{number}: launch failed at {step}: {' '.join(str(error).split())}")
-        if record:
-            with contextlib.suppress(OSError):
-                core.save_json(directory / "launch.json", record)
-        try:
-            launcher.report_failure(card, step, error)
-        except (core.CommandError, OSError, ValueError, KeyError) as block_error:
-            print(f"{repo}#{number}: could not block {card}: {block_error}")
-        return None
-
-
-def sandboxed():
-    """True when the configured agent kind has roles: a labelled issue then starts a sandboxed run, shut in. False: the old
-    builder takes it, exactly as before (also for pi or omp on a multiplexer where their roles cannot start, roles.multiplexer_refusal)."""
+def unwalled_reason():
+    """Why a labelled issue cannot start a Sandboxed run with the configured agent kind, or None when it can."""
     from . import roles
 
     kind = config.settings["agent_kind"]
-    return kind in roles.ROLE_KINDS and roles.multiplexer_refusal(kind) is None
+    if kind not in roles.ROLE_KINDS:
+        return f"{kind} cannot be shut in: only {', '.join(roles.ROLE_KINDS)} can"
+    refusal = roles.multiplexer_refusal(kind)
+    return " ".join(str(refusal).split()) if refusal else None
+
+
+def start_needed(card):
+    """The card's "start needed" record, or None."""
+    try:
+        return json.loads((core.intake_dir() / card / START_NEEDED).read_text())
+    except (OSError, ValueError):
+        return None
+
+
+def need_start(repo, issue, card, event, reason):
+    """A labelled issue whose agent kind cannot be shut in starts nothing, and the engine opens no Full access agent. Record
+    it: inbox.reviews lists the record as a row of kind start-needed, and Home shows it with the button "Start it with Full
+    access". Safe to repeat: the same record is saved and said once."""
+    number, path = issue["number"], core.intake_dir() / card / START_NEEDED
+    record = {"card": card, "repo": repo, "issue": number, "title": issue["title"], "event": event["id"], "reason": reason}
+    if start_needed(card) != record:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        core.save_json(path, record)
+        print(f"{repo}#{number} task {card}: start needed: {reason}")
+    return True
 
 
 def needed(card):
@@ -351,12 +261,14 @@ def close_needed(file, rec):
 
 
 def start_issue(repo, issue, card, event, auto=None):
-    """Start what a newly approved issue gets. (prompt state, pane) from the old builder's launch, True from a
-    sandboxed route, None after blocking the card."""
-    if not sandboxed():
-        return launch(repo, issue, card, event, auto)
-    started = (start_bug_run(repo, issue, card, event) if auto or is_bug(issue)
-               else need_design(repo, issue, card, event))
+    """Start what a newly approved issue gets: True from the route that took it, None after blocking the card."""
+    reason = unwalled_reason()
+    if reason:
+        started = need_start(repo, issue, card, event, reason)
+    else:
+        (core.intake_dir() / card / START_NEEDED).unlink(missing_ok=True)  # the agent kind changed since: a run takes it now
+        started = (start_bug_run(repo, issue, card, event) if auto or is_bug(issue)
+                   else need_design(repo, issue, card, event))
     if started:
         replace_needed(repo, issue["number"], card)
     return started
@@ -368,16 +280,17 @@ def replace_needed(repo, number, card):
     issues that left the list)."""
     from . import runs
 
-    for file in sorted(core.intake_dir().glob(f"*/{NEEDED}")):
-        try:
-            rec = json.loads(file.read_text())
-            if (rec.get("card") == card or str(rec.get("repo", "")).lower() != repo.lower()
-                    or rec.get("issue") != number or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
-                continue
-            close_needed(file, rec)
-            print(f"{repo}#{number}: design-needed card {rec['card']} closed, replaced by {card}")
-        except runs.ERRORS as error:
-            print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
+    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record")):
+        for file in sorted(core.intake_dir().glob(f"*/{name}")):
+            try:
+                rec = json.loads(file.read_text())
+                if (rec.get("card") == card or str(rec.get("repo", "")).lower() != repo.lower()
+                        or rec.get("issue") != number or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
+                    continue
+                close_needed(file, rec)
+                print(f"{repo}#{number}: {what} {rec['card']} closed, replaced by {card}")
+            except runs.ERRORS as error:
+                print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
 
 
 def start_failed(repo, number, card, what, error):
@@ -461,67 +374,13 @@ def recover(args):
         if getattr(args, "state", None):
             print(f"muster recover: {args.card}: --state needs a run with a stored state", file=sys.stderr)
             return 1
-        return recover_card(args.card, args.resend, args.adopt)
-
-
-def recover_card(card, resend=False, adopt=False):
-    directory = core.intake_dir() / card
-    if not (directory / "launch.json").is_file():
-        print(f"recover {card}: no launch record {directory / 'launch.json'}. A card from before launch records "
-              f"cannot be resumed: remove and re-apply {config.settings['label']}; the new card's launch reuses "
-              f"the old checkout", file=sys.stderr)
-        return 1
-    at, record = {"step": "record"}, None
-    try:
-        with launcher.launch_lock(directory):
-            loaded = json.loads((directory / "launch.json").read_text())
-            if not isinstance(loaded.get("launch"), dict):  # bound only once valid: the handler below reads it
-                print(f"recover {card}: {directory / 'launch.json'} has no launch record; remove and re-apply "
-                      f"{config.settings['label']}", file=sys.stderr)
-                return 1
-            record = loaded
-            repo, number = record["repo"], record["issue"]
-            at["step"] = "card"
-            status = launcher.recoverable(card)
-            at["step"] = "approval"
-            label = config.settings["label"]
-            issue = json.loads(core.run(["gh", "api", f"repos/{repo}/issues/{number}"]))
-            if issue.get("state") != "open" or not any(lb.get("name") == label for lb in issue.get("labels", [])):
-                raise launcher.LaunchFailure("refused", f"{repo}#{number} is {issue.get('state')} or no longer labeled {label}")
-            current, auto = approve(repo, issue, timeline(repo, number))
-            if current is None or current.get("id") != record["event"]:
-                raise launcher.LaunchFailure("refused", f"the approval of {repo}#{number} changed: this card's label event is "
-                                               f"{record['event']}, the current approving one is "
-                                               f"{(current or {}).get('id', 'none (revoked)')}")
-            record["auto"] = auto
-            # The recorded env pairs were fixed at launch; the hermes homes may have moved since.
-            record["launch"]["env"] = launcher.pane_env()
-            if resend:
-                record["launch"]["resend"] = True
-            if adopt:
-                record["launch"]["adopt"] = True
-            state, pane = relaunch(record, directory, at)
-            if status == "blocked":
-                core.kanban("unblock", card)  # once: recover never blocks again (report_failure)
-            print(f"{repo}#{number} task {card} pane {pane} recovered (first prompt: {state})")
-            return 0
-    except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-        step = step_of(at, record)
-        print(f"recover {card}: failed at {step}: {' '.join(str(error).split())}", file=sys.stderr)
-        if record:
-            record["launch"].pop("resend", None)
-            with contextlib.suppress(OSError):
-                core.save_json(directory / "launch.json", record)
-        if getattr(error, "kind", None) != "busy" and at["step"] not in ("record", "card"):
-            try:
-                launcher.report_failure(card, step, error)
-            except (core.CommandError, OSError, ValueError, KeyError) as report_error:
-                print(f"recover {card}: could not note the failure on the card: {report_error}", file=sys.stderr)
+        print(f"muster recover: {args.card}: no run record (runs/{args.card}/run.json); an issue run from before is not "
+              f"resumed: put the label on the issue again", file=sys.stderr)
         return 1
 
 
 def intake(repo, dry=False):
-    """One card and one pane per newly approved open issue in one repository.
+    """One card per newly approved open issue in one repository.
     True if anything failed."""
     clone = config.repos()[repo][0]
     if not (clone / ".git").exists():
@@ -535,19 +394,20 @@ def intake(repo, dry=False):
                f"repos/{repo}/issues?labels={urllib.parse.quote(label)}&state=open&per_page=100"])
     issues = [i for i in (json.loads(line) for line in out.splitlines() if line.strip())
               if "pull_request" not in i]
-    # A "design needed" record whose issue left the open labelled list, and that no run took, is closed.
+    # A "design needed" or "start needed" record whose issue left the open labelled list, and that no run took, is closed.
     listed = {i["number"] for i in issues}
-    for file in [] if dry else sorted(core.intake_dir().glob(f"*/{NEEDED}")):
-        try:
-            rec = json.loads(file.read_text())
-            if (str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") in listed
-                    or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
-                continue
-            close_needed(file, rec)
-            print(f"{repo}#{rec['issue']}: design-needed card closed, the issue left the list")
-        except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
-            print(f"{repo}: {file}: {error}")
-            failed = True
+    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record")):
+        for file in [] if dry else sorted(core.intake_dir().glob(f"*/{name}")):
+            try:
+                rec = json.loads(file.read_text())
+                if (str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") in listed
+                        or (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()):
+                    continue
+                close_needed(file, rec)
+                print(f"{repo}#{rec['issue']}: {what} closed, the issue left the list")
+            except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
+                print(f"{repo}: {file}: {error}")
+                failed = True
     # Oldest first: an issue is judged against the runs launched before it.
     for issue in sorted(issues, key=lambda item: (item.get("created_at") or "", item["number"])):
         number = issue["number"]
@@ -568,13 +428,11 @@ def intake(repo, dry=False):
             if (busy := issue_run(repo, number)):
                 print(f"{repo}#{number} skipped: run {busy} already works on it")
                 continue
-            if dry and sandboxed():
-                print(f"{repo}#{number} would {'start a bug run' if auto or is_bug(issue) else 'ask for a design'}"
-                      f"{' (automatic)' if auto else ''}: {repo}#{number}@{event['id']}")
-                continue
             if dry:
-                print(f"{repo}#{number} would launch{' automatically' if auto else ''}: {repo}#{number}@{event['id']} "
-                      f"({'bug' if auto or is_bug(issue) else 'feature'})")
+                reason = unwalled_reason()
+                what = (f"ask you to start it with Full access ({reason})" if reason
+                        else "start a bug run" if auto or is_bug(issue) else "ask for a design")
+                print(f"{repo}#{number} would {what}{' (automatic)' if auto else ''}: {repo}#{number}@{event['id']}")
                 continue
             before = int(time.time())
             task = json.loads(core.kanban(*card_argv(repo, issue, event, auto)[4:]))
@@ -589,11 +447,6 @@ def intake(repo, dry=False):
             launched = start_issue(repo, issue, task["id"], event, auto)
             if launched is None:
                 failed = True
-                continue
-            if launched is True:
-                continue  # the sandboxed routes print their own line
-            state, pane = launched
-            print(f"{repo}#{number} task {task['id']} pane {pane} (first prompt: {state})")
         except (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, AttributeError, TypeError) as error:
             # One bad issue is named and the rest of the repository still runs.
             print(f"{repo}#{number}: {error}")

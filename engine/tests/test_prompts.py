@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import adhoc, cleanup, config, decisions, intake, launcher, pipeline, runs
+from muster import adhoc, cleanup, config, decisions, launcher, pipeline, runs
 
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
@@ -32,12 +32,7 @@ def nasty(sandbox, monkeypatch):
 def render(monkeypatch):
     """name → the text muster produces, for each prompt and its variants."""
     out = {}
-    repo, other = "Radical-Candor-LLC/radicalcandorai", "Radical-Candor-LLC/RC-Data-Tools"
-    auto = {"login": "bot{x}`$z`", "id": 7, "label": 'auto"q"'}
-    out["issue-bug-human-bot"] = intake.brief(repo, 12, True, base="main")
-    out["issue-feature-auto-nonote"] = intake.brief(other, 3, False, base="dev{x}", auto=auto)
     monkeypatch.setitem(config.settings, "gh_config_dir", "")
-    out["issue-feature-human-nobot"] = intake.brief(repo, 4, False)
     out["launch-envelope"] = launcher.startup_prompt(NASTY + launcher.reuse_note({"commits": 2, "uncommitted": "3{x}"}))
     run = {"card": "t_{c}$d", "repo": "o/r`x`", "branch": "feat/a{b}", "base": "ma$in"}
     out["ad-hoc-footer"] = adhoc.footer(run)
@@ -131,9 +126,6 @@ def test_the_workflow_override_replaces_the_bundled_workflow_in_the_brief(tmp_pa
     custom = tmp_path / "w.md"
     custom.write_text("\n  My own ${rules} {here}\n")
     monkeypatch.setitem(config.settings, "workflow_prompt_file", str(custom))
-    text = intake.brief("o/r", 1, False)
-    assert "## How to work\n\nMy own ${rules} {here}\n\n## Production" in text
-    assert (config.PROMPTS / "builder-workflow.md").read_text().splitlines()[0] not in text
     footer = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})
     assert footer.endswith("## How to work\n\nMy own ${rules} {here}\n")
 
@@ -153,8 +145,6 @@ def test_both_briefs_carry_the_dependency_setup_section():
                    "Ask the human with your ask tool"):
         assert phrase in body
     section = "## Dependency setup\n\n" + body + "\n\n"
-    issue = intake.brief("o/r", 1, True)
-    assert issue.index("## Asking the human") < issue.index(section) < issue.index("## How to work")
     footer = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})
     assert footer.index("Never push to main") < footer.index(section) < footer.index("## Production and activation")
 
@@ -173,19 +163,17 @@ def test_muster_cli_names_the_command_for_each_mode(standalone_home, monkeypatch
 
 def test_the_standalone_briefs_tell_the_agent_to_run_muster(standalone_home, monkeypatch):
     monkeypatch.setattr(config, "standalone", True)
-    texts = [intake.brief("o/r", 1, True), adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})]
-    for text in texts:
-        assert "/bin/muster hook" in text
-        assert "hermes muster" not in text
+    text = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})
+    assert "/bin/muster hook" in text
+    assert "hermes muster" not in text
 
 @pytest.mark.parametrize("kind", ["codex", "pi", "omp"])
 def test_a_kind_without_an_ask_dialog_asks_by_hook_notification(kind, tmp_path):
-    issue = intake.brief("o/r", 1, False, kind=kind)
     footer = adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main", "launch": {"kind": kind}})
-    for text, hook in ((issue, f"{config.muster_cli()} hook"), (footer, f"{config.muster_cli()} hook --card t_1")):
+    for text, hook in ((footer, f"{config.muster_cli()} hook --card t_1"),):
         assert f"`{hook} notification <<'MUSTER_QUESTION'`" in text and f"`{hook} propose <file>`" in text
         assert '{"message"' not in text  # plain text in a here-document, no JSON
         assert "/tmp/" not in text.replace(str(tmp_path), "")  # no shared file; inside a role's wall tmp_path is under a tmp/
         assert "AskUserQuestion" not in text
         assert "never use a built-in question or input-request tool" in text and "not watching this pane" in text
-    assert "AskUserQuestion" in intake.brief("o/r", 1, False)  # claude, the default, is unchanged
+    assert "AskUserQuestion" in adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"})  # claude, the default, is unchanged

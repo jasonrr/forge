@@ -220,6 +220,24 @@ def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys)
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
+START = {"card": "t_2", "repo": "o/r", "issue": 541, "title": "Fix the parser", "event": 9,
+         "reason": "omp cannot be shut in on Orca"}
+
+
+def test_a_start_needed_record_is_listed_as_a_row(home, capsys):
+    core.save_json(core.intake_dir() / "t_2" / "start-needed.json", START)
+    reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
+    assert reviews == [{"kind": "start-needed", "run_card": "t_2", "card": "t_2", "repo": "o/r", "issue": 541,
+                        "title": "Fix the parser", "reason": "omp cannot be shut in on Orca"}]
+
+
+def test_a_start_needed_record_whose_issue_a_live_run_names_is_not_listed(home, capsys):
+    core.save_json(core.intake_dir() / "t_2" / "start-needed.json", START)
+    made = card("run:o/r:fix/x")
+    core.save_json(config.data_dir() / "runs" / made["id"] / "run.json", {"repo": "o/r", "issue": 541})
+    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
+
+
 def test_a_malformed_review_key_and_a_foreign_run_card_file_are_skipped(home, capsys):
     card("review:abc")
     made = card("ok", "done")
