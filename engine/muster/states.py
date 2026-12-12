@@ -135,7 +135,7 @@ MOVES = [
     ("merging", "finished", "A Merge tap its refusal check stopped (the pull request closed, its head moved, a draft), or a recover that cannot read GitHub. After: the build request failed, and no fresh card follows."),
     ("merging", "finished-skipped", "The same, for a run whose human skipped work (issue #492): the stored state follows the records."),
     ("merged", "releasing", "Release now. The commit's CI run passed (issue #379); the move is a fast-forward."),
-    ("merged", "not-released", "A Don't release tap on the standing request. After: the change is unreleased and no standing request names it."),
+    ("merged", "not-released", "A Don't release tap on a release request that lists the change: its own, a newer change's, or the standing one. Or the release pass, with no tap, for a change enrolled after such a tap named its commit. After: the change is unreleased and no standing request names it."),
     ("not-released", "releasing", "A later release moved the deploy branch past its commit. After: the change is deploying."),
     ("merged", "gone", "No deploy branch: the cleanup pass, after its quiet time."),
     ("releasing", "live", "The deploy run ended and the live check passed, or there is none."),

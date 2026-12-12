@@ -400,15 +400,18 @@ by a release:
 `release_rule` decides what happens after a merge. `by-itself` releases each merged change at once, and `never` stops
 at the merge. With `ask-me` there are two requests:
 
-- **One change.** A merged piece of work asks `Release now` or `Hold for later`. Its request lists every change it
+- **One change.** A merged piece of work asks `Release now` or `Don't release`. Its request lists every change it
   would release. Only one release request is open at a time for a repository and its deploy branch. When work merges
   while a request is open, the new request lists the older changes too. The older requests close as `Out of date`,
   and those changes wait as held. A tap on a closed request releases nothing.
-- **Release what is waiting.** Held changes collect into one standing request that lists them, with two choices,
-  `Release now` and `Don't release`. `Don't release` closes it for those changes: nothing comes back until the next
-  merge, whose request lists them too. Muster replaces it when the list changes. While a newer change's request is open,
+- **Release what is waiting.** When a release is refused, its changes wait as held. They collect into one standing
+  request that lists them, with the same two choices. Muster replaces it when the list changes. While a newer change's request is open,
   there is no standing request: that request lists the held changes too. A tap on "Release what is waiting" releases
   exactly the change it named, and what was merged before it, never anything newer.
+
+`Don't release` means the same on both. It closes the request for every change it lists, and no other request follows.
+A listed change whose run ends after your answer is not asked about either. The next merge's request lists those changes
+too, and a later release carries them.
 
 Only work merged after the rules were first read is asked about. Work merged outside the engine gets no request of
 its own: it rides along with the next release and is named in its list.

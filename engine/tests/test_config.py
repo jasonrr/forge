@@ -385,6 +385,6 @@ def test_every_rule_setting_is_in_the_manual():
     section = page.split(heading, 1)[1].split("\n## ", 1)[0]
     for key in config.REPO_KEYS:
         assert f"\x60{key}\x60" in section
-    for words in ("LIVE_SHA", "Release now", "Hold for later"):
+    for words in ("LIVE_SHA", "Release now", "Don't release"):
         assert words in section
     assert not re.search(r"supervised|walled|sandboxed|ad[ -]hoc", section, re.IGNORECASE)

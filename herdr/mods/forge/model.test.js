@@ -1015,7 +1015,7 @@ test("confirmOf: Merge, Release now and Roll back ask first, and a merge into a 
   assert.equal(confirmOf(build, 1, { base: "main" }), null);
   assert.equal(confirmOf({ ...build, release: { ask: "merge", branch: "main" } }, 0, { base: "main" }), "Merge now, as it stands? main deploys: the deploy starts.");
   assert.equal(confirmOf({ ...build, release: { ask: "merge", branch: "production" } }, 0, { base: "main" }), "Merge now, as it stands? Nothing is deployed until it is released to production.");
-  const rel = { kind: "question", actions: null, choices: [["Release now", "Hold for later"]], release: { ask: "release", branch: "production", changes: [{}, {}, {}] } };
+  const rel = { kind: "question", actions: null, choices: [["Release now", "Don't release"]], release: { ask: "release", branch: "production", changes: [{}, {}, {}] } };
   assert.equal(confirmOf(rel, 0, null), "Release now? This moves production and starts the deploy. It releases 3 changes.");
   assert.equal(confirmOf(rel, 1, null), null);
   assert.equal(confirmOf({ kind: "question", actions: null, choices: [["Roll back", "Fix it", "Leave it"]], release: { ask: "not-live", branch: "production" } }, 0, null), "Roll back now? What that release carried is reverted, and production moves again.");
