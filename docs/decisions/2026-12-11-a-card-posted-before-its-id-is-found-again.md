@@ -177,3 +177,10 @@ exit $code
 ## A note from the run's orchestrator
 
 Use choice 1 of the report: save the key before the post (`scratch/candidate-key.patch`). Choice 2 still fails the 3 crash cases. Archive a warning only when its folder is gone from the disk. Add a test where the worktree list fails and the folder still exists: the warning must stay. `forget` drops the saved entry even when the archive fails. For a folder that is gone, keep the entry, so the next pass tries again. Remove the `ponytail:` note in `engine/muster/cleanup.py`.
+
+## Deviations
+
+- T1 commit 1865091 — deviation: none — not fixed: none
+- T2 commit 6dc8e45 — deviation: none — not fixed: none
+- T3 commit aba43c9 — deviation: none — not fixed: none
+- T4 commit 4547fd0 — deviation: none — not fixed: none
