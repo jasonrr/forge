@@ -61,3 +61,26 @@ test("no repository goes home", async () => {
   const r = await createApp({ core: f.core, A: f.A, auto: false })(GET(""));
   assert.equal(r.status, 303);
 });
+
+// #433: with no address in the tag, the browser loads the same address again: the labels and the search stay.
+const tag = '<meta http-equiv="refresh" content="60">';
+test("Backlog refreshes each minute, and has no field that a reload can empty", async () => {
+  const app = setup();
+  for (const q of ["repo=/r/forge", "repo=/r/forge&label=bug&q=alp"]) {
+    const b = (await app(GET(q))).body;
+    assert.ok(b.includes(tag), q);
+    assert.ok(!/<textarea|<input type="(?:text|radio|checkbox)"/.test(b), q);
+  }
+});
+
+test("Search on Backlog opens the box on a page that does not refresh, and keeps the labels and the search", async () => {
+  const app = setup(), b = (await app(GET("repo=/r/forge&label=bug&q=alp"))).body;
+  const to = /<a href="([^"]*)" class="btn secondary">Search: alp<\/a>/.exec(b)[1].replace(/&amp;/g, "&");
+  const box = (await app(GET(to.split("?")[1]))).body;
+  assert.ok(!box.includes('http-equiv="refresh"'));
+  assert.ok(box.includes('<input type="text" name="q" value="alp" placeholder="search issues" autofocus>'));
+  assert.ok(box.includes('<input type="hidden" name="label" value="bug">'));
+  assert.ok(!box.includes('name="find"')); // the search goes back to the page that refreshes
+  assert.ok(box.includes("Alpha") && !box.includes("Beta"));
+  assert.ok((await app(GET("repo=/r/forge"))).body.includes('class="btn secondary">Search</a>'));
+});

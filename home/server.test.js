@@ -189,3 +189,47 @@ test("a tap refused as busy keeps its repository", async () => {
   assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
   release(); await first;
 });
+
+// #433: Home loads itself again each minute, but not while it shows a field the person can type or tick in: the new page would be empty.
+const tag = (b) => /<meta http-equiv="refresh" content="([^"]*)">/.exec(b)?.[1];
+test("Home refreshes only when it shows no field to fill in", async () => {
+  const f = fakeCore(); seed(f);
+  const app = mk(f), files = f.store.get("forge.muster.").files, req = files.requests[0];
+  const home = async (q = "repo=/r/forge") => (await app(rq({ query: new URLSearchParams(q) }))).body;
+  assert.equal(tag(await home()), undefined); // the note field of a request
+  files.requests = [{ ...req, questions: [{ text: "A?" }, { text: "B?" }], choices: [["x"], ["y"]], actions: null }];
+  const ticks = await home();
+  assert.ok(ticks.includes('type="radio"') && !ticks.includes('type="text"'));
+  assert.equal(tag(ticks), undefined);
+  files.requests = [];
+  assert.equal(tag(await home()), "60;url=/?repo=%2Fr%2Fforge&amp;auto=1");
+  assert.equal(tag(await home("repo=/r/forge&frame=1")), undefined); // behind a window
+  files.runs.push({ card: "f1", backend: "files", kind: "full-access", runState: "waiting", actor: "human", why: "it waits", reply: true, state: "running", title: "Full", repo: "o/forge", clone: "/r/forge", worktree: "/w/full-x", branch: "feat/full-x", base: "main" });
+  const reply = await home();
+  assert.ok(reply.includes('action="/reply"'));
+  assert.equal(tag(reply), undefined);
+});
+
+test("Home with no repository refreshes too", async () => {
+  const f = fakeCore(); f.core.loaded = true;
+  assert.equal(tag((await mk(f)(rq())).body), "60;url=/?auto=1");
+});
+
+test("a page that loaded itself again does not use up the one-time line", async () => {
+  const f = fakeCore(); seed(f);
+  const app = mk(f);
+  await app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=zz") }));
+  assert.ok(!(await app(rq({ query: new URLSearchParams("auto=1") }))).body.includes("That request is gone"));
+  assert.ok((await app(rq())).body.includes("That request is gone"));
+});
+
+test("Start and the confirm page do not refresh", async () => {
+  const f = fakeCore(); seed(f);
+  const app = mk(f);
+  for (const q of ["repo=/r/forge", "repo=/r/forge&draft=web-home"]) assert.equal(tag((await app(rq({ path: "/start", query: new URLSearchParams(q) }))).body), undefined);
+  const ask = await app(rq({ method: "POST", path: "/answer", form: new URLSearchParams("id=rq1&pick=Merge") }));
+  assert.ok(ask.body.includes("Merge now, as it stands?"));
+  assert.equal(tag(ask.body), undefined);
+  f.core.repos.push({ ...f.core.repos[0], root: "/r/other" });
+  assert.equal(tag((await app(rq({ path: "/start" }))).body), undefined); // the list of repositories
+});

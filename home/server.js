@@ -82,12 +82,13 @@ export function createApp({ core, A, auto = true, script }) {
     if (method === "GET" && path === "/") {
       await A.look();
       let here = hereOf(query);
-      const framed = query.get("frame") === "1"; // Home behind a window (page.js dialog): nobody reads it, so it must not use up the one-time line
+      // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
+      const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       if (auto && Date.now() - last > GH_TTL) refresh(here);
       if (auto && !core.loaded) { await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]); here = hereOf(query); }
       core.homeIssues(call, () => here);
-      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), said: framed ? null : said });
-      if (!framed) said = null;
+      const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: quiet ? null : said });
+      if (!quiet) said = null;
       return { status: 200, body };
     }
     if (method === "POST" && path === "/refresh") return act(async () => {
@@ -186,7 +187,7 @@ export function createApp({ core, A, auto = true, script }) {
       let all = A.cache.get(core.issuesKey(null, here.root))?.data;
       if (all === undefined) { await core.loadIssues(here.root, null); all = A.cache.get(core.issuesKey(null, here.root))?.data; }
       const issues = all ?? [], picked = query.getAll("label"), q = query.get("q") ?? "";
-      const body = backlogPage({ here, issues, shown: withLabels(issues, picked).filter((i) => matchQ(i, q)), picked, q, up: A.up(), now: Date.now(), stale: !all });
+      const body = backlogPage({ here, issues, shown: withLabels(issues, picked).filter((i) => matchQ(i, q)), picked, q, up: A.up(), now: Date.now(), stale: !all, find: query.get("find") === "1" });
       return { status: 200, body };
     }
     if (method === "GET" && path === "/start") {
