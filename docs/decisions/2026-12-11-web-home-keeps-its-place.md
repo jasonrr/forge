@@ -128,3 +128,10 @@ JS
 ## A note from the human
 
 Fix it. Refresh Backlog. Refresh Home only when it shows no text box.
+
+## Deviations
+
+- T1 commit bba38c3 — deviation: none — not fixed: none
+- T2 commit 1f4744c — deviation: none — not fixed: none
+- T3 commit f8d02b8 — deviation: none — not fixed: none
+- T4 commit 0746324 — deviation: none — not fixed: none
