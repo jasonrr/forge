@@ -243,15 +243,30 @@ def archive(card):
         core.kanban("archive", card)
 
 
+def reminder_key(rec):
+    return f"muster-hold-reminder:{rec['card']}"
+
+
+def end_reminder(rec):
+    """Archive the hold's reminder, if one was begun. `reminder` holds the card's key until its id is known (remind)."""
+    if rec["reminder"]:
+        key = reminder_key(rec)
+        rec["reminder"] = cards.drop(key, None if rec["reminder"] == key else rec["reminder"])
+        save(rec)  # the id: a second look by the key would make a second card
+
+
 def remind(rec, why):
     """The hold's one notice after its block: a card subscribed in the held card's conversation, blocked once."""
-    if rec["reminder"]:
+    key = reminder_key(rec)
+    if rec["reminder"] not in (None, key):
         return
+    rec["reminder"] = key  # before the post: a step that fails, or a crash, leaves a card that end_reminder still finds
+    save(rec)
     text = (f"{rec['repo']}#{rec['issue']} is held as a possible duplicate and was not dispatched (held card "
             f"{rec['card']}): {why}. Release it with `{shlex.join([*core.muster_cmd(), 'recover', rec['card']])}`, or close "
             f"the issue if it is a duplicate. This is the only reminder.")
     rec["reminder"], _ = cards.post(
-        cards.ASK, rec["card"], f"muster-hold-reminder:{rec['card']}",
+        cards.ASK, rec["card"], key,
         f"Still held: {config.repos()[rec['repo']][1]}#{rec['issue']} not dispatched", f"{text}\n{core.PROVENANCE}", text)
     save(rec)
 
@@ -314,12 +329,12 @@ def sweep_one(card, dry):
                 comment_once(card, f"not dispatched {card}:",
                              f"issue {rec['repo']}#{rec['issue']} closed ({rec['resolution']['reason']})")
             archive(card)
-            archive(rec["reminder"])
+            end_reminder(rec)
             rec["finished"] = True
             save(rec)
             return None
         if state == "released":
-            archive(rec["reminder"])
+            end_reminder(rec)
             if (run_of(card) or (core.intake_dir() / card / "launch.json").is_file()
                     or (config.data_dir() / "runs" / card / "run.json").is_file()  # a sandboxed route took it
                     or (core.intake_dir() / card / intake.NEEDED).is_file()):
@@ -438,7 +453,7 @@ def release(card, why="recover"):
             resolve(rec, "released", why)
         rec["auto"] = auto
         save(rec)
-        archive(rec["reminder"])
+        end_reminder(rec)
         if status == "blocked":
             core.kanban("unblock", card)
     launched = launch(issue, rec)

@@ -405,6 +405,72 @@ def test_no_answer_in_24_hours_is_one_reminder(fake, monkeypatch):
     assert len(notices) == 1 and "has not answered" in notices[0]["body"]
 
 
+def reminder_stops(fake, monkeypatch, at):
+    """#493's agent is gone, so #494's hold posts its one reminder, and the post stops once at `at`: "save" (a crash
+    before the card is made), "create" (a crash right after it) or "show" (the read-back fails). The reminder's key."""
+    tick()
+    del fake.world.agents[fake.pane(493)]
+    key, real, stopped = f"muster-hold-reminder:{fake.card_of(494)}", core.kanban, []
+
+    def kanban(*args):
+        mine = args[0] == "create" and key in args
+        if at == "save" and mine and not stopped:
+            stopped.append(at)
+            raise KeyboardInterrupt
+        out = real(*args)
+        if at == "create" and mine and not stopped:
+            stopped.append(at)
+            raise KeyboardInterrupt
+        if at == "show" and args[0] == "show" and args[1] in fake.keys.get(key, []) and not stopped:
+            stopped.append(at)
+            raise core.CommandError("database is locked")
+        return out
+
+    monkeypatch.setattr(core, "kanban", kanban)
+    if at == "show":
+        tick()
+    else:
+        with pytest.raises(KeyboardInterrupt):
+            tick()
+    assert stopped == [at]
+    return key
+
+
+@pytest.mark.parametrize("end", ["closed", "recover"])
+@pytest.mark.parametrize("at", ["save", "create", "show"])
+def test_a_reminder_whose_post_stopped_ends_with_its_hold(fake, monkeypatch, at, end):
+    """Issue #300: its id was saved only after the whole post, so the end of the hold archived nothing."""
+    key = reminder_stops(fake, monkeypatch, at)
+    if end == "closed":
+        fake.issues[494].update(state="closed", state_reason="completed")
+        tick()
+    else:
+        assert intake.recover(argparse.Namespace(card=fake.card_of(494), resend=False, adopt=False)) == 0
+    tick()
+    [card] = fake.keys[key]
+    assert fake.cards[card]["status"] == "archived"
+    assert held(fake, 494)["finished"] is True and held(fake, 494)["reminder"] == card
+
+
+def test_a_reminder_whose_post_stopped_is_posted_by_the_next_tick(fake, monkeypatch):
+    key = reminder_stops(fake, monkeypatch, "create")
+    tick()
+    tick()
+    [card] = fake.keys[key]
+    assert fake.cards[card]["blocks"] == ["needs_input"] and held(fake, 494)["reminder"] == card
+
+
+def test_a_released_hold_that_waits_ends_its_reminder_once(fake, monkeypatch):
+    """A released hold can wait many ticks for its launch. A look by the key on each one would make a card each time."""
+    key = reminder_stops(fake, monkeypatch, "create")
+    rec = held(fake, 494)
+    for _ in range(3):
+        hold.end_reminder(rec)
+        rec = held(fake, 494)
+    [card] = fake.keys[key]
+    assert fake.cards[card]["status"] == "archived" and rec["reminder"] == card
+
+
 def test_a_pending_wait_in_the_live_run_holds_the_delivery(fake):
     tick()
     fake.idle(493)

@@ -29,6 +29,18 @@ def where(run_card):
     return None if ref.get("resolved_at") or ref.get("state") in ("closing", "closed") else run_card
 
 
+def drop(key, card=None):
+    """Archive the card that `post` made with `key`, and return its id. `card` is that id when the caller knows it.
+    Without it the key finds the card, and only `create` looks a key up: it makes a card when there is none. So call
+    this only when a post was begun, and save the id it returns: a second call by key makes a second card."""
+    if not card:
+        card = json.loads(core.kanban("create", "--body", core.PROVENANCE, "--idempotency-key", key, "--created-by",
+                                      core.CREATED_BY, "--json", "--", "Ended notice"))["id"]
+    if status(card) != "archived":
+        core.kanban("archive", card)
+    return card
+
+
 def post(purpose, run_card, key, title, body, text, made=None):
     """Post a card about the run `run_card` (None: about no run) and end it with `text`: (its id, whether this call ended
     it). The key finds the card an earlier try made, and one that is no longer ready is left alone. `made` gets the id
