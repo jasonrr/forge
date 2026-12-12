@@ -114,3 +114,47 @@ test("when a tap ends the track, Home shows what the tap did", async () => {
   const b = (await app(GET("/"))).body;
   assert.ok(b.includes("Agent started in /w/feat-x")); assert.ok(!b.includes("That track is gone"));
 });
+
+test("Pause and the next step read the engine first: a run that took the worktree since is not joined by a second agent", async () => {
+  for (const [path, body] of [["/pause", from], ["/next", { ...from, key: "t::/w/feat-x", step: "" }]]) {
+    const { f, app } = setup();
+    const b = (await app(GET("/track", at))).body;
+    if (path === "/next") body.step = /name="step" value="([^"]+)"/.exec(b)[1];
+    f.core.loadMuster = async () => { f.store.get("forge.muster.").files.runs.push({ card: "c9", backend: "files", state: "working", title: "Feature x", repo: "o/forge", clone: "/r/forge", branch: "feat/x", base: "main" }); };
+    await app(POST(path, body));
+    assert.equal(f.opened.length, 0, path);
+  }
+});
+
+test("Pause and the next step stop each other: one tap starts one agent", async () => {
+  for (const order of [["/pause", "/next"], ["/next", "/pause"]]) {
+    const { f, app } = setup();
+    f.core.refreshHome = async () => {}; // a step loads everything again: keep the seeded data
+    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
+    for (const path of order) await app(POST(path, { ...from, key: "t::/w/feat-x", step }));
+    assert.equal(f.opened.length, 1, order.join());
+    const b = (await app(GET("/track", at))).body;
+    assert.ok(!b.includes('action="/pause"') && !b.includes('action="/next"')); assert.equal(b.split("Started").length, 2);
+  }
+});
+
+test("Refresh on the page reads the open tab again", async () => {
+  const { f, app } = setup(), views = () => f.calls.filter((c) => c.cmd === "gh" && c.args[0] === "pr" && c.args[1] === "view").length;
+  f.core.refreshHome = async () => { f.core.force = false; };
+  await app(GET("/track", { ...at, tab: "pr" })); await app(GET("/track", { ...at, tab: "pr" }));
+  assert.equal(views(), 1);
+  await app(POST("/refresh", { ...from, tab: "pr" }));
+  assert.equal(views(), 2); assert.equal(f.core.force, false);
+});
+
+test("a page that loads itself does not use up the line when its track is gone", async () => {
+  for (const q of ["auto", "frame"]) {
+    const { f, app } = setup();
+    await app(POST("/pause", from));
+    f.core.repos[0].data.worktrees.pop();
+    const to = (await app(GET("/track", { ...at, [q]: "1" }))).headers.location;
+    assert.equal(to, "/?repo=%2Fr%2Fforge&" + q + "=1");
+    await app(GET("/", { repo: "/r/forge", [q]: "1" }));
+    assert.ok((await app(GET("/"))).body.includes("Agent started in /w/feat-x"));
+  }
+});

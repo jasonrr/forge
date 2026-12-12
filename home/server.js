@@ -75,7 +75,6 @@ export function createApp({ core, A, auto = true, script }) {
     return null;
   };
   const pausable = (it) => A.up() && !it.merged && !ownsTree(it.run, it.merged); // never a second agent in a worktree the engine's run owns
-  const pauseKey = (it) => `pause:${it.path}`;
   // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
   const open = async (query) => {
     await A.look();
@@ -109,24 +108,24 @@ export function createApp({ core, A, auto = true, script }) {
     }
     if (method === "GET" && path === "/track") {
       const here = await open(query), found = trackOf(here, query.get("path"));
-      if (!found) { said ??= { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false }; return home; } // a line that waits says more: what the tap that ended the track did
+      if (!found) { said ??= { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false }; return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame") }); } // a line that waits says more: what the tap that ended the track did. auto, frame: maybe nobody reads Home either
       const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
       const detail = await core.trackDetail(it, tab);
-      const pause = !pausable(it) ? "" : started(pauseKey(it)) ? "Started" : post("/pause", at, "Pause → issue");
-      const body = trackPage({ place: at, row, detail, acts: actions(here, extra)(lane, row) + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said });
+      const acts = actions(here, extra)(lane, row), pause = !pausable(it) || acts.startsWith("Started") ? "" : started(row.key) ? "Started" : post("/pause", at, "Pause → issue");
+      const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said });
       if (!quiet) said = null;
       return { status: 200, body };
     }
     if (method === "POST" && path === "/pause") return act(async () => {
-      await A.look();
-      const it = trackOf(hereOf(form), form.get("track"))?.row.item;
+      await A.look(); await reload(); // a run can own the worktree since the last read
+      const row = trackOf(hereOf(form), form.get("track"))?.row, it = row?.item;
       if (!it || !pausable(it)) return gone("That track cannot be paused now.");
-      if (started(pauseKey(it))) return gone("That was started a moment ago.");
+      if (started(row.key)) return gone("That was started a moment ago.");
       try {
         await core.openAgent(it.path, { skill: "pause" }, { on: null, track: it });
         said = startedText(it.path);
-        recent.set(pauseKey(it), Date.now());
+        recent.set(row.key, Date.now()); // the key of the row's next step: Pause and the step stop each other
       } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
       return home;
     }, gone);
@@ -135,6 +134,8 @@ export function createApp({ core, A, auto = true, script }) {
       core.force = true;
       await refresh(here);
       if (core.force) await refresh(here);
+      const it = trackOf(here, place.track)?.row.item;
+      if (it) { core.force = true; try { await core.trackDetail(it, place.tab); } finally { core.force = false; } } // the Track page's open tab has its own reads
       return home;
     }, gone);
     if (method === "POST" && path === "/answer") return act(async () => {
@@ -197,7 +198,7 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
-      await A.look();
+      await A.look(); await reload(); // as /pause
       const here = hereOf(form), lanes = core.homeLanes(here).lanes;
       const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
       const now = row && actOf(lane, row, { here, up: A.up(), started });
