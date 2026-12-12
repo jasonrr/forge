@@ -40,7 +40,7 @@ def ran_on_disk(mode):
     core.save_json(runs.run_dir("t_1") / "run.json", {
         "card": "t_1", "repo": "acme/app", "branch": "muster/3", "base": "main", "title": "T", "pipeline": True,
         "mode": mode, "launch": {"path": "/wt", "pane": "p_1"},
-        "state": {"name": "recommended", "since": time.time(), "count": 0, "next": None}})
+        "state": {"name": "recommended", "since": time.time(), "count": 0, "next": None}, "carried": True})
 
 
 def test_an_orchestrator_merge_holds_at_yolo_with_green_checks_and_a_clean_review(rule):

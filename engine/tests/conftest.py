@@ -243,6 +243,8 @@ def state_problems(monkeypatch, request):
                 return  # not covered, an orphan, no stored state, or issue #387
             if not runs.pending(card) and states.placed(got[0], got[3])[1] == "differs":
                 differs.append((card, got[0], got[3]))  # placed() directly: SETTLE must not hide it
+            if got[0] in ("launch-failed", "stopped", "finished-skipped") and not states.blocked(card):
+                differs.append((card, got[0], {"blocked": None}))  # the move to this state must block the run (set_card)
 
         monkeypatch.setattr(pipeline, "advance", look(pipeline.advance))
         monkeypatch.setattr(adhoc, "reconcile", look(adhoc.reconcile))

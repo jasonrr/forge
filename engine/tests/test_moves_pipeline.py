@@ -13,6 +13,7 @@ import muster.pipeline as pipeline
 import muster.release as release
 import muster.runs as runs
 import muster.states as states
+from tests import stored
 from tests.test_orchestrator_build import asked, concluded, executes, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, passing, to_conclude  # noqa: F401 - br is a fixture
@@ -22,7 +23,7 @@ from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, advance, answer, pipe, requests, settle, state, stuck  # noqa: F401 - pipe is a fixture
 from tests.test_pipeline_runs import launch
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import CARD, board, clone, run1  # noqa: F401 - fixtures
 from tests.test_state_walk import yship  # noqa: F401 - fixture
 
 
@@ -153,6 +154,40 @@ def test_set_card_ready_unblocks_only_a_blocked_card(monkeypatch, now):
     monkeypatch.setattr(core, "kanban", lambda *a: called.append(a))
     effects.EFFECTS["set_card"][1]("t_1", {"status": "ready"}, 1)
     assert called == []
+
+
+def set_card(card, status, **args):
+    effects.EFFECTS["set_card"][1](card, {"status": status, **args}, 1)
+
+
+def test_set_card_blocked_on_an_active_run_sets_the_block_once(run1, board, monkeypatch):
+    board["cards"][CARD] = "ready"
+    set_card(CARD, "blocked", kind="capability", text="need a key")
+    assert runs.load(CARD)["blocked"] == {"kind": "capability", "text": "need a key"}
+    saves = []
+    monkeypatch.setattr(runs, "save_key", lambda *a: saves.append(a))
+    set_card(CARD, "blocked", kind="capability", text="need a key")
+    assert saves == []
+
+
+def test_set_card_blocked_on_a_finished_run_sets_no_block(run1, board):
+    stored.put(CARD, "finished")
+    board["cards"][CARD] = "done"
+    set_card(CARD, "blocked", text="why")
+    assert "blocked" not in runs.load(CARD)
+
+
+@pytest.mark.parametrize("status", ["ready", "done", "archived"])
+def test_set_card_other_statuses_clear_the_block(run1, board, status):
+    stored.block(CARD)
+    set_card(CARD, status, text="s")
+    assert not states.blocked(CARD)
+
+
+def test_set_card_on_a_card_with_no_run_json_writes_no_file(board, tmp_path):
+    board["cards"]["t_intake"] = "ready"
+    set_card("t_intake", "blocked", text="why")
+    assert not (runs.run_dir("t_intake") / "run.json").exists()
 
 
 def test_at_yolo_the_agent_s_send_back_stores_revising(yship):

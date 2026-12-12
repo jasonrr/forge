@@ -52,3 +52,9 @@ def test_the_stored_state_must_fit_the_records():
     assert states.placed("recommended", working, 0) == ("human", "differs")
     assert states.placed("gone", working, 10 ** 9) == (None, None)  # an end state is not compared
     assert states.placed("no such state", working, 0) == (None, None)
+
+
+def test_standing_and_the_block_exist():
+    assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
+        "standing", "standing_of", "block", "blocked", "carry"]
+    assert "states.block(" in source("effects", "set_card")

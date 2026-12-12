@@ -212,7 +212,7 @@ def coder(board, run1, srt, monkeypatch, tmp_path):
     the role worktree (publish.git_of) answers from the board's state."""
     tree = tmp_path / "wt"
     tree.mkdir()
-    run = {**RUN, "worktree": str(tree), "state": {"name": "working", "since": time.time(), "count": 0, "next": None}}
+    run = {**RUN, "worktree": str(tree), "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, "carried": True}
     core.save_json(run1 / "run.json", run)
     steps = []
     for name in ("refuse_merged", "stage", "exclude_untracked", "publish"):

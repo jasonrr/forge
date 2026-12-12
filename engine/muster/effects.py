@@ -38,10 +38,18 @@ def set_card(card, args, n):
     """The run card to args["status"]: done (args "text" the summary, "wake" switches the run's mode first, as a
     pull request waiting for review does), blocked (from ready only: hermes routes a second same-kind block to triage;
     "kind", default needs_input, "text"; "ping" switches a wake-only run to notify+wake first, "event" reads the
-    block back), ready (from blocked only) or archived."""
-    from . import core, events  # lazy: see the module docstring
+    block back), ready (from blocked only) or archived. For a run with a stored state it also keeps run.json's blocked:
+    set when it blocks an active run, cleared by every other status. Pull request 3 takes the card writes out of this
+    effect; the block stays its work."""
+    from . import core, events, states  # lazy: see the module docstring
 
-    status, now = args["status"], events.status(card)
+    status = args["status"]
+    if states.name_of(card) is not None:  # the block follows the card: set from active only, cleared by any other status
+        if status != "blocked":
+            states.block(card, None)
+        elif states.standing(card) == "active":
+            states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
+    now = events.status(card)
     if now == status:
         return
     if status == "done":

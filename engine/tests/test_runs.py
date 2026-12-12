@@ -150,7 +150,7 @@ def run1(board, monkeypatch):
     for name in ("stage", "exclude_untracked", "publish"):
         monkeypatch.setattr(publish, name, lambda run: None)
     monkeypatch.setattr(sandbox, "run", lambda *args: "")
-    core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "state": {"name": "working", "since": time.time(), "count": 0, "next": None}})
+    core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, "carried": True})
     board["cards"][CARD] = "ready"
     return runs.run_dir(CARD)
 
@@ -552,6 +552,7 @@ def test_launch_registers_and_subscribes_before_any_herdr_call(board, clone, srt
     saved = json.loads((runs.run_dir(card) / "run.json").read_text())
     worktree = str(launcher.worktree_path(clone["path"].resolve(), "fix/x"))
     assert saved.pop("state")["name"] == "working"  # the run state; run's own is the launch's outcome
+    assert saved.pop("carried") is True  # a new run's card is never read
     assert saved == {k: v for k, v in run.items() if k != "state"} and {k: v for k, v in run.items() if k != "launch"} == {
         "card": card, "repo": "o/r", "clone": str(clone["path"].resolve()), "branch": "fix/x", "base": "main",
         "title": "Fix the thing", "workspace": "w1", "worktree": worktree, "pane": "w1:p2", "launched": True,
@@ -1335,7 +1336,7 @@ def walled_run(kind="pi", **extra):
     directory = runs.run_dir("t_walled")
     (directory / "cache" / "events").mkdir(parents=True)
     core.save_json(directory / "run.json", {"card": "t_walled", "role": "coder", "launch": {"kind": kind}, "launched": True,
-                                           "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, **extra})
+                                           "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, "carried": True, **extra})
     return directory
 
 

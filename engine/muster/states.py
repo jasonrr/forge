@@ -4,6 +4,7 @@ in a comment on the line that differs. A run's state is stored in run.json's "st
 the records fit the stored state's row; a difference is a run problem (differs)."""
 import contextlib
 import json
+import sqlite3
 import time
 
 from . import effects  # fills the registry whenever states is imported
@@ -294,6 +295,96 @@ def fits(state, facts):
             and any(all(facts[k] in v for k, v in mix.items()) for mix in row_["when"]))
 
 
+ACTIVE = ("launching", "working", "deciding-merge")  # the run's own steps go on
+
+
+def standing_of(name, blocked, step, revising):
+    """standing() for a stored name, the run's block (run.json "blocked"), its pipeline step and whether a revision is
+    due."""
+    if name is None:
+        return None
+    if name == "gone":
+        return "gone"
+    if blocked:
+        return "blocked"
+    if name in ACTIVE or name == "merging" and step == "build" or name == "asking" and not revising:
+        return "active"
+    return "ended"
+
+
+def standing(card):
+    """How a Sandboxed run stands, read from its record alone: "gone" (ended for good), "blocked" (run.json "blocked"
+    is set: a person must act before the run goes on, or work was skipped), "active" (its own steps go on), "ended"
+    (its steps ended and its pull request stands), or None (no Sandboxed run with a stored state). A view of the stored
+    state: nothing stores it. It answers what the run card's status answered (design
+    docs/decisions/2026-12-12-one-run-record-no-cards.md, point 5)."""
+    from . import pipeline, progress, runs, sendback  # lazy: see told_path
+
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        return None
+    if not (run.get("role") or run.get("pipeline")):
+        return None
+    if (run.get("retired") or {}).get("archived"):
+        return "gone"
+    state = run.get("state")
+    name = state.get("name") if isinstance(state, dict) else None
+    step = pipeline.load(card)["step"] if name == "merging" and pipeline.exists(card) else None
+    revising = name == "asking" and sendback.state(progress.mtimes(card)) is not None
+    return standing_of(name, run.get("blocked"), step, revising)
+
+
+def block(card, why):
+    """Set run.json "blocked" to why ({"kind", "text"}: a person must act, and what the run's row says), or clear it
+    (None). Nothing for a card with no run.json. standing() reads it, and status builds its blocked list from it."""
+    from . import runs  # lazy: see told_path
+
+    if not (runs.run_dir(card) / "run.json").is_file():
+        return
+    with lock(card):
+        if (runs.load(card).get("blocked") or None) != why:
+            runs.save_key(card, "blocked", why)
+
+
+def blocked(card):
+    """The run's block, run.json "blocked" ({"kind", "text"}), or None."""
+    from . import runs  # lazy: see told_path
+
+    try:
+        return runs.load(card).get("blocked") or None
+    except (OSError, ValueError):
+        return None
+
+
+def carry(card):
+    """Once for a Sandboxed run that was live when muster stopped reading run cards: a blocked card's kind and last
+    comment go into run.json "blocked", and a card that was archived by hand is the move to gone. Then run.json
+    "carried" is true and the card is never read again. A board that cannot be read, or a busy lock: the next flush.
+    ponytail: one `kanban show` a flush for a run whose card cannot be read; it ends when the card reads or the run is gone."""
+    from . import core, launcher, runs  # lazy: see told_path
+
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        return
+    if run.get("carried") or name_of(card) in (None, "gone"):
+        return
+    try:
+        with lock(card):
+            shown = json.loads(core.kanban("show", card, "--json"))
+            status = shown["task"]["status"]
+            if status == "blocked" and not run.get("blocked"):
+                said_ = shown.get("comments") or []  # the last comment: what status showed as the reason until now
+                block(card, {"kind": launcher.block_kind(card) or "needs_input",
+                             "text": said_[-1].get("body") or "" if said_ else ""})
+            if status == "archived" and move(card, "gone") is False:
+                return  # refused or not finished: not carried yet, the next flush tries again
+            runs.save_key(card, "carried", True)
+    except (launcher.LaunchFailure, core.CommandError, ValueError, KeyError, TypeError, sqlite3.Error):
+        return
+
+
 def placed(state, facts, age=0.0):
     """(who acts next, problem) for a stored state name, the facts of its records, and the seconds since the records
     last changed. problem: None, "differs" (the records do not fit the state's row) or "stuck" (the row's limit
@@ -582,7 +673,8 @@ def write_state(card, **fields):
 
 def start(card, run):
     """A new run's record with its first stored state."""
-    return {**run, "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
+    return {**run, "carried": True,
+            "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
 
 
 ENDS_REVIEWS = ("merged", "gone")  # a move to one of these ends every review card of the run: nothing is left to review (#434)

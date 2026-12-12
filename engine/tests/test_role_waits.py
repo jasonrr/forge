@@ -60,7 +60,7 @@ def test_the_coders_question_keeps_its_questions_on_the_wait_card(board, coder):
 
 def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revising(board, coder, monkeypatch):
     core.save_json(coder["dir"] / "run.json", {**coder["run"], "state": {"name": "revising", "since": time.time(),
-                                                                          "count": 0, "next": None}})
+                                                                          "count": 0, "next": None}, "carried": True})
     board["cards"][CARD] = "done"
     progress.touch(CARD, "launched")  # makes the activity folder
     progress.touch(CARD, "revision")  # a send-back reached the agent: the records read revising
