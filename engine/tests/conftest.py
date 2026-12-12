@@ -95,6 +95,20 @@ NO_SWEEP = {  # test modules whose own counts a flush's sweep would change
 }
 
 
+# tests (node id -> why) whose run has no stored state on purpose: a test of states.adopt, or of a run from before stored
+# states. Task 2 of the plan removes them.
+NO_STATE = {
+    "tests/test_pipeline_branch.py::test_an_old_run_cut_after_the_block_is_finished_when_adopted": "a test of states.adopt",
+    "tests/test_pipeline_bug.py::test_a_request_answered_after_a_crash_cut_its_save_is_adopted_not_asked_again":
+        "a test of states.adopt",
+    "tests/test_pipeline_loop.py::test_a_request_left_by_an_old_crash_is_adopted": "a test of states.adopt",
+    "tests/test_review_end.py::test_a_run_with_no_stored_state_ends_its_review_card_when_it_is_retired":
+        "asserts that its run has no stored state",
+    "tests/test_review_end.py::test_a_run_with_no_stored_state_ends_its_revision_at_a_review_card_that_exists":
+        "asserts that its run has no stored state",
+}
+
+
 NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's core.kanban "show" would change
     # asserts len(board["calls"]) is unchanged by an advance; the look's "show" is one more call. Its hand-moved card
     # (ready at step stopped) is issue #381, so it is not looked at
@@ -190,6 +204,7 @@ def state_problems(monkeypatch, request):
         monkeypatch.setattr(states, "sweep", sweep)
     last = {}  # card -> the state of its last look in this test
     bad_moves = []  # (card, from, to): a move states.MOVES does not list
+    stateless = []  # Sandboxed runs the look met with no stored state
     differs = []  # (card, stored, read): the records read another state than the stored one, with no move
     looks = []  # (card, None, "look-error", {"error": ...}): the look itself raised
 
@@ -243,6 +258,13 @@ def state_problems(monkeypatch, request):
                     raise Unknown(card) from e
 
         def see(card):
+            try:
+                record = runs.load(card)
+            except (OSError, ValueError):
+                record = {}
+            if ((record.get("role") or record.get("pipeline")) and not (record.get("retired") or {}).get("archived")
+                    and not isinstance(record.get("state"), dict)):
+                stateless.append(card)
             if (states.stored(card) or {}).get("next"):
                 return  # a move cut off: its records are half written until the next flush finishes it
             try:
@@ -289,6 +311,9 @@ def state_problems(monkeypatch, request):
         monkeypatch.setattr(adhoc, "hook", look(adhoc.hook, lambda args: [args.card]))
         monkeypatch.setattr(runs, "drain", look(runs.drain, lambda card, *a, **k: [card]))
     yield told
+    if stateless and request.node.nodeid not in NO_STATE:
+        pytest.fail(f"{request.node.nodeid}: the Sandboxed run {stateless[0]} has no stored state; give its fixture one "
+                    "with tests/stored.py put(card, name)")
     if looks:
         pytest.fail(f"the state look raised in this test: {looks[0][3]['error']}; add the test to NO_LOOK in "
                     "conftest.py with the count it protects")

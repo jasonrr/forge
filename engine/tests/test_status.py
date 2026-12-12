@@ -24,7 +24,7 @@ from muster import (
     status,
     track,
 )
-from tests import steps
+from tests import steps, stored
 
 REAL = states.notify  # the fixture state_problems replaces it per test
 
@@ -379,6 +379,7 @@ def working_run(cid="t_w1"):
 
 def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
     cid = working_run()
+    stored.put(cid, "working")
     runs.flush()
     later = time.time() + 12 * 60
     run = next(r for r in status.snapshot(later)["runs"] if r["card"] == cid)

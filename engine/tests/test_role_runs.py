@@ -7,6 +7,7 @@ import os
 import shlex
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -23,6 +24,7 @@ import muster.publish as publish
 import muster.roles as roles
 import muster.runs as runs
 import muster.sandbox as sandbox
+from tests import stored
 from tests.test_runs import CARD, PR, RUN, block_text, board, calls, clone, fire, run1, srt  # noqa: F401 - fixtures
 
 REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
@@ -210,7 +212,7 @@ def coder(board, run1, srt, monkeypatch, tmp_path):
     the role worktree (publish.git_of) answers from the board's state."""
     tree = tmp_path / "wt"
     tree.mkdir()
-    run = {**RUN, "worktree": str(tree)}
+    run = {**RUN, "worktree": str(tree), "state": {"name": "working", "since": time.time(), "count": 0, "next": None}}
     core.save_json(run1 / "run.json", run)
     steps = []
     for name in ("refuse_merged", "stage", "exclude_untracked", "publish"):
@@ -345,6 +347,7 @@ def stop_a_revision(board, monkeypatch, nudge):
     """A revision whose agent stays stopped on a failing check: nudge names the send-back, None asks the human."""
     printing(monkeypatch, "echo '1 failed, 3 passed'; exit 1")
     board["cards"][CARD] = "done"
+    stored.put(CARD, "finished")
     runs.enqueue(CARD, "stalled", "the revision's agent is idle", nudge=nudge, again=False)
     runs.drain(CARD)
 

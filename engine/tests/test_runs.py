@@ -28,7 +28,7 @@ import muster.pulls as pulls
 import muster.runs as runs
 import muster.sandbox as sandbox
 import muster.states as states
-from tests import steps
+from tests import steps, stored
 from tests.fake_herdr import World
 
 CARD = "t_run1"
@@ -150,7 +150,7 @@ def run1(board, monkeypatch):
     for name in ("stage", "exclude_untracked", "publish"):
         monkeypatch.setattr(publish, name, lambda run: None)
     monkeypatch.setattr(sandbox, "run", lambda *args: "")
-    core.save_json(runs.run_dir(CARD) / "run.json", RUN)
+    core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "state": {"name": "working", "since": time.time(), "count": 0, "next": None}})
     board["cards"][CARD] = "ready"
     return runs.run_dir(CARD)
 
@@ -226,6 +226,7 @@ def test_a_merged_pr_completes_the_run_card_as_merged(board, run1):
 
 def test_a_verified_pr_completes_the_run_card_with_run_pr_pane_links(board, run1, monkeypatch):
     told(monkeypatch, "notification", message="Claude needs your permission")
+    stored.put(CARD, "working")
     board["prs"] = [PR]
     told(monkeypatch, "stop")
     assert board["cards"] == {CARD: "done", "t_wait1": "archived"}
@@ -444,6 +445,7 @@ def test_an_old_pull_request_of_a_reused_branch_name_does_not_hold_the_idle_page
 def test_an_archived_runs_ended_pull_request_keeps_its_revision_clock(board, run1):
     """The clock file of a sent-back run says that its agent was nudged: an archived run card keeps it."""
     board["cards"][CARD] = "archived"
+    stored.put(CARD, "gone")
     clock = {"request": "d1", "seq": 1, "since": 1, "nudged": True, "delivered": True, "paged": False}
     core.save_json(run1 / "idle.json", clock)
     runs.enqueue(CARD, "ended", "the pull request was merged or closed")
@@ -473,12 +475,14 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
         board["agent"] = "working"
     elif setup == "open-wait":
         (run1 / "muster-wait").write_text("t_wait9")
+        stored.put(CARD, "asking")
     elif setup == "herdr-down":
         board["agent"] = "herdr-down"
     elif setup == "not-launched":
         core.save_json(run1 / "run.json", RUN | {"launched": False})
     else:
         board["cards"][CARD] = "blocked"
+        stored.put(CARD, "asking")
     runs.flush()
     reads = [c for c in board["calls"] if c[:1] == ["gh"]]  # an open wait's pull request is read (adhoc.end_wait)
     assert files(run1, "outbox") == [] and len(reads) == (setup == "open-wait")
@@ -786,6 +790,7 @@ def test_a_pane_that_no_longer_runs_claude_ends_the_session(board, run1, monkeyp
 @pytest.mark.parametrize("shown, after", [("codex", "ready"), ("claude", "blocked")])
 def test_reconcile_reads_the_kind_from_the_run_record(board, run1, monkeypatch, shown, after):
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": "codex"}})
+    stored.put(CARD, "working")
     real = core.run
 
     def run(argv, env=None, timeout=300):
@@ -886,6 +891,7 @@ def test_recover_refuses_while_another_recover_holds_the_run(board, clone, srt, 
 
 def test_recover_refuses_a_session_that_ended_after_its_launch(board, run1, capsys):
     core.kanban("block", "--kind", "needs_input", CARD, "The agent's session ended")
+    stored.put(CARD, "asking")
     assert recover(CARD) == 1
     assert "only a ready card or one blocked by a launch failure" in capsys.readouterr().err
 
@@ -1030,6 +1036,7 @@ def sent_back(run_card, head, cycle=1, build=None):
 def revised(board, run1, tmp_path):
     """A done coder run whose worktree exists, its first review at head 'old', and its PR pushed at 'abc'."""
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path)})
+    stored.put(CARD, "finished")
     board["cards"][CARD] = "done"
     board["prs"] = [PR]
     sent_back(CARD, "old")
@@ -1069,6 +1076,7 @@ def test_the_same_head_never_notifies_twice(revised, monkeypatch):
 def test_a_repeated_stop_keeps_the_recommendation_for_the_current_head(revised, monkeypatch):
     told(monkeypatch, "stop")
     current = decisions.create("build", CARD, head="abc")["id"]  # the coordinator recommends on the new head
+    stored.put(CARD, "recommended")
     told(monkeypatch, "stop")
     runs.flush()
     assert decisions.load(current)["status"] == "open"
@@ -1097,6 +1105,7 @@ def test_two_send_back_cycles_make_two_cards_with_two_keys(revised, monkeypatch)
 
 def test_no_send_back_means_no_review_card(board, run1, monkeypatch):
     board["cards"][CARD] = "done"
+    stored.put(CARD, "finished")
     board["prs"] = [PR]
     decisions.create("feedback", CARD, head="old")  # offered, never sent
     told(monkeypatch, "stop")
@@ -1124,6 +1133,7 @@ def test_unfinished_work_is_not_ready_and_a_stop_only_logs_it(revised, monkeypat
 
 def test_a_missing_worktree_is_logged_and_nothing_is_made(revised, monkeypatch, tmp_path):
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path / "gone")})
+    stored.put(CARD, "finished")
     told(monkeypatch, "stop")
     assert calls(revised, "create") == [] and "worktree gone" in runs.log_path().read_text()
 
@@ -1247,6 +1257,7 @@ def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_
 def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(board, run1):
     (run1 / core.WAIT_KIND).write_text("t_wait9")
     board["cards"]["t_wait9"] = "blocked"
+    stored.put(CARD, "asking")
     board["agent"] = "blocked"
     runs.flush()
     board["agent"] = "idle"
@@ -1299,6 +1310,7 @@ ASKED = f"/bin/muster hook --card {CARD} notification <<'MUSTER_QUESTION'\nWhich
     ("codex", ASKED, True), ("codex", "set -e\n" + ASKED, True), ("codex", "ls", False), ("claude", ASKED, False)])
 def test_an_ask_by_shell_keeps_its_wait_open_until_the_answer_is_typed(board, run1, monkeypatch, kind, command, kept):
     core.save_json(run1 / "run.json", {**RUN, "launch": {"kind": kind}})
+    stored.put(CARD, "working")
     told(monkeypatch, "notification", raw="Which file name?\n")  # plain text, as an ask command sends it
     assert block_text(board, "t_wait1").startswith("Which file name?")
     told(monkeypatch, "prompt", hook_event_name="PostToolUse", tool_name="Bash", tool_input={"command": command})
@@ -1320,7 +1332,8 @@ def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
 def walled_run(kind="pi", **extra):
     directory = runs.run_dir("t_walled")
     (directory / "cache" / "events").mkdir(parents=True)
-    core.save_json(directory / "run.json", {"card": "t_walled", "role": "coder", "launch": {"kind": kind}, **extra})
+    core.save_json(directory / "run.json", {"card": "t_walled", "role": "coder", "launch": {"kind": kind},
+                                           "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, **extra})
     return directory
 
 
@@ -1600,6 +1613,7 @@ def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, mon
 def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind):
     d = walled_run(kind)
     board["cards"].update(t_walled="ready", t_wait1="blocked")
+    stored.put("t_walled", "launching")
     (d / core.WAIT_KIND).write_text("t_wait1")
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)

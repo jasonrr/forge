@@ -16,6 +16,7 @@ import muster.runs as runs
 import muster.sendback as sendback
 import muster.states as states
 import muster.status as status
+from tests import steps
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe: fixture
@@ -99,6 +100,8 @@ def review_card(card, head="h2"):
 def test_a_run_with_no_stored_state_ends_its_review_card_when_it_is_retired(revised):
     review_card(CARD)
     review_card("t_other")  # another run's card stays
+    with steps.lock(CARD):
+        runs.save_key(CARD, "state", None)
     assert states.stored(CARD) is None
     assert states.move(CARD, "gone", {"status": "archived"}, ["set_card"]) is None
     assert live(revised, CARD) == [] and live(revised, "t_other") == ["review:t_other:h2"]
@@ -200,6 +203,8 @@ def due(card):
 
 
 def test_a_run_with_no_stored_state_ends_its_revision_at_a_review_card_that_exists(revised, monkeypatch):
+    with steps.lock(CARD):
+        runs.save_key(CARD, "state", None)
     assert states.stored(CARD) is None
     review_card(CARD, "abc")
     due(CARD)

@@ -1,3 +1,5 @@
+import time
+
 import pytest
 
 import muster.config as config
@@ -37,7 +39,8 @@ def ran_on_disk(mode):
     """The run.json decisions.run_of reads for card t_1 (world's run), with this mode."""
     core.save_json(runs.run_dir("t_1") / "run.json", {
         "card": "t_1", "repo": "acme/app", "branch": "muster/3", "base": "main", "title": "T", "pipeline": True,
-        "mode": mode, "launch": {"path": "/wt", "pane": "p_1"}})
+        "mode": mode, "launch": {"path": "/wt", "pane": "p_1"},
+        "state": {"name": "recommended", "since": time.time(), "count": 0, "next": None}})
 
 
 def test_an_orchestrator_merge_holds_at_yolo_with_green_checks_and_a_clean_review(rule):
