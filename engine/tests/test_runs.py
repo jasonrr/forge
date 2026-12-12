@@ -1197,7 +1197,7 @@ def test_two_send_back_cycles_make_two_cards_with_two_keys(revised, monkeypatch)
     fire(monkeypatch, "stop")
     keys = [c[c.index("--idempotency-key") + 1] for c in calls(revised, "create")]
     assert keys == [f"review:{CARD}:abc", f"review:{CARD}:def"]
-    assert review_cards(revised) == {"t_wait1": "done", "t_wait2": "done"}
+    assert review_cards(revised) == {"t_wait1": "archived", "t_wait2": "done"}  # the older commit's card ended (#434)
     assert "cycle 3" in calls(revised, "create")[1][calls(revised, "create")[1].index("--body") + 1]
 
 

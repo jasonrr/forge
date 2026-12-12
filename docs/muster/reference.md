@@ -463,7 +463,8 @@ Each run is tracked on Muster's Hermes kanban board.
   `muster links: {...}` comment names the issue, pane and worktree.
 - **Wait card:** opened each time the agent waits for you, archived once you answer.
 - **Review cards:** wake your Hermes agent, one per design version and one per revised pull request head.
-  The card of a pull request head ends (it is archived) when its run is merged or archived.
+  The card of a pull request head ends (it is archived) when its run is merged or archived, and
+  when a newer head is up for review or recommended.
 - **Cleanup warnings:** see [cleanup](#cleanup).
 - **Activate cards:** one per merged commit with something left to activate; see
   [activation after merge](#activation-after-merge).

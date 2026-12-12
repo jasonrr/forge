@@ -5,6 +5,7 @@ through muster's own code, over the fake board and the fake GitHub of tests/test
 import muster.cards as cards
 import muster.cleanup as cleanup
 import muster.core as core
+import muster.decisions as decisions
 import muster.inbox as inbox
 import muster.runs as runs
 import muster.states as states
@@ -113,3 +114,60 @@ def test_cleanup_ends_the_review_cards_of_a_run_already_archived(revised, capsys
     assert cleanup.end_left_reviews(dry=True) is False and live(revised, "t_gone") == ["review:t_gone:h2"]
     assert cleanup.end_left_reviews(dry=False) is False
     assert live(revised, "t_gone") == [] and len(live(revised, CARD)) == len(live(revised, "t_unknown")) == 1
+
+
+# -- a newer commit --------------------------------------------------------------------------------------------------
+
+def test_recommending_a_newer_commit_ends_the_older_review_card(ship, tmp_path):
+    outside_push(ship, tmp_path)
+    ship["gh"].prs[PR]["headRefOid"] = "h3"
+    args = recommend_args(ship, tmp_path)
+    args.head = "h3"
+    assert decisions.recommend(args) == 0 and states.stored(ship["card"])["name"] == "recommended"
+    assert listed(ship["card"]) == [] and live(ship["board"], ship["card"]) == []
+
+
+def test_a_revision_ends_the_older_review_card_and_keeps_its_own(ship, tmp_path, monkeypatch):
+    import muster.publish as publish
+
+    sent_back_run(ship, tmp_path)
+    review_card(ship["card"], "h0")
+    monkeypatch.setattr(publish, "publish", lambda run, *a, **k: None)
+    ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
+    stop_hook(ship, monkeypatch)
+    assert state_of(ship["card"]) == "finished" and live(ship["board"], ship["card"]) == [f"review:{ship['card']}:h2"]
+
+
+def test_a_second_review_of_the_same_commit_keeps_its_card(ship, tmp_path):
+    """The key of a commit reviewed once more ends in the cycle: only its commit is compared."""
+    sent_back_run(ship, tmp_path)
+    review_card(ship["card"], "h0")
+    decisions.review_card(ship["card"], decisions.run_of(ship["card"]), PR, "h1", 2, "Sent back.", again=True)
+    assert state_of(ship["card"]) == "finished" and live(ship["board"], ship["card"]) == [f"review:{ship['card']}:h1:2"]
+    assert listed(ship["card"]) == ["h1"]  # the request sent back at h1 does not cover the second review
+
+
+def test_the_old_request_ends_though_the_board_refuses_the_new_card(ship, tmp_path):
+    """#408: nobody can tap a merge of h1 while the pull request is at h2, and the saved move posts the card later."""
+    finished_run(ship)
+    req = recommend(ship, tmp_path)
+    ship["gh"].prs[PR]["headRefOid"] = "h2"
+    ship["board"]["fail"]["create"] = 1
+    assert inbox.stale(req).startswith("Not shown: stale: PR moved")
+    assert decisions.load(req["id"])["status"] == "stale" and live(ship["board"], ship["card"]) == []
+    states.settle(ship["card"], states.board())  # the next flush
+    assert state_of(ship["card"]) == "finished" and listed(ship["card"]) == ["h2"]
+
+
+def test_a_busy_run_keeps_the_old_request_open(ship, tmp_path, monkeypatch):
+    """No move was saved, so the open request is still what makes the next check try again."""
+    from tests import steps
+
+    finished_run(ship)
+    req = recommend(ship, tmp_path)
+    ship["gh"].prs[PR]["headRefOid"] = "h2"
+    monkeypatch.setattr(decisions, "TAP_WAIT", 0)
+    with steps.elsewhere(runs.run_dir(ship["card"])):
+        assert inbox.stale(req) is None
+    assert decisions.load(req["id"])["status"] == "open"
+    assert inbox.stale(req) and listed(ship["card"]) == ["h2"]
