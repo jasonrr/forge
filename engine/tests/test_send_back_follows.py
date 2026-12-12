@@ -33,13 +33,19 @@ def test_the_worktree_is_at_the_pushed_commit_when_the_prompt_is_typed(outside, 
 
 
 def test_the_worktree_follows_in_any_state_the_send_types_into(outside, send):
-    outside["board"]["agent"] = "unknown"
+    outside["board"]["agent"] = "done"
     new = push(outside)
     assert send() == new
 
 
 def test_the_worktree_of_an_agent_at_work_stays(outside, send):
     outside["board"]["agent"] = "working"
+    push(outside)
+    assert send() == outside["old"]
+
+
+def test_the_worktree_of_an_agent_in_an_unknown_state_stays(outside, send):
+    outside["board"]["agent"] = "unknown"
     push(outside)
     assert send() == outside["old"]
 

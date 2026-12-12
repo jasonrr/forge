@@ -495,14 +495,14 @@ def stall(run, sent, agent):
 
 def catch_up(card):
     """Before a send-back is typed: the agent starts from its branch's newest commit on GitHub, or its push is
-    refused. It skips only the agents the send does not type to: gone, or busy. Never raises: the send goes on, and the
-    log says why the worktree stayed."""
+    refused. It skips only the agents the send does not type to: gone, or not ready (multiplexers.READY), so busy or in
+    a state Muster does not know. Never raises: the send goes on, and the log says why the worktree stayed."""
     try:
         run = runs.load(card)
         if not Path(run.get("worktree") or "/nonexistent").is_dir():
             return
         agent = multiplexers.of(run.get("launch")).agent(run["pane"])
-        if agent is None or agent.get("agent_status") in decisions.BUSY:
+        if agent is None or agent.get("agent_status") not in multiplexers.READY:
             return
         git, head, tip = branch_heads(run)
         if head != tip:
