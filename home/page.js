@@ -146,7 +146,7 @@ const pick = ([k, label, text], name, on) => radio(name, k, k === on, `<span cla
 
 // Start work as a page: the questions of native Home's Start dialog, one POST form. No repo: the list of repositories to pick from.
 export function startPage(view) {
-  const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [] } = view;
+  const { repo, draft, issues, q = "", picked, kinds, def, offer, way, mode, said, repos = [], typed = {} } = view; // typed: what a start that failed sent
   if (!repo) return dialog("Start work", "Start work", "pick a repo", "/", `${saidLine(said)}<div class="list fill"><p class="note">Start work in…</p>${repos.map((r) => `<a class="opt" href="${esc("/start?repo=" + encodeURIComponent(r.root))}"><b>${esc(r.root.split("/").pop())}</b><span class="meta">${esc(r.root)}</span></a>`).join("")}</div>`);
   const name = repo.root.split("/").pop(), hid = (k, v) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`, back = "/?repo=" + encodeURIComponent(repo.root);
   let what, search = "";
@@ -154,13 +154,13 @@ export function startPage(view) {
   else {
     // The search is its own GET form: its field and button sit inside the POST form and name it with form="sf".
     search = `<form id="sf" method="get" action="/start">${hid("repo", repo.root)}</form>`;
-    const fromIssue = !!picked || !!issues?.length || !!q, now = Date.now(); // a search with no match stays on its tab
+    const fromIssue = typed.from ? typed.from === "issue" : !!picked || !!issues?.length || !!q, now = Date.now(); // a search with no match stays on its tab
     const tab = (v, on) => `<input class="tabr" type="radio" name="from" id="from-${v}" value="${v}"${on ? " checked" : ""}>`;
     const list = issues === null ? note("gh unavailable — the backlog may be stale") : !issues.length ? note("no open issues") : issues.map((i) => radio("issue", i.number, i.number === picked, `<span class="ref">#${esc(i.number)}</span><span class="t"><b>${esc(i.title)}</b></span><span class="meta">${esc(backlogRow(i, now).meta)}</span>`)).join("");
     what = `${tab("issue", fromIssue)}${tab("scratch", !fromIssue)}<div class="tabs"><label for="from-issue">From an issue</label><label for="from-scratch">From scratch</label></div>
 <div class="p-issue fill"><div class="line pad2"><input type="text" name="q" form="sf" value="${esc(q)}" placeholder="search issues"><button class="secondary" form="sf">Search</button></div><div class="list fill">${list}</div></div>
-<div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5"></textarea>
-<label class="opt"><input type="checkbox" name="also"> Also open an issue so it shows in the backlog if this stalls</label></div>`;
+<div class="p-scratch fill sect" style="border:0"><span class="hint">What is it? One line — this becomes the slug</span><div class="line"><input type="text" name="title" value="${esc(typed.title)}"></div><span class="hint">Anything the agent should know (optional)</span><textarea name="brief" rows="5">\n${esc(typed.brief)}</textarea>
+<label class="opt"><input type="checkbox" name="also"${typed.also === "on" ? " checked" : ""}> Also open an issue so it shows in the backlog if this stalls</label></div>`;
   }
   const ways = WAYS.filter(([k]) => k !== "sandboxed" || offer).map((w) => pick(w, "way", way)).join("");
   const modes = MODES.map((m) => pick(m, "mode", mode)).join("");

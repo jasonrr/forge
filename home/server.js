@@ -5,7 +5,7 @@ import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ } from "./page.js";
 import { answerArgv, replyArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
+  MODES, WAYS, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -185,7 +185,9 @@ export function createApp({ core, A, auto = true, script }) {
     if (method === "GET" && path === "/start") {
       const repo = repoOf(query);
       if (!repo) { const body = startPage({ repos: core.repos, said }); said = null; return { status: 200, body }; }
-      const kinds = kindsNow(), def = pickAgent(kinds) ?? CLAUDE;
+      // A start that failed comes back here with what the person typed and picked (POST /start's back). A value that is not a choice gives the default.
+      const sent = Object.fromEntries(query), one = (list, v) => (list.some(([k]) => k === v) ? v : null);
+      const kinds = kindsNow(), def = kinds.find((a) => a.key === sent.agent) ?? pickAgent(kinds) ?? CLAUDE;
       const dl = await core.devLoop(repo.root, null, script);
       const muster = !!core.musterOf(null)?.starts, offer = kinds.some((a) => canStartRun({ muster, kind: kindFor(a.key) }));
       let draft = null, issues = null;
@@ -195,14 +197,21 @@ export function createApp({ core, A, auto = true, script }) {
         let all = A.cache.get(core.issuesKey(null, repo.root))?.data;
         if (all === undefined) all = await core.loadIssues(repo.root, null);
         issues = all ? all.filter((i) => matchQ(i, q)).slice(0, 50) : null;
+        const mine = all?.find((i) => i.number === Number(sent.issue)); // an issue picked after a search can be past the first 50
+        if (mine && issues && !issues.includes(mine)) issues.unshift(mine);
       }
-      const body = startPage({ repo, draft, issues, q, picked: Number(query.get("issue")) || null, kinds, def, offer,
-        way: offer ? wayOf(null, dl?.buildWith ?? null) : "full-access", mode: modeFor(null, dl?.fileMode ?? null), said });
+      const body = startPage({ repo, draft, issues, q, picked: Number(sent.issue) || null, kinds, def, offer, typed: sent,
+        way: offer ? wayOf(one(WAYS, sent.way), dl?.buildWith ?? null) : "full-access", mode: modeFor(one(MODES, sent.mode), dl?.fileMode ?? null), said });
       said = null;
       return { status: 200, body };
     }
+    // Back to the form with every value the person sent. Node refuses an address near 16 KB (431), so a long brief is answered with the form itself, not a redirect.
+    const back = (text) => {
+      said = { text, bad: true };
+      const r = go("/start", Object.fromEntries(form));
+      return r.headers.location.length > MAX_LINK ? app({ ...req, method: "GET", query: form }) : r;
+    };
     if (method === "POST" && path === "/start") return act(async () => {
-      const back = (text) => { said = { text, bad: true }; return go("/start", { repo: form.get("repo"), issue: form.get("issue"), draft: form.get("draft") }); };
       try {
         await A.look();
         const repo = repoOf(form);
@@ -243,12 +252,12 @@ export function createApp({ core, A, auto = true, script }) {
         await core.openAgent(p.path, p.task, { agent, on: null });
         return done(startedText(p.path).text);
       } catch (e) { return back(String(e?.message ?? e)); }
-    }, gone); // not back to /start: that form would come back with its default choices, and a second tap would start with them
+    }, back);
     return { status: 404, body: link("/", "Home") };
   };
 }
 
-const MAX_BODY = 65536;
+const MAX_BODY = 65536, MAX_LINK = 8000;
 
 function handler(app, opts) {
   return async (request, response) => {

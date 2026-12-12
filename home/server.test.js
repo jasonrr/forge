@@ -177,7 +177,7 @@ test("POST /refresh waits its turn behind another action", async () => {
   release(); await first;
 });
 
-// #368: a tap refused as busy goes back to the page it came from, repo filter and all.
+// #368: a tap refused as busy goes back to the page it came from, repo filter and all. #423: for Start that is its form, with what it sent.
 test("a tap refused as busy keeps its repository", async () => {
   let release; const held = new Promise((r) => { release = r; });
   const f = fakeCore({}, async (cmd) => { if (cmd === "muster") { await held; return { code: 0 }; } return {}; }); seed(f);
@@ -186,6 +186,6 @@ test("a tap refused as busy keeps its repository", async () => {
   while (!f.calls.some((c) => c.cmd === "muster")) await new Promise((r) => setTimeout(r, 1));
   const form = new URLSearchParams("repo=/r/forge&issue=8");
   for (const path of ["/refresh", "/next", "/answer", "/reply", "/archive"]) assert.equal((await app(rq({ method: "POST", path, form }))).headers.location, "/?repo=%2Fr%2Fforge", path);
-  assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/?repo=%2Fr%2Fforge");
+  assert.equal((await app(rq({ method: "POST", path: "/start", form }))).headers.location, "/start?repo=%2Fr%2Fforge&issue=8");
   release(); await first;
 });

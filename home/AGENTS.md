@@ -13,6 +13,6 @@ The lock, each control with the threat it stops. Do not remove one without a new
 
 `POST /reply` sends a Full access run's card id and the text; the server finds the run again in its own data and runs `muster reply`. A POST never trusts a path, a command or an argument list from a form: it sends an id, and the server finds the object again in its own data. Every value in the HTML passes through `esc`. Before a change to a command line in `herdr-app.js`, check it against `herdr-app commands` and `hc --help`.
 
-The server keeps no page state between taps. So each form sends `repo`, the repository it was drawn for, and each way back to Home (a redirect, a refusal, Cancel) names it again. A new form does the same.
+The server keeps no page state between taps. So each form sends `repo`, the repository it was drawn for, and each way back to Home (a redirect, a refusal, Cancel) names it again. A new form does the same. A start that fails goes back to its form with every value it sent: in the address, or as the answer itself when the address would be too long for Node.
 
 Always on: `scripts/install-home.sh [--allow <tailscale login>] [--port <n>] [--name <tailnet name>]` writes the launchd agent `com.forge.home` (macOS) and prints the `tailscale serve` command for other devices; `--remove` takes it out. After a change under `home/` or to `load.js` or `model.js`, the running server still has the old code: `launchctl kickstart -k gui/$(id -u)/com.forge.home`. Test: `bash scripts/install-home.test.sh`.
