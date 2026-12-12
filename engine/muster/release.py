@@ -10,7 +10,21 @@ import os
 import shlex
 import time
 
-from . import adhoc, cards, config, core, decisions, launcher, orchestrator, progress, publish, pulls, runs, status
+from . import (
+    adhoc,
+    cards,
+    config,
+    core,
+    decisions,
+    launcher,
+    orchestrator,
+    progress,
+    publish,
+    pulls,
+    runs,
+    states,
+    status,
+)
 
 GREEN = ("SUCCESS", "NEUTRAL", "SKIPPED")  # a finished check that holds no merge
 CLEAN = ("CLEAN", "HAS_HOOKS")  # GitHub's merge state for "nothing holds this merge". The tap also takes UNSTABLE
@@ -276,13 +290,15 @@ def by_branch(repo, branch):
 def discover(repo, rec):
     """Enroll each finished run of this repo whose pull request has settled: merged into the base since the record
     began (`merged`), or anything else (`closed`), a run with no pull request too. One still open is read again next
-    pass. Every run card that reads done is enrolled in the end, so release.awaited never holds cleanup for good. A
+    pass. Every run that has ended is enrolled in the end, so release.awaited never holds cleanup for good. A
     stopped run, or one finished with skipped work, is never enrolled, merged by hand or not: its change goes out with
-    the next release (#395). One muster's Merge tap merged is (tapped), its card done or not (#378)."""
-    done = {c["id"] for c in status.cards() if c["status"] == "done" or c["status"] == "blocked" and tapped(c["id"])}
+    the next release (#395). One muster's Merge tap merged is (tapped), blocked or not (#378)."""
     known = {c["card"] for c in rec["changes"]}
     for card, run, _ in status.records():
-        if run["repo"].lower() != repo.lower() or card not in done or card in known:
+        if run["repo"].lower() != repo.lower() or card in known:
+            continue
+        standing = states.standing(card)  # None: a Full access run, never enrolled
+        if not (standing == "ended" or standing == "blocked" and tapped(card)):
             continue
         try:  # one pull request that cannot be read must not stop the rest of the pass: it is read again next pass
             url = pr_of(card, run)

@@ -3,7 +3,7 @@ flush leave it legal with no second open card or request? (issue #388 asks for a
 
 Each probe drives a run to the step with muster's own code, as tests/test_state_walk.py does, and makes the second write
 of one pair raise Died once (a BaseException, so no handler of muster's catches it: a killed process runs none). Then:
-  1. whole(): states.read, states.facts and states.name find no problem, and states.check finds no orphan;
+  1. whole(): the records fit the stored state (states.fits), and states.check finds no orphan;
   2. again(): one more flush, then whole() again; one() checks, before and after it, that the run has no second open
      request (a card the human taps) of one kind.
 A flush here is runs.flush, then inbox.sweep: runs.flush calls inbox.sweep only on the files backend, and Hermes's gateway
@@ -112,15 +112,14 @@ def dead_boot():
 
 
 def whole(card):
-    """Check 1: the run's records fit one state, and there is no pipeline.json without run.json (a file the old code
+    """Check 1: the run's records fit its stored state, and there is no pipeline.json without run.json (a file the old code
     left). A run whose stored move a death cut off (its next is saved) is checked after the flush, which finishes the
     move first."""
     if (states.stored(card) or {}).get("next"):
         return
-    found = states.facts(states.read(card, states.board()))
-    name, _, problem = states.name(found, 0)
-    assert problem is None, (name, problem, found)
-    got = states.check(card, states.board(), 1e12, confirm=False)  # far in the future: past SETTLE for an orphan
+    found, name = states.facts(states.read(card)), states.name_of(card)
+    assert states.fits(name, found), (name, found)
+    got = states.check(card, 1e12, confirm=False)  # far in the future: past SETTLE for an orphan
     assert got is None or got[2] in (None, "stuck"), got
 
 

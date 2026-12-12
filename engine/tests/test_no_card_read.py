@@ -1,0 +1,102 @@
+"""No code reads the run card of a Sandboxed run (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 2)."""
+import importlib
+import inspect
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent  # engine/
+
+
+def has(module, *names):
+    """The names that the module muster.<module> still has."""
+    mod = importlib.import_module(f"muster.{module}")
+    return [name for name in names if hasattr(mod, name)]
+
+
+def source(module, name=None):
+    """The source of muster.<module>, or of one function of it."""
+    mod = importlib.import_module(f"muster.{module}")
+    return inspect.getsource(getattr(mod, name) if name else mod)
+
+
+def test_a_test_must_store_its_runs_state():
+    from tests import stored
+
+    assert callable(stored.put)
+    assert "stateless" in (ROOT / "tests" / "conftest.py").read_text()
+
+
+def test_the_state_table_has_no_card_fact():
+    from muster import states
+
+    assert "card" not in states.FACTS and "card" not in states.WORDS
+    assert all("card" not in mix for state in states.STATES for mix in state["when"])
+    assert has("states", "name", "truth", "adopt", "HELD") == []
+    assert has("pipeline", "repair") == []
+    assert "board" not in inspect.signature(states.check).parameters
+    assert "board" not in inspect.signature(states.read).parameters
+    assert "NO_STATE" not in (ROOT / "tests" / "conftest.py").read_text()
+
+
+def test_the_stored_state_must_fit_the_records():
+    from muster import states
+
+    working = {"kind": "R", "launched": "yes", "step": "none", "ask": "no", "build": "none", "revising": "no",
+               "change": "none", "review": "none"}
+    assert states.fits("working", working)
+    assert states.fits("gone", working)  # gone asks nothing of the records
+    assert not states.fits("recommended", working)  # recommended needs a build request
+    assert not states.fits("working", {**working, "step": "a step no table knows"})
+    assert not states.fits("no such state", working)
+    assert states.placed("working", working, 0) == ("session", None)
+    assert states.placed("working", working, 900) == ("session", "stuck")
+    assert states.placed("recommended", working, 0) == ("human", "differs")
+    assert states.placed("gone", working, 10 ** 9) == (None, None)  # an end state is not compared
+    assert states.placed("no such state", working, 0) == (None, None)
+
+
+def test_standing_and_the_block_exist():
+    assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
+        "standing", "standing_of", "block", "blocked", "carry"]
+    assert "states.block(" in source("effects", "set_card")
+
+
+def test_the_hook_path_and_recover_read_no_run_card():
+    for name in ("end_wait", "close_note_wait", "deliver", "reconcile", "revised", "stall", "answer_blocked"):
+        assert "events.status(" not in source("adhoc", name), name
+    assert "status(link" not in source("events", "open_wait")
+    assert "status(card)" not in source("events", "blocked")
+    assert "card_status(" not in source("launcher", "recoverable")
+    assert "block_kind(" not in source("launcher", "recoverable") + source("launcher", "report_failure")
+    assert "states.standing(" in source("launcher", "report_failure")  # its card read is for an intake record only
+
+
+def test_the_flush_the_release_pass_and_the_lists_read_no_run_card():
+    assert "events.status(" not in source("pipeline", "advance")
+    assert "events.status(" not in source("conflicts", "notice") + source("conflicts", "over")
+    assert "events.status(" not in source("runs", "closed")
+    assert "events.status(" not in source("intake", "issue_run")
+    assert "states.standing(" in source("intake", "issue_card")
+    assert "status.cards(" not in source("release", "discover")
+    assert 'status == "done"' not in source("inbox", "reviews")
+    assert "states.blocked(" in source("inbox", "blocked")
+    assert has("status", "run_problems") == ["run_problems"]
+
+
+def test_archive_is_a_command():
+    from muster import cli
+
+    assert cli.SUBCOMMANDS["archive"] == ("inbox", "archive")
+    assert "archive(" in source("inbox", "card_cmd")
+    assert "cards is not None" in source("states", "outside")
+
+
+def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
+    """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no run card (point 5), and
+    the part that only an issue worktree reached is deleted (point 9)."""
+    assert not has("cleanup", "run_card_status", "intake_link", "closure", "card_of", "run_card_of", "retire")
+    code = source("cleanup")
+    for word in ("events.status", '"show"', "CARD_FILE", "branch_prefix", "intake_dir", "launch.json", "stranded",
+                 "Closes #", '"issue"'):
+        assert word not in code, word
+    assert "states.standing(" in source("cleanup", "coding") and "states.standing(" in source("cleanup", "settle")
+    assert '"done"' not in source("runs", "ended") and '"ended"' in source("runs", "ended")

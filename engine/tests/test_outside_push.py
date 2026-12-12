@@ -12,6 +12,7 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
 import muster.states as states
+from tests import stored
 from tests.test_runs import CARD, PR, RUN, board, board_database, calls, review_cards, sent_back  # noqa: F401 - board: fixture
 
 ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a",
@@ -54,12 +55,11 @@ def outside(board, tmp_path, monkeypatch):
         return done.stdout
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
-    monkeypatch.setattr(states, "settle", lambda card, cards: None)  # these tests make requests by hand: stored and read differ
     board_database(board, monkeypatch)
     git_dirs = {"tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
                 "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()}
-    # stored state as a launch writes it: a run with none is adopted, which reads the board once
     core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **git_dirs, "worktree": str(tree), "closed": True}))
+    stored.put(CARD, "revising")
     board["cards"][CARD], board["prs"], board["agent"] = "done", [{**PR, "headRefOid": old}], "idle"
     sent_back(CARD, old)
     return {"board": board, "clone": clone, "tree": tree, "other": other, "old": old}
@@ -107,6 +107,7 @@ def test_a_push_already_recommended_on_is_followed_and_makes_no_second_card(outs
     """A send-back on that commit must find it in the worktree."""
     new = push(outside)
     decisions.create("build", CARD, head=new)
+    stored.put(CARD, "recommended")
     runs.flush()
     assert review_cards(outside["board"]) == {} and at(outside) == new
 
@@ -215,6 +216,7 @@ def test_a_stopped_builder_is_still_prompted_when_git_cannot_read_github(outside
 def test_a_stopped_builder_is_not_prompted_about_a_push_already_recommended_on(outside, monkeypatch):
     (outside["tree"] / "more").write_text("mine")  # in the way: the worktree cannot follow
     decisions.create("build", CARD, head=push(outside))
+    stored.put(CARD, "recommended")
     assert prompts(outside, monkeypatch) == [] and review_cards(outside["board"]) == {}
 
 

@@ -61,7 +61,7 @@ def test_a_conflict_runs_stop_offers_no_skip_and_says_the_pull_request_keeps_its
         "patch file in the run's folder.")
     assert lands.stopped_says(RUN) is None
     assert lands.stopped_says(LANDS) == ("The pull request keeps its conflicts: https://github.com/o/r/pull/9. To have "
-                                         "muster try again, archive this card.")
+                                         "muster try again, archive this run.")
 
 
 def test_a_conflict_run_lands_after_its_task():

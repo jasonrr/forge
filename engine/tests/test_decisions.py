@@ -1465,3 +1465,28 @@ def test_a_build_cards_document_is_the_whole_review(world, tmp_path, capsys):
     decisions.transition(build["id"], ("open",), "stale")
     assert decisions.recommend(rec_args(tmp_path, review="Short." + LINES)) == 0  # no summary: the card is the review
     assert shared.documents(decisions.load(capsys.readouterr().out.strip())) == []
+
+
+@pytest.fixture
+def archived(world, monkeypatch):
+    """The run's card is a run archived with no stored state: gone, and neither merge nor send may be reached."""
+    monkeypatch.setattr(decisions.states, "standing", lambda card: "gone")
+    for name in ("_merge", "_send"):
+        monkeypatch.setattr(decisions, name, lambda *a, **k: pytest.fail("reached " + name))
+
+
+def test_a_merge_tap_on_an_archived_run_with_no_stored_state_is_refused(world, archived):
+    rid = build(world, {"action": "merge"})
+    decisions.execute(rid)
+    assert state(rid)[0] == "failed" and "archived" in state(rid)[1]
+
+
+def test_a_send_tap_on_an_archived_run_is_refused_and_a_cancel_is_not(world, archived):
+    sent = decisions.create("feedback", "t_1", run=world.run_dict, head=HEAD, pr=URL, text="x")
+    decisions.transition(sent["id"], ("open",), "answered", answer={"action": "send"})
+    decisions.execute(sent["id"])
+    assert state(sent["id"])[0] == "failed" and "archived" in state(sent["id"])[1]
+    cancelled = decisions.create("feedback", "t_1", run=world.run_dict, head=HEAD, pr=URL, text="x")
+    decisions.transition(cancelled["id"], ("open",), "answered", answer={"action": "cancel"})
+    decisions.execute(cancelled["id"])
+    assert state(cancelled["id"])[0] == "done"

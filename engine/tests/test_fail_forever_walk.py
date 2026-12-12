@@ -227,15 +227,16 @@ def test_send_back_to_a_gone_agent(sending):
 
 @pytest.fixture
 def removing(request, tmp_path, monkeypatch):
-    """test_cleanup_herdr_core's merged, quiet issue worktree, and herdr-core's `git worktree remove` fails each time."""
+    """test_cleanup_herdr_core's merged, quiet run worktree, and herdr-core's `git worktree remove` fails each time."""
     import muster.cleanup as cleanup
-    from tests.test_cleanup import REPO
+    from tests.test_cleanup import REPO, standing
 
     clone = tmp_path / "clone"
     clone.mkdir()
     monkeypatch.setitem(config.settings, "repos", [*config.settings["repos"], f"{REPO}={clone}"])
     cleanup.lock_path().parent.mkdir(parents=True, exist_ok=True)
     world = request.getfixturevalue("world")
+    standing(world, "finished")  # status shows a Sandboxed run's rows by its stored state
     os.makedirs(world.path)  # the worktree stays on disk, as a failed removal leaves it
     gh, inner = Fails("fatal: cannot remove the worktree: busy", "sh -c git worktree remove"), world.run
 
@@ -312,8 +313,8 @@ def open_agent(pipe, monkeypatch):
 
     agents(pipe, "working")
     at(pipe["card"], "working")
-    core.kanban("archive", pipe["card"])
-    if states.check(pipe["card"], states.board(), 0, confirm=False)[0] != "gone":
+    states.move(pipe["card"], "gone", {"status": "archived"}, ["set_card"])
+    if states.check(pipe["card"], 0, confirm=False)[0] != "gone":
         raise RuntimeError("the setup did not archive the run card")
     pipe["posts"] = posts(monkeypatch)
     return pipe
@@ -342,7 +343,8 @@ def test_open_agent_row_ends_when_the_agent_stops(open_agent):
     from tests.test_pipeline_loop import agents
 
     states.sweep()
-    assert rows(open_agent["card"], "open-agent")
+    [row] = rows(open_agent["card"], "open-agent")
+    assert "The run is archived and an agent of it still works." in row["text"]
     agents(open_agent, "idle")
     states.sweep()
     assert not rows(open_agent["card"], "open-agent")

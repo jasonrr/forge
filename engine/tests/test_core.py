@@ -17,6 +17,7 @@ import muster.core as core
 import muster.intake as intake
 import muster.launcher as launcher
 from muster import config
+from tests import stored
 from tests.fake_herdr import World
 
 REPO = "Radical-Candor-LLC/radicalcandorai"
@@ -786,10 +787,23 @@ def test_a_second_tick_leaves_a_waiting_design_needed_card_alone(tmp_path, monke
 def test_an_issue_a_live_run_names_gets_no_card(tmp_path, monkeypatch, capsys):
     calls = []
     start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
-    core.save_json(config.data_dir() / "runs" / "t_run" / "run.json", {"repo": REPO, "issue": 397})
+    stored.make("t_run", {"repo": REPO, "issue": 397}, "working")
     assert tick() == 0
     assert not kanban_calls(calls, "create")
     assert f"{REPO}#397 skipped: run t_run already works on it" in capsys.readouterr().out
+
+
+def test_a_record_a_finished_run_took_is_skipped_whatever_its_card_says(tmp_path, monkeypatch):
+    start_run(tmp_path, monkeypatch, [], subs=WAKE_SUBS)
+    for card, took in (("t_took", True), ("t_free", False)):
+        core.save_json(core.intake_dir() / card / "needed.json",
+                       {"card": card, "repo": REPO, "issue": 55, "title": "T", "event": 1, "cue": "c"})
+        if took:
+            stored.make(card, {"repo": REPO}, "finished")
+    monkeypatch.setattr(launcher, "card_status", lambda card: "ready")
+    assert intake.issue_card(REPO, 55) == "t_free"
+    (core.intake_dir() / "t_free" / "needed.json").unlink()
+    assert intake.issue_card(REPO, 55) is None
 
 
 def test_a_design_needed_record_is_closed_when_its_issue_leaves_the_list(tmp_path, monkeypatch, capsys):
@@ -831,7 +845,8 @@ def test_a_relabelled_bug_whose_earlier_run_is_done_gets_a_branch_of_its_own(tmp
     calls = []
     start_run(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_old",))
     core.save_json(config.data_dir() / "runs" / "t_old" / "run.json",
-                   {"card": "t_old", "repo": REPO, "issue": 397, "branch": "muster/397"})
+                   {"card": "t_old", "repo": REPO, "issue": 397, "branch": "muster/397", "role": "debugger", "launched": True})
+    stored.put("t_old", "finished")
     assert tick() == 0
     [(_, args, kwargs)] = [c for c in calls if c[0] == "launch_run"]
     assert args[1] == "fix/issue-397-abc123" and kwargs["issue"] == 397 and kwargs["card"] == "t_abc123"

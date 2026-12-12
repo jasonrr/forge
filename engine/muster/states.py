@@ -1,19 +1,19 @@
 """states: the one table of the states a Sandboxed run can be in (design docs/decisions/2026-12-07-one-run-state.md).
 STATES and MOVES say what should be legal, not what the code does today: where the code differs there is an issue, named
-in a comment on the line that differs. A run's state is stored in run.json's "state", and move() is its one writer. name() reads the state from the records
-each time; it is the check (settle, sweep), and a difference is a run problem."""
+in a comment on the line that differs. A run's state is stored in run.json's "state", and move() is its one writer. check() tests that
+the records fit the stored state's row; a difference is a run problem (differs)."""
 import contextlib
 import json
+import sqlite3
 import time
 
 from . import effects  # fills the registry whenever states is imported
 
 EFFECTS = effects.EFFECTS  # move()'s parameter `effects` hides the module there
 
-# What the records are read down to (facts, below). name() takes one value of each.
+# What the records are read down to (facts, below): one value of each.
 FACTS = {
     "kind": ("P", "R", "C", "D"),  # a plan, design or bug run; a role run; a conflict run; a debugger run after Not live
-    "card": ("ready", "blocked-capability", "blocked", "done", "archived"),  # the run card
     "launched": ("yes", "no"),
     "step": ("none", "work", "build", "finished", "stopped", "left"),  # none: a role run has no pipeline step
     "ask": ("no", "human", "agent"),  # an open question or wait card of the run, and who holds it
@@ -25,7 +25,6 @@ FACTS = {
 }
 PIPE = ("P", "C", "D")
 AFTER = ("none", "finished")  # the step of a run whose work ended
-HELD = ("done", "blocked")  # its run card: blocked is a finished run with skipped work
 NO_BUILD = ("none", "ended", "sent-back", "left-open")
 FRESH = {"build": ("none",), "change": ("none",)}  # before any pull request is ready
 
@@ -38,44 +37,44 @@ def row(name, actor, limit, *when, unbuilt=None):
 
 
 STATES = [
-    row("gone", None, None, {"card": ("archived",)}),
+    row("gone", None, None, {}),
     row("launching", "engine", 600,
-        {"card": ("ready",), "launched": ("no",), "step": ("none", "work"), "ask": ("no",), "revising": ("no",), **FRESH}),
-    row("launch-failed", "human", None, {"card": ("blocked-capability",), "step": ("none", "work"), **FRESH}),
+        {"launched": ("no",), "step": ("none", "work"), "ask": ("no",), "revising": ("no",), **FRESH}),
+    row("launch-failed", "human", None, {"step": ("none", "work"), **FRESH}),
     row("working", "session", 900,
-        {"card": ("ready",), "launched": ("yes",), "step": ("none", "work"), "ask": ("no",), "revising": ("no",), **FRESH}),
+        {"launched": ("yes",), "step": ("none", "work"), "ask": ("no",), "revising": ("no",), **FRESH}),
     row("asking", "human", None,
-        {"card": ("ready",), "launched": ("yes",), "step": ("none", "work"), "ask": ("human", "agent"), **FRESH},
-        {"kind": ("R",), "card": ("blocked",), "launched": ("yes",), "step": ("none",), **FRESH},
-        # a role that revises after a send back and ends blocked: the run card stays done and a wait card asks the human
-        {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("human", "agent"),
+        {"launched": ("yes",), "step": ("none", "work"), "ask": ("human", "agent"), **FRESH},
+        {"kind": ("R",), "launched": ("yes",), "step": ("none",), **FRESH},
+        # a role that revises after a send back and ends blocked: a wait card asks the human
+        {"step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("human", "agent"),
          "change": ("none",)}),
-    row("stopped", None, None, {"kind": PIPE, "card": ("blocked",), "step": ("stopped",),
+    row("stopped", None, None, {"kind": PIPE, "step": ("stopped",),
                                 "build": tuple(b for b in FACTS["build"] if b != "merged")}),
     row("recorded", None, None, unbuilt=385),
-    row("dismissed", None, None, {"kind": ("P", "D"), "card": ("done",), "step": ("left",)}),
+    row("dismissed", None, None, {"kind": ("P", "D"), "step": ("left",)}),
     row("deciding-merge", "agent", 600,
-        {"kind": ("P",), "card": ("ready",), "launched": ("yes",), "step": ("build",),
+        {"kind": ("P",), "launched": ("yes",), "step": ("build",),
          "build": ("none", "open", "waiting", "sent-back"), "change": ("none",)}),
     row("finished", "coordinator", 3600,
-        {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("no",), "change": ("none",)}),
+        {"step": AFTER, "build": NO_BUILD, "revising": ("no",), "change": ("none",)}),
     row("finished-skipped", "human", None,
-        {"kind": ("P",), "card": ("blocked",), "step": ("finished",), "build": NO_BUILD, "change": ("none",)}),
-    row("recommended", "human", None, {"card": HELD, "step": AFTER, "build": ("open", "waiting"), "change": ("none",)}),
+        {"kind": ("P",), "step": ("finished",), "build": NO_BUILD, "change": ("none",)}),
+    row("recommended", "human", None, {"step": AFTER, "build": ("open", "waiting"), "change": ("none",)}),
     row("revising", "session", 900,
-        {"card": ("done",), "step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("no",), "change": ("none",)}),
+        {"step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("no",), "change": ("none",)}),
     row("merging", "engine", 600,
-        {"card": HELD, "step": AFTER, "build": ("executing", "queued"), "change": ("none",)},
-        {"kind": ("P",), "card": ("ready",), "step": ("build",), "build": ("executing", "queued"), "change": ("none",)}),
+        {"step": AFTER, "build": ("executing", "queued"), "change": ("none",)},
+        {"kind": ("P",), "step": ("build",), "build": ("executing", "queued"), "change": ("none",)}),
     row("merged", "human", None,
-        {"card": HELD, "step": AFTER, "build": ("merged",), "change": ("none",)},
-        {"card": HELD, "step": AFTER, "change": ("waiting", "rolled-back")},
-        {"kind": PIPE, "card": ("blocked",), "step": ("stopped",), "build": ("merged",)}),  # a stopped run's draft merged by hand (#499)
-    row("not-released", None, None, {"card": HELD, "step": AFTER, "change": ("unreleased",)}),
+        {"step": AFTER, "build": ("merged",), "change": ("none",)},
+        {"step": AFTER, "change": ("waiting", "rolled-back")},
+        {"kind": PIPE, "step": ("stopped",), "build": ("merged",)}),  # a stopped run's draft merged by hand (#499)
+    row("not-released", None, None, {"step": AFTER, "change": ("unreleased",)}),
     # twice release.DEPLOY_WAIT: the release pass has its own limit first, so this tells only when that pass itself is not running
-    row("releasing", "engine", 7200, {"card": HELD, "step": AFTER, "change": ("deploying",)}),
-    row("live", "cleanup", None, {"card": HELD, "step": AFTER, "change": ("live",)}),
-    row("not-live", "human", None, {"card": HELD, "step": AFTER, "change": ("not-live",)}),
+    row("releasing", "engine", 7200, {"step": AFTER, "change": ("deploying",)}),
+    row("live", "cleanup", None, {"step": AFTER, "change": ("live",)}),
+    row("not-live", "human", None, {"step": AFTER, "change": ("not-live",)}),
 ]
 
 MERGED_OUTSIDE = ("The pull request was merged outside muster (states.outside reads GitHub). After: its open build request is "
@@ -158,7 +157,7 @@ MOVES = [
     ("any", "gone", "The human archived the run card by hand, or answered Stop the run to a blocked coder's question. A live session after that is a problem."),
 ]
 
-WORDS = {"kind": "kind", "card": "run card", "launched": "launched", "step": "pipeline step", "ask": "open question",
+WORDS = {"kind": "kind", "launched": "launched", "step": "pipeline step", "ask": "open question",
          "build": "build request", "revising": "revision due", "change": "release change", "review": "review"}
 
 
@@ -186,7 +185,7 @@ def build_fact(pj, requests):
     if r["status"] == "executing":
         return "executing" if (r.get("intent") or {}).get("action") == "merge" else "open"
     if r["status"] != "done":
-        return BUILD.get(r["status"], r["status"])  # a status nobody knows: name() calls it illegal
+        return BUILD.get(r["status"], r["status"])  # a status nobody knows: it fits no state
     outcome = r.get("outcome") or ""
     # ponytail: a request keeps no field for "merged"; the outcome's first words are the only record (issue #388)
     if outcome.startswith("✅ Merged"):
@@ -198,26 +197,19 @@ def build_fact(pj, requests):
 
 
 def facts(rec):
-    """The nine facts of FACTS, read down from the records read() returns."""
+    """The eight facts of FACTS, read down from the records read() returns."""
     from . import sendback  # lazy: keeps states free of other muster modules at import
 
-    run, pj, card = rec["run"] or {}, rec["pipeline"], rec["card"]
+    run, pj = rec["run"] or {}, rec["pipeline"]
     revision = sendback.state(rec["times"])
     if pj is not None and pj.get("request"):
         mine = next((r for r in rec["requests"] if r.get("id") == pj["request"]), {})
         ask = "agent" if mine.get("holder") else "human"
     else:
         ask = "human" if rec["wait"] or revision == "blocked" else "no"
-    if card is None:
-        card_fact = "archived"
-    elif card.get("status") == "blocked" and card.get("block_kind") == "capability":
-        card_fact = "blocked-capability"
-    else:
-        card_fact = card.get("status")
     change = rec["change"]
     return {
         "kind": "C" if run.get("lands") else "D" if run.get("deploy") else "P" if pj is not None else "R",
-        "card": card_fact,
         "launched": "yes" if run.get("launched") else "no",
         "step": "none" if pj is None else STEP.get(pj["step"], pj["step"]),
         "ask": ask,
@@ -240,9 +232,8 @@ def grouped():
     return out
 
 
-def read(card, board, requests=None):
-    """One run's records: the run card from board, run.json, pipeline.json, its requests, release change, activity
-    times, whether a wait card is open and when any of them last changed."""
+def read(card, requests=None):
+    """One run's records: run.json, pipeline.json, its requests, release change, activity times, whether a wait card is open and when any of them last changed."""
     from . import (  # lazy: they import this module's neighbours
         conversation,
         decisions,
@@ -262,13 +253,15 @@ def read(card, board, requests=None):
     times = progress.mtimes(card)
     files = [directory / "run.json", directory / "pipeline.json"]  # the old code's file: an orphan's age
     for r in reqs:
-        live = decisions.root() / f"{r['id']}.json"
-        files.append(live if live.is_file() else decisions.root() / "archive" / f"{r['id']}.json")
+        files += [decisions.root() / f"{r['id']}.json", decisions.root() / "archive" / f"{r['id']}.json"]  # one of the two
     change = release.of(card)
     if change and change.get("repo"):  # a release that moves several changes writes this file, and none of an older change's own
         files.append(release.path(change["repo"]))
-    stamps = [f.stat().st_mtime for f in files if f.is_file()] + list(times.values())
-    return {"card": board.get(card), "run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
+    stamps = list(times.values())
+    for f in files:
+        with contextlib.suppress(FileNotFoundError):  # no is_file() first: another process can archive the file in between
+            stamps.append(f.stat().st_mtime)
+    return {"run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
             "resolved": bool(progress.resolved_at(card, conversation.load(card))),
             "wait": run is not None and bool(runs.wait_card(directory)),
             "changed": max(stamps, default=0.0)}
@@ -289,23 +282,130 @@ def limit(state, facts):
     return state["limit"]
 
 
-def name(facts, age=0.0):
-    """(state, who acts next, problem) for one mix of facts whose records last changed age seconds ago. problem is
-    None, "illegal" (no state fits, or a value no table knows: then the first two are None) or "stuck" (the state's
-    limit passed)."""
-    known = all(facts.get(k) in FACTS[k] for k in FACTS)
-    found = [s for s in STATES if known and any(all(facts[k] in v for k, v in alt.items()) for alt in s["when"])]
-    if len(found) != 1:
-        return None, None, "illegal"
-    state, most = found[0], limit(found[0], facts)
-    return state["name"], state["actor"], "stuck" if most is not None and age >= most else None
+def name_of(card):
+    """The name of the run's stored state, or None: no run.json, no stored state, or a state nobody could name."""
+    return (stored(card) or {}).get("name")
+
+
+def fits(state, facts):
+    """Whether the records fit the stored state: each fact has a value FACTS knows, and one mix of the state's row
+    allows them all. A name no row has fits nothing."""
+    row_ = next((s for s in STATES if s["name"] == state), None)
+    return (row_ is not None and all(facts.get(k) in FACTS[k] for k in FACTS)
+            and any(all(facts[k] in v for k, v in mix.items()) for mix in row_["when"]))
+
+
+ACTIVE = ("launching", "working", "deciding-merge")  # the run's own steps go on
+BLOCKED = ("launch-failed", "stopped", "finished-skipped")  # always blocked: they stand so even before the block is saved
+
+
+def standing_of(name, blocked, step, revising):
+    """standing() for a stored name, the run's block (run.json "blocked"), its pipeline step and whether a revision is
+    due."""
+    if name is None:
+        return None
+    if name == "gone":
+        return "gone"
+    if blocked or name in BLOCKED:
+        return "blocked"
+    if name in ACTIVE or name == "merging" and step == "build" or name == "asking" and not revising:
+        return "active"
+    return "ended"
+
+
+def standing(card):
+    """How a Sandboxed run stands, read from its record alone: "gone" (ended for good), "blocked" (run.json "blocked"
+    is set: a person must act before the run goes on, or work was skipped), "active" (its own steps go on), "ended"
+    (its steps ended and its pull request stands), or None (no Sandboxed run with a stored state). A view of the stored
+    state: nothing stores it. It answers what the run card's status answered (design
+    docs/decisions/2026-12-12-one-run-record-no-cards.md, point 5)."""
+    from . import pipeline, progress, runs, sendback  # lazy: see told_path
+
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        return None
+    if not (run.get("role") or run.get("pipeline")):
+        return None
+    if (run.get("retired") or {}).get("archived"):
+        return "gone"
+    state = run.get("state")
+    name = state.get("name") if isinstance(state, dict) else None
+    step = pipeline.load(card)["step"] if name == "merging" and pipeline.exists(card) else None
+    revising = name == "asking" and sendback.state(progress.mtimes(card)) is not None
+    return standing_of(name, run.get("blocked"), step, revising)
+
+
+def block(card, why):
+    """Set run.json "blocked" to why ({"kind", "text"}: a person must act, and what the run's row says), or clear it
+    (None). Nothing for a card with no run.json. standing() reads it, and status builds its blocked list from it."""
+    from . import runs  # lazy: see told_path
+
+    if not (runs.run_dir(card) / "run.json").is_file():
+        return
+    with lock(card):
+        if (runs.load(card).get("blocked") or None) != why:
+            runs.save_key(card, "blocked", why)
+
+
+def blocked(card):
+    """The run's block, run.json "blocked" ({"kind", "text"}), or None."""
+    from . import runs  # lazy: see told_path
+
+    try:
+        return runs.load(card).get("blocked") or None
+    except (OSError, ValueError):
+        return None
+
+
+def carry(card):
+    """Once for a Sandboxed run that was live when muster stopped reading run cards: a blocked card's kind and last
+    comment go into run.json "blocked", and a card that was archived by hand is the move to gone. Then run.json
+    "carried" is true and the card is never read again. A board that cannot be read, or a busy lock: the next flush.
+    ponytail: one `kanban show` a flush for a run whose card cannot be read; it ends when the card reads or the run is gone."""
+    from . import core, launcher, runs  # lazy: see told_path
+
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        return
+    if run.get("carried") or name_of(card) in (None, "gone") or (stored(card) or {}).get("next"):
+        return  # a move cut off: settle finishes it first, the next flush carries
+    try:
+        with lock(card):
+            run = runs.load(card)  # again under the lock: the block and the mark as they are now
+            shown = json.loads(core.kanban("show", card, "--json"))
+            status = shown["task"]["status"]
+            if status == "blocked" and not run.get("blocked"):
+                said_ = shown.get("comments") or []  # the last comment: what status showed as the reason until now
+                block(card, {"kind": launcher.block_kind(card) or "needs_input",
+                             "text": said_[-1].get("body") or "" if said_ else ""})
+            if status == "archived" and move(card, "gone") is False:
+                return  # refused or not finished: not carried yet, the next flush tries again
+            runs.save_key(card, "carried", True)
+    except (launcher.LaunchFailure, core.CommandError, ValueError, KeyError, TypeError, sqlite3.Error):
+        return
+
+
+def placed(state, facts, age=0.0):
+    """(who acts next, problem) for a stored state name, the facts of its records, and the seconds since the records
+    last changed. problem: None, "differs" (the records do not fit the state's row) or "stuck" (the row's limit
+    passed). An end state is not compared, as its records are cleaned up, and a name no row has is not judged: both
+    give (None, None)."""
+    row_ = next((s for s in STATES if s["name"] == state), None)
+    if row_ is None or row_["actor"] is None:
+        return None, None
+    if not fits(state, facts):
+        return row_["actor"], "differs"
+    most = limit(row_, facts)
+    return row_["actor"], "stuck" if most is not None and age >= most else None
 
 
 def said(state, problem, facts, age):
     """The problem as one line a person reads."""
     if problem == "stuck":
         return f"{state} for {int(age // 60)} min with nobody to act"
-    return "No run state fits: " + ", ".join(f"{WORDS[k]} {facts.get(k)}" for k in FACTS)
+    return f"The records do not fit {state}: " + ", ".join(f"{WORDS[k]} {facts.get(k)}" for k in FACTS)
 
 
 def acts(state, actor, facts):
@@ -357,7 +457,7 @@ def why(state, actor):
     return WHY.get((state, actor))
 
 
-SETTLE = 120  # s the records must be unchanged before an illegal mix is told: taps and hooks write between a flush's reads
+SETTLE = 120  # s a stored state must be old before a difference is told: taps and hooks write between a flush's reads
 
 
 def key(card, state, problem):
@@ -395,11 +495,14 @@ def live(run, pj, unknown):
     return any(a and a.get("agent_status") == "working" for a in agents)
 
 
-def check(card, board, now, requests=None, confirm=True):
+def check(card, now, requests=None, confirm=True):
     """(state, who acts next, problem, facts, age) for one Sandboxed run, or None for a run this check does not cover:
-    one with full access, or one cleanup retired. problem: None, "illegal", "stuck", "orphan" (a pipeline.json with no
-    run.json) or "open-agent" (the run card is archived and an agent still works). confirm=False reads no multiplexer:
-    a stuck session is then not confirmed, and an open agent is not looked for."""
+    one with Full access, or one cleanup retired. state is the stored name: None for a run with no stored state, and
+    then nobody acts and no problem is told here (the flush tells unread). problem: None, "differs" (the records do not
+    fit the stored state's row, the state was stored SETTLE s ago or more, no move is cut off and no hook event
+    waits), "stuck" (the state's limit passed), "orphan" (a pipeline.json with no run.json) or "open-agent" (the run is
+    gone and an agent still works). confirm=False reads no multiplexer: a stuck session is then not confirmed, and an
+    open agent is not looked for."""
     from . import runs  # lazy: runs.flush calls this module
 
     try:
@@ -408,64 +511,55 @@ def check(card, board, now, requests=None, confirm=True):
         run = None
     if run is not None and (not (run.get("pipeline") or run.get("role")) or (run.get("retired") or {}).get("archived")):
         return None
-    rec = read(card, board, requests)
+    rec = read(card, requests)
     age = now - rec["changed"]
     if rec["run"] is None:
         if not (runs.run_dir(card) / "pipeline.json").is_file():  # left by the old code (#380)
             return None
         return None, None, "orphan" if age >= SETTLE else None, {}, age
     found = facts(rec)
-    state, actor, problem = name(found, age)
+    whole = stored(card) or {}
+    state = whole.get("name")
+    actor, problem = placed(state, found, age)
     if found["kind"] in ("C", "D"):  # their rows are in the table; their check is issue #387
         problem = None
-    elif problem == "illegal" and age < SETTLE:
-        problem = None
+    elif state == "gone":
+        if confirm:
+            told_ = key(card, state, "open-agent") in told(card)  # a told row never waits for the age again: no flap
+            if (age >= SETTLE or told_) and live(rec["run"], rec["pipeline"], told_):  # unknown keeps a told row
+                problem = "open-agent"
+    elif problem == "differs":
+        # told only when it lasts: a move's writes land one by one, and a hook's event that waits is ahead of the state
+        if now - (whole.get("since") or 0) < SETTLE or whole.get("next") is not None or runs.pending(card):
+            problem = None
     elif problem == "stuck" and actor == "session":
         if confirm and key(card, state, problem) not in told(card) and live(rec["run"], rec["pipeline"], True):
             problem = None  # an agent works, or the multiplexer could not say: unknown is never stuck
-    elif state == "gone" and confirm:
-        told_ = key(card, state, "open-agent") in told(card)  # a told row never waits for the age again: no flap
-        if (age >= SETTLE or told_) and live(rec["run"], rec["pipeline"], told_):  # unknown keeps a told row
-            problem = "open-agent"
     return state, actor, problem, found, age
-
-
-def truth(card, got):
-    """check()'s tuple with the stored name as the state for a run that has one: that row's actor, and stuck when the
-    row's limit (limit(), on the read facts) has passed since the records last changed. got itself for a run with no
-    stored name (no state, an old run's string, or unread). The read state stays the check (settle, sweep)."""
-    state = stored(card)
-    if got is None or state is None or state.get("name") is None:
-        return got
-    row_ = next((s for s in STATES if s["name"] == state["name"]), None)
-    if row_ is None:  # a stored name no row has (a later muster's, a hand edit): the read state stands
-        return got
-    most = limit(row_, got[3]) if got[3] else row_["limit"]
-    if got[2] in ("orphan", "open-agent"):
-        problem = got[2]
-    else:
-        problem = "stuck" if most is not None and got[4] >= most else None
-    return state["name"], row_["actor"], problem, got[3], got[4]
 
 
 def notify(card, run, state, problem, facts, age):
     """Post the notice card for a problem, once: the key is kept in told(). Never raises."""
     try:
-        from . import cards, core  # lazy: see told_path
+        from . import cards, config, core  # lazy: see told_path
 
         who = f"{run['repo'].split('/')[-1]} · {run.get('branch') or card}" if run and run.get("repo") else card
         title, line = {
-            "illegal": (f"{who}: the run's records disagree",
-                        said(state, problem, facts, age) + ". Nothing will move this run."),
+            "differs": (f"{who}: the run's records do not fit its stored state",
+                        f"Stored {state}, and the records do not fit it. Nothing will move this run. Name its state with "
+                        f"`{config.muster_name()} recover {card} --state <name>`, or archive the run."),
             "stuck": (f"{who}: nothing is moving this run", said(state, problem, facts, age) + "."),
             "orphan": (f"{who}: a run with no run record",
                        "There is a pipeline.json with no run.json. No flush reads this run."),
             "open-agent": (f"{who}: archived, but an agent is still open",
-                           "The run card is archived and an agent of this run still works. Close its terminal."),
+                           "The run is archived and an agent of it still works. Close its terminal."),
         }[problem]
         k = key(card, state, problem)
-        if problem in ("orphan", "open-agent"):  # a run problem: status shows it where the notice card reaches no one
-            return record_problem(card, problem, f"{title}. {line}", key=k)
+        if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows it where the notice card reaches no one
+            text = f"{title}. {line}"
+            if problem == "differs" and any(p["kind"] == problem and p["text"] != text for p in record(card).get("problems") or []):
+                clear(card, problem)  # the stored name changed and the records still do not fit: one row, the newer
+            return record_problem(card, problem, text, key=k)
         if k in told(card):
             return
         worktree = (run or {}).get("worktree") or "none"
@@ -517,23 +611,22 @@ def quiet_text(last):
 
 def sweep(now=None):
     """Check every run folder once and tell the human of each problem found, and of a working run gone quiet (quiet()).
-    A row of orphan, open-agent or quiet ends when the next check no longer finds it."""
+    A row of orphan, open-agent, differs or quiet ends when the next check no longer finds it."""
     from . import runs  # lazy: see told_path
 
     now = time.time() if now is None else now
     folders = sorted(p for p in runs.runs_dir().iterdir() if p.is_dir())  # first: a run launched later waits a sweep
-    cards = board()
     requests = grouped()
     for directory in folders:
         try:
-            got = check(directory.name, cards, now, requests)
+            got = check(directory.name, now, requests)
             if got and got[2]:
                 try:
                     run = json.loads((directory / "run.json").read_text())
                 except FileNotFoundError:
                     run = None
                 notify(directory.name, run, got[0], got[2], got[3], got[4])
-            for kind in ("orphan", "open-agent"):  # the next check no longer finds it: its row ends
+            for kind in ("orphan", "open-agent", "differs"):  # the next check no longer finds it: its row ends
                 if (not got or got[2] != kind) and any(p["kind"] == kind for p in record(directory.name).get("problems") or []):
                     clear(directory.name, kind)
             last = quiet(directory.name, got, now)
@@ -582,7 +675,8 @@ def write_state(card, **fields):
 
 def start(card, run):
     """A new run's record with its first stored state."""
-    return {**run, "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
+    return {**run, "carried": True,
+            "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
 
 
 ENDS_REVIEWS = ("merged", "gone")  # a move to one of these ends every review card of the run: nothing is left to review (#434)
@@ -821,11 +915,10 @@ def clear(card, kind, part="", start=""):
                 told_path(card).unlink(missing_ok=True)
 
 
-def settle(card, cards):
+def settle(card):
     """What each flush does for a run with a stored state, before its other work. Finishes a move cut off (next set;
     LaunchFailure: the next flush). Moves a run still stored launching to working when it did launch (a kill between
-    the two saves). Compares the stored name with the one the records read: a difference on a live run is a run problem
-    of kind "differs", cleared when they agree again. cards: board(), read once per flush."""
+    the two saves)."""
     from . import launcher, runs  # lazy: see told_path
 
     try:
@@ -839,19 +932,6 @@ def settle(card, cards):
             return
         if state["name"] == "launching" and runs.load(card).get("launched"):
             move(card, "working")
-            state = stored(card)
-        # a name no row has is not an end: compared, it is told as differs
-        if state["next"] is not None or next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
-            return  # an end state is not compared: its records are cleaned up
-        if runs.pending(card):  # a hook's event waits: the records are ahead of the stored state until it is drained
-            return
-        got = check(card, cards, time.time(), None, confirm=False)
-        read = name(got[3], 0)[0] if got and got[3] else None
-        if read is not None and read != state["name"]:
-            if time.time() - state["since"] >= SETTLE:  # told only when it lasts: a move's writes land one by one
-                problem(card, "differs", f"stored {state['name']}, read {read}")
-        else:
-            clear(card, "differs")
     except launcher.LaunchFailure:
         return
 
@@ -861,13 +941,14 @@ ENDED_ASKS = ("stopped",)  # end states whose pull request can still merge by ha
 OUTSIDE = "outside muster"  # in the text of each problem outside() records
 
 
-def outside(card, cards):
-    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). The run card archived by
-    hand is the move any > gone. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
+def outside(card, cards=None):
+    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). Under Hermes, where a person archives a card on
+    Hermes's own board, the run card archived by hand is the move any > gone (cards: board(), read once per flush; pull
+    request 3 deletes this with Hermes mode). In standalone muster nothing reads the card: `muster archive` is that move. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
     request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem, and the stored state stays; it is
     cleared once the pull request is open again. An end state is skipped, except one of ENDED_ASKS (a stopped run whose
     draft a person merged, #499): read every tenth minute, and only a merge acts (its draft closed is how it ends).
-    cards: board(), read once per flush."""
+    cards: board(), read once per flush, or None."""
     from . import cards as cards_  # lazy: see told_path; renamed, the parameter is cards
     from . import core, pulls, release, runs
 
@@ -877,7 +958,7 @@ def outside(card, cards):
     ended = state["name"] in ENDED_ASKS
     if not ended and next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
         return  # an end state (a name no row has is not one)
-    if (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
+    if cards is not None and (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
         try:  # confirmed by one read of the card itself: gone is an end, and a board read can miss a card
             archived = cards_.status(card) == "archived"
         except core.CommandError:
@@ -888,7 +969,7 @@ def outside(card, cards):
     if state.get("next") is not None:
         return  # a move cut off: settle finishes it first
     run = runs.load(card)
-    queued = state["name"] == "merging" and facts(read(card, cards))["build"] == "queued"  # never during a Merge tap
+    queued = state["name"] == "merging" and facts(read(card))["build"] == "queued"  # never during a Merge tap
     url = release.pr_of(card, run) if state["name"] in ASKS + ENDED_ASKS or queued else None
     if not url:
         return
@@ -944,31 +1025,3 @@ def queue_ended(card, pr):
         why = "GitHub dropped the queued merge (its checks failed, or the queue was cancelled)"
         move(card, "recommended", {"end": end, "request": decisions.fresh_request(req, why)},
              ["end_request", "make_request"])
-
-
-def adopt(card):
-    """Give a Sandboxed run that was live at the deploy its first stored state, read from its records: None, with an
-    unread problem, when no single row fits. Skipped while another holder has the lock: the next flush adopts it."""
-    from . import launcher, pipeline, runs  # lazy: see told_path
-
-    try:
-        run = runs.load(card)
-    except FileNotFoundError:
-        return
-    if isinstance(run.get("state"), dict) or not (run.get("pipeline") or run.get("role")):
-        return
-    try:
-        with lock(card):
-            if stored(card) is not None:
-                return
-            if repair := getattr(pipeline, "repair", None):
-                repair(card)
-            got = check(card, board(), time.time(), None, confirm=False)
-            if got is None:
-                return  # one cleanup retired
-            name_ = name(got[3], 0)[0] if got[3] else None
-            write_state(card, name=name_, since=time.time(), count=0, next=None)
-            if name_ is None:
-                problem(card, "unread", f"records read {got[2]}")
-    except launcher.LaunchFailure:
-        return

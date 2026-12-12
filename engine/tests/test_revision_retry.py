@@ -7,7 +7,7 @@ import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
-import muster.states as states
+from tests import stored
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
     CARD,
@@ -63,6 +63,7 @@ def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_i
 def test_a_run_never_sent_back_is_not_looked_at(board, run1, monkeypatch):
     board_database(board, monkeypatch)
     board["cards"][CARD], board["prs"], board["agent"] = "done", [PR], "idle"
+    stored.put(CARD, "finished")
     closed_then_flushed(board)
     before = len(board["calls"])
     runs.flush()
@@ -94,7 +95,8 @@ def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, 
 def blocked_revision(board, coder, monkeypatch, **more):
     board["prs"] = [PR]
     flush_stop(monkeypatch)  # the run card is done now
-    core.save_json(coder["dir"] / "run.json", {**coder["run"], **more})  # a pipeline's own stop is the flush's
+    sent_back(CARD, "old")
+    core.save_json(coder["dir"] / "run.json", {**runs.load(CARD), **more})  # a pipeline's own stop is the flush's
     (coder["tree"] / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
     assert review_cards(board) == {"t_wait1": "blocked"}
@@ -109,7 +111,7 @@ def test_a_block_cleared_with_no_prompt_closes_its_wait_card(board, coder, monke
 
 def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait_card(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch, pipeline="bug")
-    fire(monkeypatch, "prompt")
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
     runs.drain(CARD)
     assert review_cards(board)["t_wait1"] == "archived" and runs.wait_card(coder["dir"]) is None
 
@@ -136,7 +138,7 @@ def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the
     revised["agent"] = "idle"
     closed_then_flushed(revised)  # the review card is made
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
-    monkeypatch.setattr(states, "settle", lambda card, cards: None)  # that request is made by hand: stored and read differ
+    stored.put(CARD, "recommended")
     before = len(revised["calls"])
     runs.flush()
     assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {"t_wait1": "done"}
@@ -307,7 +309,6 @@ def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeyp
 
 def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch)
-    sent_back(CARD, "old")
     board["agent"], board["cursor"] = "idle", 99
     closed_then_flushed(board)
     assert board["cards"]["t_wait1"] == "blocked" and review_cards(board)["t_wait2"] == "done"

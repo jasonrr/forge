@@ -39,14 +39,14 @@ def run_dir(card):
 
 
 def ended(run_card, standing):
-    """Whether the run's work ended: its run card reads done, or blocked with its pipeline stopped or finished with
-    skipped work (states.py: stopped, finished-skipped)."""
+    """Whether the run's work ended, from states.standing: it reads ended, or blocked with its pipeline stopped or
+    finished with skipped work (states.py: stopped, finished-skipped)."""
     if standing == "blocked":
         try:
             return step(load(run_card)) in ("stopped", "finished")
         except (OSError, ValueError):
             return False
-    return standing == "done"
+    return standing == "ended"
 
 
 def step(run):
@@ -270,9 +270,11 @@ def drain(card, wait=False):
 
 
 def closed(card):
-    """Nothing left to do: the run card is done or archived, nothing queued, every ack seen or given up."""
+    """Nothing left to do: the run has ended or is gone, nothing queued, every ack seen or given up."""
+    from . import states  # lazy: states calls this module
+
     return (not pending(card) and all(json.loads(p.read_text()).get("warned") for p in sent(card))
-            and events.status(card) in ("done", "archived"))
+            and states.standing(card) in ("ended", "gone"))
 
 
 def multiplexer_block(card, directory, agent, flagged, flag):
@@ -332,22 +334,30 @@ def flush(args=None):
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
-                try:
-                    states.adopt(card)  # a run live at the deploy gets its first stored state
-                except ERRORS as error:  # a run adopt cannot read still flushes as before
-                    log(f"{card} adopt: {error}")
                 if not (directory / "run.json").is_file():
                     continue
                 if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
                     continue
                 if not (load(card).get("role") or load(card).get("pipeline")):
                     continue  # a record of the old builder (a run with no role): that kind is deleted, nothing is done for it
-                try:  # a cut-off move finished, a stored launching run moved on, stored and read compared
-                    states.settle(card, board())
+                if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
+                    if states.standing(card) == "gone":  # archived with no stored state: its queued events are dropped
+                        drain(card)
+                    elif not load(card).get("retired"):
+                        with contextlib.suppress(launcher.LaunchFailure):  # a busy lock: the next flush tells it
+                            states.problem(card, "unread", f"no stored state: name it with `{config.muster_name()} recover "
+                                                           f"{card} --state <name>`, or archive the run")
+                    continue
+                try:  # a cut-off move finished, a stored launching run moved on
+                    states.settle(card)
                 except Exception as error:  # noqa: BLE001 - the state work never stops a flush
                     log(f"{card} settle: {error}")
+                try:  # once: a run live at the change takes its card's block, or its hand archive
+                    states.carry(card)
+                except Exception as error:  # noqa: BLE001 - the carry never stops a flush
+                    log(f"{card} carry: {error}")
                 try:  # a hand Archive, or the pull request merged or closed on GitHub
-                    states.outside(card, board())
+                    states.outside(card, None if config.standalone else board())
                 except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush
                     log(f"{card} outside: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent

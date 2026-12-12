@@ -73,7 +73,7 @@ def ours(card, rec, file, now):
             "reply": track.reply_to(rec, now) is not None}
 
 
-def entry(card, rec, file, now, waits, board, requests):
+def entry(card, rec, file, now, waits, requests):
     from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at the top of the module
 
     launch, step, tasks, pr = rec["launch"], None, None, None
@@ -90,17 +90,16 @@ def entry(card, rec, file, now, waits, board, requests):
     try:
         from . import states  # lazy: states imports status
 
-        got = states.check(card, board, now, requests, confirm=False)
-        read_got, got = got, states.truth(card, got)  # the stored state is shown; the read one is the sweep's check
+        got = states.check(card, now, requests, confirm=False)
         if got:
             run_state = got[0]
             if got[0] is not None:
                 actor = progress.who_acts(got, waits.get(card, []), card)
                 why = progress.why_line(got[0], actor, card, now)  # the table's line, and at recommended the check words
-            # what the sweep told, under the read name it tells a problem with
-            shown = read_got and (read_got[2] == "illegal" or read_got[2] == "stuck" and read_got[1] != "session")
-            if shown and states.key(card, read_got[0], read_got[2]) in states.told(card):  # a session's agent is not asked here
-                problem = states.said(read_got[0], read_got[2], read_got[3], read_got[4])  # illegal or stuck: no other
+            # what the sweep told: a difference, or a stuck state whose actor is not a session
+            shown = got and (got[2] == "differs" or got[2] == "stuck" and got[1] != "session")
+            if shown and states.key(card, got[0], got[2]) in states.told(card):  # a session's agent is not asked here
+                problem = states.said(got[0], got[2], got[3], got[4])
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
@@ -162,30 +161,23 @@ def worktree_own(card, path):
     return isinstance(link, dict) and link.get("card") == card
 
 
-def snapshot(now=None):
+def sandboxed(rec):
+    return bool(rec.get("role") or rec.get("pipeline")) and not track.is_ours(rec)
+
+
+def run_problems(known):
+    """Every run problem a person should see, as {card, kind, text, at}. known: the ids of the cards on the board.
+    A Sandboxed run that is gone, and any other run whose card is off the board, gives only the kinds that may still
+    be going on (LASTING)."""
     from . import states  # lazy: states imports status
 
-    now = time.time() if now is None else now
-    track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
-    live = cards()
-    known, waits, found, problems = {c["id"] for c in live}, progress.needs(decisions.open_requests()), [], []
-    board, requests = {c["id"]: c for c in live}, states.grouped()
     def row(card, p):
         return {"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}}
 
-    for card, rec, file in records():
-        if card not in known:  # archived or off the board: only a failure that may still be going on
-            problems += [row(card, p) for p in rec.get("problems") or [] if p.get("kind") in LASTING]
-            continue
-        try:
-            found.append({**entry(card, rec, file, now, waits, board, requests), "problems": rec.get("problems") or []})
-        except runs.ERRORS as error:
-            runs.log(f"{card} status: {error}")
-        problems += [row(card, p) for p in rec.get("problems") or []]
-    if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each
-        with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
-            for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
-                run["worktree_own"] = own  # the last key, after problems
+    problems = []
+    for card, rec, _ in records():
+        gone = states.standing(card) == "gone" if sandboxed(rec) else card not in known
+        problems += [row(card, p) for p in rec.get("problems") or [] if not gone or p.get("kind") in LASTING]
     for file in sorted(runs.runs_dir().glob("*/problems.json")):  # a card with no run.json (its folder with one is read above)
         try:
             got = json.loads(file.read_text())
@@ -193,8 +185,30 @@ def snapshot(now=None):
             continue
         if isinstance(got, dict) and not (file.parent / "run.json").is_file():
             problems += [row(file.parent.name, p) for p in got.get("problems") or []]
+    return problems
+
+
+def snapshot(now=None):
+    from . import states  # lazy: states imports status
+
+    now = time.time() if now is None else now
+    track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
+    live = cards()
+    known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
+    requests = states.grouped()
+    for card, rec, file in records():
+        if (states.standing(card) == "gone") if sandboxed(rec) else card not in known:
+            continue
+        try:
+            found.append({**entry(card, rec, file, now, waits, requests), "problems": rec.get("problems") or []})
+        except runs.ERRORS as error:
+            runs.log(f"{card} status: {error}")
+    if found:  # side by side: a dead mount holding many worktrees costs one OWN_WAIT in all, not one each
+        with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
+            for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
+                run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
-            "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live), "problems": problems}
+            "requests": inbox.requests(), "reviews": inbox.reviews(live), "blocked": inbox.blocked(live), "problems": run_problems(known)}
 
 
 def main(args):

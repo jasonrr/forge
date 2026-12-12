@@ -16,6 +16,7 @@ import muster.runs as runs
 import muster.sendback as sendback
 import muster.states as states
 import muster.status as status
+from tests import steps, stored
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe: fixture
@@ -62,7 +63,8 @@ def merge_by_hand(p):
 
 def test_cleanup_archives_the_run_and_its_review_card(ship, tmp_path):
     outside_push(ship, tmp_path)
-    cleanup.retire(ship["card"], "worktree gone", f"retired {ship['card']}: worktree gone")
+    with cleanup.run_card_lock(ship["card"]):
+        cleanup.retired(ship["card"], "worktree gone", f"retired {ship['card']}: worktree gone")
     assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
 
 
@@ -88,7 +90,7 @@ def test_a_review_card_the_board_kept_is_ended_by_the_next_flush(ship, tmp_path)
     ship["board"]["fail"]["archive"] = 1
     states.outside(ship["card"], states.board())
     assert states.stored(ship["card"])["next"]["to"] == "merged"  # saved, not lost
-    states.settle(ship["card"], states.board())
+    states.settle(ship["card"])
     assert states.stored(ship["card"])["name"] == "merged" and live(ship["board"], ship["card"]) == []
 
 
@@ -99,6 +101,8 @@ def review_card(card, head="h2"):
 def test_a_run_with_no_stored_state_ends_its_review_card_when_it_is_retired(revised):
     review_card(CARD)
     review_card("t_other")  # another run's card stays
+    with steps.lock(CARD):
+        runs.save_key(CARD, "state", None)
     assert states.stored(CARD) is None
     assert states.move(CARD, "gone", {"status": "archived"}, ["set_card"]) is None
     assert live(revised, CARD) == [] and live(revised, "t_other") == ["review:t_other:h2"]
@@ -112,11 +116,13 @@ def test_an_issue_run_with_no_run_record_ends_its_review_card_too(revised):
 
 
 def test_cleanup_ends_the_review_cards_of_a_run_already_archived(revised, capsys):
-    """A run with no stored state that the human archived makes no move, and one archived before this fix left its card."""
+    """A run archived before the move to gone ended review cards left its card."""
     review_card(CARD)
     review_card("t_gone")
     revised["cards"]["t_gone"] = "archived"
-    review_card("t_unknown")  # the board does not know this run card: never taken for archived
+    core.save_json(runs.run_dir("t_gone") / "run.json", {"card": "t_gone", "role": "coder"})
+    stored.put("t_gone", "gone")  # cleanup reads the stored state, not the run card
+    review_card("t_unknown")  # no stored state: never taken for gone
     assert cleanup.end_left_reviews(dry=True) is False and live(revised, "t_gone") == ["review:t_gone:h2"]
     assert cleanup.end_left_reviews(dry=False) is False
     assert live(revised, "t_gone") == [] and len(live(revised, CARD)) == len(live(revised, "t_unknown")) == 1
@@ -161,7 +167,7 @@ def test_the_old_request_ends_though_the_board_refuses_the_new_card(ship, tmp_pa
     ship["board"]["fail"]["create"] = 1
     assert inbox.stale(req).startswith("Not shown: stale: PR moved")
     assert decisions.load(req["id"])["status"] == "stale" and live(ship["board"], ship["card"]) == []
-    states.settle(ship["card"], states.board())  # the next flush
+    states.settle(ship["card"])  # the next flush
     assert state_of(ship["card"]) == "finished" and listed(ship["card"]) == ["h2"]
 
 
@@ -199,8 +205,8 @@ def due(card):
     assert sendback.state(progress.mtimes(card)) is not None
 
 
-def test_a_run_with_no_stored_state_ends_its_revision_at_a_review_card_that_exists(revised, monkeypatch):
-    assert states.stored(CARD) is None
+def test_a_revision_ends_at_a_review_card_that_exists(revised, monkeypatch):
+    stored.put(CARD, "revising")
     review_card(CARD, "abc")
     due(CARD)
     told(monkeypatch, "stop")
@@ -258,7 +264,7 @@ def test_a_stalled_question_the_board_does_not_close_is_tried_again(ship, tmp_pa
     card, why = decisions.rereview(ship["card"], run(ship))
     assert card is None and why.startswith(decisions.BUSY_RUN)
     assert states.stored(ship["card"])["name"] == "asking" and listed(ship["card"]) == []
-    states.settle(ship["card"], states.board())  # the next flush: a saved move first, then the look at the revision
+    states.settle(ship["card"])  # the next flush: a saved move first, then the look at the revision
     adhoc.revised(run(ship))
     assert states.stored(ship["card"])["name"] == "finished" and listed(ship["card"]) == ["h2"]
     assert runs.wait_card(runs.run_dir(ship["card"])) is None
@@ -284,7 +290,7 @@ def cancelled_checks(p, tmp_path):
 
 def shown(card):
     """(the run's status line, its request as `muster status` prints it)."""
-    got = states.check(card, states.board(), time.time(), None, confirm=False)
+    got = states.check(card, time.time(), None, confirm=False)
     waits = progress.needs(decisions.open_requests()).get(card, [])
     [req] = inbox.requests()
     return progress.state(card, time.time(), waits, None, False, got=got)[1], req

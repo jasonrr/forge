@@ -24,7 +24,8 @@ You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Herm
 | `hermes muster tick [--dry-run]` | cron, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
 | `hermes muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
 | `hermes muster open --cwd <dir> --label "<label>"` | Hermes agent | Opens an [analysis workspace](#analysis-workspaces). |
-| `hermes muster recover <card> [--resend] [--adopt]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). See [recovery](#recovery). |
+| `hermes muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
+| `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, its wait ends and its card is archived. A pipeline run's orchestrator closes too. Any other card is archived on the board. `muster card archive <id>` does the same. |
 | `hermes muster cleanup [--dry-run]` | cron, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
 | `hermes muster flush` | cron, every minute | Delivers hook events a pane could not deliver itself. |
 | `hermes muster recommend <run card> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the build review you decide on, with its checked activation handoff. |
@@ -66,7 +67,7 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
 - A tick skips an issue whose card already has a launch record (an old one still counts), a run record, or a settled
   "design needed" record (its cue card was made and is no longer ready). A "design needed" record a killed tick left
   half done, and a "start needed" record, are looked at again at each tick. It skips an issue that a live run
-  (card ready or blocked) already names before making any card. A run whose card is done does not mute a deliberate
+  (active or blocked) already names before making any card. A run that has ended does not mute a deliberate
   relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
 - A label event that a run was started under never starts another, whatever became of that run (done, retired by
   cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/started.json`), or a design
@@ -166,9 +167,9 @@ nothing built. `Fix it`, or a note, makes the root cause the design, and the run
 
 `--issue <n>` ties a run to an open issue; it goes with `--design`, `--plan`, `--bug` or `--role coder`. Every
 pull request body of the run ends `Closes #<n>`, so the merge closes the issue. `--branch` may be left out: the
-branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" card when there is one (a done
-or archived card is not open); the launch is refused if that card already has a run, or if another run that is not
-archived holds the branch. With
+branch is then `<branch_prefix><n>`. The run takes the issue's open "design needed" card when there is one (it is
+not open once its run ended or is gone, or, with no run, once its card is done or archived); the launch is refused if
+that card already has a run, or if another run that is not gone holds the branch. With
 `--bug`, the issue's text and comments are quoted to the debugger after the report, read once at launch; no other
 start is given issue text.
 
@@ -228,7 +229,7 @@ question (chat, or `muster decisions`).
 **An orchestrator that decides for you.** `--mode ask` (the default, and every run before this) starts none. At `auto` the first question about stuck work (a role blocked, a task or the branch still failing after its rounds, a coder that changed nothing, a pull request not finished) starts one more agent, shut in like the others, in its own tab, until the run ends. It is given each question in `<run>/orchestrator/question-<n>.md` and answers in `answer-<n>.json`. Muster checks its choice and, when the mode allows it, answers the request as a tap would, with `by: orchestrator` and its reason in the request's audit trail. You are not asked while it holds a question. You are asked, with its lines above the question, when it chooses "ask", chooses what the mode does not allow, writes a file muster cannot use, does not answer within 10 minutes, shows a dialog in its tab, its session fails twice, or it already answered that step of that task twice. Your own answer wins whenever it comes first. At `yolo` it also answers a plan still failing its review, the root cause (Fix it or Leave it; never Roll back, and never for a release that is not live), and the finished pull request: it merges only when the pull request has checks and every one passed, the branch review was clean at that commit and the change stays inside `merge_paths` when the repo sets them, through the same merge a tap makes; it sends back once per run; a merge is not a release. A session or the network failing twice, a dialog, an unpublished final record, Roll back, Release and Not live stay yours at every mode.
 
 A pipeline run keeps these in `<data dir>/runs/<card>/`: `run.json` (`"pipeline_state"`: the task list, the current step, the
-sessions and the open request; `"state"`: the stored run state, with `"problems"`; `muster recover <card> --state <name>` names a run's stored state, and a read run takes only the name its records read), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
+sessions and the open request; `"state"`: the stored run state, with `"problems"`; the stored state is the state, and the check tests that the records fit it; `muster recover <card> --state <name>` takes a name the records fit), `"blocked"` (`{"kind", "text"}`: who must act and why; the `blocked` list of status is built from it), `"carried"` (true once the run's card has been brought to the stored state, so it is never read again), `plan.md` (the plan as given or, for `--design`, as accepted), `design.md` (the design: for `--design`, and for `--plan` when its header names one in the clone), `settings-<n>.json` (the Claude Code settings of
 session `n`), `scratch/findings*.json` (what each reviewer wrote last) and `findings.jsonl` (every round's findings, one line a
 round: the time, the step, the task and the findings), `orchestrator/` (its questions and answers) and `orchestrator.jsonl` (one line per answer or hand-up). The answers are posted as one pull request comment when the run ends.
 
@@ -252,7 +253,7 @@ Orca's CLI cannot remove a folder project, so the folder stays listed in Orca.
 
 ## During a run
 
-Each flush checks every Sandboxed run against the table of run states in `engine/muster/states.py` (the only copy). A run whose records fit no state, or that stays in a state past its limit with nobody to act, gets one notice card. muster repairs nothing. After any change to a state or a move, run `bash scripts/test-engine.sh tests/test_state_walk.py -v`: it drives a real run through every move of the table. A run with no stored state prints the state `unread`.
+Each flush checks every Sandboxed run against the table of run states in `engine/muster/states.py` (the only copy). A run whose records do not fit its stored state gets the run problem `differs`. A run that stays in a state past its limit with nobody to act gets one notice card. muster repairs nothing. After any change to a state or a move, run `bash scripts/test-engine.sh tests/test_state_walk.py -v`: it drives a real run through every move of the table. A Sandboxed run with no stored state gets the run problem `unread`.
 
 ### Questions and permission prompts
 
@@ -325,7 +326,7 @@ conflict up for an hour, a wait card on the finished run says what. A run that i
 says so at once. A draft is left alone, and so is a pull request that you chose to leave open at that commit.
 
 A stuck run asks **Retry** or **Stop the pipeline**. Stop leaves the pull request as it was, saves what the run changed as
-`discarded-<time>.patch` in the run's folder and removes its worktree; archive the stopped run's card to have muster try
+`discarded-<time>.patch` in the run's folder and removes its worktree; archive the stopped run (`muster archive <run>`, or Home's Archive button) to have muster try
 again. When someone pushes, merges or closes the pull request meanwhile, or you leave it open, the run ends the same way
 and asks nothing. In `run.json`, `lands` names the pull request, its branch, and the two commits merged.
 
@@ -420,9 +421,9 @@ Your Hermes agent never runs `recover`; it tells you when the retry is yours.
 
 ## Cleanup
 
-`hermes muster cleanup` runs every 5 minutes and touches only workspaces Muster recorded: issue
-worktrees, ad-hoc runs and analysis workspaces. Cleanup never discards anything it has not preserved.
-It also archives the review cards of a run whose run card is archived.
+`hermes muster cleanup` runs every 5 minutes and touches only workspaces Muster recorded: ad-hoc runs and
+analysis workspaces. Cleanup never discards anything it has not preserved.
+It also archives the review cards of a run that is gone.
 
 - **Finished work:** a worktree is removed, and its branch kept, once its pull requests are merged and
   every pane has been quiet for 30 minutes (agents idle or done, no job running in a shell). On Orca, quiet is
@@ -437,18 +438,14 @@ It also archives the review cards of a run whose run card is archived.
 - **What keeps a worktree:** state a backup cannot capture faithfully (a merge in progress, an
   intent-to-add entry, a nested repository, submodules, index flags hiding edits), an open decision
   request, an undelivered event, or any failed or incomplete check.
-- **Work that ended without a merge:** removed under the same checks once its run card is archived and
+- **Work that ended without a merge:** removed under the same checks once the run is gone (archived) and
   no pull request from its branch is open.
-- **Retiring runs:** a run whose issue was closed as not planned or duplicate, with no open pull request,
-  or whose run card is done and worktree already gone, gets a "retired" comment and its run card is archived.
+- **Retiring runs:** a Sandboxed run whose steps ended and whose worktree is already gone, with no open pull request, is moved to gone and its run card is archived with a "retired" comment. A closed issue retires nothing.
 
 **Warnings that ask you:**
 
-- *"Workspace kept · pull request closed in <repo>":* the pull requests closed unmerged while the issue
-  stays open. Archive the run card to end the run and let cleanup remove the workspace (the branch is kept),
-  or keep it as the card explains.
 - *"Workspace kept · unsaved work in <repo>":* unsaved work and no open pull request. Commit, push and
-  open a pull request, or archive the run card so cleanup backs up the work and removes the workspace. Work
+  open a pull request, or archive the run (`muster archive <run>`, or Home's Archive button) so cleanup backs up the work and removes the workspace. Work
   that cannot be preserved you resolve first.
 - *"Work finished · workspace kept in <repo>":* a resolved run's worktree is still there a day later. The
   card names the blocker and the safe next step, and is replaced or archived as the blocker changes.
@@ -499,7 +496,7 @@ No prompt has an override: change one by editing its file.
 The `muster` command (no Hermes) shows and answers requests from the command line. Under `hermes muster` these
 commands refuse: answer in your chat channel. An agent pane cannot run `answer` or `card`.
 
-- `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked cards.
+- `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked cards. With `--json` it also prints `problems` (the run problems, as `muster status --json` does).
   A question the run's orchestrator holds is not sent to any channel or page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.
 - `muster decisions show <id>` prints one request as JSON. An id is 16 lowercase hex characters.
 - `muster decisions answer <id> ...` answers one request:

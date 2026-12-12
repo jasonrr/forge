@@ -31,11 +31,14 @@ One write a move makes outside the stored state, such as a request or the run ca
 **Run problem**:
 A row under `problems` in `muster status --json` that tells the human a run needs them: a refused or failing move, a lost effect, a stored state that differs from its records.
 
+**Standing**:
+How a Sandboxed run stands, worked out from its stored state: active (its own steps go on), ended (its steps ended and its pull request stands), blocked (a person must act, or work was skipped: `run.json` `"blocked"`) or gone. Nothing stores it.
+
 **Run state**:
 Where a run is, stored in run.json and changed only by a move; its records are the check. One of:
 
-- launching: the run card exists and the brief has not reached the agent yet.
-- launch-failed: the launch raised and the run card is blocked.
+- launching: the run's record exists and the brief has not reached the agent yet.
+- launch-failed: the launch raised and the run is blocked.
 - working: a role works on a step, or the engine is between two steps.
 - asking: the run waits for the answer to a question it asked, or its role ended blocked.
 - stopped: a person stopped the run; its sessions are closed and its work is kept.
@@ -52,7 +55,7 @@ Where a run is, stored in run.json and changed only by a move; its records are t
 - releasing: the deploy branch moved and muster follows the deploy.
 - live: the release reached the installs.
 - not-live: the deploy or the live check failed.
-- gone: the run card is archived.
+- gone: the run ended for good: a person archived it, or cleanup did.
 
 **Ledger**:
 The checklist in a draft pull request that records which tasks of a build are done.

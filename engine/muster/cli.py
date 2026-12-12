@@ -15,6 +15,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "recommend": ("decisions", "recommend"),
     "decisions": ("inbox", "main"),
     "card": ("inbox", "card_cmd"),
+    "archive": ("inbox", "archive"),
     "plan": ("pipeline", "check"),
     "status": ("status", "main"),
     "track": ("track", "track"),
@@ -29,7 +30,7 @@ def setup(parser):
     p.add_argument("card")
     p.add_argument("--resend", action="store_true")
     p.add_argument("--adopt", action="store_true")
-    p.add_argument("--state", help="set the run's stored state: any name for an unread run, the read one otherwise")
+    p.add_argument("--state", help="name the stored state of a run that has none, or whose records do not fit it")
     p = sub.add_parser("launch", help="start a Sandboxed run")
     for flag in ("--cwd", "--title"):
         p.add_argument(flag, required=True)
@@ -100,6 +101,7 @@ def setup(parser):
     p.add_argument("--json", action="store_true")
     sub.add_parser("status", help="every live run and what waits on a person, as one JSON object").add_argument(
         "--json", action="store_true")
+    sub.add_parser("archive", help="end a run for good: a Sandboxed run moves to gone and its sessions close").add_argument("card")
     sub.add_parser("card", help="the cards of the files backend: the `hermes kanban` verbs (standalone only)").add_argument(
         "args", nargs=argparse.REMAINDER)
     return sub

@@ -95,7 +95,7 @@ def test_a_bug_in_a_subcommand_reaches_the_caller_not_swallowed(monkeypatch):
 WIRED = {"tick": "intake.tick", "recover": "intake.recover", "launch": "adhoc.launch", "flush": "runs.flush_command",
          "hook": "events.hook", "cleanup": "cleanup.cleanup", "open": "cleanup.open_workspace",
          "recommend": "decisions.recommend",
-         "decisions": "inbox.main", "card": "inbox.card_cmd", "plan": "pipeline.check",
+         "decisions": "inbox.main", "card": "inbox.card_cmd", "archive": "inbox.archive", "plan": "pipeline.check",
          "status": "status.main", "track": "track.track", "reply": "track.reply"}
 
 

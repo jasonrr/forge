@@ -7,7 +7,7 @@ Telegram ping for the human and a queued agent turn.
 
   notification   open a WAIT card (subscribed notify+wake, or none when muster pages it itself; blocked "<message>")
                  for a permission prompt or an AskUserQuestion (hook matchers in claude.hook_settings)
-                 unless one is open or the run card is archived (after done the pull request is in
+                 unless one is open or the run is gone (after its end the pull request is in
                  review, so questions still page); its id is kept in <git dir>/muster-wait
   prompt         archive the open wait card (silent): the human answered, or (via PostToolUse,
                  registered on the same event) the agent resumed on its own
@@ -102,9 +102,9 @@ def muster_pages(directory, link, bridged):
 
 def open_wait(git_dir, link, detail, key, ask=None, proposal=None, bridged=False):
     # proposal: always None since the design flow went; pull request 2 removes it with the wait card
-    run_card_status = status(link["card"])
-    if run_card_status not in ("ready", "blocked", "done"):  # done: its pull request is in review, questions still page
-        return f"notification: run card {link['card']} is {run_card_status}, no wait card"
+    standing = states.standing(link["card"])
+    if standing in (None, "gone"):  # ended, its pull request in review: questions still page
+        return f"notification: run {link['card']} is {standing or 'not read'}, no wait card"
     path = git_dir / core.WAIT_KIND
     try:
         # Claim the marker atomically: of two racing Notification hooks, only one opens a card.
@@ -269,7 +269,8 @@ def blocked(card, kind, why):
     """A shut-in role's event folder muster will not read: logged, and the run blocked with the reason, once."""
     log(f"{card}: {why}")
     with contextlib.suppress(Exception):
-        if status(card) == "ready":
+        if states.standing(card) == "active":
+            states.block(card, {"kind": "needs_input", "text": why})
             core.kanban("block", "--kind", "needs_input", card, why)
 
 

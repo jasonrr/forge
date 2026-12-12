@@ -959,10 +959,10 @@ def advance(run):
     """One flush's work for one pipeline run. A step failure never raises: it is recorded and the human is asked. A
     multiplexer or git failure does (runs.flush logs it), and the next flush tries again."""
     card, directory = run["card"], runs.run_dir(run["card"])
-    if not run.get("launched"):  # the launch command is still at work, or failed and blocked the card
+    if not run.get("launched"):  # the launch command is still at work, or failed and blocked the run
         with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
             states.finish(card)  # a cut-off launching > launch-failed
-        if run.get("lands") and events.status(card) == "ready":  # a flush launches these, and that one was killed
+        if run.get("lands") and states.standing(card) == "active":  # a flush launches these, and that one was killed
             core.subscribe(card, card)
             adhoc.recover(card)
         return
@@ -977,13 +977,11 @@ def advance(run):
         state = load(card)
         if state["step"] in ("finished", "stopped", "left"):
             return
-        if state["decision"]:  # before the card's status: a stop that blocked the card, then crashed, finishes
+        if state["decision"]:  # before standing: a stop that blocked the run, then crashed, finishes
             return act(run, state)
-        status = events.status(card)
         if state["step"] == "build" and state.get("build_outcome"):
             return build_finish(run, state)  # a crash or a failure in build_done, before the run was finished
-        # run state: none fits a run card moved by hand mid-run (muster/states.py); the run freezes here, issue #381
-        if status != "ready":
+        if states.standing(card) != "active":  # blocked, ended or gone: nothing to advance
             return
         if run.get("lands"):
             from . import conflicts  # lazy: conflicts imports pipeline
@@ -1013,19 +1011,6 @@ def advance(run):
             return stop(run, state, f"a session did not start: {adhoc.said(error)}", "session")
         if turn_ended(run, state):
             STEPS[state["step"]](run, state)
-
-
-def repair(card):
-    """A run the old code half wrote, before it had a stored state (states.adopt calls this under the lock): the run
-    card completed, or blocked with work skipped, while the step is still conclude or build. The old code died
-    between the two writes; the step is saved finished."""
-    if not exists(card):
-        return
-    state = load(card)
-    status = events.status(card)
-    if state["step"] in ("conclude", "build") and (status == "done" or status == "blocked" and skipped(state)):
-        state["step"] = "finished"
-        save(card, state)
 
 
 def move(run, state, to, args=None, names=()):

@@ -1898,7 +1898,7 @@ def test_a_human_reopen_marks_the_run_resumed(forum):
 
 
 def test_a_human_reopen_while_a_close_retries_wins_and_stays_open(forum, monkeypatch):
-    from muster import cleanup
+    from muster import cleanup, states
     thread = opened(forum)
     req = ask()
     tick(forum, 0)
@@ -1919,7 +1919,7 @@ def test_a_human_reopen_while_a_close_retries_wins_and_stays_open(forum, monkeyp
     assert ref["state"] == "open" and ref["resumed"] is True and ref["retry_at"] == ref["retry_delay"] == 0
     assert "boot" not in decisions.load(req["id"])["presented"]  # eligible to present again
     tick(forum, 3600, n=3)  # past any close retry
-    monkeypatch.setattr(cleanup, "run_card_status", lambda run_card: "done")
+    monkeypatch.setattr(states, "standing", lambda run_card: "ended")
     assert cleanup.resolve(False) is False
     tick(forum, 0)
     assert conversation.load("led1")["state"] == "open" and int(thread) not in forum.bot.closed

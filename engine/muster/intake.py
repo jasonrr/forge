@@ -16,7 +16,7 @@ import sys
 import time
 import urllib.parse
 
-from . import cards, config, core, launcher
+from . import cards, config, core, launcher, states
 
 
 def approval(events):
@@ -123,8 +123,8 @@ STARTED = "started.json"  # <intake dir>/<card>/started.json: the label event a 
 
 
 def issue_card(repo, number):
-    """The card of this issue's open "design needed" or "start needed" record, or None. A done or archived card's record is not open;
-    of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
+    """The card of this issue's open "design needed" or "start needed" record, or None. A record is not open once its run
+    ended or is gone, or, when no run took it, once its card is done or archived; of the open ones, a card with no run yet comes first, else one whose run refuses the launch."""
     started = None
     for file in sorted([*core.intake_dir().glob(f"*/{NEEDED}"), *core.intake_dir().glob(f"*/{START_NEEDED}")]):
         try:
@@ -134,7 +134,8 @@ def issue_card(repo, number):
         if str(rec.get("repo", "")).lower() != repo.lower() or rec.get("issue") != number:
             continue
         card = rec.get("card")
-        if launcher.card_status(card) in ("done", "archived"):
+        standing = states.standing(card)  # a run took this record: its stored state speaks, not the card
+        if standing in ("ended", "gone") if standing is not None else launcher.card_status(card) in ("done", "archived"):
             continue
         if not (config.data_dir() / "runs" / card / "run.json").exists():
             return card
@@ -186,8 +187,8 @@ def needed(card):
 
 
 def issue_run(repo, number):
-    """The card of a live run (card ready or blocked) that already names this issue (launch --issue), or None."""
-    from . import events, runs
+    """The card of a live run (active or blocked) that already names this issue (launch --issue), or None."""
+    from . import runs
 
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
@@ -195,7 +196,7 @@ def issue_run(repo, number):
         except (OSError, ValueError):
             continue
         if (str(rec.get("repo", "")).lower() == repo.lower() and rec.get("issue") == number
-                and events.status(file.parent.name) in ("ready", "blocked")):  # done: a relabel starts anew
+                and states.standing(file.parent.name) in ("active", "blocked")):  # done: a relabel starts anew
             return file.parent.name
     return None
 
@@ -317,7 +318,7 @@ def start_bug_run(repo, issue, card, event=None):
         core.subscribe(card, card)  # first, so a block at any later step pings the human; launch_run's own
         # subscribe of the same card and chat repeats it harmlessly (Hermes keeps one row per card, platform, chat)
         # A relabel after a run that is done (issue_run let it through) still finds the issue's own branch held by
-        # that run until its card is archived: the new run gets a branch of its own.
+        # that run until it is gone: the new run gets a branch of its own.
         if event is not None:
             core.save_json(core.intake_dir() / card / STARTED, {"card": card, "repo": repo, "issue": number,
                                                               "event": event["id"]})

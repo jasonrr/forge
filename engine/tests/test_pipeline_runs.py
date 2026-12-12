@@ -13,7 +13,7 @@ import muster.launcher as launcher
 import muster.multiplexers as multiplexers
 import muster.pipeline as pipeline
 import muster.runs as runs
-from tests import steps
+from tests import steps, stored
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, calls, clone, fire  # noqa: F401 - fixtures
 
@@ -198,6 +198,7 @@ def test_advance_keeps_the_sessions_of_a_ready_run_started(board, clone, srt, tm
     pipeline.advance(runs.load(card))
     assert seen == ["coder"]
     board["cards"][card] = "blocked"
+    stored.block(card)
     pipeline.advance(runs.load(card))
     assert seen == ["coder"]
 

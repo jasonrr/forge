@@ -19,7 +19,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
-from tests import steps
+from tests import steps, stored
 from tests.test_outside_push import git
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import CARD, RUN, board, calls, clone  # noqa: F401 - fixtures
@@ -104,6 +104,7 @@ def w(board, clone, srt, tmp_path, monkeypatch):
             "git_dir": str(here / ".git"), "git_pointer": (tree / ".git").read_text()}
     core.save_json(runs.run_dir(CARD) / "run.json",
                    {**RUN, **role, "clone": str(here), "worktree": str(tree), "closed": True})
+    stored.put(CARD, "finished")
     board["cards"][CARD] = "done"
     world.live_agent(RUN["pane"], RUN["workspace"], "builder", str(tree))
     board["cursor"] = 99
@@ -316,6 +317,7 @@ def test_a_builder_at_work_is_not_disturbed(w, busy):
     work()
     assert flushed(w, run)["step"] == "land" and tip(w) == w["head"] and decisions.for_run_card(run["card"]) == []
     w["board"]["cards"][run["card"]] = "archived"
+    stored.put(run["card"], "gone")
     look()
     assert len(made()) == 1
 
@@ -457,6 +459,7 @@ def test_a_landing_the_human_has_since_declined_is_not_pushed(w, choice):
     run = ready_to_land(w)
     if choice == "archived":
         w["board"]["cards"][CARD] = "archived"
+        stored.put(CARD, "gone")
     else:
         rid = decisions.create("build", CARD, head=w["head"])["id"]
         decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
@@ -488,6 +491,7 @@ def test_a_copy_that_could_not_be_saved_stays_until_the_next_try(w, monkeypatch)
     monkeypatch.setattr(publish, "set_aside", save)
     keys, card = w["board"]["keys"], run["card"]
     w["board"]["cards"][card] = "archived"
+    stored.put(card, "gone")
     keys["old"] = keys.pop(next(k for k, v in keys.items() if v == card))  # an archived card's key makes a new card
     look()
     [patch] = runs.run_dir(card).glob("discarded-*.patch")

@@ -57,7 +57,7 @@ def can_skip(run):
 def stopped_says(run):
     """What a stopped conflict run's blocked card says about the pull request; None for any other run."""
     if run.get("lands"):
-        return f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this card."
+        return f"The pull request keeps its conflicts: {run['lands']['pr']}. To have muster try again, archive this run."
     return None
 
 

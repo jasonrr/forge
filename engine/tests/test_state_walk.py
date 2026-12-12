@@ -82,18 +82,19 @@ def differs(a, b, issue, why):
 
 def at(card, want):
     """An xfail walk's setup reached state want, else a RuntimeError (never an AssertionError, which reads as xfail)."""
-    facts = states.facts(states.read(card, states.board()))
-    name, _, problem = states.name(facts, 0)
-    if (name, problem) != (want, None):
-        raise RuntimeError(f"the setup did not reach {want}: {name} {problem} {facts}")
+    facts, name = states.facts(states.read(card)), states.name_of(card)
+    if name != want or not states.fits(name, facts):
+        raise RuntimeError(f"the setup did not reach {want}: {name} {facts}")
 
 
-def state_of(cid):
-    """The run's state as the table reads its records, which must fit one state with no problem."""
-    facts = states.facts(states.read(cid, states.board()))
-    name, row_actor, problem = states.name(facts, 0)
-    assert problem is None, (name, problem, facts)
-    says(cid, name, row_actor, facts)
+def state_of(cid, moving=False):
+    """The run's stored state, which its records must fit. moving: read inside a call that may be an effect of a move,
+    whose state is stored after its effects: then the state the move goes to."""
+    facts, name = states.facts(states.read(cid)), states.name_of(cid)
+    if moving and (pending := states.stored(cid)["next"]):
+        name = pending["to"]
+    assert states.fits(name, facts), (name, facts)  # not placed(): it compares no end state
+    says(cid, name, states.placed(name, facts)[0], facts)
     return name
 
 
@@ -348,6 +349,7 @@ import muster.config as config  # noqa: E402
 import muster.launcher as launcher  # noqa: E402
 import muster.release as release  # noqa: E402
 import muster.status as status  # noqa: E402
+from tests import stored  # noqa: E402
 from tests.test_decisions import LINES  # noqa: E402
 from tests.test_release import FakeGh  # noqa: E402
 
@@ -365,8 +367,8 @@ def github(br, monkeypatch):
 
     def run_(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "merge"] and argv[3] == PR:
-            fake.observed.append(state_of(br["card"]))
-            fake.facts.append(states.facts(states.read(br["card"], states.board())))
+            fake.observed.append(state_of(br["card"], moving=True))
+            fake.facts.append(states.facts(states.read(br["card"])))
             if fake.merge_error:
                 raise core.CommandError(fake.merge_error)
             fake.merge(1, "Build it")
@@ -650,8 +652,8 @@ def test_revising_to_asking(ship, tmp_path, monkeypatch):
     blocked_revision(ship, tmp_path, monkeypatch)
     assert runs.wait_card(runs.run_dir(ship["card"]))
     assert state_of(ship["card"]) == "asking"
-    facts = states.facts(states.read(ship["card"], states.board()))
-    assert states.name(facts, 0) == ("asking", "human", None)
+    facts = states.facts(states.read(ship["card"]))
+    assert states.placed("asking", facts) == ("human", None)
 
 
 def prompt_hook(p, monkeypatch, text="Leave the body; rename x only."):
@@ -674,7 +676,7 @@ def test_asking_to_revising(ship, tmp_path, monkeypatch):
     prompt_hook(ship, monkeypatch)
     runs.drain(ship["card"])  # the flush delivers the saved prompt: adhoc.deliver closes the note's wait card
     assert state_of(ship["card"]) == "revising"
-    assert states.name(states.facts(states.read(ship["card"], states.board())), 0)[1] == "session"
+    assert states.placed("revising", states.facts(states.read(ship["card"]))) == ("session", None)
     assert runs.wait_card(runs.run_dir(ship["card"])) is None and ship["board"]["cards"][wait] in ("done", "archived")
 
 
@@ -830,15 +832,6 @@ def test_recommend_while_asking_during_a_revision_is_refused(asking_revision_run
     assert state_of(asking_revision_run["card"]) == "asking"
 
 
-def test_each_known_move_has_an_issue_and_is_no_move_of_the_table():
-    from tests.state_known import MOVES_KNOWN
-
-    moves = {(a, b) for a, b, _ in states.MOVES}
-    for nodeid, (pair, issue) in MOVES_KNOWN.items():
-        assert isinstance(issue, int) and issue >= 1, nodeid
-        assert pair not in moves, (nodeid, pair)
-
-
 # -- release -------------------------------------------------------------------------------------------------------
 
 import time  # noqa: E402
@@ -944,9 +937,11 @@ def next_merge(p, monkeypatch):
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records, real_cards = status.records, status.cards
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    stored.make("t_fix", fix)
     monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
+    progress.mark_resolved("t_fix", time.time())  # its stored state must fit the records the release pass moves it on
     p["gh"].merge(2, "Fix it")
     release.releases()
     [req] = [r for r in decisions.for_run_card("t_fix", "question") if r["status"] == "open"]
@@ -1067,9 +1062,11 @@ def test_not_live_to_live(rship, tmp_path, monkeypatch):
     fix = {"repo": "o/r", "title": "Fix it", "launch": {"base": "main", "branch": "fix/it"}}
     real_records, real_cards = status.records, status.cards
     monkeypatch.setattr(status, "records", lambda: [*real_records(), ("t_fix", fix, None)])
+    stored.make("t_fix", fix)
     monkeypatch.setattr(status, "cards", lambda comments=True: [*real_cards(comments), {"id": "t_fix", "status": "done"}])
     progress.touch("t_fix", "launched")
     progress.touch("t_fix", "review", FIX)
+    progress.mark_resolved("t_fix", time.time())  # its stored state must fit the records the release pass moves it on
     rship["gh"].merge(2, "Fix it")
     release.releases()
     [req] = [r for r in decisions.for_run_card("t_fix", "question") if r["status"] == "open"]
@@ -1342,7 +1339,9 @@ def facts_in(name, request, tmp_path, monkeypatch):
     else:
         p = get("rship")
         releasing_run(p, tmp_path)
-    return states.facts(states.read(p["card"], states.board()))
+    facts = states.facts(states.read(p["card"]))
+    assert states.name_of(p["card"]) == name and states.fits(name, facts), (name, facts)
+    return facts
 
 
 def test_limited_lists_every_state_with_a_limit():
@@ -1355,8 +1354,8 @@ def test_a_run_is_stuck_at_its_state_s_limit_and_not_a_second_before(name, reque
     row = next(s for s in states.STATES if s["name"] == name)
     most = states.limit(row, facts)
     assert most is not None, (name, facts)
-    assert states.name(facts, most - 1) == (name, row["actor"], None)
-    assert states.name(facts, most) == (name, row["actor"], "stuck")
+    assert states.placed(name, facts, most - 1) == (row["actor"], None)
+    assert states.placed(name, facts, most) == (row["actor"], "stuck")
 
 
 @walks("any", "gone")
@@ -1365,6 +1364,18 @@ def test_any_to_gone_by_hand(br):
     core.kanban("archive", br["card"])  # the human archives the run card
     runs.flush()
     assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
+
+
+@walks("any", "gone")
+def test_any_to_gone_by_muster_archive(br):
+    import argparse
+
+    from muster import inbox
+
+    assert state_of(br["card"]) == "working"
+    assert inbox.archive(argparse.Namespace(card=br["card"])) == 0
+    assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
+    assert br["board"]["cards"][br["card"]] == "archived"
 
 
 def merged_outside(p):

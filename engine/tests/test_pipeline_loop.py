@@ -18,7 +18,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
-from tests import steps
+from tests import steps, stored
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone, fire  # noqa: F401 - fixtures
 
@@ -400,18 +400,12 @@ def test_a_fourth_failure_asks_the_human_once(pipe):
     assert len(requests(pipe)) == 1 and state(pipe)["seq"] == seq
 
 
-def old_run(p):
-    """The run as the old code wrote it, with no stored state: its moves run their effects unrecorded."""
-    with steps.lock(p["card"]):
-        runs.save_key(p["card"], "state", None)
-
-
 def test_a_request_left_by_an_old_crash_is_adopted(pipe):
     stuck(pipe)
     s = state(pipe)
-    rid, s["request"] = s["request"], None  # the old code died between the request and this save
+    rid, s["request"] = s["request"], None  # a crash between the request and this save
     steps.save(pipe["card"], s)
-    old_run(pipe)
+    stored.put(pipe["card"], "working")
     advance(pipe)
     assert [r["id"] for r in requests(pipe)] == [rid] and state(pipe)["request"] == rid
 
@@ -697,7 +691,7 @@ def test_a_stop_never_adopts_an_answered_request(pipe):
     s = state(pipe)
     s["request"] = None  # an older stop's answer left behind
     steps.save(pipe["card"], s)
-    old_run(pipe)
+    stored.put(pipe["card"], "working")
     with launcher.launch_lock(runs.run_dir(pipe["card"])):
         pipeline.stop(run(pipe), state(pipe), "something else")
     new = state(pipe)["request"]
