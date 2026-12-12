@@ -49,3 +49,10 @@ exec bash scripts/test-engine.sh -c pyproject.toml --rootdir "$here" --confcutdi
 ## A note from the run's orchestrator
 
 Keep the report's warning in the plan. `advance` has two callers with no tap: a `by-itself` release (through `move`) and the roll back (`revert_release`, engine/muster/release.py:1773). In `revert_release` any Refused calls `stuck`, so a CI run that still goes must not raise a plain Refused there. On those two paths, wait for the next pass while CI still runs, and end the roll back's wait after DEPLOY_WAIT. A tap is refused at once with 'CI still runs on <sha>'. A failed or cancelled run refuses on every path. No run still refuses. Reuse RUNS and PASSED. Test both no-tap paths with a run that still goes.
+
+## Deviations
+
+- T1 commit 124f82e — deviation: none — not fixed: p3 notes in the pull request comment "Task 1: notes from the review, not fixed"
+- T2 commit 8d9df6f — deviation: none — not fixed: none
+- T3 commit b217d43 — deviation: 1 fix round after a failed check or a review finding — not fixed: none
+- T4 commit 017b01b — deviation: none — not fixed: p3 notes in the pull request comment "Task 4: notes from the review, not fixed"
