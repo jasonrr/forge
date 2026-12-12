@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import cards, config, conversation, core
+from muster import cards, config, conversation, core, files_backend
 
 
 @pytest.fixture(autouse=True)
@@ -64,6 +64,35 @@ def test_a_card_that_does_not_read_back_as_ended_raises(monkeypatch):
     monkeypatch.setattr(core, "kanban", lambda verb, *a: "" if verb == "block" else kanban(verb, *a))
     with pytest.raises(core.CommandError, match="k: card t_.* read back ready, wanted blocked"):
         post()
+
+
+def titles():
+    return [rec["title"] for rec in files_backend.cards(config.settings["board"])]
+
+
+@pytest.mark.parametrize("known", [True, False])
+def test_drop_archives_the_card_its_key_posted(known):
+    card, _ = post()
+    assert cards.drop("k", card if known else None) == card
+    assert cards.status(card) == "archived" and titles() == ["Title"]  # no second card
+    assert cards.drop("k", card) == card and titles() == ["Title"]  # a repeat with the id does nothing
+
+
+def test_drop_by_key_finds_a_card_whose_post_stopped_after_the_create(monkeypatch):
+    def dies(card, run_card=None):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(core, "subscribe", dies)
+    with pytest.raises(KeyboardInterrupt):
+        post()
+    card = cards.drop("k")
+    assert cards.status(card) == "archived" and titles() == ["Title"]
+
+
+def test_drop_by_key_with_no_card_leaves_none_open_and_tells_nobody():
+    """The caller stopped after it saved the key and before the post: only `create` looks a key up, so one is made."""
+    card = cards.drop("k")
+    assert cards.status(card) == "archived" and titles() == ["Ended notice"] and subs(card) == []
 
 
 @pytest.mark.parametrize("purpose, fields, thread", [
