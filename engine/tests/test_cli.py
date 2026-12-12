@@ -30,7 +30,6 @@ def parse(argv):
         ["recover", "c1", "--adopt"],
         ["hook", "notification"],
         ["hook", "done", "https://github.com/o/r/pull/1"],
-        ["hook", "duplicate", "494", "same"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--brief", "b"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--plan", "p"],
         ["launch", "--cwd", ".", "--branch", "feat/x", "--title", "t", "--design", "d.md"],
@@ -77,8 +76,7 @@ def test_main_config_error(monkeypatch, argv, module, expected):
     assert cli.main(parse(argv), StubCtx()) == expected
 
 
-@pytest.mark.parametrize("argv, expected", [(["hook", "notification"], 0), (["hook", "done"], 1),
-                                            (["hook", "duplicate", "494", "different"], 1)])
+@pytest.mark.parametrize("argv, expected", [(["hook", "notification"], 0), (["hook", "done"], 1)])
 def test_main_hook_bug_never_fails_the_agent_but_done_says_so(monkeypatch, argv, expected):
     def boom(args):
         raise AttributeError("bug")
@@ -232,9 +230,3 @@ def test_launch_takes_an_agent_kind_for_one_run():
     assert parse([*base, "--agent", "omp"]).agent == "omp"
     with pytest.raises(SystemExit):
         parse([*base, "--agent", "gemini"])
-
-
-def test_hook_duplicate_takes_only_same_or_different():
-    assert parse(["hook", "duplicate", "494", "different"]).verdict == "different"
-    with pytest.raises(SystemExit):
-        parse(["hook", "duplicate", "494", "maybe"])

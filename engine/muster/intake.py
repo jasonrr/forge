@@ -313,12 +313,40 @@ def waiting(card):
     return bool(rec and rec.get("cue")) and launcher.card_status(rec["cue"]) != "ready"
 
 
+def records():
+    """card -> {repo, issue, event, resolution, retired} from every launch and hold record."""
+    found = {}
+    for name in ("launch.json", "held.json"):
+        for file in core.intake_dir().glob(f"*/{name}"):
+            try:
+                rec = json.loads(file.read_text())
+            except (OSError, ValueError):
+                continue
+            if isinstance(rec, dict):
+                merged = found.setdefault(file.parent.name, {})
+                merged.update({k: rec[k] for k in ("repo", "issue", "event", "resolution", "retired") if rec.get(k)})
+    return found
+
+
+def resolved(repo, number, event_id):
+    """True when this approval event was already ended: a hold closed, or a run retired by cleanup.
+    Hermes's idempotency returns only a non-archived card, so without this a reopen would make a new card."""
+    return any((rec.get("repo"), rec.get("issue"), rec.get("event")) == (repo, number, event_id)
+               and ((rec.get("resolution") or {}).get("state") == "closed" or rec.get("retired"))
+               for rec in records().values())
+
+
+def archive(card):
+    from . import events
+
+    if card and events.status(card) != "archived":
+        core.kanban("archive", card)
+
+
 def close_needed(file, rec):
     """Archive a "design needed" record's cue card and issue card, and remove the record."""
-    from . import hold
-
-    hold.archive(rec.get("cue"))
-    hold.archive(rec["card"])
+    archive(rec.get("cue"))
+    archive(rec["card"])
     file.unlink()
 
 
@@ -433,13 +461,6 @@ def recover(args):
         if getattr(args, "state", None):
             print(f"muster recover: {args.card}: --state needs a run with a stored state", file=sys.stderr)
             return 1
-        from . import hold
-        if hold.path(args.card).is_file() and not (core.intake_dir() / args.card / "launch.json").is_file():
-            try:
-                return hold.release(args.card)
-            except (hold.FAILURES) as error:
-                print(f"recover {args.card}: {' '.join(str(error).split())}", file=sys.stderr)
-                return 1
         return recover_card(args.card, args.resend, args.adopt)
 
 
@@ -501,14 +522,12 @@ def recover_card(card, resend=False, adopt=False):
 
 def intake(repo, dry=False):
     """One card and one pane per newly approved open issue in one repository; an automatic approval soon after
-    another is held instead (muster.hold). True if anything failed."""
-    from . import hold
-
+    True if anything failed."""
     clone = config.repos()[repo][0]
     if not (clone / ".git").exists():
         print(f"{repo}: skipped, clone {clone} has no .git")
         return False
-    failed = hold.sweep(repo, dry)
+    failed = False
     label = config.settings["label"]
     # REST, not `gh issue list`: that one is GraphQL, whose quota is far smaller.
     # The REST issues endpoint also returns pull requests; those carry `pull_request`.
@@ -538,7 +557,7 @@ def intake(repo, dry=False):
                 print(f"{repo}#{number} skipped: newest {label} label is not {config.settings['approver_login']}'s "
                       f"and no auto_approvers entry approves it")
                 continue
-            if hold.resolved(repo, number, event["id"]):
+            if resolved(repo, number, event["id"]):
                 print(f"{repo}#{number} skipped: approval event {event['id']} already resolved; a new label event "
                       f"is needed")
                 continue
@@ -548,10 +567,6 @@ def intake(repo, dry=False):
                 continue
             if (busy := issue_run(repo, number)):
                 print(f"{repo}#{number} skipped: run {busy} already works on it")
-                continue
-            if dry and auto and hold.live(repo):
-                print(f"{repo}#{number} would judge against "
-                      + ", ".join(f"#{c['issue']}" for c in hold.live(repo)))
                 continue
             if dry and sandboxed():
                 print(f"{repo}#{number} would {'start a bug run' if auto or is_bug(issue) else 'ask for a design'}"
@@ -565,32 +580,13 @@ def intake(repo, dry=False):
             task = json.loads(core.kanban(*card_argv(repo, issue, event, auto)[4:]))
             # The create is idempotent: an existing card comes back with its old created_at,
             # and only a card made just now gets a pane.
-            # ...unless a tick was killed between that create and launch()'s first save.
-            if hold.path(task["id"]).is_file():
-                continue  # hold.sweep owns it
             if task["created_at"] < before and (task.get("status") != "ready"
                                                 or (core.intake_dir() / task["id"] / "launch.json").is_file()
                                                 or waiting(task["id"])
                                                 or (config.data_dir() / "runs" / task["id"] / "run.json").is_file()):
                 print(f"{repo}#{number} task {task['id']} ({task.get('status')}) card exists")
                 continue
-            unjudged = None
-            cands = hold.live(repo, task["id"]) if auto else []
-            if cands:
-                try:
-                    duplicate, reason = hold.judge(repo, issue, cands)
-                except hold.Unjudged as why:
-                    duplicate, unjudged = None, str(why)
-                if duplicate is not None:
-                    cand = next(c for c in cands if c["issue"] == duplicate)
-                    hold.hold(repo, issue, task["id"], event, auto, cand, reason)
-                    print(f"{repo}#{number} task {task['id']} held: possible duplicate of #{duplicate}")
-                    continue
             launched = start_issue(repo, issue, task["id"], event, auto)
-            if unjudged:  # launched as before; the card says why it was not judged
-                print(f"{repo}#{number}: dedupe check failed: {unjudged}")
-                with contextlib.suppress(core.CommandError, OSError):
-                    core.kanban("comment", task["id"], f"dedupe check failed: {unjudged}; launched without it")
             if launched is None:
                 failed = True
                 continue

@@ -1352,3 +1352,12 @@ def test_a_timeout_returns_even_when_a_grandchild_left_the_group(tmp_path):
                     pass
                 break
             time.sleep(0.1)
+
+
+def test_an_old_record_still_ends_its_approval_event(tmp_path, monkeypatch):
+    """Data on disk: a retired run's record says its approval event ended, so a tick never starts that issue again."""
+    fake_world(tmp_path, [])
+    core.save_json(core.intake_dir() / "t_old" / "launch.json",
+                   {"repo": REPO, "issue": 397, "event": 407, "retired": {"at": 1}})
+    assert intake.resolved(REPO, 397, 407) is True
+    assert intake.resolved(REPO, 397, 408) is False

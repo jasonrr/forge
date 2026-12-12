@@ -15,6 +15,7 @@ import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
+import muster.intake as intake
 import muster.runs as runs
 from tests import steps
 
@@ -1424,8 +1425,7 @@ def test_an_issue_closed_as_not_planned_or_duplicate_retires_the_run_then_remove
     assert retired["reason"] == reason
     window(world)  # a second quiet window under the archived gate
     assert len(removes(world)) == 1 and len(world.cards["t_1"]["comments"]) == 1
-    from muster import hold
-    assert hold.resolved(REPO, 15, 7)  # a reopen with the same approval never relaunches
+    assert intake.resolved(REPO, 15, 7)  # a reopen with the same approval never relaunches
 
 
 @pytest.mark.parametrize("case", ["completed", "open-pr", "open-issue"])
@@ -1505,8 +1505,7 @@ def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc, state):
     assert comment.startswith(f"retired {run_card}:") and world.path in comment and "branch kept" in comment
     assert tick(world, 5) == 0 and len(world.cards[run_card]["comments"]) == 1
     if not adhoc:
-        from muster import hold
-        assert hold.resolved(REPO, 15, 7)  # a reopen with the same approval never relaunches
+        assert intake.resolved(REPO, 15, 7)  # a reopen with the same approval never relaunches
 
 
 def test_a_never_launched_run_with_no_reference_is_kept_silently(world, capsys):

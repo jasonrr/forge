@@ -110,7 +110,7 @@ def test_a_card_about_no_run_goes_to_the_main_chat():
     assert subs(post(run_card=None)[0]) == [("notify+wake", None)]
 
 
-@pytest.mark.parametrize("module", ["cards", "events", "decisions", "intake", "hold", "cleanup", "release",
+@pytest.mark.parametrize("module", ["cards", "events", "decisions", "intake", "cleanup", "release",
                                     "conflicts", "states"])
 def test_each_module_imports_first_with_no_cycle(module):
     subprocess.run([sys.executable, "-c", f"import muster.{module}"], cwd=Path(__file__).parents[1], check=True)

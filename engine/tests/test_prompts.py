@@ -7,12 +7,11 @@ import os
 import re
 import shutil
 import subprocess
-import types
 from pathlib import Path
 
 import pytest
 
-from muster import adhoc, cleanup, config, core, decisions, hold, intake, launcher, pipeline, runs
+from muster import adhoc, cleanup, config, core, decisions, intake, launcher, pipeline, runs
 
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
@@ -52,19 +51,6 @@ def render(monkeypatch):
     decisions._design({"id": "d2", "proposal": proposal, "answer": {"action": "send-back"}, "feedback": NASTY}, "boot")
     decisions._design({"id": "d3", "proposal": proposal, "answer": {"text": "more `x` {y}"}, "feedback": NASTY}, "boot")
     out["design-approve"], out["design-revise"], out["design-revise-typed"] = (r["intent"]["reply"] for r in replies)
-    rec = {"repo": repo, "issue": 9, "candidates": [{"issue": 5, "card": "t_5"}], "reason": NASTY,
-           "card": "t_{h}", "event": "e$1"}
-    out["duplicate-report"] = hold.wire(rec)
-    calls = []
-
-    def complete_structured(**kw):
-        calls.append(kw)
-        return types.SimpleNamespace(parsed={"duplicate_of": None, "reason": "no"})
-
-    monkeypatch.setattr(hold, "CTX", types.SimpleNamespace(llm=types.SimpleNamespace(complete_structured=complete_structured)))
-    hold.judge(repo, {"number": 9, "title": NASTY, "body": NASTY}, [])
-    out["duplicate-classifier"] = calls[0]["instructions"]
-    out["duplicate-classifier-input"] = calls[0]["input"][0]["text"]
     out["design-review-cue"] = core.REVIEW_CUE
     out["design-needed-cue"] = config.prompt("design-needed-cue", repo="o/r{x}$y", number=7)
     out["cleanup-warning-cue"] = cleanup.ASK_LINE
@@ -197,8 +183,6 @@ def test_muster_cli_names_the_command_for_each_mode(standalone_home, monkeypatch
 def test_the_standalone_briefs_tell_the_agent_to_run_muster(standalone_home, monkeypatch):
     monkeypatch.setattr(config, "standalone", True)
     texts = [intake.brief("o/r", 1, True), adhoc.footer({"card": "t_1", "repo": "o/r", "branch": "feat/a", "base": "main"}),
-             hold.wire({"repo": "o/r", "issue": 9, "candidates": [{"issue": 5, "card": "t_5"}], "reason": "r",
-                        "card": "t_h", "event": "e1"}),
              decisions.wire_text({"origin": None, "id": "r1", "cycle": 1, "pr": "https://github.com/o/r/pull/1"},
                                  {"kind": "issue"}, "text")]
     for text in texts:

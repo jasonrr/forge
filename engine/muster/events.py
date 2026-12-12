@@ -458,32 +458,11 @@ def log(line):
     core.log("events", line)
 
 
-AGENT_RUN = ("done", "propose", "duplicate")  # run by the pane agent from its shell, never by Claude's hooks
-
-
-def duplicate(link, number, verdict):
-    """`hook duplicate <n> same|different`: this run's agent evaluated a held report muster sent it (muster.hold)."""
-    from . import hold  # hold imports events
-
-    if not (number or "").isdigit() or verdict not in ("same", "different") or link.get("issue") is None:
-        print(f"usage: {config.muster_name()} hook duplicate <issue number> same|different (from an issue run's worktree)",
-              file=sys.stderr)
-        return 2
-    try:
-        print(hold.record_verdict(link, int(number), verdict))
-        return 0
-    except (core.LaunchError, core.CommandError, OSError, ValueError, KeyError, TypeError) as caught:
-        line = f"duplicate {number} {verdict}: {' '.join(str(caught).split())}"
-        log(line)
-        print(line, file=sys.stderr)
-        return 1
+AGENT_RUN = ("done", "propose")  # run by the pane agent from its shell, never by Claude's hooks
 
 
 def hook(args):
     if args.card:
-        if args.event == "duplicate":
-            print("hook duplicate: run it from the issue run's worktree, without --card", file=sys.stderr)
-            return 1
         from . import adhoc  # lazy: adhoc imports events at the top of the module
         return adhoc.hook(args)
     event = args.event
@@ -538,8 +517,6 @@ def hook(args):
         return 0  # evidence only (progress.hooked)
     if event == "stop":
         return 0  # fires at every turn end; an issue run has nothing else to do with it
-    if event == "duplicate":
-        return duplicate(link, args.url, getattr(args, "verdict", None))
     if event == "propose":
         return propose(link["card"], args.url, git_dir=str(git_dir), link=link)
     if event == "permission":  # before the gate and the outbox: it waits, and prints only a decision
