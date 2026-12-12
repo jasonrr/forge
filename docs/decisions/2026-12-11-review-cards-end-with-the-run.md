@@ -63,3 +63,12 @@ echo "BUG: the faults above are still there"; exit 1
 ## A note from the run's orchestrator
 
 Keep it small: use the existing archive call, `status.cards` and the effects in `states.move`. Add no new dependency, record or state. (1) A review key can end in `:<cycle>` (`engine/muster/decisions.py:298`, `again`). Compare only the commit part, so the current review card is not archived by mistake. (2) `states.move` returns early for a run with no stored state. Make sure the review cards of those runs end too. (3) For #408, end the old request first only where the saved move retries the new card. Keep today's order for a run with no stored state. (4) For #437, change only the advice that is shown, in Home, Slack and the status line. Do not change the saved `recommended` value. (5) For #409, also check a run stored as `asking` whose new commit already has a review card. The debugger did not test it. (6) Add tests for each fault, and a walk that drives each changed move through the real code, in the same pull request.
+
+## Deviations
+
+- T1 commit 34e4ca7 — deviation: none — not fixed: none
+- T2 commit 3d04b10 — deviation: none — not fixed: none
+- T3 commit 1ac3b0e — deviation: 1 fix round after a failed check or a review finding — not fixed: none
+- T4 commit 1ed0c1b — deviation: none — not fixed: none
+- T5 commit 3d85ca0 — deviation: none — not fixed: p3 notes in the pull request comment "Task 5: notes from the review, not fixed"
+- T6 commit adaa685 — deviation: none — not fixed: none
