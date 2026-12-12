@@ -53,6 +53,7 @@ class FakeGh:
         self.runs, self.check = {}, 0  # deploy runs by commit; the live check's exit status, or what it raises
         self.runs_error = None  # what `gh run list` fails with
         self.untested = set()  # commits a push to main started no run for (a [skip ci] commit)
+        self.ci = {}  # the CI runs of a commit of main, while main is not the deploy branch; one that passed if not here
         self.log = ""  # what `gh run view --log-failed` prints
         self.revert_fails = False  # `git revert` raises CommandError
         self.merge_fails = False  # `gh pr merge` raises CommandError
@@ -136,12 +137,10 @@ class FakeGh:
             return ""
         if argv[:3] == ["gh", "run", "list"]:
             sha, branch = argv[argv.index("--commit") + 1], argv[argv.index("--branch") + 1]
-            if argv[-1] == "databaseId":  # release.tested: did any run test this commit of main
-                assert argv == ["gh", "run", "list", "-R", "o/r", "--commit", sha, "--branch", "main", "--event",
-                                "push", "--json", "databaseId"], argv
-                return "[]" if sha in self.untested else '[{"databaseId": 99}]'
             assert argv == ["gh", "run", "list", "-R", "o/r", "--commit", sha, "--branch", branch, "--event", "push",
                             "--json", "databaseId,status,conclusion,url,workflowName"], argv
+            if branch == "main" and config.repo_value("deploy_branch", "o/r") != "main":  # release.tested: its CI runs
+                return json.dumps([] if sha in self.untested else self.ci.get(sha, [deploy_run(n=99)]))
             if self.runs_error:
                 raise core.CommandError(self.runs_error)
             return json.dumps(self.runs.get(sha, []))
@@ -1028,6 +1027,30 @@ def test_a_commit_no_ci_run_tested_is_never_released(shipped):
             "none). production is unchanged." in standing_text())
 
 
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled", "timed_out"])
+def test_release_now_is_refused_when_the_commits_ci_run_did_not_pass(shipped, conclusion):
+    """Issue #379. A second run that passed, or one that still goes, does not hide the one that did not pass."""
+    rid = merged_and_asked(shipped, "t_1", 7)
+    shipped.ci["c7"] = [deploy_run("in_progress", "", n=3), deploy_run(n=2), deploy_run(conclusion=conclusion)]
+    answer(rid, release.NOW)
+    release.releases()
+    assert patches(shipped) == [] and (changes()[7]["state"], changes()[7]["decision"]) == ("held", None)
+    assert (f"The last release was refused: CI did not pass on c7 (the workflow deploy ended with: {conclusion}, "
+            "https://github.com/o/r/actions/runs/1). production is unchanged." in standing_text())
+    shipped.ci["c7"] = [deploy_run(), deploy_run(conclusion="skipped", n=2)]  # run again on GitHub, and it passed
+    answer(release.load("o/r")["standing"], release.NOW)
+    release.releases()
+    assert [argv for argv, _ in patches(shipped)] == [patch_to("c7")] and changes()[7]["state"] == "deploying"
+
+
+def test_a_release_by_itself_is_refused_when_the_commits_ci_run_failed(shipped):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    shipped.ci["c7"] = [deploy_run(conclusion="failure")]
+    merged_and_asked(shipped, "t_1", 7)
+    assert patches(shipped) == [] and changes()[7]["state"] == "held"
+    assert "CI did not pass on c7 (the workflow deploy ended with: failure, " in standing_text()
+
+
 def test_a_change_already_on_the_deploy_branch_is_not_moved_again(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
     shipped.branches["production"] = ["c0", "c7", "c9"]
@@ -1806,7 +1829,7 @@ def test_a_deploy_is_followed_on_the_branch_it_was_released_to(deploying, releas
     deploying.runs["c7"] = [deploy_run()]
     release.deploys()
     [branch] = [argv[argv.index("--branch") + 1] for argv, _ in deploying.calls
-                if argv[:3] == ["gh", "run", "list"] and argv[-1] != "databaseId"]  # the deploy runs, not the CI run
+                if argv[:3] == ["gh", "run", "list"] and "main" not in argv]  # the deploy runs, not the CI run
     [(_, env)] = live_checks(deploying)
     assert (branch, env["LIVE_BRANCH"]) == ("production", "production")
     [(_, _, line)] = deploying.told
@@ -2317,6 +2340,23 @@ def test_the_revert_waits_for_its_checks_and_stops_on_a_red_one(deploying, not_l
     release.rollbacks()
     assert deploy()["state"] == "stuck" and merge_calls(deploying) == []
     assert deploy()["revert"]["why"] == "The roll back was not merged: its checks did not pass within 60 minutes"
+
+
+def merged_revert(deploying, not_live, run):
+    """The roll back's pull request is merged as r90, whose CI run on main is `run`; its release was tried once."""
+    reverting(deploying, not_live)
+    deploying.ci["r90"] = [run]
+    for _ in range(3):  # merge it, read it merged, release it
+        release.rollbacks()
+    assert deploy()["revert"]["step"] == "merged" and patch_to("r90") not in [argv for argv, _ in patches(deploying)]
+
+
+@pytest.mark.parametrize("conclusion", ["failure", "cancelled"])
+def test_a_merged_revert_whose_ci_run_did_not_pass_stops(deploying, not_live, conclusion):
+    merged_revert(deploying, not_live, deploy_run(conclusion=conclusion))
+    assert deploy()["state"] == "stuck"
+    assert deploy()["revert"]["why"] == ("The roll back was merged and not released: CI did not pass on r90 (the "
+                                         f"workflow deploy ended with: {conclusion}, {deploy_run()['url']})")
 
 
 def test_a_revert_that_does_not_apply_stops_and_removes_its_worktree(deploying, not_live):

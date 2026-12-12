@@ -668,15 +668,22 @@ class Refused(Exception):
     """Why a release did not move the deploy branch, in words a person reads."""
 
 
-# run state: merged -> releasing (muster/states.py); this checks a run exists, not that it passed, issue #379
+# run state: merged -> releasing (muster/states.py): the commit's CI run passed
 def tested(repo, base, sha):
-    """True when a push to `base` started a run for `sha`. A commit with [skip ci] in its message starts none (issue
-    280). Refused(why) when GitHub's runs cannot be read."""
+    """Refused(why) when a run that a push to `base` started for `sha` did not pass, or there is none. A commit with
+    [skip ci] in its message starts none (issue 280). A run GitHub runs again keeps its number and gives its newest
+    result, so it can pass later."""
     try:
-        return bool(json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", sha, "--branch", base, "--event",
-                                         "push", "--json", "databaseId"], env=decisions.human_gh_env())))
+        found = json.loads(core.run(["gh", "run", "list", "-R", repo, "--commit", sha, "--branch", base, "--event",
+                                     "push", "--json", RUNS], env=decisions.human_gh_env()))
     except (core.CommandError, ValueError) as error:
         raise Refused(f"GitHub's runs for {sha[:7]} on {base} could not be read ({adhoc.last_line(error)})") from error
+    if not found:
+        raise Refused(f"no CI run tested {sha[:7]} on {base} (a commit with [skip ci] in its message starts none)")
+    broke = next((r for r in found if r["status"] == "completed" and r["conclusion"] not in PASSED), None)
+    if broke:
+        raise Refused(f"CI did not pass on {sha[:7]} (the workflow {broke['workflowName']} ended with: "
+                      f"{broke['conclusion']}, {broke['url']})")
 
 
 def advance(repo, rec, sha):
@@ -699,8 +706,7 @@ def advance(repo, rec, sha):
         return (rec.get("moving") or {}).get("commits") or [sha], tip
     if status != "ahead":
         raise Refused(f"{branch} has commits {base} does not")
-    if not tested(repo, base, sha):  # as scripts/publish.sh stops: the live check alone must not judge it
-        raise Refused(f"no CI run tested {sha[:7]} on {base} (a commit with [skip ci] in its message starts none)")
+    tested(repo, base, sha)  # as scripts/publish.sh stops: the live check alone must not judge it
     rec["moving"] = {"sha": sha, "commits": [c["sha"] for c in commits]}
     save(rec)
     tip = sha
