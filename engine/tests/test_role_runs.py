@@ -20,6 +20,7 @@ import muster.decisions as decisions
 import muster.multiplexers as multiplexers
 import muster.multiplexers.herdr as herdr
 import muster.omp as omp
+import muster.progress as progress
 import muster.publish as publish
 import muster.roles as roles
 import muster.runs as runs
@@ -347,7 +348,9 @@ def stop_a_revision(board, monkeypatch, nudge):
     """A revision whose agent stays stopped on a failing check: nudge names the send-back, None asks the human."""
     printing(monkeypatch, "echo '1 failed, 3 passed'; exit 1")
     board["cards"][CARD] = "done"
-    stored.put(CARD, "finished")
+    stored.put(CARD, "revising")
+    progress.touch(CARD, "launched")  # makes the activity folder
+    progress.touch(CARD, "revision")  # a send-back reached the agent
     runs.enqueue(CARD, "stalled", "the revision's agent is idle", nudge=nudge, again=False)
     runs.drain(CARD)
 

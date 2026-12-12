@@ -489,6 +489,7 @@ def test_a_copy_that_could_not_be_saved_stays_until_the_next_try(w, monkeypatch)
     monkeypatch.setattr(publish, "set_aside", save)
     keys, card = w["board"]["keys"], run["card"]
     w["board"]["cards"][card] = "archived"
+    stored.put(card, "gone")
     keys["old"] = keys.pop(next(k for k, v in keys.items() if v == card))  # an archived card's key makes a new card
     look()
     [patch] = runs.run_dir(card).glob("discarded-*.patch")

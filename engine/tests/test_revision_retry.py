@@ -95,6 +95,7 @@ def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, 
 def blocked_revision(board, coder, monkeypatch, **more):
     board["prs"] = [PR]
     flush_stop(monkeypatch)  # the run card is done now
+    sent_back(CARD, "old")
     core.save_json(coder["dir"] / "run.json", {**runs.load(CARD), **more})  # a pipeline's own stop is the flush's
     (coder["tree"] / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
@@ -110,7 +111,7 @@ def test_a_block_cleared_with_no_prompt_closes_its_wait_card(board, coder, monke
 
 def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait_card(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch, pipeline="bug")
-    fire(monkeypatch, "prompt")
+    fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
     runs.drain(CARD)
     assert review_cards(board)["t_wait1"] == "archived" and runs.wait_card(coder["dir"]) is None
 
@@ -308,7 +309,6 @@ def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeyp
 
 def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch)
-    sent_back(CARD, "old")
     board["agent"], board["cursor"] = "idle", 99
     closed_then_flushed(board)
     assert board["cards"]["t_wait1"] == "blocked" and review_cards(board)["t_wait2"] == "done"

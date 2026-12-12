@@ -545,29 +545,39 @@ def card_status(card):
 
 
 def recoverable(card):
-    """The run card's status, if a recover may relaunch it: ready, or blocked by a launch failure.
+    """How the run stands, if a recover may relaunch it: active, or blocked by a launch failure.
     A needs_input block is a session that ended after its launch, not a launch to resume."""
-    status = card_status(card)
-    if status == "ready" or (status == "blocked" and block_kind(card) == "capability"):
-        return status
-    raise LaunchFailure("refused", f"card {card} is {status}" + (f" ({block_kind(card)})" if status == "blocked" else "")
-                        + "; only a ready card or one blocked by a launch failure is recovered")
+    standing = states.standing(card)
+    kind = (states.blocked(card) or {}).get("kind")
+    if standing == "active" or (standing == "blocked" and kind == "capability"):
+        return standing
+    raise LaunchFailure("refused", f"run {card} is {standing}" + (f" ({kind})" if standing == "blocked" else "")
+                        + "; only a run at work or one blocked by a launch failure is recovered")
 
 
 def report_failure(card, step, error):
-    """Tell the human once. A ready card blocks (capability: setup trouble). A card already blocked gets a comment:
-    hermes routes a second same-kind block after an unblock to triage, a dead end (test_kanban_contract.py)."""
+    """Tell the human once. A run in launching moves to launch-failed. Another active run is blocked (capability:
+    setup trouble). A run already blocked keeps its block with the new text; an ended one gets the comment alone. A
+    card with no Sandboxed run (an intake record's) is blocked or commented on as before."""
     text = trouble(step, error)
-    try:
-        status = card_status(card)
-    except (core.CommandError, ValueError, KeyError, TypeError):
-        status = "ready"  # unreadable: try the block; hermes itself refuses a card that is not ready
-    if status == "ready":
-        if (states.stored(card) or {}).get("name") == "launching":
-            states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_card"])
-        else:
+    standing = states.standing(card)
+    if standing is None:  # an intake record's card: part 2 of this change
+        try:
+            status = card_status(card)
+        except (core.CommandError, ValueError, KeyError, TypeError):
+            status = "ready"  # unreadable: try the block; hermes itself refuses a card that is not ready
+        if status == "ready":
             core.kanban("block", "--kind", "capability", card, text)
+        else:
+            core.kanban("comment", card, "Recovery failed again. " + text)
+    elif states.name_of(card) == "launching":
+        states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_card"])
+    elif standing == "active":
+        states.block(card, {"kind": "capability", "text": text})
+        core.kanban("block", "--kind", "capability", card, text)
     else:
+        if standing == "blocked":
+            states.block(card, {**(states.blocked(card) or {"kind": "capability"}), "text": "Recovery failed again. " + text})
         core.kanban("comment", card, "Recovery failed again. " + text)
 
 

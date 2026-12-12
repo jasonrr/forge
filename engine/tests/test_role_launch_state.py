@@ -37,5 +37,5 @@ def test_recover_refuses_a_role_run_whose_session_ended_and_it_stays_asking(boar
     runs.drain(CARD)
     assert states.stored(CARD)["name"] == "asking" and board["cards"][CARD] == "blocked"
     assert recover(CARD, resend=True) == 1  # a needs_input block is a session that ended, not a launch to resume
-    assert "only a ready card or one blocked by a launch failure" in capsys.readouterr().err
+    assert "only a run at work or one blocked by a launch failure" in capsys.readouterr().err
     assert states.stored(CARD)["name"] == "asking" and board["cards"][CARD] == "blocked"

@@ -310,7 +310,7 @@ def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
 def test_crash_restart_a_saved_event_survives_a_kanban_outage(board, run1, monkeypatch):
     board["down"] = True
     told(monkeypatch, "notification", message="Claude needs your permission")
-    assert len(files(run1, "outbox")) == 1 and calls(board, "create") == []
+    assert len(files(run1, "outbox")) == 1 and board["cards"] == {CARD: "ready"}
     board["down"] = False
     runs.drain(CARD)  # a fresh process: everything it needs is on disk
     assert board["cards"]["t_wait1"] == "blocked" and files(run1, "outbox") == []
@@ -484,6 +484,7 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
     else:
         board["cards"][CARD] = "blocked"
         stored.put(CARD, "asking")
+        stored.block(CARD)
     runs.flush()
     reads = [c for c in board["calls"] if c[:1] == ["gh"]]  # an open wait's pull request is read (adhoc.end_wait)
     assert files(run1, "outbox") == [] and len(reads) == (setup == "open-wait")
@@ -710,7 +711,7 @@ def test_a_second_launch_on_the_same_branch_is_refused(board, clone, srt):
     launch(clone)
     board["created_at"]["t_wait1"] = 0
     board["calls"].clear()
-    with pytest.raises(core.LaunchError, match="already has run t_wait1"):
+    with pytest.raises(core.LaunchError, match=r"already has run t_wait1 \(active\)"):
         launch(clone)
     assert [c for c in board["calls"] if c[:1] == ["herdr"]] == []
 
@@ -894,8 +895,9 @@ def test_recover_refuses_while_another_recover_holds_the_run(board, clone, srt, 
 def test_recover_refuses_a_session_that_ended_after_its_launch(board, run1, capsys):
     core.kanban("block", "--kind", "needs_input", CARD, "The agent's session ended")
     stored.put(CARD, "asking")
+    stored.block(CARD, "needs_input", "The agent's session ended")
     assert recover(CARD) == 1
-    assert "only a ready card or one blocked by a launch failure" in capsys.readouterr().err
+    assert "only a run at work or one blocked by a launch failure" in capsys.readouterr().err
 
 
 def test_the_same_branch_in_two_repos_launches_two_agents(board, clone, srt):
@@ -1028,9 +1030,13 @@ import muster.decisions as decisions  # noqa: E402
 
 
 def sent_back(run_card, head, cycle=1, build=None):
-    """A delivered send-back (a feedback request done with "Sent ✓") that reviewed `head`."""
+    """A delivered send-back (a feedback request done with "Sent ✓") that reviewed `head`: a revision is due."""
     rid = decisions.create("feedback", run_card, head=head, cycle=cycle)["id"]
     decisions.transition(rid, ("open",), "done", outcome="Sent ✓")
+    progress.touch(run_card, "launched")  # makes the activity folder
+    progress.touch(run_card, "revision")
+    if states.name_of(run_card) in ("finished", "recommended"):
+        stored.put(run_card, "revising")
     return rid
 
 
@@ -1038,7 +1044,7 @@ def sent_back(run_card, head, cycle=1, build=None):
 def revised(board, run1, tmp_path):
     """A done coder run whose worktree exists, its first review at head 'old', and its PR pushed at 'abc'."""
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path)})
-    stored.put(CARD, "finished")
+    stored.put(CARD, "revising")
     board["cards"][CARD] = "done"
     board["prs"] = [PR]
     sent_back(CARD, "old")
@@ -1071,8 +1077,9 @@ def test_the_same_head_never_notifies_twice(revised, monkeypatch):
     for _ in range(3):
         told(monkeypatch, "stop")
         runs.flush()
-    assert len(calls(revised, "create")) == 3 and len(calls(revised, "complete")) == 1
-    assert review_cards(revised) == {"t_wait1": "done"}
+    # the move to finished posts the card, and each later post finds it by its key
+    assert {c[c.index("--idempotency-key") + 1] for c in calls(revised, "create")} == {f"review:{CARD}:abc"}
+    assert len(calls(revised, "complete")) == 1 and review_cards(revised) == {"t_wait1": "done"}
 
 
 def test_a_repeated_stop_keeps_the_recommendation_for_the_current_head(revised, monkeypatch):
@@ -1088,8 +1095,8 @@ def test_a_card_left_ready_by_a_killed_hook_is_finished_once(revised, monkeypatc
     revised["fail"]["complete"] = 1
     told(monkeypatch, "stop")
     assert review_cards(revised) == {"t_wait1": "ready"}
-    runs.drain(CARD)
-    runs.drain(CARD)
+    runs.flush()  # finishes the move to finished that the failed card cut off
+    runs.flush()
     assert review_cards(revised) == {"t_wait1": "done"} and len(calls(revised, "complete")) == 2
 
 
@@ -1100,9 +1107,10 @@ def test_two_send_back_cycles_make_two_cards_with_two_keys(revised, monkeypatch)
         revised["prs"], revised["head"] = [prs], "def"
     told(monkeypatch, "stop")
     keys = [c[c.index("--idempotency-key") + 1] for c in calls(revised, "create")]
-    assert keys == [f"review:{CARD}:abc", f"review:{CARD}:def"]
+    assert list(dict.fromkeys(keys)) == [f"review:{CARD}:abc", f"review:{CARD}:def"]
     assert review_cards(revised) == {"t_wait1": "archived", "t_wait2": "done"}  # the older commit's card ended (#434)
-    assert "cycle 3" in calls(revised, "create")[1][calls(revised, "create")[1].index("--body") + 1]
+    last = calls(revised, "create")[-1]
+    assert "cycle 3" in last[last.index("--body") + 1]
 
 
 def test_no_send_back_means_no_review_card(board, run1, monkeypatch):
@@ -1135,7 +1143,7 @@ def test_unfinished_work_is_not_ready_and_a_stop_only_logs_it(revised, monkeypat
 
 def test_a_missing_worktree_is_logged_and_nothing_is_made(revised, monkeypatch, tmp_path):
     core.save_json(runs.run_dir(CARD) / "run.json", {**RUN, "worktree": str(tmp_path / "gone")})
-    stored.put(CARD, "finished")
+    stored.put(CARD, "revising")
     told(monkeypatch, "stop")
     assert calls(revised, "create") == [] and "worktree gone" in runs.log_path().read_text()
 
@@ -1428,9 +1436,9 @@ def test_a_flooded_events_folder_blocks_the_run_and_takes_nothing(board, fed, mo
     for n in range(6):
         event_file(d, n, "stop", {"hook_event_name": "Stop"})
     blocked = []
-    monkeypatch.setattr(events, "status", lambda card: "ready")
     monkeypatch.setattr(core, "kanban", lambda *args: blocked.append(args) or "")
     events.drain(d)
+    assert states.blocked("t_walled") == {"kind": "needs_input", "text": blocked[0][4]}
     assert fed == [] and len(list((d / "cache" / "events").iterdir())) == 6
     assert blocked[0][:4] == ("block", "--kind", "needs_input", "t_walled") and "more than 5 files" in blocked[0][4]
 
@@ -1454,9 +1462,9 @@ def test_an_events_folder_that_is_a_link_is_never_followed_and_blocks_the_run(bo
     (elsewhere / f"{1:021d}-stop").write_text(json.dumps({"hook_event_name": "Stop"}))
     (d / "cache" / "events").symlink_to(elsewhere)
     blocked = []
-    monkeypatch.setattr(events, "status", lambda card: "ready")
     monkeypatch.setattr(core, "kanban", lambda *args: blocked.append(args) or "")
     events.drain(d)
+    assert states.blocked("t_walled") == {"kind": "needs_input", "text": blocked[0][4]}
     assert fed == [] and (elsewhere / f"{1:021d}-stop").exists()
     assert blocked[0][:4] == ("block", "--kind", "needs_input", "t_walled") and "not a plain folder" in blocked[0][4]
 
@@ -1659,3 +1667,48 @@ def test_recover_refuses_a_run_with_no_role(board, run1, capsys):
     assert recover(CARD) == 1
     assert "a run with no role is not resumed" in capsys.readouterr().err
     assert [c for c in board["calls"] if c[:2] == ["hermes", "kanban"]] == []
+
+
+def test_a_launch_failure_of_a_run_at_work_blocks_it_and_a_second_one_keeps_the_kind(board, run1):
+    launcher.report_failure(CARD, "agent", core.LaunchError("no window"))
+    assert states.blocked(CARD)["kind"] == "capability" and "no window" in states.blocked(CARD)["text"]
+    assert launcher.recoverable(CARD) == "blocked" and board["cards"][CARD] == "blocked"
+    launcher.report_failure(CARD, "agent", core.LaunchError("no pane"))
+    again = states.blocked(CARD)
+    assert again["kind"] == "capability" and again["text"].startswith("Recovery failed again. ") and "no pane" in again["text"]
+    assert board["blocks"][CARD] == 1 and board["comments"][CARD][-1] == again["text"]
+
+
+def test_a_launch_failure_on_a_card_with_no_run_blocks_the_card_alone(board):
+    board["cards"]["t_intake"] = "ready"
+    launcher.report_failure("t_intake", "agent", core.LaunchError("no window"))
+    launcher.report_failure("t_intake", "agent", core.LaunchError("no pane"))
+    assert board["cards"]["t_intake"] == "blocked" and board["blocks"]["t_intake"] == 1
+    assert board["comments"]["t_intake"][-1].startswith("Recovery failed again. ")
+    assert not runs.run_dir("t_intake").exists()
+
+
+def test_recover_clears_the_block_of_a_run_at_work(board, clone, srt):
+    card = launch(clone)["card"]
+    launcher.report_failure(card, "agent", core.LaunchError("no window"))
+    assert states.standing(card) == "blocked"
+    assert recover(card) == 0
+    assert states.blocked(card) is None and states.standing(card) == "active" and board["cards"][card] == "ready"
+
+
+def test_a_branch_is_held_by_a_sandboxed_run_until_it_is_gone(board, run1):
+    stored.put(CARD, "finished")
+    assert adhoc.branch_holder("O/R", "fix/x") == CARD and adhoc.branch_holder("o/r", "fix/y") is None
+    stored.put(CARD, "gone")
+    assert adhoc.branch_holder("o/r", "fix/x") is None
+    core.save_json(run1 / "run.json", OLD)  # the old builder's record: its card is still ready
+    assert adhoc.branch_holder("o/r", "fix/x") is None
+    assert board["calls"] == []
+
+
+@pytest.mark.parametrize("event", ["prompt", "notification", "stop", "idle", "stalled", "session-end", "ended"])
+def test_an_event_of_a_run_with_no_stored_state_is_not_served(board, run1, event):
+    core.save_json(run1 / "run.json", OLD)
+    before = {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()}
+    assert adhoc.deliver(runs.load(CARD), {"event": event, "detail": "d", "key": "k"}) is None
+    assert board["calls"] == [] and {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()} == before

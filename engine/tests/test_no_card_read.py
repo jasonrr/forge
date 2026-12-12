@@ -58,3 +58,13 @@ def test_standing_and_the_block_exist():
     assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
         "standing", "standing_of", "block", "blocked", "carry"]
     assert "states.block(" in source("effects", "set_card")
+
+
+def test_the_hook_path_and_recover_read_no_run_card():
+    for name in ("end_wait", "close_note_wait", "deliver", "reconcile", "revised", "stall", "answer_blocked"):
+        assert "events.status(" not in source("adhoc", name), name
+    assert "status(link" not in source("events", "open_wait")
+    assert "status(card)" not in source("events", "blocked")
+    assert "card_status(" not in source("launcher", "recoverable")
+    assert "block_kind(" not in source("launcher", "recoverable") + source("launcher", "report_failure")
+    assert "states.standing(" in source("launcher", "report_failure")  # its card read is for an intake record only

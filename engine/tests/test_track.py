@@ -11,6 +11,7 @@ import muster.core as core
 import muster.pipeline as pipeline
 import muster.runs as runs
 import muster.track as track
+from tests import stored
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
 
@@ -105,8 +106,9 @@ def test_no_record_elsewhere(board, tree, tmp_path):
 
 
 def test_a_sandboxed_run_on_the_branch_blocks_it(board, tree):
-    core.save_json(runs.run_dir("t_s1") / "run.json", {"card": "t_s1", "repo": "o/r", "branch": "feat/x"})
+    core.save_json(runs.run_dir("t_s1") / "run.json", {"card": "t_s1", "repo": "o/r", "branch": "feat/x", "role": "coder"})
     board["cards"]["t_s1"] = "ready"
+    stored.put("t_s1", "working")
     assert track.make(tree["wt"]) is None
 
 

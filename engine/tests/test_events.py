@@ -15,6 +15,7 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.events as events
 import muster.runs as runs
+from tests import stored
 
 LINKS = {"card": "t_abc123", "repo": "acme/app", "issue": 397, "pane": "p_agent",
          "workspace": "w_1", "worktree": "/wt"}
@@ -73,6 +74,8 @@ def board(tmp_path, monkeypatch):
         cards[card] = {"block": "blocked", "archive": "archived", "complete": "done"}[verb]
         return ""
     monkeypatch.setattr(core, "run", fake_run)
+    core.save_json(runs.run_dir("t_abc123") / "run.json", RUN | {"role": "coder", "launched": True, "state": {}})
+    stored.put("t_abc123", "working")
     return state
 
 
@@ -206,6 +209,7 @@ def test_two_racing_notifications_open_one_wait_card(board, monkeypatch):
 def test_a_question_after_done_still_pages(board, monkeypatch):
     """The pull request is still in review after done; a reviewer's follow-up makes the agent ask again."""
     board["cards"]["t_abc123"] = "done"
+    stored.put("t_abc123", "finished")
     assert wait("notification") == 0
     assert verbs(board) == ["create", "notify-subscribe", "block"]
     assert board["cards"] == {"t_abc123": "done", "t_wait1": "blocked"}
@@ -213,6 +217,7 @@ def test_a_question_after_done_still_pages(board, monkeypatch):
 
 def test_no_wait_card_once_the_run_card_is_archived(board, monkeypatch):
     board["cards"]["t_abc123"] = "archived"
+    stored.put("t_abc123", "gone")
     assert wait("notification") == 0
     assert verbs(board) == []
     assert not (board["git_dir"] / core.WAIT_KIND).exists()
@@ -220,6 +225,7 @@ def test_no_wait_card_once_the_run_card_is_archived(board, monkeypatch):
 
 def test_a_wait_opens_while_the_run_card_is_blocked(board, monkeypatch):
     board["cards"]["t_abc123"] = "blocked"
+    stored.block("t_abc123")
     assert wait("notification") == 0
     assert board["cards"]["t_wait1"] == "blocked"
 
@@ -270,7 +276,8 @@ ASK = {"tool_name": "AskUserQuestion", "tool_input": {"questions": [{"question":
 
 def run_hook(monkeypatch, event, **payload):
     """adhoc.hook of a run that has a run.json: the run's own hook path."""
-    core.save_json(runs.run_dir("t_abc123") / "run.json", RUN | {"launch": {"pane": "p_agent", "path": "/wt"}})
+    core.save_json(runs.run_dir("t_abc123") / "run.json",
+                   runs.load("t_abc123") | {"launch": {"pane": "p_agent", "path": "/wt"}})
     monkeypatch.setattr("sys.stdin", io.StringIO(json.dumps(payload)))
     return adhoc.hook(argparse.Namespace(card="t_abc123", event=event, orchestrator=False))
 

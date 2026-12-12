@@ -17,6 +17,7 @@ import muster.core as core
 import muster.intake as intake
 import muster.launcher as launcher
 from muster import config
+from tests import stored
 from tests.fake_herdr import World
 
 REPO = "Radical-Candor-LLC/radicalcandorai"
@@ -831,7 +832,8 @@ def test_a_relabelled_bug_whose_earlier_run_is_done_gets_a_branch_of_its_own(tmp
     calls = []
     start_run(tmp_path, monkeypatch, calls, labels=("bug",), done=("t_old",))
     core.save_json(config.data_dir() / "runs" / "t_old" / "run.json",
-                   {"card": "t_old", "repo": REPO, "issue": 397, "branch": "muster/397"})
+                   {"card": "t_old", "repo": REPO, "issue": 397, "branch": "muster/397", "role": "debugger", "launched": True})
+    stored.put("t_old", "finished")
     assert tick() == 0
     [(_, args, kwargs)] = [c for c in calls if c[0] == "launch_run"]
     assert args[1] == "fix/issue-397-abc123" and kwargs["issue"] == 397 and kwargs["card"] == "t_abc123"

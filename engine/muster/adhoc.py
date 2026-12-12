@@ -120,7 +120,7 @@ def end_wait(run):
         at = ended(run)
         if at is None or at < marker.stat().st_mtime:
             return
-        if events.status(card) not in ("done", "archived"):
+        if states.standing(card) not in ("ended", "gone"):
             return
         runs.enqueue(card, "ended", "the pull request was merged or closed")
     except runs.ERRORS as error:
@@ -186,14 +186,14 @@ def close_note_wait(run, directory, event, always=False):
     question's wait is not the note's, so a turn end does not close it."""
     notes = (STALLED, note_text(run["role"]))
     if always or wait_says(directory, *notes):
-        status = events.status(run["card"])
-        if status == "done":  # a role that asked during a revision goes on with it
+        standing = states.standing(run["card"])
+        if standing == "ended":  # a role that asked during a revision goes on with it
             events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
-        elif run.get("pipeline") or status != "ready" or not runs.wait_card(directory):
-            # A pipeline's answer moves in its own steps (pipeline.answered). A blocked run card (session-end) still
+        elif run.get("pipeline") or standing != "active" or not runs.wait_card(directory):
+            # A pipeline's answer moves in its own steps (pipeline.answered). A blocked run (session-end) still
             # asks after this close, and with no wait card open there is nothing the answer ends: no move.
             events.close_wait(directory, event)
-        else:  # the human's own words reached the agent, and the run card is ready: the records read working
+        else:  # the human's own words reached the agent, and the run is active: the records read working
             events.moved(run["card"], ("asking",), "working", {"event": event}, ["close_wait"])
 
 
@@ -224,15 +224,15 @@ def deliver(run, entry):
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
     # run state: asking
     # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
-    if event == "ended":  # before the archived check: an archived run card's wait card closes too
+    if event == "ended":  # before the gone check: a gone run's wait card closes too
         events.close_wait(directory, event)
-        if events.status(card) == "done":  # the human is asked anew about a reopened pull request's stopped revision
+        if states.standing(card) == "ended":  # the human is asked anew about a reopened pull request's stopped revision
             (directory / "idle.json").unlink(missing_ok=True)
         return None
-    run_card_status = events.status(card)
-    if run_card_status == "archived":
+    standing = states.standing(card)
+    if standing in (None, "gone"):  # a run with no stored state is not served
         return None
-    if run.get("pipeline") and run_card_status != "done" and event in ("stop", "idle", "session-end"):
+    if run.get("pipeline") and standing != "ended" and event in ("stop", "idle", "session-end"):
         return None  # the flush advances a pipeline run (pipeline.advance)
     if event == "prompt":
         # A pipeline owns its wait card (pipeline.page, answered), but not the one a blocked note opened. With no marker
@@ -247,8 +247,8 @@ def deliver(run, entry):
         return None
     clear_dead_claim(directory)
     if event == "notification":
-        if run.get("pipeline") or run_card_status not in ("ready", "blocked", "done"):
-            # A pipeline's steps own its waits (pipeline.page); a card in any other status gets no wait card.
+        if run.get("pipeline"):
+            # A pipeline's steps own its waits (pipeline.page).
             events.open_wait(directory, as_link(run), entry["detail"], entry["key"], entry.get("ask"),
                               entry.get("proposal"), entry.get("bridged", False))
         else:  # the stored state follows the wait card: working or revising > asking
@@ -258,7 +258,7 @@ def deliver(run, entry):
         card = runs.wait_card(directory)
         # A wait muster pages itself has no subscription, so no notifier event to ack.
         return card if card and json.loads(core.kanban("notify-list", card, "--json")) else None
-    if run_card_status == "done":
+    if standing == "ended":
         # A coder's revision after a send-back is published the same way, then re-reviewed as any run's.
         result, why = finish(run)
         if not result or "report" in result:
@@ -270,7 +270,7 @@ def deliver(run, entry):
                     return stalled(run, directory, entry, why or "there is no result")
                 close_note_wait(run, directory, event)  # the note is gone: so is its wait
             elif ended(run) is None:  # else nobody waits: issue 170
-                # Issue 161: the run card is done, so no idle page follows (reconcile). The role's own note is a
+                # Issue 161: the run has ended, so no idle page follows (reconcile). The role's own note is a
                 # wait, as on a first build's idle page. One card: a later event finds the marker.
                 progress.touch(card, "blocked")  # progress.state reads it
                 events.moved(card, ("revising",), "asking", *with_blocked_request(
@@ -303,7 +303,7 @@ def deliver(run, entry):
         return runs.wait_card(directory)
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(directory, event)
-    if run_card_status == "ready":
+    if standing == "active":
         events.moved(card, ("working",), "asking", {"status": "blocked", "ping": True, "event": event,
                                                     "text": f"The agent's session ended without a finished pull request: {why}."},
                      ["set_card"])
@@ -321,7 +321,7 @@ def read_idle(path):
 def reconcile(run):
     """The backstop for a hook that never ran, and the page for an agent that stopped unfinished.
 
-    Only while the run card is ready, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
+    Only while the run is active, nothing is queued and no wait card is open but one runs.multiplexer_block opened. The
     multiplexer shows the pane's agent: gone -> session-end; blocked -> runs.multiplexer_block; newly idle -> stop (completes it
     if its pull request is finished, else silent); idle and unchanged for IDLE_AFTER -> idle (pages).
     """
@@ -330,7 +330,7 @@ def reconcile(run):
         return
     if (directory / core.WAIT_KIND).exists() and not run.get("multiplexer_blocked"):  # a hook's wait: the hook closes it
         return
-    if events.status(card) != "ready":
+    if states.standing(card) != "active":
         return
     agent = multiplexers.of(run.get("launch")).agent(run["pane"])  # a multiplexer failure raises: unknown, try at the next flush
     kind = core.kind_of(run.get("launch"))
@@ -403,7 +403,7 @@ def revised(run):
       finish fails once, and an idle pane sends no later event. decisions.rereview repeats its create, which its key
       makes one card.
     - A push from another checkout (issue 227), which has no stop at all: the worktree follows it here.
-    - A revision that stopped unfinished (issue 167): reconcile pages only while the run card is ready. The agent is
+    - A revision that stopped unfinished (issue 167): reconcile pages only while the run is active. The agent is
       prompted once (stall). Still stopped at the head sent back with its pull request verified, the revision ends with
       a review card for that head (deliver); else the human is asked. So is one with unpushed commits, but not one whose branch someone
       else moved on GitHub where the worktree cannot follow: that is only logged.
@@ -424,9 +424,9 @@ def revised(run):
 
     if head == tip and sendback.covered(requests, sent, head):
         return
-    if (head != tip or head != sent.get("head")) and events.status(card) != "done":
+    if (head != tip or head != sent.get("head")) and states.standing(card) != "ended":
         return
-    # A delivered send-back moves no card (the run card stays done), so only the multiplexer says whether a turn is running.
+    # A run with a revision due still stands ended, so only the multiplexer says whether a turn is running.
     agent = multiplexers.of(run.get("launch")).agent(run["pane"])
     if agent is not None and agent.get("agent_status") not in launcher.READY:
         return  # mid-turn: its own stop publishes and re-reviews
@@ -468,7 +468,7 @@ def stall(run, sent, agent):
         return
     if idle.get("paged") or time.time() - idle["since"] < IDLE_AFTER:
         return
-    if events.status(card) != "done" or ended(run) is not None:
+    if states.standing(card) != "ended" or ended(run) is not None:
         core.save_json(path, {**idle, "since": int(time.time())})  # it can be reopened: look again after IDLE_AFTER
         return
     runs.enqueue(card, "stalled", "the revision's agent is idle", nudge=None if idle["nudged"] else sent["id"],
@@ -698,7 +698,7 @@ def answer_blocked(run):
                              questions=[{**shown, "text": f"**{why}.** {shown['text']}"}])
             decisions.transition(req["id"], ("answered",), "done", outcome=why)
             return
-        events.moved(card, ("asking",), "revising" if events.status(card) == "done" else "working",
+        events.moved(card, ("asking",), "revising" if states.standing(card) == "ended" else "working",
                      {"event": "answer"}, ["close_wait"])
         outcome = SENT
     decisions.transition(req["id"], ("answered",), "done", outcome=outcome)
@@ -978,7 +978,8 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 track.end(held, "a Sandboxed run took the branch")
                 held = branch_holder(repo, branch)
             if held:
-                raise core.LaunchError(f"{repo} {branch} already has run {held} ({launcher.card_status(held)}); "
+                raise core.LaunchError(f"{repo} {branch} already has run {held} "
+                                       f"({'Full access' if track.is_ours(runs.load(held)) else states.standing(held) or 'no stored state'}); "
                                        f"use a new branch, or `{config.muster_name()} recover {held}`")
             if card:  # the card that waited for this run
                 directory = runs.run_dir(card)
@@ -1066,14 +1067,20 @@ def take_drafts(run):
 
 
 def branch_holder(repo, branch):
-    """The card of a run, not archived, that holds this branch; or None."""
+    """The id of a run that holds this branch and has not ended for good; or None. A Sandboxed run: its stored state
+    is not gone. A Full access run: its card is not archived (pull request 3 ends that card)."""
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             run = json.loads(file.read_text())
         except (OSError, ValueError):
             continue
-        if (str(run.get("repo", "")).lower(), run.get("branch")) == (repo.lower(), branch) \
-                and launcher.card_status(file.parent.name) != "archived":
+        if (str(run.get("repo", "")).lower(), run.get("branch")) != (repo.lower(), branch):
+            continue
+        if track.is_ours(run):
+            held = launcher.card_status(file.parent.name) != "archived"
+        else:  # a record with no role and no pipeline is the old builder's: no such run is live
+            held = bool(run.get("role") or run.get("pipeline")) and states.standing(file.parent.name) != "gone"
+        if held:
             return file.parent.name
     return None
 
@@ -1217,6 +1224,7 @@ def recover(card, resend=False, adopt=False, state=None):
                 if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
                     states.move(card, "working", {"status": "ready"}, ["set_card"])
                 elif status == "blocked":
+                    states.block(card, None)
                     core.kanban("unblock", card)
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
@@ -1239,6 +1247,7 @@ def recover(card, resend=False, adopt=False, state=None):
             if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
                 states.move(card, "working", {"status": "ready"}, ["set_card"])
             elif status == "blocked":
+                states.block(card, None)
                 core.kanban("unblock", card)  # once: recover never blocks again (report_failure)
     except runs.ERRORS as error:
         if step == "launch":
