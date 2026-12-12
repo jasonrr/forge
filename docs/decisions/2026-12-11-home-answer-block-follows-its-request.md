@@ -146,3 +146,10 @@ process.exit(bad ? 1 : 0);
 ## A note from the human
 
 Fix it. Show the line at its request. When that request is gone, show it under the row of the same run, until you open another block or press Escape.
+
+## Deviations
+
+- T1 commit 4fd99a1 — deviation: none — not fixed: none
+- T2 commit 69c76da — deviation: none — not fixed: p3 notes in the pull request comment "Task 2: notes from the review, not fixed"
+- T3 commit 496d87d — deviation: none — not fixed: none
+- T4 commit 99acb8f — deviation: 1 fix round after a failed check or a review finding — not fixed: p3 notes in the pull request comment "Task 4: notes from the review, not fixed"
