@@ -436,7 +436,7 @@ def walled(run):
 def drain(directory):
     """Feeds a shut-in pi or omp role's event files through `muster hook`'s own code (adhoc.handle), oldest first,
     each deleted as it is taken. Called at the start of every flush pass (runs.flush) and inside every wait for prompt
-    evidence (launcher.seen, other_prompt_since).
+    evidence (launcher.seen).
 
     Cut test: without it such a role has no prompt evidence, no stop and no session end (`muster hook` cannot run
     inside srt). The folder is the agent's to write, so every file is hostile: the folder is opened without following
