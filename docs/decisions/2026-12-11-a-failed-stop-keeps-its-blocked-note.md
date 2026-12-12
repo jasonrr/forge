@@ -113,3 +113,8 @@ case $? in 0) echo "repro: the bug is gone"; exit 0;; 1) echo "repro: the bug is
 ## A note from the run's orchestrator
 
 Fix both cases. Read the whole report in scratch/root-cause.md: the question text was cut. Case 1: in runs.drain, drop a failed stop only when a newer prompt is queued behind it. Do not drop a failed design event, and keep retrying a failed stop that has no newer prompt. Also make the prompt move a pipeline run from asking back to revising when the failed stop left no wait card (adhoc.close_note_wait). Case 2: let a pipeline run's blocked handback make the held question in adhoc.with_blocked_request. The approved decision docs/decisions/2026-12-11-blocked-coder-gets-a-request.md already says a blocked handback gets it, and runs.flush already calls answer_blocked for any run marked blocked_request. Add tests for small jobs and pipeline runs in both cases. For the pipeline question, also test a typed answer, Stop the run, and a prompt typed in the pane, each while another wait card is open.
+
+## Deviations
+
+- T1 commit b317978 — deviation: none — not fixed: none
+- T2 commit 5713085 — deviation: none — not fixed: none
