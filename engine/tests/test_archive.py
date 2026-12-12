@@ -172,3 +172,11 @@ def test_a_run_whose_card_the_board_lost_can_still_be_archived(mux, capsys):
     next((config.data_dir() / "cards").glob(f"*/{run}.json")).unlink()
     assert archive(run) == 0
     assert states.stored(run)["name"] == "gone"
+
+
+def test_archive_ends_a_start_failed_record(mux):
+    plain = card()
+    record = core.intake_dir() / plain / "start-failed.json"
+    core.save_json(record, {"card": plain, "repo": "o/r", "issue": 1, "what": "run start", "reason": "x. To retry: y"})
+    assert archive(plain) == 0
+    assert not record.exists() and status(plain) == "archived"

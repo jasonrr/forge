@@ -110,3 +110,10 @@ def test_the_review_list_reads_no_card():
     assert "review_key" not in code and "startswith" not in code and "review_due" in code
     assert "review_due" in source("effects", "post_review") and "review_due" in source("decisions", "review_card")
     assert "review_due" in source("effects", "end_reviews")  # the review that is due ends with the run's review cards
+
+
+def test_the_intake_reads_no_card_status():
+    code = source("intake", "waiting") + source("intake", "start_failed") + source("intake", "intake")
+    assert "card_status(" not in code and 'get("status")' not in code
+    assert "start_failure(" in source("intake", "intake") and "cued" in source("intake", "waiting")
+    assert "FAILED" in source("inbox", "archive")

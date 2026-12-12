@@ -300,7 +300,7 @@ def archive(args):
     """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone from any state (states.MOVES, "any" to
     "gone"): its sessions close, its wait ends and its card is archived. Any other card (a Full access run's, a card
     that is no run) is archived on the board, as `muster card archive` did."""
-    from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
+    from . import cleanup, intake, launcher, pipeline, runs, states  # lazy: states imports status, imports this
 
     card = args.card
     if os.environ.get("MUSTER_PANE"):
@@ -311,6 +311,7 @@ def archive(args):
         run = {}
     try:
         if not (run.get("role") or run.get("pipeline")):
+            (core.intake_dir() / card / intake.FAILED).unlink(missing_ok=True)  # a start that failed: the row ends, and the next tick starts the issue again
             print(core.kanban("archive", card))
             return 0
         if states.standing(card) == "gone":  # archived already: nothing runs twice
