@@ -1144,6 +1144,25 @@ def test_a_release_by_itself_tries_again_after_a_failed_read(shipped, monkeypatc
     assert changes()[7]["state"] == "deploying" and len(patches(shipped)) == 1
 
 
+def test_the_wait_for_a_listed_run_starts_when_no_run_is_first_seen_not_at_an_earlier_failed_read(deploying):
+    config.settings.update(release_rule=["o/r=by-itself"])
+    deploying.ci_error = "gh: HTTP 502"
+    merged_and_asked(deploying, "t_1", 7)
+    later(deploying, 6)
+    release.releases()
+    assert changes()[7]["state"] == "merged"
+    deploying.ci_error = None
+    deploying.untested.add("c7")
+    release.releases()
+    assert (changes()[7]["state"], patches(deploying)) == ("merged", [])
+    later(deploying, 10)
+    release.releases()
+    assert changes()[7]["state"] == "merged"
+    later(deploying, 12)
+    release.releases()
+    assert changes()[7]["state"] == "held"
+
+
 def test_release_now_is_refused_at_once_when_githubs_runs_cannot_be_read(shipped):
     rid = merged_and_asked(shipped, "t_1", 7)
     shipped.ci_error = "gh: HTTP 502"

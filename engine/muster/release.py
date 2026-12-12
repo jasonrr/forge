@@ -787,9 +787,12 @@ def wait_for_ci(repo, rec, change, why):
     start it again. Told before it is saved: the key makes a replay after a crash the same card."""
     now = time.time()
     change.setdefault("ci_since", now)
-    if isinstance(why, NoRun) and now - change["ci_since"] > why.limit:
-        refuse(repo, rec, change, str(why))
-        return
+    if isinstance(why, NoRun):  # its own clock: an earlier failed read or running CI does not use up the grace
+        if now - change.setdefault("run_since", now) > why.limit:
+            refuse(repo, rec, change, str(why))
+            return
+    else:
+        change.pop("run_since", None)
     rec["moving"] = None
     first = min((c for c in rec["changes"] if c["state"] == "merged" and c.get("ci_since")),
                 key=lambda c: c["ci_since"], default=change)
