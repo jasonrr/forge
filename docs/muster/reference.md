@@ -444,7 +444,7 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 
 | Header | When | Answer | What it does |
 |---|---|---|---|
-| `Release` | A change merged and `release_rule` is `ask-me` | `Release now` | Fast-forwards the deploy branch to that change's merge commit, releasing everything merged before it |
+| `Release` | A change merged and `release_rule` is `ask-me` | `Release now` | Fast-forwards the deploy branch to that change's merge commit, releasing everything merged before it. Refused when that commit's CI run failed, was cancelled, still runs or does not exist |
 | | | `Don't release` | Releases nothing. The request closes, and no request follows for the changes it lists. A later release carries them. A request made by an older muster shows `Hold for later` instead: its changes join the standing request |
 | `Release` | Changes are held, for example after a refused release ("Release what is waiting") | `Release now` | Releases up to the newest change the request names |
 | | | `Don't release` | Releases nothing. The request closes and does not come back for those changes. A later release carries them |
