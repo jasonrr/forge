@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import time
 
 import pytest
 
@@ -180,6 +181,35 @@ def test_heard_asks_a_fresh_session_once_when_its_session_ends(auto):
     assert pane in closed(auto) and question.read_text() == q
     auto["world"].agents.pop(orch(auto)["pane"])
     assert heard(auto) == ("failed", "its session failed twice (its session ended)")
+
+
+def asked_at(p, ago):
+    """The open question was asked this many seconds ago; returns that time."""
+    s = state(p)
+    s["asking"]["at"] = at = time.time() - ago
+    steps.save(p["card"], s)
+    return at
+
+
+def test_a_fresh_session_keeps_the_question_s_first_start(auto):
+    stopped(auto)
+    first = asked_at(auto, 300)
+    auto["world"].agents.pop(orch(auto)["pane"])
+    assert heard(auto) == ("wait", None)
+    assert state(auto)["asking"]["failed"] == 1 and state(auto)["asking"]["at"] == first
+    asked_at(auto, pipeline.ORCH_MAX + 1)
+    assert heard(auto) == ("failed", "it did not answer in 10 minutes")
+
+
+def test_the_dead_session_s_stop_is_not_the_fresh_one_s(auto):
+    stopped(auto)
+    asked_at(auto, 300)
+    progress.touch(auto["card"], "stop")  # the first session's turn ended after the question, then its pane died
+    os.utime(progress.activity(auto["card"]) / "stop", (time.time() - 60,) * 2)
+    auto["world"].agents.pop(orch(auto)["pane"])
+    assert heard(auto) == ("wait", None)
+    auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "idle"  # ready, and its own turn has not ended
+    assert heard(auto) == ("wait", None)
 
 
 def test_heard_gives_up_after_orch_max(auto):

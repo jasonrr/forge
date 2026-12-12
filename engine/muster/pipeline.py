@@ -2256,7 +2256,9 @@ def ask_orchestrator(run, state, question=None):
             write_question(run, state, asking["n"], asking["question"])
         elif os.path.lexists(answer):  # a failed session's answer is not the fresh one's
             answer.unlink()
-        asking.update(at=time.time(), idle_since=None)
+        # A fresh session after a failed one keeps the first start: the limit is the question's, not the session's.
+        # at is None when the first write failed.
+        asking.update(at=asking["at"] if asking["failed"] and asking["at"] else time.time(), idle_since=None)
         save(card, state)
         rec = state.get("orchestrator")
         if rec is None:
@@ -2326,7 +2328,9 @@ def heard(run, state, choices):
             save(card, state)
         return "wait", None
     seen = progress.mtimes(card)
-    if seen.get("stop", 0) < asking["at"] and not os.path.lexists(answer):
+    # asking["at"] can be older than this session (a fresh one keeps it): a dead session's Stop is not this one's
+    since = max(asking["at"], (rec.get("prompt") or {}).get("at") or 0)
+    if seen.get("stop", 0) < since and not os.path.lexists(answer):
         if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > asking["idle_since"]:
             asking["idle_since"] = time.time()
             save(card, state)
