@@ -1,10 +1,11 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import http from "node:http";
+import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ } from "./page.js";
-import { answerArgv, replyArgv, confirmOf, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { answerArgv, replyArgv, confirmOf, isMerge, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -97,6 +98,7 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/answer") return act(async () => {
+      if (form.has("confirmed")) await reload(); // the confirm page can be open for long: compare its yes with the engine's words of now, not with the last read
       const q = (core.musterOf(null)?.requests ?? []).find((x) => x.id === form.get("id"));
       if (!q) return gone("That request is gone: it was answered or it ended.");
       if (q.backend !== "files") return gone("Answer in your chat channel.");
@@ -111,9 +113,14 @@ export function createApp({ core, A, auto = true, script }) {
         const rows = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows);
         const run = rows.find((r) => (r.requests ?? []).some((x) => x.id === q.id))?.run ?? null;
         const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), run));
-        if (label != null && form.get("confirmed") !== "1") {
-          const fields = { id: q.id, repo: form.get("repo") ?? "", ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: "1" };
-          return { status: 200, body: confirmPage({ text: confirmOf(q, q.choices[0].indexOf(label), run), action: "/answer", fields, label, back: home.headers.location }) };
+        // The confirm page sends back a digest of what it asked about: a yes counts only for that. A request that changed since is asked again, or runs nothing.
+        const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
+        const text = label == null ? null : confirmOf(q, j, run) + checks, yes = form.get("confirmed");
+        const now = createHash("sha1").update(JSON.stringify([text, q.questions, q.choices, q.release ?? null])).digest("hex");
+        if (yes !== null && yes !== now && text === null) return gone("That request changed. Nothing ran. Read it again, then answer.");
+        if (text !== null && yes !== now) {
+          const fields = { id: q.id, repo: form.get("repo") ?? "", ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: now };
+          return { status: 200, body: confirmPage({ text: yes === null ? text : `This request changed. Nothing ran yet. ${text}`, action: "/answer", fields, label, back: home.headers.location }) };
         }
       }
       const a = answerArgv(q, input);

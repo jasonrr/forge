@@ -198,6 +198,7 @@ export function runs(status, backend) {
     backend, id: q.id, kind: q.kind, run_card: q.run_card, // run_card: the run's card. `card` is a permission's {command, why}, not an id
     questions: list(q.questions).map((x) => ({ text: String(x?.text ?? ""), multi: !!x?.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
+    checks: str(q.checks?.result), // what GitHub's checks said at the engine's last reading: "passed", "running", or why not. Its time is left out: it changes with each reading
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
   }));
   const needed = list(status.reviews).filter((v) => v?.kind === "design-needed" && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "" }));
