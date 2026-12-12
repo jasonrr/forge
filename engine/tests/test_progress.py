@@ -496,13 +496,13 @@ def test_recommended_says_a_check_that_did_not_pass(monkeypatch):
     monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])
     got = ("recommended", "human", None, {"build": "open"}, 0.0)
     for result, at, tail, key in (
-            ("the check engine did not pass", NOW, " · reviewed: merge · the check engine did not pass",
+            ("the check engine did not pass", NOW, " · reviewed: don't merge yet · the check engine did not pass",
              ":the check engine did not pass"),
             ("running", NOW, " · reviewed: merge · checks running", ":running"),
             ("passed", NOW, " · reviewed: merge", ":passed"),
             (None, NOW, " · reviewed: merge", ":None"),
             ("the check engine did not pass", NOW - 900,
-             f" · reviewed: merge · the check engine did not pass (read {progress.hm(NOW - 900)})", None)):
+             f" · reviewed: don't merge yet · the check engine did not pass (read {progress.hm(NOW - 900)})", None)):
         monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: (
             {"head": "abc", "result": result, "at": at} if result else None))
         k, text, _ = told(got)

@@ -459,6 +459,33 @@ def checks_of(req):
     return {"head": got["head"], "result": got["result"], "at": got.get("at", 0)}
 
 
+NOT_YET = "don't merge yet"  # the advice shown for a saved merge whose checks did not pass
+
+
+def held_off(req):
+    """The failed check that speaks against the request's saved advice to merge ("the check ci did not pass"), else None:
+    other advice, no reading, checks that passed or still run, or only a merge state (release.failed_check)."""
+    from . import release  # lazy: release imports decisions
+
+    if req.get("kind") != "build" or req.get("recommended") != "merge":
+        return None
+    result = (checks_of(req) or {}).get("result")
+    return result if release.failed_check(result) else None
+
+
+def advised(req):
+    """The request as a person is shown it: while a check of it failed, it recommends no button and its text
+    says not to merge yet (#437). A copy: the saved `recommended` and text stay, for withdrawable and for the day the
+    checks pass. Every surface reads it: inbox.requests (both Homes) and the channels."""
+    why = held_off(req)
+    if why is None:
+        return req
+    lead = re.compile(re.escape(f"**{LEADS['merge']}**").replace(re.escape("{who}"), "(.+?)"), re.MULTILINE)
+    return {**req, "recommended": None, "questions": [
+        {**q, "text": lead.sub(lambda m: f"**Don't merge it yet:** {why}. {m[1]} recommended merging it before that.",
+                               q["text"], count=1)} for q in req.get("questions") or []]}
+
+
 def reading(req, pr, now=None):
     """Save what GitHub says of the request's head's checks now. pr is one read of the pull request with headRefOid
     and CHECK_FIELDS in it. The saved reading, or None when the pull request is at another head (nothing saved)."""

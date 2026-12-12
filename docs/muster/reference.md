@@ -605,6 +605,9 @@ A `design-needed` entry (keys `run_card`, `card`, `repo`, `issue` and `title`) i
 design: write it with the human, then `muster launch --design FILE --issue N` on the issue's card, `run_card`. It
 leaves the list once a run takes that card.
 
+A build request recommended for merge whose checks did not pass is listed with `recommended` null, and its text says
+not to merge it yet and why. The saved recommendation stays: it is listed again once the checks pass or run again.
+
 `answer` exits 0 when it recorded the answer and any action it triggered succeeded. It exits 1 when the request was
 already answered or ended, or when carrying it out failed, and 2 on a bad argument.
 

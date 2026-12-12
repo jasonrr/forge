@@ -56,6 +56,12 @@ def checks(pr):
     return "no", f"GitHub's merge state is {state}"
 
 
+def failed_check(result):
+    """Whether a saved reading's result is the sentence checks() gives for a check that failed. False for its other "no",
+    a merge state such as BEHIND or DIRTY: that holds the merge and says nothing against the work."""
+    return bool(result) and result.startswith("the check ") and result.endswith(" did not pass")
+
+
 def reviewer_verdict(run):
     """The pipeline's saved verdict for this run's card ({"head", "clean"}), or None: not a pipeline run, or one that
     did not finish its branch review."""

@@ -50,11 +50,11 @@ def requests():
         keep = slots(r, cover)
         if r["status"] != "open" or r.get("questions") and not keep:
             continue
-        choices = r.get("choices") or []
+        choices, shown = r.get("choices") or [], decisions.advised(r)
         out.append({"id": r["id"], "kind": r["kind"], "run_card": r["run_card"], "run": r.get("run"),
-                    "questions": [r["questions"][n] for n in keep],
+                    "questions": [shown["questions"][n] for n in keep],
                     "choices": [choices[n] for n in keep] if r.get("questions") else choices,
-                    "actions": r.get("actions"), "recommended": r.get("recommended"), "card": r.get("card"),
+                    "actions": r.get("actions"), "recommended": shown.get("recommended"), "card": r.get("card"),
                     "tool": r.get("tool"), "checks": decisions.checks_of(r), "release": r.get("release"),
                     **({"with": "the run's orchestrator"} if r.get("holder") else {})})
         if cover:

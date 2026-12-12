@@ -1,5 +1,6 @@
 """A review card ends with its run, with a newer commit, and with its revision (#434 #408 #409). Each test drives a real move
 through muster's own code, over the fake board and the fake GitHub of tests/test_state_walk.py."""
+import json
 import time
 
 import pytest
@@ -261,3 +262,71 @@ def test_a_stalled_question_the_board_does_not_close_is_tried_again(ship, tmp_pa
     adhoc.revised(run(ship))
     assert states.stored(ship["card"])["name"] == "finished" and listed(ship["card"]) == ["h2"]
     assert runs.wait_card(runs.run_dir(ship["card"])) is None
+
+
+# -- the advice follows the checks (#437) ------------------------------------------------------------------------------
+
+def recommended_then(p, tmp_path, change):
+    """Recommended for merge, then `change` happens on GitHub and muster reads the checks. The request's id."""
+    finished_run(p)
+    req = recommend(p, tmp_path)
+    change(p)
+    runs.flush()
+    inbox.sweep()  # reads the checks, as each flush of a standalone muster does
+    return req["id"]
+
+
+def cancelled_checks(p, tmp_path):
+    from tests.test_github_walk import checks_cancelled  # lazy: that module imports test_state_walk
+
+    return recommended_then(p, tmp_path, checks_cancelled)
+
+
+def shown(card):
+    """(the run's status line, its request as `muster status` prints it)."""
+    got = states.check(card, states.board(), time.time(), None, confirm=False)
+    waits = progress.needs(decisions.open_requests()).get(card, [])
+    [req] = inbox.requests()
+    return progress.state(card, time.time(), waits, None, False, got=got)[1], req
+
+
+def test_a_failed_check_takes_the_advice_to_merge_back(ship, tmp_path):
+    rid = cancelled_checks(ship, tmp_path)
+    line, req = shown(ship["card"])
+    assert line.endswith(" · reviewed: don't merge yet · the check ci did not pass")
+    assert req["recommended"] is None and req["actions"][0] == "merge"  # no main button, and the human can still merge
+    text = req["questions"][0]["text"]
+    assert ("**Don't merge it yet:** the check ci did not pass. Coordinator recommended merging it before that."
+            in text.splitlines()) and "recommends merging" not in text
+    saved = decisions.load(rid)
+    assert saved["recommended"] == "merge" and "**Coordinator recommends merging it.**" in saved["questions"][0]["text"]
+
+
+def test_the_advice_to_merge_comes_back_when_the_checks_pass(ship, tmp_path):
+    rid = cancelled_checks(ship, tmp_path)
+    saved = json.loads(decisions.checks_path(decisions.load(rid)).read_text())
+    for result in ("passed", "running"):
+        core.save_json(decisions.checks_path(decisions.load(rid)), {**saved, "result": result})
+        line, req = shown(ship["card"])
+        assert "reviewed: merge" in line and req["recommended"] == "merge"
+        assert "**Coordinator recommends merging it.**" in req["questions"][0]["text"]
+
+
+@pytest.mark.parametrize("merge_state", ["BEHIND", "DIRTY", "BLOCKED", "UNKNOWN"])
+def test_a_merge_state_is_no_failed_check_and_keeps_the_advice(ship, tmp_path, merge_state):
+    """GitHub holds the merge, but no check failed: the line may say so, and the advice stays."""
+    rid = recommended_then(ship, tmp_path, lambda p: p["gh"].prs[PR].update(mergeStateStatus=merge_state))
+    said = {"BEHIND": "GitHub's merge state is BEHIND", "DIRTY": "GitHub's merge state is DIRTY"}.get(merge_state, "running")
+    assert decisions.checks_of(decisions.load(rid))["result"] == said
+    line, req = shown(ship["card"])
+    assert "reviewed: merge · " in line and req["recommended"] == "merge"
+    assert "**Coordinator recommends merging it.**" in req["questions"][0]["text"]
+
+
+def test_other_advice_is_shown_as_saved_whatever_the_checks_say(ship, tmp_path):
+    finished_run(ship)
+    req = recommend(ship, tmp_path, "send-back", feedback="Rename x.")
+    core.save_json(decisions.checks_path(req), {"head": "h1", "result": "the check ci did not pass", "at": time.time()})
+    assert decisions.advised(decisions.load(req["id"])) == decisions.load(req["id"])
+    line, req = shown(ship["card"])
+    assert "reviewed: send-back · the check ci did not pass" in line and req["recommended"] == "send-back"

@@ -228,6 +228,7 @@ def test_checks_reads_githubs_own_state(state, rollup, word, why):
         assert got[1] == why
     else:
         assert got[1]
+    assert release.failed_check(got[1]) is (why is not ... and bool(why) and why.startswith("the check "))
 
 
 def test_changed_lists_every_path_and_refuses_a_short_list(gh):
