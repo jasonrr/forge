@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
-import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ } from "./page.js";
+import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
 import { answerArgv, replyArgv, confirmOf, isMerge, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
@@ -63,10 +63,26 @@ export function createApp({ core, A, auto = true, script }) {
     if (busy) return refuse("Another action is running. Wait, then try again.");
     busy = true; try { return await fn(); } finally { busy = false; }
   };
-  const actions = (here) => (lane, row) => {
+  // extra: the Track page's place, so that a tap there comes back there.
+  const actions = (here, extra = {}) => (lane, row) => {
     const a = actOf(lane, row, { here, up: A.up(), started });
-    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, a.fields, a.label);
-    return step + (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card, repo: here?.root ?? "" }, "Archive") : "");
+    const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label);
+    return step + (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card, repo: here?.root ?? "", ...extra }, "Archive") : "");
+  };
+  // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
+  const trackOf = (here, path) => {
+    for (const lane of core.homeLanes(here).lanes) for (const row of lane.rows) if (path && row.item?.path === path) return { lane, row };
+    return null;
+  };
+  const pausable = (it) => A.up() && !it.merged && !ownsTree(it.run, it.merged); // never a second agent in a worktree the engine's run owns
+  // What each page that shows the rows does first: look at the multiplexer, and load when the data is old. Gives the shown repository.
+  const open = async (query) => {
+    await A.look();
+    const here = hereOf(query);
+    if (auto && Date.now() - last > GH_TTL) refresh(here);
+    if (!auto || core.loaded) return here;
+    await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
+    return hereOf(query);
   };
   const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it from your chat channel, or at the multiplexer.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
@@ -77,25 +93,49 @@ export function createApp({ core, A, auto = true, script }) {
   return async function app(req) {
     const { method, path, query, form } = req;
     // The server keeps no page state: each form sends the repository it was drawn for, and each way back to Home (a redirect, Cancel) names it again.
-    const home = go("/", { repo: form.get("repo") ?? query.get("repo") });
+    // A form on the Track page also sends its worktree (track) and tab: the way back is that page.
+    const place = Object.fromEntries(["track", "tab"].filter((k) => form.get(k)).map((k) => [k, form.get(k)]));
+    const home = place.track ? go("/track", { repo: form.get("repo"), path: place.track, tab: place.tab }) : go("/", { repo: form.get("repo") ?? query.get("repo") });
     const gone = (text) => { said = { text, bad: true }; return home; };
     if (method === "GET" && path === "/") {
-      await A.look();
-      let here = hereOf(query);
+      const here = await open(query);
       // Home behind a window (page.js dialog), or a page that loaded itself again (its refresh tag): maybe nobody reads it, so it must not use up the one-time line.
       const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
-      if (auto && Date.now() - last > GH_TTL) refresh(here);
-      if (auto && !core.loaded) { await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]); here = hereOf(query); }
       core.homeIssues(call, () => here);
       const body = homePage({ ...core.homeLanes(here), actions: actions(here), under: (lane, row) => askUnder(lane, row, here?.root ?? ""), here, repos: core.repos, loaded: core.loaded, refreshing: core.refreshing, up: A.up(), framed, said: quiet ? null : said });
       if (!quiet) said = null;
       return { status: 200, body };
     }
+    if (method === "GET" && path === "/track") {
+      const here = await open(query), found = trackOf(here, query.get("path"));
+      if (!found) { said ??= { text: core.loaded ? "That track is gone (paused, merged or removed)." : "Still loading. Open the track again in a moment.", bad: false }; return go("/", { repo: query.get("repo"), auto: query.get("auto"), frame: query.get("frame") }); } // a line that waits says more: what the tap that ended the track did. auto, frame: maybe nobody reads Home either
+      const { lane, row } = found, it = row.item, tab = TABS.includes(query.get("tab")) ? query.get("tab") : "design", extra = { track: it.path, tab }, at = { repo: here.root, ...extra };
+      const framed = query.get("frame") === "1", quiet = framed || query.get("auto") === "1";
+      const detail = await core.trackDetail(it, tab);
+      const acts = actions(here, extra)(lane, row), pause = !pausable(it) || acts.startsWith("Started") ? "" : started(row.key) ? "Started" : post("/pause", at, "Pause → issue");
+      const body = trackPage({ place: at, row, detail, acts: acts + pause, under: askUnder(lane, row, at), framed, refreshing: core.refreshing, said: quiet ? null : said });
+      if (!quiet) said = null;
+      return { status: 200, body };
+    }
+    if (method === "POST" && path === "/pause") return act(async () => {
+      await A.look(); await reload(); // a run can own the worktree since the last read
+      const row = trackOf(hereOf(form), form.get("track"))?.row, it = row?.item;
+      if (!it || !pausable(it)) return gone("That track cannot be paused now.");
+      if (started(row.key)) return gone("That was started a moment ago.");
+      try {
+        await core.openAgent(it.path, { skill: "pause" }, { on: null, track: it });
+        said = startedText(it.path);
+        recent.set(row.key, Date.now()); // the key of the row's next step: Pause and the step stop each other
+      } catch (e) { said = { text: `The agent did not start: ${e?.message ?? e}`, bad: true }; }
+      return home;
+    }, gone);
     if (method === "POST" && path === "/refresh") return act(async () => {
       const here = hereOf(form);
       core.force = true;
       await refresh(here);
       if (core.force) await refresh(here);
+      const it = trackOf(here, place.track)?.row.item;
+      if (it) { core.force = true; try { await core.trackDetail(it, place.tab); } finally { core.force = false; } } // the Track page's open tab has its own reads
       return home;
     }, gone);
     if (method === "POST" && path === "/answer") return act(async () => {
@@ -120,7 +160,7 @@ export function createApp({ core, A, auto = true, script }) {
         const now = createHash("sha1").update(JSON.stringify([text, q.questions, q.choices, q.release ?? null])).digest("hex");
         if (yes !== null && yes !== now && text === null) return gone("That request changed. Nothing ran. Read it again, then answer.");
         if (text !== null && yes !== now) {
-          const fields = { id: q.id, repo: form.get("repo") ?? "", ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: now };
+          const fields = { id: q.id, repo: form.get("repo") ?? "", ...place, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: now };
           return { status: 200, body: confirmPage({ text: yes === null ? text : `This request changed. Nothing ran yet. ${text}`, action: "/answer", fields, label, back: home.headers.location }) };
         }
       }
@@ -148,7 +188,7 @@ export function createApp({ core, A, auto = true, script }) {
     if (method === "POST" && path === "/archive") return act(async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
       if (!row) return gone("That run cannot be archived now.");
-      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", confirmed: "1" }, label: "Archive", back: home.headers.location }) };
+      if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: "1" }, label: "Archive", back: home.headers.location }) };
       const [cmd, args] = musterCmd("files", archiveArgv(row.item.run));
       try {
         const r = await A.exec(cmd, args, { on: null, timeout: 30000 });
@@ -158,7 +198,7 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/next") return act(async () => {
-      await A.look();
+      await A.look(); await reload(); // as /pause
       const here = hereOf(form), lanes = core.homeLanes(here).lanes;
       const lane = lanes.find((l) => l.rows.some((r) => r.key === form.get("key"))), row = lane?.rows.find((r) => r.key === form.get("key"));
       const now = row && actOf(lane, row, { here, up: A.up(), started });
