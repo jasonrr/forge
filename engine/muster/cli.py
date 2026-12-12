@@ -29,7 +29,7 @@ def setup(parser):
     p.add_argument("card")
     p.add_argument("--resend", action="store_true")
     p.add_argument("--adopt", action="store_true")
-    p.add_argument("--state", help="set the run's stored state: any name for an unread run, the read one otherwise")
+    p.add_argument("--state", help="name the stored state of a run that has none, or whose records do not fit it")
     p = sub.add_parser("launch", help="start a Sandboxed run")
     for flag in ("--cwd", "--title"):
         p.add_argument(flag, required=True)

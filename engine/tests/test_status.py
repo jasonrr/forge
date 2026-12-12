@@ -75,6 +75,7 @@ def launch(cid):
 def held(cid):
     """The pipeline run waits on a question of its own."""
     steps.save(cid, {**pipeline.load(cid), "request": ask(cid)["id"]})
+    stored.put(cid, "asking")
 
 
 def ask(cid):
@@ -199,6 +200,7 @@ def hermes_world(monkeypatch):
     monkeypatch.setattr(status, "cards", lambda: [{"id": "t_220", "title": "T", "status": "ready", "key": None,
                                                    "block_kind": None, "comments": []}])
     pipeline_run("t_220", tasks=("done", "pending"), card_too=False)
+    stored.put("t_220", "launching")
     progress.touch("t_220", "launched", json.dumps({"dir": str(runs.run_dir("t_220")), "sha256": "x"}))
     progress.touch("t_220", "tool")
     now = time.time()
@@ -374,12 +376,12 @@ def working_run(cid="t_w1"):
     pipeline_run(cid)
     steps.save(cid, {"step": "coder", "tasks": [{"state": "pending"}]})
     launch(cid)
+    stored.put(cid, "working")
     return cid
 
 
 def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
     cid = working_run()
-    stored.put(cid, "working")
     runs.flush()
     later = time.time() + 12 * 60
     run = next(r for r in status.snapshot(later)["runs"] if r["card"] == cid)
@@ -407,31 +409,31 @@ def test_a_run_that_is_not_covered_has_no_actor(home):
 
 def test_a_problem_shows_once_the_sweep_told_it(home, monkeypatch):
     cid = working_run()
-    card(cid, "blocked")
-    now = states.read(cid, states.board())["changed"] + 121
+    stored.put(cid, "recommended")  # it has no build request
+    now = states.read(cid)["changed"] + 121
     monkeypatch.setattr(states, "live", lambda *a: pytest.fail("status reads the multiplexer"))
     before = status.snapshot(now)["runs"][0]
-    assert before["run_state"] is None and before["problem"] is None and "No run state fits" not in before["text"]
+    assert before["run_state"] == "recommended" and before["problem"] is None and "do not fit" not in before["text"]
     monkeypatch.setattr(states, "notify", REAL)
     states.sweep(now)
     after = status.snapshot(now)["runs"][0]
-    assert after["problem"].startswith("No run state fits") and after["text"] == before["text"] + " · " + after["problem"]
+    assert after["problem"].startswith("The records do not fit recommended") and after["text"] == before["text"] + " · " + after["problem"]
 
 
 def test_a_told_stuck_session_run_shows_no_problem_but_a_finished_one_does(home, monkeypatch):
     cid = working_run()
-    now = states.read(cid, states.board())["changed"] + 901
+    now = states.read(cid)["changed"] + 901
     monkeypatch.setattr(states, "live", lambda *a: False)
     monkeypatch.setattr(states, "notify", REAL)
     states.sweep(now)
     assert states.told(cid)
     assert status.snapshot(now)["runs"][0]["problem"] is None
-    card(cid, "done")
+    stored.put(cid, "finished")
     steps.save(cid, {"step": "finished", "pr": "u", "tasks": []})
     d = progress.activity(cid)
     d.mkdir(parents=True, exist_ok=True)
     (d / "review").write_text("")
-    now = states.read(cid, states.board())["changed"] + 3601
+    now = states.read(cid)["changed"] + 3601
     states.sweep(now)
     assert "finished for 60 min" in status.snapshot(now)["runs"][0]["problem"]
 

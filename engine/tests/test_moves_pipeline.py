@@ -1,7 +1,6 @@
 """The pipeline's steps change a plan run only through states.move: after every pipeline.advance the stored state is the
 state its records read (computed as conftest's look does), and no move is left half done."""
 
-import time
 
 import pytest
 
@@ -27,21 +26,17 @@ from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_state_walk import yship  # noqa: F401 - fixture
 
 
-def read(card):
-    got = states.check(card, states.board(), time.time(), None, confirm=False)
-    return states.name(got[3], 0)[0]
-
-
 def same(card):
     stored = runs.load(card)["state"]
     assert stored["next"] is None, stored
-    assert stored["name"] == read(card)
+    facts = states.facts(states.read(card))
+    assert states.placed(stored["name"], facts)[1] != "differs", (stored, facts)
     return stored["name"]
 
 
 @pytest.fixture(autouse=True)
 def compared(monkeypatch):
-    """Every pipeline.advance of a test here ends with the stored state equal to the read one."""
+    """Every pipeline.advance of a test here ends with records that fit the stored state."""
     real = pipeline.advance
 
     def advance_(run):

@@ -479,7 +479,8 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
     elif setup == "herdr-down":
         board["agent"] = "herdr-down"
     elif setup == "not-launched":
-        core.save_json(run1 / "run.json", RUN | {"launched": False})
+        core.save_json(run1 / "run.json", {**runs.load(CARD), "launched": False})
+        stored.put(CARD, "launching")
     else:
         board["cards"][CARD] = "blocked"
         stored.put(CARD, "asking")
@@ -1289,6 +1290,7 @@ def test_standalone_a_logged_out_run_shows_under_blocked_in_decisions_list(stand
     worktree.mkdir()
     core.save_json(runs.run_dir(card) / "run.json", RUN | {"card": card, "pane": "p", "worktree": str(worktree), "launch": {
         "pane": "p", "path": str(worktree), "multiplexer": "herdr-core", "name": "p"}})
+    stored.put(card, "working")
 
     def run(argv, timeout=300):
         assert argv[:2] == ["hc", "get"], argv
@@ -1332,7 +1334,7 @@ def test_flush_runs_the_release_pass_once_after_the_runs(board, monkeypatch):
 def walled_run(kind="pi", **extra):
     directory = runs.run_dir("t_walled")
     (directory / "cache" / "events").mkdir(parents=True)
-    core.save_json(directory / "run.json", {"card": "t_walled", "role": "coder", "launch": {"kind": kind},
+    core.save_json(directory / "run.json", {"card": "t_walled", "role": "coder", "launch": {"kind": kind}, "launched": True,
                                            "state": {"name": "working", "since": time.time(), "count": 0, "next": None}, **extra})
     return directory
 
@@ -1613,7 +1615,7 @@ def test_a_forged_prompt_file_leaves_the_pipelines_stop_question_open(board, mon
 def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind):
     d = walled_run(kind)
     board["cards"].update(t_walled="ready", t_wait1="blocked")
-    stored.put("t_walled", "launching")
+    stored.put("t_walled", "asking")
     (d / core.WAIT_KIND).write_text("t_wait1")
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)

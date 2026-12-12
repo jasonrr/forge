@@ -95,20 +95,6 @@ NO_SWEEP = {  # test modules whose own counts a flush's sweep would change
 }
 
 
-# tests (node id -> why) whose run has no stored state on purpose: a test of states.adopt, or of a run from before stored
-# states. Task 2 of the plan removes them.
-NO_STATE = {
-    "tests/test_pipeline_branch.py::test_an_old_run_cut_after_the_block_is_finished_when_adopted": "a test of states.adopt",
-    "tests/test_pipeline_bug.py::test_a_request_answered_after_a_crash_cut_its_save_is_adopted_not_asked_again":
-        "a test of states.adopt",
-    "tests/test_pipeline_loop.py::test_a_request_left_by_an_old_crash_is_adopted": "a test of states.adopt",
-    "tests/test_review_end.py::test_a_run_with_no_stored_state_ends_its_review_card_when_it_is_retired":
-        "asserts that its run has no stored state",
-    "tests/test_review_end.py::test_a_run_with_no_stored_state_ends_its_revision_at_a_review_card_that_exists":
-        "asserts that its run has no stored state",
-}
-
-
 NO_LOOK = {  # tests (node id) or modules whose board-call counts the look's core.kanban "show" would change
     # asserts len(board["calls"]) is unchanged by an advance; the look's "show" is one more call. Its hand-moved card
     # (ready at step stopped) is issue #381, so it is not looked at
@@ -202,17 +188,14 @@ def state_problems(monkeypatch, request):
                 raise
 
         monkeypatch.setattr(states, "sweep", sweep)
-    last = {}  # card -> the state of its last look in this test
-    bad_moves = []  # (card, from, to): a move states.MOVES does not list
     stateless = []  # Sandboxed runs the look met with no stored state
-    differs = []  # (card, stored, read): the records read another state than the stored one, with no move
+    differs = []  # (card, stored, facts): the records do not fit the stored state, with no move
     looks = []  # (card, None, "look-error", {"error": ...}): the look itself raised
 
     if request.module.__name__ not in NO_LOOK and request.node.nodeid not in NO_LOOK:
         import time
 
         from muster import adhoc, cleanup, decisions, pipeline, release, runs
-        from tests import state_known
 
         def every_run(*a, **k):
             """A pass over every run (the release pass, cleanup): each run folder is looked at."""
@@ -225,8 +208,8 @@ def state_problems(monkeypatch, request):
                 return []
 
         def look(real, cards=lambda run, *a, **k: [run["card"]]):
-            """real, then a look at the state of each card cards(*args) names: an illegal mix is told, and a move
-            the table does not list is kept for the check after the test."""
+            """real, then a look at each card cards(*args) names: records that do not fit the stored state are kept for
+            the check after the test."""
             def wrapped(*a, **k):
                 try:
                     found = cards(*a, **k)  # before: a request read now is still in decisions/
@@ -244,55 +227,22 @@ def state_problems(monkeypatch, request):
             wrapped.__wrapped__ = real
             return wrapped
 
-        class Unknown(Exception):
-            """The test's own board cannot read the card: a world that has no board card for this run."""
-
-        class Known:
-            def __init__(self, board):
-                self.board = board
-
-            def get(self, card):
-                try:
-                    return self.board.get(card)
-                except (KeyError, core.CommandError) as e:  # what a fake board raises for a card it lacks
-                    raise Unknown(card) from e
-
         def see(card):
             try:
                 record = runs.load(card)
             except (OSError, ValueError):
                 record = {}
             if ((record.get("role") or record.get("pipeline")) and not (record.get("retired") or {}).get("archived")
-                    and not isinstance(record.get("state"), dict)):
+                    and not isinstance(record.get("state"), dict)
+                    and not any(p["kind"] == "unread" for p in record.get("problems") or [])):  # told: the human names it
                 stateless.append(card)
             if (states.stored(card) or {}).get("next"):
                 return  # a move cut off: its records are half written until the next flush finishes it
-            try:
-                got = states.check(card, Known(states.board()), time.time(), None, confirm=False)
-            except Unknown:
-                return  # a half-built world (a request whose run card the test's board lacks): no state to look at
-            before = last.get(card)
-            # name() directly: SETTLE and check's suppression must not hide a mix; C and D are issue #387
-            if got is None or not got[3]:
-                if got is None and before is None:
-                    return  # a run this check never covered (full access, or an issue run's folder)
-                now = "gone" if got is None else None
-            elif got[3].get("kind") in ("C", "D"):
-                return
-            elif states.name(got[3], 0)[2] == "illegal":
-                told.append((card, None, "illegal", got[3]))
-                return  # the last legal state stays: the next legal look is compared with it
-            else:
-                now = states.name(got[3], 0)[0]
-            if now is None:
-                return
-            if before and before != now and not state_known.legal_move(before, now, states.MOVES):
-                bad_moves.append((card, before, now))
-            if not runs.pending(card):  # a hook's event that waits leaves the records ahead, as states.settle skips it
-                st = states.stored(card)
-                if isinstance(st, dict) and st.get("name") is not None and st["name"] != now:
-                    differs.append((card, st["name"], now))
-            last[card] = now
+            got = states.check(card, time.time(), None, confirm=False)
+            if got is None or not got[3] or got[0] is None or got[3].get("kind") in ("C", "D"):
+                return  # not covered, an orphan, no stored state, or issue #387
+            if not runs.pending(card) and states.placed(got[0], got[3])[1] == "differs":
+                differs.append((card, got[0], got[3]))  # placed() directly: SETTLE must not hide it
 
         monkeypatch.setattr(pipeline, "advance", look(pipeline.advance))
         monkeypatch.setattr(adhoc, "reconcile", look(adhoc.reconcile))
@@ -311,7 +261,7 @@ def state_problems(monkeypatch, request):
         monkeypatch.setattr(adhoc, "hook", look(adhoc.hook, lambda args: [args.card]))
         monkeypatch.setattr(runs, "drain", look(runs.drain, lambda card, *a, **k: [card]))
     yield told
-    if stateless and request.node.nodeid not in NO_STATE:
+    if stateless:
         pytest.fail(f"{request.node.nodeid}: the Sandboxed run {stateless[0]} has no stored state; give its fixture one "
                     "with tests/stored.py put(card, name)")
     if looks:
@@ -322,38 +272,19 @@ def state_problems(monkeypatch, request):
                     "to NO_SWEEP in conftest.py with the reason")
     from tests import state_known
 
-    # MOVES_KNOWN (a move the engine makes, with its issue) is let through as MOVES_ARTIFICIAL is: that pair, that test
-    artificial = state_known.MOVES_ARTIFICIAL.get(request.node.nodeid) or state_known.MOVES_KNOWN.get(request.node.nodeid)
-    if artificial and artificial[0] not in {(a, b) for _, a, b in bad_moves}:
-        pytest.fail(f"{request.node.nodeid} no longer makes {artificial[0]}: remove it from state_known.MOVES_ARTIFICIAL "
-                    "or MOVES_KNOWN")
-    other = [m for m in bad_moves if not artificial or (m[1], m[2]) != artificial[0]]
-    if other:
-        card, a, b = other[0]
-        pytest.fail(f"{request.node.nodeid} makes a move the table does not list: {a} -> {b}, card {card}. add the move "
-                    "to MOVES only with the human's yes; if the test wrote the records by hand, list it in "
-                    "state_known.MOVES_ARTIFICIAL; if the engine made it, stop and report")
     nodeid = request.node.nodeid
+    differs += [(t[0], t[1], t[3]) for t in told if t[2] == "differs"]  # what the sweep told
     if nodeid in state_known.DIFFERS_ARTIFICIAL:
         if not differs:
             pytest.fail(f"{nodeid} no longer differs: remove it from tests/state_known.py")
     elif differs:
-        c, s, r = differs[0]
-        pytest.fail(f"{nodeid}: stored {s} but the records read {r}, card {c}: a step changed the records with no "
-                    "states.move; add the move in the step")
-    illegal = [t for t in told if t[2] in ("illegal", "orphan")]
-    listed = nodeid in state_known.KNOWN or nodeid in state_known.ARTIFICIAL
-    if nodeid in state_known.KNOWN:  # only the mix it is listed for: another illegal mix in the same test still fails
-        want = state_known.KNOWN[nodeid][1]
-        other = [t for t in illegal if any(t[3].get(k) != v for k, v in want.items())]
-        if other:
-            pytest.fail(f"{nodeid} is listed for {want} and also ends in another illegal mix: {other[0][3]}")
-    if illegal and not listed:
-        pytest.fail(f"{nodeid} ends in an illegal mix: card {illegal[0][0]}, facts {illegal[0][3]}. add this test to "
-                    "KNOWN with its issue, or to ARTIFICIAL with the reason (tests/state_known.py); if the mix is "
-                    "legal and a real run reaches it, the table is wrong: stop and report")
-    if listed and not illegal:
-        pytest.fail("no longer illegal: remove it from tests/state_known.py")
+        c, s, f = differs[0]
+        pytest.fail(f"{nodeid}: stored {s} but the records do not fit it, card {c}, facts {f}: a step changed the "
+                    "records with no states.move; add the move in the step")
+    orphans = [t for t in told if t[2] == "orphan"]
+    if orphans and nodeid not in state_known.ARTIFICIAL:
+        pytest.fail(f"{nodeid} ends with a pipeline.json and no run.json, card {orphans[0][0]}: add this test to "
+                    "ARTIFICIAL with the reason (tests/state_known.py)")
 
 
 @pytest.fixture

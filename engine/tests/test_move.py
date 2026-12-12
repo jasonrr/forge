@@ -1,6 +1,5 @@
 """states.move: one writer of a Sandboxed run's stored state, saved before its effects, finished by the next try."""
 
-import json
 import time
 
 import pytest
@@ -11,11 +10,14 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.effects as effects
 import muster.launcher as launcher
+import muster.progress as progress
 import muster.runs as runs
 import muster.states as states
 import muster.status as status
 from tests import steps
 from tests.test_runs import CARD, RUN, board  # noqa: F401 - fixture
+
+REAL = states.notify  # the fixture state_problems replaces it per test
 
 
 class Died(BaseException):
@@ -122,18 +124,20 @@ def test_five_failures_stop_the_replay_until_recover(run):
 
 def test_a_difference_is_told_only_when_it_lasts(run, monkeypatch):
     monkeypatch.setattr(states, "SETTLE", 120)  # conftest makes it 0
-    run["cards"][CARD] = "blocked"
-    states.write_state(CARD, name="working", since=time.time(), next=None)  # just moved: its writes may still be landing
-    states.settle(CARD, states.board())
+    monkeypatch.setattr(states, "notify", REAL)
+    # recommended needs a build request, and the run has none
+    states.write_state(CARD, name="recommended", since=time.time(), next=None)  # just moved: its writes may still be landing
+    states.sweep()
     assert problems("differs") == []
-    states.write_state(CARD, since=0)
+    states.write_state(CARD, since=time.time() - 120)
     outbox = runs.run_dir(CARD) / "outbox"
     outbox.mkdir()
     (outbox / "1.json").write_text("{}")  # a hook's event waits to be drained
-    states.settle(CARD, states.board())
+    states.sweep()
     assert problems("differs") == []
     (outbox / "1.json").unlink()
-    states.settle(CARD, states.board())
+    progress.touch(CARD, "beat")  # an agent at work keeps the records young: the state's own age counts
+    states.sweep()
     assert [p["kind"] for p in problems("differs")] == ["differs"]
 
 
@@ -225,25 +229,6 @@ def test_status_lists_run_problems(standalone_home):
     assert [q["kind"] for q in row["problems"]] == ["refused"]
 
 
-def test_adopt_stores_the_read_state_or_none_with_a_problem(run):
-    with steps.lock(CARD):
-        runs.save_key(CARD, "state", None)
-        runs.patch(CARD, launched=True)
-    states.adopt(CARD)
-    assert stored()["name"] == "working" and stored()["count"] == 0 and stored()["next"] is None
-    with steps.lock(CARD):
-        run_json = runs.load(CARD)
-        del run_json["state"]
-        core.save_json(runs.run_dir(CARD) / "run.json", run_json)
-    run["cards"][CARD] = "blocked"  # a role run, never launched, blocked: no row fits
-    with steps.lock(CARD):
-        runs.patch(CARD, launched=False)
-    states.adopt(CARD)
-    assert stored()["name"] is None
-    assert [p["kind"] for p in problems()] == ["unread"]
-    assert json.dumps(problems())  # stored as JSON
-
-
 def test_every_effect_has_a_kind():
     assert all(kind in ("checked", "once") for kind, _ in effects.EFFECTS.values())
     with pytest.raises(ValueError):
@@ -312,17 +297,18 @@ def test_the_flush_moves_a_run_stored_launching_after_its_launch_was_saved(run):
     assert states.move(CARD, "stopped") is True  # a later stop is no longer refused
 
 
-def test_settle_tells_a_difference_and_clears_it_when_the_records_agree(run):
-    states.write_state(CARD, name="working", since=0, next=None)
-    run["cards"][CARD] = "blocked"  # a role run that launched and is blocked reads asking
-    states.settle(CARD, states.board())
-    assert [p["text"] for p in problems("differs")] == ["stored working, read asking"]
-    run["cards"][CARD] = "ready"
-    states.settle(CARD, states.board())
+def test_the_sweep_tells_a_difference_and_clears_it_when_the_records_agree(run, monkeypatch):
+    monkeypatch.setattr(states, "notify", REAL)
+    monkeypatch.setattr(states, "live", lambda *a: False)
+    states.write_state(CARD, name="recommended", since=0, next=None)  # no build request
+    states.sweep()
+    [told] = problems("differs")
+    assert "Stored recommended" in told["text"]
+    states.write_state(CARD, name="working", next=None)
+    states.sweep()
     assert problems("differs") == []
     states.write_state(CARD, name="gone", next=None)  # an end state is not compared
-    run["cards"][CARD] = "blocked"
-    states.settle(CARD, states.board())
+    states.sweep()
     assert problems("differs") == []
 
 

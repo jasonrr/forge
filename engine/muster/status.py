@@ -73,7 +73,7 @@ def ours(card, rec, file, now):
             "reply": track.reply_to(rec, now) is not None}
 
 
-def entry(card, rec, file, now, waits, board, requests):
+def entry(card, rec, file, now, waits, requests):
     from . import pipeline, release  # lazy, as runs.flush imports it: pipeline imports adhoc at the top of the module
 
     launch, step, tasks, pr = rec["launch"], None, None, None
@@ -90,17 +90,16 @@ def entry(card, rec, file, now, waits, board, requests):
     try:
         from . import states  # lazy: states imports status
 
-        got = states.check(card, board, now, requests, confirm=False)
-        read_got, got = got, states.truth(card, got)  # the stored state is shown; the read one is the sweep's check
+        got = states.check(card, now, requests, confirm=False)
         if got:
             run_state = got[0]
             if got[0] is not None:
                 actor = progress.who_acts(got, waits.get(card, []), card)
                 why = progress.why_line(got[0], actor, card, now)  # the table's line, and at recommended the check words
-            # what the sweep told, under the read name it tells a problem with
-            shown = read_got and (read_got[2] == "illegal" or read_got[2] == "stuck" and read_got[1] != "session")
-            if shown and states.key(card, read_got[0], read_got[2]) in states.told(card):  # a session's agent is not asked here
-                problem = states.said(read_got[0], read_got[2], read_got[3], read_got[4])  # illegal or stuck: no other
+            # what the sweep told: a difference, or a stuck state whose actor is not a session
+            shown = got and (got[2] == "differs" or got[2] == "stuck" and got[1] != "session")
+            if shown and states.key(card, got[0], got[2]) in states.told(card):  # a session's agent is not asked here
+                problem = states.said(got[0], got[2], got[3], got[4])
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
     key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
@@ -169,7 +168,7 @@ def snapshot(now=None):
     track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
     live = cards()
     known, waits, found, problems = {c["id"] for c in live}, progress.needs(decisions.open_requests()), [], []
-    board, requests = {c["id"]: c for c in live}, states.grouped()
+    requests = states.grouped()
     def row(card, p):
         return {"card": card, **{k: p.get(k) for k in ("kind", "text", "at")}}
 
@@ -178,7 +177,7 @@ def snapshot(now=None):
             problems += [row(card, p) for p in rec.get("problems") or [] if p.get("kind") in LASTING]
             continue
         try:
-            found.append({**entry(card, rec, file, now, waits, board, requests), "problems": rec.get("problems") or []})
+            found.append({**entry(card, rec, file, now, waits, requests), "problems": rec.get("problems") or []})
         except runs.ERRORS as error:
             runs.log(f"{card} status: {error}")
         problems += [row(card, p) for p in rec.get("problems") or []]

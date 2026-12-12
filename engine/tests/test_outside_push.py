@@ -54,11 +54,11 @@ def outside(board, tmp_path, monkeypatch):
         return done.stdout
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
-    monkeypatch.setattr(states, "settle", lambda card, cards: None)  # these tests make requests by hand: stored and read differ
+    monkeypatch.setattr(states, "settle", lambda card: None)  # the stored state stays launching: no move is under test
     board_database(board, monkeypatch)
     git_dirs = {"tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
                 "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()}
-    # stored state as a launch writes it: a run with none is adopted, which reads the board once
+    # stored state as a launch writes it: a flush does nothing for a run with none
     core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **git_dirs, "worktree": str(tree), "closed": True}))
     board["cards"][CARD], board["prs"], board["agent"] = "done", [{**PR, "headRefOid": old}], "idle"
     sent_back(CARD, old)

@@ -322,26 +322,6 @@ def test_all_tasks_skipped_skips_the_branch_review(br):
     assert state(br)["step"] == "finished" and br["ready"] == 0
 
 
-def old_run(p):
-    """The run as the old code wrote it: no stored state (states.adopt gives it one, after pipeline.repair)."""
-    with steps.lock(p["card"]):
-        runs.save_key(p["card"], "state", None)
-
-
-def test_an_old_run_cut_after_the_block_is_finished_when_adopted(br):
-    s = state(br)
-    for t in s["tasks"]:
-        t["state"] = "skipped"
-    steps.save(br["card"], s)
-    old_run(br)
-    advance(br)
-    assert state(br)["step"] == "conclude"
-    core.kanban("block", "--kind", "needs_input", br["card"], "x")  # then the old code died before the save
-    states.adopt(br["card"])
-    assert state(br)["step"] == "finished" and len(calls(br["board"], "block")) == 1
-    assert runs.load(br["card"])["state"]["name"] == "finished-skipped"
-
-
 def test_a_draft_stops_and_retry_starts_a_fresh_standby_session(br):
     to_conclude(br)
     standby = state(br)["sessions"][0]
@@ -355,19 +335,6 @@ def test_a_draft_stops_and_retry_starts_a_fresh_standby_session(br):
     passing(br)
     settle(br)
     assert br["completed"] == [PR] and state(br)["step"] == "finished" and br["ready"] == 2
-
-
-def test_an_old_run_cut_between_complete_and_the_save_is_finished_when_adopted(br):
-    to_conclude(br)
-    passing(br)
-    settle(br)
-    s = state(br)
-    s["step"] = "conclude"  # the old code completed the card, then died before this save
-    steps.save(br["card"], s)
-    old_run(br)
-    states.adopt(br["card"])
-    assert state(br)["step"] == "finished" and br["completed"] == [PR] and br["ready"] == 1
-    assert runs.load(br["card"])["state"]["name"] == "finished"
 
 
 def test_skip_in_the_branch_fix_discards_and_blocks(br):

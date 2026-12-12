@@ -7,7 +7,6 @@ import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
-import muster.states as states
 from tests import stored
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
@@ -138,7 +137,6 @@ def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the
     revised["agent"] = "idle"
     closed_then_flushed(revised)  # the review card is made
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
-    monkeypatch.setattr(states, "settle", lambda card, cards: None)  # that request is made by hand: stored and read differ
     before = len(revised["calls"])
     runs.flush()
     assert [c for c in revised["calls"][before:] if c[0] != "git"] == [] and review_cards(revised) == {"t_wait1": "done"}

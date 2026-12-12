@@ -1018,7 +1018,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 if design_name:
                     run["design"] = f"docs/decisions/{design_name}"
                     (directory / "design.md").write_text(design_text)  # what place_design or place_docs writes
-            # A role run is stored from its launch, as a pipeline is: adopt is only for a run live at a deploy
+            # A role run is stored from its launch, as a pipeline is
             runs.create(card, states.start(card, {**run, "pipeline_state": steps}) if steps is not None
                         else states.start(card, run))
             (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
@@ -1150,7 +1150,8 @@ def caller_brief(directory):
 
 def recover(card, resend=False, adopt=False, state=None):
     """Resume a failed launch of one run. 0 once its brief is delivered; the reason on stderr otherwise. state: the
-    stored state the human names instead (an unread run, or one whose stored name differs from its records)."""
+    stored state the human names for a run that has none, or whose records do not fit the stored one; the run's block
+    (run.json blocked) is not changed."""
     directory = runs.run_dir(card)
     if not (directory / "run.json").is_file():
         print(f"recover {card}: no run {directory}", file=sys.stderr)
@@ -1162,20 +1163,21 @@ def recover(card, resend=False, adopt=False, state=None):
             if not (run.get("role") or run.get("pipeline")):  # a record of the old builder
                 print(f"recover {card}: a run with no role is not resumed: muster starts no such run now", file=sys.stderr)
                 return 1
-            if state is not None:  # the human names the run's stored state: a legal name, the read one for a read run
-                names = [s["name"] for s in states.STATES]
+            if state is not None:  # the human names the run's stored state: one its records fit
+                names = [s["name"] for s in states.STATES if s["name"] != "gone"]
                 now_ = states.stored(card)
-                got = states.check(card, states.board(), time.time(), None, confirm=False)
-                read = states.name(got[3], 0)[0] if got and got[3] else None
+                got = states.check(card, time.time(), None, confirm=False)
                 if now_ is not None and now_.get("next") is not None:
                     print(f"muster recover: {card}: a move to {now_['next']['to']} is cut off; run muster recover {card} "
                           "first, or archive the run")
                     return 1
-                if state not in names or now_ is None or now_.get("name") is not None and state != read:
-                    print(f"muster recover: {card}: --state {state} refused: stored "
-                          f"{(now_ or {}).get('name')}, records read {read}; a read run takes only the read name")
+                has_name = (now_ or {}).get("name")
+                if state not in names or not got or not states.fits(state, got[3]) or (
+                        has_name is not None and states.fits(has_name, got[3])):
+                    print(f"muster recover: {card}: --state {state} refused: stored {has_name}; a run takes a new state "
+                          "only when its records do not fit the stored one, and only a state they fit")
                     return 1
-                states.write_state(card, name=state, since=time.time(), next=None)
+                states.write_state(card, name=state, since=time.time(), count=(now_ or {}).get("count", 0), next=None)
                 states.clear(card, "differs")
                 states.clear(card, "unread")
                 print(json.dumps({"card": card, "state": state}))

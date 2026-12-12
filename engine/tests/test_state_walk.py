@@ -82,17 +82,20 @@ def differs(a, b, issue, why):
 
 def at(card, want):
     """An xfail walk's setup reached state want, else a RuntimeError (never an AssertionError, which reads as xfail)."""
-    facts = states.facts(states.read(card, states.board()))
-    name, _, problem = states.name(facts, 0)
-    if (name, problem) != (want, None):
+    facts, name = states.facts(states.read(card)), states.name_of(card)
+    problem = states.placed(name, facts)[1]
+    if name != want or problem == "differs":
         raise RuntimeError(f"the setup did not reach {want}: {name} {problem} {facts}")
 
 
-def state_of(cid):
-    """The run's state as the table reads its records, which must fit one state with no problem."""
-    facts = states.facts(states.read(cid, states.board()))
-    name, row_actor, problem = states.name(facts, 0)
-    assert problem is None, (name, problem, facts)
+def state_of(cid, moving=False):
+    """The run's stored state, which its records must fit. moving: read inside a call that may be an effect of a move,
+    whose state is stored after its effects: then the state the move goes to."""
+    facts, name = states.facts(states.read(cid)), states.name_of(cid)
+    if moving and (pending := states.stored(cid)["next"]):
+        name = pending["to"]
+    row_actor, problem = states.placed(name, facts)
+    assert problem != "differs", (name, problem, facts)
     says(cid, name, row_actor, facts)
     return name
 
@@ -365,8 +368,8 @@ def github(br, monkeypatch):
 
     def run_(argv, env=None, timeout=300):
         if argv[:3] == ["gh", "pr", "merge"] and argv[3] == PR:
-            fake.observed.append(state_of(br["card"]))
-            fake.facts.append(states.facts(states.read(br["card"], states.board())))
+            fake.observed.append(state_of(br["card"], moving=True))
+            fake.facts.append(states.facts(states.read(br["card"])))
             if fake.merge_error:
                 raise core.CommandError(fake.merge_error)
             fake.merge(1, "Build it")
@@ -650,8 +653,8 @@ def test_revising_to_asking(ship, tmp_path, monkeypatch):
     blocked_revision(ship, tmp_path, monkeypatch)
     assert runs.wait_card(runs.run_dir(ship["card"]))
     assert state_of(ship["card"]) == "asking"
-    facts = states.facts(states.read(ship["card"], states.board()))
-    assert states.name(facts, 0) == ("asking", "human", None)
+    facts = states.facts(states.read(ship["card"]))
+    assert states.placed("asking", facts) == ("human", None)
 
 
 def prompt_hook(p, monkeypatch, text="Leave the body; rename x only."):
@@ -674,7 +677,7 @@ def test_asking_to_revising(ship, tmp_path, monkeypatch):
     prompt_hook(ship, monkeypatch)
     runs.drain(ship["card"])  # the flush delivers the saved prompt: adhoc.deliver closes the note's wait card
     assert state_of(ship["card"]) == "revising"
-    assert states.name(states.facts(states.read(ship["card"], states.board())), 0)[1] == "session"
+    assert states.placed("revising", states.facts(states.read(ship["card"]))) == ("session", None)
     assert runs.wait_card(runs.run_dir(ship["card"])) is None and ship["board"]["cards"][wait] in ("done", "archived")
 
 
@@ -828,15 +831,6 @@ def test_recommend_while_revising_is_refused(revising_run, tmp_path):
 def test_recommend_while_asking_during_a_revision_is_refused(asking_revision_run, tmp_path):
     assert decisions.recommend(recommend_args(asking_revision_run, tmp_path)) != 0
     assert state_of(asking_revision_run["card"]) == "asking"
-
-
-def test_each_known_move_has_an_issue_and_is_no_move_of_the_table():
-    from tests.state_known import MOVES_KNOWN
-
-    moves = {(a, b) for a, b, _ in states.MOVES}
-    for nodeid, (pair, issue) in MOVES_KNOWN.items():
-        assert isinstance(issue, int) and issue >= 1, nodeid
-        assert pair not in moves, (nodeid, pair)
 
 
 # -- release -------------------------------------------------------------------------------------------------------
@@ -1342,7 +1336,9 @@ def facts_in(name, request, tmp_path, monkeypatch):
     else:
         p = get("rship")
         releasing_run(p, tmp_path)
-    return states.facts(states.read(p["card"], states.board()))
+    facts = states.facts(states.read(p["card"]))
+    assert states.name_of(p["card"]) == name and states.placed(name, facts)[1] != "differs", (name, facts)
+    return facts
 
 
 def test_limited_lists_every_state_with_a_limit():
@@ -1355,8 +1351,8 @@ def test_a_run_is_stuck_at_its_state_s_limit_and_not_a_second_before(name, reque
     row = next(s for s in states.STATES if s["name"] == name)
     most = states.limit(row, facts)
     assert most is not None, (name, facts)
-    assert states.name(facts, most - 1) == (name, row["actor"], None)
-    assert states.name(facts, most) == (name, row["actor"], "stuck")
+    assert states.placed(name, facts, most - 1) == (row["actor"], None)
+    assert states.placed(name, facts, most) == (row["actor"], "stuck")
 
 
 @walks("any", "gone")

@@ -19,7 +19,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
-from tests import steps
+from tests import steps, stored
 from tests.test_outside_push import git
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import CARD, RUN, board, calls, clone  # noqa: F401 - fixtures
@@ -104,6 +104,7 @@ def w(board, clone, srt, tmp_path, monkeypatch):
             "git_dir": str(here / ".git"), "git_pointer": (tree / ".git").read_text()}
     core.save_json(runs.run_dir(CARD) / "run.json",
                    {**RUN, **role, "clone": str(here), "worktree": str(tree), "closed": True})
+    stored.put(CARD, "finished")
     board["cards"][CARD] = "done"
     world.live_agent(RUN["pane"], RUN["workspace"], "builder", str(tree))
     board["cursor"] = 99

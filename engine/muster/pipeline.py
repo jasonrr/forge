@@ -1015,19 +1015,6 @@ def advance(run):
             STEPS[state["step"]](run, state)
 
 
-def repair(card):
-    """A run the old code half wrote, before it had a stored state (states.adopt calls this under the lock): the run
-    card completed, or blocked with work skipped, while the step is still conclude or build. The old code died
-    between the two writes; the step is saved finished."""
-    if not exists(card):
-        return
-    state = load(card)
-    status = events.status(card)
-    if state["step"] in ("conclude", "build") and (status == "done" or status == "blocked" and skipped(state)):
-        state["step"] = "finished"
-        save(card, state)
-
-
 def move(run, state, to, args=None, names=()):
     """states.move of the run to `to` with the effects names (muster/effects.py). args["patch"] is applied to state
     first; with save_step, the patch it saves is every key of state the step changed since the steps record was saved

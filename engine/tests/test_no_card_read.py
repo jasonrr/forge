@@ -23,3 +23,32 @@ def test_a_test_must_store_its_runs_state():
 
     assert callable(stored.put)
     assert "stateless" in (ROOT / "tests" / "conftest.py").read_text()
+
+
+def test_the_state_table_has_no_card_fact():
+    from muster import states
+
+    assert "card" not in states.FACTS and "card" not in states.WORDS
+    assert all("card" not in mix for state in states.STATES for mix in state["when"])
+    assert has("states", "name", "truth", "adopt", "HELD") == []
+    assert has("pipeline", "repair") == []
+    assert "board" not in inspect.signature(states.check).parameters
+    assert "board" not in inspect.signature(states.read).parameters
+    assert "NO_STATE" not in (ROOT / "tests" / "conftest.py").read_text()
+
+
+def test_the_stored_state_must_fit_the_records():
+    from muster import states
+
+    working = {"kind": "R", "launched": "yes", "step": "none", "ask": "no", "build": "none", "revising": "no",
+               "change": "none", "review": "none"}
+    assert states.fits("working", working)
+    assert states.fits("gone", working)  # gone asks nothing of the records
+    assert not states.fits("recommended", working)  # recommended needs a build request
+    assert not states.fits("working", {**working, "step": "a step no table knows"})
+    assert not states.fits("no such state", working)
+    assert states.placed("working", working, 0) == ("session", None)
+    assert states.placed("working", working, 900) == ("session", "stuck")
+    assert states.placed("recommended", working, 0) == ("human", "differs")
+    assert states.placed("gone", working, 10 ** 9) == (None, None)  # an end state is not compared
+    assert states.placed("no such state", working, 0) == (None, None)

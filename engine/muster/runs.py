@@ -332,18 +332,20 @@ def flush(args=None):
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
-                try:
-                    states.adopt(card)  # a run live at the deploy gets its first stored state
-                except ERRORS as error:  # a run adopt cannot read still flushes as before
-                    log(f"{card} adopt: {error}")
                 if not (directory / "run.json").is_file():
                     continue
                 if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
                     continue
                 if not (load(card).get("role") or load(card).get("pipeline")):
                     continue  # a record of the old builder (a run with no role): that kind is deleted, nothing is done for it
-                try:  # a cut-off move finished, a stored launching run moved on, stored and read compared
-                    states.settle(card, board())
+                if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
+                    if not load(card).get("retired"):
+                        with contextlib.suppress(launcher.LaunchFailure):  # a busy lock: the next flush tells it
+                            states.problem(card, "unread", f"no stored state: name it with `{config.muster_name()} recover "
+                                                           f"{card} --state <name>`, or archive the run")
+                    continue
+                try:  # a cut-off move finished, a stored launching run moved on
+                    states.settle(card)
                 except Exception as error:  # noqa: BLE001 - the state work never stops a flush
                     log(f"{card} settle: {error}")
                 try:  # a hand Archive, or the pull request merged or closed on GitHub

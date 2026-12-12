@@ -131,23 +131,23 @@ async def progress_pass():
     waits = await asyncio.to_thread(lambda: progress.needs(decisions.open_requests()))
 
     def table():
-        from . import states, status  # lazy: status imports inbox, which imports this module
+        from . import states  # lazy: states imports this module's neighbours
 
-        return {c["id"]: c for c in status.cards(comments=False)}, states.grouped()
+        return states.grouped()
 
     try:
-        board, requests = await asyncio.to_thread(table)
-    except Exception as caught:  # noqa: BLE001 - no board: every run keeps the words it had with no table
+        requests = await asyncio.to_thread(table)
+    except Exception as caught:  # noqa: BLE001 - no requests read: every run keeps the words it had with no table
         log(f"progress: state table not read: {caught}")
-        board = requests = None
+        requests = None
     for run_card in await asyncio.to_thread(progress.tracked, S.final):
         try:
-            await show_progress(run_card, waits.get(run_card, []), board, requests)
+            await show_progress(run_card, waits.get(run_card, []), requests)
         except Exception as caught:  # noqa: BLE001 - one run's message must not stop the others
             log(f"{run_card}: progress: {caught}")
 
 
-async def show_progress(run_card, waits, board=None, requests=None):
+async def show_progress(run_card, waits, requests=None):
     now, saved = shared.now(), await asyncio.to_thread(progress.load, run_card)
     if now < saved.get("retry_at", 0):
         return
@@ -155,12 +155,12 @@ async def show_progress(run_card, waits, board=None, requests=None):
     archived = None  # a run with a conversation reference: its state says archived (the channel steps read the board)
     if ref is None and shared.clock() - shared.checked.get(run_card, float("-inf")) >= shared.CLOSED_EVERY:
         archived = await shared.archived(run_card)
-    got, unread = None, board is None
-    if board is not None:
+    got, unread = None, requests is None
+    if requests is not None:
         from . import states  # lazy: see progress_pass
 
         try:
-            got = await asyncio.to_thread(states.check, run_card, board, now, requests, False)
+            got = await asyncio.to_thread(states.check, run_card, now, requests, False)
         except Exception as caught:  # noqa: BLE001 - one unreadable run keeps its old words
             unread = True
             log(f"{run_card}: progress: state: {caught}")

@@ -6,7 +6,8 @@ import os
 import time
 
 from muster import config, core, files_backend, progress, runs, states, status
-from tests.test_states import board, changed, notices, piped, real_notify  # noqa: F401  (real_notify: fixture)
+from tests import stored
+from tests.test_states import changed, notices, piped, real_notify  # noqa: F401  (real_notify: fixture)
 from tests.test_status import home  # noqa: F401  (fixture)
 
 HUNG = 27 * 60  # the incident: 27 minutes with no tool event and no turn end
@@ -36,7 +37,7 @@ def problem_rows(cid, now):
 
 
 def test_claude_run_hung_command_multiplexer_says_working(home, state_problems, monkeypatch):
-    """Claude Code sends no heartbeat. The records are 27 min old, past working's limit of 900 s, so name() says
+    """Claude Code sends no heartbeat. The records are 27 min old, past working's limit of 900 s, so placed() says
     stuck. But a hung shell keeps the multiplexer's agent_status at working, and check() drops stuck for that."""
     now = time.time()
     cid = working_quiet_run(now)
@@ -44,8 +45,8 @@ def test_claude_run_hung_command_multiplexer_says_working(home, state_problems, 
 
     working = next(s for s in states.STATES if s["name"] == "working")
     assert now - changed(cid) >= working["limit"] == 900
-    assert states.name(states.facts(states.read(cid, board())), now - changed(cid)) == ("working", "session", "stuck")
-    got = states.check(cid, board(), now)
+    assert states.placed("working", states.facts(states.read(cid)), now - changed(cid)) == ("session", "stuck")
+    got = states.check(cid, now)
     assert got[0] == "working" and got[2] is None, got  # layer 1: live() == working cancels stuck
     states.sweep(now)  # what runs.flush calls
     assert state_problems == []  # so no stuck notice card either
@@ -58,7 +59,7 @@ def test_claude_run_hung_command_multiplexer_says_working(home, state_problems, 
 
 def test_pi_run_hung_command_heartbeat_keeps_records_fresh(home, state_problems, monkeypatch):
     """pi and omp send a Heartbeat every 10 s while a tool runs (pi_events.ts). It touches activity/beat, and
-    states.read() counts every activity file in `changed`, so the age never reaches 900 s: not even name() says
+    states.read() counts every activity file in `changed`, so the age never reaches 900 s: not even placed() says
     stuck, whatever the multiplexer reads."""
     now = time.time()
     cid = working_quiet_run(now)
@@ -67,7 +68,7 @@ def test_pi_run_hung_command_heartbeat_keeps_records_fresh(home, state_problems,
     monkeypatch.setattr(states, "live", lambda *a: False)  # even with no multiplexer help
 
     assert now - changed(cid) < 60  # layer 2: the heartbeat is the newest record
-    got = states.check(cid, board(), now)
+    got = states.check(cid, now)
     assert got[0] == "working" and got[2] is None, got
     states.sweep(now)
     assert state_problems == []
@@ -104,7 +105,7 @@ def test_a_run_with_no_tool_turn_end_or_prompt_gets_no_row(home, monkeypatch):
     progress.touch(cid, "beat")
     monkeypatch.setattr(states, "live", lambda *a: True)
     states.sweep(now)
-    assert states.quiet(cid, states.check(cid, board(), now), now) is None
+    assert states.quiet(cid, states.check(cid, now), now) is None
     assert problem_rows(cid, now)[1] == []
 
 
@@ -114,7 +115,7 @@ def test_a_quiet_run_that_check_calls_stuck_gets_one_card(home, real_notify, mon
     now = time.time()
     cid = working_quiet_run(now)
     monkeypatch.setattr(states, "live", lambda *a: False)
-    assert states.check(cid, board(), now)[2] == "stuck"
+    assert states.check(cid, now)[2] == "stuck"
     states.sweep(now)
     states.sweep(now + 60)
     assert [c["key"] for c in notices()] == [f"state:{cid}:stuck:working"]
@@ -151,7 +152,8 @@ def test_the_quiet_row_ends_when_the_run_leaves_working(home, monkeypatch):
     monkeypatch.setattr(states, "live", lambda *a: False)
     states.sweep(now)
     assert len(quiet_rows(cid)) == 1
-    core.kanban("archive", cid)  # the human archived the run card: the run reads gone
+    core.kanban("archive", cid)  # the human archived the run card
+    stored.put(cid, "gone")
     states.sweep(now)
     assert quiet_rows(cid) == []
 

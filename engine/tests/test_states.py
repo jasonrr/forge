@@ -1,4 +1,4 @@
-"""states: the table has one state per mix, and name() reads it."""
+"""states: the table says what the records hold in each state, and check() tests that they fit the stored one."""
 import itertools
 import json
 import os
@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from muster import config, core, decisions, files_backend, pipeline, progress, release, runs, states, status
-from tests import steps
+from muster import config, core, decisions, files_backend, pipeline, progress, release, runs, states
+from tests import steps, stored
 from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
 
 REAL = states.notify
@@ -21,9 +21,9 @@ def state_problems(monkeypatch):
     monkeypatch.setattr(states, "notify", lambda card, run, state, problem, facts, age: told.append(
         (card, state, problem, facts)))
     yield told
-WORKING = {"kind": "P", "card": "ready", "launched": "yes", "step": "work", "ask": "no", "build": "none",
+WORKING = {"kind": "P", "launched": "yes", "step": "work", "ask": "no", "build": "none",
            "revising": "no", "change": "none", "review": "none"}
-FINISHED = {**WORKING, "card": "done", "step": "finished", "review": "due"}
+FINISHED = {**WORKING, "step": "finished", "review": "due"}
 
 
 def mixes():
@@ -43,18 +43,12 @@ def test_every_request_status_is_read():
     assert set(decisions.OPEN) | set(decisions.TERMINAL) == {"open", "answered", "executing", "done", "failed", "stale"}
 
 
-def test_no_mix_fits_two_states():
-    for mix in mixes():
-        fits = [s["name"] for s in states.STATES if any(matches(a, mix) for a in s["when"])]
-        assert len(fits) <= 1, (mix, fits)
-
-
 def test_each_alternative_names_its_state():
     for state in states.STATES:
         for alt in state["when"]:
             mix = next((m for m in mixes() if matches(alt, m)), None)
             assert mix is not None, (state["name"], alt)
-            assert states.name(mix)[0] == state["name"]
+            assert states.fits(state["name"], mix)
 
 
 def test_a_state_that_is_not_an_end_names_who_acts_next():
@@ -79,50 +73,45 @@ def test_moves_join_states():
             assert s["name"] in froms, s["name"]
 
 
-@pytest.mark.parametrize("mix", [
-    {**WORKING, "card": "done"},
-    {**WORKING, "step": "finished"},
-    {**WORKING, "step": "conclude"},
-    {**WORKING, "card": "blocked"},
-])
-def test_illegal_mixes(mix):
-    assert states.name(mix) == (None, None, "illegal")
+@pytest.mark.parametrize("step", ["finished", "conclude"])
+def test_mixes_that_do_not_fit_working(step):
+    assert not states.fits("working", {**WORKING, "step": step})
 
 
 def test_stuck():
-    assert states.name(WORKING, 899)[2] is None
-    assert states.name(WORKING, 900) == ("working", "session", "stuck")
+    assert states.placed("working", WORKING, 899)[1] is None
+    assert states.placed("working", WORKING, 900) == ("session", "stuck")
     asking = {**WORKING, "ask": "human"}
-    assert states.name(asking, 10**6)[2] is None
-    assert states.name({**WORKING, "ask": "agent"}, 600)[2] == "stuck"
-    assert states.name(FINISHED, 3600)[2] == "stuck"
-    assert states.name({**FINISHED, "build": "left-open"}, 3600)[2] is None
+    assert states.placed("asking", asking, 10**6)[1] is None
+    assert states.placed("asking", {**WORKING, "ask": "agent"}, 600)[1] == "stuck"
+    assert states.placed("finished", FINISHED, 3600)[1] == "stuck"
+    assert states.placed("finished", {**FINISHED, "build": "left-open"}, 3600)[1] is None
     revising = {**FINISHED, "revising": "yes"}
-    assert states.name(revising, 900)[2] == "stuck"
-    assert states.name({**revising, "ask": "human"}, 10**6) == ("asking", "human", None)  # a revision that ended blocked
+    assert states.placed("revising", revising, 900)[1] == "stuck"
+    assert states.placed("asking", {**revising, "ask": "human"}, 10**6) == ("human", None)  # a revision that ended blocked
     deciding = {**WORKING, "step": "build"}
-    assert states.name(deciding, 600)[2] == "stuck"
+    assert states.placed("deciding-merge", deciding, 600)[1] == "stuck"
     waiting = {**deciding, "build": "waiting"}
-    assert states.name(waiting, 600)[2] is None
-    assert states.name(waiting, 3600)[2] == "stuck"
+    assert states.placed("deciding-merge", waiting, 600)[1] is None
+    assert states.placed("deciding-merge", waiting, 3600)[1] == "stuck"
 
 
 def test_releasing_and_waiting_limits():
     releasing = {**FINISHED, "change": "deploying"}
-    assert states.name(releasing, 7199) == ("releasing", "engine", None)
-    assert states.name(releasing, 7200)[2] == "stuck"
+    assert states.placed("releasing", releasing, 7199) == ("engine", None)
+    assert states.placed("releasing", releasing, 7200)[1] == "stuck"
     recommended = {**FINISHED, "build": "waiting"}
-    assert states.name(recommended, 7199) == ("recommended", "human", None)
-    assert states.name(recommended, 7200)[2] == "stuck"
-    assert states.name({**FINISHED, "build": "open"}, 10**6)[2] is None
+    assert states.placed("recommended", recommended, 7199) == ("human", None)
+    assert states.placed("recommended", recommended, 7200)[1] == "stuck"
+    assert states.placed("recommended", {**FINISHED, "build": "open"}, 10**6)[1] is None
 
 
 def test_a_merging_run_waits_longer_for_a_queued_merge():
     queued, executing = {**FINISHED, "build": "queued"}, {**FINISHED, "build": "executing"}
-    assert states.name(queued, 7199) == ("merging", "engine", None)
-    assert states.name(queued, 7200)[2] == "stuck"
-    assert states.name(executing, 599) == ("merging", "engine", None)
-    assert states.name(executing, 600)[2] == "stuck"
+    assert states.placed("merging", queued, 7199) == ("engine", None)
+    assert states.placed("merging", queued, 7200)[1] == "stuck"
+    assert states.placed("merging", executing, 599) == ("engine", None)
+    assert states.placed("merging", executing, 600)[1] == "stuck"
 
 
 @pytest.mark.parametrize("requests", [[], [{"id": "r1", "status": "done", "outcome": "✅ Merged x"}]])
@@ -133,8 +122,8 @@ def test_queue_ended_moves_nothing_without_a_queued_build_request(monkeypatch, r
 
 
 def test_a_finished_run_with_no_review_has_no_limit():
-    assert states.name({**FINISHED, "review": "none"}, 10**6) == ("finished", "coordinator", None)
-    assert states.name({**FINISHED, "review": "due"}, 3600)[2] == "stuck"
+    assert states.placed("finished", {**FINISHED, "review": "none"}, 10**6) == ("coordinator", None)
+    assert states.placed("finished", {**FINISHED, "review": "due"}, 3600)[1] == "stuck"
 
 
 def test_every_release_change_state_is_read():
@@ -149,30 +138,10 @@ def test_every_release_change_state_is_read():
     assert found - set(deploy) <= set(states.CHANGE), found - set(deploy) - set(states.CHANGE)
 
 
-def test_legal_move():
-    from tests.state_known import legal_move
-
-    m = states.MOVES
-    assert legal_move("working", "asking", m)  # direct
-    assert legal_move("asking", "finished-skipped", m)  # through working
-    assert legal_move("deciding-merge", "merged", m)  # through merging
-    assert not legal_move("working", "merged", m)
-    assert not legal_move("launching", "finished", m)  # working passes through only from asking
-    assert not legal_move("launch-failed", "finished", m)
-    assert legal_move("merged", "gone", m) and legal_move("launching", "gone", m)  # anything -> gone
-    no_working = [x for x in m if x[:2] != ("asking", "working")]
-    assert legal_move("asking", "finished", no_working)  # through revising, one drain: the answer, then the stop
-    assert not legal_move("working", "finished", [x for x in m if x[:2] != ("working", "finished")])  # only from asking
-
-
 def test_said():
-    line = states.said(None, "illegal", {**WORKING, "card": "done"}, 0)
-    assert "No run state fits" in line and "run card done" in line
+    line = states.said("recommended", "differs", WORKING, 0)
+    assert "The records do not fit recommended" in line and "build request none" in line
     assert "working for 16 min" in states.said("working", "stuck", WORKING, 960)
-
-
-def board():
-    return {c["id"]: c for c in status.cards()}
 
 
 def test_board_reads_no_comments_under_hermes(home, monkeypatch):
@@ -185,7 +154,7 @@ def test_board_reads_no_comments_under_hermes(home, monkeypatch):
 
 
 def facts_of(cid):
-    return states.facts(states.read(cid, board()))
+    return states.facts(states.read(cid))
 
 
 def set_run(cid, **fields):
@@ -197,6 +166,7 @@ def set_run(cid, **fields):
 def piped(cid="t_p1"):
     pipeline_run(cid)
     set_run(cid, launched=True)
+    stored.put(cid, "working")
     return cid
 
 
@@ -226,16 +196,6 @@ def test_conflict_and_debugger_kinds(home):
     assert facts_of(cid)["kind"] == "C"
     set_run(cid, lands=None, deploy="y")
     assert facts_of(cid)["kind"] == "D"
-
-
-def test_card_facts(home):
-    assert states.facts(states.read("t_none", board()))["card"] == "archived"
-    card("t_b1", "blocked", block_kind="capability")
-    card("t_b2", "blocked", block_kind=None)
-    adhoc_run("t_b1")
-    adhoc_run("t_b2")
-    assert facts_of("t_b1")["card"] == "blocked-capability"
-    assert facts_of("t_b2")["card"] == "blocked"
 
 
 def test_unknown_step_passes_through(home):
@@ -289,13 +249,13 @@ def test_an_executing_merge_shows_while_the_run_s_own_agent_merges(home):
     cid = piped()
     steps.save(cid, {**pipeline.load(cid), "step": "build", "merging": {"choice": "merge"}})
     assert facts_of(cid)["build"] == "waiting"
-    assert states.name(facts_of(cid))[0] == "deciding-merge"
+    assert states.fits("deciding-merge", facts_of(cid))
     request(cid, "answered", created=1, answer={"action": "merge", "by": "orchestrator"})
     assert facts_of(cid)["build"] == "executing"
-    assert states.name(facts_of(cid))[0] == "merging"
+    assert states.fits("merging", facts_of(cid))
     request(cid, "executing", created=2, intent={"action": "merge"})
     assert facts_of(cid)["build"] == "executing"
-    assert states.name(facts_of(cid))[0] == "merging"
+    assert states.fits("merging", facts_of(cid))
 
 
 def test_review_is_due_with_a_review_file_unless_resolved(home):
@@ -347,7 +307,7 @@ def test_read_without_run_json_and_changed(home):
     cid = "t_p2"
     card(cid)
     core.save_json(runs.run_dir(cid) / "pipeline.json", {"step": "review", "tasks": []})  # the old code's orphan (#380)
-    rec = states.read(cid, board())
+    rec = states.read(cid)
     assert rec["run"] is None and rec["pipeline"] is None
     req = request(cid, "open")
     d = progress.activity(cid)
@@ -356,9 +316,9 @@ def test_read_without_run_json_and_changed(home):
     os.utime(runs.run_dir(cid) / "pipeline.json", (100, 100))
     os.utime(d / "tool", (300, 300))
     os.utime(decisions.root() / f"{req['id']}.json", (200, 200))
-    assert states.read(cid, board())["changed"] == 300
+    assert states.read(cid)["changed"] == 300
     os.utime(d / "tool", (50, 50))
-    assert states.read(cid, board())["changed"] == 200
+    assert states.read(cid)["changed"] == 200
 
 
 def test_grouped_matches_for_run_card(home):
@@ -376,7 +336,7 @@ def real_notify(monkeypatch, state_problems):
 
 
 def changed(cid):
-    return states.read(cid, board())["changed"]
+    return states.read(cid)["changed"]
 
 
 def notices():
@@ -384,9 +344,9 @@ def notices():
 
 
 def mixed(cid="t_p1"):
-    """A pipeline run whose run card is done while its step is still work: no state fits."""
+    """A pipeline run stored recommended with no build request: its records do not fit."""
     piped(cid)
-    card(cid, "done")
+    stored.put(cid, "recommended")
     return cid
 
 
@@ -396,21 +356,26 @@ def test_a_working_run_tells_nothing(home, state_problems):
     assert state_problems == []
 
 
-def test_an_illegal_mix_is_told_once_even_after_the_card_is_archived(home, real_notify):
+def differences(cid):
+    return [p for p in states.record(cid).get("problems") or [] if p["kind"] == "differs"]
+
+
+def test_a_difference_is_told_once_even_after_the_card_is_archived(home, real_notify):
     cid = mixed()
     now = changed(cid) + 121
     states.sweep(now)
-    [one] = notices()
-    assert one["key"] == f"state:{cid}:illegal" and one["status"] == "done"
-    assert "run card done" in one["body"] and "pipeline step work" in one["body"] and core.PROVENANCE in one["body"]
+    [one], [told] = notices(), differences(cid)
+    assert one["key"] == told["key"] == f"state:{cid}:differs" and one["status"] == "done"
+    assert "Stored recommended, and the records do not fit it" in told["text"] and told["text"] in one["body"]
+    assert f"recover {cid} --state <name>" in told["text"]
     states.sweep(now)
     assert len(notices()) == 1
     core.kanban("archive", one["id"])
     states.sweep(now)
-    assert len(notices()) == 1 and states.told(cid) == {f"state:{cid}:illegal"}
+    assert len(notices()) == len(differences(cid)) == 1 and states.told(cid) == {f"state:{cid}:differs"}
 
 
-def test_an_illegal_mix_inside_the_settle_time_is_not_told(home, state_problems):
+def test_a_difference_inside_the_settle_time_is_not_told(home, state_problems):
     cid = mixed()
     states.sweep(changed(cid) + 60)
     assert state_problems == []
@@ -444,18 +409,18 @@ def test_a_told_stuck_run_is_not_asked_again(home, monkeypatch):
     core.save_json(runs.run_dir(cid) / "state-told", {})  # replaced just below
     (runs.run_dir(cid) / "state-told").write_text(f"state:{cid}:stuck:working\n")
     monkeypatch.setattr(states, "live", lambda *a: pytest.fail("live was called"))
-    assert states.check(cid, board(), now)[2] == "stuck"
+    assert states.check(cid, now)[2] == "stuck"
 
 
 def test_a_told_open_agent_is_read_again_at_any_age(home, monkeypatch):
     cid = gone()
     (runs.run_dir(cid) / "state-told").write_text(f"state:{cid}:open-agent\n")
     monkeypatch.setattr(states, "live", lambda run, pj, unknown: True)
-    assert states.check(cid, board(), changed(cid) + 1)[2] == "open-agent"
+    assert states.check(cid, changed(cid) + 1)[2] == "open-agent"
     monkeypatch.setattr(states, "live", lambda run, pj, unknown: unknown)
-    assert states.check(cid, board(), changed(cid) + 1)[2] == "open-agent"  # unknown keeps the row
+    assert states.check(cid, changed(cid) + 1)[2] == "open-agent"  # unknown keeps the row
     monkeypatch.setattr(states, "live", lambda run, pj, unknown: False)
-    assert states.check(cid, board(), changed(cid) + 1)[2] is None
+    assert states.check(cid, changed(cid) + 1)[2] is None
 
 
 def test_an_unreadable_told_file_is_an_empty_set(home):
@@ -467,12 +432,12 @@ def test_an_unreadable_told_file_is_an_empty_set(home):
 def test_confirm_false_reads_no_multiplexer(home, monkeypatch):
     cid = piped()
     monkeypatch.setattr(states, "live", lambda *a: pytest.fail("live was called"))
-    assert states.check(cid, board(), changed(cid) + 901, confirm=False)[2] == "stuck"
+    assert states.check(cid, changed(cid) + 901, confirm=False)[2] == "stuck"
 
 
 def test_a_finished_run_is_stuck_for_the_coordinator_without_a_live_check(home, state_problems, monkeypatch):
     cid = piped()
-    card(cid, "done")
+    stored.put(cid, "finished")
     steps.save(cid, {"step": "finished", "pr": "u", "tasks": []})
     d = progress.activity(cid)
     d.mkdir(parents=True, exist_ok=True)
@@ -495,7 +460,7 @@ def test_a_retired_run_is_not_read(home, monkeypatch):
     cid = mixed()
     set_run(cid, retired={"archived": True})
     monkeypatch.setattr(states, "read", lambda *a: pytest.fail("read was called"))
-    assert states.check(cid, board(), 10**10) is None
+    assert states.check(cid, 10**10) is None
 
 
 def test_a_pipeline_with_no_run_record_is_an_orphan(home, state_problems):
@@ -509,9 +474,10 @@ def test_a_pipeline_with_no_run_record_is_an_orphan(home, state_problems):
 
 
 def gone(cid="t_6e000001"):
-    """A run whose card is not on the board."""
+    """An archived run."""
     piped(cid)
     core.kanban("archive", cid)
+    stored.put(cid, "gone")
     return cid
 
 
@@ -523,27 +489,26 @@ def test_an_archived_run_card_with_an_open_agent(home, state_problems, monkeypat
     assert [(c, p) for c, _, p, _ in state_problems] == ([(cid, "open-agent")] if told_it else [])
 
 
-def test_sweep_lists_the_folders_before_it_reads_the_board(home, state_problems, monkeypatch):
+def test_sweep_lists_the_folders_before_it_reads_the_requests(home, state_problems, monkeypatch):
     first = piped("t_a0000001")
     now = changed(first) + 10**6
     monkeypatch.setattr(states, "live", lambda *a: True)
-    real = status.cards
+    real = states.grouped
 
-    def cards():
+    def grouped():
         mixed("t_1a7e0001")
         return real()
 
-    monkeypatch.setattr(status, "cards", cards)
+    monkeypatch.setattr(states, "grouped", grouped)
     states.sweep(now)
     assert state_problems == []
 
 
-def test_sweep_reads_the_board_through_states_board(home, state_problems, monkeypatch):
+def test_sweep_reads_no_board(home, state_problems, monkeypatch):
     cid = mixed("t_b0000003")
-    seen = []
-    monkeypatch.setattr(states, "board", lambda: seen.append(1) or {})
+    monkeypatch.setattr(states, "board", lambda: pytest.fail("the sweep read the board"))
     states.sweep(changed(cid) + 121)
-    assert seen == [1]
+    assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "recommended", "differs")]
 
 
 def test_one_runs_failing_check_does_not_hide_the_next(home, state_problems, monkeypatch):
@@ -593,11 +558,11 @@ def test_changed_counts_the_release_record_of_a_run_with_a_change(home, monkeypa
     """A release that moves several changes at once writes the repo's release record, not an older change's files."""
     cid = piped()
     monkeypatch.setattr(release, "of", lambda c: {"state": "deploying", "repo": "o/r"})
-    before = states.read(cid, board())["changed"]
+    before = states.read(cid)["changed"]
     release.path("o/r").parent.mkdir(parents=True, exist_ok=True)
     release.path("o/r").write_text("{}")
     os.utime(release.path("o/r"), (before + 500, before + 500))
-    assert states.read(cid, board())["changed"] == before + 500
+    assert states.read(cid)["changed"] == before + 500
 
 
 def test_acts_refines_the_rows_that_name_two_actors():

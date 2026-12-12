@@ -68,7 +68,7 @@ def test_states_check_survives_a_non_dict_pipeline_state(board):
     directory = runs.run_dir(CARD)
     core.save_json(directory / "run.json", {**OLD, "pipeline_state": "{torn"})
     assert not pipeline.exists(CARD)
-    states.check(CARD, {}, 10**10)
+    states.check(CARD, 10**10)
 
 
 def test_launch_lock_waits_for_another_process(tmp_path):

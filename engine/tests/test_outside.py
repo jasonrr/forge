@@ -33,8 +33,7 @@ def test_a_merge_on_github_is_the_move_to_merged(ship, tmp_path):
     hand_merge(ship["gh"])
     flush()
     card = ship["card"]
-    assert states.stored(card)["name"] == "merged"
-    assert states.name(states.facts(states.read(card, states.board())), 0)[0] == "merged"
+    assert _read(card) == "merged"
     assert not [r for r in decisions.for_run_card(card, "build") if r["status"] in ("open", "answered")]
 
 
@@ -45,10 +44,7 @@ def test_a_closed_pull_request_is_a_problem(ship, tmp_path):
     card = ship["card"]
     ship["gh"].prs[PR].update(state="CLOSED")
     flush()
-
-    def read():
-        return states.name(states.facts(states.read(card, states.board())), 0)[0]
-    assert states.stored(card)["name"] == read() == "recommended"
+    assert _read(card) == "recommended"
     assert [r["status"] for r in decisions.for_run_card(card, "build")][0] == "open"
     refused = [p for p in runs.load(card)["problems"] if p["kind"] == "refused"]
     assert [p["text"] for p in refused] == [
@@ -56,7 +52,7 @@ def test_a_closed_pull_request_is_a_problem(ship, tmp_path):
     ship["gh"].prs[PR].update(state="OPEN")
     flush()
     assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
-    assert states.stored(card)["name"] == read() == "recommended"
+    assert _read(card) == "recommended"
     assert [r["status"] for r in decisions.for_run_card(card, "build")][0] == "open"
 
 
@@ -133,7 +129,7 @@ def test_a_closed_pull_request_keeps_the_card_open_for_the_gateway_too(ship, tmp
     assert decisions.obsolete(decisions.load(req["id"])) is None
     assert asyncio.run(gateway.obsolete(decisions.load(req["id"]))) is False
     assert decisions.load(req["id"])["status"] == "open"
-    assert states.stored(card)["name"] == states.name(states.facts(states.read(card, states.board())), 0)[0] == "recommended"
+    assert _read(card) == "recommended"
 
 
 def test_a_pull_request_closed_then_merged_leaves_no_closed_problem(ship, tmp_path):
@@ -194,7 +190,10 @@ def test_a_merge_tap_that_finishes_during_the_github_read_is_not_a_problem(ship,
 
 
 def _read(card):
-    return states.name(states.facts(states.read(card, states.board())), 0)[0]
+    """The stored state, which the records must fit."""
+    name, facts = states.name_of(card), states.facts(states.read(card))
+    assert states.fits(name, facts), (name, facts)
+    return name
 
 
 def _open_builds(card):
@@ -212,10 +211,10 @@ def test_a_send_back_tap_on_a_closed_pull_request_is_refused_and_works_after_a_r
     assert req["status"] == "failed" and "CLOSED" in req["outcome"] and "reopen the pull request" in req["outcome"]
     assert not typed
     assert len(_open_builds(card)) == 1
-    assert states.stored(card)["name"] == _read(card) == "recommended"
+    assert _read(card) == "recommended"
     ship["gh"].prs[PR].update(state="OPEN")
     assert tap(ship, "send-back")["status"] == "done"
-    assert states.stored(card)["name"] == _read(card) == "revising"
+    assert _read(card) == "revising"
 
 
 def test_a_merge_tap_on_a_closed_pull_request_is_refused_and_works_after_a_reopen(ship, tmp_path):
@@ -226,7 +225,7 @@ def test_a_merge_tap_on_a_closed_pull_request_is_refused_and_works_after_a_reope
     req = tap(ship, "merge")
     assert req["status"] == "failed" and "reopen the pull request" in req["outcome"]
     assert len(_open_builds(card)) == 1
-    assert states.stored(card)["name"] == _read(card) == "recommended"
+    assert _read(card) == "recommended"
     ship["gh"].prs[PR].update(state="OPEN")
     assert tap(ship, "merge")["status"] == "done"
     assert states.stored(card)["name"] == "merged"
