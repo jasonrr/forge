@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import time
 
 import pytest
 
@@ -20,6 +21,14 @@ from tests.test_runs import board, clone  # noqa: F401 - fixtures
 
 STUCK = "the coder changed nothing for this task"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
+
+
+class Died(BaseException):
+    """muster's process is killed: no `except Exception` of muster's runs."""
+
+
+def dies(*a, **kw):
+    raise Died("muster died")
 
 
 def launched(board, clone, srt, tmp_path, monkeypatch, mode):
@@ -174,12 +183,82 @@ def test_heard_asks_a_fresh_session_once_when_its_session_ends(auto):
     assert heard(auto) == ("failed", "its session failed twice (its session ended)")
 
 
+def asked_at(p, ago):
+    """The open question was asked this many seconds ago; returns that time."""
+    s = state(p)
+    s["asking"]["at"] = at = time.time() - ago
+    steps.save(p["card"], s)
+    return at
+
+
+def test_a_fresh_session_keeps_the_question_s_first_start(auto):
+    stopped(auto)
+    first = asked_at(auto, 300)
+    auto["world"].agents.pop(orch(auto)["pane"])
+    assert heard(auto) == ("wait", None)
+    assert state(auto)["asking"]["failed"] == 1 and state(auto)["asking"]["at"] == first
+    asked_at(auto, pipeline.ORCH_MAX + 1)
+    assert heard(auto) == ("failed", "it did not answer in 10 minutes")
+
+
+def test_the_dead_session_s_stop_is_not_the_fresh_one_s(auto):
+    stopped(auto)
+    asked_at(auto, 300)
+    progress.touch(auto["card"], "stop")  # the first session's turn ended after the question, then its pane died
+    os.utime(progress.activity(auto["card"]) / "stop", (time.time() - 60,) * 2)
+    auto["world"].agents.pop(orch(auto)["pane"])
+    assert heard(auto) == ("wait", None)
+    auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "idle"  # ready, and its own turn has not ended
+    assert heard(auto) == ("wait", None)
+
+
 def test_heard_gives_up_after_orch_max(auto):
     stopped(auto)
     s = state(auto)
     s["asking"]["at"] -= pipeline.ORCH_MAX + 1
     steps.save(auto["card"], s)
     assert heard(auto) == ("failed", "it did not answer in 10 minutes")
+
+
+@pytest.mark.parametrize("session", ["idle", "working", "gone"])
+def test_heard_reads_an_answer_that_is_there_after_orch_max(auto, session):
+    """The machine slept past the limit. Whatever the session does now, its answer is used, and not asked for again."""
+    stopped(auto)
+    answers(auto, 1, choice="Skip", reason="done already")
+    s = state(auto)
+    s["asking"]["at"] -= pipeline.ORCH_MAX + 1
+    steps.save(auto["card"], s)
+    if session == "gone":
+        auto["world"].agents.pop(orch(auto)["pane"])
+    else:
+        auto["world"].agents[orch(auto)["pane"]]["agent_status"] = session
+    got, a = heard(auto)
+    assert got == "answer" and a["choice"] == "Skip" and a["reason"] == "done already"
+    assert orch(auto)["open"] is (session == "working")  # only a session at work has its Stop still to come
+
+
+def test_heard_reads_a_late_answer_when_its_session_cannot_be_read(auto, monkeypatch):
+    stopped(auto)
+    answers(auto, 1, choice="Skip", reason="done already")
+    s = state(auto)
+    s["asking"]["at"] -= pipeline.ORCH_MAX + 1
+    steps.save(auto["card"], s)
+
+    def unread(rec):
+        raise core.CommandError("the multiplexer is down")
+    monkeypatch.setattr(pipeline.multiplexers, "of", unread)
+    assert heard(auto)[0] == "answer"
+    assert state(auto)["asking"]["failed"] == 0
+
+
+def test_heard_says_why_a_late_answer_cannot_be_used(auto):
+    stopped(auto)
+    answers(auto, 1, choice="Dance")
+    s = state(auto)
+    s["asking"]["at"] -= pipeline.ORCH_MAX + 1
+    steps.save(auto["card"], s)
+    got, why = heard(auto)
+    assert got == "unusable" and "is not one of the choices" in why
 
 
 def test_a_dialog_in_its_pane_hands_the_question_up_and_keeps_the_pane(auto):
@@ -233,6 +312,19 @@ def test_the_orchestrator_s_session_is_saved_open(auto, monkeypatch):
         seen.append(st["orchestrator"].get("open")) if st.get("orchestrator") else None, real(card, st))[1])
     stopped(auto)
     assert seen[0] is True
+
+
+def test_an_orchestrator_that_is_the_first_session_posts_no_links(auto, monkeypatch):
+    """Issue 183. The state is made by hand (seq 0): no launch path was found that reaches it."""
+    s, seen, real = state(auto), [], core.kanban
+    auto["world"].agents.pop(s["sessions"][0]["pane"])  # its agent name ends in s1, the one the next session gets
+    s.update(seq=0, sessions=[])
+    steps.save(auto["card"], s)
+    monkeypatch.setattr(core, "kanban", lambda *a, **kw: (seen.append(a), real(*a, **kw))[1])
+    with steps.lock(auto["card"]):
+        pipeline.start_session(run(auto), state(auto), "orchestrator", "opus", "hi", label="orchestrator")
+    assert orch(auto)["prompt"]["state"] and state(auto)["seq"] == 1
+    assert not [a for a in seen if a[0] == "comment" and a[2].startswith(core.LINKS_PREFIX)]
 
 
 def test_the_orchestrators_hooks_carry_its_marker_and_its_session_end_runs_nothing(auto, monkeypatch):

@@ -4,13 +4,27 @@ the human, and the run's end closes the orchestrator and posts its answers."""
 import json
 import os
 
+import pytest
+
 import muster.decisions as decisions
 import muster.orchestrator as orchestrator
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.runs as runs
 from tests import steps
-from tests.test_orchestrator_hold import CHOICES, STUCK, answers, ask, auto, logged, orch, stopped, text  # noqa: F401
+from tests.test_orchestrator_hold import (  # noqa: F401
+    CHOICES,
+    STUCK,
+    Died,
+    answers,
+    ask,
+    auto,
+    dies,
+    logged,
+    orch,
+    stopped,
+    text,
+)
 from tests.test_pipeline_loop import PR, advance, answer, closed, pipe, requests, run, state  # noqa: F401
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
@@ -135,6 +149,80 @@ def test_the_human_who_answers_first_wins(auto):
     assert logged(auto)[-1]["handed_up"] == "the human answered first"
 
 
+@pytest.mark.parametrize("after", ["the same", "changed", "gone"])
+@pytest.mark.parametrize("note", ["", "try the other flag first"])
+def test_a_crash_after_its_answer_is_saved_keeps_it_its_own(auto, monkeypatch, note, after):
+    """after: what became of its answer file. The log says what was applied, which the request holds."""
+    req = stopped(auto)
+    answers(auto, 1, choice="Retry", note=note, reason="r")
+    real = decisions.answer_part
+    with monkeypatch.context() as m:
+        m.setattr(decisions, "answer_part", lambda *a, **kw: (real(*a, **kw), dies()))  # saved, then killed
+        with pytest.raises(Died):
+            advance(auto)
+    assert decisions.load(req["id"])["answered_by"] == "orchestrator"
+    if after == "changed":
+        answers(auto, 1, choice="Skip", reason="another")
+    elif after == "gone":
+        (runs.run_dir(auto["card"]) / "orchestrator" / "answer-1.json").unlink()
+    advance(auto)
+    [line] = logged(auto)
+    assert (line["choice"], line["note"], line["reason"]) == ("Retry", note or None, "r")
+    assert line["applied"] is True and line["handed_up"] is None
+    assert state(auto)["orchestrated"] == [["coder", 0]] and state(auto)["asking"] is None
+    assert state(auto)["tasks"][0]["state"] == "pending"  # it was a retry
+    assert decisions.load(req["id"])["holder"] is None
+
+
+def test_a_root_cause_s_note_is_read_back_as_fix_it():
+    req = {"partial": {"0": ["keep the old parser", None]},
+           "audit": [{"step": "part", "by": "orchestrator", "reason": "r"}]}
+    assert pipeline.applied(req, {"header": pipeline.ROOT_HEADER}) == {
+        "choice": "Fix it", "note": "keep the old parser", "reason": "r"}
+
+
+def test_a_crash_before_its_answer_is_saved_counts_it_once(auto, monkeypatch):
+    stopped(auto)
+    answers(auto, 1, choice="Retry", reason="r")
+    with monkeypatch.context() as m:
+        m.setattr(decisions, "answer_part", dies)
+        with pytest.raises(Died):
+            advance(auto)
+    advance(auto)
+    assert state(auto)["orchestrated"] == [["coder", 0]]
+    assert [line["applied"] for line in logged(auto)] == [True]
+
+
+def test_a_human_who_answers_while_its_answer_is_saved_wins_and_is_not_counted(auto, monkeypatch):
+    req = stopped(auto)
+    answers(auto, 1, choice="Retry", reason="r")
+    real = decisions.answer_part
+
+    def late(*a, **kw):
+        if kw.get("by"):
+            answer(auto, "Stop the pipeline")
+        return real(*a, **kw)
+    monkeypatch.setattr(decisions, "answer_part", late)
+    advance(auto)
+    assert decisions.load(req["id"])["outcome"] == pipeline.OUTCOMES["stop"]
+    assert not state(auto).get("orchestrated")
+    assert [line["handed_up"] for line in logged(auto)] == ["the human answered first"]
+
+
+def test_a_question_that_ends_while_its_answer_is_saved_is_cleared(auto, monkeypatch):
+    req = stopped(auto)
+    answers(auto, 1, choice="Retry", reason="r")
+    real = decisions.answer_part
+
+    def late(*a, **kw):
+        decisions.transition(req["id"], ("open",), "stale")
+        return real(*a, **kw)
+    monkeypatch.setattr(decisions, "answer_part", late)
+    advance(auto)
+    assert state(auto)["asking"] is None and state(auto)["request"] is None
+    assert not state(auto).get("orchestrated")
+
+
 def test_the_run_s_end_closes_the_orchestrator_and_posts_its_answers_once(auto):
     s = state(auto)
     s["pr"] = PR
@@ -200,6 +288,36 @@ def test_a_hand_up_cut_before_asking_is_cleared_still_pages_the_human(auto):
     assert state(auto)["asking"]["request"] == req["id"]
     advance(auto)
     assert len(auto["waits"]) == 1
+
+
+@pytest.mark.parametrize("human", ["after the next flush", "before the next flush", "never"])
+def test_a_hand_up_cut_before_its_log_line_is_logged_as_a_hand_up(auto, monkeypatch, human):
+    req = stopped(auto)
+    answers(auto, 1, choice="ask", reason="it needs a login", lean="Skip")
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "log_answer", dies)
+        with pytest.raises(Died):
+            advance(auto)
+    assert decisions.load(req["id"])["holder"] is None and logged(auto) == []
+    if human == "before the next flush":
+        answer(auto, "Stop the pipeline")
+    elif human == "never":
+        decisions.transition(req["id"], ("open",), "stale")  # someone typed in the pane
+    advance(auto)
+    if human == "after the next flush":
+        assert len(auto["waits"]) == 1 and state(auto)["asking"] is None
+        answer(auto, "Stop the pipeline")
+        advance(auto)
+    [line] = logged(auto)
+    assert line["handed_up"] == "it handed this to you, saying: it needs a login"
+    assert line["n"] == 1 and line["applied"] is False
+    assert state(auto)["asking"] is None and not state(auto).get("orchestrated")
+
+
+def test_the_reason_of_a_hand_up_is_read_back_from_its_text():
+    for answer_ in ({}, {"lean": "Skip", "looked": "the diff"}):
+        assert orchestrator.why_of(orchestrator.lines("it broke: x", answer_, "the question")) == "it broke: x"
+    assert orchestrator.why_of("the question") is None
 
 
 def test_a_question_file_that_was_never_written_is_written_before_the_session_is_prompted(auto):

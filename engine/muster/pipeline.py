@@ -753,7 +753,7 @@ def ensure_sessions(run, state):
             run["state"] = got
         run["launched"] = True
         save_rec(rec)
-        if state["seq"] == 1:
+        if state["seq"] == 1 and own(rec):  # the links are a step's session's, never the orchestrator's
             # The pane runs now: a failed comment must not block it. run.json holds the same links.
             try:
                 core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
@@ -2041,28 +2041,51 @@ def wait_detail(run, state):
     return f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}"
 
 
-def answer(run, state):
+def applied(req, asking):
+    """The orchestrator's answer as the request holds it, which is what was applied. Its answer file is not read
+    again: the agent can have changed it since. Typed words (apply_answer) are a Retry, or a Fix it, with that note."""
+    value, chosen = req["partial"]["0"]
+    reason = next((e.get("reason") for e in req["audit"] if e["step"] == "part" and e.get("by") == "orchestrator"), None)
+    if chosen:
+        return {"choice": value, "reason": reason}
+    return {"choice": "Fix it" if asking["header"] == ROOT_HEADER else "Retry", "note": value, "reason": reason}
+
+
+def answer(run, state, ans=None):
     """Read the open request. True when it ended without an answer (bridge.settle stales it when someone types in
-    the pane): it is cleared and the sessions decide what happens next."""
+    the pane): it is cleared and the sessions decide what happens next. ans: the orchestrator's answer that
+    apply_answer just saved in it; after a crash the request tells it (applied)."""
     card = run["card"]
     try:
         req = decisions.load(state["request"])
     except FileNotFoundError:
         req = None
+    asking = state.get("asking") or {}
+    if req and asking.get("request") == req["id"] and not req.get("holder"):  # a crash cut hand_up after its first write
+        log_answer(run, asking, None, applied=False,
+                   handed_up=orchestrator.why_of(req["questions"][0]["text"]) or "it did not answer")
+        state["asking"], asking = None, {}
+        save(card, state)
     if req is None or req["status"] not in ("open", "answered"):
+        if asking.get("request") == state["request"]:
+            state["asking"] = None  # saved by the move: a question that ended is never read as a later one
         answered(run, state)
         return True
     if req["status"] == "open":
         if req.get("holder"):
-            if (state.get("asking") or {}).get("request") == req["id"]:
+            if asking.get("request") == req["id"]:
                 return await_orchestrator(run, state, req)
             hand_up(run, state, req, "muster lost track of the question it gave the orchestrator", None)
         page(run, state)
         return False
-    if (state.get("asking") or {}).get("request") == req["id"]:  # the human answered first: theirs stands
-        log_answer(run, state["asking"], None, applied=False, handed_up="the human answered first")
+    if asking.get("request") == req["id"]:
+        if req.get("answered_by") == "orchestrator":  # the request says whose answer it is, after a crash too
+            log_answer(run, asking, ans or applied(req, asking), applied=True)
+            state["orchestrated"] = [*(state.get("orchestrated") or []), asking["mark"]]
+        else:  # the human answered first: theirs stands
+            log_answer(run, asking, None, applied=False, handed_up="the human answered first")
         state["asking"] = None
-        save(card, state)
+        save(card, state)  # the count and the cleared question in one write: a replay never counts an answer twice
         decisions.update(req["id"], holder=None)  # back in open_requests while it is answered, as any request is
     values = list(req["answer"].values()) if isinstance(req.get("answer"), dict) else []
     if len(values) != 1 or not isinstance(values[0], str):
@@ -2122,6 +2145,7 @@ def skip(run, state):
     if state["step"] == "conclude" and state.get("unpushed"):  # the branch review ran: nothing is skipped or discarded
         text = (f"The plan removal and Deviations record {state['unpushed']}, so the pull request stays a draft: "
                 f"{state['pr']}")
+        close_orchestrator(run, state)  # before the run ends, as in conclude_step: a finished run gets no more flushes
         answered(run, state)
         return move(run, state, "finished-skipped", {"status": "blocked", "text": text, "patch": {"step": "finished"}},
                     ["set_card", "save_step"])
@@ -2269,7 +2293,9 @@ def ask_orchestrator(run, state, question=None):
             write_question(run, state, asking["n"], asking["question"])
         elif os.path.lexists(answer):  # a failed session's answer is not the fresh one's
             answer.unlink()
-        asking.update(at=time.time(), idle_since=None)
+        # A fresh session after a failed one keeps the first start: the limit is the question's, not the session's.
+        # at is None when the first write failed.
+        asking.update(at=asking["at"] if asking["failed"] and asking["at"] else time.time(), idle_since=None)
         save(card, state)
         rec = state.get("orchestrator")
         if rec is None:
@@ -2306,10 +2332,19 @@ def heard(run, state, choices):
     or LOST at two flushes in a row); a ready one with no Stop hook and no answer file is taken as done after
     IDLE_AFTER with no tool in it."""
     card, asking, rec = run["card"], state["asking"], state.get("orchestrator")
+    answer = orchestrator_dir(run) / f"answer-{asking['n']}.json"
     try:
         if rec is None or asking["at"] is None:  # a crash between "asking saved" and its put: ask again
             return ask_orchestrator(run, state)
         if asking["at"] and time.time() - asking["at"] > ORCH_MAX:
+            if os.path.lexists(answer):  # the machine slept: it answered, and nothing looked until now
+                with contextlib.suppress(*runs.ERRORS):  # unread: it stays open, and its answer is used all the same
+                    agent = multiplexers.of(rec).agent(rec["pane"])
+                    rec["open"] = (agent is not None and agent.get("agent") == core.kind_of(rec)
+                                   and agent.get("agent_status") not in multiplexers.READY)
+                    save(card, state)
+                got, why = read_answer(answer, choices)
+                return ("answer", got) if got else ("unusable", f"its answer file cannot be used: {why}")
             return "failed", f"it did not answer in {ORCH_MAX // 60} minutes"
         ensure_sessions(run, state)  # delivers a first prompt a crash cut
         agent = multiplexers.of(rec).agent(rec["pane"])
@@ -2329,9 +2364,10 @@ def heard(run, state, choices):
             rec["lost"] = now
             save(card, state)
         return "wait", None
-    answer = orchestrator_dir(run) / f"answer-{asking['n']}.json"
     seen = progress.mtimes(card)
-    if seen.get("stop", 0) < asking["at"] and not os.path.lexists(answer):
+    # asking["at"] can be older than this session (a fresh one keeps it): a dead session's Stop is not this one's
+    since = max(asking["at"], (rec.get("prompt") or {}).get("at") or 0)
+    if seen.get("stop", 0) < since and not os.path.lexists(answer):
         if asking["idle_since"] is None or max(seen.get("tool", 0), seen.get("beat", 0)) > asking["idle_since"]:
             asking["idle_since"] = time.time()
             save(card, state)
@@ -2345,8 +2381,8 @@ def heard(run, state, choices):
 
 
 def hand_up(run, state, req, why, ans):
-    """The question is the human's: the orchestrator's lines (orchestrator.lines) go above it and the hold is lifted.
-    The caller pages."""
+    """The question is the human's: the orchestrator's lines (orchestrator.lines) go above it and the hold is lifted,
+    in one write. answer() finishes the rest when a crash cuts it here. The caller pages."""
     first, *rest = req["questions"]
     decisions.update(req["id"], holder=None,
                      questions=[{**first, "text": orchestrator.lines(why, ans, first["text"], first.get("own_pick"))}, *rest])
@@ -2391,23 +2427,17 @@ def await_orchestrator(run, state, req):
 
 def apply_answer(run, state, req, ans):
     """Save the orchestrator's allowed choice as the request's answer, as a tap's is saved, then act on whatever the
-    request now holds: a human who answered first wins (answer_part keeps the first answer)."""
+    request now holds: a human who answered first wins (answer_part keeps the first answer). answer() alone logs and
+    counts it, from the request's answered_by, so a crash after the save changes neither."""
     from . import gateway  # lazy, as inbox uses it: the channels' own shape and compose
 
     asking, value, note = state["asking"], ans["choice"], ans["note"]
     if note and ((asking["header"] == QUESTION_HEADER and value == "Retry" and kind(note) == "note")
                  or (asking["header"] == ROOT_HEADER and value == "Fix it" and root_kind(note) == "note")):
         value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
-    _, result = decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1,
-                                      lambda parts: gateway.compose(req, parts), by="orchestrator",
-                                      reason=ans["reason"])
-    log_answer(run, asking, ans, applied=result == "completed")
-    if result == "completed":
-        state["orchestrated"] = [*(state.get("orchestrated") or []), asking["mark"]]
-    state["asking"] = None
-    save(run["card"], state)
-    decisions.update(req["id"], holder=None)
-    return answer(run, state)
+    decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1,
+                          lambda parts: gateway.compose(req, parts), by="orchestrator", reason=ans["reason"])
+    return answer(run, state, ans)
 
 
 def close_orchestrator(run, state):
@@ -2470,6 +2500,9 @@ def build_step(run, state):
         if got == "failed":
             build_done(run, state, why)
         return
+    if req := own_build(run, head, "send-back"):  # a crash after it was made: that one is finished, nothing is asked
+        ans = {"choice": "send-back", "note": req["feedback"], "reason": req["review"]}
+        return send_back(run, state, ans)
     got, value = heard(run, state, [o["label"] for o in BUILD_OPTIONS])
     if got == "wait":
         return
@@ -2487,12 +2520,17 @@ def build_step(run, state):
             return build_done(run, state, "it already sent this run back once", ans)
         if not ans["note"]:
             return build_done(run, state, "it chose send-back with no feedback to send", ans)
-        state["sent_back"] = True  # first: a crash after it sends nothing twice
-        save(run["card"], state)
-        return build_done(run, state, send_back(run, state, ans), ans)
+        return send_back(run, state, ans)
     state["merging"] = {**ans, "since": time.time()}
     save(run["card"], state)
     return build_merge(run, state, state["merging"])
+
+
+def own_build(run, head, action):
+    """The newest build request the run's orchestrator answered with action at this head, or None. A repeat after a
+    crash reads it back before it makes one."""
+    return next((r for r in decisions.for_run_card(run["card"], "build") if r.get("head") == head
+                 and (r.get("answer") or {}).get("by") == "orchestrator" and r["answer"].get("action") == action), None)
 
 
 def merged_on_github(pr):
@@ -2514,9 +2552,7 @@ def build_merge(run, state, ans):
     from . import release  # lazy: release imports adhoc
 
     pr, head = state["pr"], state["verdict"]["head"]
-    made = [r for r in decisions.for_run_card(run["card"], "build")
-            if r.get("head") == head and (r.get("answer") or {}).get("by") == "orchestrator"]
-    req = made[0] if made else None
+    req = own_build(run, head, "merge")
     merged = merged_on_github(pr)
     if merged is None:
         return
@@ -2542,8 +2578,7 @@ def build_merge(run, state, ans):
                            "multi": False, "options": [{"label": "Merge", "description": ""}]}],
             "rule": {"state": "merge", "why": None}, "status": "answered",
             "answer": {"action": "merge", "by": "orchestrator"}}}, ["make_request", "merge_request"])
-        req = next((r for r in decisions.for_run_card(run["card"], "build") if r.get("head") == head
-                    and (r.get("answer") or {}).get("by") == "orchestrator"), None)
+        req = own_build(run, head, "merge")
         if req is None:
             return  # the move is refused or not finished: the next flush tries again
         merged = merged_on_github(pr)
@@ -2555,11 +2590,28 @@ def build_merge(run, state, ans):
     build_done(run, state, None, ans, merged=merged, ask=False)
 
 
+def carry(req):
+    """Take a request as far as it goes now, and read it again: one that was only made is executed, and one cut
+    mid-way is recovered. One that another live process has is left to it."""
+    from . import inbox  # lazy: inbox imports gateway
+
+    mine = f"cli:{os.getpid()}"
+    if req["status"] == "answered":
+        decisions.execute(req["id"], mine)
+        req = decisions.load(req["id"])
+    boot = req.get("executing_boot") or ""  # empty: a recovery started it
+    if req["status"] == "executing" and (boot in ("", mine) or not inbox.running(boot)):
+        decisions.recover(req)
+        req = decisions.load(req["id"])
+    return req
+
+
 def send_back(run, state, ans):
     """The orchestrator's send-back, carried out as a tap's: a build request answered send-back, which decisions sends
-    to the standby coder (_feedback_from_build: the same pull request at the reviewed head). None when it was sent,
-    else why not."""
-    req = decisions.create(
+    to the standby coder (_feedback_from_build: the same pull request at the reviewed head). Safe to repeat: the
+    request an earlier try made is carried on, never made again. While it is under way nothing is saved, and the next
+    flush reads it again; once it ended, build_done gets what became of it."""
+    req = own_build(run, state["verdict"]["head"], "send-back") or decisions.create(
         "build", run["card"], run=decisions.run_of(run["card"]), head=state["verdict"]["head"], base=run["base"],
         pr=state["pr"], review=ans["reason"], summary=None, feedback=ans["note"][:decisions.FEEDBACK_MAX],
         activation=None, cycle=1, proposal=None, wait=None, actions=["send-back"], choices=[["Send back"]],
@@ -2567,11 +2619,19 @@ def send_back(run, state, ans):
         questions=[{"text": f"The run's orchestrator sent {state['pr']} back: {ans['reason']}", "header": BUILD_HEADER,
                     "multi": False, "options": [{"label": "Send back", "description": ""}]}],
         status="answered", answer={"action": "send-back", "by": "orchestrator"})
-    decisions.execute(req["id"], f"cli:{os.getpid()}")
-    done = decisions.load(req["id"])
-    if sendback.arrived(done):
-        return None
-    return f"its send-back did not go through: {adhoc.said(done.get('outcome') or done['status'])}"
+
+    def feedback():  # the request the build request sends its note with
+        return next((carry(r) for r in decisions.for_run_card(run["card"], "feedback")
+                     if r.get("source") == req["id"]), None)
+
+    feedback()  # first: a build request recovered while its feedback is under way ends as "Sending", no result
+    req = carry(req)
+    end = feedback() or req
+    if not {req["status"], end["status"]} <= set(decisions.TERMINAL):
+        return
+    state["sent_back"] = True  # build_done saves it with the outcome: until then the request is the record
+    build_done(run, state, None if sendback.arrived(end) else
+               f"its send-back did not go through: {adhoc.said(end.get('outcome') or end['status'])}", ans)
 
 
 def build_done(run, state, why, ans=None, merged=False, ask=True):
