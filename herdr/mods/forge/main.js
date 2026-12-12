@@ -794,13 +794,16 @@ export default class Forge extends View {
         .child(div().flex_1().min_w(0).truncate().text_color(i?.state === "CLOSED" || !i || i.failed ? t.dim : t.foreground).child(!i ? "loading…" : i.failed ? "couldn't load" : i.title))
         .child(this.link(t, `ligh-${n}`, "Open on GitHub", i?.url ?? `${gh}/issues/${n}`));
     }) : [this.empty(t, "no linked issues")]);
+    if (this.ask.open === "rail") this.syncAsk(tr);
+    const said = this.ask.said, railReqs = this.ask.open === "rail" ? tr.requests : [];
     const slim = this.narrow(720); // below this the rail goes: reason + Next move under the header
-    const rail = v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
+    const rail =v_flex().id("rail").w(220).flex_none().overflow_y_scroll().p(12).gap(14).border_l(1).border_color(t.border).text_size(12)
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("WAITING ON")).child(div().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason)))
-      .when(tr.requests.length || this.ask.open === "rail", (el) => el.child(v_flex().gap(4)
+      .when(tr.requests.length || said, (el) => el.child(v_flex().gap(4)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).child("REQUESTS"))
-        .child(h_flex().child(Button("rail-ask", { label: "Answer", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
-        .children(this.ask.open === "rail" ? [...tr.requests.map((q) => this.requestBlock(q, this.on, tr.run)), this.askSaid()].filter(Boolean) : [])))
+        .child(h_flex().child(Button("rail-ask", { label: tr.requests.length ? "Answer" : "Close", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
+        .children(said && !railReqs.some((q) => q.id === said.id) ? [this.askSaid()] : []) // its request is gone or not drawn: the line stays under the button
+        .children(railReqs.flatMap((q) => [this.requestBlock(q, this.on, tr.run), ...(q.id === said?.id ? [this.askSaid()] : [])]))))
       .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
