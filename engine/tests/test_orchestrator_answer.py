@@ -290,6 +290,36 @@ def test_a_hand_up_cut_before_asking_is_cleared_still_pages_the_human(auto):
     assert len(auto["waits"]) == 1
 
 
+@pytest.mark.parametrize("human", ["after the next flush", "before the next flush", "never"])
+def test_a_hand_up_cut_before_its_log_line_is_logged_as_a_hand_up(auto, monkeypatch, human):
+    req = stopped(auto)
+    answers(auto, 1, choice="ask", reason="it needs a login", lean="Skip")
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "log_answer", dies)
+        with pytest.raises(Died):
+            advance(auto)
+    assert decisions.load(req["id"])["holder"] is None and logged(auto) == []
+    if human == "before the next flush":
+        answer(auto, "Stop the pipeline")
+    elif human == "never":
+        decisions.transition(req["id"], ("open",), "stale")  # someone typed in the pane
+    advance(auto)
+    if human == "after the next flush":
+        assert len(auto["waits"]) == 1 and state(auto)["asking"] is None
+        answer(auto, "Stop the pipeline")
+        advance(auto)
+    [line] = logged(auto)
+    assert line["handed_up"] == "it handed this to you, saying: it needs a login"
+    assert line["n"] == 1 and line["applied"] is False
+    assert state(auto)["asking"] is None and not state(auto).get("orchestrated")
+
+
+def test_the_reason_of_a_hand_up_is_read_back_from_its_text():
+    for answer_ in ({}, {"lean": "Skip", "looked": "the diff"}):
+        assert orchestrator.why_of(orchestrator.lines("it broke: x", answer_, "the question")) == "it broke: x"
+    assert orchestrator.why_of("the question") is None
+
+
 def test_a_question_file_that_was_never_written_is_written_before_the_session_is_prompted(auto):
     stopped(auto)
     question = runs.run_dir(auto["card"]) / "orchestrator" / "question-1.md"
