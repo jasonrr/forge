@@ -107,3 +107,8 @@ bash "$tmp/scripts/test-engine.sh" -p no:cacheprovider ${TESTS:-tests/test_repro
 ## A note from the run's orchestrator
 
 Keep both fixes small and follow the cautions in root-cause.md. `trial.patch` is a starting point, not a finished fix. (1) Status text: say the plan fix round and its limit, and say nothing for the first plan. (2) Plan notes: always include the p3 notes of the list given to `accept_plan`, even when `findings.jsonl` can be read, because `keep` can fail to write its line. Cover the recheck path and the Skip path with tests. Do not write "Closes #195" unless its other items are checked.
+
+## Deviations
+
+- T1 commit 4a117fa — deviation: none — not fixed: none
+- T2 commit 1585541 — deviation: none — not fixed: none
