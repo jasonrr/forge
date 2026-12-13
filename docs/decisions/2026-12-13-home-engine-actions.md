@@ -70,3 +70,4 @@ Pull request 3 of 3 (#577):
 - T2 commit 53e6cc59 — deviation: none — not fixed: none
 - T3 commit b0e67d88, b108541d — deviation: review fix: the plan's code used the tap's own `cx` after an await, which Herdr refuses; a step and Pause now work in `cx.spawn`, and Archive, which had the same fault before, too. `tap()` in `fake-herdr.js` proves it — not fixed: none
 - T4 commit f619c487 — deviation: none — not fixed: none
+- T5 commit 93dbb478, e972716c — deviation: `keptPicks` stands above the comment of `callOf`, not between the two — not fixed: none
