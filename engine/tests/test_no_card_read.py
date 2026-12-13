@@ -159,3 +159,8 @@ def test_a_wait_is_a_request():
     assert "kanban" not in source("adhoc", "opened") and "kanban" not in source("conflicts", "tell")
     for module, name in (("adhoc", "close_note_wait"), ("adhoc", "revised"), ("decisions", "rereview"), ("conflicts", "tell")):
         assert "wait_says" not in source(module, name), (module, name)
+    for module in ("adhoc", "states", "bridge", "conflicts", "pipeline", "decisions", "effects"):
+        assert "WAIT_KIND" not in source(module) and "wait_card(" not in source(module), module
+    assert "WAIT_KIND" not in source("runs", "multiplexer_block")
+    assert "directory" not in inspect.signature(importlib.import_module("muster.runs").multiplexer_block).parameters
+    assert has("adhoc", "clear_dead_claim") == []  # no code writes an empty marker any more

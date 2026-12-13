@@ -1224,10 +1224,18 @@ def test_a_gone_pane_or_an_unknown_status_is_no_news_the_block_card_stays(board,
     board["agent"] = "blocked"
     runs.flush()
     runs.flush()
-    runs.multiplexer_block(CARD, run1, after, runs.load(CARD)["multiplexer_blocked"], flag)
-    runs.multiplexer_block(CARD, run1, after, runs.load(CARD)["multiplexer_blocked"], flag)
+    runs.multiplexer_block(CARD, after, runs.load(CARD)["multiplexer_blocked"], flag)
+    runs.multiplexer_block(CARD, after, runs.load(CARD)["multiplexer_blocked"], flag)
     assert board["cards"]["t_wait1"] == "blocked" and calls(board, "archive") == []
     assert runs.load(CARD)["multiplexer_blocked"] is True
+
+
+def test_a_marker_file_alone_is_no_wait(board, run1):
+    (runs.run_dir(CARD) / "muster-wait").write_text("t_wait9")
+    board["agent"] = "blocked"
+    runs.flush()
+    assert runs.load(CARD)["multiplexer_blocked"] == "seen"  # not held back by the marker
+    assert states.read(CARD)["wait"] is False
 
 
 def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(board, run1, monkeypatch):
@@ -1257,7 +1265,7 @@ def test_a_block_the_human_closed_while_the_multiplexer_still_shows_it_is_not_pa
 def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_stop(board, run1, monkeypatch):
     monkeypatch.setattr(core, "display", lambda text, prose=False: "<" + text + ">")
     agent = {"agent_status": "blocked", "reason": "auth: Login expired.\n\nRun /login " + "x" * 400 + "."}
-    runs.multiplexer_block(CARD, run1, agent, "seen", flag)
+    runs.multiplexer_block(CARD, agent, "seen", flag)
     runs.drain(CARD)
     text = block_text(board, "t_wait1")
     assert text.startswith("The agent is blocked: <auth: Login expired. Run /login x") and "\n" not in text

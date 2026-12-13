@@ -233,7 +233,7 @@ def grouped():
 
 
 def read(card, requests=None):
-    """One run's records: run.json, pipeline.json, its requests, release change, activity times, whether a wait card is open and when any of them last changed."""
+    """One run's records: run.json, pipeline.json, its requests, release change, activity times, whether a wait is open and when any of them last changed."""
     from . import (  # lazy: they import this module's neighbours
         conversation,
         decisions,
@@ -257,13 +257,16 @@ def read(card, requests=None):
     change = release.of(card)
     if change and change.get("repo"):  # a release that moves several changes writes this file, and none of an older change's own
         files.append(release.path(change["repo"]))
+    wait = decisions.wait(card) if run is not None else None  # ponytail: one read of the open requests for each run
+    if wait is not None:
+        files.append(decisions.root() / f"{wait['id']}.json")  # its time counts for "changed", as a request's does
     stamps = list(times.values())
     for f in files:
         with contextlib.suppress(FileNotFoundError):  # no is_file() first: another process can archive the file in between
             stamps.append(f.stat().st_mtime)
     return {"run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
             "resolved": bool(progress.resolved_at(card, conversation.load(card))),
-            "wait": run is not None and bool(runs.wait_card(directory)),
+            "wait": wait is not None,
             "changed": max(stamps, default=0.0)}
 
 

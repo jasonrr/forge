@@ -124,13 +124,9 @@ def wait(directory, link, payload, session=None):
             kind = "question"
         else:
             fields, kind = {"card": approval_card(name, tool_input, sub, "The agent" if own else "Claude")}, "permission"
-        try:
-            wait_card = (directory / core.WAIT_KIND).read_text().strip() or None
-        except OSError:
-            wait_card = None
         run = {"repo": link["repo"], "pane": pane_of(link), "kind": "full-access" if own else "adhoc",
                "branch": link["branch"]}
-        rid = decisions.create(kind, link["card"], tool={"name": name}, tool_sha=tool_sha(name, tool_input), proposal=pin, wait=wait_card, run=run,
+        rid = decisions.create(kind, link["card"], tool={"name": name}, tool_sha=tool_sha(name, tool_input), proposal=pin, wait=None, run=run,
                                alive=time.time(), **fields, **({"subagent": sub} if sub else {}),
                                **({"session": session} if session else {}))["id"]
         poll(rid, tool_input)

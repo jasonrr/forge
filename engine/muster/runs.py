@@ -277,8 +277,8 @@ def closed(card):
             and states.standing(card) in ("ended", "gone"))
 
 
-def multiplexer_block(card, directory, agent, flagged, flag):
-    """A block no hook reported (a logged-out agent runs none, #96): the multiplexer's word opens a wait card with its reason,
+def multiplexer_block(card, agent, flagged, flag):
+    """A block no hook reported (a logged-out agent runs none, #96): the multiplexer's word opens a wait with its reason,
     and closes it once the multiplexer shows the agent past it. `flagged` is the run record's multiplexer_blocked, saved by
     flag(value): "seen" after one flush showed the block, True once this check opened its card.
 
@@ -286,11 +286,13 @@ def multiplexer_block(card, directory, agent, flagged, flag):
     - A wait a hook opened is the hook's: not reported twice, never closed here.
     - Only a positive reading (working, or ready) ends the block: a gone pane or an unknown status is no news, and
       while the multiplexer still shows the block no second card opens, even after the human closed the first.
-    The caller has checked that nothing is queued. directory holds the run's wait marker."""
+    The caller has checked that nothing is queued."""
     from . import adhoc  # lazy: adhoc imports runs at the top of the module
 
     status = (agent or {}).get("agent_status")
-    wait = (directory / core.WAIT_KIND).exists()
+    from . import decisions  # lazy: see facts
+
+    wait = decisions.wait(card) is not None
     if flagged is True:
         if status in ("working", *multiplexers.READY):
             if wait:
