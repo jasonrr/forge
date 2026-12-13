@@ -1,0 +1,38 @@
+"""The module that owns a record owns its facts (docs/decisions/2026-12-13-facts-in-fields.md, item 2). A key whose name
+is its own is named in quotes only in decisions.py, where one function saves it and one reads it. OTHER_RECORDS counts
+the places where another record has a key of the same name, so a new use fails."""
+import re
+from pathlib import Path
+
+import pytest
+
+import muster
+
+ROOT = Path(muster.__file__).parent
+KEYS = ("handed_up", "advised_by", "verdict")
+# pipeline.py: each orchestrator.jsonl line keeps "handed_up" (3), and the steps record and a finding keep "verdict"
+# (9); release.py reads the steps record's "verdict" (1).
+OTHER_RECORDS = {("pipeline.py", "handed_up"): 3, ("pipeline.py", "verdict"): 9, ("release.py", "verdict"): 1}
+
+
+def pattern(key):
+    return re.compile(rf"""["']{key}["']""")
+
+
+def named(key):
+    """{file under muster/: how often it names key in quotes}, for each file that names it."""
+    found = {path.relative_to(ROOT).as_posix(): len(pattern(key).findall(path.read_text()))
+             for path in sorted(ROOT.rglob("*.py"))}
+    return {name: n for name, n in found.items() if n}
+
+
+def test_the_pattern_sees_both_quotes_and_no_other_word():
+    assert len(pattern("verdict").findall("""x["verdict"] or x.get('verdict') or verdict_of(x) or "verdicts" """)) == 2
+
+
+@pytest.mark.parametrize("key", KEYS)
+def test_only_decisions_names_the_key(key):
+    got = named(key)
+    assert "decisions.py" in got  # its owner saves and reads it
+    assert {name: n for name, n in got.items() if name != "decisions.py"} == {
+        name: n for (name, k), n in OTHER_RECORDS.items() if k == key}

@@ -338,7 +338,7 @@ def found(card, ask, sha):
                  and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
 
 
-def question(repo, rec, change, ask, entries, text, options, choices, header=HEADER, branch=None, sha=None,
+def question(repo, rec, change, ask, entries, text, options, choices, header=None, branch=None, sha=None,
              refused=None):
     """A held question on the change's card. `branch` and `sha` default to the deploy branch and the change's commit.
     `refused`: the refusal its text says, kept on the request so a request that replaces it says it too (roll_up)."""
@@ -347,7 +347,7 @@ def question(repo, rec, change, ask, entries, text, options, choices, header=HEA
         run={"repo": repo, "pane": None, "kind": "adhoc", "branch": change["run_branch"], "title": change["title"]},
         release={"ask": ask, "repo": repo, "branch": branch or rec["branch"], "sha": sha or change["sha"],
                  "changes": entries},
-        questions=[{"text": text, "header": header, "multi": False, "options": options}], choices=choices,
+        questions=[{"text": text, "header": header or HEADER, "multi": False, "options": options}], choices=choices,
         **({"refused": refused} if refused else {}))
 
 
