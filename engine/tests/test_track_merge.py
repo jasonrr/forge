@@ -5,7 +5,7 @@ import time
 
 import pytest
 
-from muster import cli, config, core, decisions, inbox, launcher, runs, track
+from muster import cli, config, core, decisions, inbox, runs, track
 
 NOW = 1_000_000.0
 CARD = "t_fa1"
@@ -46,7 +46,6 @@ def gh(standalone_home, tmp_path, monkeypatch):
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
     monkeypatch.setattr(core, "run", fake)
-    monkeypatch.setattr(launcher, "card_status", lambda card: "ready")
     core.save_json(runs.run_dir(CARD) / "run.json", {
         "card": CARD, "repo": "o/r", "branch": "feat/x", "base": "main", "title": "feat/x", "kind": track.KIND,
         "worktree": str(tmp_path), "launch": {"clone": "/c", "branch": "feat/x", "base": "main", "path": str(tmp_path)}})

@@ -1,6 +1,9 @@
 import json
+import os
 
-from muster import cards, config, files_backend, inbox, launcher, runs, states
+import pytest
+
+from muster import cards, carries, config, files_backend, inbox, launcher, runs, states
 from tests import stored
 from tests.test_inbox import card, home, left  # noqa: F401 - the fixture
 
@@ -126,3 +129,28 @@ def test_a_run_record_that_is_no_json_does_not_hold_the_carry(home):  # noqa: F8
     card("review:t_1:h1")
     cards.carry()
     assert (config.data_dir() / cards.CARRIED).exists()
+
+
+def test_left_reads_an_old_card_of_any_folder():
+    stored.old_card("t_0000aa01", "archived", folder="other")
+    assert carries.left("t_0000aa01")["status"] == "archived" and carries.left("t_0000aa02") is None
+
+
+def test_left_reads_only_an_id_of_the_old_shape():
+    folder = config.data_dir() / "cards" / "muster"
+    folder.mkdir(parents=True)
+    (folder / "t_wait1.json").write_text("{}")
+    (config.data_dir() / "x.json").write_text("{}")
+    assert carries.left("t_wait1") is None and carries.left("../x") is None
+
+
+def test_left_raises_when_a_card_file_cannot_be_read():
+    path = config.data_dir() / "cards" / "muster" / f"{stored.old_card('t_0000aa03')}.json"
+    os.chmod(path, 0)
+    try:
+        if os.access(path, os.R_OK):
+            pytest.skip("this user reads every file")
+        with pytest.raises(OSError):
+            carries.left("t_0000aa03")
+    finally:
+        os.chmod(path, 0o600)

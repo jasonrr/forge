@@ -1024,7 +1024,7 @@ def take_drafts(run):
 
 def branch_holder(repo, branch):
     """The id of a run that holds this branch and has not ended for good; or None. A Sandboxed run: its stored state
-    is not gone. A Full access run: its card is not archived (pull request 3 ends that card)."""
+    is not gone. A Full access run: its retirement is not finished (run.json "retired" "archived", track.end)."""
     for file in sorted(runs.runs_dir().glob("*/run.json")):
         try:
             run = json.loads(file.read_text())
@@ -1033,7 +1033,7 @@ def branch_holder(repo, branch):
         if (str(run.get("repo", "")).lower(), run.get("branch")) != (repo.lower(), branch):
             continue
         if track.is_ours(run):
-            held = launcher.card_status(file.parent.name) != "archived"
+            held = not (run.get("retired") or {}).get("archived")
         else:  # a record with no role and no pipeline is the old builder's: no such run is live
             held = bool(run.get("role") or run.get("pipeline")) and states.standing(file.parent.name) != "gone"
         if held:

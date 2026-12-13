@@ -582,3 +582,18 @@ def test_a_merged_run_with_no_release_still_points_at_its_activation_row_after_c
     run = one(PIPE)
     assert (run["run_state"], run["state"]) == ("merged", "finished")
     assert run["text"] == "✅ PR #70 merged · activation not verified at merge; current state in its activation row"
+
+
+@pytest.mark.parametrize("full", [True, False], ids=["full-access", "old-builder"])
+def test_a_run_that_is_not_sandboxed_shows_until_its_retirement_is_finished(home, full):
+    full_access_run(OLD) if full else adhoc_run(OLD)
+    rec = {**runs.load(OLD), "problems": [{"kind": "refused", "text": "r", "at": 1}, {"kind": "failing", "text": "f", "at": 1}]}
+
+    def seen(retired):
+        core.save_json(runs.run_dir(OLD) / "run.json", {**rec, **({"retired": retired} if retired else {})})
+        snap = status.snapshot()
+        return [r["card"] for r in snap["runs"]], sorted(p["kind"] for p in snap["problems"] if p["card"] == OLD)
+
+    assert seen(None) == ([OLD], ["failing", "refused"])
+    assert seen({"reason": "r", "at": 1}) == ([OLD], ["failing", "refused"])
+    assert seen({"reason": "r", "at": 1, "archived": True}) == ([], ["failing"])  # LASTING

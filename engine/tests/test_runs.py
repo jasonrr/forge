@@ -28,6 +28,9 @@ import muster.pulls as pulls
 import muster.runs as runs
 import muster.sandbox as sandbox
 import muster.states as states
+import muster.status as status
+import muster.track as track
+from muster import carries
 from tests import steps, stored
 from tests.fake_herdr import World
 
@@ -1598,3 +1601,23 @@ def test_an_event_of_a_run_with_no_stored_state_is_not_served(board, run1, event
     before = {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()}
     assert adhoc.deliver(runs.load(CARD), {"event": event, "detail": "d", "key": "k"}) is None
     assert board["calls"] == [] and {p: p.read_bytes() for p in run1.rglob("*") if p.is_file()} == before
+
+
+def test_a_flush_carries_each_record_that_is_not_sandboxed_once(board, monkeypatch):
+    monkeypatch.setattr(track, "sweep", lambda now=None: None)  # not the subject: it reads GitHub
+    base = {"repo": "o/r", "branch": "feat/old", "launch": {"clone": "/c", "branch": "feat/old", "base": "main", "path": "/w"}}
+    core.save_json(runs.run_dir("t_0000b001") / "run.json", {"card": "t_0000b001", **base})  # the old builder's
+    for card, branch in (("t_0000fa02", "feat/old"), ("t_0000fa03", "feat/y")):
+        core.save_json(runs.run_dir(card) / "run.json",
+                       {"card": card, **base, "branch": branch, "kind": track.KIND, "worktree": "/w"})
+    stored.old_card("t_0000b001", "archived")
+    stored.old_card("t_0000fa02", "archived")
+    stored.old_card("t_0000fa03", "ready")
+    runs.flush()
+    for card in ("t_0000b001", "t_0000fa02"):
+        assert runs.load(card)["retired"]["reason"] == "archived by hand" and runs.load(card)["retired"]["archived"]
+    assert runs.load("t_0000fa03")["carried"] is True and "retired" not in runs.load("t_0000fa03")
+    ids = ("t_0000b001", "t_0000fa02", "t_0000fa03")
+    assert [c for c in ids if not status.over(c, runs.load(c))] == ["t_0000fa03"]
+    monkeypatch.setattr(carries, "left", lambda card: pytest.fail("an old card was read twice"))
+    runs.flush()

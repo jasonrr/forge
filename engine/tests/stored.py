@@ -2,7 +2,7 @@
 import json
 import time
 
-from muster import decisions, runs, states
+from muster import config, decisions, runs, states
 
 
 def put(card, name):
@@ -60,3 +60,15 @@ def cards_of(rows, comments=None, bodies=None):
              "created_by": "", "key": key, "block_kind": kind, "kinds_blocked": [], "events": 0,
              "comments": [{"body": text, "created_at": 0} for text in comments.get(card, [])]}
             for card, title, status, key, kind in rows]
+
+
+def old_card(card, status="ready", key=None, text=None, kind=None, title="", folder="muster", created_at=0):
+    """The file of a card as an older muster left it under <data dir>/cards/<folder>/: nothing writes one now. text: its
+    last comment."""
+    path = config.data_dir() / "cards" / folder / f"{card}.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "id": card, "title": title, "body": "", "status": status, "assignee": None, "created_at": created_at,
+        "created_by": "muster", "key": key, "block_kind": kind, "kinds_blocked": [kind] if kind else [], "events": 0,
+        "comments": [] if text is None else [{"body": text, "created_at": created_at}]}))
+    return card

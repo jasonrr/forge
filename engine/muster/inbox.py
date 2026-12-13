@@ -11,7 +11,7 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, files_backend
+from . import config, core, decisions
 
 ID = re.compile(r"[0-9a-f]{16}")
 STALE = decisions.STALE
@@ -158,8 +158,7 @@ def list_(args):
     from . import status  # lazy: status imports this module
 
     out = {"api": core.API, "requests": requests()}
-    cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-    out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems({c["id"] for c in cards}))
+    out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems())
     if args.json:
         print(json.dumps(out))
         return

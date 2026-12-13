@@ -11,9 +11,9 @@ import muster
 from muster import cards, core, events, files_backend, intake
 
 ROOT = Path(muster.__file__).parent  # engine/muster
-# The Full access and issue ids come from a card until Tasks 2 and 3 of pull request 3, part 3: a create anywhere else
-# is a card made for a person.
-CREATES = {("track.py", "make")}
+# The issue id comes from a card until Task 3 of pull request 3, part 3 (BUILT): a create anywhere else is a card made
+# for a person.
+CREATES = set()
 # A verb the caller builds: intake makes the create of an issue card (card_argv), and `muster card` passes the
 # person's own verb, which the board refuses but for create, show and archive.
 BUILT = {("intake.py", "intake"), ("inbox.py", "card_cmd")}

@@ -117,6 +117,7 @@ def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys, board_wire):
 
     assert cli.standalone(["track", "--cwd", str(wt)]) == 0
     card = capsys.readouterr().out.strip()
+    assert not list((config.data_dir() / "cards").glob("*/*.json"))  # no card is made
     hook(monkeypatch, wt, "prompt", "s1", address=ADDRESS)
     assert seen(card, "working", "session")["reply"] is True
     replies(mux, card, "queue")
@@ -225,9 +226,6 @@ def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, 
 
     launched = adhoc.launch_run(clone["path"], "feat/y", "Fix the thing", clone["brief"], role="coder", verify="true")
     assert runs.load(card)["retired"]["reason"] == "a Sandboxed run took the branch"
-    monkeypatch.setattr(status, "cards", lambda comments=True: [
-        {"id": c, "title": "T", "status": s, "key": None, "block_kind": None, "comments": []}
-        for c, s in board["cards"].items() if s != "archived"])
     on_branch = [r for r in status.snapshot()["runs"] if r["branch"] == "feat/y"]
     assert [r["card"] for r in on_branch] == [launched["card"]] and on_branch[0]["kind"] != "full-access"
 

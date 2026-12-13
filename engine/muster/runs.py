@@ -290,10 +290,16 @@ def flush(args=None):
             try:
                 if not (directory / "run.json").is_file():
                     continue
-                if track.is_ours(load(card)):  # a Full access run: its own sweep, not the Sandboxed reconcile
+                rec = load(card)
+                if track.is_ours(rec) or not (rec.get("role") or rec.get("pipeline")):
+                    # A Full access run (its own sweep, not the Sandboxed reconcile) or a record of the old builder
+                    # (that kind is deleted): only the one-time carry of its old card.
+                    if not rec.get("carried"):
+                        try:
+                            track.carry(card, rec)
+                        except Exception as error:  # noqa: BLE001 - the carry never stops a flush
+                            log(f"{card} carry: {error}")
                     continue
-                if not (load(card).get("role") or load(card).get("pipeline")):
-                    continue  # a record of the old builder (a run with no role): that kind is deleted, nothing is done for it
                 if states.name_of(card) is None:  # no stored state: a run from before stored states, or one nobody could name
                     if states.standing(card) == "gone":  # archived with no stored state: its queued events are dropped
                         drain(card)
