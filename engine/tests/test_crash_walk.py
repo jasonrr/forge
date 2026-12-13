@@ -26,7 +26,7 @@ fault.
 | send-back: request done, then the revision activity    | holds  |       |
 | settle_failed: deploy left, then request done          | holds  |       |
 | settle_failed: new question, then the release record   | holds  |       |
-| cleanup step: warning card, then its request           | holds  |       |
+| cleanup step: the warning saved, then its request      | holds  |       |
 
 The four conclude_step and build_finish probes die inside one stored move (states.move): the cleared block and the step
 are effects of the move to finished, its next is saved first, and the next flush finishes it (check 1 waits for that
@@ -34,8 +34,8 @@ flush). So do _recover's (the request and the fresh card are effects of merging 
 id, so the next flush makes the one card, #410), _merge's and the send-back's.
 
 The cleanup probe dies in a cleanup pass (cleanup.run_once), not in a flush, and its run has no stored state: its
-checks are its own. After the death the card is posted and no request is made; the next pass finds the same card by its
-key and makes the one request, whose id comes from the warning (cleanup.request_id).
+checks are its own. After the death the entry is saved `unsent` and no request is made; the next pass makes the one
+request, whose id comes from the warning (cleanup.request_id).
 
 Seen, but not a fault by the two checks above: handed_back's death leaves no open build request, so the refused Merge
 has no card for the human and the run reads finished (the hole of #378).
@@ -317,12 +317,12 @@ def test_settle_failed_dies_between_the_new_question_and_the_release_record(fall
     held(fallback)
 
 
-# -- cleanup.step: a warning card, then its request ----------------------------------------------------------------
+# -- cleanup.step: the warning saved, then its request ---------------------------------------------------------------
 
 @pytest.fixture
 def warning_due(tmp_path, monkeypatch):
     """tests/test_cleanup.py's world: unsaved work in a worktree whose pull request closed unmerged, five quiet passes
-    run. The next pass posts the warning card and makes its request."""
+    run. The next pass saves the warning and makes its request."""
     clone = tmp_path / "clone"
     clone.mkdir()
     monkeypatch.setitem(config.settings, "repos", [f"{tc.REPO}={clone}"])
@@ -333,15 +333,14 @@ def warning_due(tmp_path, monkeypatch):
     monkeypatch.setattr(cleanup, "clock", lambda: w.t[0])
     tc.unfinished(w)
     tc.window(w, runs=5)
-    if w.cards:
-        raise RuntimeError(f"the setup warned too early: {w.cards}")
+    if tc.saved_warnings() or tc.cleanup_requests():
+        raise RuntimeError(f"the setup warned too early: {tc.saved_warnings()}")
     return w
 
 
-def test_cleanup_dies_between_the_warning_card_and_its_request(warning_due, monkeypatch):
+def test_cleanup_dies_between_the_saved_warning_and_its_request(warning_due, monkeypatch):
     die_once(monkeypatch, decisions, "create", lambda kind, *a, **k: kind == "cleanup")
     crash(tc.tick, warning_due, 5)
-    [card] = warning_due.cards
     sig = tc.saved_warnings()[warning_due.path]["sig"]
     assert tc.cleanup_requests() == [] and tc.saved_warnings()[warning_due.path]["unsent"] is True
     try:
@@ -350,5 +349,4 @@ def test_cleanup_dies_between_the_warning_card_and_its_request(warning_due, monk
         raise RuntimeError(f"the next pass failed: {error!r}") from error
     [req] = tc.cleanup_requests()
     assert req["status"] == "open" and req["id"] == cleanup.request_id(sig)
-    assert list(warning_due.cards) == [card] and warning_due.blocks == {card: 1}
-    assert tc.saved_warnings()[warning_due.path] == {"sig": sig, "card": card, "request": req["id"]}
+    assert tc.saved_warnings()[warning_due.path] == {"sig": sig, "request": req["id"]}

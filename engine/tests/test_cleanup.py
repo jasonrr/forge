@@ -1,6 +1,7 @@
 """cleanup: close a workspace muster owns after 30 quiet minutes, checked every 5 min; warn the human about unsaved work."""
 
 import argparse
+import contextlib
 import fcntl
 import json
 import os
@@ -73,7 +74,7 @@ class World:
         self.shells = {}  # pane -> its shell's pid
         self.extra_ps = []  # more (pid, ppid, command) rows for ps
         self.dead = set()  # panes whose shell ps does not list
-        self.cards, self.keys, self.blocks = {}, {}, {}
+        self.cards, self.keys = {}, {}
         self.fail_on = set()  # argv prefix tuples that raise CommandError
         self.calls = []
         self.pane_reads = 0
@@ -222,12 +223,6 @@ class World:
                 if argv[5] not in self.cards:
                     raise core.CommandError(f"hermes kanban: exit 1\nno such task: {argv[5]}")
                 return json.dumps({"task": {"id": argv[5], "status": self.cards[argv[5]]["status"]}})
-            if verb == "block":
-                card = argv[7]
-                assert self.cards[card]["status"] == "ready"
-                self.cards[card].update(status="blocked", reason=argv[8])
-                self.blocks[card] = self.blocks.get(card, 0) + 1
-                return ""
             if verb == "archive":
                 self.cards[argv[5]]["status"] = "archived"
                 return ""
@@ -323,7 +318,7 @@ def test_happy_path_removes_after_30_quiet_minutes(world):
         if "--workspace" in c:
             assert c[c.index("--workspace") + 1] == "wR"
     assert not any("wtx" in str(c) or "fix/x" in c for c in world.calls)
-    assert world.cards == {}  # a clean merged worktree pages no one
+    assert cleanup_requests() == []  # a clean merged worktree pages no one
 
 
 # 2. idempotent repeat --------------------------------------------------------
@@ -463,29 +458,28 @@ def test_herdr_layout_tool_panes_are_quiet(world, name):
     (" M a.py\n", "0", "1 uncommitted or untracked files"),
     ("", "2", "local commits not pushed (HEAD abc123)"),
 ])
-def test_unsaved_unfinished_work_is_kept_and_warns_the_human_once(world, dirty, unpushed, reason):
+def test_unsaved_unfinished_work_is_kept_and_warns_the_human_once(world, monkeypatch, dirty, unpushed, reason):
+    asked, ask = [], cleanup.ask
+    monkeypatch.setattr(cleanup, "ask", lambda *a: asked.append(a) or ask(*a))
     world.status, world.unpushed = dirty, unpushed
     world.pulls[0].update(state="closed", merged_at=None)  # not finished: nothing is preserved or removed
     if unpushed != "0":
         world.head_sha = "abc123"
         world.pulls[0]["head"]["sha"] = "older"  # HEAD is past the PR head, on no remote ref
     window(world, runs=5)  # through minute 25: no page while the window runs
-    assert world.cards == {}
+    assert cleanup_requests() == []
     tick(world, 5)  # minute 30
     assert removes(world) == []
-    [(card, data)] = world.cards.items()
-    assert data["status"] == "blocked"
-    assert reason in data["reason"] and data["reason"].endswith("\nHerdr workspace: wR.")
-    assert "- Archive the run (`muster archive t_1`): cleanup then backs up the unsaved work" in data["reason"]
-    assert "Nothing is removed." in data["reason"]  # committing and pushing unfinished work removes nothing
-    assert "muster/15" in data["body"] and "muster/15" not in data["reason"]  # provenance stays on the card
-    assert "Decision for the human" in data["body"] and world.path in data["body"]
+    [req] = cleanup_requests()
+    assert req["status"] == "open" and reason in req["questions"][0]["text"]
+    assert req["run"] == {"repo": REPO, "branch": world.branch, "worktree": world.path, "workspace": "wR"}
+    held = saved_warnings()[world.path]
+    assert held == {"sig": held["sig"], "request": req["id"]}
     for _ in range(24):  # two more hours of cron: no second page
         tick(world, 5)
-    assert world.blocks == {card: 1} and len(world.cards) == 1
-    board = ["hermes", "kanban", "--board", config.settings["board"]]
-    creates = [c for c in world.calls if c[:4] == board and c[4] == "create"]
-    assert len(creates) == 1  # the dedupe, not the fake's idempotency key, stops the second page
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]]
+    assert len(asked) == 1  # the saved entry, not the request's fixed id, stops the second page
+    assert not any(key.startswith("muster-cleanup:") for key in world.keys)  # no card
     assert removes(world) == []
     assert not any(c[:2] == ["git", "-C"] and c[3] in ("push", "reset", "checkout", "clean", "stash")
                    for c in world.calls)
@@ -495,30 +489,29 @@ def test_unsaved_work_with_an_open_pr_pages_no_one(world):
     world.status = " M a.py\n"
     world.pulls[0].update(state="open", merged_at=None)
     window(world, runs=12)
-    assert world.cards == {} and removes(world) == []
+    assert cleanup_requests() == [] and removes(world) == []
 
 
 def test_unsaved_work_with_no_pr_at_all_warns(world):
     as_run(world)
     world.pulls, world.unpushed = [], "1"
     window(world)
-    [(card, data)] = world.cards.items()
-    assert "local commits not pushed" in data["reason"] and removes(world) == []
+    [req] = cleanup_requests()
+    assert "local commits not pushed" in req["questions"][0]["text"] and removes(world) == []
 
 
 def test_a_new_problem_rearms_and_a_fix_clears_the_warning(world):
     world.status = "UU a.py\n"
     window(world)
-    [first] = world.cards
-    world.status = "UU a.py\n?? b.py\n"  # the state changed: old card archived, the window restarts
+    [first] = cleanup_requests()
+    world.status = "UU a.py\n?? b.py\n"  # the state changed: the old request ends, the window restarts
     tick(world, 5)
-    assert world.cards[first]["status"] == "archived"
+    assert decisions.load(first["id"])["status"] == "stale"
     window(world)
-    assert len(world.cards) == 2 and sum(world.blocks.values()) == 2
-    second = [c for c in world.cards if c != first][0]
+    assert [r["status"] for r in cleanup_requests()] == ["stale", "open"]
     world.status = ""  # committed and pushed: the warning clears, cleanup proceeds
     tick(world, 5)
-    assert world.cards[second]["status"] == "archived"
+    assert [r["status"] for r in cleanup_requests()] == ["stale", "stale"] and saved_warnings() == {}
     window(world)
     assert len(removes(world)) == 1
 
@@ -542,20 +535,20 @@ def tap(rid, label):
     return cleanup.answered(rid)
 
 
-def test_a_warning_asks_once_with_a_request_beside_its_card(world):
+def test_a_warning_asks_once_with_a_request(world):
     unfinished(world)
     window(world)
-    [card] = world.cards
     [req] = cleanup_requests()
-    assert req["status"] == "open" and req["run_card"] == "t_1" and req["run"] == {"repo": REPO, "branch": world.branch}
+    assert req["status"] == "open" and req["run_card"] == "t_1"
+    assert req["run"] == {"repo": REPO, "branch": world.branch, "worktree": world.path, "workspace": "wR"}
     assert req["choices"] == [["Keep it"]] and req["actions"] == ["keep"]  # run t_1 has no role: no run to archive
     assert req["questions"][0]["header"] == "Workspace kept in r"
     assert req["questions"][0]["text"] == (f"Cleanup kept the workspace of {world.branch}: "
                                            f"1 uncommitted or untracked files: a.py.")
     assert saved_warnings()[world.path]["request"] == req["id"]
-    for _ in range(12):  # an hour more of cron: no second card, no second request
+    for _ in range(12):  # an hour more of cron: no second request
         tick(world, 5)
-    assert [r["id"] for r in cleanup_requests()] == [req["id"]] and world.blocks == {card: 1}
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]]
     [listed] = [r for r in inbox.requests() if r["id"] == req["id"]]
     assert listed["kind"] == "cleanup" and listed["choices"] == [["Keep it"]] and listed["run_card"] == "t_1"
 
@@ -571,19 +564,16 @@ def test_a_sandboxed_runs_warning_offers_back_up_and_remove(world):
 def test_keep_it_ends_the_request_and_a_changed_worktree_asks_nothing_new(world):
     unfinished(world)
     window(world)
-    [card] = world.cards
     [req] = cleanup_requests()
     assert tap(req["id"], "Keep it")["outcome"] == cleanup.KEPT
     assert decisions.load(req["id"])["status"] == "done"
     world.status = " M a.py\n?? b.py\n"  # another signature, still a warning
     for _ in range(8):
         tick(world, 5)
-    assert list(world.cards) == [card] and world.cards[card]["status"] == "blocked"
     assert [r["id"] for r in cleanup_requests()] == [req["id"]] and saved_warnings()[world.path]["request"] == req["id"]
     world.status = ""  # clean: no warning applies, so the entry goes
     tick(world, 5)
-    assert saved_warnings() == {} and world.cards[card]["status"] == "archived"
-    assert decisions.load(req["id"])["status"] == "done"
+    assert saved_warnings() == {} and decisions.load(req["id"])["status"] == "done"
 
 
 def launched(world, name):
@@ -605,7 +595,7 @@ def test_a_live_runs_unsaved_work_is_kept_and_asks_no_one(world, state):
     assert states.standing("t_1") == ("blocked" if state == "launch-failed" else "active")
     unfinished(world)
     window(world, runs=12)
-    assert world.cards == {} and cleanup_requests() == [] and saved_warnings() == {} and removes(world) == []
+    assert cleanup_requests() == [] and saved_warnings() == {} and removes(world) == []
     stored.block("t_1", None)
     stored.put("t_1", "finished")  # the run ended: its unsaved work is asked about
     window(world)
@@ -616,11 +606,10 @@ def test_a_run_that_is_live_again_ends_its_cleanup_request(world):
     launched(world, "finished")
     unfinished(world)
     window(world)
-    [card] = world.cards
     [req] = cleanup_requests()
     stored.put("t_1", "working")
     tick(world, 5)
-    assert decisions.load(req["id"])["status"] == "stale" and world.cards[card]["status"] == "archived"
+    assert decisions.load(req["id"])["status"] == "stale"
     window(world)
     assert [r["id"] for r in cleanup_requests()] == [req["id"]] and saved_warnings() == {} and removes(world) == []
 
@@ -686,7 +675,6 @@ def test_back_up_and_remove_archives_the_run_and_the_next_passes_back_up_and_rem
     world.pulls[0].update(state="closed", merged_at=None)
     put(world.path, "notes.md", "my work\n")
     window(world)
-    [card] = world.cards
     [req] = cleanup_requests()
     assert req["run_card"] == "t_run1" and req["choices"] == [["Back up and remove", "Keep it"]]
     assert tap(req["id"], "Back up and remove")["outcome"] == cleanup.REMOVING
@@ -696,7 +684,7 @@ def test_back_up_and_remove_archives_the_run_and_the_next_passes_back_up_and_rem
     assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ", "--force"]]
     [backup] = cleanup.backups_dir().iterdir()
     assert "notes.md" in json.loads((backup / "manifest.json").read_text())["untracked"]
-    assert world.cards[card]["status"] == "archived" and saved_warnings() == {}
+    assert saved_warnings() == {}
 
 
 def test_back_up_and_remove_ends_an_open_question_of_the_run_that_held_the_workspace(world):
@@ -820,122 +808,115 @@ def test_a_warning_from_before_requests_gets_its_request(world):
     [req] = cleanup_requests()
     (decisions.root() / f"{req['id']}.json").unlink()
     saved = json.loads(cleanup.state_path().read_text())
-    del saved["warned"][world.path]["request"]  # an entry as cleanup saved it before this change
+    del saved["warned"][world.path]["request"]  # an entry as cleanup saved it before requests: it names a card
+    saved["warned"][world.path]["card"] = "t_warn9"
     cleanup.state_path().write_text(json.dumps(saved))
     tick(world, 5)
     [again] = cleanup_requests()
     assert again["id"] == req["id"] and again["status"] == "open"
-    assert saved_warnings()[world.path]["request"] == req["id"] and len(world.cards) == 1
+    assert saved_warnings()[world.path]["request"] == req["id"]
+    world.status = " M a.py\n?? b.py\n"  # its warning ends, and no card command runs on its card
+    tick(world, 5)
+    assert decisions.load(req["id"])["status"] == "stale" and saved_warnings() == {}
+    assert not any(c[:2] == ["hermes", "kanban"] for c in world.calls)
 
 
 def test_a_pr_head_is_pushed_even_when_no_remote_ref_has_it(world):
     world.unpushed = "3"  # squash-merged, branch pruned: the PR head is on no remote ref
     window(world)
-    assert world.cards == {} and len(removes(world)) == 1
-
-
-def test_a_failed_warning_is_retried_and_pages_once(world):
-    world.status = "UU a.py\n"
-    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "create")}
-    window(world)
-    assert world.cards == {}
-    world.fail_on = set()
-    tick(world, 5)
-    tick(world, 5)
-    assert sum(world.blocks.values()) == 1
+    assert cleanup_requests() == [] and len(removes(world)) == 1
 
 
 def failing(fault):
-    """core.kanban with a block that fails: `fault` raises."""
-    real = core.kanban
-    return lambda verb, *args, **kwargs: fault() if verb == "block" else real(verb, *args, **kwargs)
+    """decisions.create with a cleanup request that breaks: `fault` gets the real call."""
+    real = decisions.create
+    return lambda kind, *a, **k: (fault(lambda: real(kind, *a, **k)) if kind == "cleanup" else real(kind, *a, **k))
 
 
-def unread():
-    raise core.LaunchError("the block did not read back")
+def unread(make):
+    raise core.LaunchError("the request was not saved")
 
 
-def test_a_warning_whose_block_does_not_read_back_is_retried(world, monkeypatch, capsys):
+def dies(make):
+    """muster is killed after the request is made and before the entry names it."""
+    make()
+    raise KeyboardInterrupt
+
+
+def test_a_warning_whose_request_failed_is_retried_and_asks_once(world, monkeypatch, capsys):
     """Issue #249: the LaunchError left run_once, so later workspaces were skipped and no state was saved."""
     world.status = "UU a.py\n"
     window(world, 5)
-    kanban = core.kanban
-
-    monkeypatch.setattr(core, "kanban", failing(unread))
-    assert tick(world, 5) == 1
-    assert "warning failed: the block did not read back" in capsys.readouterr().out
+    with monkeypatch.context() as patch:
+        patch.setattr(decisions, "create", failing(unread))
+        assert tick(world, 5) == 1
+    assert "warning failed: the request was not saved" in capsys.readouterr().out
     assert quiet_state()[world.path]["seen"] == world.t[0]  # the pass went on to save its state
-    assert not world.blocks
-    monkeypatch.setattr(core, "kanban", kanban)
-    assert tick(world, 5) == 0
-    assert sum(world.blocks.values()) == 1
+    assert cleanup_requests() == [] and saved_warnings()[world.path]["unsent"] is True
+    assert tick(world, 5) == 0 and tick(world, 5) == 0
+    [req] = cleanup_requests()
+    assert req["status"] == "open" and saved_warnings()[world.path]["request"] == req["id"]
 
 
-def test_a_warning_whose_block_failed_is_archived_once_its_state_changes(world, monkeypatch):
-    """Issue #274: its card was not kept, so it stayed on the board as ready for good."""
+def test_a_warning_whose_request_failed_ends_once_its_state_changes(world, monkeypatch):
+    """Issue #274: nothing is left over of a warning that never reached the human."""
     world.status = "UU a.py\n"
-    monkeypatch.setattr(core, "kanban", failing(unread))
-    window(world)
-    [card] = world.cards
-    assert world.cards[card]["status"] == "ready"
+    with monkeypatch.context() as patch:
+        patch.setattr(decisions, "create", failing(unread))
+        window(world)
+    assert saved_warnings()[world.path]["unsent"] is True
     world.status = ""
     tick(world, 5)
-    assert world.cards[card]["status"] == "archived"
-
-
-def dies():
-    raise KeyboardInterrupt
+    assert saved_warnings() == {} and cleanup_requests() == []
 
 
 def saved_warnings():
     return json.loads(cleanup.state_path().read_text())["warned"]
 
 
-def test_a_warning_whose_post_crashed_is_archived_once_its_state_changes(world, monkeypatch):
-    """Issue #301: `warned` was saved only at the end of the pass, so a crash lost the only way to find the card."""
+def test_a_warning_whose_pass_crashed_ends_once_its_state_changes(world, monkeypatch):
+    """Issue #301: `warned` was saved only at the end of the pass, so a crash lost the only way to find the request."""
     world.status = "UU a.py\n"
-    window(world, 5)  # 5 more passes, 25 minutes: the next pass reaches the 30 quiet minutes and posts the warning
-    clocks, kanban = quiet_state(), core.kanban
-    monkeypatch.setattr(core, "kanban", failing(dies))
-    with pytest.raises(KeyboardInterrupt):
+    window(world, 5)  # 5 more passes, 25 minutes: the next pass reaches the 30 quiet minutes and asks
+    clocks = quiet_state()
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(decisions, "create", failing(dies))
         tick(world, 5)
-    [card] = world.cards
-    assert world.cards[card]["status"] == "ready"
+    assert [r["status"] for r in cleanup_requests()] == ["open"]
     assert saved_warnings()[world.path]["unsent"] is True and quiet_state() == clocks  # the quiet clocks are kept
-    monkeypatch.setattr(core, "kanban", kanban)
     world.status = ""
     tick(world, 5)
-    assert world.cards[card]["status"] == "archived" and list(world.cards) == [card] and saved_warnings() == {}
+    assert [r["status"] for r in cleanup_requests()] == ["stale"] and saved_warnings() == {}
 
 
-def test_a_warning_whose_post_crashed_is_sent_by_the_next_pass(world, monkeypatch):
+def test_a_warning_whose_pass_crashed_is_sent_by_the_next_pass(world, monkeypatch):
     world.status = "UU a.py\n"
-    kanban = core.kanban
-    monkeypatch.setattr(core, "kanban", failing(dies))
-    with pytest.raises(KeyboardInterrupt):
+    with monkeypatch.context() as patch, pytest.raises(KeyboardInterrupt):
+        patch.setattr(decisions, "create", failing(dies))
         window(world)
-    monkeypatch.setattr(core, "kanban", kanban)
     tick(world, 5)
     tick(world, 5)
-    [card] = world.cards
-    assert world.cards[card]["status"] == "blocked" and world.blocks == {card: 1}
+    [req] = cleanup_requests()
+    held = saved_warnings()[world.path]
+    assert req["status"] == "open" and held == {"sig": held["sig"], "request": req["id"]}
 
 
 def warned_folder(world, monkeypatch, fault=None):
-    """A worktree with a real folder, and its warning card. `fault`: how the card's block fails."""
+    """A worktree with a real folder, and its warning. `fault`: how the making of its request fails."""
     Path(world.path).mkdir()
     world.status = "UU a.py\n"
-    kanban = core.kanban
-    if fault:
-        monkeypatch.setattr(core, "kanban", failing(fault))
-    if fault is dies:
-        with pytest.raises(KeyboardInterrupt):
+    with monkeypatch.context() as patch:
+        if fault:
+            patch.setattr(decisions, "create", failing(fault))
+        with pytest.raises(KeyboardInterrupt) if fault is dies else contextlib.nullcontext():
             window(world)
-    else:
-        window(world)
-    monkeypatch.setattr(core, "kanban", kanban)
-    [card] = world.cards
-    return card
+    assert world.path in saved_warnings()
+
+
+def still_open():
+    """The one cleanup request, which nothing ended."""
+    [req] = cleanup_requests()
+    return req["status"] == "open"
 
 
 def remove_by_hand(world):
@@ -945,43 +926,42 @@ def remove_by_hand(world):
 
 @pytest.mark.parametrize("fault", [None, unread, dies])
 def test_a_warning_ends_when_its_worktree_is_removed_by_hand(world, monkeypatch, fault):
-    """Issue #301: only a visit to the worktree archived its warning, and a worktree that is gone gets no visit."""
-    card = warned_folder(world, monkeypatch, fault)
+    """Issue #301: only a visit to the worktree ended its warning, and a worktree that is gone gets no visit."""
+    warned_folder(world, monkeypatch, fault)
     remove_by_hand(world)
     assert tick(world, 5) == 0
-    assert world.cards[card]["status"] == "archived" and list(world.cards) == [card] and saved_warnings() == {}
-    # its request ends with it; a post that failed before the request made none
-    assert [(r["status"], r["outcome"]) for r in cleanup_requests()] == ([("stale", cleanup.GONE)] if fault is None else [])
+    assert saved_warnings() == {}  # its request ends with it, also one the entry never named; a failed one was never made
+    assert [(r["status"], r["outcome"]) for r in cleanup_requests()] == ([] if fault is unread else [("stale", cleanup.GONE)])
 
 
 def test_a_failed_worktree_list_keeps_the_warning_of_a_folder_that_is_there(world, monkeypatch):
-    card = warned_folder(world, monkeypatch)
+    warned_folder(world, monkeypatch)
     before = saved_warnings()
     world.fail_on = {("herdr", "worktree", "list")}
     assert tick(world, 5) == 1
-    assert world.cards[card]["status"] == "blocked" and saved_warnings() == before
+    assert still_open() and saved_warnings() == before
 
 
 def test_a_warning_stays_while_the_disk_of_its_worktree_is_away(world, monkeypatch, tmp_path):
-    """An unmounted disk takes the folder above the worktree away too: the worktree may come back, with the same card."""
+    """An unmounted disk takes the folder above the worktree away too: the worktree may come back, with the same request."""
     disk = tmp_path / "disk"
     disk.mkdir()
     world.path = world.card["worktree"] = str(disk / "wt15")
     world._write_card()
-    card = warned_folder(world, monkeypatch)
+    warned_folder(world, monkeypatch)
     before = saved_warnings()
     disk.rename(tmp_path / "away")
     world.removed = True  # git calls it prunable, so cleanup has no target for it
     assert tick(world, 5) == 0
-    assert world.cards[card]["status"] == "blocked" and saved_warnings() == before
+    assert still_open() and saved_warnings() == before
     (tmp_path / "away").rename(disk)
     world.removed = False
     window(world)
-    assert list(world.cards) == [card] and world.blocks == {card: 1}  # the human is not asked again
+    assert still_open() and saved_warnings() == before  # the human is not asked again
 
 
 def test_a_warning_stays_while_its_worktree_cannot_be_read(world, monkeypatch):
-    card = warned_folder(world, monkeypatch)
+    warned_folder(world, monkeypatch)
     before, real = saved_warnings(), os.lstat
 
     def denied(path, *args, **kwargs):
@@ -992,38 +972,42 @@ def test_a_warning_stays_while_its_worktree_cannot_be_read(world, monkeypatch):
     monkeypatch.setattr(os, "lstat", denied)
     world.removed = True
     assert tick(world, 5) == 0
-    assert world.cards[card]["status"] == "blocked" and saved_warnings() == before
+    assert still_open() and saved_warnings() == before
 
 
 def test_a_locked_worktree_whose_folder_is_gone_keeps_its_warning(world):
-    """git still lists it, so cleanup still visits it: its card asks the human to unlock it."""
+    """git still lists it, so cleanup still visits it: its request stays open."""
     world.status = "UU a.py\n"
     window(world)
-    [card] = world.cards
     world.locked = "held"
     tick(world, 5)
     assert not Path(world.path).exists()
-    assert world.cards[card]["status"] == "blocked" and list(world.cards) == [card]
+    assert still_open() and world.path in saved_warnings()
 
 
-@pytest.mark.parametrize("verb", ["show", "archive"])
-def test_a_warning_of_a_gone_worktree_that_cannot_be_archived_is_tried_again(world, monkeypatch, capsys, verb):
-    card = warned_folder(world, monkeypatch)
+def unsaved(*a, **k):
+    raise OSError("disk full")
+
+
+def test_a_warning_of_a_gone_worktree_whose_request_cannot_be_ended_is_tried_again(world, monkeypatch, capsys):
+    warned_folder(world, monkeypatch)
     remove_by_hand(world)
-    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], verb)}
-    assert tick(world, 5) == 1
-    assert "the next pass tries again" in capsys.readouterr().out
-    assert world.cards[card]["status"] == "blocked" and saved_warnings()[world.path]["card"] == card
-    world.fail_on = set()
+    before = saved_warnings()
+    with monkeypatch.context() as patch:
+        patch.setattr(decisions, "transition", unsaved)
+        assert tick(world, 5) == 1
+    assert "ending its request failed, the next pass tries again: disk full" in capsys.readouterr().out
+    assert still_open() and saved_warnings() == before
     assert tick(world, 5) == 0
-    assert world.cards[card]["status"] == "archived" and saved_warnings() == {}
+    assert [r["status"] for r in cleanup_requests()] == ["stale"] and saved_warnings() == {}
 
 
 def test_a_dry_run_keeps_the_warning_of_a_gone_worktree(world, monkeypatch):
-    card = warned_folder(world, monkeypatch)
+    warned_folder(world, monkeypatch)
     remove_by_hand(world)
+    before = saved_warnings()
     tick(world, 5, ["--dry-run"])
-    assert world.cards[card]["status"] == "blocked" and saved_warnings()[world.path]["card"] == card
+    assert still_open() and saved_warnings() == before
 
 
 # 7b. agent scaffolding copied from the main checkout --------------------------------
@@ -1124,7 +1108,7 @@ def test_only_scaffolding_copies_are_backed_up_deleted_and_the_worktree_removed(
     real_checkouts(world)
     window(world)
     assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ"]]
-    assert not Path(world.path).exists() and world.cards == {}
+    assert not Path(world.path).exists() and cleanup_requests() == []
     assert git(world.clone, "branch", "--list", world.branch).strip()  # the branch stays
     [backup] = cleanup.backups_dir().iterdir()
     manifest = json.loads((backup / "manifest.json").read_text())
@@ -1139,7 +1123,7 @@ def test_a_unique_file_beside_the_copies_is_preserved_with_them(world):
     real_checkouts(world)
     put(world.path, ".agents/skills/x/notes.md", "my work\n")
     window(world)
-    assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ", "--force"]] and world.cards == {}
+    assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ", "--force"]] and cleanup_requests() == []
     [backup] = cleanup.backups_dir().iterdir()
     untracked = json.loads((backup / "manifest.json").read_text())["untracked"]
     assert ".agents/skills/x/notes.md" in untracked and "AGENTS.md" in untracked
@@ -1218,7 +1202,7 @@ def test_pr_check_blocks_removal(world, mutate):
     mutate(world)
     window(world)
     assert removes(world) == []
-    assert world.cards == {}
+    assert cleanup_requests() == []
 
 
 def test_every_pr_merged_and_head_is_the_newest_removes(world):
@@ -1319,7 +1303,7 @@ def test_dry_run_prints_would_remove_and_makes_no_call(world, capsys):
 def test_dry_run_prints_would_warn_and_pages_no_one(world, capsys):
     world.status = "UU a.py\n"
     window(world, argv=["--dry-run"])
-    assert world.cards == {} and cleanup_requests() == []
+    assert cleanup_requests() == []
     assert "would warn the human" in capsys.readouterr().out
 
 
@@ -1394,14 +1378,14 @@ def test_an_ad_hoc_run_worktree_is_removed_from_its_run_registry(world):
     as_run(world)
     window(world)
     assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ"]]
-    assert world.cards == {}
+    assert cleanup_requests() == []
 
 
 def test_an_unmerged_ad_hoc_run_is_kept_without_a_page(world):
     as_run(world)
     world.pulls[0]["merged_at"] = None  # open PR, HEAD pushed as its head
     window(world, runs=12)
-    assert removes(world) == [] and world.cards == {}
+    assert removes(world) == [] and cleanup_requests() == []
 
 
 def test_an_ad_hoc_run_whose_worktree_is_gone_is_skipped_silently(world, capsys):
@@ -1431,7 +1415,7 @@ def test_a_coding_record_that_does_not_match_herdr_is_kept(world, mutate):
     as_coding(world, "fix/merged-pane-cleanup", "wS", cleanup.owned_dir(), "wS.json")
     mutate(world)
     window(world)
-    assert removes(world) == [] and world.cards == {}
+    assert removes(world) == [] and cleanup_requests() == []
 
 
 def test_worktrees_and_workspaces_without_a_record_are_never_touched(world):
@@ -1511,12 +1495,13 @@ def test_dry_run_keeps_the_record_of_a_gone_workspace(world):
     assert (cleanup.owned_dir() / "a.json").exists()
 
 
-def test_a_warning_card_that_cannot_be_archived_does_not_stall_cleanup(world):
+def test_a_request_that_cannot_be_ended_does_not_stall_cleanup(world, monkeypatch, capsys):
     world.status = "UU a.py\n"
     window(world)
     world.status = ""
-    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "show")}
+    monkeypatch.setattr(decisions, "transition", unsaved)
     window(world)
+    assert "state changed; ending its request failed: disk full" in capsys.readouterr().out
     assert len(removes(world)) == 1
 
 
@@ -1552,7 +1537,7 @@ def test_a_state_file_that_cannot_be_written_is_reported_not_raised(world, monke
 
 def test_dry_run_closes_nothing(world):
     window(world, argv=["--dry-run"])
-    assert removes(world) == [] and world.cards == {}
+    assert removes(world) == [] and cleanup_requests() == []
     assert not any(c[:3] in (["herdr", "worktree", "remove"], ["herdr", "workspace", "close"]) for c in world.calls)
 
 
@@ -1669,11 +1654,9 @@ def test_an_archived_run_with_work_it_cannot_preserve_warns_and_is_never_removed
     world.status = "UU a.py\n"
     window(world)
     assert removes(world) == []
-    assert [c["title"] for k, c in world.cards.items() if k != "t_1"] == ["Workspace kept · unsaved work in r"]
-    [warning] = [c["reason"] for k, c in world.cards.items() if k != "t_1"]
-    assert "Resolve that in the workspace" in warning and "Commit and push" not in warning
-    assert "its pull request merged, or the run archived with `muster archive t_1`" in warning
-    assert [r["choices"] for r in cleanup_requests()] == [[["Keep it"]]]  # nothing to back up: only Keep it
+    [req] = cleanup_requests()
+    assert req["questions"][0]["header"] == "Workspace kept in r" and "cannot preserve" in req["questions"][0]["text"]
+    assert req["choices"] == [["Keep it"]]  # nothing to back up: only Keep it
 
 
 # vanished (#33): a done run whose worktree is already gone, removed by anyone, is retired too -------------------
@@ -1956,7 +1939,7 @@ def test_a_resolved_run_with_unsaved_work_is_warned_about_once(world):
     world.status = "UU a.py\n"
     window(world)
     tick(world, 5)
-    assert list(world.blocks.values()) == [1]
+    assert still_open()
 
 
 def test_a_merged_run_whose_worktree_is_gone_resolves_and_retires(world):
@@ -1976,10 +1959,6 @@ def test_two_runs_resolve_independently(world):
     assert progress.resolved_at("t_1") == BASE and progress.resolved_at("t_2") is None
 
 
-def warning_cards(world):
-    return {k: v for k, v in world.cards.items() if k.startswith("t_warn")}
-
-
 def test_a_kept_worktree_gets_no_second_warning_a_day_after_its_work_resolved(world):
     resolvable(world)
     world.agent_status["wR:p2"] = "working"
@@ -1988,7 +1967,7 @@ def test_a_kept_worktree_gets_no_second_warning_a_day_after_its_work_resolved(wo
     world.agent_status["wR:p2"] = "idle"
     world.pulls[0]["base"]["ref"] = "other"  # a merge gate: it keeps the worktree too
     window(world)
-    assert removes(world) == [] and warning_cards(world) == {} and cleanup_requests() == []
+    assert removes(world) == [] and cleanup_requests() == []
 
 
 def test_an_overdue_entry_of_an_older_muster_stays_until_its_gate_clears(world):
@@ -2003,7 +1982,7 @@ def test_an_overdue_entry_of_an_older_muster_stays_until_its_gate_clears(world):
     assert saved_warnings() == {world.path: entry} and world.cards["t_warn9"]["status"] == "blocked"
     world.pulls[0]["base"]["ref"] = "main"
     tick(world, 5)
-    assert saved_warnings() == {} and world.cards["t_warn9"]["status"] == "archived"
+    assert saved_warnings() == {} and world.cards["t_warn9"]["status"] == "blocked"  # no card command on an old card
 
 
 # preserved removal: finished work kept only by unsaved state is backed up, verified, then removed ------------------
@@ -2065,7 +2044,7 @@ def test_finished_work_is_preserved_removed_and_restored_without_the_clone(world
     main, origin = finished_with_work(world)
     before = state(world.path)
     window(world)
-    assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ", "--force"]] and world.cards == {}
+    assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ", "--force"]] and cleanup_requests() == []
     assert not Path(world.path).exists() and git(main, "branch", "--list", world.branch).strip()  # the branch stays
     assert not git(main, "for-each-ref", cleanup.REFS).strip()  # its temporary refs are gone
     backup, manifest = backup_of(world)
@@ -2196,8 +2175,8 @@ def test_what_cannot_be_preserved_keeps_the_worktree_and_says_why(world, case, r
         put(world.path, ".gitmodules", '[submodule "s"]\n\tpath = s\n')
     window(world)
     assert world.removed is False and not cleanup.backups_dir().exists()
-    [(card, data)] = world.cards.items()
-    assert f"cannot preserve: {reason}" in data["reason"]
+    [req] = cleanup_requests()
+    assert f"cannot preserve: {reason}" in req["questions"][0]["text"]
 
 
 @pytest.mark.parametrize("flag, tag", [("--assume-unchanged", "h"), ("--skip-worktree", "S")])
@@ -2212,8 +2191,8 @@ def test_edits_git_status_hides_keep_the_worktree_and_its_index_flags(world, fla
         world.pulls.append(world._pr(number=30, sha="newer", merged_at="2026-09-28T17:30:00Z"))
     window(world)
     assert world.removed is False and not cleanup.backups_dir().exists()
-    [(card, data)] = world.cards.items()
-    assert "cannot preserve: app.py is marked" in data["reason"]
+    [req] = cleanup_requests()
+    assert "cannot preserve: app.py is marked" in req["questions"][0]["text"]
     assert git(world.path, "ls-files", "-v", "app.py").startswith(f"{tag} ")
     assert Path(world.path, "app.py").read_text() == "UNSAVED IMPORTANT WORK\n"
 

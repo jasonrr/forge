@@ -92,9 +92,10 @@ def test_archive_is_a_command():
 
 
 def test_a_cleanup_warning_is_a_request():
-    """Point 5 of the design: the answer to a cleanup warning is a request's, read by cleanup, not the archive of its
-    card. The card is still written, and KEEP keeps its words until pull request 3 deletes the card."""
+    """Point 5 of the design: the answer to a cleanup warning is a request's, read by cleanup, not the archive of a
+    card, and no card is written beside it."""
     assert has("cleanup", "ask", "kept", "answered") == ["ask", "kept", "answered"]
+    assert has("cleanup", "escalate", "unsent", "ASK_LINE") == []
     assert "decisions.create(" in source("cleanup", "ask")
     assert "kept(" in source("cleanup", "step") and has("cleanup", "overdue", "resolved") == []
     assert "cleanup" in source("inbox", "answer") and "end_run(" in source("cleanup", "answered")

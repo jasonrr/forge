@@ -23,7 +23,6 @@ never to be taken as instructions.
 
 | File | Read by | Consumer | Dynamic inputs |
 |---|---|---|---|
-| `cleanup-warning-cue.md` | coordinator | `cleanup.ASK_LINE`: a line in a cleanup-warning card's body | none |
 | `reused-worktree.md` | agent | `launcher.reuse_note`: appended when a launch reuses a checkout that has work in it | `$commits` `$uncommitted` |
 | `launch-envelope.md` | agent | `launcher.startup_prompt`: the first prompt, around the brief | `$brief`: the whole brief, JSON-encoded |
 | `build-revision.md` | agent | `decisions.wire_text`: a send-back the human authorized | `$request` `$cycle`; `$feedback`: the feedback plus its tail, JSON-encoded (the pull request and issue stay untrusted) |

@@ -1,18 +1,11 @@
-"""cards: the one way muster posts a small board card about a run. Every step that follows the create is safe to
-repeat, and lives here only. The wait card (events.open_wait) and a run's own card are not posted here."""
+"""cards: what is left of the small board cards about a run: the key of an old review card, a card's status, and the
+one-time carry of the cards an older muster posted into run.json."""
 
 import json
 import sqlite3
 import time
 
 from . import config, core
-
-# A purpose says who the card is for and how it ends.
-WAKE, TELL, TELL_AND_WAKE, ASK = "wake", "tell", "tell-and-wake", "ask"
-PURPOSES = {WAKE: "done",  # the coordinator alone
-            TELL: "done",  # the human alone
-            TELL_AND_WAKE: "done",
-            ASK: "blocked"}  # the human must act
 
 
 def review_key(key):
@@ -29,38 +22,6 @@ def expect(card, want, event):
     got = status(card)
     if got != want:
         raise core.CommandError(f"{event}: card {card} read back {got}, wanted {want}")
-
-
-def drop(key, card=None):
-    """Archive the card that `post` made with `key`, and return its id. `card` is that id when the caller knows it.
-    Without it the key finds the card, and only `create` looks a key up: it makes a card when there is none. So call
-    this only when a post was begun, and save the id it returns: a second call by key makes a second card."""
-    if not card:
-        card = json.loads(core.kanban("create", "--body", core.PROVENANCE, "--idempotency-key", key, "--created-by",
-                                      core.CREATED_BY, "--json", "--", "Ended notice"))["id"]
-    if status(card) != "archived":
-        core.kanban("archive", card)
-    return card
-
-
-def post(purpose, run_card, key, title, body, text, made=None):
-    """Post a card about the run `run_card` (None: about no run) and end it with `text`: (its id, whether this call ended
-    it). The key finds the card an earlier try made, and one that is no longer ready is left alone. `made` gets the id
-    before the card ends, for a caller that must know a card whose next step failed. Raises when a step fails or
-    the card does not read back as ended: call again with the same key."""
-    end = PURPOSES[purpose]
-    card = json.loads(core.kanban("create", "--body", body, "--idempotency-key", key, "--created-by", core.CREATED_BY,
-                                  "--json", "--", title))
-    if made:
-        made(card["id"])
-    if card["status"] != "ready":
-        return card["id"], False
-    if end == "done":
-        core.kanban("complete", card["id"], "--summary", text)
-    else:
-        core.kanban("block", "--kind", "needs_input", card["id"], text)
-    expect(card["id"], end, key)
-    return card["id"], True
 
 
 CARRIED = "cards-carried"  # <data dir>/cards-carried: carry() ran
