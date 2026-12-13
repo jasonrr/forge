@@ -99,7 +99,7 @@ def start(run, pr, name):
         if not adhoc.branch_holder(run["repo"], name):
             core.run([*git, "update-ref", "-d", f"refs/heads/{name}"])
             raise
-        runs.log(f"{run['card']} conflicts: {error}")  # its own card is blocked and has told the human
+        runs.log(f"{run['card']} conflicts: {error}")  # its own run is blocked, and its row says why
 
 
 def left_open(card, head):
