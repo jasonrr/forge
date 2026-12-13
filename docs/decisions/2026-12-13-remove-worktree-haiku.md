@@ -32,3 +32,4 @@ None.
 ## Deviations
 
 - T1 commit 0526cddd — deviation: the task's own review is the branch review, because the branch has one task and both would read the same diff — not fixed: none
+- review commit 1a5b2663 — deviation: `withModel` changes only a command that starts claude, codex, pi or omp itself; the plan changed a wrapper command too, and could break it — not fixed: none
