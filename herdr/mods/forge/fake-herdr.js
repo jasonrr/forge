@@ -4,8 +4,8 @@
 // From the script in docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
 import { registerHooks } from "node:module";
 
-// What the stand-ins answer. exec: each command Home runs. run: each Herdr action. spaces: Herdr's spaces. terminal: the terminal that has the keyboard, or null. drawing: a render runs now.
-export const herdr = globalThis.FAKE_HERDR = { exec: async () => ({ code: 0, stdout: "", stderr: "" }), terminal: null, drawing: false, run: () => {}, spaces: [] };
+// What the stand-ins answer. shared: what every view shares (shared(), setShared()); a test empties it to forget earlier taps. exec: each command Home runs. run: each Herdr action. spaces: Herdr's spaces. terminal: the terminal that has the keyboard, or null. drawing: a render runs now.
+export const herdr = globalThis.FAKE_HERDR = { exec: async () => ({ code: 0, stdout: "", stderr: "" }), terminal: null, drawing: false, shared: {}, run: () => {}, spaces: [] };
 const STUB = `
 export const mk = (extra = {}) => { const o = { kids: [], ...extra }; const p = new Proxy(o, { get(t, k) {
   if (k in t || typeof k === "symbol" || k === "then") return t[k];
@@ -27,7 +27,8 @@ const list = () => [];
 export const spaces = () => globalThis.FAKE_HERDR.spaces, panes = list, agents = list, knownAgents = list;
 export const focused = () => ({ terminal: globalThis.FAKE_HERDR.terminal }), theme = () => ({}), settings = () => ({ font_family: "m" }), props = () => ({ view: "home" });
 export const exec = (...a) => globalThis.FAKE_HERDR.exec(...a);
-export const run = (...a) => globalThis.FAKE_HERDR.run(...a), home = () => "/h", appHome = () => "/h", openOverlay = () => {}, closeOverlay = openOverlay, setShared = openOverlay, setBadge = openOverlay, shared = () => ({});
+export const run = (...a) => globalThis.FAKE_HERDR.run(...a), home = () => "/h", appHome = () => "/h", openOverlay = () => {}, closeOverlay = openOverlay, setBadge = openOverlay;
+export const shared = (key) => globalThis.FAKE_HERDR.shared[key], setShared = (key, value) => { globalThis.FAKE_HERDR.shared[key] = value; };
 export const readTextFile = async () => "", writeTextFile = openOverlay, watchFolder = openOverlay;
 `;
 registerHooks({

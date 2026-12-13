@@ -548,7 +548,7 @@ test("pause: reads the engine, checks the track and its branch, then starts the 
     assert.deepEqual(await e.L.pause(() => it, { ...e.o, branch: "feat/x" }), { refused: "That track cannot be paused now." }); assert.deepEqual(openedBy(e), []);
   }
   e = engineOf([], [], onBranch("feat/other"));
-  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "That worktree is now on feat/other, not on feat/x. Nothing ran. Tap Refresh, then try again." });
+  assert.deepEqual(await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" }), { refused: "That worktree is now on feat/other, not on feat/x. Nothing ran. Try again after the next refresh." });
   e = engineOf([], [], onBranch(""));
   assert.match((await e.L.pause(() => aTrack(), { ...e.o, branch: "feat/x" })).refused, /^That worktree is now on \(detached\), not on feat\/x\./);
   e = engineOf([], [], onBranch("feat/x"));

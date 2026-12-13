@@ -971,3 +971,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A Herdr tab is found again only by its name (`panes()` gives no mod props) → a name made from the repository and branch selected another track's tab; put the machine and worktree path in the name.
 - A tap that changes its target can remove the only way to the old target → the row tap was the one way to the space of a track with an idle agent; look at every kind of row, not only the one in the request.
+## home-action-follow-ups (PR #583, 2026-12-13)
+
+- A plan replaced a mark that ends with the work by a mark with a fixed time from the tap → work that takes longer than that time lost its guard, and its late end deleted the mark of the next tap; add up the time limits of every await behind the mark, and let the fixed time start when the work ends.
+- A question to the human named a label of the screen ("the same as NEXT") → the human did not know what it meant, and the label itself was the fault; say what a button does before you name it, and read such an answer as a finding about the screen.
