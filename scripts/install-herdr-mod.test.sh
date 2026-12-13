@@ -15,5 +15,7 @@ check() { # name, keys.json before, cmd-shift-h after
 }
 check new '{}' "$pane"
 check old-forge-tab "{\"global\":{\"cmd-shift-h\":$tab}}" "$pane"
+# Herdr can write keys.json back with its names sorted.
+check old-forge-tab-sorted '{"global":{"cmd-shift-h":{"args":{"mod":"forge","name":"Forge","props":{"view":"home"}},"command":"tab.new"}}}' "$pane"
 check already-pane "{\"global\":{\"cmd-shift-h\":$pane}}" "$pane"
 check own-binding '{"global":{"cmd-shift-h":"app.hide"}}' '"app.hide"'
