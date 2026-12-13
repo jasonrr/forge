@@ -193,7 +193,7 @@ def snapshot(now=None):
 
     now = time.time() if now is None else now
     track.fill(now, decisions.CHECKS_MOST - fill_checks(now))
-    live = cards()
+    live = cards(comments=False)
     known, waits, found = {c["id"] for c in live}, progress.needs(decisions.open_requests()), []
     requests = states.grouped()
     for card, rec, file in records():
@@ -208,7 +208,7 @@ def snapshot(now=None):
             for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
     return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
-            "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(live), "problems": run_problems(known)}
+            "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems(known)}
 
 
 def main(args):

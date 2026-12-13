@@ -160,4 +160,4 @@ def test_a_bad_record_hides_no_other_row(home):  # noqa: F811
         (core.intake_dir() / name).mkdir(parents=True)
         (core.intake_dir() / name / "start-failed.json").write_text(text)
     failed("t_0h", repo=None, issue=None)  # no issue to look for: still a row
-    assert [r["card"] for r in inbox.blocked([])] == ["t_1:activation", "t_0h", "t_9"]
+    assert [r["card"] for r in inbox.blocked()] == ["t_1:activation", "t_0h", "t_9"]

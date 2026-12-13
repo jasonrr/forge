@@ -136,7 +136,7 @@ def test_the_blocked_list_and_the_activation_come_from_records():
     assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
     code = source("inbox", "blocked")
     assert "activation_reason(" in code and "start_failure(" in code
-    assert "in waits" in code  # of the board, only a run's open wait card is still listed (part 3 ends that)
+    assert "in waits" not in code and "decisions.waits()" in code and "wait_card" not in code
 
 
 def test_the_open_cards_are_carried_once():
@@ -164,3 +164,4 @@ def test_a_wait_is_a_request():
     assert "WAIT_KIND" not in source("runs", "multiplexer_block")
     assert "directory" not in inspect.signature(importlib.import_module("muster.runs").multiplexer_block).parameters
     assert has("adhoc", "clear_dead_claim") == []  # no code writes an empty marker any more
+    assert list(inspect.signature(importlib.import_module("muster.inbox").blocked).parameters) == []

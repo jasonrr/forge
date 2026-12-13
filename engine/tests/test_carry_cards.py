@@ -29,7 +29,7 @@ def test_a_blocked_activate_card_becomes_the_runs_activation(home):  # noqa: F81
     cards.carry()
     act = activation()
     assert (act["kind"], act["head"], act["title"], act["text"]) == ("steps", "h1", "muster-activate:t_1:h1", text)
-    row = next(r for r in inbox.blocked([]) if r["card"] == "t_1:activation")
+    row = next(r for r in inbox.blocked() if r["card"] == "t_1:activation")
     assert row["reason"] == text  # url is None: the text is shown as it is
 
 
