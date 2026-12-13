@@ -72,3 +72,4 @@ Pull request 3 of 3 (#577):
 - T4 commit f619c487 — deviation: none — not fixed: none
 - T5 commit 93dbb478, e972716c — deviation: `keptPicks` stands above the comment of `callOf`, not between the two — not fixed: none
 - T6 commit 738bb60a, e3281535 — deviation: the sentence on `step` also says that a changed label runs nothing and that only an item with a worktree has the branch check — not fixed: none
+- review commit c7880b6a — deviation: `startOnce` in `main.js` starts one agent at a time for each worktree, because the read of the engine before a start gives time for a second tap; it ends with the start and is no tap memory. The merge of `main` gives `step` a `script` and the step's `model` (#576) — not fixed: https://github.com/jasonrr/forge/issues/578, https://github.com/jasonrr/forge/issues/579

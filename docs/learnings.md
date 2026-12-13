@@ -957,6 +957,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-engine-actions-3 (PR #577, 2026-12-13)
 
 - A tap's own `cx` in a Herdr mod ends when the handler returns (`gpui-kit.d.ts`, `Context`) → a plan's `async go(cx) { await …; cx.notify(); }` passed every test, because the fake `cx` never ends, and in Herdr the refusal it must draw is lost. Put all that follows an await in `cx.spawn(async (cx) => …)`, and tap through `tap()` of `herdr/mods/forge/fake-herdr.js`, whose `cx` ends with the handler.
+- A check that reads the engine or git in front of an action on a tap → the screen stands still for seconds, the person taps again, and both taps pass every check. A plan that adds a read in front of a start also names what holds the second tap.
 
 ## remove-worktree-haiku (PR #576, 2026-12-13)
 
