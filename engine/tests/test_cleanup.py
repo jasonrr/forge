@@ -632,6 +632,53 @@ def test_a_run_that_is_live_again_ends_its_cleanup_request(world):
     assert [r["id"] for r in cleanup_requests()] == [req["id"]] and saved_warnings() == {} and removes(world) == []
 
 
+def test_a_live_run_with_a_busy_agent_ends_its_cleanup_request(world):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    stored.put("t_1", "working")
+    world.agent_status["wR:p2"] = "working"  # the check stops at the busy pane
+    tick(world, 5)
+    assert decisions.load(req["id"])["status"] == "stale" and saved_warnings() == {}
+
+
+def test_keep_it_holds_while_the_run_is_live_and_after_it_ended_again(world):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    tap(req["id"], "Keep it")
+    stored.put("t_1", "working")
+    window(world)
+    stored.put("t_1", "finished")
+    window(world)
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]]
+
+
+def test_back_up_and_remove_never_archives_a_run_that_is_live_again(world):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    stored.put("t_1", "working")  # no pass ran since: the request is still open
+    got = tap(req["id"], "Back up and remove")
+    assert (got["status"], got["outcome"]) == ("stale", cleanup.LIVE) and states.standing("t_1") == "active"
+
+
+def test_a_refused_back_up_and_remove_is_dropped_when_the_run_is_live_again(world, monkeypatch):
+    launched(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    with monkeypatch.context() as patch:
+        patch.setattr(inbox, "end_run", lambda card: "try again")
+        assert tap(req["id"], "Back up and remove")["status"] == "answered"
+    stored.put("t_1", "working")
+    tick(world, 5)
+    assert decisions.load(req["id"])["status"] == "stale" and states.standing("t_1") == "active"
+
+
 def test_a_live_runs_work_that_cannot_be_preserved_is_kept_after_its_merge(world, monkeypatch):
     """Nothing but the warning kept this worktree: an index flag shows in neither HEAD nor git status."""
     launched(world, "working")
