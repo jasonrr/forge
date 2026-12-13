@@ -1230,6 +1230,14 @@ def test_a_gone_pane_or_an_unknown_status_is_no_news_the_block_card_stays(board,
     assert runs.load(CARD)["multiplexer_blocked"] is True
 
 
+def test_a_marker_file_alone_is_no_wait(board, run1):
+    (runs.run_dir(CARD) / "muster-wait").write_text("t_wait9")
+    board["agent"] = "blocked"
+    adhoc.reconcile(runs.load(CARD))  # not the flush: that carries the file
+    assert runs.load(CARD)["multiplexer_blocked"] == "seen"  # not held back by the marker
+    assert states.read(CARD)["wait"] is False
+
+
 def test_the_flush_carries_a_marker(board, run1):
     (runs.run_dir(CARD) / "muster-wait").write_text("t_wait9")
     board["cards"]["t_wait9"] = "blocked"
@@ -1638,7 +1646,7 @@ def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind)
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)
     runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush
-    assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
+    assert board["cards"]["t_wait1"] == "archived" and decisions.wait("t_walled") is None
 
 
 PULLS_RUN = {"card": "t_v", "repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt", "tree_git_dir": "/git"}
