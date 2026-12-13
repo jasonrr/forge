@@ -104,6 +104,9 @@ _Avoid_: decision, card, Release card, review card
 The request that says an agent in a run waits for a person, and what opened it.
 _Avoid_: wait card
 
+**Action**:
+What a tap on a row of Home does: an answer, a Reply, an archive, a Pause or the start of an agent.
+
 ### Agents
 
 **Role**:

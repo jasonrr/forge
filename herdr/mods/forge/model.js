@@ -95,7 +95,7 @@ const over = (r, pr = null, head = 0) => (covered(r) ? !runLive(r) && !pr && hea
 const claims = (r) => !covered(r) || r.worktreeOwn !== false;
 export const ownsTree = (r, merged) => runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-const asks = (requests, run) => (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card); // a cleanup request is a row of its own (homeGroups)
+export const asks = (requests, run) => (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card); // a cleanup request is a row of its own (homeGroups)
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
 // Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.

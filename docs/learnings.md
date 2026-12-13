@@ -943,3 +943,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A task that replaces a word in a comment ("reads the board") → the new comment said something the code does not do ("reads GitHub"); read the function that the comment names, and delete a comment whose reason is gone.
 - A one-time read of old records is cheap to prove on real ones: copy each `run.json`, `cards/` and `intake/*/*.json` to a scratch `MUSTER_HOME` with outside commands refused, and compare each run before and after (111 runs here); copy by name, because `runs/` holds gigabytes of work files.
 - A read that replaces a key lookup (one answer) by a search over files sorted by path → the first folder name won, not the record that matters; when two records can match, say in the plan which one wins, and test it with the other one first in the sort.
+
+## home-engine-actions (PR #570, 2026-12-13)
+
+- A plan that moves "does this ask first?" behind a call makes each tap take the busy mark, also a tap that runs nothing → the one mark (`ask.busy`) was taken from another request that still ran, and its button could send twice; when a step becomes a call, list each piece of one-value view state that it now touches, and test two requests at once.
+- A rule "read the engine first" with tests whose fake read always fails → the tests hold that a yes runs on old data (#571); for each read before an action, the plan says what happens when the read fails, and its fake has a read that works and one that fails.

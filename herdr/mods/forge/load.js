@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -28,6 +28,16 @@ export async function localFolders(fs, home, listFile) {
     groups.push({ on: null, paths: [p, ...(await fs.readdir(p, { withFileTypes: true }).catch(() => [])).filter((k) => k.isDirectory()).map((k) => `${p}/${k.name}`)] });
   }
   return groups;
+}
+
+// The line an engine command printed, as Home shows it. what: "answer" or "reply".
+const printed = (r, what) => ({ text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the ${what} command exited ${r.code}`, bad: r.code !== 0 });
+// Runs one engine command of an answer or a Reply, then reads the engine again: the request or the run it was for may be gone from the next status.
+async function engine(core, A, argv, what, timeout, on, call) {
+  const [cmd, args] = musterCmd(argv);
+  try { return printed(await A.exec(cmd, args, { on, timeout }), what); }
+  catch (e) { return { text: `The ${what} could not be sent: ${e?.message ?? e}`, bad: true }; }
+  finally { await core.loadMuster(on, call, true); }
 }
 
 export function createLoader(A) {
@@ -333,6 +343,55 @@ export function createLoader(A) {
       const lg = await this.git(["log", "-6", "--format=%h%x09%cr%x09%s"], t.path, on);
       if (lg.ok) out.log = lg.out.split("\n").filter(Boolean).map((l) => { const [hash, when, ...s] = l.split("\t"); return { hash, when, subject: s.join("\t") }; });
       return out;
+    },
+    // --- engine actions (docs/decisions/2026-12-13-home-engine-actions.md) ---
+    // ponytail: the engine actions (answer, reply, archive) live in the loader core because it has the runner (A.exec), the read of the engine (loadMuster) and
+    // both adapters. They are a candidate for a file of their own. Move them out when one of these comes: an engine action beyond the five of that design
+    // (answer, reply, archive, and with its pull request 3 Pause and a row's step), a second kind of token, or state that an action keeps between two calls.
+    // Each action does the whole thing: its checks, the command, the printed line, the read of the engine after. Each gives exactly one of
+    // { done: { text, bad } } (it ran: the line to show), { confirm: { text, token, label, again } } (ask first, then send token back as confirmed) and
+    // { refused: text } (nothing ran). A Home gives the input and draws the result. It runs none of these commands by itself.
+    // One answer to a request. input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }, or a function that gives it for the request as
+    // the engine has it now (web Home reads its form by that request's questions). confirmed: the token of the confirm the person said yes to, or null.
+    // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
+    // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
+    async answer(id, input, { on = null, call, confirmed = null } = {}) {
+      if (confirmed !== null) await this.loadMuster(on, call, true);
+      const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
+      if (!q) return { refused: "That request is gone: it was answered or it ended." };
+      if (typeof input === "function") input = input(q);
+      if (input.picks) {
+        if (input.picks.some((p, i) => [p ?? []].flat().some((v) => !(q.choices[i] ?? []).includes(v)))) return { refused: "That choice is not one of this request's." };
+        const of = (m.runs ?? []).find((r) => r.card === q.run_card) ?? null; // the request's run, for its base branch
+        const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), of)); // confirmOf reads question 0's choices and actions, so only its picks can ask
+        const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
+        const text = label == null ? null : confirmOf(q, j, of) + checks;
+        const token = (A.digest ?? ((s) => s))(JSON.stringify([text, label ?? null, q.questions, q.choices, q.release ?? null])); // the pick too: a yes for one choice is never a yes for another
+        if (confirmed !== null && confirmed !== token && text === null) return { refused: "That request changed. Nothing ran. Read it again, then answer." };
+        if (text !== null && confirmed !== token) return { confirm: { text, token, label, again: confirmed !== null } };
+      }
+      const a = answerArgv(q, input);
+      if (a.error) return { refused: a.error };
+      return { done: await engine(this, A, a.argv, "answer", 120000, on, call) }; // a Merge runs gh pr merge inside this call
+    },
+    // One Reply to the agent of a Full access run. The engine's reply key says when a Reply is safe; Home never decides that by itself.
+    async reply(card, text, { on = null, call } = {}) {
+      const of = (this.musterOf(on)?.runs ?? []).find((r) => r.card === card);
+      if (!of || !of.reply) return { refused: "A reply cannot be sent to that run now." };
+      const a = replyArgv(of, text);
+      if (a.error) return { refused: a.error };
+      return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
+    },
+    // Archives one run. The surface asks first in its own way (web Home: a confirm page; native Home: a second tap). done.text is null when it worked.
+    async archive(card, { on = null, call } = {}) {
+      const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
+      if (!of || !archivable(of, asks(m.requests, of))) return { refused: "That run cannot be archived now." };
+      const [cmd, args] = musterCmd(archiveArgv(of));
+      let done = { text: null, bad: false };
+      try { const r = await A.exec(cmd, args, { on, timeout: 30000 }); if (r.code !== 0) done = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true }; }
+      catch (e) { done = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
+      await this.loadMuster(on, call, true);
+      return { done };
     },
     musterOf(on) { return musterView(A.cache.get(MUSTER + (on ?? ""))); },
     agentList(on) { return A.cache.get(AGENTS)?.[on ?? ""] ?? null; }

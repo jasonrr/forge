@@ -35,6 +35,7 @@ registerHooks({
   load: (u, c, n) => (u === "stub:herdr" ? { format: "module", source: STUB, shortCircuit: true } : n(u, c)),
 });
 const { default: Forge } = await import("./main.js"), M = await import("./model.js"); // after the hooks: a static import would load first
+const { createLoader } = await import("./load.js");
 
 export const cx = { notify() {}, stop_propagation() {}, spawn: (f) => f(cx) };
 export const FIELD = "[field or type an answer]", REPLY = "[field message to the agent]";
@@ -48,6 +49,11 @@ export const drawing = (render) => { herdr.drawing = true; try { return render()
 export const walk = (e, out = []) => { if (e == null) return out; if (typeof e === "string") out.push(e); else if (Object.hasOwn(e, "state")) out.push(`[field ${e.state.placeholder}]`); else if (e.kids) e.kids.forEach((k) => walk(k, out)); return out; };
 // The element whose id is `name`.
 export const find = (e, name) => (e?.name === name ? e : (e?.kids ?? []).reduce((a, k) => a ?? (typeof k === "object" ? find(k, name) : undefined), undefined));
+// The loader core's real engine actions (answer, reply, archive) over herdr.exec. status(): what the engine says now, as muster status --json gives it.
+export function actions(status) {
+  const L = createLoader({ exec: (...a) => herdr.exec(...a), cache: { get: () => undefined, set() {} } });
+  return Object.assign(L, { loadMuster: async () => true, musterOf: () => { const st = M.runs({ api: 3, blocked: [], ...status() }, "files"); if (!st.ok) throw new Error(st.error); return st; } });
+}
 // A view with the block state and a keyboard handle that counts (h.focused: how often the view took the keyboard).
 export function view(over = {}) {
   const h = Object.create(Forge.prototype);
@@ -57,10 +63,10 @@ export function view(over = {}) {
 // A Home view over one machine's engine status, through the real runs, homeGroups and homeRow. Set v.box.status to change what the engine says.
 export function home(status) {
   const box = { status }, h = view();
-  h.core = { loaded: true, repos: [], force: false, loadMuster: async () => {}, knownRepos: () => [], homeLanes: () => {
+  h.core = Object.assign(actions(() => box.status), { loaded: true, repos: [], force: false, knownRepos: () => [], homeLanes: () => {
     const st = M.runs({ api: 3, blocked: [], ...box.status }, "files"); if (!st.ok) throw new Error(st.error);
     const g = M.homeGroups({ repos: [], now: 1e12, muster: { "": st }, merged: [], assigned: [], paused: [] });
-    return { errs: [], musterErrs: [], lanes: g.map((l) => ({ key: l.key, title: l.title, count: l.items.length, rows: l.items.map((it) => ({ ...M.homeRow(l.key, it, 1e12), on: null, run: it.run ?? null, item: it })) })) }; } };
+    return { errs: [], musterErrs: [], lanes: g.map((l) => ({ key: l.key, title: l.title, count: l.items.length, rows: l.items.map((it) => ({ ...M.homeRow(l.key, it, 1e12), on: null, run: it.run ?? null, item: it })) })) }; } });
   h.hereRepo = () => null; h.syncBadge = () => {};
   const draw = () => walk(drawing(() => h.renderHome(cx))), row = (card) => h.order.find((r) => r.run?.card === card);
   return { h, box, draw, row, open: (card) => row(card).act.go(cx), q: (id) => h.order.flatMap((r) => r.requests ?? []).find((q) => q.id === id) };

@@ -71,8 +71,8 @@ test("the blur of one field does not clear the focus of the next", () => {
 test("the end of one answer does not stop the spinner of another", async () => {
   const v = two(); v.draw(); v.open("t_1"); v.draw(); const end1 = slowExec(), first = pick(v, "q1");
   v.open("t_2"); v.draw(); const end2 = slowExec(), second = pick(v, "q2");
-  end1(LINE); await first; assert.equal(v.h.ask.busy, "q2");
-  end2(LINE); await second; assert.equal(v.h.ask.busy, null);
+  end1(LINE); await first; assert.deepEqual([...v.h.ask.busy], ["q2"]);
+  end2(LINE); await second; assert.equal(v.h.ask.busy.size, 0);
 });
 test("Reply: the line is at its field, and a slow Reply leaves another run's Reply field alone", async () => {
   const runs = [runRow("t_1", { reply: true }), runRow("t_2", { reply: true })], v = home({ runs, requests: [] });

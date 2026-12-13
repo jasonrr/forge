@@ -1,11 +1,10 @@
 // Web Home: Home in a browser. A node:http server on 127.0.0.1 that draws the loader core's lanes as HTML. Design: docs/decisions/2026-12-06-web-home.md.
 import http from "node:http";
-import { createHash } from "node:crypto";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE, MUSTER } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
-import { answerArgv, replyArgv, confirmOf, isMerge, musterCmd, archivable, archiveArgv, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+import { archivable, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
   MODES, WAYS, REFUSED, musterErrors, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
@@ -166,61 +165,35 @@ export function createApp({ core, A, auto = true, script }) {
       return home;
     }, gone);
     if (method === "POST" && path === "/answer") return act(async () => {
-      if (form.has("confirmed")) await reload(); // the confirm page can be open for long: compare its yes with the engine's words of now, not with the last read
-      const q = (core.musterOf(null)?.requests ?? []).find((x) => x.id === form.get("id"));
-      if (!q) return gone("That request is gone: it was answered or it ended.");
       const what = form.get("act");
-      const input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
+      let input; // the answer as the form gives it for the request of now: the loader core reads the engine first when the tap is a confirmed yes
+      const shape = (q) => (input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
         : form.has("text") ? { text: form.get("text") } : form.has("pick") ? { picks: [form.get("pick")] }
-        : { picks: q.questions.map((x, i) => (x.multi ? form.getAll("q" + i) : form.get("q" + i))) };
-      if (input.picks) {
-        // Every pick is one of its question's choices; a Merge or a Release now asks first. confirmOf reads question 0's choices and actions, so only its picks can ask.
+        : { picks: q.questions.map((x, i) => (x.multi ? form.getAll("q" + i) : form.get("q" + i))) });
+      const r = await core.answer(form.get("id"), shape, { on: null, call, confirmed: form.get("confirmed") });
+      if (r.refused) return gone(r.refused);
+      if (r.confirm) {
+        // The confirm page sends back the token of what it asked about: a yes counts only for that. A request that changed since is asked again, or runs nothing.
         const named = form.has("pick") ? [["pick", input.picks[0]]] : input.picks.map((p, i) => ["q" + i, p]);
-        if (input.picks.some((p, i) => [p ?? []].flat().some((v) => !(q.choices[i] ?? []).includes(v)))) return gone("That choice is not one of this request's.");
-        const rows = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows);
-        const run = rows.find((r) => (r.requests ?? []).some((x) => x.id === q.id))?.run ?? null;
-        const label = [input.picks[0] ?? []].flat().find((v) => confirmOf(q, q.choices[0].indexOf(v), run));
-        // The confirm page sends back a digest of what it asked about: a yes counts only for that. A request that changed since is asked again, or runs nothing.
-        const j = label == null ? -1 : q.choices[0].indexOf(label), checks = isMerge(q, j) && q.checks ? ` Checks: ${q.checks}.` : "";
-        const text = label == null ? null : confirmOf(q, j, run) + checks, yes = form.get("confirmed");
-        const now = createHash("sha1").update(JSON.stringify([text, q.questions, q.choices, q.release ?? null])).digest("hex");
-        if (yes !== null && yes !== now && text === null) return gone("That request changed. Nothing ran. Read it again, then answer.");
-        if (text !== null && yes !== now) {
-          const fields = { id: q.id, repo: form.get("repo") ?? "", ...place, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: now };
-          return { status: 200, body: confirmPage({ text: yes === null ? text : `This request changed. Nothing ran yet. ${text}`, action: "/answer", fields, label, back: home.headers.location }) };
-        }
+        const fields = { id: form.get("id"), repo: form.get("repo") ?? "", ...place, ...Object.fromEntries(named.filter(([, v]) => v != null)), confirmed: r.confirm.token };
+        return { status: 200, body: confirmPage({ text: r.confirm.again ? `This request changed. Nothing ran yet. ${r.confirm.text}` : r.confirm.text, action: "/answer", fields, label: r.confirm.label, back: home.headers.location }) };
       }
-      const a = answerArgv(q, input);
-      if (a.error) return gone(a.error);
-      const [cmd, args] = musterCmd(a.argv);
-      try {
-        const r = await A.exec(cmd, args, { on: null, timeout: 120000 });
-        said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, bad: r.code !== 0 };
-      } catch (e) { said = { text: `The answer could not be sent: ${e?.message ?? e}`, bad: true }; } finally { await reload(); }
+      said = r.done;
       return home;
     }, gone);
     if (method === "POST" && path === "/reply") return act(async () => {
-      const run = (core.musterOf(null)?.runs ?? []).find((r) => r.card === form.get("card"));
-      if (!run || !run.reply) return gone("A reply cannot be sent to that run now.");
-      const a = replyArgv(run, form.get("text") ?? "");
-      if (a.error) return gone(a.error);
-      const [cmd, args] = musterCmd(a.argv);
-      try {
-        const r = await A.exec(cmd, args, { on: null, timeout: 60000 });
-        said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, bad: r.code !== 0 };
-      } catch (e) { said = { text: `The reply could not be sent: ${e?.message ?? e}`, bad: true }; } finally { await reload(); }
+      const r = await core.reply(form.get("card"), form.get("text") ?? "", { on: null, call });
+      if (r.refused) return gone(r.refused);
+      said = r.done;
       return home;
     }, gone);
     if (method === "POST" && path === "/archive") return act(async () => {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
       if (!row) return gone("That run cannot be archived now.");
       if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: "1" }, label: "Archive", back: home.headers.location }) };
-      const [cmd, args] = musterCmd(archiveArgv(row.item.run));
-      try {
-        const r = await A.exec(cmd, args, { on: null, timeout: 30000 });
-        if (r.code !== 0) said = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true };
-      } catch (e) { said = { text: `Archive failed: ${e?.message ?? e}`, bad: true }; }
-      await reload();
+      const r = await core.archive(row.run.card, { on: null, call });
+      if (r.refused) return gone(r.refused);
+      if (r.done.bad) said = r.done;
       return home;
     }, gone);
     if (method === "POST" && path === "/next") return act(async () => {

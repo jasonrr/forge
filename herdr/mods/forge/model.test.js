@@ -4,7 +4,7 @@ import { readFileSync, mkdtempSync, mkdirSync, writeFileSync, realpathSync, rmSy
 import { execFileSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { REPO_SCRIPT, parseRepo, slimIssue, repoFor, spaceFor, canStartRun, MODE_Q, MODES, WHERE, WAYS, buildWith, modeOf, wayOf, modeFor, sandboxedLine, startArgs, runArgv, draftBranch, startWay, REFUSED } from "./model.js";
-import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, archiveArgv, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf, replyArgv } from "./model.js";
+import { samePr, runPr, parseWorktrees, progress, linked, slugify, kind, labelNames, withLabels, labelCounts, planTasks, tracks, agentsOn, takenIssues, labelTrack, isAgentIssue, issueFrom, lead, branchFor, pausedBranch, nextLabel, chip, DONE_WINDOW_MS, slimPr, closed, designArgs, trackFor, HOME_GROUPS, homeGroups, drafts, cacheLife, newest, QUIET_CAP, age, humanize, homeRow, backlogRow, taskFor, pickAgent, launchArgv, runs, musterEntry, musterView, musterErrors, kindFor, musterCmd, archivable, MUSTER_SCRIPT, runFor, runLive, ownsTree, runLine, answerArgv, isMerge, releaseWord, confirmOf } from "./model.js";
 
 const WT = "worktree /r\nHEAD aaa\nbranch refs/heads/main\n\nworktree /r/.claude/worktrees/ring\nHEAD bbb\nbranch refs/heads/feat/ring\n\nworktree /h/.herdr/worktrees/r/fix-login\nHEAD ccc\ndetached\n\nworktree /gone\nHEAD ddd\nbranch refs/heads/feat/gone\nprunable gitdir file points to non-existent location\n";
 
@@ -819,23 +819,6 @@ test("words a person reads: the mod never says ad hoc, supervised, walled or gra
   for (const f of ["model.js", "main.js", "ui.js", "load.js"]) assert.doesNotMatch(readFileSync(new URL(`./${f}`, import.meta.url), "utf8"), /\b(ad[ -]hoc|supervised|walled|grades?)\b/i, f); // "sandboxed" is no longer retired: it is the window's label (decide-together design)
 });
 
-test("answerArgv: the exact `decisions answer` arguments per kind", () => {
-  const id = "a".repeat(16), base = ["decisions", "answer", id], perm = { id, kind: "permission", questions: [] };
-  const q = (n) => ({ id, kind: "question", questions: Array.from({ length: n }, () => ({ text: "?", multi: false })), choices: [] });
-  assert.deepEqual(answerArgv(perm, { allow: true }).argv, [...base, "--allow"]);
-  assert.deepEqual(answerArgv(perm, { deny: true, message: " no " }).argv, [...base, "--deny", "--message=no"]);
-  assert.deepEqual(answerArgv(perm, { deny: true }).argv, [...base, "--deny"]);
-  assert.deepEqual(answerArgv(q(1), { picks: ["Retry"] }).argv, [...base, "--choice=Retry"]);
-  assert.deepEqual(answerArgv(q(2), { picks: ["A", ["B", "C"]] }).argv, [...base, "--choice=A", '--choice=["B","C"]']);
-  assert.deepEqual(answerArgv(q(1), { text: " -v first " }).argv, [...base, "--text=-v first"]);
-  assert.match(answerArgv(q(2), { text: "x" }).error, /one question/); assert.match(answerArgv(q(2), { picks: ["A"] }).error, /each of the 2/);
-  const sparse = []; sparse[1] = "B"; assert.match(answerArgv(q(2), { picks: sparse }).error, /each of the 2/);
-  assert.match(answerArgv(q(1), { picks: [[]] }).error, /Pick/); assert.match(answerArgv(q(1), { text: "  " }).error, /Type/);
-  assert.equal(isMerge({ kind: "build", actions: ["merge", "send-back", "nothing"] }, 0), true);
-  assert.equal(isMerge({ kind: "build", actions: ["send-back", "merge", "nothing"] }, 0), false);
-  assert.equal(isMerge({ kind: "question", actions: null }, 0), false);
-});
-
 test("Start: who can start a run, and the repo's preselected answer", () => {
   for (const kind of ["claude", "codex", "pi", "omp"]) assert.equal(canStartRun({ muster: true, kind }), true);
   for (const no of [{ muster: false, kind: "claude" }, { muster: false, kind: "omp" }, { muster: true, kind: "gemini" }, { muster: true, kind: null }]) assert.equal(canStartRun(no), false);
@@ -1043,19 +1026,6 @@ test("release: a run row links to its deploy while it deploys or is not live, an
   assert.equal(plain.url, "https://github.com/me/r/pull/5");
   assert.equal("urlLabel" in plain, false);
 });
-test("confirmOf: Merge, Release now and Roll back ask first, and a merge into a branch that deploys says so", () => {
-  const build = { kind: "build", actions: ["merge", "send-back", "nothing"], choices: [["Merge PR #7", "Send back", "Leave PR open"]], release: null };
-  assert.equal(confirmOf(build, 0, { base: "main" }), "Merge now, as it stands? Nothing is deployed.");
-  assert.equal(confirmOf(build, 1, { base: "main" }), null);
-  assert.equal(confirmOf({ ...build, release: { ask: "merge", branch: "main" } }, 0, { base: "main" }), "Merge now, as it stands? main deploys: the deploy starts.");
-  assert.equal(confirmOf({ ...build, release: { ask: "merge", branch: "production" } }, 0, { base: "main" }), "Merge now, as it stands? Nothing is deployed until it is released to production.");
-  const rel = { kind: "question", actions: null, choices: [["Release now", "Don't release"]], release: { ask: "release", branch: "production", changes: [{}, {}, {}] } };
-  assert.equal(confirmOf(rel, 0, null), "Release now? This moves production and starts the deploy. It releases 3 changes.");
-  assert.equal(confirmOf(rel, 1, null), null);
-  assert.equal(confirmOf({ kind: "question", actions: null, choices: [["Roll back", "Fix it", "Leave it"]], release: { ask: "not-live", branch: "production" } }, 0, null), "Roll back now? What that release carried is reverted, and production moves again.");
-  assert.equal(confirmOf({ kind: "question", actions: null, choices: [["Retry", "Skip"]], release: null }, 0, null), null);
-});
-
 // A merged PR #5 as Home sees it: tracks() read from the repo, with its worktree or without, plus the gh search row and the engine's run.
 const mergedHome = ({ worktree = false, run = {}, requests = [] }) => {
   const url = "https://github.com/me/r/pull/5", at = new Date(1e12 - 3600e3).toISOString();
@@ -1124,7 +1094,6 @@ test("archivable: only a blocked run with nothing asked and no release pending; 
   assert.equal(archivable(r("ended", { release: { state: "merged" } })), false);
   assert.equal(archivable(r("ended", { release: { state: "live" } })), true);
   assert.equal(archivable(null), false);
-  assert.deepEqual(musterCmd(archiveArgv(r("ended"))), ["muster", ["archive", "t_1"]]);
 });
 
 test("labelNames: every label of an issue, in its own order", () => {
@@ -1272,9 +1241,6 @@ test("askKey: the open Answer block follows its run to the row's new key, and st
 test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a files run only", () => {
   const rs = (v) => runs({ api: 3, runs: [{ ...REL.runs[0], ...(v === undefined ? {} : { reply: v }) }], requests: [] }, "files").runs[0].reply;
   assert.equal(rs(true), true); assert.equal(rs(false), false); assert.equal(rs(undefined), false); assert.equal(rs("true"), false);
-  assert.deepEqual(replyArgv({ card: "t_1" }, "  go on "), { argv: ["reply", "t_1", "--text=go on"] });
-  assert.deepEqual(replyArgv({ card: "t_1" }, " "), { error: "Type a message first." });
-  assert.deepEqual(replyArgv({ card: "t_1" }, "-x").argv, ["reply", "t_1", "--text=-x"]);
   const row = (over, lane = "flight") => homeRow(lane, { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files", reply: true, ...over } }, 1e12);
   assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null);
   assert.equal(row({}, "done").reply == null, true);

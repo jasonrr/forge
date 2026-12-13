@@ -301,6 +301,8 @@ test("main.js keeps no copy of the loader's base", () => {
   for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
   for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
   for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /nextStep\(/, /draftStep\(/, /designStep\(/]) assert.match(text, re);
+  for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
+  for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/]) assert.match(text, re);
   assert.match(text, /from "\.\/load\.js"/);
   assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
   assert.deepEqual(unimported("./main.js", model, "./model.js"), []);
@@ -382,6 +384,132 @@ test("draftRun", async () => {
   await assert.rejects(dr(createLoader(f.A), { draft: { slug: "ring", design: "d", plan: "docs/plans/ring.md" } }));
 });
 
+// --- engine actions (docs/decisions/2026-12-13-home-engine-actions.md) ---
+// A loader core whose engine says these requests and runs. The status script fails, so a read of the engine changes nothing; the engine command prints "done".
+const engineOf = (requests, runs = [], run = (cmd) => (cmd === "muster" ? ok("done") : bad), over = {}) => {
+  const f = fake(run, over);
+  f.store.set("forge.muster.", { at: Date.now(), files: { ok: true, has: [], runs, requests } });
+  return { f, L: createLoader(f.A), o: { on: null, call: f.call }, sent: () => f.calls.filter((c) => c.cmd === "muster").map((c) => c.args), reads: () => f.calls.filter((c) => c.cmd === "sh" && c.args[1] === model.MUSTER_SCRIPT).length };
+};
+const perm = { id: "p1", kind: "permission", run_card: "c1", questions: [], choices: [] };
+const qn = (n) => ({ id: "q1", kind: "question", run_card: "c1", questions: Array.from({ length: n }, () => ({ text: "?", multi: false })), choices: Array.from({ length: n }, () => ["A", "B", "C", "Retry"]) });
+const build = (over = {}) => ({ id: "b1", kind: "build", run_card: "c1", questions: [{ text: "Merge?" }], actions: ["merge", "send-back", "nothing"], choices: [["Merge PR #7", "Send back", "Leave PR open"]], release: null, ...over });
+const c1 = { card: "c1", base: "main" };
+
+test("answer: the exact decisions answer arguments per kind, the printed line, and one read of the engine after", async () => {
+  const send = async (q, input) => { const e = engineOf([q]); return { r: await e.L.answer(q.id, input, e.o), sent: e.sent(), e }; };
+  const base = (q) => ["decisions", "answer", q.id];
+  const first = await send(perm, { allow: true });
+  assert.deepEqual(first.sent, [[...base(perm), "--allow"]]); assert.deepEqual(first.r, { done: { text: "done", bad: false } }); assert.equal(first.e.reads(), 1);
+  assert.deepEqual(first.e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 120000 });
+  assert.deepEqual((await send(perm, { deny: true, message: " no " })).sent, [[...base(perm), "--deny", "--message=no"]]);
+  assert.deepEqual((await send(perm, { deny: true })).sent, [[...base(perm), "--deny"]]);
+  assert.deepEqual((await send(qn(1), { picks: ["Retry"] })).sent, [[...base(qn(1)), "--choice=Retry"]]);
+  assert.deepEqual((await send(qn(2), { picks: ["A", ["B", "C"]] })).sent, [[...base(qn(2)), "--choice=A", '--choice=["B","C"]']]);
+  assert.deepEqual((await send(qn(1), { text: " -v first " })).sent, [[...base(qn(1)), "--text=-v first"]]);
+  assert.deepEqual((await send(qn(1), (q) => ({ picks: [q.choices[0][3]] }))).sent, [[...base(qn(1)), "--choice=Retry"]]); // input as a function of the request
+  const sparse = []; sparse[1] = "B";
+  for (const [q, input, re] of [[qn(2), { text: "x" }, /one question/], [qn(2), { picks: ["A"] }, /each of the 2/], [qn(2), { picks: sparse }, /each of the 2/], [qn(1), { picks: [[]] }, /Pick/], [qn(1), { text: "  " }, /Type/], [perm, {}, /Allow or deny/]]) {
+    const x = await send(q, input); assert.match(x.r.refused, re); assert.deepEqual(x.sent, []);
+  }
+  let e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 1, stdout: " a ", stderr: " b\n" } : bad));
+  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "a · b", bad: true } });
+  e = engineOf([qn(1)], [], (cmd) => (cmd === "muster" ? { code: 0, stdout: "", stderr: "" } : bad));
+  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "the answer command exited 0", bad: false } });
+  e = engineOf([qn(1)], [], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
+  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { done: { text: "The answer could not be sent: no", bad: true } }); assert.equal(e.reads(), 1);
+});
+
+test("answer: a request that is gone and a pick that is not a choice run nothing", async () => {
+  let e = engineOf([qn(1)]);
+  assert.deepEqual(await e.L.answer("nope", { picks: ["A"] }, e.o), { refused: "That request is gone: it was answered or it ended." });
+  assert.deepEqual(await e.L.answer("q1", { picks: ["Zed"] }, e.o), { refused: "That choice is not one of this request's." });
+  assert.deepEqual(await e.L.answer("q1", { picks: [["A", "Zed"]] }, e.o), { refused: "That choice is not one of this request's." });
+  assert.deepEqual(e.sent(), []);
+  e = engineOf([]); e.f.store.delete("forge.muster."); // no engine on this machine
+  assert.deepEqual(await e.L.answer("q1", { picks: ["A"] }, e.o), { refused: "That request is gone: it was answered or it ended." });
+});
+
+test("answer: Merge, Release now, Roll back and Back up and remove ask first, with the words Home shows", async () => {
+  const ask = async (q, pick) => { const e = engineOf([q], [c1]); return { ...(await e.L.answer(q.id, { picks: [pick] }, e.o)), sent: e.sent() }; };
+  const asks = async (q, pick, text) => { const r = await ask(q, pick); assert.equal(r.confirm.text, text); assert.equal(r.confirm.label, pick); assert.equal(r.confirm.again, false); assert.deepEqual(r.sent, []); };
+  const runs = async (q, pick) => { const r = await ask(q, pick); assert.ok(r.done, pick); assert.equal(r.sent.length, 1); };
+  await asks(build(), "Merge PR #7", "Merge now, as it stands? Nothing is deployed.");
+  await runs(build(), "Send back");
+  await runs(build({ actions: ["send-back", "merge", "nothing"] }), "Merge PR #7"); // the action decides, not the label
+  await asks(build({ release: { ask: "merge", branch: "main" } }), "Merge PR #7", "Merge now, as it stands? main deploys: the deploy starts.");
+  await asks(build({ release: { ask: "merge", branch: "production" } }), "Merge PR #7", "Merge now, as it stands? Nothing is deployed until it is released to production.");
+  await asks(build({ checks: "passed" }), "Merge PR #7", "Merge now, as it stands? Nothing is deployed. Checks: passed.");
+  const rel = { id: "r1", kind: "question", actions: null, questions: [{ text: "Release?" }], choices: [["Release now", "Don't release"]], release: { ask: "release", branch: "production", changes: [{}, {}, {}] }, checks: "passed" };
+  await asks(rel, "Release now", "Release now? This moves production and starts the deploy. It releases 3 changes."); // checks are named for a Merge only
+  await runs(rel, "Don't release");
+  await asks({ id: "r2", kind: "question", actions: null, questions: [{ text: "Not live." }], choices: [["Roll back", "Fix it", "Leave it"]], release: { ask: "not-live", branch: "production" } }, "Roll back", "Roll back now? What that release carried is reverted, and production moves again.");
+  await asks({ id: "k1", kind: "cleanup", run_card: "c1", questions: [{ text: "2 files" }], choices: [["Back up and remove", "Keep it"]] }, "Back up and remove", "Back up and remove? The run is archived, and its workspace is removed after a backup.");
+  await runs({ id: "q9", kind: "question", actions: null, questions: [{ text: "?" }], choices: [["Retry", "Skip"]], release: null }, "Retry");
+});
+
+test("answer: a yes counts only for the request as it was shown", async () => {
+  const pick = { picks: ["Merge PR #7"] }, set = (e, q) => { e.f.store.get("forge.muster.").files.requests = [q]; };
+  let e = engineOf([build({ checks: "passed" })], [c1]);
+  const first = await e.L.answer("b1", pick, e.o); assert.equal(e.reads(), 0); // no read before the first ask
+  assert.equal(first.confirm.token, JSON.stringify(["Merge now, as it stands? Nothing is deployed. Checks: passed.", "Merge PR #7", [{ text: "Merge?" }], [["Merge PR #7", "Send back", "Leave PR open"]], null]));
+  set(e, build({ checks: "the check lint did not pass" }));
+  const second = await e.L.answer("b1", pick, { ...e.o, confirmed: first.confirm.token });
+  assert.equal(e.reads(), 1); // a yes reads the engine first
+  assert.deepEqual({ text: second.confirm.text, again: second.confirm.again, label: second.confirm.label }, { text: "Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass.", again: true, label: "Merge PR #7" });
+  assert.deepEqual(e.sent(), []);
+  assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: second.confirm.token }), { done: { text: "done", bad: false } });
+  assert.deepEqual(e.sent(), [["decisions", "answer", "b1", "--choice=Merge PR #7"]]);
+  e = engineOf([build()], [c1]);
+  const made = await e.L.answer("b1", pick, { ...e.o, confirmed: "1" }); assert.equal(made.confirm.again, true); assert.deepEqual(e.sent(), []); // a made-up token
+  const shown = (await e.L.answer("b1", pick, e.o)).confirm.token;
+  set(e, build({ kind: "question", actions: null })); // the same pick needs no confirm now
+  assert.deepEqual(await e.L.answer("b1", pick, { ...e.o, confirmed: shown }), { refused: "That request changed. Nothing ran. Read it again, then answer." }); assert.deepEqual(e.sent(), []);
+  e = engineOf([build()], [c1], undefined, { digest: (s) => "d" + s.length });
+  assert.match((await e.L.answer("b1", pick, e.o)).confirm.token, /^d\d+$/); // the adapter's digest makes the token
+});
+
+test("reply: the command, its refusals and its printed line", async () => {
+  const run = { card: "t_1", reply: true };
+  let e = engineOf([], [run]);
+  assert.deepEqual(await e.L.reply("t_1", "  go on ", e.o), { done: { text: "done", bad: false } });
+  assert.deepEqual(await e.L.reply("t_1", "-x", e.o), { done: { text: "done", bad: false } });
+  assert.deepEqual(e.sent(), [["reply", "t_1", "--text=go on"], ["reply", "t_1", "--text=-x"]]);
+  assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 60000 }); assert.equal(e.reads(), 2);
+  assert.deepEqual(await e.L.reply("t_1", " ", e.o), { refused: "Type a message first." });
+  assert.deepEqual(await e.L.reply("t_9", "x", e.o), { refused: "A reply cannot be sent to that run now." });
+  e = engineOf([], [{ card: "t_1", reply: false }]);
+  assert.deepEqual(await e.L.reply("t_1", "x", e.o), { refused: "A reply cannot be sent to that run now." }); assert.deepEqual(e.sent(), []);
+  e = engineOf([], [run], (cmd) => (cmd === "muster" ? { code: 1, stdout: "", stderr: "" } : bad));
+  assert.deepEqual(await e.L.reply("t_1", "x", e.o), { done: { text: "the reply command exited 1", bad: true } });
+  e = engineOf([], [run], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
+  assert.deepEqual(await e.L.reply("t_1", "x", e.o), { done: { text: "The reply could not be sent: no", bad: true } });
+});
+
+test("archive: only a run that archivable allows, then the command and one read of the engine", async () => {
+  const stuck = { card: "t_1", state: "ended", blocked: "the session ended" };
+  let e = engineOf([], [stuck]);
+  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: null, bad: false } });
+  assert.deepEqual(e.sent(), [["archive", "t_1"]]); assert.deepEqual(e.f.calls.find((c) => c.cmd === "muster").opts, { on: null, timeout: 30000 }); assert.equal(e.reads(), 1);
+  assert.deepEqual(await e.L.archive("t_9", e.o), { refused: "That run cannot be archived now." });
+  e = engineOf([{ id: "q1", kind: "question", run_card: "t_1", questions: [], choices: [] }], [stuck]);
+  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "That run cannot be archived now." }); assert.deepEqual(e.sent(), []); // an open request keeps its run
+  e = engineOf([{ id: "k1", kind: "cleanup", run_card: "t_1", questions: [], choices: [] }], [stuck]);
+  assert.ok((await e.L.archive("t_1", e.o)).done); // a cleanup request is a row of its own: it does not keep the run
+  e = engineOf([], [{ card: "t_1", state: "ended", blocked: null }]);
+  assert.deepEqual(await e.L.archive("t_1", e.o), { refused: "That run cannot be archived now." });
+  e = engineOf([], [stuck], (cmd) => (cmd === "muster" ? { code: 1, stdout: "", stderr: "x\n" } : bad));
+  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: x", bad: true } });
+  e = engineOf([], [stuck], (cmd) => { if (cmd === "muster") throw new Error("no"); return bad; });
+  assert.deepEqual(await e.L.archive("t_1", e.o), { done: { text: "Archive failed: no", bad: true } }); assert.equal(e.reads(), 1);
+});
+
+// The human's request of 2026-12-13: a part that stays in a shared file says that it can move out, and when. Do not delete the comment; move it with the code.
+test("the engine actions say in load.js when they move to a file of their own", () => {
+  assert.match(src("./load.js"), /ponytail: the engine actions \(answer, reply, archive\) live in the loader core/);
+  assert.match(src("./load.js"), /candidate for a file of their own\. Move them out when/);
+});
+
 test("the agent files and the glossary say how Home is built", () => {
   const rd = (p) => readFileSync(new URL(p, import.meta.url), "utf8");
   const mod = rd("./AGENTS.md");
@@ -389,6 +517,9 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(mod, /herdrAdapter/);
   assert.match(rd("../../../AGENTS.md"), /need not be looking at/);
   assert.match(rd("../../../GLOSSARY.md"), /^\*\*Adapter\*\*:$/m);
+  assert.match(rd("../../../GLOSSARY.md"), /^\*\*Action\*\*:$/m);
+  assert.match(mod, /prepares a start and runs the engine actions/);
+  assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {
