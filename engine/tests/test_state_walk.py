@@ -121,25 +121,23 @@ def says(cid, name, row_actor, facts):
 
 
 @pytest.fixture(autouse=True)
-def an_old_review_card(request, monkeypatch):
-    """Every walk into a state of states.ENDS_REVIEWS takes a review card of an older commit along: it is on the board just
-    before the move, and archived after it."""
-    if "board" not in request.fixturenames:
-        yield
-        return
-    board_, real, made = request.getfixturevalue("board"), states.move, {}
+def an_old_review_due(request, monkeypatch):
+    """Every walk into a state of states.ENDS_REVIEWS takes a review of an older commit along: it is due just before the
+    move, and no longer after it."""
+    real, made, old = states.move, set(), {"head": "old", "cycle": None}  # no walk keeps the head `old`
 
     def move(card, to, *a, **k):
-        if to in states.ENDS_REVIEWS and card not in made and (states.stored(card) or {}).get("name") != to:
-            made[card] = board_["keys"][f"review:{card}:old"] = f"t_old{len(made)}"
-            board_["cards"][made[card]] = "done"
+        if (to in states.ENDS_REVIEWS and card not in made and (states.stored(card) or {}).get("name") != to
+                and (runs.run_dir(card) / "run.json").is_file()):
+            states.keep(card, "review_due", old)
+            made.add(card)
         return real(card, to, *a, **k)
     monkeypatch.setattr(states, "move", move)
     yield
     if any(name == request.node.name and b in states.ENDS_REVIEWS for (_, b), name in WALKED.items()):
-        assert made, "the walk made no move that ends review cards"
-    for card, old in made.items():
-        assert board_["cards"][old] == "archived", (card, states.stored(card))
+        assert made, "the walk made no move that ends the review that is due"
+    for card in made:  # not None: a walk into finished leaves the review of its own head due
+        assert runs.load(card).get("review_due") != old, (card, states.stored(card))
 
 
 def test_every_move_is_walked():
@@ -165,7 +163,7 @@ def test_every_move_is_walked():
 
 def launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=None):
     """A --plan launch whose last step, pipeline.begin (the first session), is the one given: None leaves it unrun.
-    The run stands as launch_run saved it before any session: card ready, launched no."""
+    The run stands as launch_run saved it before any session: not blocked, launched no."""
     p = fakes(board, srt, monkeypatch)
     plan = tmp_path / "plan.md"
     plan.write_text(PLAN)
@@ -198,7 +196,7 @@ def test_launching_to_launch_failed(board, clone, srt, tmp_path, monkeypatch):
     monkeypatch.setattr(pipeline, "begin", refuse)
     assert adhoc.recover(p["card"]) == 1
     assert state_of(p["card"]) == "launch-failed"
-    assert board["cards"][p["card"]] == "blocked" and board["kinds"][p["card"]] == "capability"
+    assert states.blocked(p["card"])["kind"] == "capability"
 
 
 @walks("launch-failed", "working")
@@ -207,7 +205,7 @@ def test_launch_failed_to_working(board, clone, srt, tmp_path, monkeypatch):
     assert state_of(p["card"]) == "launch-failed"
     assert adhoc.recover(p["card"]) == 0  # recover runs the first session itself: the run never rests in launching
     assert state_of(p["card"]) == "working"
-    assert run(p)["launched"] is True and board["cards"][p["card"]] == "ready"  # launched saved, the card unblocked
+    assert run(p)["launched"] is True and states.blocked(p["card"]) is None  # launched saved, the block cleared
 
 
 # -- a pipeline run at work ----------------------------------------------------------------------------------------
@@ -285,7 +283,7 @@ def test_working_to_finished(br):
     assert state_of(br["card"]) == "working"
     br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     settle(br)
-    assert state_of(br["card"]) == "finished" and br["board"]["cards"][br["card"]] == "done"
+    assert state_of(br["card"]) == "finished" and states.blocked(br["card"]) is None
     assert state(br)["verdict"]["head"] == "h1"  # the fake pull request's head
 
 
@@ -299,7 +297,7 @@ def test_working_to_finished_skipped(br):
     assert state_of(br["card"]) == "working"
     advance(br)
     assert state_of(br["card"]) == "finished-skipped"
-    assert br["board"]["cards"][br["card"]] == "blocked" and br["ready"] == 0  # the pull request stays a draft
+    assert states.blocked(br["card"])["kind"] == "needs_input" and br["ready"] == 0  # the pull request stays a draft
 
 
 def to_review_skipped(p):
@@ -328,7 +326,7 @@ def test_deciding_merge_to_finished(yb):
     assert state_of(yb["card"]) == "deciding-merge"
     answers(yb, 1, choice="ask", reason="needs a person")
     advance(yb)
-    assert state_of(yb["card"]) == "finished" and yb["board"]["cards"][yb["card"]] == "done"
+    assert state_of(yb["card"]) == "finished" and states.blocked(yb["card"]) is None
 
 
 @walks("asking", "dismissed")
@@ -338,7 +336,7 @@ def test_asking_to_dismissed(bug):
     answer(bug, "Leave it")
     advance(bug)
     assert state_of(bug["card"]) == "dismissed" and state(bug)["step"] == "left"
-    assert bug["board"]["cards"][bug["card"]] == "done"
+    assert states.blocked(bug["card"]) is None
 
 
 # -- a finished run: review, merge, release ------------------------------------------------------------------------
@@ -555,7 +553,7 @@ def test_recommended_to_finished_by_an_outside_push(ship, tmp_path):
     ship["gh"].prs[PR]["headRefOid"] = "h2"  # someone pushed to the branch
     assert inbox.stale(req).startswith("Not shown: stale: PR moved")
     assert state_of(ship["card"]) == "finished"
-    assert f"review:{ship['card']}:h2" in ship["board"]["keys"]
+    assert runs.load(ship["card"])["review_due"] == {"head": "h2", "cycle": None}
 
 
 def stop_hook(p, monkeypatch):
@@ -584,13 +582,13 @@ def test_revising_to_finished(ship, tmp_path, monkeypatch):
     ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))  # the pull request's new head
     stop_hook(ship, monkeypatch)
     assert state_of(ship["card"]) == "finished"
-    assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])  # a review card, new head
+    assert runs.load(ship["card"])["review_due"] == {"head": "h2", "cycle": None}  # a review of the new head
 
 
 @walks("revising", "finished")
 def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     """The agent ends its turn at the head sent back and, nudged once, stops again: it judged nothing needs to change.
-    The revision ends with a review card for that same head, and the coordinator's recommend at it is accepted."""
+    The revision ends with a review due for that same head, and the coordinator's recommend at it is accepted."""
     import muster.progress as progress
     import muster.publish as publish
 
@@ -608,7 +606,7 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     assert len(typed) == 1 and state_of(ship["card"]) == "revising"
     adhoc.revised(run(ship))  # still idle at h1: the revision ends
     assert state_of(ship["card"]) == "finished" and len(typed) == 1
-    assert f"review:{ship['card']}:h1:2" in ship["board"]["keys"]  # a review card for the same head, its own key
+    assert runs.load(ship["card"])["review_due"] == {"head": "h1", "cycle": 2}  # the same head, reviewed once more
     assert decisions.wait(ship["card"]) is None
     assert sendback.state(progress.mtimes(ship["card"])) is None  # no revision is due
     recommend(ship, tmp_path)  # at h1: no revision is due, so #398's refusal lets it through
@@ -617,7 +615,7 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
 
 def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path, monkeypatch):
     """#398: the revision ends at the head sent back only when the nudge reached the agent. Its session gone, the nudge is
-    not sent: the next stop opens the stalled wait card, and no review card is made for that head."""
+    not sent: the next stop opens the stalled wait, and no review of that head is due."""
     import muster.publish as publish
 
     sent_back_run(ship, tmp_path)
@@ -633,13 +631,13 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
     adhoc.revised(run(ship))  # the nudge, not sent
     adhoc.revised(run(ship))  # still idle at h1
     assert len(typed) == 1
-    assert not any(k.startswith(f"review:{ship['card']}:h1:") for k in ship["board"]["keys"])
+    assert runs.load(ship["card"]).get("review_due") is None
     assert adhoc.opened(ship["card"], "stalled")  # the human is asked
     assert state_of(ship["card"]) == "asking"
 
 
 def blocked_revision(p, tmp_path, monkeypatch):
-    """A sent-back role that ended its turn blocked: its run card stays done, a wait card asks the human."""
+    """A sent-back role that ended its turn blocked: its run card stays done, a wait asks the human."""
     from pathlib import Path
 
     sent_back_run(p, tmp_path)
@@ -671,17 +669,17 @@ def test_asking_to_revising(ship, tmp_path, monkeypatch):
 
     blocked_revision(ship, tmp_path, monkeypatch)
     assert state_of(ship["card"]) == "asking"
-    wait = adhoc.wait_copy(ship["card"])
+    wait = decisions.wait(ship["card"])["id"]
     (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()  # the agent goes on: its note is gone
     prompt_hook(ship, monkeypatch)
-    runs.drain(ship["card"])  # the flush delivers the saved prompt: adhoc.deliver closes the note's wait card
+    runs.drain(ship["card"])  # the flush delivers the saved prompt: adhoc.deliver closes the note's wait
     assert state_of(ship["card"]) == "revising"
     assert states.placed("revising", states.facts(states.read(ship["card"]))) == ("session", None)
-    assert decisions.wait(ship["card"]) is None and ship["board"]["cards"][wait] in ("done", "archived")
+    assert decisions.wait(ship["card"]) is None and decisions.load(wait)["status"] == "done"
 
 
 def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revising(ship, tmp_path, monkeypatch):
-    """Issue #171: the note's wait card failed to open, and the human answered in the pane before the next try."""
+    """Issue #171: the note's wait failed to open, and the human answered in the pane before the next try."""
     import io
     from pathlib import Path
 
@@ -712,7 +710,7 @@ def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revis
 
 def blocked_behind(p, tmp_path, monkeypatch):
     """A real pipeline run's sent-back coder whose note arrives while a merge conflict notice is open: (that notice's
-    wait card, the Blocked request). Issue #171."""
+    wait, the Blocked request). Issue #171."""
     from pathlib import Path
 
     from muster import events
@@ -721,11 +719,11 @@ def blocked_behind(p, tmp_path, monkeypatch):
     card = p["card"]
     events.open_wait(adhoc.as_link(run(p)), "Muster is stuck on the merge conflicts of x.",
                      f"{card}:conflicts:x", "conflicts")  # as conflicts.tell opens it: no move
-    other = adhoc.wait_copy(card)
+    other = decisions.wait(card)["id"]
     (Path(run(p)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
     stop_hook(p, monkeypatch)
     [req] = adhoc.blocked_questions(card, "open")
-    assert run(p)["pipeline"] and other and adhoc.wait_copy(card) == other and state_of(card) == "asking"
+    assert run(p)["pipeline"] and decisions.wait(card)["id"] == other and state_of(card) == "asking"
     assert "I cannot edit the pull request body" in req["questions"][0]["text"]
     return other, req
 
@@ -764,7 +762,7 @@ def test_stop_the_run_on_a_finished_pipelines_blocked_coder_archives_it(ship, tm
     runs.flush()
     card = ship["card"]
     assert state_of(card) == "gone" and states.stored(card)["name"] == "gone"
-    assert ship["board"]["cards"][card] == "archived" and ship["board"]["cards"][other] == "archived"
+    assert ship["board"]["cards"][card] == "archived" and decisions.load(other)["status"] == "done"
     assert decisions.load(req["id"])["outcome"] == adhoc.STOPPED
 
 
@@ -777,7 +775,7 @@ def test_a_prompt_in_the_pane_answers_a_finished_pipelines_blocked_coder(ship, t
     prompt_hook(ship, monkeypatch)  # its hook ends the question, and saves the prompt
     runs.flush()  # not runs.drain: the flush looks at the question before it delivers the prompt
     assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
-    assert decisions.wait(card) is None and ship["board"]["cards"][other] == "archived"
+    assert decisions.wait(card) is None and decisions.load(other)["status"] == "done"
     runs.flush()
     assert decisions.load(req["id"])["status"] == "stale" and state_of(card) == "revising"
     assert "blocked_request" not in run(ship)
@@ -800,7 +798,7 @@ def test_asking_after_a_revision_to_finished_in_one_flush(ship, tmp_path, monkey
     adhoc.hook(argparse.Namespace(card=ship["card"], event="stop", url=None))  # saved behind the prompt
     runs.drain(ship["card"])
     assert state_of(ship["card"]) == "finished"
-    assert any(k.startswith(f"review:{ship['card']}:h2") for k in ship["board"]["keys"])
+    assert runs.load(ship["card"])["review_due"] == {"head": "h2", "cycle": None}
 
 
 # -- recommend while a revision is due: no move of the table, refused (#398) -------------------------------------
@@ -814,7 +812,7 @@ def revising_run(ship, tmp_path):
 
 @pytest.fixture
 def asking_revision_run(ship, tmp_path, monkeypatch):
-    """The asking mix of a revision: run card done, revising yes, a wait card asks the human."""
+    """The asking mix of a revision: its block is clear, revising yes, a wait asks the human."""
     blocked_revision(ship, tmp_path, monkeypatch)
     at(ship["card"], "asking")
     return ship
@@ -1270,10 +1268,10 @@ def test_a_finished_skipped_run_in_a_deploy_repo_is_never_enrolled_and_gone(skip
     never_released(rship, "gone")
 
 
-def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_its_card_was_not_completed(skipped, rship,
-                                                                                                   tmp_path, monkeypatch):
-    """#378: muster's own Merge tap merged a run finished with skipped work, and completing its card raised (only logged,
-    nothing retries it). The run reads merged with its card still blocked: it is enrolled and asked about once, and
+def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_it_was_not_completed(skipped, rship,
+                                                                                             tmp_path, monkeypatch):
+    """#378: muster's own Merge tap merged a run finished with skipped work, and completing it raised (only logged,
+    nothing retries it). The run reads merged and still has its block: it is enrolled and asked about once, and
     cleanup keeps it until its release settles. The hand merges of #395 stay out: they made no build request."""
     recommend(rship, tmp_path)
     real, raised = adhoc.complete, []
@@ -1288,7 +1286,7 @@ def test_a_finished_skipped_run_merged_by_a_tap_gets_its_release_when_its_card_w
 
     monkeypatch.setattr(publish, "ready", lambda run: rship["gh"].prs[PR].update(isDraft=False))  # FakeGh has no pr ready
     tap(rship, "merge")
-    assert raised == [rship["card"]] and rship["board"]["cards"][rship["card"]] == "blocked"
+    assert raised == [rship["card"]] and states.blocked(rship["card"]) is not None
     assert state_of(rship["card"]) == "merged"
     gh, sweep = cleaner(rship, monkeypatch, "merged")
     assert kept(sweep) == {"merged"}  # not enrolled yet: release.awaited holds it

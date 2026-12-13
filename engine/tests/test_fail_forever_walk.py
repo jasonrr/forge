@@ -25,7 +25,7 @@ What each probe saw, in 10 passes:
   But the request does not say that the agent's session is gone, so each new Send tap fails the same way.
 - herdr-core removal: the removal fails once. The quiet clock then starts again, so it is tried again about each 30 min.
   Each failure is only logged.
-- orphan, open-agent: the state check posts its notice card once. That card is "done", and status lists no done notice.
+- orphan, open-agent: the state check tells each once, as a run problem in the run's records (status's problems list).
   The orphan has no run.json and the open agent's run card is archived, so status has no run row for either.
 
 | probe                                   | result | issue                                     |
@@ -257,16 +257,14 @@ def test_herdr_core_worktree_removal_fails(removing):
     told(removing.card["card"], removing.gh.words, removing.gh.calls)
 
 
-# -- the state check's notices in standalone muster ----------------------------------------------------------------------
+# -- the state check's problems in standalone muster ----------------------------------------------------------------------
 
-def posts(monkeypatch):
-    """The real notice (conftest's state_problems replaces it), counted: each call of cards.post it makes."""
-    import muster.cards as cards
-
-    made, real = [], cards.post
-    monkeypatch.setattr(states, "notify", REAL_NOTIFY)
-    monkeypatch.setattr(cards, "post", lambda *a, **k: made.append(a) or real(*a, **k))
-    return made
+def told_once(card, kind):
+    """Raise unless the problem's key is in told()'s file exactly once, with one entry in the run's recorded problems."""
+    keys = [k for k in states.told_path(card).read_text().splitlines() if k == f"state:{card}:{kind}"]
+    found = [p for p in states.record(card).get("problems") or [] if p["kind"] == kind]
+    if len(keys) != 1 or len(found) != 1:
+        raise RuntimeError(f"the state check did not tell {kind} once: {keys} {found}")
 
 
 @pytest.fixture
@@ -295,15 +293,14 @@ def orphan(board, clone, srt, tmp_path, monkeypatch):
     core.save_json(runs.run_dir(p["card"]) / "pipeline.json", {"step": "coder", "tasks": []})  # the old code's write
     if (runs.run_dir(p["card"]) / "run.json").exists():
         raise RuntimeError("the setup saved run.json")
-    p["posts"] = posts(monkeypatch)
+    monkeypatch.setattr(states, "notify", REAL_NOTIFY)
     return p
 
 
 def test_orphan_notice_in_standalone(orphan):
     flush()
-    if [a[2] for a in orphan["posts"]] != [f"state:{orphan['card']}:orphan"]:  # the check found it, once
-        raise RuntimeError(f"the state check did not post the orphan notice once: {orphan['posts']}")
-    told(orphan["card"], "no run record", len(orphan["posts"]))
+    told_once(orphan["card"], "orphan")
+    told(orphan["card"], "no run record", 1)
 
 
 @pytest.fixture
@@ -316,15 +313,14 @@ def open_agent(pipe, monkeypatch):
     states.move(pipe["card"], "gone", {"status": "archived"}, ["set_card"])
     if states.check(pipe["card"], 0, confirm=False)[0] != "gone":
         raise RuntimeError("the setup did not archive the run card")
-    pipe["posts"] = posts(monkeypatch)
+    monkeypatch.setattr(states, "notify", REAL_NOTIFY)
     return pipe
 
 
 def test_open_agent_notice_in_standalone(open_agent):
     flush()
-    if [a[2] for a in open_agent["posts"] if a[2].startswith("state:")] != [f"state:{open_agent['card']}:open-agent"]:  # once
-        raise RuntimeError(f"the state check did not post the open-agent notice once: {open_agent['posts']}")
-    told(open_agent["card"], "an agent is still open", len(open_agent["posts"]))
+    told_once(open_agent["card"], "open-agent")
+    told(open_agent["card"], "an agent is still open", 1)
 
 
 def rows(card, kind):

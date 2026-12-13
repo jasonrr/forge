@@ -35,39 +35,29 @@ def effect(kind):
 
 @effect("checked")
 def set_card(card, args, n):
-    """The run card to args["status"]: done (args "text" the summary), blocked (from ready only: the board routes a second
-    same-kind block to triage; "kind", default needs_input, "text"; "event" reads the block back), ready (from blocked
-    only) or archived. For a run with a stored state it also keeps run.json's blocked: set when it blocks an active run, cleared by every other status. Pull request 3 takes the card writes out of this
-    effect; the block stays its work."""
+    """Two things only. For a run with a stored state it keeps run.json "blocked": set from args "kind" (default
+    needs_input) and "text" when args["status"] is "blocked" and the run is active, cleared by every other status. For
+    args["status"] "archived" it archives the run's card: that frees the card's idempotency key for a later launch on
+    the same repository and branch (adhoc.launch_run); a card the board lost is nothing to archive. The name stays
+    until pull request 3, part 3: a move cut off before this change names it in its journal."""
     from . import core, events, states  # lazy: see the module docstring
 
     status = args["status"]
-    if states.name_of(card) is not None:  # the block follows the card: set from active only, cleared by any other status
+    if states.name_of(card) is not None:  # set from active only, cleared by any other status
         if status != "blocked":
             states.block(card, None)
         elif states.standing(card) == "active":
             states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
+    if status != "archived":
+        return
     try:
-        now = events.status(card)
+        if events.status(card) == "archived":
+            return
     except core.CommandError as error:
-        if status == "archived" and "no such task" in str(error):  # a card deleted by hand: nothing to archive
+        if "no such task" in str(error):  # a card deleted by hand: nothing to archive
             return
         raise
-    if now == status:
-        return
-    if status == "done":
-        core.kanban("complete", card, "--summary", args["text"], timeout=60)
-        events.expect(card, "done", "complete")
-    elif status == "blocked":
-        if now == "ready":
-            core.kanban("block", "--kind", args.get("kind") or "needs_input", card, args["text"], timeout=60)
-            if args.get("event"):
-                events.expect(card, "blocked", args["event"])
-    elif status == "ready":
-        if now == "blocked":
-            core.kanban("unblock", card, timeout=60)
-    else:
-        core.kanban("archive", card, timeout=60)
+    core.kanban("archive", card, timeout=60)
 
 
 @effect("checked")
@@ -94,23 +84,20 @@ def make_request(card, args, n):
 
 @effect("checked")
 def post_review(card, args, n):
-    """The review card args["review"] (cards.post's key, title, body and text): its key finds the one an earlier try made.
-    args["due"] is the review that is due (run.json "review_due")."""
-    from . import cards, states  # lazy: see the module docstring
+    """The review that is due, args["due"] (run.json "review_due"), which inbox.reviews lists. A move saved before
+    pull request 3, part 2 also holds args["review"], the fields of the old review card: nothing reads them."""
+    from . import states  # lazy: see the module docstring
 
     if args.get("due"):
-        states.keep(card, "review_due", args["due"])  # the record first: inbox.reviews reads it, not the card
-    cards.post(cards.WAKE, card, **args["review"])
+        states.keep(card, "review_due", args["due"])
 
 
 @effect("checked")
 def end_reviews(card, args, n):
-    """Archive the run's review cards, but those of the commit args["keep"] when given (cards.end_reviews). The review
-    that is due ends with them (run.json "review_due"), but the one of the commit to keep (states.end_due)."""
-    from . import cards, states  # lazy: see the module docstring
+    """The review that is due ends (run.json "review_due"), but the one of the commit args["keep"] (states.end_due)."""
+    from . import states  # lazy: see the module docstring
 
-    states.end_due(card, args.get("keep"))  # the record first
-    cards.end_reviews(card, args.get("keep"))
+    states.end_due(card, args.get("keep"))
 
 
 @effect("checked")
@@ -156,17 +143,16 @@ def merge_request(card, args, n):
 @effect("checked")
 def open_wait(card, args, n):
     """The run's wait, as events.open_wait makes one: "detail", "key" (default <card>:pipeline:<the steps record's
-    request>), "opened" (what opened it, a word of decisions.OPENED; default "step"), "ask" (the agent's questions) and
-    "bridged". A wait card that fails to post is logged: the wait stands (events.moved checks that it does), and the
-    next open of the run finishes its card."""
+    request>), "opened" (what opened it, a word of decisions.OPENED; default "step") and "ask" (the agent's questions). A
+    wait that fails to open is logged: events.moved checks that the run has one, and the entry stays."""
     from . import adhoc, events, pipeline, runs  # lazy: see the module docstring
 
     key = args.get("key") or f"{card}:pipeline:{pipeline.load(card)['request']}"
     try:
         events.open_wait(adhoc.as_link(runs.load(card)), detail=args.get("detail"), key=key,
-                         opened=args.get("opened") or "step", ask=args.get("ask"), bridged=bool(args.get("bridged")))
+                         opened=args.get("opened") or "step", ask=args.get("ask"))
     except runs.ERRORS as error:
-        runs.log(f"{card} move {n}: the wait card is not posted: {error}")
+        runs.log(f"{card} move {n}: the wait is not opened: {error}")
 
 
 @effect("checked")

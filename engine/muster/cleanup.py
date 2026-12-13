@@ -61,13 +61,12 @@ skip-worktree (git hides its edits), a repository inside the checkout or submodu
 those, and work that is not finished, keep the worktree.
 
 A coding worktree kept that way is never removed. Unless a pull request from its branch is open (work under way),
-once per state, a blocked card on the muster board tells the human the workspace, branch, reason and what each choice does. Beside it a request of kind cleanup (ask) asks the
-person: Keep it, and Back up and remove for a Sandboxed run whose work can be preserved. Keep it is read from the
-request (kept): no new card or request while a warning applies, whatever it then says ("do not ask again"). Back up and
-remove archives the run (answered), and the next passes preserve and remove the worktree. The card is archived and the
-open request ends when that state changes, or when the worktree is gone from the disk; a new problem opens a new card
-and a new request, unless the person answered Keep it. This job never pushes,
-commits, discards, deletes a branch, merges or deploys.
+once per state, a request of kind cleanup (ask) tells the person the branch and the reason, and asks: Keep it, and Back up
+and remove for a Sandboxed run whose work can be preserved. Keep it is read from the request (kept): no new request while
+a warning applies, whatever it then says ("do not ask again"). Back up and remove archives the run (answered), and the
+next passes preserve and remove the worktree. The open request ends when that state changes, or when the worktree is gone
+from the disk; a new problem opens a new request, unless the person answered Keep it. This job
+never pushes, commits, discards, deletes a branch, merges or deploys.
 """
 
 import contextlib
@@ -78,7 +77,6 @@ import os
 import re
 import shlex
 import shutil
-import sqlite3
 import stat
 import sys
 import time
@@ -88,7 +86,6 @@ from datetime import datetime
 from pathlib import Path
 
 from . import (
-    cards,
     config,
     core,
     decisions,
@@ -133,9 +130,6 @@ UNMERGED = {"DD", "AU", "UD", "UA", "DU", "AA", "UU"}
 # Where preserve() names HEAD and the stash-shaped commit, in the clone for the bundle only and in the bundle.
 REFS = "refs/muster-preserve"
 FAILURES = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError, AttributeError)
-ASK_LINE = config.prompt("cleanup-warning-cue")
-KEEP = ("- Keep it: leave it, or archive this warning card to clear it from the board. Nothing is removed while "
-        "this stands.")
 REMOVE, KEEP_IT = "Back up and remove", "Keep it"  # the labels of a cleanup request's choices
 KEPT = "Kept. Cleanup will not ask about this workspace again while it has unsaved work."
 REMOVING = ("The run is archived. When nothing runs in the workspace any more, cleanup backs up the unsaved work and removes "
@@ -570,30 +564,6 @@ def warning_key(signature):
     return f"muster-cleanup:{signature}"
 
 
-def escalate(link, reason, signature, made, run_card=None):
-    """Open (or find) this state's warning card, blocked once. Its id, which `made` also gets before the card is blocked."""
-    where = (f"workspace {link.get('workspace')} | {link.get('repo')} {link.get('branch')} | "
-             f"worktree {link.get('worktree')}")
-    name = str(link.get("repo")).split("/")[-1]
-    body = (f"Cleanup warning. {where}\nNot removed: {reason}.\nDecision for the human: push or commit the "
-            f"work, discard it, or keep the workspace? Cleanup waits until the checkout is clean and pushed.")
-    archive = f"`muster archive {run_card}`"
-    if "cannot preserve" in reason:
-        choices = ("- Resolve that in the workspace: once the work is finished (its pull request merged"
-                   + (f", or the run archived with {archive}" if run_card else "")
-                   + "), cleanup backs up what is left and removes the workspace. The branch is kept.")
-    else:
-        choices = ("- Commit and push it, and open a pull request: the work carries on. Nothing is removed.\n"
-                   + (f"- Archive the run ({archive}): cleanup then backs up the unsaved work (its "
-                      f"manifest.json holds the restore command) and removes the workspace. The branch is kept."
-                      if run_card else "- Discard it in the workspace."))
-    title, block = f"Workspace kept · unsaved work in {name}", (
-        f"Cleanup kept this workspace: {reason}. No pull request from its branch is open.\n{choices}\n{KEEP}\n"
-        f"Herdr workspace: {link['workspace']}.")
-    return cards.post(cards.ASK, run_card, warning_key(signature), title, f"{body}\n{ASK_LINE}\n{core.PROVENANCE}",
-                      block, made=made)[0]
-
-
 def request_id(signature):
     """The id of a warning's request: 16 hex characters from its key, the same on a repeat (decisions.move_rid). A
     request that ended (stale or done) is never found again: when its state comes back, the next id is made from the
@@ -620,7 +590,7 @@ def removable(run_card):
 
 
 def ask(link, reason, signature, run_card=None):
-    """The request beside a warning card, made or found (its id is request_id). It offers Keep it, and Back up and
+    """The request of a warning, made or found (its id is request_id). It offers Keep it, and Back up and
     remove for a warning of a Sandboxed run whose work cleanup can preserve. Its id."""
     options = [{"label": KEEP_IT, "description": "Nothing is removed now, and cleanup does not ask about this workspace "
                                                  "again while it has unsaved work."}]
@@ -633,7 +603,9 @@ def ask(link, reason, signature, run_card=None):
     name = str(link.get("repo")).split("/")[-1]
     header = f"Workspace kept in {name}"
     return decisions.create(
-        "cleanup", run_card, rid=request_id(signature), run={"repo": link.get("repo"), "branch": link.get("branch")},
+        "cleanup", run_card, rid=request_id(signature),
+        run={"repo": link.get("repo"), "branch": link.get("branch"), "worktree": link.get("worktree"),
+             "workspace": link.get("workspace")},
         questions=[{"text": f"Cleanup kept the workspace of {link.get('branch')}: {reason}.", "header": header,
                     "multi": False, "options": options}],
         choices=[[o["label"] for o in options]], actions=actions)["id"]
@@ -711,7 +683,7 @@ def answers(dry):
 
 
 def begin(warned, key, entry):
-    """Save the warning before its card is posted, so a crash cannot lose `sig`, which makes the key that finds the card.
+    """Save the warning before its request is made, so a crash cannot lose sig, which makes the request's id.
     It cannot be worked out again once the worktree is gone. The quiet clocks in the file stay as they are."""
     warned[key] = {**entry, "unsent": True}
     try:
@@ -719,12 +691,6 @@ def begin(warned, key, entry):
     except (OSError, ValueError):
         old = {}
     core.save_json(state_path(), {**(old if isinstance(old, dict) else {}), "warned": warned})
-
-
-def unsent(warned, key, entry):
-    """escalate's `made`: the warning is kept before its card is blocked, so a card whose block failed is still
-    archived when its state changes (forget). `unsent` until escalate returns: the next pass tries the same card."""
-    return lambda card: warned.update({key: {**entry, "card": card, "unsent": True}})
 
 
 def sent(warned, key, signature):
@@ -753,7 +719,7 @@ def step(target, state, dry):
         trace(error)
         return True
     held = warned.get(key, {})
-    stays = bool(held and warning) and kept(held)  # answered Keep it: no new card or request while a warning applies
+    stays = bool(held and warning) and kept(held)  # answered Keep it: no new request while a warning applies
     if held and not stays and (warning[1] != held["sig"] if warning else not (gate and held.get("overdue"))) and not dry:
         forget(name, key, warned)  # an "overdue" entry of an older muster stays while its gate still keeps the worktree
     was = old.get(key) if isinstance(old.get(key), dict) else {}
@@ -789,15 +755,13 @@ def step(target, state, dry):
             return False
         try:
             begin(warned, key, {"sig": signature})
-            card = escalate(target["link"], reason, signature, unsent(warned, key, {"sig": signature}),
-                            target.get("run_card"))
             rid = ask(target["link"], reason, signature, target.get("run_card"))
         except FAILURES as error:
             say(f"{name}: kept, {reason}; warning failed: {error}")
             trace(error)
             return True
-        warned[key] = {"sig": signature, "card": card, "request": rid}
-        say(f"{name}: kept, {reason}; human warned on card {card}, asked in request {rid}")
+        warned[key] = {"sig": signature, "request": rid}
+        say(f"{name}: kept, {reason}; human asked in request {rid}")
         return False
     run_card = target.get("run_card")
     if gate:
@@ -813,20 +777,19 @@ def step(target, state, dry):
 
 def end_warning(held, why):
     """End a saved warning: its request, while still open, as stale with `why` (found by request_id, so also one whose
-    id a crash kept from the entry), then its card, found by its key when its id was never saved. The card's id."""
+    id a crash kept from the entry). An entry from before pull request 3, part 2 may name a card: it is left alone."""
     with contextlib.suppress(FileNotFoundError):  # an entry from before requests, or a crash before the request
         decisions.transition(request_id(held["sig"]), ("open", "answered"), "stale", outcome=why)  # answered: its act never came
-    return cards.drop(warning_key(held["sig"]), held.get("card"))
 
 
 def forget(name, key, warned):
-    """End the target's warning, its request and its card: the state it warned about changed."""
+    """End the target's warning and its request: the state it warned about changed."""
     held = warned.pop(key)
     try:
-        say(f"{name}: state changed; warning card {end_warning(held, CHANGED)} archived")
-    except FAILURES as error:  # the card is only a notice: forget it rather than stall this target
-        say(f"{name}: state changed; archiving warning card {held.get('card') or held['sig']} failed, archive it by "
-            f"hand: {error}")
+        end_warning(held, CHANGED)
+        say(f"{name}: state changed; warning ended")
+    except FAILURES as error:  # forget the warning rather than stall this target
+        say(f"{name}: state changed; ending its request failed: {error}")
         trace(error)
 
 
@@ -843,20 +806,20 @@ def gone(path):
 
 
 def forget_gone(warned, found):
-    """Archive the warning card of each worktree that is gone from the disk: no target visits it any more, so `forget`
-    never runs for it. A folder that is still there keeps its warning: a worktree list that failed names no target either.
-    A failed archive keeps the entry, so the next pass tries again. True on a failure."""
+    """End the warning of each worktree that is gone from the disk, and its request: no target visits it any more, so
+    `forget` never runs for it. A folder that is still there keeps its warning: a worktree list that failed names no
+    target either. A failure keeps the entry, so the next pass tries again. True on a failure."""
     visited, failed = {target["key"] for target in found}, False
     for key in [k for k in warned if k not in visited and gone(k)]:
         try:
-            card = end_warning(warned[key], GONE)
+            end_warning(warned[key], GONE)
         except FAILURES as error:
-            say(f"{key}: worktree gone; archiving its warning card failed, the next pass tries again: {error}")
+            say(f"{key}: worktree gone; ending its request failed, the next pass tries again: {error}")
             trace(error)
             failed = True
             continue
         del warned[key]
-        say(f"{key}: worktree gone; warning card {card} archived")
+        say(f"{key}: worktree gone; warning ended")
     return failed
 
 
@@ -925,11 +888,10 @@ def run_card_lock(run_card):
     return contextlib.nullcontext()
 
 
-def retired(run_card, reason, comment):
-    """Record the run as retired, say so on its run card in the pass that records it, archive it. Each part reads
-    state first, so a failure is finished by the next run. The caller holds the run's launch lock."""
-    if mark_retired(run_card, reason):  # run.json "retired" is the once-only mark: the card's comments are not read
-        core.kanban("comment", run_card, comment)
+def retired(run_card, reason):
+    """Record the run as retired (run.json "retired", the once-only mark), then archive it. Each part reads state first,
+    so a failure is finished by the next run. The caller holds the run's launch lock."""
+    mark_retired(run_card, reason)
     pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
     if states.move(run_card, "gone", {"status": "archived"}, ["set_card", "close_wait"]) is False:  # any > gone; no stored state: the effects alone
         raise core.CommandError(f"run {run_card}: the archive is not finished; the next pass tries again")
@@ -1019,13 +981,12 @@ def settle(dry):
             if os.path.lexists(link["worktree"]):
                 continue  # still checked out: targets() owns it
             vanished(run_card, link)
-            comment = f"retired {run_card}: worktree {link['worktree']} already gone; no open PR; branch kept"
             if dry:
                 say(f"{run_card}: would retire the run: worktree {link['worktree']} already gone")
                 continue
             with run_card_lock(run_card):
                 vanished(run_card, link)
-                retired(run_card, "worktree gone", comment)
+                retired(run_card, "worktree gone")
             say(f"{run_card}: retired the run: worktree {link['worktree']} already gone")
         except NotReady as why:
             say(f"{run_card}: kept, {why}")
@@ -1087,7 +1048,6 @@ def resolve(dry):
                     decisions.transition(req["id"], ("open",), "stale",
                                          outcome=f"The work is resolved: PR #{newest['number']} merged")
             states.end_due(run_card)
-            cards.end_reviews(run_card)  # a run with no stored state makes no move to merged, which ends them
             if release.owns(run_card) or release.awaited(run_card, link["repo"]):
                 say(f"{run_card}: PR #{newest['number']} merged; recorded once its release is settled")
                 continue
@@ -1205,32 +1165,6 @@ def clear_gone():
             say(f"{folder.name}: row not cleared: {error}")
 
 
-def end_left_reviews(dry):
-    """End the review cards of every run whose stored state is gone, however it got there: runs archived before the move to
-    gone ended review cards left theirs (#434). True on a failure."""
-    from . import status  # lazy: scaffolding() and coding() have a local of this name
-
-    try:
-        live = status.cards(comments=False)
-    except (*FAILURES, sqlite3.Error) as error:
-        say(f"review cards: the board could not be read: {error}")
-        return True
-    failed, known = False, {c["id"] for c in live}
-    for run_card in sorted({found[0] for c in live if (found := cards.review_key(c.get("key")))} - known):
-        if states.standing(run_card) != "gone":
-            continue  # not gone, or no stored state: never taken for gone
-        if dry:
-            say(f"{run_card}: would end its review cards: the run is gone")
-            continue
-        try:
-            cards.end_reviews(run_card)
-            say(f"{run_card}: its review cards ended: the run is gone")
-        except FAILURES as error:
-            say(f"{run_card}: its review cards are not ended: {error}")
-            failed = True
-    return failed
-
-
 def run_once(dry):
     try:
         old = json.loads(state_path().read_text())
@@ -1261,7 +1195,6 @@ def run_once(dry):
         clear_gone()
         failed = forget_gone(warned, found) or failed
     failed = settle(dry) or failed
-    failed = end_left_reviews(dry) or failed  # last: after the runs this pass archived
     try:
         state_path().parent.mkdir(parents=True, exist_ok=True)
         tmp = state_path().with_suffix(".tmp")

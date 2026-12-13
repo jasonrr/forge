@@ -58,6 +58,7 @@ def test_standing_and_the_block_exist():
     assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
         "standing", "standing_of", "block", "blocked", "carry"]
     assert "states.block(" in source("effects", "set_card")
+    assert "kanban(\"complete\"" not in source("effects", "set_card") and "kanban(\"block\"" not in source("effects", "set_card")
 
 
 def test_the_hook_path_and_recover_read_no_run_card():
@@ -67,7 +68,7 @@ def test_the_hook_path_and_recover_read_no_run_card():
     assert "status(card)" not in source("events", "blocked")
     assert "card_status(" not in source("launcher", "recoverable")
     assert "block_kind(" not in source("launcher", "recoverable") + source("launcher", "report_failure")
-    assert "states.standing(" in source("launcher", "report_failure")  # its card read is for an intake record only
+    assert "states.standing(" in source("launcher", "report_failure")  # an intake record's card gets nothing
 
 
 def test_the_flush_the_release_pass_and_the_lists_read_no_run_card():
@@ -91,9 +92,10 @@ def test_archive_is_a_command():
 
 
 def test_a_cleanup_warning_is_a_request():
-    """Point 5 of the design: the answer to a cleanup warning is a request's, read by cleanup, not the archive of its
-    card. The card is still written, and KEEP keeps its words until pull request 3 deletes the card."""
+    """Point 5 of the design: the answer to a cleanup warning is a request's, read by cleanup, not the archive of a
+    card, and no card is written beside it."""
     assert has("cleanup", "ask", "kept", "answered") == ["ask", "kept", "answered"]
+    assert has("cleanup", "escalate", "unsent", "ASK_LINE") == []
     assert "decisions.create(" in source("cleanup", "ask")
     assert "kept(" in source("cleanup", "step") and has("cleanup", "overdue", "resolved") == []
     assert "cleanup" in source("inbox", "answer") and "end_run(" in source("cleanup", "answered")
@@ -118,7 +120,7 @@ def test_the_review_list_reads_no_card():
     code = source("inbox", "reviews")
     assert "review_key" not in code and "startswith" not in code and "review_due" in code
     assert "review_due" in source("effects", "post_review") and "review_due" in source("decisions", "review_card")
-    assert "review_due" in source("effects", "end_reviews")  # the review that is due ends with the run's review cards
+    assert "review_due" in source("effects", "end_reviews")  # the review that is due ends
 
 
 def test_the_intake_reads_no_card_status():
@@ -133,6 +135,7 @@ def test_the_blocked_list_and_the_activation_come_from_records():
 
     assert cli.SUBCOMMANDS["activated"] == ("decisions", "activated")
     assert has("decisions", "activated", "activation_reason") == ["activated", "activation_reason"]
+    assert "kanban" not in source("decisions", "activated") and "cards.post" not in source("decisions", "handoff")
     assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
     code = source("inbox", "blocked")
     assert "activation_reason(" in code and "start_failure(" in code
@@ -148,10 +151,10 @@ def test_a_wait_is_a_request():
     from muster import events
 
     assert has("decisions", "WAIT", "OPENED", "wait", "waits") == ["WAIT", "OPENED", "wait", "waits"]
-    assert list(inspect.signature(events.open_wait).parameters) == ["link", "detail", "key", "opened", "ask", "bridged"]
+    assert list(inspect.signature(events.open_wait).parameters) == ["link", "detail", "key", "opened", "ask"]
     assert list(inspect.signature(events.close_wait).parameters) == ["run_card", "event"]
-    assert has("events", "STALE_CLAIM") == [] and has("events", "copy_wait") == ["copy_wait"]
-    assert "decisions.wait(card)" in source("events", "moved") and "wait_card" not in source("events", "moved")
+    assert has("events", "STALE_CLAIM", "copy_wait", "drop_card") == [] and has("adhoc", "wait_copy") == []
+    assert "decisions.wait(card)" in source("events", "moved") and '"card"' not in source("events", "moved")
     assert "O_EXCL" not in source("events", "open_wait")  # no claim by a file: the request is the claim
     assert "decisions.WAIT" in source("inbox", "answer") and "decisions.WAIT" in source("cleanup", "owner_free")
     assert '"close_wait"' in source("cleanup", "retired")

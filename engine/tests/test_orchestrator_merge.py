@@ -86,7 +86,6 @@ def test_the_real_merge_rechecks_an_orchestrator_merge_against_the_run_record(wo
     ran_on_disk("yolo")
     monkeypatch.setattr(decisions, "run_of", REAL_RUN_OF)
     monkeypatch.setattr(release, "reviewer_verdict", lambda run: {"head": HEAD, "clean": True})
-    monkeypatch.setattr(release, "tell", lambda *a: None)
     world.pr["statusCheckRollup"] = GREEN
     rid = build(world, {"action": "merge", "by": "orchestrator"}, activation="none: tests only.")
     decisions.execute(rid)
@@ -118,15 +117,6 @@ def test_the_merged_text_names_who_merged(world):
     assert decisions.merged(answered("orchestrator"), "none", "tests only", HEAD).startswith(
         "✅ Merged by itself\nThe run's orchestrator chose to merge it")
     assert "recommended merging" in decisions.merged(answered("rule"), "none", "tests only", HEAD)
-
-
-def test_the_notice_names_who_merged(world, monkeypatch):
-    told = []
-    monkeypatch.setattr(release, "tell", lambda *a: told.append(a))
-    decisions.ruled_notice(answered("orchestrator"), HEAD)
-    decisions.ruled_notice(answered("rule"), HEAD)
-    assert "the run's orchestrator chose to merge it" in told[0][-1]
-    assert "recommended merging" in told[1][-1] and "orchestrator" not in told[1][-1]
 
 
 def test_merges_executes_an_orchestrator_merge(monkeypatch):

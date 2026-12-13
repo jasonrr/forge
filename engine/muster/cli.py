@@ -108,7 +108,7 @@ def setup(parser):
     p.add_argument("--evidence", required=True, help="file with the command of the live check and its output")
     p.add_argument("--unverified", action="store_true",
                    help="the human reported it done and it could not be checked: the file says why")
-    sub.add_parser("card", help="the cards of the board: show, comment, complete, archive").add_argument(
+    sub.add_parser("card", help="the cards of the board: show, create, archive").add_argument(
         "args", nargs=argparse.REMAINDER)
     return sub
 

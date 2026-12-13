@@ -16,7 +16,7 @@ import sys
 import time
 import urllib.parse
 
-from . import cards, config, core, launcher, states
+from . import config, core, launcher, states
 
 
 def approval(events):
@@ -227,7 +227,7 @@ def started_run(repo, number, event_id):
 
 
 def waiting(card):
-    """True when the card's "design needed" record is settled: its cue was sent (need_design saves "cued"). A record a
+    """True when the card's "design needed" record is settled: need_design saves "cued" with the record. A record a
     killed tick left half done is not: need_design runs again (it is idempotent)."""
     return bool((needed(card) or {}).get("cued"))
 
@@ -263,14 +263,13 @@ def archive(card):
 
 
 def close_needed(file, rec):
-    """Archive a "design needed" record's cue card and issue card, and remove the record."""
-    archive(rec.get("cue"))
+    """Archive a "design needed" record's issue card, and remove the record."""
     archive(rec["card"])
     file.unlink()
 
 
 def start_issue(repo, issue, card, event, auto=None):
-    """Start what a newly approved issue gets: True from the route that took it, None after blocking the card."""
+    """Start what a newly approved issue gets: True from the route that took it, None after a failed start."""
     reason = unwalled_reason()
     if reason:
         started = need_start(repo, issue, card, event, reason)
@@ -289,7 +288,7 @@ def replace_needed(repo, number, card):
     issues that left the list)."""
     from . import runs
 
-    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record"),
+    for name, what in ((NEEDED, "design-needed record"), (START_NEEDED, "start-needed record"),
                       (FAILED, "start-failed record")):
         for file in sorted(core.intake_dir().glob(f"*/{name}")):
             try:
@@ -304,11 +303,9 @@ def replace_needed(repo, number, card):
 
 
 def start_failed(repo, number, card, what, error, title="", event=None):
-    """Name the failure and record it once, with the retry: the record "start failed" is a row of blocked (inbox.blocked)
-    and keeps the next tick from starting the same event again. A run that is registered tells its own failure
+    """Name the failure and record it once, with the retry. The record "start failed" is the whole report: it is a row of
+    blocked (inbox.blocked) and keeps the next tick from starting the same event again. A run that is registered tells its own failure
     (launch_run blocks it). Not called `failed`: intake() has a local of that name."""
-    from . import runs
-
     said = " ".join(str(error).split())
     registered = (config.data_dir() / "runs" / card / "run.json").is_file()
     retry = (f"muster recover {card}" if registered
@@ -321,8 +318,6 @@ def start_failed(repo, number, card, what, error, title="", event=None):
         core.save_json(core.intake_dir() / card / FAILED, {"card": card, "repo": repo, "issue": number, "title": title,
                                                           "event": event, "what": what,
                                                           "reason": f"{said}. To retry: {retry}"})
-    with contextlib.suppress(*runs.ERRORS):  # the card too, while cards are written
-        launcher.report_failure(card, what, core.LaunchError(f"{said}. To retry: {retry}"))
     return None
 
 
@@ -350,23 +345,17 @@ def start_bug_run(repo, issue, card, event=None):
 
 
 def need_design(repo, issue, card, event):
-    """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it, and give the
-    coordinator a card of its own, as events.review does for a design version. Safe to repeat."""
+    """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it: inbox.reviews lists
+    the record as a row of kind design-needed. "cued" says the record is whole (waiting). Safe to repeat."""
     from . import runs
 
-    number, short, directory = issue["number"], config.repos()[repo][1], core.intake_dir() / card
-    record = {"card": card, "repo": repo, "issue": number, "title": issue["title"], "event": event["id"], "cue": None}
-    cue_text = config.prompt("design-needed-cue", repo=repo, number=number)
+    number, directory = issue["number"], core.intake_dir() / card
     try:
         with launcher.launch_lock(directory):
-            core.save_json(directory / NEEDED, record)
-            cue, _ = cards.post(
-                cards.WAKE, card, f"design-needed:{card}", f"{short}#{number}: design needed",
-                f"{cue_text} run card {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",
-                cue_text[:200], made=lambda cue: core.save_json(directory / NEEDED, {**record, "cue": cue}))
-            core.save_json(directory / NEEDED, {**record, "cue": cue, "cued": True})
+            core.save_json(directory / NEEDED, {"card": card, "repo": repo, "issue": number, "title": issue["title"],
+                                                "event": event["id"], "cued": True})
     except runs.ERRORS as error:
-        return start_failed(repo, number, card, "design-needed card", error, issue["title"], event["id"])
+        return start_failed(repo, number, card, "design-needed record", error, issue["title"], event["id"])
     print(f"{repo}#{number} task {card}: design needed")
     return True
 
@@ -411,7 +400,7 @@ def intake(repo, dry=False):
               if "pull_request" not in i]
     # A "design needed" or "start needed" record whose issue left the open labelled list, and that no run took, is closed.
     listed = {i["number"] for i in issues}
-    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record"),
+    for name, what in ((NEEDED, "design-needed record"), (START_NEEDED, "start-needed record"),
                       (FAILED, "start-failed record")):
         for file in [] if dry else sorted(core.intake_dir().glob(f"*/{name}")):
             try:

@@ -14,6 +14,7 @@ import muster.intake as intake
 import muster.pipeline as pipeline
 import muster.release as release
 import muster.runs as runs
+import muster.states as states
 from tests import steps, stored
 from tests.test_pipeline_design import PLAN, env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import advance, answer, brief, requests, run, settle, state
@@ -91,7 +92,7 @@ def test_a_root_cause_opens_one_request_and_never_a_second(bug):
     assert req["questions"][0]["header"] == "Root cause" and req["choices"] == [["Fix it", "Leave it"]]
     assert CAUSE in req["questions"][0]["text"]
     assert (runs.run_dir(p["card"]) / "root-cause.md").read_text() == CAUSE
-    assert p["waits"][-1]["bridged"] is True
+    assert stored.waits(p["card"]) == ["open"]
 
 
 def test_a_secret_or_a_link_in_the_report_is_not_shown(bug, tmp_path):
@@ -109,12 +110,12 @@ def test_a_secret_or_a_link_in_the_report_is_not_shown(bug, tmp_path):
     assert "[redacted]" in req["questions"][0]["text"] and "ghp_" not in req["questions"][0]["text"]
 
 
-def test_leave_it_completes_the_card_as_a_debugger_run_does(bug):
+def test_leave_it_ends_the_run_as_a_debugger_run_does(bug):
     p = bug
     asked(p)
     answer(p, "Leave it")
     advance(p)
-    assert events.status(p["card"]) == "done" and state(p)["step"] == "left" and p["commits"] == []
+    assert states.stored(p["card"])["name"] == "dismissed" and state(p)["step"] == "left" and p["commits"] == []
     before = state(p)
     advance(p)
     assert state(p) == before
@@ -185,7 +186,7 @@ def test_a_request_answered_after_a_crash_cut_its_save_is_adopted_not_asked_agai
     answer(p, "Leave it")
     advance(p)
     assert [r["status"] for r in requests(p)] == ["done"]
-    assert state(p)["step"] == "left" and events.status(p["card"]) == "done"
+    assert state(p)["step"] == "left" and states.stored(p["card"])["name"] == "dismissed"
 
 
 def test_a_bug_is_refused_before_any_card(env):
@@ -266,8 +267,8 @@ def test_a_design_with_an_issue_is_not_given_its_text(issue):
 def test_a_run_tied_to_an_issue_pages_as_any_ad_hoc_run_does(issue, monkeypatch):
     """The run's "issue" key does not reach events and bridge: they read an "issue" as another kind of record."""
     p = issue
-    seen, real = [], events.copy_wait
-    monkeypatch.setattr(events, "copy_wait", lambda wait, link: (seen.append(link), real(wait, link)))
+    seen, real = [], events.open_wait
+    monkeypatch.setattr(events, "open_wait", lambda link, *a, **k: seen.append(link) or real(link, *a, **k))
     p["card"] = adhoc.launch_run(p["clone"]["path"], "fix/x", "Fix the crash", None, bug="It crashes.", issue=12)["card"]
     asked(p)
     assert seen and all("issue" not in link for link in seen)
@@ -384,7 +385,7 @@ def test_roll_back_starts_the_revert_and_ends_the_run_as_leave_it_does(deployed)
     rid = answer(p, "Roll back")
     advance(p)
     assert p["released"] == [("roll_back", p["deploy"])]
-    assert state(p)["step"] == "left" and events.status(p["card"]) == "done" and p["commits"] == []
+    assert state(p)["step"] == "left" and states.stored(p["card"])["name"] == "dismissed" and p["commits"] == []
     assert pipeline.decisions.load(rid)["outcome"] == "Rolling back"
     advance(p)
     assert p["released"] == [("roll_back", p["deploy"])]
@@ -416,7 +417,7 @@ def test_a_busy_release_pass_replays_the_choice_on_the_next_flush(deployed, monk
     assert p["released"] == [] and state(p)["step"] == "root-cause"
     monkeypatch.setattr(release, name, told)
     advance(p)
-    assert len(p["released"]) == 1 and state(p)["step"] == step and events.status(p["card"]) != "blocked"
+    assert len(p["released"]) == 1 and state(p)["step"] == step and states.blocked(p["card"]) is None
 
 
 def test_a_typed_roll_back_on_a_run_with_no_deploy_is_a_note(bug):

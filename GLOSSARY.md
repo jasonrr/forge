@@ -100,23 +100,23 @@ A question for a person, with answers to pick from.
 _Avoid_: decision, card, Release card
 
 **Card**:
-One thing about a run that can reach the person. Every card belongs to a run. A card is never the run itself, and never a question.
+A file on the board that a run's id comes from. It tells and asks no one, and it is archived when its run ends.
 
 **Run card**:
-The card that records one run from its start to its end.
+The card that a run's id comes from.
 _Avoid_: ledger card
 
 **Review card**:
-The sign that a design version or a changed pull request is ready for review.
+The sign that a design version or a changed pull request is ready for review. No new one is written.
 
 **Wait**:
 The request that says an agent in a run waits for a person, and what opened it.
 
 **Wait card**:
-The card on the board that copies a wait.
+The card on the board that copies a wait. No new one is written.
 
 **Notice card**:
-A short message about a run that needs no answer.
+A short message about a run that needs no answer. No new one is written.
 ### Agents
 
 **Role**:
@@ -190,7 +190,7 @@ Where the engine keeps its runs and cards: the files backend, files under the da
 _Avoid_: store, activity store, ledger
 
 **Board**:
-The board of cards the engine writes, one file for each card, in the files backend.
+The board of cards, one file for each card, in the files backend. The engine writes a card only to make a run's id, and archives it.
 _Avoid_: board for a backend in general
 
 ### Review

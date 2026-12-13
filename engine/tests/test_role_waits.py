@@ -1,4 +1,4 @@
-"""A role run's wait cards open and close through states.move (design
+"""A role run's waits open and close through states.move (design
 docs/decisions/2026-12-11-blocked-small-job-moves-to-asking.md): the idle page and the coder's question move the
 stored state to asking, and the human's answer moves it back. conftest's state_problems guard also fails a test here
 when a step changes the records with no move."""
@@ -10,8 +10,9 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.progress as progress
 import muster.runs as runs
+import muster.states as states
 from tests.test_role_runs import coder, srt  # noqa: F401 - fixtures
-from tests.test_runs import CARD, block_text, board, fire, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, board, fire, run1  # noqa: F401 - fixtures
 
 
 def stored():
@@ -28,13 +29,13 @@ def idle_page(board, coder):
     idle = coder["dir"] / "idle.json"
     idle.write_text(json.dumps(json.loads(idle.read_text()) | {"since": int(time.time()) - 11 * 60}))
     runs.flush()  # reconcile queues the idle event
-    runs.flush()  # its delivery opens the wait card
+    runs.flush()  # its delivery opens the wait
 
 
 def test_a_blocked_coder_left_idle_moves_to_asking(board, coder):
     idle_page(board, coder)
-    assert board["blocks"] == {"t_wait1": 1}
-    assert block_text(board, "t_wait1").startswith(
+    [wait] = decisions.waits()
+    assert wait["detail"].startswith(
         "The agent has been idle for 10 minutes and is not finished: the coder is blocked: The brief names")
     problems = [p for p in runs.load(CARD).get("problems") or [] if p["kind"] == "differs"]
     assert stored() == "asking", f"run problems {problems}"
@@ -45,18 +46,18 @@ def test_the_coders_question_moves_to_asking(board, coder, monkeypatch):
     assert stored() == "working"
     fire(monkeypatch, "notification", message="Claude needs your permission")
     runs.flush()
-    assert board["blocks"].get("t_wait1") == 1
+    assert decisions.wait(CARD)["detail"] == "Claude needs your permission"
     assert stored() == "asking"
 
 
-def test_the_coders_question_keeps_its_questions_on_the_wait_card(board, coder):
+def test_the_coders_question_keeps_its_questions_on_the_wait(board, coder):
     runs.flush()  # adopt: working
     runs.enqueue(CARD, "notification", "The agent asks you.",
                  ask=[{"question": "Which table?", "options": [{"label": "orders", "description": "The orders table."}]}])
     runs.drain(CARD)
     assert stored() == "asking"
-    body = board["bodies"]["t_wait1"]
-    assert "## Which table?" in body and "- orders: The orders table." in body
+    [question] = decisions.wait(CARD)["ask"]
+    assert question == {"question": "Which table?", "options": [{"label": "orders", "description": "The orders table."}]}
 
 
 def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revising(board, coder, monkeypatch):
@@ -90,8 +91,8 @@ def test_a_prompt_after_the_session_ended_leaves_the_run_asking(board, coder, mo
     runs.flush()  # adopt: working
     fire(monkeypatch, "session-end")
     runs.drain(CARD)
-    assert stored() == "asking" and board["cards"][CARD] == "blocked"
-    # The hook drops a prompt with no wait card open and nothing queued; a prompt queued behind another event is kept
+    assert stored() == "asking" and states.blocked(CARD)["kind"] == "needs_input"
+    # The hook drops a prompt with no wait open and nothing queued; a prompt queued behind another event is kept
     runs.enqueue(CARD, "prompt", "the human typed to the agent")
-    runs.drain(CARD)  # the blocked run card still asks, and no wait card was open: nothing moves
-    assert stored() == "asking" and board["cards"][CARD] == "blocked"
+    runs.drain(CARD)  # the blocked run still asks, and no wait was open: nothing moves
+    assert stored() == "asking" and states.blocked(CARD)["kind"] == "needs_input"

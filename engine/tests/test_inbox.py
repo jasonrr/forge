@@ -36,8 +36,19 @@ def build():
 def card(key, status="ready"):
     made = json.loads(files_backend.call(config.settings["board"], ["create", "--idempotency-key", key, "--json", "--", key]))
     if status != "ready":
-        files_backend.call(config.settings["board"], ["complete", made["id"], "--summary", "s"])
+        left(made, status)
     return made
+
+
+def left(made, status, text=None, kind=None):
+    """The card's file as an older muster left it, with its last comment: no verb of the board writes this now."""
+    rec = files_backend.load(config.settings["board"], made["id"])
+    rec.update(status=status, block_kind=kind, events=rec["events"] + 1)
+    if kind:
+        rec["kinds_blocked"].append(kind)
+    if text is not None:
+        rec["comments"].append({"body": text, "created_at": int(time.time())})
+    files_backend.save(config.settings["board"], rec)
 
 
 def test_a_question_is_listed_and_answered_by_choice(home, capsys):
@@ -198,7 +209,7 @@ def test_a_closed_run_is_still_a_review_until_a_request_exists(home, capsys):
     assert [(r["kind"], r["run_card"]) for r in reviews] == [("build", made["id"])]
 
 
-def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys):
+def test_a_design_needed_record_is_listed_until_a_run_takes_its_card(home, capsys):
     made = card("design-needed:t_1", "done")
     core.save_json(core.intake_dir() / "t_1" / "needed.json",
                    {"card": "t_1", "repo": "o/r", "issue": 7, "title": "Add a page", "event": 1, "cue": made["id"]})
@@ -267,6 +278,16 @@ def test_card_shows_a_card(home, capsys):
     made = card("k")
     code, out, _ = run(capsys, "card", "show", made["id"], "--json")
     assert code == 0 and json.loads(out)["task"]["id"] == made["id"]
+
+
+@pytest.mark.parametrize("argv", [("comment", "{}", "text"), ("complete", "{}", "--summary", "s"), ("block", "{}", "why"),
+                                  ("unblock", "{}")], ids=lambda argv: argv[0])
+def test_card_refuses_every_other_verb_and_writes_nothing(home, capsys, argv):
+    made = card("k")
+    before = files_backend.load(config.settings["board"], made["id"])
+    code, out, err = run(capsys, "card", *(a.format(made["id"]) for a in argv))
+    assert code == 1 and out == "" and "invalid choice" in err
+    assert files_backend.load(config.settings["board"], made["id"]) == before
 
 
 def test_display_hides_a_secret():
@@ -427,11 +448,11 @@ def test_a_finished_debugger_run_is_not_a_build_to_review(home):
 
 def test_a_blocked_run_is_one_row_from_its_record(home, capsys):
     made = card("run")
-    files_backend.call(config.settings["board"], ["block", made["id"], "x", "--kind", "capability"])
+    left(made, "blocked", "x", "capability")
     stored.make(made["id"], {"title": "Run T"}, "working")
     stored.block(made["id"], "capability", "no window")
     other = card("plain")  # a blocked card that is no run: not listed
-    files_backend.call(config.settings["board"], ["block", other["id"], "stuck"])
+    left(other, "blocked", "stuck")
     rows = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert [(r["card"], r["title"], r["block_kind"], r["reason"]) for r in rows] == [
         (made["id"], "Run T", "capability", "no window")]
@@ -445,33 +466,6 @@ def test_a_second_review_of_a_commit_is_listed_until_its_own_cycle_has_a_request
         {"kind": "build", "run_card": "t_1", "head": "abc123", "card": "t_1"}]
     decisions.create("build", "t_1", head="abc123", cycle=2)
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
-
-
-def test_end_reviews_archives_the_runs_review_cards_but_those_of_one_commit(home):
-    from muster import cards
-
-    keys = ("review:t_1:h1", "review:t_1:h1:2", "review:t_1:h2", "review:t_2:h2", "design:t_1:v1:h2", "review:t_1")
-    ids = {key: card(key, "done")["id"] for key in keys}
-
-    def left():
-        return {key for key, id_ in ids.items() if cards.status(id_) != "archived"}
-    cards.end_reviews("t_1", keep="h1")
-    assert left() == set(keys) - {"review:t_1:h2"}  # both cards of h1 stay: only the commit is compared
-    cards.end_reviews("t_1")
-    cards.end_reviews("t_1")  # safe to repeat
-    assert left() == {"review:t_2:h2", "design:t_1:v1:h2", "review:t_1"}
-
-
-def test_end_reviews_says_when_the_board_cannot_be_read(monkeypatch):
-    import sqlite3
-
-    from muster import cards, files_backend
-
-    def locked(board):
-        raise sqlite3.OperationalError("database is locked")
-    monkeypatch.setattr(files_backend, "cards", locked)
-    with pytest.raises(core.CommandError, match="database is locked"):
-        cards.end_reviews("t_1")
 
 
 def test_a_review_that_is_due_ends_when_the_run_is_merged_or_gone(home):
@@ -495,10 +489,11 @@ def test_the_review_effect_records_the_review_that_is_due(home):
     from muster import effects
 
     stored.make("t_1", {})
-    review = {"key": "review:t_1:h2", "title": "t", "body": "b", "text": "x"}
+    review = {"key": "review:t_1:h2", "title": "t", "body": "b", "text": "x"}  # a move an older muster saved: not read
     effects.EFFECTS["post_review"][1]("t_1", {"review": review, "due": {"head": "h2", "cycle": None}}, 1)
     assert json.loads((config.data_dir() / "runs" / "t_1" / "run.json").read_text())["review_due"] == {
         "head": "h2", "cycle": None}
+    assert files_backend.cards(config.settings["board"]) == []
 
 
 def cleanup_request():

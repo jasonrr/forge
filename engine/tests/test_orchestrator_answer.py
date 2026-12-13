@@ -11,6 +11,7 @@ import muster.orchestrator as orchestrator
 import muster.pipeline as pipeline
 import muster.progress as progress
 import muster.runs as runs
+import muster.states as states
 from tests import steps
 from tests.test_orchestrator_hold import (  # noqa: F401
     CHOICES,
@@ -361,14 +362,11 @@ def test_the_orchestrator_s_skip_stop_and_retry_are_not_the_human_s(auto, monkey
     assert "skipped by the human" not in pipeline.checklist(state(auto)["tasks"])
 
 
-def test_the_orchestrator_s_stop_is_not_called_the_human_s(auto, monkeypatch):
-    seen = []
-    real = pipeline.core.kanban
-    monkeypatch.setattr(pipeline.core, "kanban", lambda *a, **kw: (seen.append(a), real(*a, **kw))[1])
+def test_the_orchestrator_s_stop_is_not_called_the_human_s(auto):
     stopped(auto)
     answers(auto, 1, choice="Stop the pipeline")
     advance(auto)
-    [text] = [a[-1] for a in seen if a[:1] == ("block",)]
+    text = states.blocked(auto["card"])["text"]
     assert "stopped by the run's orchestrator" in text and "by the human" not in text
 
 

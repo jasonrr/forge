@@ -10,7 +10,6 @@ from pathlib import Path
 
 from . import (
     adhoc,
-    cards,
     config,
     core,
     decisions,
@@ -29,7 +28,7 @@ from . import (
 
 LOOK = 300  # s between two looks at one run's pull request
 PATIENCE = 3600  # s a conflict waits for a cause that is not a running agent before the human is told (tell)
-CANNOT = "Muster is stuck on the merge conflicts of "  # opens its wait card's text (tell)
+CANNOT = "Muster is stuck on the merge conflicts of "  # opens its wait's text (tell)
 GONE = "This question no longer matters: the pull request moved on, or you left it open."
 
 
@@ -48,7 +47,7 @@ def notice(run):
     head = pr["headRefOid"]
     name = f"chore/merge-pr-{decisions.pr_number(pr['url'])}-{head[:12]}"  # one per head: what makes the run unique
     if adhoc.branch_holder(run["repo"], name):
-        return  # its landing may wait, with a card that says so (land)
+        return  # its landing may take time: the run's wait says so (land)
     if pr["isDraft"] or pr["mergeable"] == "MERGEABLE" or left_open(card, head):
         return tell(run)
     if pr["mergeable"] != "CONFLICTING" or states.standing(card) != "ended":  # gone: the human ended this run
@@ -100,7 +99,7 @@ def start(run, pr, name):
         if not adhoc.branch_holder(run["repo"], name):
             core.run([*git, "update-ref", "-d", f"refs/heads/{name}"])
             raise
-        runs.log(f"{run['card']} conflicts: {error}")  # its own card is blocked and has told the human
+        runs.log(f"{run['card']} conflicts: {error}")  # its own run is blocked, and its row says why
 
 
 def left_open(card, head):
@@ -209,16 +208,8 @@ def land(run, state):
         decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle,
                               "Its merge conflicts are resolved.")
     except core.LaunchError as error:  # the finished run's lock is busy: the next flush lands again, an up-to-date push
-        runs.log(f"{run['card']} conflicts: no review card yet: {error}")
+        runs.log(f"{run['card']} conflicts: no review due yet: {error}")
         return
-    # The review card is for the coordinator agent. This one is for the human, who may have no agent there.
-    pr = progress.pr_name(lands["pr"])
-    cards.post(
-        cards.TELL, lands["card"], f"landed:{lands['card']}:{state['merge']}",
-        f"{decisions.short(finished)}: {pr} can merge again",
-        f"Merge conflicts resolved. run card {lands['card']} | {lands['pr']}\n{core.PROVENANCE}",
-        f"✅ {pr} can merge again: its conflicts with {run['base']} are resolved. Read the new version before you merge "
-        f"it. {lands['pr']}")
     end(run, state, landed=True)
 
 

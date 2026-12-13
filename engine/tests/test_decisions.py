@@ -5,7 +5,7 @@ import threading
 
 import pytest
 
-from muster import config, core, decisions, events, launcher, progress, runs
+from muster import config, core, decisions, events, launcher, progress, runs, states
 
 
 def test_create_and_load():
@@ -143,32 +143,8 @@ class World:
         self.merges_anyway = False
         self.merge_lag = 0  # readbacks that still show OPEN after the merge call
         self.lagging = None
-        self.cards, self.keys, self.blocks = {}, {}, {}  # the board, as Hermes keeps it
-        self.kanban_error = None
-
-    def kanban(self, argv):
-        """`hermes kanban` create (by idempotency key), show and block, as Hermes answers them."""
-        verb = argv[4]
-        if self.kanban_error:
-            raise self.kanban_error
-        if verb == "create":
-            key = argv[argv.index("--idempotency-key") + 1]
-            card = self.keys.setdefault(key, f"t_act{len(self.keys) + 1}")
-            self.cards.setdefault(card, {"status": "ready", "body": argv[argv.index("--body") + 1], "title": argv[-1]})
-            return json.dumps({"id": card, "status": self.cards[card]["status"]})
-        if verb == "show":
-            return json.dumps({"task": {"id": argv[5], "status": self.cards[argv[5]]["status"]}, "comments": []})
-        if verb == "block":
-            card = argv[7]
-            assert self.cards[card]["status"] == "ready"
-            self.cards[card].update(status="blocked", reason=argv[8])
-            self.blocks[card] = self.blocks.get(card, 0) + 1
-            return ""
-        raise AssertionError(argv)
 
     def run(self, argv, env=None, timeout=300):
-        if argv[:4] == ["hermes", "kanban", "--board", config.settings["board"]]:
-            return self.kanban(argv)
         self.calls.append((argv, env))
         if argv[0] == "gh" and self.gh_missing:
             raise FileNotFoundError(2, "No such file or directory: 'gh'")
@@ -465,7 +441,7 @@ def test_merge_revalidates_then_squash_merges_pinned_to_the_head_with_the_humans
     rid = build(world, {"action": "merge"})
     decisions.execute(rid, "boot1")
     assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Activation unknown: no reviewed handoff "
-                                   "matches this merge; see the Activate card."))  # this request predates --activation
+                                   "matches this merge; see its activation row under blocked."))  # this request predates --activation
     kinds = [a[2] for a, _ in world.calls]
     assert kinds == ["view", "merge", "view"]
     assert world.merge_calls() == [["gh", "pr", "merge", URL, "--squash", "--match-head-commit", HEAD]]
@@ -999,75 +975,92 @@ def executing(world, action, boot="old", **fields):
 
 def test_recover_a_merge_that_landed(world):
     world.pr.update(state="MERGED", mergeCommit={"oid": "c" * 40})
+    run_record()
     req = executing(world, "merge")
     decisions.recover(req)
     assert state(req["id"]) == ("done", decisions.merged(req, *decisions.activate(req, HEAD, "acme/app"), HEAD))
-    assert world.merge_calls() == [] and len(world.cards) == 1
+    assert world.merge_calls() == [] and activation()["head"] == HEAD
 
 
-# -- the activation handoff: one Activate card per merged head, whoever saw the merge ---------------------------
+# -- the activation handoff: one activation record per merged head, whoever saw the merge ------------------------
 
 STEPS = "Merge triggers: nothing.\nSteps:\n1. hermes plugins update muster\n2. hermes gateway restart\nVerify live: …"
 
 
+def run_record():
+    """A run.json for t_1 with no stored state: the handoff's record goes into it."""
+    core.save_json(runs.run_dir("t_1") / "run.json", {"card": "t_1"})
+
+
 def launched_run():
+    run_record()
     progress.touch("t_1", "launched", "{}")  # the run's activity directory, where the handoff's evidence goes
 
 
-def test_a_merge_with_steps_opens_one_blocked_activate_card(world):
+def activation():
+    return runs.load("t_1").get("activation")
+
+
+def activation_reason():
+    return decisions.activation_reason(activation())
+
+
+def test_a_merge_with_steps_records_the_activation(world):
     launched_run()
     rid = build(world, {"action": "merge"}, activation=STEPS)
     decisions.execute(rid, "boot1")
     assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Activation not verified: its steps and "
-                                   "check are on the Activate card."))
-    [(card, rec)] = world.cards.items()
-    assert world.keys == {f"muster-activate:t_1:{HEAD}": card}
-    assert rec["status"] == "blocked" and rec["reason"] == f"Merged; activation not verified.\n{URL}\n" + STEPS
-    assert URL in rec["reason"].splitlines()  # the alert shows only the block reason, so the link must be in it
-    assert rec["title"] == "Activate · T (PR #9)" and URL in rec["body"]
-    assert (progress.activity("t_1") / "activation").read_text() == f"steps {card}"
+                                   "check are in its activation row under blocked."))
+    act = activation()
+    assert (act["kind"], act["head"], act["url"], act["title"]) == ("steps", HEAD, URL, "Activate · T (PR #9)")
+    assert activation_reason() == f"Merged; activation not verified.\n{URL}\n" + STEPS  # the row shows the link too
+    assert (progress.activity("t_1") / "activation").read_text() == "steps"
 
 
-def test_a_matching_none_opens_no_card_and_says_why(world):
+def test_a_matching_none_waits_for_nothing_and_says_why(world):
     launched_run()
     rid = build(world, {"action": "merge"}, activation="none: documentation only.")
     decisions.execute(rid)
-    assert state(rid)[1].endswith("Nothing to activate: documentation only.") and world.cards == {}
+    assert state(rid)[1].endswith("Nothing to activate: documentation only.")
+    assert (activation()["kind"], activation()["text"]) == ("none", "documentation only")
     assert (progress.activity("t_1") / "activation").read_text() == "none"
 
 
 @pytest.mark.parametrize("text", ["None of the steps but a restart.",
                                   "Merge triggers a deploy (deploy.yml).\nVerify live: gh run list --workflow deploy.yml"])
 def test_only_none_with_a_colon_is_nothing_and_a_deploy_on_merge_is_not_verified(world, text):
+    run_record()
     rid = build(world, {"action": "merge"}, activation=text)
     decisions.execute(rid)
-    [rec] = world.cards.values()
-    for shown in (state(rid)[1], rec["reason"]):
+    for shown in (state(rid)[1], activation_reason()):
         assert "activation not verified" in shown.lower() and "not active" not in shown.lower()
 
 
 def test_another_recommendation_for_the_merged_head_is_flagged(world):
+    run_record()
     rid = build(world, {"action": "merge"}, activation=STEPS, recommended="send-back")
     decisions.execute(rid)
-    [rec] = world.cards.values()
-    assert rec["reason"].startswith(f"Merged; activation not verified.\n{URL}\nCoordinator recommended send-back, "
-                                    "not merge")
+    assert activation_reason().startswith(f"Merged; activation not verified.\n{URL}\nCoordinator recommended "
+                                          "send-back, not merge")
 
 
 def test_the_handoff_is_idempotent_across_the_tap_its_recovery_and_a_replay(world):
     world.pr.update(state="MERGED", mergeCommit={"oid": "c" * 40})
     req = executing(world, "merge")
     decisions.update(req["id"], activation=STEPS)
-    for _ in range(2):
-        decisions.handoff("t_1", "acme/app", 9, HEAD)
+    run_record()
+    decisions.handoff("t_1", "acme/app", 9, HEAD)
+    first = activation()
+    decisions.handoff("t_1", "acme/app", 9, HEAD)
     decisions.recover(decisions.load(req["id"]))
-    assert len(world.cards) == 1 and list(world.blocks.values()) == [1]
+    assert first["kind"] == "steps" and activation() == first  # its time too: written once
 
 
-def test_another_head_merged_later_gets_its_own_card(world):
+def test_another_head_merged_later_gets_its_own_activation(world):
+    run_record()
     decisions.handoff("t_1", "acme/app", 9, HEAD)
     decisions.handoff("t_1", "acme/app", 9, "b" * 40)
-    assert len(world.cards) == 2
+    assert activation()["head"] == "b" * 40
 
 
 @pytest.mark.parametrize("empty", ["none:", "none:   ", "None: ."])
@@ -1077,11 +1070,11 @@ def test_none_without_a_reason_is_refused_before_anything_is_recorded(world, tmp
 
 
 def test_a_legacy_none_without_a_reason_is_activation_unknown_not_nothing(world):
+    run_record()
     rid = build(world, {"action": "merge"}, activation="none:")
     decisions.execute(rid)
     assert "Activation unknown" in state(rid)[1] and "Nothing to activate" not in state(rid)[1]
-    [rec] = world.cards.values()
-    assert rec["reason"].startswith("Activation unknown") and rec["reason"].count(URL) == 1
+    assert activation_reason().startswith("Activation unknown") and activation_reason().count(URL) == 1
 
 
 def merges_another_head_then_raises(world, monkeypatch):
@@ -1099,24 +1092,25 @@ def merges_another_head_then_raises(world, monkeypatch):
 
 def test_a_merge_of_another_head_never_uses_the_reviewed_heads_handoff_or_says_as_reviewed(world, monkeypatch):
     merges_another_head_then_raises(world, monkeypatch)
+    run_record()
     rid = build(world, {"action": "merge"}, activation="none: documentation only.", recommended="merge")
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "done" and "as reviewed" not in outcome and "not the reviewed commit" in outcome
     assert "Activation unknown" in outcome and "Nothing to activate" not in outcome
-    [(key, card)] = world.keys.items()
-    assert key == f"muster-activate:t_1:{'b' * 40}" and world.cards[card]["reason"].startswith("Activation unknown")
-    assert world.cards[card]["reason"].count(URL) == 1  # "unknown" names the link already; not added twice
+    assert activation()["head"] == "b" * 40 and activation_reason().startswith("Activation unknown")
+    assert activation_reason().count(URL) == 1  # "unknown" names the link already; not added twice
 
 
-def test_a_merge_read_back_without_a_head_opens_no_card_and_claims_no_commit(world):
+def test_a_merge_read_back_without_a_head_records_no_activation_and_claims_no_commit(world):
     world.pr.update(state="MERGED", headRefOid=None, mergeCommit={"oid": "c" * 40})
     req = executing(world, "merge")
     decisions.update(req["id"], activation="none: documentation only.")
+    run_record()
     decisions.recover(decisions.load(req["id"]))
     status, outcome = state(req["id"])
     assert status == "done" and "did not say which commit merged" in outcome and "Nothing to activate" not in outcome
-    assert "cleanup tries again" in outcome and world.cards == {}
+    assert "cleanup tries again" in outcome and activation() is None
 
 
 def test_a_recovered_merge_of_another_head_is_merged_not_failed(world):
@@ -1128,18 +1122,24 @@ def test_a_recovered_merge_of_another_head_is_merged_not_failed(world):
     assert status == "done" and "not the reviewed commit" in outcome and "Activation unknown" in outcome
 
 
+def handoff_fails(monkeypatch):
+    def busy(*a, **k):
+        raise launcher.LaunchFailure("busy", "a flush holds the run")
+    monkeypatch.setattr(decisions, "record_activation", busy)
+
+
 def test_a_recovered_merge_whose_request_lacks_a_run_and_an_unwritable_log_still_end_done(world, monkeypatch):
     world.pr.update(state="MERGED", mergeCommit={"oid": "c" * 40})
     req = executing(world, "merge")
     decisions.update(req["id"], run=None)
-    world.kanban_error = core.CommandError("hermes kanban: exit 1")
+    handoff_fails(monkeypatch)
     monkeypatch.setattr(core, "log", lambda *a: (_ for _ in ()).throw(OSError("read-only")))
     decisions.recover(decisions.load(req["id"]))
     assert state(req["id"])[0] == "done" and "Activation not verified" in state(req["id"])[1]
 
 
-def test_a_failed_handoff_never_fails_the_merge_that_landed(world):
-    world.kanban_error = core.LaunchError("the notify+wake subscription did not read back")
+def test_a_failed_handoff_never_fails_the_merge_that_landed(world, monkeypatch):
+    handoff_fails(monkeypatch)
     rid = build(world, {"action": "merge"}, activation=STEPS)
     decisions.execute(rid)
     status, outcome = state(rid)
@@ -1352,24 +1352,22 @@ def test_obsolete_reviews_an_outside_push_at_the_next_cycle(world, monkeypatch):
     assert cycles == [2]  # 1 + the delivered send-backs
 
 
-def test_obsolete_keeps_the_request_open_until_the_review_card_is_posted(world, monkeypatch):
-    from muster import cards
+def test_obsolete_keeps_the_request_open_until_the_review_is_recorded(world, monkeypatch):
+    real, tried = states.keep, []
 
-    posted = []
+    def keep(*a, **k):
+        tried.append(a)
+        if len(tried) == 1:
+            raise core.CommandError("the disk is full")
+        return real(*a, **k)
 
-    def post(purpose, run_card, key, *a, **k):
-        if not posted:
-            posted.append("refused")
-            raise core.CommandError("hermes kanban create: exit 1")
-        posted.append(key)
-        return "c_review", True
-
-    monkeypatch.setattr(cards, "post", post)
+    monkeypatch.setattr(states, "keep", keep)
+    run_record()
     world.pr.update(headRefOid="b" * 40)
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
-    assert decisions.obsolete(req) is None  # the card failed: kept open, the next check posts it
+    assert decisions.obsolete(req) is None  # not recorded: kept open, the next check records it
     assert decisions.obsolete(req).startswith("stale")
-    assert posted == ["refused", f"review:t_1:{'b' * 40}"]
+    assert len(tried) == 2 and runs.load("t_1")["review_due"] == {"head": "b" * 40, "cycle": None}
 
 
 def test_an_unreadable_pull_request_is_not_proof_it_is_obsolete(world):

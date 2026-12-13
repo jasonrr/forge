@@ -55,7 +55,7 @@ def ours(card, rec, file, now):
     a, launch, pr = track.answer(rec, now), rec["launch"], track.pr_of(card)
     last = track.newest(rec, track.sessions(card))
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
-            "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
+            "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": None,
             "multiplexer": None, "agent": last.get("agent"), "locked_in": False, "role": None, "state": a["state"],
             "text": a["text"], "step": None, "tasks": {"done": pr.get("done"), "total": pr["total"]} if (pr.get("total") or 0) > 0 else None,
             "pr": pr.get("url"), "title": rec.get("title") or "",
@@ -105,7 +105,7 @@ def entry(card, rec, file, now, waits, requests):
     if problem:
         text += f" · {problem}"
     return {"card": card, "repo": rec["repo"], "clone": launch.get("clone"), "branch": launch.get("branch"),
-            "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"),
+            "base": launch.get("base"), "worktree": rec.get("worktree") or launch.get("path"), "pane": rec.get("pane"),
             "multiplexer": launch.get("multiplexer") or "herdr", "agent": core.kind_of(launch),
             "locked_in": bool(rec.get("pipeline") or rec.get("role")),  # false only for the old builder
             "role": None if rec.get("pipeline") else rec.get("role"), "state": key.split(":", 1)[0], "text": text,

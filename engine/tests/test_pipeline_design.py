@@ -35,7 +35,7 @@ from tests.test_pipeline_loop import (
 from tests.test_pipeline_runs import args
 from tests.test_pipeline_text import read_bounded
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import block_text, board, calls, clone  # noqa: F401 - fixtures
+from tests.test_runs import board, calls, clone  # noqa: F401 - fixtures
 
 NAME = "2026-11-28-x.md"
 DESIGN = "# Design X\n\nBuild part one and part two.\n"
@@ -573,9 +573,9 @@ def test_skip_at_the_plan_ends_as_stop(dz):
     answer(dz, "Skip")
     advance(dz)
     assert state(dz)["step"] == "stopped" and dz["commits"] == [] and "discard" not in dz["calls"]
-    assert dz["board"]["cards"][dz["card"]] == "blocked"
+    assert states.blocked(dz["card"])["kind"] == "needs_input"
     saved = runs.run_dir(dz["card"]) / "design.md"
-    assert block_text(dz["board"], dz["card"]).endswith(f"No pull request was opened. The design is saved in {saved}.")
+    assert states.blocked(dz["card"])["text"].endswith(f"No pull request was opened. The design is saved in {saved}.")
 
 
 def stuck_in_plan_review(p):
@@ -600,8 +600,8 @@ def test_skip_at_the_plan_review_commits_the_plan_and_runs_the_tasks_to_a_draft(
     assert state(dz)["step"] == "branch-review"
     reviewed(dz, (), (), ())
     advance(dz)
-    assert dz["board"]["cards"][dz["card"]] == "blocked" and state(dz)["step"] == "finished"
-    assert "with the plan review skipped, so the pull request stays a draft" in block_text(dz["board"], dz["card"])
+    assert states.blocked(dz["card"])["kind"] == "needs_input" and state(dz)["step"] == "finished"
+    assert "with the plan review skipped, so the pull request stays a draft" in states.blocked(dz["card"])["text"]
 
 
 def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, monkeypatch):

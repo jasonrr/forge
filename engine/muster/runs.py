@@ -1,5 +1,5 @@
 """runs: every run's directory and its durable event delivery. A pane's
-hook saves each event to the run's outbox before any kanban call (enqueue), drain() delivers the queue in
+hook saves each event to the run's outbox before it is delivered (enqueue), drain() delivers the queue in
 order under the run's lock, and the flush cron retries what a hook could not deliver. What a run's event means is
 muster.adhoc (deliver, reconcile).
 
@@ -97,12 +97,12 @@ def create(card, run):
 
 
 def enqueue(card, event, detail, **extra):
-    """Save one event before any kanban call, so a failed or killed delivery is tried again. Returns its path."""
+    """Save one event before it is delivered, so a failed or killed delivery is tried again. Returns its path."""
     if not (run_dir(card) / "run.json").is_file():
         raise core.LaunchError(f"no run {card}")
     ns = time.time_ns()
     path = run_dir(card) / "outbox" / f"{ns}-{event}.json"
-    # The key is fixed here, so a redelivery finds the wait card the first attempt made.
+    # The key is fixed here, so a redelivery finds the wait the first attempt made.
     core.save_json(path, {"event": event, "detail": detail, "key": f"{card}:wait:{ns}", "at": int(time.time()),
                           **extra})
     return path
@@ -220,12 +220,12 @@ def closed(card):
 def multiplexer_block(card, agent, flagged, flag):
     """A block no hook reported (a logged-out agent runs none, #96): the multiplexer's word opens a wait with its reason,
     and closes it once the multiplexer shows the agent past it. `flagged` is the run record's multiplexer_blocked, saved by
-    flag(value): "seen" after one flush showed the block, True once this check opened its card.
+    flag(value): "seen" after one flush showed the block, True once this check opened its wait.
 
-    - The card opens on the second consecutive sighting: a hook one flush late opens its own, with its questions.
+    - The wait opens on the second consecutive sighting: a hook one flush late opens its own, with its questions.
     - A wait a hook opened is the hook's: not reported twice, never closed here.
     - Only a positive reading (working, or ready) ends the block: a gone pane or an unknown status is no news, and
-      while the multiplexer still shows the block no second card opens, even after the human closed the first.
+      while the multiplexer still shows the block no second wait opens, even after the human closed the first.
     The caller has checked that nothing is queued."""
     from . import adhoc, decisions  # lazy: adhoc imports runs at the top of the module
 
@@ -237,7 +237,7 @@ def multiplexer_block(card, agent, flagged, flag):
                 enqueue(card, "prompt", "the multiplexer shows the agent past its block")  # its delivery closes it
             flag(False)
     elif status == "blocked" and not wait and flagged == "seen":
-        flag(True)  # first: a crash before the enqueue leaves no card, and a positive reading clears the key
+        flag(True)  # first: a crash before the enqueue leaves no wait, and a positive reading clears the key
         reason = agent.get("reason") and core.display(adhoc.said(agent["reason"])).rstrip(".")
         enqueue(card, "notification", f"The agent is blocked: {reason}." if reason
                 else "The agent is waiting on a dialog.", opened="pane")
@@ -317,7 +317,7 @@ def flush(args=None):
                     except ERRORS as error:
                         log(f"{card} blocked answer: {error}")
                 if load(card).get("closed") and not pending(card):
-                    # A revision whose stop made no review card, or that stopped unfinished. A pull request that conflicts.
+                    # A revision whose stop made no review due, or that stopped unfinished. A pull request that conflicts.
                     for look in (adhoc.revised, conflicts.notice):
                         try:
                             look(load(card))

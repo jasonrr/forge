@@ -135,7 +135,7 @@ def no_checks_on_status(monkeypatch):
 
 @pytest.fixture(autouse=True)
 def state_problems(monkeypatch, request):
-    """No test gets a notice card from the state sweep: what it would tell lands in the list this yields."""
+    """No test is told a problem by the state sweep: what it would tell lands in the list this yields."""
     from muster import states
 
     told = []

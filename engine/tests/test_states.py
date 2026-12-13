@@ -368,19 +368,16 @@ def differences(cid):
     return [p for p in states.record(cid).get("problems") or [] if p["kind"] == "differs"]
 
 
-def test_a_difference_is_told_once_even_after_the_card_is_archived(home, real_notify):
+def test_a_difference_is_told_once_and_makes_no_card(home, real_notify):
     cid = mixed()
     now = changed(cid) + 121
     states.sweep(now)
-    [one], [told] = notices(), differences(cid)
-    assert one["key"] == told["key"] == f"state:{cid}:differs" and one["status"] == "done"
-    assert "Stored recommended, and the records do not fit it" in told["text"] and told["text"] in one["body"]
+    [told] = differences(cid)
+    assert told["key"] == f"state:{cid}:differs"
+    assert "Stored recommended, and the records do not fit it" in told["text"]
     assert f"recover {cid} --state <name>" in told["text"]
     states.sweep(now)
-    assert len(notices()) == 1
-    core.kanban("archive", one["id"])
-    states.sweep(now)
-    assert len(notices()) == len(differences(cid)) == 1 and states.told(cid) == {f"state:{cid}:differs"}
+    assert differences(cid) == [told] and states.told(cid) == {f"state:{cid}:differs"} and notices() == []
 
 
 def test_a_difference_inside_the_settle_time_is_not_told(home, state_problems):
@@ -397,11 +394,14 @@ def test_a_stuck_working_run_is_told_when_no_agent_works(home, state_problems, m
     assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "working", "stuck")]
 
 
-def test_the_stuck_card_key_holds_the_state(home, real_notify, monkeypatch):
+def test_a_stuck_state_is_told_once_by_its_key_and_makes_no_card(home, real_notify, monkeypatch):
     cid = piped()
     monkeypatch.setattr(states, "live", lambda *a: False)
-    states.sweep(changed(cid) + 901)
-    assert [c["key"] for c in notices()] == [f"state:{cid}:stuck:working"]
+    now = changed(cid) + 901
+    states.sweep(now)
+    states.sweep(now)
+    assert notices() == [] and states.key(cid, "working", "stuck") in states.told(cid)
+    assert states.told_path(cid).read_text() == f"state:{cid}:stuck:working\n"
 
 
 def test_a_working_agent_is_not_stuck(home, state_problems, monkeypatch):

@@ -16,7 +16,7 @@ FACTS = {
     "kind": ("P", "R", "C", "D"),  # a plan, design or bug run; a role run; a conflict run; a debugger run after Not live
     "launched": ("yes", "no"),
     "step": ("none", "work", "build", "finished", "stopped", "left"),  # none: a role run has no pipeline step
-    "ask": ("no", "human", "agent"),  # an open question or wait card of the run, and who holds it
+    "ask": ("no", "human", "agent"),  # an open question or wait of the run, and who holds it
     "build": ("none", "open", "waiting", "executing", "merged", "queued", "left-open", "sent-back", "ended"),
     # ^ its newest build request; waiting: at yolo the merge is chosen and waits for GitHub's checks
     "revising": ("yes", "no"),  # a send-back reached the agent and no review of a new head followed
@@ -46,7 +46,7 @@ STATES = [
     row("asking", "human", None,
         {"launched": ("yes",), "step": ("none", "work"), "ask": ("human", "agent"), **FRESH},
         {"kind": ("R",), "launched": ("yes",), "step": ("none",), **FRESH},
-        # a role that revises after a send back and ends blocked: a wait card asks the human
+        # a role that revises after a send back and ends blocked: a wait asks the human
         {"step": AFTER, "build": NO_BUILD, "revising": ("yes",), "ask": ("human", "agent"),
          "change": ("none",)}),
     row("stopped", None, None, {"kind": PIPE, "step": ("stopped",),
@@ -84,32 +84,32 @@ MERGED_OUTSIDE = ("The pull request was merged outside muster (states.outside re
 # refuses it and records a run problem. Each row has a walk in tests/test_state_walk.py.
 MOVES = [
     ("launching", "working", "The brief reached the agent. After: launched is saved."),
-    ("launching", "launch-failed", "The launch raised. After: the run card is blocked, kind capability."),
-    ("launch-failed", "working", "The human ran recover. After: the session started, launched is saved, and the run card "
-                                 "is unblocked. The run is never seen in launching again."),
+    ("launching", "launch-failed", "The launch raised. After: run.json blocked is set, kind capability."),
+    ("launch-failed", "working", "The human ran recover. After: the session started, launched is saved, and run.json "
+                                 "blocked is cleared. The run is never seen in launching again."),
     ("working", "working", "The step's own check passed. After: the next step's sessions are recorded before they start."),
     ("working", "asking", "A stop with its code, a blocked note, or an idle role run. After: the question, request and "
-                          "wait card all exist."),
-    ("working", "finished", "The last step passed, the pull request is ready and read back, the run card is done. "
-                            "After: verdict.head is the pull request's head."),
+                          "wait all exist."),
+    ("working", "finished", "The last step passed, the pull request is ready and read back, and run.json blocked "
+                            "is cleared. After: verdict.head is the pull request's head."),
     ("working", "finished-skipped", "As finished, with a task or review skipped. After: the pull request is a draft "
-                                    "and the run card is blocked."),
+                                    "and run.json blocked is set."),
     ("working", "deciding-merge", "The mode is yolo and the verdict is clean."),
     ("working", "gone", "A conflict run only: it pushed its merge, or the pull request moved on."),
     ("asking", "working", "The answer is Retry, Skip or the human's own words. After: the request is done, the wait "
-                          "card is archived, and request, why, code and decision are cleared."),
+                          "is closed, and request, why, code and decision are cleared."),
     ("asking", "stopped", "The answer is Stop. After: sessions are closed."),
     ("asking", "recorded", "Root cause question, answer Record it (issue #385). After: the root cause is on the run's "
                            "issue, or on a new issue."),
     ("asking", "dismissed", "Root cause question, answer Dismiss it (issue #385; the code's Leave it). After: nothing "
                             "is built and nothing is recorded."),
     ("launching", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
-    ("working", "stopped", "The human stops the run (issue #386). After: sessions are closed, the run card is blocked, "
+    ("working", "stopped", "The human stops the run (issue #386). After: sessions are closed, run.json blocked is set, "
                            "a pull request stays a draft, the work so far is kept."),
     ("deciding-merge", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
     ("deciding-merge", "merging", "The run's own agent chose to merge."),
-    ("deciding-merge", "finished", "The run's own agent gave the choice to the human. After: the run card is done."),
-    ("deciding-merge", "revising", "At yolo the run's own agent sent it back, and the send-back reached the agent. After: the run card is done and the revision is due, with no review touch."),
+    ("deciding-merge", "finished", "The run's own agent gave the choice to the human. After: run.json blocked is cleared."),
+    ("deciding-merge", "revising", "At yolo the run's own agent sent it back, and the send-back reached the agent. After: run.json blocked is cleared and the revision is due, with no review touch."),
     ("finished", "recommended", "recommend passed its refusal checks: the pull request is open, not a draft, at the "
                                 "reviewed head."),
     ("finished", "revising", "A send-back retried after its first delivery failed reached the agent. After: the feedback request is done and the revision is due."),
@@ -117,18 +117,18 @@ MOVES = [
     ("recommended", "merging", "A Merge tap, or the merge rule. The refusal checks run again; GitHub says it can merge."),
     ("recommended", "revising", "A Send back tap. After: the feedback reached the agent."),
     ("recommended", "finished", "The pull request's head moved from outside, or the human answered Leave open. After: "
-                                "the old request is stale and, for a moved head, a new review card exists (issue #377)."),
+                                "the old request is stale and, for a moved head, a review is due for the new head (issue #377)."),
     ("revising", "finished", "The worktree's head differs from the reviewed head and Verify passes. After: a review "
-                             "card for the new head."),
+                             "is due for the new head."),
     ("revising", "finished", "The agent was nudged once and stopped again with no new commit, at the head sent back: it "
-                             "judged nothing needs to change. After: a review card for that same head, and no revision "
-                             "is due."),
+                             "judged nothing needs to change. After: a review is due for that same head, and no "
+                             "revision is due."),
     ("revising", "asking", "The role ended its turn with a blocked note, or a stalled revision's nudge was not delivered "
-                           "and adhoc.stalled opened a wait card."),
+                           "and adhoc.stalled opened a wait."),
     ("asking", "revising", "The human answered a role that asked during a revision, and the agent goes on with the "
-                           "revision. After: the note's wait card is closed."),
-    ("merging", "merged", "GitHub says merged, read back. After: the request is done; the Activate card exists when "
-                          "the change needs activation."),
+                           "revision. After: the note's wait is closed."),
+    ("merging", "merged", "GitHub says merged, read back. After: the request is done; run.json activation is recorded "
+                          "when the change needs activation."),
     ("merging", "recommended", "GitHub refused, or its answer could not be read. After: a new open build request "
                                "exists, for a human tap as for the rule (issue #378)."),
     ("merging", "finished", "A Merge tap its refusal check stopped (the pull request closed, its head moved, a draft), or a recover that cannot read GitHub. After: the build request failed, and no fresh card follows."),
@@ -154,7 +154,7 @@ MOVES = [
     ("stopped", "gone", "The cleanup pass's own rules."),
     ("recorded", "gone", "The cleanup pass's own rules."),
     ("dismissed", "gone", "The cleanup pass's own rules."),
-    ("any", "gone", "The human archived the run card by hand, or answered Stop the run to a blocked coder's question. A live session after that is a problem."),
+    ("any", "gone", "The human archived the run (muster archive), or answered Stop the run to a blocked coder's question. A live session after that is a problem."),
 ]
 
 WORDS = {"kind": "kind", "launched": "launched", "step": "pipeline step", "ask": "open question",
@@ -490,7 +490,7 @@ SETTLE = 120  # s a stored state must be old before a difference is told: taps a
 
 
 def key(card, state, problem):
-    """The notice card's idempotency key."""
+    """The key of a told problem, one line of told()."""
     return f"state:{card}:{problem}" + (f":{state}" if problem == "stuck" else "")
 
 
@@ -501,8 +501,8 @@ def told_path(card):
 
 
 def told(card):
-    """The keys already told for this run. A notice card the human archives is not found again by its key, so this file
-    stops the same problem posting a new card each minute. It is the only thing this feature stores."""
+    """The keys of the problems already told for this run, once each: status shows the line of a stuck state from then
+    on (status.entry), and check() keeps a told row without asking for its age or its agent again."""
     try:
         return set(told_path(card).read_text().split("\n")) - {""}
     except (OSError, ValueError):  # missing, a directory, or not UTF-8: one bad file must not fail every check
@@ -568,10 +568,9 @@ def check(card, now, requests=None, confirm=True):
 
 
 def notify(card, run, state, problem, facts, age):
-    """Post the notice card for a problem, once: the key is kept in told(). Never raises."""
+    """Tell a problem once: a run problem is recorded in run.json "problems"; a stuck state's key goes into told(), and
+    from then on status shows its line. Never raises."""
     try:
-        from . import cards, core  # lazy: see told_path
-
         who = f"{run['repo'].split('/')[-1]} · {run.get('branch') or card}" if run and run.get("repo") else card
         title, line = {
             "differs": (f"{who}: the run's records do not fit its stored state",
@@ -584,17 +583,14 @@ def notify(card, run, state, problem, facts, age):
                            "The run is archived and an agent of it still works. Close its terminal."),
         }[problem]
         k = key(card, state, problem)
-        if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows it where the notice card reaches no one
+        if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows its row
             text = f"{title}. {line}"
             if problem == "differs" and any(p["kind"] == problem and p["text"] != text for p in record(card).get("problems") or []):
                 clear(card, problem)  # the stored name changed and the records still do not fit: one row, the newer
             return record_problem(card, problem, text, key=k)
         if k in told(card):
             return
-        worktree = (run or {}).get("worktree") or "none"
-        cards.post(cards.TELL, card, k, title, f"{line}\nrun card {card}\nworktree {worktree}\n{core.PROVENANCE}",
-                   line[:200])
-        with open(told_path(card), "a") as out:
+        with open(told_path(card), "a") as out:  # status shows the line of a told problem (status.entry)
             out.write(k + "\n")
     except Exception as error:  # noqa: BLE001 - telling never stops a flush
         with contextlib.suppress(Exception):
@@ -621,7 +617,7 @@ def quiet(card, got, now):
 
 
 def quiet_text(last):
-    """The quiet row's text. It names no age, so the same quiet spell keeps one row and one notice card."""
+    """The quiet row's text. It names no age, so the same quiet spell keeps one row."""
     from . import progress  # lazy: see told_path
 
     return (f"working, but no tool event, turn end or prompt since {progress.hm(last)} "
@@ -650,7 +646,7 @@ def sweep(now=None):
                     clear(directory.name, kind)
             last = quiet(directory.name, got, now)
             if last is not None:  # a row, apart from check(): live() and the heartbeat must not hide it
-                # the stuck notice's key: one hang is one card, whichever of the two is told first
+                # the stuck problem's key: one hang is told once, whichever of the two is first
                 problem(directory.name, "quiet", quiet_text(last), key=key(directory.name, "working", "stuck"))
             elif any(p["kind"] == "quiet" for p in record(directory.name).get("problems") or []):
                 clear(directory.name, "quiet")  # an event came, or the run left working: its row ends
@@ -698,7 +694,7 @@ def start(card, run):
             "state": {"name": "launching", "since": time.time(), "count": 0, "next": None}}
 
 
-ENDS_REVIEWS = ("merged", "gone")  # a move to one of these ends every review card of the run: nothing is left to review (#434)
+ENDS_REVIEWS = ("merged", "gone")  # a move to one of these ends the review that is due: nothing is left to review (#434)
 
 
 def legal(name, to):
@@ -831,7 +827,7 @@ def failed(card, what, error, todo, tries=TRIES, path=None):
                 found = record(card).get("problems") or []
                 old = [p for p in found if p["kind"] == "failing" and p["text"].startswith(f"{what} ")]
                 if not any(p["text"] == text for p in old):
-                    if old:  # the same failure with a new error text: one row and one notice card, the text replaced
+                    if old:  # the same failure with a new error text: one row, the text replaced
                         save_record(card, "problems", [
                             {**p, "text": text, "key": p.get("key") or f"problem:failing:{p['text']}"} if p is old[0] else p
                             for p in found])
@@ -873,8 +869,8 @@ def worked(card, what):
 
 
 def problem(card, kind, text, redo=None, key=None):
-    """Record a run problem once in run.json's problems and tell the human with one notice card. Never raises after the
-    record: status shows the record wherever no notice card reaches anyone (#392)."""
+    """Record a run problem once in run.json's problems, and its key in told() (status reads both, #392). Never raises
+    after the record."""
     assert kind in PROBLEMS, kind
     with lock(card):
         found = record(card).get("problems") or []
@@ -884,12 +880,9 @@ def problem(card, kind, text, redo=None, key=None):
             save_record(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
                                                     **({"redo": redo} if redo else {}), **({"key": key} if key else {})}])
         elif (mine.get("key") or k) in told(card):
-            return  # recorded and told; a recorded row whose notice card failed is posted again
+            return  # recorded and told; the key of a recorded row that could not be written is written again
     try:
-        from . import cards  # lazy: see told_path
-
         if k not in told(card):
-            cards.post(cards.TELL, card, k, f"Run {card}: {kind}", f"{text}\nrun card {card}", text[:200])
             with open(told_path(card), "a") as out:
                 out.write(k + "\n")
     except Exception as error:  # noqa: BLE001 - the record is kept; telling never stops a move

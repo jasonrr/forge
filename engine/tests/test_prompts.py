@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import adhoc, cleanup, config, decisions, launcher, pipeline, runs
+from muster import adhoc, config, decisions, launcher, pipeline, runs
 
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
@@ -34,8 +34,6 @@ def render(monkeypatch):
     out["launch-envelope"] = launcher.startup_prompt(NASTY + launcher.reuse_note({"commits": 2, "uncommitted": "3{x}"}))
     req = {"origin": None, "id": "r{1}$q", "cycle": 2, "pr": "https://github.com/o/r/pull/1?$a={b}"}
     out["revision-ad-hoc"] = decisions.wire_text({**req, "origin": "o`r`"}, {"kind": "adhoc"}, NASTY)
-    out["design-needed-cue"] = config.prompt("design-needed-cue", repo="o/r{x}$y", number=7)
-    out["cleanup-warning-cue"] = cleanup.ASK_LINE
     return out
 
 
@@ -119,4 +117,4 @@ def test_no_standard_or_role_prompt_uses_a_word_the_design_bans():
 
 def test_a_placeholder_without_a_value_raises():
     with pytest.raises(KeyError):
-        config.prompt("design-needed-cue")
+        config.prompt("revision-nudge")

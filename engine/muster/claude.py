@@ -40,7 +40,7 @@ def hook_settings(hook_cmd: list[str]) -> dict:
         if matcher:
             h["matcher"] = matcher
         return [h]
-    # PostToolUseFailure too: a rejected AskUserQuestion gets no PostToolUse, and its wait card
+    # PostToolUseFailure too: a rejected AskUserQuestion gets no PostToolUse, and its wait
     # would otherwise stay open and swallow the corrected question.
     return {"hooks": {
         "Notification": hook("notification", ASK_NOTIFICATIONS),
@@ -129,7 +129,7 @@ ASKED_BY_SHELL = re.compile(r"\bmuster['\"]?\s+hook(?:\s+--card\s+\S+)?\s+notifi
 # rest of the line that opens it: still a command. The first two lines of the pattern step over what can hold a `<<`
 # that opens none: an escape, quoted text, a comment, a sum, a `<<<`. Quoted text with a here-document inside it,
 # "$(cat <<'EOF', is not stepped over, so the `)"` that ends it is. With no end word there is no match and the text
-# is kept: a wrong ask only keeps a wait card open, a missed one loses a question.
+# is kept: a wrong ask only keeps a wait open, a missed one loses a question.
 HERE_DOCUMENT = re.compile(r"""
     \\. | '[^']*' | "(?:\\[\s\S]|\$(?!\([^()"']*<<)|[^"\\$])*" | ^[ \t]*\)"
     | (?<!\S)\#.* | \(\(.*?\)\) | <<<
@@ -150,7 +150,7 @@ def payload(event: str, raw: str) -> dict:
 
 
 def asked_by_shell(event: str, payload: dict) -> bool:
-    """The tool result of the agent's own ask command: as a `prompt` it would close the wait card that command just
+    """The tool result of the agent's own ask command: as a `prompt` it would close the wait that command just
     opened. The handlers drop it only for a kind whose adapter has DIALOG False: a Claude run never asks so."""
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None

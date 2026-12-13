@@ -150,13 +150,6 @@ def needs(reqs):
     return out
 
 
-def opened(url):
-    """A completed run's one-line summary, the human's notice: the pull request is open and under review, nothing
-    merged or deployed. The coordinator reviews a completed run card by its kind (skill muster:coordinate)."""
-    who = config.settings.get("coordinator_name") or "Coordinator"
-    return f"🔍 {pr_name(url)} opened · {who} is reviewing it. Nothing to decide yet; nothing is merged or deployed. {url}"
-
-
 def pr_name(url):
     """"PR #47" from a pull request url (the verified one the `review` evidence holds), else "the pull request"."""
     found = re.search(r"/pull/(\d+)", url or "")
@@ -190,12 +183,12 @@ def state(run_card, now, waits, archived, got=None):
         return said
     resolved = resolved_at(run_card) and not (rel and waits)  # cleanup saw the merge
     if resolved and not (covered and said):  # a covered run with release words keeps them: told(), below
-        # Final, so never read again: it states the merge and what was known then; the Activate card is current.
+        # Final, so never read again: it states the merge and what was known then; run.json activation is current.
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
         if kind in ("steps", "unknown"):
             known = "activation not verified at merge" if kind == "steps" else "activation unknown"
             # run state: merged or live (muster/states.py); this key "finished" is not the state finished, issue #376
-            return "finished", f"✅ {pr} merged · {known}; current state on its Activate card", True
+            return "finished", f"✅ {pr} merged · {known}; current state in its activation row", True
         return "finished", f"✅ Finished · {pr} merged" + (" · nothing to activate" if kind == "none" else ""), True
     if covered:
         key, text, final = told(got, run_card, now, waits, m, read, rel, who)

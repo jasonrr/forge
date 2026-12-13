@@ -63,14 +63,14 @@ def blocked(*status):
             if r["questions"][0]["header"] == adhoc.BLOCKED_HEADER and (not status or r["status"] in status)]
 
 
-def test_another_kinds_open_wait_card_is_not_a_block(note, monkeypatch):
+def test_another_kinds_open_wait_is_not_a_block(note, monkeypatch):
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
-    wait = adhoc.wait_copy(CARD)
-    assert wait and blocked() == []  # a question of the agent's is no blocked note: the human is not asked about one
+    wait = decisions.wait(CARD)["id"]
+    assert blocked() == []  # a question of the agent's is no blocked note: the human is not asked about one
     note.write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
     assert state() == "asking" and len(blocked("open")) == 1
     note.unlink()
     flush_stop(monkeypatch)
-    assert adhoc.wait_copy(CARD) == wait  # the other kind's card is not closed by the note going
+    assert decisions.wait(CARD)["id"] == wait  # the other kind's wait is not closed by the note going

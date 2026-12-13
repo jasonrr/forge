@@ -53,7 +53,7 @@ RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
-NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them once the card is ready
+NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them while the run is active
 QUESTION_HEADER = "Pipeline"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
@@ -753,14 +753,6 @@ def ensure_sessions(run, state):
             run["state"] = got
         run["launched"] = True
         save_rec(rec)
-        if state["seq"] == 1 and own(rec):  # the links are a step's session's, never the orchestrator's
-            # The pane runs now: a failed comment must not block it. run.json holds the same links.
-            try:
-                core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
-                    {**{k: run[k] for k in ("card", "repo", "branch", "pane", "workspace", "worktree")},
-                     "multiplexer": rec.get("multiplexer") or "herdr"}))
-            except runs.ERRORS as error:
-                runs.log(f"{card} launch: links comment failed: {error}")
 
 
 def place_design(run, worktree, name):
@@ -1568,10 +1560,10 @@ def record(run, state):
 
 
 def conclude_step(run, state):
-    """Hand the pull request back: finished as a build is, or left a draft on a blocked card when work was skipped.
-    The card and the step change in one move, which the next flush finishes when a crash cuts it. At yolo a clean
-    finish goes to the step "build" first, with the card still ready, and build_done completes it. Every other end
-    closes the orchestrator before the card completes: a closed run gets no more flushes."""
+    """Hand the pull request back: finished as a build is, or left a draft and blocked when work was skipped.
+    The block and the step change in one move, which the next flush finishes when a crash cuts it. At yolo a clean
+    finish goes to the step "build" first, with the run still active, and build_done finishes it. Every other end
+    closes the orchestrator before the run finishes: a closed run gets no more flushes."""
     card = run["card"]
     if what := skipped(state):
         close_orchestrator(run, state)
@@ -1612,7 +1604,7 @@ def conclude_step(run, state):
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
         if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), BUILD_HEADER, None):
-            # build_step asks the orchestrator; build_done completes the card
+            # build_step asks the orchestrator; build_done finishes the run
             move(run, state, "deciding-merge", {"patch": {"step": "build"}}, ["save_step"])
             return
         close_orchestrator(run, state)
@@ -1692,7 +1684,7 @@ def ask_root_cause(run, state):
             args = {"patch": {"request": req["id"]}}
             names, quiet = ["save_step"], bool(req.get("holder")) or req["status"] == "answered"
         args["patch"] = {**args.get("patch", {}), "why": "the root cause is ready to read"}
-        move(run, state, "asking", {**args, "detail": wait_detail(run, state), "bridged": True},
+        move(run, state, "asking", {**args, "detail": wait_detail(run, state)},
              names + ([] if quiet else ["open_wait"]))
         state.update(load(card))  # the request's id, which the move saved
         if not state["request"]:
@@ -1715,9 +1707,9 @@ def root_kind(decision):
 
 
 def leave(run, state):
-    """Nothing is built: the card completes as a debugger run's does (adhoc.report_completion)."""
+    """Nothing is built: the run ends as a debugger run's does (adhoc.report_completion)."""
     close_orchestrator(run, state)
-    args, names = adhoc.report_completion({"report": str(runs.run_dir(run["card"]) / "root-cause.md")})
+    args, names = adhoc.report_completion()
     # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
     answered(run, state, "dismissed", {**args, "patch": {"step": "left"}}, ["close_sessions", *names])
 
@@ -1998,7 +1990,7 @@ def stop(run, state, why, code=None, unpushed=False):
     else:
         args, names, holder = {"patch": {"request": req["id"]}}, ["save_step"], bool(req.get("holder"))
     args["patch"].update(why=why, code=code, unpushed=unpushed)
-    move(run, state, "asking", {**args, "detail": wait_detail(run, state), "bridged": True},
+    move(run, state, "asking", {**args, "detail": wait_detail(run, state)},
          names + ([] if holder else ["open_wait"]))
     state.update(load(card))  # the request's id, which the move saved
     if state["request"] and holder and not orchestrated(run, state, decisions.load(state["request"]), klass):
@@ -2006,20 +1998,19 @@ def stop(run, state, why, code=None, unpushed=False):
 
 
 def page(run, state):
-    """The wait card for the open request. Idempotent by key, so a page a failure or a crash cut is retried."""
+    """The wait for the open request. Idempotent by key, so a page a failure or a crash cut is retried."""
     card = run["card"]
     with contextlib.suppress(FileNotFoundError):
         if decisions.load(state["request"]).get("holder"):
             return  # the orchestrator holds it
-    try:  # bridged: when muster shows the question itself, the wait card is not a second notice of it
-        events.open_wait(adhoc.as_link(run), wait_detail(run, state), f"{card}:pipeline:{state['request']}", "step",
-                         bridged=True)
+    try:
+        events.open_wait(adhoc.as_link(run), wait_detail(run, state), f"{card}:pipeline:{state['request']}", "step")
     except runs.ERRORS as error:  # the request is saved and stands
-        runs.log(f"{card} pipeline: no wait card: {error}")
+        runs.log(f"{card} pipeline: no wait: {error}")
 
 
 def wait_detail(run, state):
-    """The wait card's text for the run's question."""
+    """The wait's text for the run's question."""
     if state["step"] == "root-cause":
         return "The root cause is ready to read: fix it or leave it."
     return f"The pipeline stopped at {where(state)}: {reason(run, state['why'])}"
@@ -2217,7 +2208,7 @@ def retry(run, state):
 
 def answered(run, state, to="working", args=None, names=()):
     """The common ending of an answer, after the action's own saved changes and before goto or next_task, whose
-    crash windows advance repairs: the move out of asking, with names' effects, then the wait card closed and the
+    crash windows advance repairs: the move out of asking, with names' effects, then the wait closed and the
     answer's keys cleared (with args["patch"])."""
     args = {**(args or {}), "event": "pipeline"}
     args["patch"] = {**dict.fromkeys(("request", "why", "code", "decision", "by")), **args.get("patch", {})}
@@ -2423,7 +2414,7 @@ def apply_answer(run, state, req, ans):
 
 
 def close_orchestrator(run, state):
-    """At the run's end, before its card completes (a closed run gets no more flushes): the orchestrator's pane closes,
+    """At the run's end, before it finishes (a closed run gets no more flushes): the orchestrator's pane closes,
     unless it shows a dialog (left for the human to read), and its answers go into one pull request comment. Tried
     once: a comment that fails is logged, never retried."""
     if rec := state.get("orchestrator"):
@@ -2457,7 +2448,7 @@ BUILD_OPTIONS = [
 
 
 def build_step(run, state):
-    """At yolo, after a run that finished clean, with the card still ready: the orchestrator answers the Build question
+    """At yolo, after a run that finished clean, with the run still active: the orchestrator answers the Build question
     once. Its merge and its send-back go through decisions as a tap's do, and only when muster's own checks agree;
     anything else leaves the pull request to the coordinator and the human (build_done)."""
     if state.get("merging"):  # it chose merge while GitHub's checks still ran
@@ -2568,7 +2559,7 @@ def build_merge(run, state, ans):
             return
     if not merged and decisions.load(req["id"])["status"] not in decisions.TERMINAL:
         return  # still under way (unconfirmed, or cut mid-merge): it may yet merge
-    # Not merged: decisions already left the human a fresh Build card (handed_back), so no wait card here.
+    # Not merged: decisions already left the human a fresh Build card (handed_back), so no wait here.
     build_done(run, state, None, ans, merged=merged, ask=False)
 
 
@@ -2617,8 +2608,8 @@ def send_back(run, state, ans):
 
 
 def build_done(run, state, why, ans=None, merged=False, ask=True):
-    """The Build question is over: the orchestrator closes, the card completes (merged, or open for the coordinator's
-    review as at auto) and the run is finished. A question it did not settle (why) also opens a wait card with its
+    """The Build question is over: the orchestrator closes and the run is finished (merged, or open for the
+    coordinator's review as at auto). A question it did not settle (why) also opens a wait with its
     lines, so the human is asked even with no coordinator running."""
     if not state.get("build_outcome"):  # saved first: a retry after a failed or cut step only finishes, never asks again
         log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans,
@@ -2629,13 +2620,13 @@ def build_done(run, state, why, ans=None, merged=False, ask=True):
 
 
 def build_finish(run, state):
-    """build_done's steps from the saved outcome, the card and the step in one move. advance runs this again while the
+    """build_done's steps from the saved outcome, the block and the step in one move. advance runs this again while the
     step is still build: a crash before the move began."""
     card, out = run["card"], state["build_outcome"]
     why, ans = out["why"], out["ans"]
     close_orchestrator(run, state)
     args, names = adhoc.completion({"url": state["pr"], "state": "MERGED" if out["merged"] else "OPEN"})
-    if why and out["ask"]:  # a wait card that fails to open is logged: the comment and the coordinator's review stand
+    if why and out["ask"]:  # a wait that fails to open is logged: the comment and the coordinator's review stand
         args.update(detail=orchestrator.lines(why, ans), key=f"{card}:pipeline:build", opened="build")
         names.append("open_wait")
     to, stored = "finished", (states.stored(card) or {}).get("name")

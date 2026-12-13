@@ -17,15 +17,14 @@ from pathlib import Path
 
 from . import config, redact
 
-# Names every module shares: the card file, the brief copy, the wait kind and the links comment.
+# Names every module shares: the card file, the brief copy and the wait kind.
 CARD_FILE = "muster-card.json"
 SETTINGS_FILE = "muster-settings.json"
 CREATED_BY = "muster"
 WAIT_KIND = "muster-wait"
 PIN_FILE = "muster-pin"  # the proposal an approval request carried, for the bridge (bridge.write_pin)
-LINKS_PREFIX = "muster links:"
 API = 3  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
-PROVENANCE = "Made by muster. The card id and pane are the provenance; see the card comments."
+PROVENANCE = "Made by muster. The run card id is the provenance; its run.json names the pane."
 
 def kind_of(rec):
     """The agent kind a launch record was planned with; a record from before agent kinds is Claude's."""
@@ -182,7 +181,7 @@ def run(argv, env=None, timeout=300, cwd=None):
 
 
 def kanban(*args, timeout=300):
-    """One command on muster's cards. `timeout` has no effect: the cards are files."""
+    """One command on muster's cards: create, show or archive. `timeout` has no effect: the cards are files."""
     from . import files_backend
 
     return files_backend.call(config.settings["board"], list(args))

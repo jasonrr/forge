@@ -308,12 +308,10 @@ def test_a_running_check_waits(ready):
 @pytest.fixture
 def acts(home, monkeypatch):
     """Recorders for what the pass may do; the run is RUN."""
-    calls = {"execute": [], "recover": [], "notice": []}
+    calls = {"execute": [], "recover": []}
     monkeypatch.setattr(decisions, "run_of", lambda run_card: dict(RUN))
     monkeypatch.setattr(decisions, "execute", lambda rid, boot="": calls["execute"].append((rid, boot)))
     monkeypatch.setattr(decisions, "recover", lambda req: calls["recover"].append(req["id"]))
-    calls["told"] = True  # what notice answers: False while the board cannot take the card
-    monkeypatch.setattr(release, "notice", lambda *a: calls["notice"].append(a) or calls["told"])
     return calls
 
 
@@ -340,16 +338,14 @@ def test_a_waiting_request_is_answered_and_merged_when_its_checks_pass(acts, mon
     assert got == rid and boot.startswith("cli:")
 
 
-def test_a_waiting_request_the_rule_stops_holding_for_keeps_the_tap_and_tells_once(acts, monkeypatch):
+def test_a_waiting_request_the_rule_stops_holding_for_keeps_the_tap_and_says_why(acts, monkeypatch):
     rules(monkeypatch, ("ask", "the check ci did not pass"))
     rid = waiting()
     release.merges()
     req = decisions.load(rid)
-    assert req["status"] == "open" and req["rule"]["state"] == "ask"
-    [(run_card, key, title, line)] = acts["notice"]
-    assert "was not merged by itself" in line
+    assert req["status"] == "open" and req["rule"] == {"state": "ask", "why": "the check ci did not pass"}
     release.merges()
-    assert len(acts["notice"]) == 1 and acts["execute"] == []
+    assert decisions.load(rid) == req and acts["execute"] == []
 
 
 def test_a_request_that_waits_an_hour_asks(acts, monkeypatch):
@@ -360,7 +356,6 @@ def test_a_request_that_waits_an_hour_asks(acts, monkeypatch):
     req = decisions.load(rid)
     assert req["status"] == "open"
     assert req["rule"] == {"state": "ask", "why": "its checks did not settle within 60 minutes"}
-    assert len(acts["notice"]) == 1
 
 
 def test_a_dead_pass_is_settled_by_reading_back(acts, monkeypatch):
@@ -378,7 +373,7 @@ def test_a_tapped_merge_and_a_repo_with_no_rule_are_left_alone(acts, monkeypatch
     release.merges()
     decisions.transition(rid, ("open",), "answered", answer={"action": "merge"})
     release.merges()
-    assert (acts["execute"], acts["recover"], acts["notice"]) == ([], [], [])
+    assert (acts["execute"], acts["recover"]) == ([], [])
 
 
 def test_one_pass_at_a_time_and_a_failing_step_does_not_stop_the_next(home, monkeypatch):
@@ -400,17 +395,6 @@ def test_a_waiting_request_that_turns_to_ask_says_so_on_its_card(acts, monkeypat
         "T\n\n**Needs your tap:** it does not merge by itself, because the check ci did not pass.")
 
 
-def test_a_notice_the_board_did_not_take_is_sent_again_on_the_next_pass(acts, monkeypatch):
-    rules(monkeypatch, ("ask", "the check ci did not pass"))
-    rid = waiting()
-    acts["told"] = False
-    release.merges()
-    acts["told"] = True
-    release.merges()
-    release.merges()
-    assert len(acts["notice"]) == 2 and decisions.load(rid)["rule"]["state"] == "ask"
-
-
 @pytest.mark.parametrize("age, state", [(60, "wait"), (3601, "ask")])
 def test_a_rule_that_cannot_be_read_keeps_waiting_until_the_hour_is_up(acts, monkeypatch, age, state):
     def broken(run, pr, head, by="rule"):
@@ -422,26 +406,8 @@ def test_a_rule_that_cannot_be_read_keeps_waiting_until_the_hour_is_up(acts, mon
     release.merges()
     req = decisions.load(rid)
     assert req["status"] == "open" and req["rule"]["state"] == state
-    assert len(acts["notice"]) == (state == "ask")
     if state == "ask":
         assert req["rule"]["why"] == "the rule could not be checked (gh: HTTP 401)"
-
-
-def test_a_notice_whose_card_does_not_read_back_as_done_is_not_taken(home, monkeypatch):
-    board = {"create": {"id": "t_n", "status": "ready"}, "show": {"task": {"status": "ready"}}}
-    monkeypatch.setattr(core, "kanban", lambda verb, *a: json.dumps(board.get(verb, {})))
-    assert release.notice("t_1", "k", "T", "line") is False
-
-
-def test_a_notice_says_whether_the_board_took_it(home, monkeypatch):
-    monkeypatch.setattr(core, "kanban", lambda *a: json.dumps({"id": "t_n", "status": "done"}))
-    assert release.notice("t_1", "k", "T", "line") is True
-
-    def busy(*a):
-        raise core.CommandError("board busy")
-
-    monkeypatch.setattr(core, "kanban", busy)
-    assert release.notice("t_1", "k", "T", "line") is False
 
 
 # -- release requests: the record of merged work (task 4) ------------------------------------------------------------
@@ -470,6 +436,11 @@ def finished(gh, card, number, title="Export CSV", review=True):
     progress.touch(card, "launched")
     if review:
         progress.touch(card, "review", f"https://github.com/o/r/pull/{number}")
+
+
+def merged_request(card):
+    """The done build request of a merge, which says that the run is merged also when no release change does."""
+    decisions.create("build", card, status="done", outcome="✅ Merged")
 
 
 def test_discover_enrolls_a_finished_run_and_not_a_working_one(shipped):
@@ -750,6 +721,7 @@ def test_release_now_on_a_standing_request_that_is_out_of_date_asks_again(shippe
 def test_never_enrolls_and_stops(shipped):
     config.settings.update(release_rule=["o/r=never"])
     finished(shipped, "t_1", 7)
+    merged_request("t_1")
     shipped.merge(7, "Export CSV")
     release.releases()
     assert changes()[7]["state"] == "never" and opened() == []
@@ -1110,21 +1082,16 @@ def test_a_move_a_crash_cut_short_waits_while_ci_runs_again(shipped):
     assert len(patches(shipped)) == 1 and changes()[7]["state"] == "deploying"
 
 
-def test_a_release_by_itself_that_waits_an_hour_for_ci_says_so_once(deploying):
-    """A run can wait for days (no runner, an approval). The release goes on waiting, and the human knows. A newer merge
-    does not start the hour again."""
+def test_a_release_by_itself_that_waits_an_hour_for_ci_goes_on_waiting(deploying):
+    """A run can wait for days (no runner, an approval). The release goes on waiting."""
     config.settings.update(release_rule=["o/r=by-itself"])
     deploying.ci.update(c7=[deploy_run("waiting", "")], c9=[deploy_run("queued", "")])
     merged_and_asked(deploying, "t_1", 7)
     later(deploying, 50)
     merged_and_asked(deploying, "t_2", 9, "Import CSV")
-    assert deploying.told == []
     for minutes in (61, 62, 130):
         later(deploying, minutes)
         release.releases()
-    assert deploying.told == [("t_1", "ci-waits:c7", (
-        "⚠️ production is not released yet: CI still runs on c9. It has waited for more than 60 minutes. Muster looks "
-        "again about once a minute, and releases it by itself when CI passes."))]
     assert [c["state"] for c in changes().values()] == ["merged", "merged"] and opened() == []
     del deploying.ci["c9"]  # it passed
     release.releases()
@@ -1544,6 +1511,7 @@ def lost_move(gh, monkeypatch, rule):
 
 
 def test_a_move_a_crash_cut_short_is_not_made_once_releasing_is_turned_off(shipped, monkeypatch):
+    merged_request("t_1")
     lost_move(shipped, monkeypatch, "never")
     assert changes()[7]["state"] == "never" and opened() == []
 
@@ -1658,11 +1626,10 @@ CHECK = "curl -fsS https://x.test/health"
 
 @pytest.fixture
 def deploying(shipped, monkeypatch):
-    """A clock the test moves, and a recorder in place of the board's notice."""
-    clock, told = [T0], []
+    """A clock the test moves."""
+    clock = [T0]
     monkeypatch.setattr(time, "time", lambda: clock[0])
-    monkeypatch.setattr(release, "notice", lambda run_card, key, title, line: told.append((run_card, key, line)) or True)
-    shipped.clock, shipped.told = clock, told
+    shipped.clock = clock
     return shipped
 
 
@@ -1710,7 +1677,7 @@ def test_a_deploy_run_that_still_runs_is_waited_for(deploying, released):
     deploying.runs["c7"] = [deploy_run("in_progress", None)]
     release.deploys()
     assert deploy()["state"] == "following" and deploy()["run"]["url"] == deploy_run()["url"]
-    assert live_checks(deploying) == [] and deploying.told == []
+    assert live_checks(deploying) == []
 
 
 def test_no_deploy_run_waits_five_minutes_then_goes_to_the_check(deploying, released):
@@ -1723,7 +1690,7 @@ def test_no_deploy_run_waits_five_minutes_then_goes_to_the_check(deploying, rele
     assert (deploy()["state"], deploy()["checking_at"], deploy()["run"]) == ("checking", T0 + 360, None)
 
 
-def test_a_passing_check_marks_every_carried_change_live_and_tells_once(deploying, released, monkeypatch):
+def test_a_passing_check_marks_every_carried_change_live_once(deploying, released, monkeypatch):
     monkeypatch.setenv("GH_CONFIG_DIR", "/bot")
     released((7, 9), live_check=[f"o/r={CHECK}"])
     deploying.runs["c9"] = [deploy_run()]
@@ -1738,10 +1705,6 @@ def test_a_passing_check_marks_every_carried_change_live_and_tells_once(deployin
     assert [(c["state"], c["live_at"]) for c in changes().values()] == [("live", T0)] * 2
     rec = release.load("o/r")
     assert rec["live"] == "c9" and rec["deploy"]["state"] == "live"
-    [(run_card, key, line)] = deploying.told
-    assert (run_card, key) == ("t_9", "live:c9")
-    assert line.startswith("✅ Live · PR #9") and "released to production" in line and " · checked " in line
-    assert line.endswith(" · with 1 other change")
 
 
 def test_a_repo_with_no_live_check_is_released_never_live(deploying, released):
@@ -1750,9 +1713,6 @@ def test_a_repo_with_no_live_check_is_released_never_live(deploying, released):
     release.deploys()
     assert [c["state"] for c in changes().values()] == ["released"] * 2 and deploy()["state"] == "released"
     assert release.load("o/r")["live"] is None and live_checks(deploying) == []
-    [(_, key, line)] = deploying.told
-    assert key == "released:c9" and line.startswith("✅ PR #9 Change 9 · released to production ")
-    assert line.endswith(" · the deploy passed · not checked live")
 
 
 def test_a_failed_deploy_run_fails_at_once(deploying, released, monkeypatch):
@@ -1778,11 +1738,8 @@ def test_a_check_that_fails_three_times_over_five_minutes_fails(deploying, relea
         "failed", "the live check failed after the deploy passed", T0 + 360, None)
     assert d["output"].endswith("health: 503") and d["tries"] == 4
     assert changes()[7]["state"] == "not-live"
-    [(_, key, line)] = deploying.told
-    assert key == "failed:c7"
-    assert line == "⚠️ Not live · PR #7 Change 7 · the live check failed after the deploy passed. Nothing was rolled back."
     release.deploys()
-    assert len(deploying.told) == 1 and len(live_checks(deploying)) == 4
+    assert deploy() == d and len(live_checks(deploying)) == 4
 
 
 def test_an_hour_without_a_passing_check_fails(deploying, released, monkeypatch):
@@ -1822,7 +1779,7 @@ def test_a_newer_release_takes_over_the_one_being_followed(deploying, released):
     release.deploys()
     release.deploys()
     assert [c["state"] for c in changes().values()] == ["live", "live"]
-    assert [key for _, key, _ in deploying.told] == ["live:c9"]
+    assert (deploy()["sha"], deploy()["state"]) == ("c9", "live")
 
 
 def taken_over(deploying, released):
@@ -1889,16 +1846,16 @@ def test_a_later_live_release_makes_an_earlier_not_live_change_live(deploying, r
     assert release.load("o/r")["live"] == "c9"
 
     rec = release.load("o/r")
-    next(c for c in rec["changes"] if c["number"] == 7)["state"] = "not-live"
+    for change in rec["changes"]:  # by hand: the deploy of 9 failed after all, and a roll back starts from there
+        if change["number"] in (7, 9):
+            change["state"] = "not-live"
+            stored.put(change["card"], "not-live")
     release.begin_deploy("o/r", rec, "r1", ["r1"], cards=["t_9"], rollback=True)
     deploying.runs["r1"] = [deploy_run()]
     release.deploys()
     assert [(n, c["state"]) for n, c in changes().items()] == [(7, "not-live"), (6, "rolled-back"),
                                                                (9, "rolled-back")]
     assert release.load("o/r")["live"] == "r1" and deploy()["state"] == "live"
-    key, line = deploying.told[-1][1:]
-    assert key == "live:r1"
-    assert line.startswith("↩️ Rolled back · PR #9 Change 9 · the revert is live on production · checked ")
 
 
 def test_a_check_whose_error_output_is_not_text_counts_as_a_failed_try(deploying, released):
@@ -1924,18 +1881,14 @@ def test_runs_that_cannot_be_read_for_an_hour_leave_the_verdict_to_the_live_chec
     deploying.runs_error, deploying.check = FORBIDDEN, check
     later(deploying, 59)
     release.deploys()
-    assert deploy()["state"] == "following" and deploying.told == [] and live_checks(deploying) == []
+    assert deploy()["state"] == "following" and live_checks(deploying) == []
     for minute in (61, 62, 63, 67)[:1 if check == 0 else 4]:  # a failing check gets three tries over five minutes
         later(deploying, minute)
         release.deploys()
     d = deploy()
     assert len(live_checks(deploying)) == (1 if check == 0 else 4) and (d["state"], d["run"]) == (state, None)
     assert changes()[7]["state"] == cards
-    [(_, key, line)] = deploying.told
-    if state == "failed":
-        assert (key, d["why"]) == ("failed:c7", "the live check did not pass within 60 minutes")
-    else:
-        assert key == "live:c7" and line.startswith("✅ Live · PR #7 Change 7")
+    assert d.get("why") == ("the live check did not pass within 60 minutes" if state == "failed" else None)
 
 
 def test_runs_that_cannot_be_read_once_after_a_sleep_do_not_fail_a_healthy_deploy(deploying, released):
@@ -1951,14 +1904,13 @@ def test_runs_that_cannot_be_read_for_an_hour_with_no_live_check_fail_the_deploy
     deploying.runs_error = FORBIDDEN
     later(deploying, 59)
     release.deploys()
-    assert deploy()["state"] == "following" and deploying.told == []
+    assert deploy()["state"] == "following"
     later(deploying, 61)
     release.deploys()
     d = deploy()
     assert (d["state"], d["why"]) == ("failed", "GitHub's deploy runs could not be read within 60 minutes")
     assert d["output"].endswith("HTTP 403: Resource not accessible")
-    [(_, key, line)] = deploying.told
-    assert key == "failed:c7" and line.startswith("⚠️ Not live · PR #7 Change 7 · GitHub's deploy runs could not")
+    assert changes()[7]["state"] == "not-live"
 
 
 def test_a_deploy_is_followed_on_the_branch_it_was_released_to(deploying, released):
@@ -1972,8 +1924,6 @@ def test_a_deploy_is_followed_on_the_branch_it_was_released_to(deploying, releas
                 if argv[:3] == ["gh", "run", "list"] and "main" not in argv]  # the deploy runs, not the CI run
     [(_, env)] = live_checks(deploying)
     assert (branch, env["LIVE_BRANCH"]) == ("production", "production")
-    [(_, _, line)] = deploying.told
-    assert "released to production" in line and "staging" not in line
     assert release.of("t_7")["branch"] == "production"
 
 
@@ -1999,11 +1949,11 @@ def test_a_late_check_that_fails_once_is_tried_again(deploying, released):
     deploying.runs["c7"], deploying.check = [deploy_run()], 1
     later(deploying, 90)
     release.deploys()
-    assert (deploy()["state"], deploy()["tries"], deploying.told) == ("checking", 1, [])
+    assert (deploy()["state"], deploy()["tries"]) == ("checking", 1)
     for minute in (91, 92):
         later(deploying, minute)
         release.deploys()
-    assert deploy()["state"] == "checking" and deploying.told == []
+    assert deploy()["state"] == "checking"
     deploying.check = 0
     later(deploying, 93)
     release.deploys()
@@ -2024,14 +1974,12 @@ def test_three_late_failures_span_five_minutes_from_the_first(deploying, release
     assert deploy()["state"] == "failed"
 
 
-def test_a_repo_with_no_live_check_and_no_deploy_run_does_not_say_the_deploy_passed(deploying, released):
+def test_a_repo_with_no_live_check_and_no_deploy_run_is_released_with_no_run(deploying, released):
     released()
     later(deploying, 6)
     release.deploys()
     assert deploy()["state"] == "released" and changes()[7]["state"] == "released"
-    [(_, key, line)] = deploying.told
-    assert key == "released:c7" and line.endswith(" · no deploy run was found · not checked live")
-    assert "the deploy passed" not in line
+    assert deploy()["run"] is None and release.words(release.of("t_7"))[1].endswith(" · not checked live")
 
 
 def test_a_later_released_release_makes_an_earlier_not_live_change_released(deploying, released):
@@ -2400,10 +2348,6 @@ def merge_calls(gh):
     return [(argv, env) for argv, env in gh.calls if argv[:3] == ["gh", "pr", "merge"]]
 
 
-def told(gh, key):
-    return [line for _, k, line in gh.told if k == key]
-
-
 def settled():
     """release.tick() until a pass changes neither the record nor calls anything new."""
     gh = core.run
@@ -2441,8 +2385,6 @@ def test_roll_back_reverts_what_the_release_carried_and_releases_the_revert(depl
     d = deploy()
     assert (d["sha"], d["rollback"], d["cards"], d["state"]) == ("r90", True, ["t_7", "t_9"], "live")
     assert [changes()[n]["state"] for n in (7, 9)] == ["rolled-back"] * 2
-    [line] = told(deploying, "live:r90")
-    assert line.startswith("↩️ Rolled back")
 
 
 def reverting(deploying, not_live):
@@ -2464,8 +2406,6 @@ def test_the_revert_waits_for_its_checks_and_stops_on_a_red_one(deploying, not_l
     release.rollbacks()
     d = deploy()
     assert d["state"] == "stuck" and d["revert"]["why"] == "The roll back was not merged: the check ci did not pass"
-    [line] = told(deploying, "stuck:c7")
-    assert "The roll back was not merged" in line and line.endswith("Nothing more is done by itself.")
     assert merge_calls(deploying) == []
 
     rec = release.load("o/r")
@@ -2492,7 +2432,7 @@ def test_a_merged_revert_waits_for_its_ci_run_and_is_released(deploying, not_liv
     merged_revert(deploying, not_live, deploy_run("in_progress", ""))
     later(deploying, 59)
     release.rollbacks()
-    assert deploy()["state"] == "failed" and told(deploying, "stuck:c7") == []
+    assert deploy()["state"] == "failed"
     del deploying.ci["r90"]  # it passed
     later(deploying, 61)  # however late it is read: a run that passed is released
     release.rollbacks()
@@ -2508,8 +2448,6 @@ def test_a_merged_revert_stops_when_its_ci_run_still_goes_after_an_hour(deployin
     d = deploy()
     assert (d["sha"], d["state"]) == ("c7", "stuck") and patch_to("r90") not in [a for a, _ in patches(deploying)]
     assert d["revert"]["why"] == "The roll back was merged and not released: CI still runs on r90 after 60 minutes"
-    [line] = told(deploying, "stuck:c7")
-    assert line.startswith("⚠️ The roll back was merged and not released: CI still runs on r90 after 60 minutes.")
 
 
 def test_the_wait_for_a_merged_reverts_ci_run_has_its_own_hour(deploying, not_live):
@@ -2546,7 +2484,7 @@ def test_a_failed_read_does_not_stop_a_merged_revert(deploying, not_live):
         deploying.ci_error = "gh: HTTP 502"
         later(deploying, minutes)
         release.rollbacks()
-        assert deploy()["state"] == "failed" and told(deploying, "stuck:c7") == []
+        assert deploy()["state"] == "failed"
     deploying.ci_error = None
     del deploying.ci["r90"]  # it passed
     release.rollbacks()
@@ -2600,8 +2538,6 @@ def test_a_revert_that_does_not_apply_stops_and_removes_its_worktree(deploying, 
     assert (clone, ["worktree", "remove", "--force", folder]) in commands and not os.path.exists(folder)
     assert not any(command[:1] == ["push"] for _, command in commands)
     assert not any(argv[:3] == ["gh", "pr", "create"] for argv in gh_calls(deploying))
-    [line] = told(deploying, "stuck:c7")
-    assert line.startswith("⚠️ The roll back could not be made by code: ")
 
 
 def test_a_roll_back_that_is_not_live_is_never_rolled_back(deploying, not_live):
@@ -2615,8 +2551,7 @@ def test_a_roll_back_that_is_not_live_is_never_rolled_back(deploying, not_live):
     assert deploying.launches == [] and git_calls(deploying) == []
     d = deploy()
     assert (d["sha"], d["state"]) == ("r90", "stuck")
-    [line] = told(deploying, "stuck:r90")
-    assert "The roll back is not live either" in line and line.endswith("Nothing more is done by itself.")
+    assert "The roll back is not live either" in d["revert"]["why"]
 
 
 @pytest.mark.parametrize("branch", ["production", "main"])
@@ -2673,8 +2608,6 @@ def test_the_revert_is_not_released_with_commits_no_release_carried(deploying, n
     assert (d["sha"], d["state"]) == ("c7", "stuck") and changes()[11]["state"] == "held"
     assert d["revert"]["why"] == ("The roll back was not merged: releasing it would also release 1 "
                                   "other commit of main (c11)")
-    [line] = told(deploying, "stuck:c7")
-    assert line.startswith("⚠️ The roll back was not merged")
 
 
 def test_a_change_merged_during_the_roll_back_rides_with_its_deploy(deploying, not_live):
@@ -2689,7 +2622,6 @@ def test_a_change_merged_during_the_roll_back_rides_with_its_deploy(deploying, n
     d = deploy()
     assert (d["sha"], d["rollback"], d["cards"], d["state"]) == ("r90", True, ["t_7"], "released")
     assert (changes()[7]["state"], changes()[11]["state"]) == ("rolled-back", "released")
-    assert told(deploying, "released:c11") == [] and told(deploying, "failed:c11") == []
 
 
 def test_a_roll_back_merged_by_a_stuck_one_carries_the_change_as_not_live(deploying, not_live):
@@ -2847,8 +2779,7 @@ def test_a_roll_back_that_failed_is_stopped_before_a_waiting_change_is_released(
     release.tick()  # the roll back's deploy fails; the change waits
     assert (deploy()["sha"], deploy()["state"]) == ("r90", "failed") and changes()[11]["state"] == "merged"
     release.tick()
-    [line] = told(deploying, "stuck:r90")
-    assert "The roll back is not live either" in line
+    assert deploy()["state"] == "stuck" and "The roll back is not live either" in deploy()["revert"]["why"]
     release.tick()
     assert (deploy()["sha"], deploy()["rollback"], deploy()["commits"]) == ("c11", False, ["c11"])
 

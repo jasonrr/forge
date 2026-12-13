@@ -36,11 +36,11 @@ def test_a_blocked_note_waits_in_the_outbox_for_a_busy_lock_then_moves_to_asking
         runs.drain(CARD)
     assert len(runs.pending(CARD)) == 1
     assert stored(CARD) == "working"
-    assert board["cards"][CARD] == "ready"
+    assert states.blocked(CARD) is None
     runs.flush()
     assert not runs.pending(CARD)
     assert stored(CARD) == "asking"
-    assert board["cards"][CARD] == "blocked"
+    assert states.blocked(CARD)["kind"] == "needs_input"
 
 
 def test_an_entry_over_600_seconds_old_is_one_outbox_problem(board, coder, monkeypatch):
@@ -59,8 +59,7 @@ def test_a_role_runs_done_event_stores_finished(board, coder, monkeypatch):
     board["prs"] = [PR]
     fire(monkeypatch, "stop")
     runs.drain(CARD)
-    assert board["cards"][CARD] == "done"
-    assert stored(CARD) == "finished"
+    assert stored(CARD) == "finished" and states.blocked(CARD) is None
 
 
 def test_the_outbox_problem_is_cleared_when_the_queue_empties(board, coder, monkeypatch):
@@ -84,11 +83,11 @@ def test_the_outbox_problem_is_cleared_when_the_queue_empties(board, coder, monk
     assert not runs.load(CARD).get("problems")
 
 
-def test_a_wait_card_that_fails_to_open_keeps_the_hook_event(board, coder, monkeypatch):
+def test_a_wait_that_fails_to_open_keeps_the_hook_event(board, coder, monkeypatch):
     core.save_json(coder["dir"] / "run.json", {**coder["run"], "state": {"name": "revising", "since": time.time(),
                                                                           "count": 0, "next": None}, "carried": True})
-    monkeypatch.setattr(events, "open_wait", lambda *a, **k: (_ for _ in ()).throw(core.CommandError("kanban down")))
-    with pytest.raises(core.CommandError, match="no wait card"):
+    monkeypatch.setattr(events, "open_wait", lambda *a, **k: (_ for _ in ()).throw(OSError("disk full")))
+    with pytest.raises(core.CommandError, match="no wait opened"):
         events.moved(CARD, ("revising",), "asking", {"detail": "The coder is blocked: x.", "key": "k"}, ["open_wait"])
 
 

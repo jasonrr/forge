@@ -14,7 +14,7 @@ Muster does, start with the [README](../../engine/README.md).
 
 ## Standalone
 
-There is one install: the `muster` command. It keeps its settings, cards and requests in files, and any harness that can run a shell command can use it.
+There is one install: the `muster` command. It keeps its settings, runs and requests in files, and any harness that can run a shell command can use it.
 
 1. Install it from a checkout:
 
@@ -84,7 +84,7 @@ With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi 
 other labelled issue waits for a design you write with the coordinator; see
 [labelled issues](reference.md#labelled-issues). Both need `srt` (see [roles](#roles)). When the agent kind cannot be shut
 in on your multiplexer, nothing starts and the issue gets a "start needed" row. When `srt` is missing, the run
-does not start and the issue's card is blocked with the reason.
+does not start and the issue gets a `blocked` row with the reason.
 
 ### The agent and the board
 
@@ -133,7 +133,7 @@ does not start and the issue's card is blocked with the reason.
   - On pi and omp, typing in the pane does not end a stop question muster asked: tap one of its buttons.
   - A writable path or agent directory that is a link refuses the start.
   - After an omp upgrade, start omp once outside a role, so it unpacks `~/.omp/natives/<version>`, which a role can only read.
-- **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`, and a blocked coder's note opens a question with the whole note that Home or `muster decisions answer` answers: the answer is typed into its pane, and `Stop the run` archives it) with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by the coordinator agent when you ask it to send it. A design approval or revision that you answer in Home or with `muster decisions answer` is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
+- **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`, and a blocked coder's note opens a question with the whole note that Home or `muster decisions answer` answers: the answer is typed into its pane, and `Stop the run` archives it) with the question as a here-document. The question shows as a `blocked` row (a wait), and the answer is typed into the pane, by you or by the coordinator agent when you ask it to send it. A design approval or revision that you answer in Home or with `muster decisions answer` is typed into the pane by muster; if the agent is busy, the request says so and offers the same choice again.
 - **Session end.** Codex reports no session end muster can tell from `/new` or `/clear`, so muster registers none: a Codex run whose pane no longer runs Codex is ended by the next flush.
 - **No permission bridge** for these kinds.
 - **Multiplexers.** herdr TUI, herdr-core and Orca can hold plain runs (Orca: a Claude run's checkout, start, state and removal, and a Codex start, were proven live on 2026-12-02; pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
@@ -178,7 +178,7 @@ The Herdr desktop app's core (`hc`) is a third multiplexer. Set `multiplexer: he
 
 Worktrees are cut from, and pull requests target, the repository's base branch. Without an `@base` suffix,
 Muster reads `origin/HEAD` in the clone, runs `git remote set-head origin -a` once if it is unset, and
-falls back to `main` with a note on the card.
+falls back to `main`.
 
 An `@` right after `/` belongs to the path (`node_modules/@scope`); any other `@` in a path is read as the
 suffix, so give such a path an explicit `@base`. Two clones may not share a directory name, because herdr, Orca and herdr-core
@@ -274,9 +274,9 @@ hold:
 4. Every changed path inside `merge_paths`. A rename counts both its old and its new path, and a file list GitHub cut
    short means no.
 
-Otherwise the card waits for your tap and says which condition failed. A merge that is waiting for checks falls back
+Otherwise the request waits for your tap and says which condition failed. A merge that is waiting for checks falls back
 to your tap after an hour. A merge by itself is the same squash, pinned to the reviewed commit, that your tap makes,
-and you are told in one line. Once you chose Leave PR open or sent the work back, no later recommendation for that
+and the request's outcome then starts `✅ Merged by itself`. Once you chose Leave PR open or sent the work back, no later recommendation for that
 commit merges without your tap.
 
 Cautions:
@@ -292,7 +292,7 @@ by a release:
 
 - The branch must exist. Muster does not create it.
 - Your own `gh` login must be allowed to update it directly. A branch that takes only pull requests refuses the move:
-  you are told and the changes are held. Set `release_rule` to `never` for such a repo.
+  the changes are held, and the next request says why. Set `release_rule` to `never` for such a repo.
 - A release is a fast-forward to a commit of the base branch. It never cherry-picks and never forces, so it releases
   everything merged before that commit too. Each request lists those changes.
 - The commit's CI must have passed. Muster reads every GitHub Actions run that the push to the base branch started for
@@ -300,8 +300,9 @@ by a release:
   are held, and the next request says why, with a link to the run. Run it again on GitHub, then tap `Release now` again.
   To release in spite of it, move the deploy branch to that commit yourself, then tap: muster records the release.
 - While CI still runs, a tap on `Release now` is refused at once with `CI still runs on <commit>`. A release by itself
-  waits, and muster looks again about once a minute. After an hour it tells you once, and goes on waiting. A roll back
-  also waits, for up to an hour, and then it stops and you are told.
+  waits, and muster looks again about once a minute. It goes on waiting, and no row says how long
+  it has waited ([issue #563](https://github.com/jasonrr/forge/issues/563)). A roll back also waits, for up to an hour, and then
+  it stops.
 
 `release_rule` decides what happens after a merge. `by-itself` releases each merged change
 when its CI has passed, and `never` stops at the merge. With `ask-me` there are two requests:
@@ -353,7 +354,7 @@ A live check does not record the activation: the handoff carries steps a person 
 
 ### When a release is not live
 
-You are told, and the debugger looks for the root cause. It gets the deploy log and the check's output as quoted
+The run's row says `Not live` with the reason, and the debugger looks for the root cause. It gets the deploy log and the check's output as quoted
 data and has no network. Then one request offers three choices:
 
 - `Roll back`: revert what that release carried.
@@ -373,12 +374,13 @@ When no debugger can start, or it finds no cause, the request shows the end of t
    release.
 4. It follows the deploy and runs the live check again.
 
-It stops and tells you when code cannot go on: the revert conflicts, its checks fail or do not pass within an hour,
+It stops when code cannot go on: the revert conflicts, its checks fail or do not pass within an hour,
 or releasing it would also release other commits of the base branch.
 
 With `rollback_rule` set to `by-itself`, the roll back starts when the release fails, without waiting, and the
 root cause request that follows offers `Fix it` and `Leave it`. A roll back is never rolled back. If it is not live
-either, it stops and tells you.
+either, it stops. After a roll back that stopped the run's row still says `Not live` with the first reason: no row
+says why the roll back stopped ([issue #563](https://github.com/jasonrr/forge/issues/563)).
 
 What happens to other changes while a roll back is in flight depends on the deploy branch:
 

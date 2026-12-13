@@ -70,7 +70,7 @@ def test_the_reviewed_pull_request_is_read_from_the_review_record():
     assert progress.reviewed_pr(L) is None
 
 
-def test_a_resolved_runs_final_line_is_history_and_points_at_its_activate_card():
+def test_a_resolved_runs_final_line_is_history_and_points_at_its_activation_row():
     launched()
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
     progress.mark_resolved(L, 5)
@@ -79,9 +79,9 @@ def test_a_resolved_runs_final_line_is_history_and_points_at_its_activate_card()
         at("activation", NOW - 60, activation)
         lines[activation] = state()
         assert lines[activation][0] == "finished" and lines[activation][2] is True
-    assert lines["steps t_act1"][1] == ("✅ PR #9 merged · activation not verified at merge; current state on its "
-                                       "Activate card")
-    assert lines["unknown t_act1"][1] == "✅ PR #9 merged · activation unknown; current state on its Activate card"
+    assert lines["steps t_act1"][1] == ("✅ PR #9 merged · activation not verified at merge; current state in its "
+                                       "activation row")
+    assert lines["unknown t_act1"][1] == "✅ PR #9 merged · activation unknown; current state in its activation row"
     assert lines["none"][1] == "✅ Finished · PR #9 merged · nothing to activate"
     for line in (lines["steps t_act1"][1], lines["unknown t_act1"][1]):  # true after a verified completion too
         assert "not active" not in line and "Finished" not in line

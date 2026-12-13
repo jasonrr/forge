@@ -4,7 +4,7 @@ import itertools
 
 import pytest
 
-from muster import core, decisions, progress, runs, states
+from muster import core, progress, runs, states
 from tests import stored
 from tests.test_runs import CARD, board, run1  # noqa: F401 - fixtures
 
@@ -134,10 +134,10 @@ def test_a_flush_finishes_a_cut_off_move_before_it_carries_a_hand_archive(run1, 
 
 def test_a_hand_archived_run_waits_no_more(run1, board):
     uncarried(run1)
-    board["cards"].update({CARD: "archived", "t_w": "blocked"})
-    stored.wait(CARD, copy="t_w")
+    board["cards"][CARD] = "archived"
+    stored.wait(CARD)
     states.carry(CARD)
-    assert states.name_of(CARD) == "gone" and decisions.wait(CARD) is None and board["cards"]["t_w"] == "archived"
+    assert states.name_of(CARD) == "gone" and stored.waits(CARD) == ["done"]
 
 
 def test_a_cut_off_close_of_a_wait_ends_the_old_marker_too(run1, board):
@@ -148,7 +148,7 @@ def test_a_cut_off_close_of_a_wait_ends_the_old_marker_too(run1, board):
     with states.lock(CARD):
         runs.save_key(CARD, "state", {**states.stored(CARD), "next": {**CUT_OFF, "to": "working", "effects": ["close_wait"]}})
     runs.flush()
-    assert states.name_of(CARD) == "working" and decisions.wait(CARD) is None and board["cards"]["t_w"] == "archived"
+    assert states.name_of(CARD) == "working" and stored.waits(CARD) == ["done"]
 
 
 def test_a_flush_does_not_carry_a_run_whose_move_could_not_finish(run1, board, monkeypatch):
