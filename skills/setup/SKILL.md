@@ -50,7 +50,7 @@ Say what the lines are, in one line: in that agent, reviewers use the `sonnet` m
 
 ## 3b. Handing work over (only when it can be)
 
-Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**. Give each the sentence the **Starting a run** section of /forge:plan gives it. Write the answer as the exact line `build-with: full-access` or `build-with: sandboxed`: **Full access** is `full-access`, **Sandboxed** is `sandboxed`.
+Run `muster status --json >/dev/null 2>&1`. If it does not exit 0, ask nothing here and write no `build-with` line, except for the last paragraph of this section. Otherwise ask (use AskUserQuestion when available) which answer the loop should offer first when a skill asks "Where does it work?": **Full access** (the default) or **Sandboxed**. Give each the sentence the **Starting a run** section of /forge:plan gives it. Write the answer as the exact line `build-with: full-access` or `build-with: sandboxed`: **Full access** is `full-access`, **Sandboxed** is `sandboxed`.
 
 Say what the key is, in one line: it is the answer offered first, not a lock. /forge:brainstorm, /forge:plan, /forge:debug, /forge:start and the Herdr panel read it through `hooks/dev-loop.sh`.
 

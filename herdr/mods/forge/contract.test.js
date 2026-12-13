@@ -75,7 +75,7 @@ test("status: the fixtures carry the version and the keys Home reads", () => {
   const REQ_TAIL = ["tool", "checks", "release"];
   const RUN = ["card", "repo", "clone", "branch", "base", "worktree", "multiplexer", "agent", "locked_in", "role", "state", "text", "step", "tasks", "pr", "title", "updated_at", "release", "run_state", "problem", "actor", "why", "kind", "reply", "problems", "worktree_own"];
   const kinds = Object.keys(JSON.parse(fixture("agents.json")).kinds);
-  for (const name of ["files.json", "hermes.json", "release.json"]) {
+  for (const name of ["files.json", "release.json"]) {
     const s = JSON.parse(fixture("status", name));
     assert.deepEqual(Object.keys(s), ["api", "backend", "runs", "requests", "reviews", "blocked", "problems"], name);
     assert.equal(s.api, 3);
@@ -137,7 +137,7 @@ test("run start: the four skills hold one identical Starting a run section, in t
     "Where does it work?",
     "**Full access.** It has your tools and your logins. It works in the conversation you are in, and you see what it does. If you stop, it stops.",
     "**Sandboxed.** It has a copy of the code and nothing else. It cannot go online and cannot send anything out. It carries on when you leave, and messages you when it has a question and when the work is ready to look at. Each step is tested and checked by a second agent before the next one starts.",
-    "muster status --json", "hermes muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--mode <mode>",
+    "muster status --json", "the answer the `build-with` setting names", "../../hooks/dev-loop.sh", "--mode <mode>",
     "**Check.** Run `muster status --json >/dev/null 2>&1`",
     // mode: the mode and the flags /forge:start passes on
     "**The mode.**", "after the arguments of the forge skill you were started with", "a line `<name>: <value>` in your brief", "Ask nothing when you were started with `--sandboxed`",

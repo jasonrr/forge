@@ -92,15 +92,6 @@ test("an empty note runs nothing", async () => {
   assert.ok((await app(rq())).body.includes("Type a note first."));
 });
 
-test("a hermes request has no form and runs nothing", async () => {
-  const { f, req, app } = setup();
-  const other = { ...req, backend: "hermes" };
-  assert.ok(!requestBlock(other).includes("<form"));
-  setReq(f, other);
-  await app(POST("/answer", "id=rq1&pick=Merge&confirmed=1"));
-  assert.equal(musters(f).length, 0);
-});
-
 test("Archive: only the blocked run without a request, confirmed first", async () => {
   const { f, app } = setup();
   const b = (await app(rq())).body;
@@ -252,15 +243,6 @@ test("a cleanup request is a row of its own in Needs you: its forms answer it by
   assert.equal((await app(POST("/answer", hidden(r.body, "/answer")))).status, 303);
   assert.equal((await app(POST("/answer", "id=kp1&pick=Keep it"))).status, 303);
   assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "kp1", "--choice=Back up and remove"], ["decisions", "answer", "kp1", "--choice=Keep it"]]);
-});
-
-test("a cleanup request on the hermes backend is a row with no form, and a post runs nothing", async () => {
-  const { f, app } = setup();
-  setReq(f, { ...KEPT, backend: "hermes" });
-  const b = (await app(rq())).body;
-  assert.ok(b.includes("Workspace kept in forge")); assert.ok(!b.includes('value="kp1"'));
-  await app(POST("/answer", "id=kp1&pick=Keep it"));
-  assert.equal(musters(f).length, 0);
 });
 
 test("a cleanup request has no field to type in", async () => {

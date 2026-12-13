@@ -552,7 +552,6 @@ test("runs: a status fixture as plain data, tagged with its backend; another API
   const w = s.runs.find((r) => r.lockedIn);
   assert.equal(w.backend, "files"); assert.equal(w.state, "asking"); assert.ok(w.tasks.total > 0); assert.ok(w.step); assert.ok(w.at > 0);
   assert.equal(s.requests.length, 1); assert.equal(s.requests[0].backend, "files"); assert.equal(s.requests[0].run_card, w.card);
-  assert.equal(runs(fx("status/hermes.json"), "hermes").runs[0].backend, "hermes");
   const bad = runs(fx("status/unknown-api.json"), "files");
   assert.equal(bad.ok, false); assert.match(bad.error, /surface API 4.*update forge/);
 });
@@ -568,27 +567,23 @@ test("runs: a raw progress key is cut to its word, an archived run is dropped, o
   assert.deepEqual(s.runs.map((r) => r.blocked), [null, "launch failed at pane: no window"]); // only the run whose card is in `blocked` gets the reason
   assert.equal(runs(null, "files").ok, false); assert.equal(runs("x", "files").ok, false);
 });
-test("musterEntry: a section per backend, the union for the views, the launch flags, a failure or a status with no JSON keeps the last runs, only Hermes answering starts nothing, nothing configured is null", () => {
-  const sec = (b, code, body) => `@@${b} ${code}\n${body}\n`, files = JSON.stringify(fx("status/files.json")), hermes = JSON.stringify(fx("status/hermes.json"));
+test("musterEntry: the view, the launch flags, a failure or a status with no JSON keeps the last runs, nothing configured is null", () => {
+  const sec = (b, code, body) => `@@${b} ${code}\n${body}\n`, files = JSON.stringify(fx("status/files.json"));
   assert.equal(musterEntry(""), null); assert.equal(musterView(null), null); assert.deepEqual(musterErrors(null), []);
-  const both = musterEntry(sec("files", 0, `a warning line\n${files}`) + sec("hermes", 0, hermes) + "@@hermes-has bug\n");
-  assert.deepEqual(musterView(both).backends, ["files", "hermes"]); assert.equal(musterView(both).runs.length, 4); assert.deepEqual(musterErrors(both), []);
+  const both = musterEntry(sec("files", 0, `a warning line\n${files}`));
+  assert.deepEqual(musterView(both).backends, ["files"]); assert.equal(musterView(both).runs.length, 3); assert.deepEqual(musterErrors(both), []);
   assert.deepEqual(musterView(both).has, []); // Home starts new work on files, and that one named neither flag
-  const hOnly = musterEntry(sec("files", 2, "boom") + sec("hermes", 0, hermes)); // only Hermes answers: its runs show, Home starts nothing
-  assert.equal(musterView(both).starts, true); assert.equal(musterView(hOnly).starts, false); assert.deepEqual(musterView(hOnly).has, []);
+  assert.equal(musterView(both).starts, true);
   assert.deepEqual(musterView(musterEntry(sec("files", 0, files) + "@@files-has bug\n@@files-has issue\n")).has, ["bug", "issue"]);
-  const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both); // no hermes section: its plugin is gone
-  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 3);
+  const failed = musterEntry(sec("files", 2, "muster: /h/config.toml: unknown settings ['x']"), both);  assert.deepEqual(musterView(failed).backends, ["files"]); assert.equal(musterView(failed).runs.length, 3);
   assert.deepEqual(musterErrors(failed), ["run start: /h/config.toml: unknown settings ['x']"]);
   const mute = musterEntry(sec("files", 0, "no JSON here"), both); // exit 0 with no JSON line keeps the last runs like a failure
   assert.equal(musterView(mute).runs.length, 3); assert.deepEqual(musterErrors(mute), ["run start: status printed no JSON"]);
-  assert.equal(musterEntry(sec("hermes", 2, "invalid choice: 'muster'")), null); // a hermes that never answered here is silent
-  assert.deepEqual(musterErrors(musterEntry(sec("hermes", 1, "boom"), both)), ["run start through Hermes: boom"]);
   const old = musterEntry(sec("files", 0, JSON.stringify(fx("status/unknown-api.json"))), both);
   assert.equal(musterView(old), null); assert.match(musterErrors(old)[0], /^run start: it speaks surface API 4/);
 });
 test("MUSTER_SCRIPT: runs against a stand-in engine, reads its status and the flags its launch help names; silent with none set up", () => {
-  const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge-muster-`)), env = { PATH: `${dir}/bin:/usr/bin:/bin`, HOME: dir, MUSTER_HOME: `${dir}/home`, HERMES_HOME: `${dir}/none` };
+  const dir = realpathSync(mkdtempSync(`${tmpdir()}/forge-muster-`)), env = { PATH: `${dir}/bin:/usr/bin:/bin`, HOME: dir, MUSTER_HOME: `${dir}/home` };
   try {
     mkdirSync(`${dir}/bin`); mkdirSync(`${dir}/home`);
     assert.equal(execFileSync("sh", ["-c", MUSTER_SCRIPT], { env, encoding: "utf8" }), ""); // no command, no settings file
@@ -599,11 +594,10 @@ test("MUSTER_SCRIPT: runs against a stand-in engine, reads its status and the fl
     assert.deepEqual([v.backends, v.runs, v.has], [["files"], [], ["bug", "mode"]]);
   } finally { rmSync(dir, { recursive: true, force: true }); }
 });
-test("kindFor and musterCmd: Herdr's agent key as the engine's kind; the program per backend", () => {
+test("kindFor and musterCmd: Herdr's agent key as the engine's kind; the program", () => {
   for (const [kind, v] of Object.entries(fx("agents.json").kinds)) assert.equal(kindFor(v.herdr_key), kind);
   assert.equal(kindFor("claude-alt"), null); assert.equal(kindFor("constructor"), null); assert.equal(kindFor(null), null);
-  assert.deepEqual(musterCmd("files", ["status", "--json"]), ["muster", ["status", "--json"]]);
-  assert.deepEqual(musterCmd("hermes", ["launch"]), ["hermes", ["muster", "launch"]]);
+  assert.deepEqual(musterCmd(["status", "--json"]), ["muster", ["status", "--json"]]);
 });
 
 const RUN = { backend: "files", card: "t_1", repo: "Me/R", clone: "/r", branch: "feat/ring", worktree: "/elsewhere/ring", agent: "claude", lockedIn: true, role: null, state: "working", text: "Working · last activity 2 min ago", step: "coder", tasks: { done: 0, total: 4 }, pr: null, blocked: null, title: "Ring", at: 5 };
@@ -624,7 +618,6 @@ test("tracks with a run: a request or `waiting` needs you, a working run is in f
   assert.equal(fly.run.card, "t_1"); assert.deepEqual(fly.requests, []); assert.equal(fly.group, "flight"); assert.equal(chip(fly), "working");
   assert.equal(fly.reason, "sandboxed run · task 2 of 2 · coder · Working · last activity 2 min ago"); // the PR checklist (1 of 2 ticked) leads
   assert.equal(tr({ runs: [{ ...RUN, state: "quiet" }], requests: [ASK] }).group, "needs");
-  assert.deepEqual(tr({ runs: [RUN], requests: [{ ...ASK, backend: "hermes" }] }).requests, []); // the same card id on the other backend is another run's
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }] }).group, "needs");
   assert.equal(tr({ runs: [{ ...RUN, blocked: "launch failed at pane: no window" }] }).group, "needs"); // a blocked launch needs you even while the state text says working
   assert.equal(tr({ runs: [{ ...RUN, state: "waiting" }], prs: [{ ...input().prs[0], state: "MERGED" }] }).group, "done");
@@ -1129,9 +1122,8 @@ test("archivable: only a blocked files-backend run with nothing asked and no rel
   assert.equal(archivable(r("ended"), [{ id: "r1" }]), false); // an open request keeps its run
   assert.equal(archivable(r("ended", { release: { state: "merged" } })), false);
   assert.equal(archivable(r("ended", { release: { state: "live" } })), true);
-  assert.equal(archivable(r("ended", { backend: "hermes" })), false); // `muster card` is the files backend's only
   assert.equal(archivable(null), false);
-  assert.deepEqual(musterCmd("files", archiveArgv(r("ended"))), ["muster", ["card", "archive", "t_1"]]);
+  assert.deepEqual(musterCmd(archiveArgv(r("ended"))), ["muster", ["card", "archive", "t_1"]]);
 });
 
 test("labelNames: every label of an issue, in its own order", () => {
@@ -1283,8 +1275,7 @@ test("reply: runs reads it, replyArgv builds the command, homeRow offers it on a
   assert.deepEqual(replyArgv({ card: "t_1" }, " "), { error: "Type a message first." });
   assert.deepEqual(replyArgv({ card: "t_1" }, "-x").argv, ["reply", "t_1", "--text=-x"]);
   const row = (over, lane = "flight") => homeRow(lane, { repo: "forge", path: "/w/x", slug: "x", at: 0, run: { ...FA, card: "t_1", backend: "files", reply: true, ...over } }, 1e12);
-  assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null); assert.equal(row({ backend: "hermes" }).reply, null);
-  assert.equal(row({}, "done").reply == null, true);
+  assert.equal(row({}).reply, "t_1"); assert.equal(row({ reply: false }).reply, null);  assert.equal(row({}, "done").reply == null, true);
 });
 
 test("engine answer: merged follows the covered run's state, not the pull request list", () => {

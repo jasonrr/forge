@@ -50,7 +50,7 @@ When you send the work on with `/forge:start` (the **In a multiplexer with a win
 
 Skip this section unless a step above sent you here.
 
-**Check.** Run `muster status --json >/dev/null 2>&1` and `hermes muster status --json >/dev/null 2>&1`. If neither exits 0, no run can start on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--sandboxed`, say in one line that nothing on this machine can start a run now, then go on in this conversation (**Full access**). `<M>` is `muster` when only the first exits 0, and `hermes muster` when only the second does.
+**Check.** Run `muster status --json >/dev/null 2>&1`. If it does not exit 0, no run can start on this machine: say nothing about it and go on as the step that sent you here says. Only when you were started with `--sandboxed`, say in one line that nothing on this machine can start a run now, then go on in this conversation (**Full access**).
 
 **The mode.** It says how much you decide without the human: `ask`, `auto` or `yolo`. It is the `mode` setting. A setting (`mode`, `build-with`, `build-model`, a `<kind>-models` or `routing`) is the first of these: what the human said in this conversation; `--<name> <value>` after the arguments of the forge skill you were started with for this work (/forge:start, or /forge:plan from Home's draft row); a line `<name>: <value>` in your brief, which counts as the human's words; the first line `<name>: <value>` that `bash ../../hooks/dev-loop.sh` prints (the path is relative to the directory this SKILL.md is in; run it from inside the repository), which is the dev-loop file on main, never this branch's own. A mode that is anything else, or nothing, is `ask`. `ask` changes nothing below.
 
@@ -67,16 +67,16 @@ Ask nothing when you were started with `--sandboxed`: the human already chose **
 
 **Full access:** go on as the step that sent you here says.
 
-**Sandboxed:** if both commands in the check exited 0, ask one more question first (with `--sandboxed`, or at `auto` or `yolo`, do not ask it: `<M>` is `muster`): "Where should its questions reach you?", with the answers "On this machine" (`<M>` is `muster`) and "In your chat channel" (`<M>` is `hermes muster`). Then run this, filling in what the step that sent you here gives:
+**Sandboxed:** run this, filling in what the step that sent you here gives:
 
     ROOT=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-    <M> launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>
+    muster launch --cwd "$ROOT" --branch <branch> --title '<title>' <what it starts from>
 
 - `<branch>` is new and is `feat/<slug>`, `fix/<slug>`, `chore/<slug>` or `deps/<slug>`, in lower case. `<title>` is one line with no quote characters.
 - Check that the name is new before you launch: this track's own worktree may already have it checked out, and a launch on that name blocks. It is free when `git -C "$ROOT" show-ref --verify --quiet refs/heads/<branch>` exits 1 and `git -C "$ROOT" ls-remote --exit-code --heads origin refs/heads/<branch>` exits 2. Exit 0 from either means it is taken: use the first free `<branch>-2` to `-9`, and if all are taken, stop and ask for another title. Any other exit means stop and say so.
-- Add `--issue <n>` when the work came from issue `<n>` and `<M> launch --help | grep -q -- --issue` exits 0.
-- Add `--agent <kind>` when you were started with `--agent <kind>` and `<M> launch --help | grep -q -- --agent` exits 0.
-- Add `--mode <mode>` when the launch starts from `--design`, `--plan` or `--bug`, the mode (**The mode** above) is `auto` or `yolo`, and `<M> launch --help | grep -qw -- --mode` exits 0. At `auto` the run's own agent answers the questions about stuck work for the human; at `yolo` it also answers the root cause question and may merge the finished pull request. At `ask` add nothing.
+- Add `--issue <n>` when the work came from issue `<n>` and `muster launch --help | grep -q -- --issue` exits 0.
+- Add `--agent <kind>` when you were started with `--agent <kind>` and `muster launch --help | grep -q -- --agent` exits 0.
+- Add `--mode <mode>` when the launch starts from `--design`, `--plan` or `--bug`, the mode (**The mode** above) is `auto` or `yolo`, and `muster launch --help | grep -qw -- --mode` exits 0. At `auto` the run's own agent answers the questions about stuck work for the human; at `yolo` it also answers the root cause question and may merge the finished pull request. At `ask` add nothing.
 - After a launch that worked, tell the human: "Run started on branch `<branch>`. It works by itself now, and messages you when it has a question or the work is ready to look at." Then stop. Send no report line, write no `.claude/dispatch-log.md` line, open no worktree or space, and clean nothing up later: none of the dispatch contract applies to a run.
 - A launch that failed prints `muster launch: <why>` and removes nothing. Tell the human what it said and offer to go on in this conversation (**Full access**) instead. Do not launch again on another branch.
 - Never pass `--brief` without `--role`.

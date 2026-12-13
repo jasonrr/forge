@@ -95,7 +95,7 @@ const over = (r, pr = null, head = 0) => (covered(r) ? !runLive(r) && !pr && hea
 const claims = (r) => !covered(r) || r.worktreeOwn !== false;
 export const ownsTree = (r, merged) => runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-const asks = (requests, run) => (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card && q.backend === run.backend); // a cleanup request is a row of its own (homeGroups)
+const asks = (requests, run) => (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card); // a cleanup request is a row of its own (homeGroups)
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
 // Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
@@ -166,18 +166,17 @@ export function pickAgent(list, agents = []) {
   return ok[0] ?? null;
 }
 
-// --- the run engine (muster). Surface API v2: `status --json` from each backend a machine has. Another API number is refused, never guessed at.
+// --- the run engine (muster). Surface API 3: `status --json`. Another API number is refused, never guessed at.
 export const MUSTER_API = 3;
-const BACKENDS = ["files", "hermes"]; // `muster` is always the files backend, `hermes muster` always the Hermes one. A machine can have both
-// One exec per machine. Per configured backend: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
+const BACKENDS = ["files"]; // `muster` is the files backend: the one engine
+// One exec per machine. When muster is configured: "@@<backend> <exit code>" then what `status --json` printed, then one "@@<backend>-has <flag>"
 // line for each of --bug, --issue and --mode that its `launch --help` names (they arrive with phase 7). Nothing configured prints nothing.
-// Configured: the command plus its settings file (files), the command plus the installed plugin's folder (hermes). Always exits 0.
+// Configured: the command plus its settings file. Always exits 0.
 export const MUSTER_SCRIPT = `one() { n=$1; shift; out=$("$@" status --json 2>&1); printf '@@%s %s\\n%s\\n' "$n" "$?" "$out"
   h=$("$@" launch --help 2>/dev/null); for f in bug issue mode; do case $h in *"--$f "*|*"--$f]"*|*"--$f="*) printf '@@%s-has %s\\n' "$n" "$f";; esac; done; }
 command -v muster >/dev/null 2>&1 && [ -f "\${MUSTER_HOME:-$HOME/.muster}/config.toml" ] && one files muster
-command -v hermes >/dev/null 2>&1 && [ -d "\${HERMES_HOME:-$HOME/.hermes}/plugins/muster" ] && one hermes hermes muster
 exit 0`;
-// One backend's status as plain data, every run and request tagged with that backend. { ok: false, error }: this Forge cannot read it.
+// The status as plain data, every run and request tagged with its backend. { ok: false, error }: this Forge cannot read it.
 // lockedIn: only an explicit true counts, so a status that leaves the key out is never shown as shut in.
 // worktreeOwn: the engine's worktree_own when it prints a boolean; null when it prints none (an engine older than #504), which keeps the rules tracks() had before.
 export function runs(status, backend) {
@@ -206,46 +205,42 @@ export function runs(status, backend) {
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
   return { ok: true, runs: rs, requests: qs, needed, problems };
 }
-// MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files?, hermes? }. null: no backend is configured here.
-// Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps that
-// backend's last runs and adds `error` (stale beats empty); so does a code-0 section whose JSON does not parse. A hermes that fails and never answered here is left out: its plugin may be
-// installed and switched off, and an engine that is not set up is silent.
+// MUSTER_SCRIPT's stdout and the entry stored before, as the next entry { files? }. null: muster is not configured here.
+// Exit 0: the last line that opens with "{" is the status, and `has` lists the launch flags that backend named. A failure keeps
+// the last runs and adds `error` (stale beats empty); so does a code-0 section whose JSON does not parse.
 export function musterEntry(out, prev = null) {
   const next = {}, has = {}, parts = (out ?? "").split(/^@@/m).slice(1).map((p) => p.split("\n").filter(Boolean));
-  for (const [head] of parts) { const m = /^(files|hermes)-has (\w+)$/.exec(head); if (m) (has[m[1]] ??= []).push(m[2]); }
+  for (const [head] of parts) { const m = /^(files)-has (\w+)$/.exec(head); if (m) (has[m[1]] ??= []).push(m[2]); }
   for (const [head, ...body] of parts) {
     const [b, code] = head.split(" ");
     if (!BACKENDS.includes(b)) continue;
     const { error: _was, ...last } = prev?.[b] ?? { ok: false };
     if (code === "0") { try { next[b] = { ...runs(JSON.parse(body.reverse().find((l) => l.startsWith("{"))), b), has: has[b] ?? [] }; } catch { next[b] = { ...last, error: "status printed no JSON" }; } continue; }
-    if (b === "hermes" && !prev?.hermes) continue;
     next[b] = { ...last, error: (body.pop() ?? `status exited ${code}`).replace(/^muster: /, "") };
   }
   return Object.keys(next).length ? next : null;
 }
-// What the views read: the runs and requests of every backend that answered, which did, and the launch flags of the files backend, the one
-// Home starts new work on because that is where Home can answer. starts: it answers. A machine where only Hermes answers shows its runs
-// read-only and starts nothing from Home. null: none answered.
+// What the views read: the runs and requests, and the launch flags. starts: muster answered, so Home can start new work. null: it did not answer.
 export function musterView(entry) {
   const ok = BACKENDS.filter((b) => entry?.[b]?.ok);
   return ok.length ? { backends: ok, runs: ok.flatMap((b) => entry[b].runs), requests: ok.flatMap((b) => entry[b].requests), needed: ok.flatMap((b) => entry[b].needed ?? []), problems: ok.flatMap((b) => entry[b].problems ?? []), has: entry.files?.ok ? entry.files.has ?? [] : [], starts: entry.files?.ok === true } : null;
 }
-// Each configured backend whose last read failed, for the health indicator. A person reads these, so they name what failed, not the product.
-export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `${b === "hermes" ? "run start through Hermes" : "run start"}: ${entry[b].error}`);
+// The last read's failure, for the health indicator. A person reads these, so they name what failed, not the product.
+export const musterErrors = (entry) => BACKENDS.filter((b) => entry?.[b]?.error).map((b) => `run start: ${entry[b].error}`);
 // A Herdr program key (knownAgents) as the kind `launch --agent` takes; null: the engine cannot start it (a custom key such as claude-alt).
 const KINDS = { claude: "claude", codex: "codex", pi: "pi", omp: "omp" };
 export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // A run Home may archive: one the engine marked blocked (a failed launch, a session that ended before its pull request, a pipeline that stopped),
-// on the files backend (`muster card` is standalone only), with no open request (it has Answer) and no release still pending. Nothing else:
+// with no open request (it has Answer) and no release still pending. Nothing else:
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
-export const archivable = (r, requests = []) => !!r && r.backend === "files" && !!r.blocked && requests.length === 0
+export const archivable = (r, requests = []) => !!r && !!r.blocked && requests.length === 0
   && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
 export const archiveArgv = (r) => ["card", "archive", r.card];
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
 export const replyArgv = (run, text) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`] } : { error: "Type a message first." });
-// The program and arguments of an engine subcommand on a run's own backend.
-export const musterCmd = (backend, args) => (backend === "hermes" ? ["hermes", ["muster", ...args]] : ["muster", args]);
+// The program and arguments of an engine subcommand.
+export const musterCmd = (args) => ["muster", args];
 // The arguments of one answer (engine/muster/inbox.py answer): a permission takes --allow or --deny [--message]; any other kind takes --choice once per
 // listed question, in order (a multi-select's value is a JSON array of labels), or --text when it lists one question. `=` keeps a value that starts with "-".
 // input: { allow } | { deny, message? } | { text } | { picks: [label | [labels]] }. Returns { argv } or { error }: the words the row shows.
@@ -591,7 +586,7 @@ export function homeRow(lane, it, now = Date.now()) {
     const carries = rel ? rel.changes.map((c) => c.number != null ? `PR #${c.number} ${c.title}` : `${String(c.sha).slice(0, 7)} ${c.title}`) : null;
     const held = it.run.release?.state === "held" ? releaseWord("held") : null; // a held change still reads undecided in the run's words
     return { key: `run:${it.on ?? ""}:${it.run.card}${it.root ? ":" + it.root : ""}`, lane, dense: false, tone: ask ? "blocked" : busy ? "working" : "idle", icon: ask ? "circle-help" : busy ? "loader" : "circle",
-      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], reply: it.run.reply && it.run.backend === "files" ? it.run.card : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
+      ref: null, title: rel ? `Release ${rel.changes.length} changes to ${rel.branch}` : (it.pr?.title ?? it.run.title ?? title), meta: rel ? meta(held, ...carries) : meta(...runLine(it), held), url: deploy ?? url ?? it.run.pr, requests: it.requests ?? [], reply: it.run.reply ? it.run.card : null, ...(deploy ? { urlLabel: "Open deploy" } : {}) };
   }
   const a = lead(it), tasks = it.progress?.total ? `${it.progress.done} of ${it.progress.total} tasks` : null;
   const pr = it.pr ? `${it.pr.isDraft ? "draft " : ""}PR #${it.pr.number}` : null;

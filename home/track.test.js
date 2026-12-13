@@ -210,8 +210,7 @@ test("a line that a track is gone never shows on another track (#545)", async ()
 
 test("Pause and the next step run nothing when the engine's runs cannot be read (#545)", async () => {
   for (const path of ["/pause", "/next"]) for (const load of [(f) => async () => false, (f) => async () => { f.store.get("forge.muster.").files.error = "status exited 1"; },
-    (f) => async () => { f.store.set("forge.muster.", { files: { ok: false, error: "database is locked" } }); }, // the first read after the server started
-    (f) => async () => { f.store.get("forge.muster.").hermes = { ok: true, error: "plugin off", runs: [{ card: "h1", backend: "hermes", state: "working", branch: "feat/y", clone: "/r/forge" }], requests: [] }; }]) {
+    (f) => async () => { f.store.set("forge.muster.", { files: { ok: false, error: "database is locked" } }); }]) { // the last one: the first read after the server started
     const { f, app } = setup();
     const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
     f.core.loadMuster = load(f);
@@ -235,13 +234,6 @@ test("a run that appears within the minute does not give Pause or the step back 
   }
 });
 
-test("a Hermes that stopped answering holds nothing back where it had no run (#545)", async () => {
-  const { f, app } = setup();
-  f.core.loadMuster = async () => { f.store.get("forge.muster.").hermes = { ok: true, error: "plugin off", runs: [{ card: "h1", backend: "hermes", state: "working", branch: "feat/y", clone: "/r/other" }], requests: [] }; };
-  await app(POST("/pause", from));
-  assert.equal(f.opened.length, 1);
-});
-
 test("Pause comes back after the minute while the step's agent works in a place the track does not show", async (t) => {
   const agents = [], { f, app } = setup({ agents, over: { openAgent: async (o) => { f.opened.push(o); return { folder: o.folder, address: "t9" }; } } });
   f.core.refreshHome = async () => {};
@@ -251,16 +243,4 @@ test("Pause comes back after the minute while the step's agent works in a place 
   later(t, 10 * 60000);
   const b = (await app(GET("/track", at))).body;
   assert.ok(b.includes("Started") && pauses(b));
-});
-
-test("a broken Hermes is judged by the repository of the row, not by the one Home shows (#545)", async () => {
-  for (const [clone, opened] of [["/r/forge", 0], ["/r/other", 1]]) {
-    const { f, app } = setup();
-    const step = /name="step" value="([^"]+)"/.exec((await app(GET("/track", at))).body)[1];
-    f.core.refreshHome = async () => {};
-    f.core.repos.push({ root: "/r/other", on: null, error: null, data: { ...f.core.repos[0].data, worktrees: [{ path: "/r/other", branch: "main", main: true }], docs: {}, prs: [], drafts: [] } });
-    f.core.loadMuster = async () => { f.store.get("forge.muster.").hermes = { ok: true, error: "plugin off", runs: [{ card: "h1", backend: "hermes", state: "working", branch: "feat/y", clone }], requests: [] }; };
-    await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/other", branch: "feat/x", step }));
-    assert.equal(f.opened.length, opened, clone);
-  }
 });

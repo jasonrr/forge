@@ -17,9 +17,9 @@ const since = (iso) => ago(Date.parse(iso) / 1000);
 // theme() colors are "#rrggbb" or "#rrggbbaa" (border is #ffffff18); add alpha only to the 6-digit ones.
 const NONE = "#00000000"; // gpui takes only #rgb/#rrggbb/#rrggbbaa literals — never "transparent"
 const alpha = (c, aa) => (/^#[0-9a-f]{6}$/i.test(c) ? c + aa : c);
-// A request's note field: the placeholder of each kind, and the kind a request takes (null: no field, its answer is in its buttons or its chat channel).
+// A request's note field: the placeholder of each kind, and the kind a request takes (null: no field, its answer is in its buttons).
 const NOTES = { permission: "reason, if you deny", question: "or type an answer", change: "or type what to change: it is sent back" };
-const noteKind = (q) => (q.backend !== "files" || q.kind === "cleanup" || (q.kind !== "permission" && q.questions.length !== 1) ? null : NOTES[q.kind] ? q.kind : "change"); // a cleanup request takes a choice only
+const noteKind = (q) => (q.kind === "cleanup" || (q.kind !== "permission" && q.questions.length !== 1) ? null : NOTES[q.kind] ? q.kind : "change"); // a cleanup request takes a choice only
 
 // Where the person is: the space, the focused pane, or a terminal pane in the same tab. Read once at init by the views opened without a root (init: this.here), and on clicks.
 function location() {
@@ -325,7 +325,7 @@ export default class Forge extends View {
     if (a.error) { say(a.error, true); cx.notify(); return; }
     this.ask.busy = run.card; cx.notify();
     try {
-      const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 60000 });
+      const [cmd, args] = musterCmd(a.argv), r = await exec(cmd, args, { on, timeout: 60000 });
       say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, r.code !== 0);
       if (r.code === 0 && field && this.ask.notes.reply === field) field.set_value(""); // another run's Reply field may be open by now
     } catch (e) { say(`The reply could not be sent: ${e?.message ?? e}`, true); }
@@ -338,14 +338,14 @@ export default class Forge extends View {
     if (this.ask.busy === run.card) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
     return box.child(h_flex().gap(6).items_center().child(Field(s)).child(Button("reply-send", { label: "Send", size: "sm", onClick: (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendReply(run, on, s.value(), cx)); } })));
   }
-  // Runs one answer on the files backend (no button is drawn for a hermes request). What the engine printed is kept with the request's id and its
+  // Runs one answer. What the engine printed is kept with the request's id and its
   // run's card (askSaid): after a success, a failed merge or "already answered or ended" the request itself is gone from the next status.
   async sendAnswer(q, on, input, cx) {
     const a = answerArgv(q, input), say = (text, bad) => { this.ask.said = { id: q.id, card: q.run_card, text, bad }; };
     if (a.error) { say(a.error, true); cx.notify(); return; }
     this.ask.busy = q.id; this.ask.confirm = null; this.ask.confirmJ = null; cx.notify();
     try {
-      const [cmd, args] = musterCmd("files", a.argv), r = await exec(cmd, args, { on, timeout: 120000 }); // a Merge runs `gh pr merge` inside this call
+      const [cmd, args] = musterCmd(a.argv), r = await exec(cmd, args, { on, timeout: 120000 }); // a Merge runs `gh pr merge` inside this call
       say([r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, r.code !== 0);
     } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
     finally { this.keysBack(q.id); try { await this.core.loadMuster(on, callOf(cx), true); } finally { if (this.ask.busy === q.id) this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
@@ -355,7 +355,7 @@ export default class Forge extends View {
     if (!(this.armed?.card === run.card && Date.now() - this.armed.at < 10000)) { this.armed = { card: run.card, at: Date.now() }; cx.notify(); return; } // an arm older than 10 s needs a fresh tap
     this.armed = null; this.archiveErr = null; cx.notify();
     try {
-      const [cmd, args] = musterCmd("files", archiveArgv(run)), r = await exec(cmd, args, { on, timeout: 30000 });
+      const [cmd, args] = musterCmd(archiveArgv(run)), r = await exec(cmd, args, { on, timeout: 30000 });
       if (r.code !== 0) this.archiveErr = `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`;
     } catch (e) { this.archiveErr = `Archive failed: ${e?.message ?? e}`; }
     await this.core.loadMuster(on, callOf(cx), true); cx.notify();
@@ -363,15 +363,11 @@ export default class Forge extends View {
   // The last answer's or Reply's line: in tokens().blocked when `bad`, else muted. null: nothing was sent yet. renderHome draws it at its request
   // (said.id), else under the row of the same run (said.card), until the person opens another block or presses Escape.
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
-  // One request as a block under its row: the question or review card, one button per choice, and (files backend) a note field.
+  // One request as a block under its row: the question or review card, one button per choice, and a note field.
   requestBlock(q, on, run = null) {
     const k = tokens(), caption = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" }[q.kind] ?? q.kind;
     const head = h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(div().font_medium().child(caption)).when(q.tool, (e) => e.child(Mono(q.tool))).when(q.note, (e) => e.child(div().truncate().child(q.note)));
     const box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none().child(head);
-    if (q.backend === "hermes") {
-      for (const x of q.questions) box.child(div().text_size(TEXT.sm).child(x.text));
-      return box.child(div().text_size(TEXT.sm).text_color(k.mutedFg).child("Answer in your chat channel. A question or a permission prompt can also be answered in the agent's tab."));
-    }
     const send = (input) => (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendAnswer(q, on, input(), cx)); };
     const note = this.ask.notes[q.id], id = (s) => `rq-${q.id}-${s}`;
     const write = () => Button(id("write"), { label: "Write a note", size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); this.makeFields([q]); cx.notify(); } }); // no spare field was left for it (holdRequests)

@@ -50,11 +50,11 @@ test("an empty text runs nothing", async () => {
   assert.ok((await app(rq())).body.includes("Type a message first."));
 });
 
-test("an unknown card, reply false, or hermes backend runs nothing", async () => {
-  for (const [over, card] of [[{}, "nope"], [{ reply: false }, "f1"], [{ backend: "hermes" }, "f1"]]) {
+test("an unknown card or reply false runs nothing", async () => {
+  for (const [over, card] of [[{}, "nope"], [{ reply: false }, "f1"]]) {
     const { f, app } = setup(over);
     await app(POST("/reply", `card=${card}&text=hi`));
-    assert.equal(f.calls.filter((c) => c.cmd === "muster" || c.cmd === "hermes").length, 0);
+    assert.equal(f.calls.filter((c) => c.cmd === "muster").length, 0);
   }
 });
 
