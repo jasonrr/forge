@@ -251,6 +251,8 @@ def values(req, args, keep):
     if not count:
         return []  # nothing left to answer: answered or ended (answer says which)
     if args.text is not None:
+        if req["kind"] == "cleanup":
+            return "a cleanup request takes --choice"
         return [args.text] if count == 1 else "--text answers one question; this request has several"
     if len(args.choice or []) != count:
         return f"give --choice once per question ({count})"
@@ -306,6 +308,10 @@ def answer(args):
         return 1
     if result == "completed" and kind in ("build", "feedback"):
         decisions.execute(rid, f"cli:{os.getpid()}")
+    if result == "completed" and kind == "cleanup":
+        from . import cleanup  # lazy: cleanup imports states, which imports status, which imports this module
+
+        cleanup.answered(rid)
     final = decisions.load(rid)
     print(f"{final['status']}: {final.get('outcome') or ''}".rstrip(": "))
     return 1 if final["status"] == "failed" or kind != "permission" and lost else 0
@@ -317,27 +323,17 @@ def main(args):
     return {"list": list_, "show": show, "answer": answer}[args.decisions_command](args)
 
 
-def archive(args):
-    """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone from any state (states.MOVES, "any" to
-    "gone"): its sessions close, its wait ends and its card is archived. Any other card (a Full access run's, a card
-    that is no run) is archived on the board, as `muster card archive` did."""
-    from . import cleanup, intake, launcher, pipeline, runs, states  # lazy: states imports status, imports this
+def end_run(card):
+    """End a Sandboxed run for good: it moves to gone from any state (states.MOVES, "any" to "gone"), its sessions
+    close, its wait ends and its card is archived. None once the run is gone (also when it was gone already: nothing
+    runs twice), else why it is not. `muster archive` and cleanup's Back up and remove (cleanup.answered) call it."""
+    from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
 
-    card = args.card
-    if os.environ.get("MUSTER_PANE"):
-        return fail("an agent pane cannot archive a run")
+    if not (runs.run_dir(card) / "run.json").is_file():  # before the lock: the lock would make the folder
+        return f"{card}: no run record"
     try:
-        run = runs.load(card)
-    except (OSError, ValueError):
-        run = {}
-    try:
-        if not (run.get("role") or run.get("pipeline")):
-            (core.intake_dir() / card / intake.FAILED).unlink(missing_ok=True)  # a start that failed: the row ends, and the next tick starts the issue again
-            print(core.kanban("archive", card))
-            return 0
-        if states.standing(card) == "gone":  # archived already: nothing runs twice
-            print(json.dumps({"card": card, "state": "gone"}))
-            return 0
+        if states.standing(card) == "gone":
+            return None
         with states.lock(card, 10):  # re-entrant: move takes it again
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
                 pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
@@ -348,11 +344,36 @@ def archive(args):
                 cleanup.mark_retired(card, "archived by hand", archived=True)
             states.clear(card, "unread")
     except launcher.LaunchFailure:
-        return fail(f"{card}: a launch, a recover or a flush holds the run; try again", 1)
+        return f"{card}: a launch, a recover or a flush holds the run; try again"
     except core.CommandError as error:
-        return fail(error, 1)
+        return str(error)
     if moved is False:
-        return fail(f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it", 1)
+        return f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it"
+    return None
+
+
+def archive(args):
+    """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone (end_run). Any other card (a Full
+    access run's, a card that is no run) is archived on the board, as `muster card archive` did."""
+    from . import intake, runs  # lazy: as end_run
+
+    card = args.card
+    if os.environ.get("MUSTER_PANE"):
+        return fail("an agent pane cannot archive a run")
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        run = {}
+    if not (run.get("role") or run.get("pipeline")):
+        (core.intake_dir() / card / intake.FAILED).unlink(missing_ok=True)  # a start that failed: the row ends, and the next tick starts the issue again
+        try:
+            print(core.kanban("archive", card))
+        except core.CommandError as error:
+            return fail(error, 1)
+        return 0
+    why = end_run(card)
+    if why:
+        return fail(why, 1)
     print(json.dumps({"card": card, "state": "gone"}))
     return 0
 

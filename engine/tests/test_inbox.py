@@ -529,3 +529,24 @@ def test_the_review_effect_records_the_review_that_is_due(home):
     effects.EFFECTS["post_review"][1]("t_1", {"review": review, "due": {"head": "h2", "cycle": None}}, 1)
     assert json.loads((config.data_dir() / "runs" / "t_1" / "run.json").read_text())["review_due"] == {
         "head": "h2", "cycle": None}
+
+
+def cleanup_request():
+    labels = ["Keep it"]
+    return decisions.create("cleanup", "t_1", run={"repo": "o/r", "branch": "fix/x"}, actions=["keep"], choices=[labels],
+                            questions=[{"text": "Cleanup kept the workspace of fix/x: 1 uncommitted or untracked files: "
+                                                "a.py.", "header": "Workspace kept in r", "multi": False,
+                                        "options": [{"label": x, "description": ""} for x in labels]}])
+
+
+def test_a_cleanup_request_is_listed_answered_by_choice_and_acted_on(home, capsys):
+    from muster import cleanup
+
+    rid = cleanup_request()["id"]
+    [listed] = json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]
+    assert listed["kind"] == "cleanup" and listed["choices"] == [["Keep it"]] and listed["run_card"] == "t_1"
+    code, _, err = run(capsys, "decisions", "answer", rid, "--text", "keep it please")
+    assert code == 2 and "takes --choice" in err and decisions.load(rid)["status"] == "open"
+    code, out, _ = run(capsys, "decisions", "answer", rid, "--choice", "Keep it")
+    assert code == 0 and out.strip() == f"done: {cleanup.KEPT}"  # inbox.answer acted at once: cleanup.answered
+    assert decisions.load(rid)["status"] == "done"

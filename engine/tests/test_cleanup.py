@@ -15,6 +15,8 @@ import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
+import muster.gateway as gateway
+import muster.inbox as inbox
 import muster.runs as runs
 import muster.states as states
 import muster.track as track
@@ -528,6 +530,141 @@ def test_a_new_problem_rearms_and_a_fix_clears_the_warning(world):
     assert len(removes(world)) == 1
 
 
+def unfinished(world, status=" M a.py\n"):
+    """Unsaved work in a worktree whose pull request closed unmerged: cleanup keeps it and warns."""
+    world.status = status
+    world.pulls[0].update(state="closed", merged_at=None)
+
+
+def cleanup_requests():
+    """Every request of kind cleanup, open or archived, oldest first."""
+    return sorted((r for r in decisions.read_all(False) + decisions.read_all(True) if r["kind"] == "cleanup"),
+                  key=lambda r: r["created_at"])
+
+
+def tap(rid, label):
+    """What `muster decisions answer <rid> --choice <label>` does to a cleanup request: the answer, then the act."""
+    req = decisions.load(rid)
+    decisions.answer_part(rid, 0, gateway.shape(req, 0, label), 1, lambda parts: gateway.compose(req, parts))
+    return cleanup.answered(rid)
+
+
+def test_a_warning_asks_once_with_a_request_beside_its_card(world):
+    unfinished(world)
+    window(world)
+    [card] = world.cards
+    [req] = cleanup_requests()
+    assert req["status"] == "open" and req["run_card"] == "t_1" and req["run"] == {"repo": REPO, "branch": world.branch}
+    assert req["choices"] == [["Keep it"]] and req["actions"] == ["keep"]  # run t_1 has no role: no run to archive
+    assert req["questions"][0]["header"] == "Workspace kept in r"
+    assert req["questions"][0]["text"] == (f"Cleanup kept the workspace of {world.branch}: "
+                                           f"1 uncommitted or untracked files: a.py.")
+    assert saved_warnings()[world.path]["request"] == req["id"]
+    for _ in range(12):  # an hour more of cron: no second card, no second request
+        tick(world, 5)
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]] and world.blocks == {card: 1}
+    [listed] = [r for r in inbox.requests() if r["id"] == req["id"]]
+    assert listed["kind"] == "cleanup" and listed["choices"] == [["Keep it"]] and listed["run_card"] == "t_1"
+
+
+def test_a_sandboxed_runs_warning_offers_back_up_and_remove(world):
+    standing(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    assert req["choices"] == [["Back up and remove", "Keep it"]] and req["actions"] == ["remove", "keep"]
+
+
+def test_keep_it_ends_the_request_and_a_changed_worktree_asks_nothing_new(world):
+    unfinished(world)
+    window(world)
+    [card] = world.cards
+    [req] = cleanup_requests()
+    assert tap(req["id"], "Keep it")["outcome"] == cleanup.KEPT
+    assert decisions.load(req["id"])["status"] == "done"
+    world.status = " M a.py\n?? b.py\n"  # another signature, still a warning
+    for _ in range(8):
+        tick(world, 5)
+    assert list(world.cards) == [card] and world.cards[card]["status"] == "blocked"
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]] and saved_warnings()[world.path]["request"] == req["id"]
+    world.status = ""  # clean: no warning applies, so the entry goes
+    tick(world, 5)
+    assert saved_warnings() == {} and world.cards[card]["status"] == "archived"
+    assert decisions.load(req["id"])["status"] == "done"
+
+
+def test_back_up_and_remove_archives_the_run_and_the_next_passes_back_up_and_remove(world):
+    real_checkouts(world)
+    standing(world, "working", "t_run1")
+    world.pulls[0].update(state="closed", merged_at=None)
+    put(world.path, "notes.md", "my work\n")
+    window(world)
+    [card] = world.cards
+    [req] = cleanup_requests()
+    assert req["run_card"] == "t_run1" and req["choices"] == [["Back up and remove", "Keep it"]]
+    assert tap(req["id"], "Back up and remove")["outcome"] == cleanup.REMOVING
+    assert decisions.load(req["id"])["status"] == "done"
+    assert states.standing("t_run1") == "gone" and removes(world) == []
+    window(world)
+    assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wZ", "--force"]]
+    [backup] = cleanup.backups_dir().iterdir()
+    assert "notes.md" in json.loads((backup / "manifest.json").read_text())["untracked"]
+    assert world.cards[card]["status"] == "archived" and saved_warnings() == {}
+
+
+def test_an_answer_whose_archive_was_refused_is_acted_on_by_a_later_pass(world, monkeypatch):
+    standing(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    end_run = inbox.end_run
+    monkeypatch.setattr(inbox, "end_run", lambda card: f"{card}: a launch, a recover or a flush holds the run; try again")
+    got = tap(req["id"], "Back up and remove")
+    assert got["status"] == "answered" and got["outcome"].startswith("Not removed yet: t_1: a launch")
+    assert states.standing("t_1") != "gone"
+    monkeypatch.setattr(inbox, "end_run", end_run)
+    tick(world, 5)  # the pass acts on the answer first
+    assert decisions.load(req["id"])["status"] == "done" and states.standing("t_1") == "gone"
+
+
+def test_a_changed_warning_ends_its_request_as_stale_and_asks_again(world):
+    unfinished(world)
+    window(world)
+    [first] = cleanup_requests()
+    world.status = " M a.py\n?? b.py\n"
+    tick(world, 5)
+    assert (decisions.load(first["id"])["status"], decisions.load(first["id"])["outcome"]) == ("stale", cleanup.CHANGED)
+    window(world)
+    assert [r["status"] for r in cleanup_requests()] == ["stale", "open"]
+
+
+def test_a_warning_whose_state_comes_back_asks_again_with_a_new_request(world):
+    unfinished(world)
+    window(world)
+    [first] = cleanup_requests()
+    world.status = " M a.py\n?? b.py\n"
+    tick(world, 5)  # the state changed: the first request is stale
+    world.status = " M a.py\n"  # and came back
+    window(world)
+    assert [r["status"] for r in cleanup_requests() if r["status"] != "stale"] == ["open"]
+    again = saved_warnings()[world.path]["request"]
+    assert again != first["id"] and decisions.load(again)["status"] == "open" and again == cleanup.request_id(saved_warnings()[world.path]["sig"])
+
+
+def test_a_warning_from_before_requests_gets_its_request(world):
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    (decisions.root() / f"{req['id']}.json").unlink()
+    saved = json.loads(cleanup.state_path().read_text())
+    del saved["warned"][world.path]["request"]  # an entry as cleanup saved it before this change
+    cleanup.state_path().write_text(json.dumps(saved))
+    tick(world, 5)
+    [again] = cleanup_requests()
+    assert again["id"] == req["id"] and again["status"] == "open"
+    assert saved_warnings()[world.path]["request"] == req["id"] and len(world.cards) == 1
+
+
 def test_a_pr_head_is_pushed_even_when_no_remote_ref_has_it(world):
     world.unpushed = "3"  # squash-merged, branch pruned: the PR head is on no remote ref
     window(world)
@@ -644,6 +781,8 @@ def test_a_warning_ends_when_its_worktree_is_removed_by_hand(world, monkeypatch,
     remove_by_hand(world)
     assert tick(world, 5) == 0
     assert world.cards[card]["status"] == "archived" and list(world.cards) == [card] and saved_warnings() == {}
+    # its request ends with it; a post that failed before the request made none
+    assert [(r["status"], r["outcome"]) for r in cleanup_requests()] == ([("stale", cleanup.GONE)] if fault is None else [])
 
 
 def test_an_overdue_warning_ends_when_its_worktree_is_removed_by_hand(world, monkeypatch):
@@ -1028,7 +1167,7 @@ def test_dry_run_prints_would_remove_and_makes_no_call(world, capsys):
 def test_dry_run_prints_would_warn_and_pages_no_one(world, capsys):
     world.status = "UU a.py\n"
     window(world, argv=["--dry-run"])
-    assert world.cards == {}
+    assert world.cards == {} and cleanup_requests() == []
     assert "would warn the human" in capsys.readouterr().out
 
 
@@ -1392,6 +1531,7 @@ def test_an_archived_run_with_work_it_cannot_preserve_warns_and_is_never_removed
     [warning] = [c["reason"] for k, c in world.cards.items() if k != "t_1"]
     assert "Resolve that in the workspace" in warning and "Commit and push" not in warning
     assert "its pull request merged, or the run archived with `hermes muster archive t_1`" in warning
+    assert [r["choices"] for r in cleanup_requests()] == [[["Keep it"]]]  # nothing to back up: only Keep it
 
 
 # vanished (#33): a done run whose worktree is already gone, removed by anyone, is retired too -------------------
@@ -1759,6 +1899,8 @@ def test_a_blocked_worktree_is_escalated_once_a_day_after_resolution(world):
         tick(world, 5)
     assert list(overdue_cards(world)) == [card] and warned(world)[1] == {card: 1}  # deduplicated
     assert topic()["state"] == "closing"  # never reopened
+    [req] = cleanup_requests()
+    assert req["questions"][0]["header"] == "Work finished · workspace kept in r" and req["choices"] == [["Keep it"]]
 
 
 def test_an_overdue_card_whose_subscription_failed_is_tried_again_not_replaced(world, monkeypatch):
@@ -1802,6 +1944,7 @@ def test_an_unresolved_runs_blocker_is_never_escalated_and_a_dry_run_warns_nobod
     world.t[0] += 86400 + 60
     assert main(["--dry-run"]) == 0
     assert overdue_cards(world) == {} and "would warn the human" in capsys.readouterr().out
+    assert cleanup_requests() == []
 
 
 def test_an_overdue_card_for_a_merge_gate_stays_until_the_gate_clears(world):

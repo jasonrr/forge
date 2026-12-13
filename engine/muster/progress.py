@@ -188,8 +188,8 @@ def needs(reqs):
     """run_card -> [(created_at, what)]: each open request, and each unanswered question, the human must answer now."""
     out = {}
     for r in reqs:
-        if r.get("status") != "open":
-            continue
+        if r.get("status") != "open" or r.get("kind") == "cleanup":
+            continue  # a cleanup request asks about a worktree, not the run: it is listed under requests only
         kind = r["kind"]
         if kind == "question":
             partial = r.get("partial") or {}

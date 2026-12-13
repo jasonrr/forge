@@ -47,8 +47,8 @@ gate only the removal. A run with no conversation reference (topics off, always 
 when its newest pull request is the one its `review` activity record names; its merge is recorded in its activity
 folder (progress.mark_resolved), which its status reads (issue #501). Such a run gets no kept-worktree warning today:
 only a run with a conversation reference does. A resolved run with one, whose worktree is still kept a day later by
-any of them, gets one warning card per blocker, in the main chat; archiving the card keeps the worktree, and that
-blocker never pings again.
+any of them, gets one warning card per blocker, in the main chat, and a request beside it (ask); its answer Keep it
+keeps the worktree, and that blocker never pings again.
 
 A finished run whose worktree is already gone, whoever removed it (issue #33), is retired too: its work ended
 (runs.ended), its topic is still open or closed (or it has no conversation reference), its run.json names the path,
@@ -68,9 +68,13 @@ those, and work that is not finished, keep the worktree.
 
 A coding worktree kept that way is never removed. Unless a pull request from its branch is open (work under way),
 once per state, a card on the muster board, subscribed notify+wake and blocked, pings the human and wakes the agent
-with the workspace, branch, reason and what each choice does. The card is archived when that state changes, or
-when the worktree is gone from the disk; a new problem opens a new card. This job never pushes, commits, discards,
-deletes a branch, merges or deploys.
+with the workspace, branch, reason and what each choice does. Beside it a request of kind cleanup (ask) asks the
+person: Keep it, and Back up and remove for a Sandboxed run whose work can be preserved. Keep it is read from the
+request (kept): no new card or request while a warning applies, whatever it then says ("do not ask again"). Back up and
+remove archives the run (answered), and the next passes preserve and remove the worktree. The card is archived and the
+open request ends when that state changes, or when the worktree is gone from the disk; a new problem opens a new card
+and a new request, unless the person answered Keep it. This job never pushes,
+commits, discards, deletes a branch, merges or deploys.
 """
 
 import contextlib
@@ -141,6 +145,10 @@ FAILURES = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, 
 ASK_LINE = config.prompt("cleanup-warning-cue")
 KEEP = ("- Keep it: leave it, or archive this warning card to clear it from the board. Nothing is removed while "
         "this stands.")
+REMOVE, KEEP_IT = "Back up and remove", "Keep it"  # the labels of a cleanup request's choices
+KEPT = "Kept. Cleanup will not ask about this workspace again while it has unsaved work."
+REMOVING = "The run is archived. The next cleanup pass backs up the unsaved work and removes the workspace. The branch is kept."
+CHANGED, GONE = "The workspace changed.", "The workspace is gone."  # why a warning's open request ends
 clock = time.time
 
 
@@ -494,6 +502,8 @@ def owner_free(run_card):
             req = json.loads(path.read_text())
             if req.get("kind") == "design" and req.get("status") == "open":
                 continue  # advisory: nothing waits on an untapped design review (stale_requests ends it)
+            if req.get("kind") == "cleanup":
+                continue  # cleanup's own question: it ends with its warning (end_warning)
             if req.get("run_card") == run_card and req.get("status") in decisions.OPEN:
                 raise NotReady(f"decision request {req.get('id') or path.stem} is {req.get('status')}")
         if runs.owned(run_card):
@@ -600,6 +610,109 @@ def escalate(link, reason, signature, made, run_card=None, overdue=False):
                       block, made=made)[0]
 
 
+def request_id(signature):
+    """The id of a warning's request: 16 hex characters from its key, the same on a repeat (decisions.move_rid). A
+    warning that ended (its request is stale) and whose state came back asks again: the next id is made from the stale
+    one, so each asking has its own request and a repeat of one asking finds the same."""
+    rid = hashlib.sha256(warning_key(signature).encode()).hexdigest()[:16]
+    while True:
+        try:
+            if decisions.load(rid).get("status") != "stale":
+                return rid
+        except (OSError, ValueError):  # no such request yet: this id is free
+            return rid
+        rid = hashlib.sha256(rid.encode()).hexdigest()[:16]
+
+
+def removable(run_card):
+    """Whether `muster archive` ends the run: a Sandboxed run (status.sandboxed). False for no run or no record."""
+    from . import status  # lazy: scaffolding() and coding() have a local of this name
+
+    try:
+        return bool(run_card) and status.sandboxed(runs.load(run_card))
+    except (OSError, ValueError):
+        return False
+
+
+def ask(link, reason, signature, run_card=None, overdue=False):
+    """The request beside a warning card, made or found (its id is request_id). It offers Keep it, and Back up and
+    remove for a warning that is not overdue, of a Sandboxed run, whose work cleanup can preserve. Its id."""
+    options = [{"label": KEEP_IT, "description": "Nothing is removed now, and cleanup does not ask about this workspace "
+                                                 "again while it has unsaved work."}]
+    actions = ["keep"]
+    if not overdue and "cannot preserve" not in reason and removable(run_card):
+        options.insert(0, {"label": REMOVE, "description": "Archives the run. The next cleanup pass backs up the unsaved "
+                                                           "work and removes the workspace. The branch is kept."})
+        actions.insert(0, "remove")
+    name = str(link.get("repo")).split("/")[-1]
+    header = f"Work finished · workspace kept in {name}" if overdue else f"Workspace kept in {name}"
+    return decisions.create(
+        "cleanup", run_card, rid=request_id(signature), run={"repo": link.get("repo"), "branch": link.get("branch")},
+        questions=[{"text": f"Cleanup kept the workspace of {link.get('branch')}: {reason}.", "header": header,
+                    "multi": False, "options": options}],
+        choices=[[o["label"] for o in options]], actions=actions)["id"]
+
+
+def kept(held):
+    """Whether the person answered Keep it to this warning's request, read from the request (archived or not). While a
+    warning applies to the worktree, whatever its signature, cleanup then asks nothing new. False when it cannot be read."""
+    try:
+        return bool(held.get("request")) and (decisions.load(held["request"]).get("answer") or {}).get("action") == "keep"
+    except (OSError, ValueError):
+        return False
+
+
+def given(warned, key, dry, make):
+    """The person has this warning already. An entry saved before cleanup asked with a request names none: make() makes
+    its request now, with the warning's own id. True on a failure."""
+    if warned[key].get("request") or dry:
+        return False
+    try:
+        warned[key]["request"] = make()
+    except FAILURES as error:
+        say(f"{key}: asking about the kept worktree failed: {error}")
+        trace(error)
+        return True
+    return False
+
+
+def answered(rid):
+    """Act on a cleanup request the person answered. Keep it: the request is done. Back up and remove: the run is
+    archived as `muster archive` does it (inbox.end_run), and the next pass backs up the work and removes the worktree.
+    A refused archive leaves the request answered, its outcome says why, and the next pass tries again. Safe to repeat:
+    inbox.answer calls it at once, and each pass calls it for a request still answered. The request as it is now."""
+    from . import inbox  # lazy: inbox imports gateway
+
+    req = decisions.load(rid)
+    if req.get("kind") != "cleanup" or req.get("status") != "answered":
+        return req
+    if (req.get("answer") or {}).get("action") != "remove":
+        return decisions.transition(rid, ("answered",), "done", outcome=KEPT)[0]
+    why = inbox.end_run(req["run_card"])
+    if why:
+        return decisions.update(rid, outcome=f"Not removed yet: {why}. The next cleanup pass tries again.")
+    return decisions.transition(rid, ("answered",), "done", outcome=REMOVING)[0]
+
+
+def answers(dry):
+    """Act on each cleanup request still answered: a crash came between the tap and the act, or its archive was
+    refused. True on a failure."""
+    failed = False
+    for req in decisions.open_requests():
+        if req.get("kind") != "cleanup" or req.get("status") != "answered":
+            continue
+        if dry:
+            say(f"request {req['id']}: would act on its answer")
+            continue
+        try:
+            say(f"request {req['id']}: {answered(req['id']).get('outcome')}")
+        except FAILURES as error:
+            say(f"request {req['id']}: acting on its answer failed: {error}")
+            trace(error)
+            failed = True
+    return failed
+
+
 def begin(warned, key, entry):
     """Save the warning before its card is posted, so a crash cannot lose `sig`, which makes the key that finds the card.
     It cannot be worked out again once the worktree is gone. The quiet clocks in the file stay as they are."""
@@ -639,7 +752,8 @@ def step(target, state, dry):
         trace(error)
         return True
     held = warned.get(key, {})
-    if held and (warning[1] != held["sig"] if warning else not (gate and held.get("overdue"))) and not dry:
+    stays = bool(held and warning) and kept(held)  # answered Keep it: no new card or request while a warning applies
+    if held and not stays and (warning[1] != held["sig"] if warning else not (gate and held.get("overdue"))) and not dry:
         forget(name, key, warned)  # an overdue card stays while its gate still keeps the worktree
     was = old.get(key) if isinstance(old.get(key), dict) else {}
     since, last = was.get("since"), was.get("seen")
@@ -662,8 +776,10 @@ def step(target, state, dry):
         return False
     if warning:
         reason, signature = warning
-        if sent(warned, key, signature):
+        if stays:
             return False
+        if sent(warned, key, signature):
+            return given(warned, key, dry, lambda: ask(target["link"], reason, signature, target.get("run_card")))
         if dry:
             say(f"{name}: would warn the human: {reason}")
             return False
@@ -671,12 +787,13 @@ def step(target, state, dry):
             begin(warned, key, {"sig": signature})
             card = escalate(target["link"], reason, signature, unsent(warned, key, {"sig": signature}),
                             target.get("run_card"))
+            rid = ask(target["link"], reason, signature, target.get("run_card"))
         except FAILURES as error:
             say(f"{name}: kept, {reason}; warning failed: {error}")
             trace(error)
             return True
-        warned[key] = {"sig": signature, "card": card}
-        say(f"{name}: kept, {reason}; human warned on card {card}")
+        warned[key] = {"sig": signature, "card": card, "request": rid}
+        say(f"{name}: kept, {reason}; human warned on card {card}, asked in request {rid}")
         return False
     run_card = target.get("run_card")
     if gate:
@@ -690,16 +807,19 @@ def step(target, state, dry):
         return False
 
 
-def end_warning(held):
-    """Archive a saved warning's card, found by its key when its id was never saved. Its id."""
+def end_warning(held, why):
+    """End a saved warning: its request, while still open, as stale with `why` (found by request_id, so also one whose
+    id a crash kept from the entry), then its card, found by its key when its id was never saved. The card's id."""
+    with contextlib.suppress(FileNotFoundError):  # an entry from before requests, or a crash before the request
+        decisions.transition(request_id(held["sig"]), ("open", "answered"), "stale", outcome=why)  # answered: its act never came
     return cards.drop(warning_key(held["sig"]), held.get("card"))
 
 
 def forget(name, key, warned):
-    """Archive the target's warning card: the state it warned about changed."""
+    """End the target's warning, its request and its card: the state it warned about changed."""
     held = warned.pop(key)
     try:
-        say(f"{name}: state changed; warning card {end_warning(held)} archived")
+        say(f"{name}: state changed; warning card {end_warning(held, CHANGED)} archived")
     except FAILURES as error:  # the card is only a notice: forget it rather than stall this target
         say(f"{name}: state changed; archiving warning card {held.get('card') or held['sig']} failed, archive it by "
             f"hand: {error}")
@@ -725,7 +845,7 @@ def forget_gone(warned, found):
     visited, failed = {target["key"] for target in found}, False
     for key in [k for k in warned if k not in visited and gone(k)]:
         try:
-            card = end_warning(warned[key])
+            card = end_warning(warned[key], GONE)
         except FAILURES as error:
             say(f"{key}: worktree gone; archiving its warning card failed, the next pass tries again: {error}")
             trace(error)
@@ -753,8 +873,11 @@ def overdue(target, why, warned, dry):
     if not at or clock() - at < OVERDUE:
         return False
     signature = digest([key, "overdue", why])
-    if sent(warned, key, signature):
+    if kept(warned.get(key, {})):
         return False
+    if sent(warned, key, signature):
+        return given(warned, key, dry, lambda: ask({**(provenance(run_card) or {}), **target.get("link", {})}, why,
+                                                   signature, run_card, overdue=True))
     if dry:
         say(f"{name}: would warn the human: worktree kept a day after its work resolved: {why}")
         return False
@@ -765,11 +888,12 @@ def overdue(target, why, warned, dry):
         begin(warned, key, {"sig": signature, "overdue": True})
         card = escalate(link, why, signature, unsent(warned, key, {"sig": signature, "overdue": True}), run_card,
                         overdue=True)
+        rid = ask(link, why, signature, run_card, overdue=True)
     except FAILURES as error:
         say(f"{name}: escalating the kept worktree failed: {error}")
         trace(error)
         return True
-    warned[key] = {"sig": signature, "card": card, "overdue": True}
+    warned[key] = {"sig": signature, "card": card, "overdue": True, "request": rid}
     say(f"{name}: kept a day after its work resolved; human warned on card {card}")
     return False
 
@@ -1191,6 +1315,7 @@ def run_once(dry):
     # Only targets seen this run carry a quiet record forward: a removed one drops out by itself.
     new = {}
     failed = resolve(dry)  # first: a resolved run's stale requests no longer hold its removal
+    failed = answers(dry) or failed  # before the targets: a run that Back up and remove archived reads gone
     found, listing_failed = targets(dry)
     failed = failed or listing_failed
     for target in found:

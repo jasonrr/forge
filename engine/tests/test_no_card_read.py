@@ -90,6 +90,15 @@ def test_archive_is_a_command():
     assert "cards is not None" in source("states", "outside")
 
 
+def test_a_cleanup_warning_is_a_request():
+    """Point 5 of the design: the answer to a cleanup warning is a request's, read by cleanup, not the archive of its
+    card. The card is still written, and KEEP keeps its words until pull request 3 deletes the card."""
+    assert has("cleanup", "ask", "kept", "answered") == ["ask", "kept", "answered"]
+    assert "decisions.create(" in source("cleanup", "ask")
+    assert "kept(" in source("cleanup", "step") and "kept(" in source("cleanup", "overdue")
+    assert "cleanup" in source("inbox", "answer") and "end_run(" in source("cleanup", "answered")
+
+
 def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
     """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no run card (point 5), and
     the part that only an issue worktree reached is deleted (point 9)."""
