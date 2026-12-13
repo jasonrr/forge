@@ -53,3 +53,4 @@ None.
 - T1 commit bfc60127 — deviation: none — not fixed: none
 - T2 commit dd3b3246 — deviation: none — not fixed: none
 - T3 commits ffec474c, 83d991f2 — deviation: `sendAnswer` and `sendReply` return when that request or run is already busy, because the review proved that two taps before the next draw ran the command twice (an old fault, fixed here) — not fixed: none
+- T4 commits 6325d949, 6cb9f98b — deviation: the Home agent file also says that only `answer` gives confirm and that `digest` is in the adapter, because the review found both sentences not exact — not fixed: none
