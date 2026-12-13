@@ -963,6 +963,6 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan edits flags in a program's `run` by the agent's key alone → the `run` can be a wrapper (`ollama launch claude --model x`, `python3 -m wrapper`) whose flags mean something else; check that the first word is the program itself before you add or remove a flag.
 
-## show-pane-graphics-race (2026-12-13)
+## show-pane-graphics-race (PR #580, 2026-12-13)
 
 - A show pane dies about 0.1 s after it opens ("Unsupported terminal", exit 1) while the tool says "Opened" → a new Herdr terminal answers the kitty graphics question with "no" until a window is attached (measured: "no" at 2 and 55 ms, "OK" at 155 ms; never with no viewer), and terminal-browser asks once at its start. `PIXEL_SKIP_GRAPHICS_CHECK=1` skips the question. This is likely also the phone case under show-pane-remote. A started pane is proven by `hc get <terminal>`, not by the reply of `pane.split`.
