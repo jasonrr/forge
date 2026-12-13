@@ -65,6 +65,34 @@ def test_a_missing_runtime_is_a_command_error(tmp_path, monkeypatch):
         sandbox.run("true", "/wt", CONTRACT, tmp_path, "verify")
 
 
+@pytest.mark.parametrize("name, shown", [("gone", "gone"), ("gone-ghp_ABCDEF0123", "gone-[redacted]")])
+def test_a_missing_worktree_is_a_command_error(tmp_path, monkeypatch, name, shown):
+    monkeypatch.setattr(core, "run", REAL_RUN)  # Python enters the start folder itself, before srt starts (issue 373)
+    with pytest.raises(core.CommandError) as e:
+        sandbox.run("true", tmp_path / name, CONTRACT, tmp_path, "verify")
+    assert str(e.value) == (f"/n/bin/srt --settings {tmp_path / 'verify.srt.json'}: operating system error\n"
+                            f"[Errno 2] No such file or directory: '{tmp_path / shown}'")
+
+
+def test_a_hung_command_whose_group_cannot_be_stopped_still_says_it_hung(tmp_path, monkeypatch):
+    """macOS refuses to signal a group that holds only the dead shell. The command did start, so the error must say
+    that it hung. The child holds the output open for 3 s, and the limit is 1 s."""
+    srt = tmp_path / "srt"  # a stand-in: it only runs the command after "--"
+    srt.write_text('#!/bin/sh\nwhile [ "$1" != "--" ]; do shift; done\nshift\nexec "$@"\n')
+    srt.chmod(0o755)
+
+    def refused(group, signal):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(shutil, "which", lambda name: str(srt))
+    monkeypatch.setattr(core.os, "killpg", refused)
+    monkeypatch.setattr(core, "run", REAL_RUN)
+    with core.limited(1), pytest.raises(core.CommandError) as e:
+        sandbox.run("echo '1 failed'; sleep 3 &", tmp_path, CONTRACT, tmp_path, "verify")
+    assert str(e.value) == f"{srt} --settings {tmp_path / 'verify.srt.json'}: no answer in 1 s"
+    assert sandbox.hung(e.value) == "no answer in 1 s"
+
+
 def test_run_writes_the_profile_and_calls_srt_with_bash_c(tmp_path, monkeypatch):
     seen = {}
 

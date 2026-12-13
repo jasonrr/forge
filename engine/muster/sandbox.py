@@ -8,6 +8,7 @@ which are built from the same profile.
 import re
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 
 from . import config, core, redact
@@ -80,8 +81,18 @@ def run(command, cwd, contract, directory, name):
     that makes a git repository there failed in the flush only."""
     path = Path(directory) / f"{name}.srt.json"
     core.save_json(path, profile(contract))
-    return core.run([srt(), "--settings", str(path), "--",
-                     "bash", "-c", f"cd {shlex.quote(str(cwd))} && {command}"], env=env(directory, cwd), cwd=str(cwd))
+    argv = [srt(), "--settings", str(path), "--", "bash", "-c", f"cd {shlex.quote(str(cwd))} && {command}"]
+    clean = env(directory, cwd)
+    try:
+        return core.run(argv, env=clean, cwd=str(cwd))
+    except OSError as error:
+        # The worktree is gone, so Python cannot enter it and no program starts (issue 373). Or the command hung and
+        # core.run could not stop its group (macOS: PermissionError when only the dead shell is left in it). Then the
+        # timeout is the error's __context__, and `hung` must still find "no answer in N s".
+        late = error.__context__
+        text = (f"no answer in {late.timeout} s" if isinstance(late, subprocess.TimeoutExpired)
+                else f"operating system error\n{error}")
+        raise core.CommandError(core.SECRET.sub("[redacted]", f"{' '.join(argv[:3])}: {text}")) from None
 
 
 def check(command, cwd, contract, directory):
