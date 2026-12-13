@@ -59,3 +59,4 @@ None.
 Pull request 2 of 3 (#574):
 
 - T1 commit 09665f91 — deviation: none — not fixed: none
+- T2 commit b6d10d8e — deviation: none — not fixed: none
