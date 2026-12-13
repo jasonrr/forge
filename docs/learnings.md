@@ -953,3 +953,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A task says "run the test: it fails", and the coder filters the output with a grep that matches nothing → three of four coders never saw the failure and went on; the dispatcher puts the old code file back for one run (`git show <commit>:<file>`), sees the new tests fail, and restores it before the review starts.
 - A change that must keep behavior, with the old code still in git → run the old and the new file side by side on made-up rows and compare the calls of each tap, not only the labels; limit the rows to shapes that `homeGroups` can make, or impossible mixes hide the result in noise.
+
+## home-engine-actions-3 (PR #577, 2026-12-13)
+
+- A tap's own `cx` in a Herdr mod ends when the handler returns (`gpui-kit.d.ts`, `Context`) → a plan's `async go(cx) { await …; cx.notify(); }` passed every test, because the fake `cx` never ends, and in Herdr the refusal it must draw is lost. Put all that follows an await in `cx.spawn(async (cx) => …)`, and tap through `tap()` of `herdr/mods/forge/fake-herdr.js`, whose `cx` ends with the handler.
