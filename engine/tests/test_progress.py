@@ -283,6 +283,14 @@ def test_a_merged_run_is_the_humans_only_with_its_own_release_request(monkeypatc
     assert progress.who_acts(got, [], L) == "human"
 
 
+def reading(monkeypatch, result, at):
+    """decisions.checks_of and decisions.verdict_of for one saved reading of the head abc (result None: none)."""
+    verdict = None if result is None else {"passed": "green", "running": "wait"}.get(result, "no")
+    failed = "engine" if result == "the check engine did not pass" else None
+    monkeypatch.setattr(decisions, "checks_of", lambda r: {"head": "abc", "result": result, "at": at} if result else None)
+    monkeypatch.setattr(decisions, "verdict_of", lambda r: (verdict, failed))
+
+
 def test_recommended_says_a_check_that_did_not_pass(monkeypatch):
     req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "recommended": "merge", "head": "abc"}
     monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])
@@ -295,8 +303,7 @@ def test_recommended_says_a_check_that_did_not_pass(monkeypatch):
             (None, NOW, " · reviewed: merge", ":None"),
             ("the check engine did not pass", NOW - 900,
              f" · reviewed: don't merge yet · the check engine did not pass (read {progress.hm(NOW - 900)})", None)):
-        monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: (
-            {"head": "abc", "result": result, "at": at} if result else None))
+        reading(monkeypatch, result, at)
         k, text, _ = told(got)
         assert text.endswith(tail) and (key is None or k.endswith(key))
 
@@ -323,10 +330,9 @@ def test_checks_tail_gives_the_words_of_a_reading(monkeypatch):
                              ("passed", NOW, ""),
                              (None, NOW, ""),
                              ("running", NOW - 600, f" · checks running (read {hm(NOW - 600)})")):
-        monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: (
-            {"head": "abc", "result": result, "at": at} if result else None))
-        reading, got = progress.checks_tail(req, NOW)
-        assert got == tail and reading == ({"head": "abc", "result": result, "at": at} if result else {})
+        reading(monkeypatch, result, at)
+        saved, got = progress.checks_tail(req, NOW)
+        assert got == tail and saved == ({"head": "abc", "result": result, "at": at} if result else {})
     assert progress.checks_tail(None, NOW) == ({}, "")
 
 
@@ -343,7 +349,7 @@ def test_why_line_carries_the_same_check_words_as_the_text(monkeypatch):
     req = {"id": "r1", "run_card": L, "kind": "build", "status": "open", "recommended": "merge", "head": "abc"}
     monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [req])
     for result, at in (("the check engine did not pass", NOW), ("running", NOW), ("the check engine did not pass", NOW - 900)):
-        monkeypatch.setattr(decisions, "checks_of", lambda r, result=result, at=at: {"head": "abc", "result": result, "at": at})
+        reading(monkeypatch, result, at)
         tail = progress.checks_tail(req, NOW)[1]
         assert tail
         for actor, build in (("human", "open"), ("engine", "waiting")):
@@ -353,7 +359,7 @@ def test_why_line_carries_the_same_check_words_as_the_text(monkeypatch):
             assert text.endswith(tail)
     assert progress.why_line("working", "session", L, NOW) == states.why("working", "session")  # no tail off recommended
     assert progress.why_line("recommended", "agent", L, NOW) is None  # a pair the table lacks stays None
-    monkeypatch.setattr(decisions, "checks_of", lambda r: {"head": "abc", "result": "passed", "at": NOW})
+    reading(monkeypatch, "passed", NOW)
     assert progress.why_line("recommended", "human", L, NOW) == states.why("recommended", "human")
 
 

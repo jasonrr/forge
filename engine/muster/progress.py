@@ -221,9 +221,10 @@ def checks_tail(req, now):
     from . import decisions  # lazy: decisions imports progress
 
     c = (decisions.checks_of(req) if req else None) or {}
-    if c.get("result") in (None, "passed"):
+    verdict = decisions.verdict_of(req)[0] if c else None
+    if verdict in (None, "green"):
         return c, ""
-    tail = " · checks running" if c["result"] == "running" else f" · {c['result']}"
+    tail = " · checks running" if verdict == "wait" else f" · {c['result']}"
     if now - c.get("at", now) >= 600:
         tail += f" (read {hm(c['at'])})"
     return c, tail

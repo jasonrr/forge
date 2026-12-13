@@ -1479,3 +1479,28 @@ def test_asked_saves_the_ask_and_makes_the_header_from_it():
                                                         "options": [{"label": "Fix it", "description": ""}]}]}
     assert decisions.ask_of(got) == "root-cause"
     assert decisions.ask_of({"questions": [{"header": "Root cause"}]}) is None  # the header says nothing
+
+
+def test_a_reading_keeps_its_verdict_and_the_failed_check(world):
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    for rollup, verdict, failed in ((FAILED, "no", "engine"),
+                                    ([{**FAILED[0], "conclusion": "SUCCESS"}], "green", None),
+                                    ([{**FAILED[0], "status": "IN_PROGRESS", "conclusion": ""}], "wait", None)):
+        decisions.reading(req, checks_view(rollup)(URL, ""))
+        assert decisions.verdict_of(req) == (verdict, failed)
+        assert set(decisions.checks_of(req)) == {"head", "result", "at"}  # what status prints stays as it was
+    assert decisions.verdict_of({**req, "head": "b" * 40}) == (None, None)  # a reading of another head
+
+
+def test_advised_swaps_the_lead_made_from_advised_by(world):
+    text = "**🟡 PR #9 · T**\n**Ella recommends merging it.**\n\nWhy"
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD, recommended="merge", advised_by="Ella",
+                           questions=[{"text": text, "header": "Build", "multi": False, "options": []}])
+    decisions.reading(req, checks_view(FAILED)(URL, ""))
+    shown = decisions.advised(decisions.load(req["id"]))
+    assert shown["recommended"] is None
+    assert shown["questions"][0]["text"] == ("**🟡 PR #9 · T**\n**Don't merge it yet:** the check engine did not pass. "
+                                             "Ella recommended merging it before that.\n\nWhy")
+    other = decisions.update(req["id"], advised_by="Bob")  # the text names Ella: no pattern finds her
+    assert decisions.advised(other)["questions"] == other["questions"]
+    assert decisions.advised(other)["recommended"] is None

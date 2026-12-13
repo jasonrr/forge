@@ -43,9 +43,9 @@ def changed(repo, number):
     return [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
 
 
-def checks(pr):
-    """("green", None), ("wait", why) or ("no", why) from one read of mergeStateStatus and statusCheckRollup. GitHub
-    stays the authority on checks (decisions.MERGEABLE). An entry of a shape this does not know counts as failed."""
+def rollup(pr):
+    """(waiting, failed): the names of the checks that still run and of those that did not pass, from one read of
+    statusCheckRollup. An entry of a shape this does not know counts as failed."""
     waiting, failed = [], []
     for c in pr.get("statusCheckRollup") or []:
         name = c.get("name") or c.get("context") or "a check"
@@ -58,6 +58,13 @@ def checks(pr):
             waiting.append(name)
         elif c.get("state") != "SUCCESS":
             failed.append(name)
+    return waiting, failed
+
+
+def checks(pr):
+    """("green", None), ("wait", why) or ("no", why) from one read of mergeStateStatus and statusCheckRollup (rollup).
+    GitHub stays the authority on checks (decisions.MERGEABLE)."""
+    waiting, failed = rollup(pr)
     state = pr.get("mergeStateStatus")
     if failed:
         return "no", f"the check {failed[0]} did not pass"
@@ -66,12 +73,6 @@ def checks(pr):
     if waiting or state in WAITS:
         return "wait", "its checks pass" if waiting else f"GitHub's merge state is no longer {state}"
     return "no", f"GitHub's merge state is {state}"
-
-
-def failed_check(result):
-    """Whether a saved reading's result is the sentence checks() gives for a check that failed. False for its other "no",
-    a merge state such as BEHIND or DIRTY: that holds the merge and says nothing against the work."""
-    return bool(result) and result.startswith("the check ") and result.endswith(" did not pass")
 
 
 def reviewer_verdict(run):

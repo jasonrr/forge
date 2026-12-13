@@ -500,38 +500,57 @@ def checks_file(req):
 
 
 def checks_of(req):
-    """{head, result, at} for the request's own head, or None: what status prints and the words read."""
+    """{head, result, at} for the request's own head, or None: what status prints. Code reads verdict_of."""
     got = checks_file(req)
     if not req.get("head") or got.get("head") != req.get("head") or not got.get("result"):
         return None
     return {"head": got["head"], "result": got["result"], "at": got.get("at", 0)}
 
 
+def verdict_of(req):
+    """(verdict, failed) of the saved reading of the request's own head (reading): verdict green, wait or no
+    (release.checks), and failed the name of the check that did not pass, or None (a merge state such as BEHIND is no
+    failed check). (None, None) with no reading of that head."""
+    got = checks_file(req)
+    if not req.get("head") or got.get("head") != req.get("head"):
+        return None, None
+    return got.get("verdict"), got.get("failed")
+
+
 NOT_YET = "don't merge yet"  # the advice shown for a saved merge whose checks did not pass
 
 
 def held_off(req):
-    """The failed check that speaks against the request's saved advice to merge ("the check ci did not pass"), else None:
-    other advice, no reading, checks that passed or still run, or only a merge state (release.failed_check)."""
-    from . import release  # lazy: release imports decisions
-
-    if req.get("kind") != "build" or req.get("recommended") != "merge":
+    """The words of the failed check that speaks against the request's saved advice to merge ("the check ci did not
+    pass"), else None: other advice, no reading, checks that passed or still run, or only a merge state (verdict_of
+    gives no failed check)."""
+    if req.get("kind") != "build" or req.get("recommended") != "merge" or verdict_of(req)[1] is None:
         return None
-    result = (checks_of(req) or {}).get("result")
-    return result if release.failed_check(result) else None
+    return (checks_of(req) or {}).get("result")
 
 
 def advised(req):
     """The request as a person is shown it: while a check of it failed, it recommends no button and its text
     says not to merge yet (#437). A copy: the saved `recommended` and text stay, for withdrawable and for the day the
-    checks pass. Every surface reads it: inbox.requests (both Homes)."""
+    checks pass. Every surface reads it: inbox.requests (both Homes). The line swapped is the exact one lead() made from advised_by; a request with no advised_by keeps its text."""
     why = held_off(req)
     if why is None:
         return req
-    lead = re.compile(re.escape(f"**{LEADS['merge']}**").replace(re.escape("{who}"), "(.+?)"), re.MULTILINE)
+    by = advised_by(req)
+    old = f"**{lead('merge', by)}**" if by else None
+    new = f"**Don't merge it yet:** {why}. {by} recommended merging it before that."
     return {**req, "recommended": None, "questions": [
-        {**q, "text": lead.sub(lambda m: f"**Don't merge it yet:** {why}. {m[1]} recommended merging it before that.",
-                               q["text"], count=1)} for q in req.get("questions") or []]}
+        {**q, "text": q["text"].replace(old, new, 1) if old else q["text"]} for q in req.get("questions") or []]}
+
+
+def lead(choice, by):
+    """The line of a build request's text that says who recommends what (LEADS), made from advised_by."""
+    return LEADS[choice].format(who=by)
+
+
+def advised_by(req):
+    """Who recommended the build request (recommend saves it), or None."""
+    return req.get("advised_by")
 
 
 def reading(req, pr, now=None):
@@ -543,7 +562,9 @@ def reading(req, pr, now=None):
         return None
     now = int(time.time() if now is None else now)
     verdict, why = release.checks(pr)
-    got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "at": now, "tried": now}
+    failed = release.rollup(pr)[1] if verdict == "no" else []
+    got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "verdict": verdict,
+           "failed": failed[0] if failed else None, "at": now, "tried": now}
     core.save_json(checks_path(req), got)
     return checks_of(req)
 
@@ -691,7 +712,8 @@ def recommend(args):
     if skipped:
         shown = (f"Skipped by {skipper(args.run_card)}: {skipped}. The pull request is a draft, and its plan file is still on the "
                  f"branch.\n\n{shown}")
-    text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, shown,
+    by = who()
+    text = card(f"🟡 {pr} · {short(run)}", lead(args.choice, by), feedback, shown,
                 sending=args.choice == "send-back")
     if word:
         text += rule_line({"state": word, "why": why})
@@ -703,7 +725,7 @@ def recommend(args):
     fields = dict(run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
                  summary=summary, feedback=feedback,
                  activation=activation, cycle=1 + sent, proposal=None, wait=None, actions=order,
-                 choices=[[labels[a] for a in order]], recommended=args.choice,
+                 choices=[[labels[a] for a in order]], recommended=args.choice, advised_by=by,
                  hints=[f"• {labels[a]}: {hints[a]}" for a in order],
                  **asked("build", text, [{"label": labels[a], "description": ""} for a in order]),
                  **({"rule": {"state": word, "why": why}} if word else {}),
@@ -1138,9 +1160,10 @@ def _merge(req, boot):
         return
     if own:  # a Full access run merges only on passed checks
         got = reading(req, pr)
-        result = got and got["result"]
-        if result != "passed":
-            stop("checks running" if result == "running" else result or "the checks were not read yet", refused=True)
+        verdict = verdict_of(req)[0] if got else None
+        if verdict != "green":
+            stop("checks running" if verdict == "wait" else got and got["result"] or "the checks were not read yet",
+                 refused=True)
             return
     try:
         core.run(["gh", "pr", "merge", req["pr"], "--squash", "--match-head-commit", head], env=env)
@@ -1204,7 +1227,7 @@ def fresh_request(req, why=None, waits=None):
     release.WAIT_MAX still bounds the whole wait."""
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
-        "actions", "choices", "ask", "questions", "recommended", "hints", "release") if k in req}
+        "actions", "choices", "ask", "questions", "recommended", "advised_by", "hints", "release") if k in req}
     by = (req.get("answer") or {}).get("by")
     rule = ({"state": "wait", "why": waits, **({"by": by} if by == "orchestrator" else {})} if waits else
             {"state": "ask", "why": why} if why else None)

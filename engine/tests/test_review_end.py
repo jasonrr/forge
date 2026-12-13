@@ -297,13 +297,15 @@ def test_a_failed_check_takes_the_advice_to_merge_back(ship, tmp_path):
             in text.splitlines()) and "recommends merging" not in text
     saved = decisions.load(rid)
     assert saved["recommended"] == "merge" and "**Coordinator recommends merging it.**" in saved["questions"][0]["text"]
+    assert decisions.advised_by(saved) == "Coordinator"
 
 
 def test_the_advice_to_merge_comes_back_when_the_checks_pass(ship, tmp_path):
     rid = cancelled_checks(ship, tmp_path)
     saved = json.loads(decisions.checks_path(decisions.load(rid)).read_text())
-    for result in ("passed", "running"):
-        core.save_json(decisions.checks_path(decisions.load(rid)), {**saved, "result": result})
+    for result, verdict in (("passed", "green"), ("running", "wait")):
+        core.save_json(decisions.checks_path(decisions.load(rid)),
+                       {**saved, "result": result, "verdict": verdict, "failed": None})
         line, req = shown(ship["card"])
         assert "reviewed: merge" in line and req["recommended"] == "merge"
         assert "**Coordinator recommends merging it.**" in req["questions"][0]["text"]
@@ -323,7 +325,8 @@ def test_a_merge_state_is_no_failed_check_and_keeps_the_advice(ship, tmp_path, m
 def test_other_advice_is_shown_as_saved_whatever_the_checks_say(ship, tmp_path):
     finished_run(ship)
     req = recommend(ship, tmp_path, "send-back", feedback="Rename x.")
-    core.save_json(decisions.checks_path(req), {"head": "h1", "result": "the check ci did not pass", "at": time.time()})
+    core.save_json(decisions.checks_path(req), {"head": "h1", "result": "the check ci did not pass", "verdict": "no",
+                                                "failed": "ci", "at": time.time()})
     assert decisions.advised(decisions.load(req["id"])) == decisions.load(req["id"])
     line, req = shown(ship["card"])
     assert "reviewed: send-back · the check ci did not pass" in line and req["recommended"] == "send-back"
