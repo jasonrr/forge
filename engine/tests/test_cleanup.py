@@ -612,6 +612,32 @@ def test_back_up_and_remove_archives_the_run_and_the_next_passes_back_up_and_rem
     assert world.cards[card]["status"] == "archived" and saved_warnings() == {}
 
 
+def test_back_up_and_remove_ends_an_open_question_of_the_run_that_held_the_workspace(world):
+    real_checkouts(world)
+    standing(world, "finished", "t_run1")
+    world.pulls[0].update(state="closed", merged_at=None)
+    put(world.path, "notes.md", "my work\n")
+    question = decisions.create("question", "t_run1", choices=[["Retry"]],
+                                questions=[{"text": "?", "header": "h", "multi": False, "options": []}])
+    window(world)
+    [req] = cleanup_requests()
+    tap(req["id"], "Back up and remove")
+    assert decisions.load(question["id"])["status"] == "stale"
+    window(world)
+    assert len(removes(world)) == 1 and len(list(cleanup.backups_dir().iterdir())) == 1
+
+
+def test_words_typed_in_a_chat_keep_the_workspace_as_keep_it_does(world):
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+    decisions.transition(req["id"], ("open",), "answered", answer={"text": "leave it"})
+    assert cleanup.answered(req["id"])["outcome"] == cleanup.KEPT
+    world.status = " M a.py\n?? b.py\n"
+    window(world)
+    assert [r["id"] for r in cleanup_requests()] == [req["id"]]
+
+
 def test_an_answer_whose_archive_was_refused_is_acted_on_by_a_later_pass(world, monkeypatch):
     standing(world, "finished")
     unfinished(world)

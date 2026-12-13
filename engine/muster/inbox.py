@@ -323,9 +323,18 @@ def main(args):
     return {"list": list_, "show": show, "answer": answer}[args.decisions_command](args)
 
 
+def end_asks(card):
+    """End the open requests of a run that is gone: nothing waits for an answer, and an open one holds its workspace
+    (cleanup.owner_free). Not cleanup's own request, and not a release request: that is about more than this run."""
+    for req in decisions.for_run_card(card):
+        ask = (req.get("release") or {}).get("ask")
+        if req["status"] == "open" and req["kind"] != "cleanup" and ask in (None, "merge"):
+            decisions.transition(req["id"], ("open",), "stale", outcome="The run is archived.")
+
+
 def end_run(card):
     """End a Sandboxed run for good: it moves to gone from any state (states.MOVES, "any" to "gone"), its sessions
-    close, its wait ends and its card is archived. None once the run is gone (also when it was gone already: nothing
+    close, its wait and its open requests end and its card is archived. None once the run is gone (also when it was gone already: nothing
     runs twice), else why it is not. `muster archive` and cleanup's Back up and remove (cleanup.answered) call it."""
     from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
 
@@ -333,6 +342,7 @@ def end_run(card):
         return f"{card}: no run record"
     try:
         if states.standing(card) == "gone":
+            end_asks(card)  # a kill came between the move and this
             return None
         with states.lock(card, 10):  # re-entrant: move takes it again
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
@@ -349,6 +359,7 @@ def end_run(card):
         return str(error)
     if moved is False:
         return f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it"
+    end_asks(card)
     return None
 
 

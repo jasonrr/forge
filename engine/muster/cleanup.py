@@ -147,7 +147,8 @@ KEEP = ("- Keep it: leave it, or archive this warning card to clear it from the 
         "this stands.")
 REMOVE, KEEP_IT = "Back up and remove", "Keep it"  # the labels of a cleanup request's choices
 KEPT = "Kept. Cleanup will not ask about this workspace again while it has unsaved work."
-REMOVING = "The run is archived. The next cleanup pass backs up the unsaved work and removes the workspace. The branch is kept."
+REMOVING = ("The run is archived. When nothing runs in the workspace any more, cleanup backs up the unsaved work and removes "
+            "it. The branch is kept.")
 CHANGED, GONE = "The workspace changed.", "The workspace is gone."  # why a warning's open request ends
 clock = time.time
 
@@ -644,8 +645,9 @@ def ask(link, reason, signature, run_card=None, overdue=False):
                                                  "again while it has unsaved work."}]
     actions = ["keep"]
     if not overdue and "cannot preserve" not in reason and removable(run_card):
-        options.insert(0, {"label": REMOVE, "description": "Archives the run. The next cleanup pass backs up the unsaved "
-                                                           "work and removes the workspace. The branch is kept."})
+        options.insert(0, {"label": REMOVE, "description": "Archives the run. When nothing runs in the workspace any "
+                                                           "more, cleanup backs up the unsaved work and removes "
+                                                           "it. The branch is kept."})
         actions.insert(0, "remove")
     name = str(link.get("repo")).split("/")[-1]
     header = f"Work finished · workspace kept in {name}" if overdue else f"Workspace kept in {name}"
@@ -657,10 +659,12 @@ def ask(link, reason, signature, run_card=None, overdue=False):
 
 
 def kept(held):
-    """Whether the person answered Keep it to this warning's request, read from the request (archived or not). While a
+    """Whether the person answered this warning's request with anything but Back up and remove (Keep it, or words typed in
+    a chat: answered() says "Kept" to both), read from the request (archived or not). While a
     warning applies to the worktree, whatever its signature, cleanup then asks nothing new. False when it cannot be read."""
     try:
-        return bool(held.get("request")) and (decisions.load(held["request"]).get("answer") or {}).get("action") == "keep"
+        answer = held.get("request") and decisions.load(held["request"]).get("answer")
+        return bool(answer) and answer.get("action") != "remove"
     except (OSError, ValueError):
         return False
 
