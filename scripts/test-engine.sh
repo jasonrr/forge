@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
 # Run the engine's Python suite from inside engine/: two of its tests read paths relative to that folder.
 # Usage: scripts/test-engine.sh [--skip-ok] [pytest arguments]
-#   --skip-ok   exit 0 with a printed line when engine/.venv has no pytest (publish.sh passes it)
-# The one interpreter is engine/.venv/bin/python (what `cd engine && uv sync` makes).
+#   --skip-ok   exit 0 with a printed line when engine/.venv has no pytest# The one interpreter is engine/.venv/bin/python (what `cd engine && uv sync` makes).
 set -euo pipefail
 cd "$(dirname "$0")/../engine"
 skip_ok=""

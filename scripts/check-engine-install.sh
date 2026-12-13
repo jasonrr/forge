@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 die() { echo "check-engine-install: $*" >&2; exit 1; }
 [ $# = 0 ] || die "it takes no arguments"
-for tool in uv; do command -v "$tool" >/dev/null || die "$tool not found"; done
+command -v uv >/dev/null || die "uv not found"
 t="$(mktemp -d)"; trap 'rm -rf "$t"' EXIT
 export MUSTER_HOME="$t/muster"   # nothing below may read ~/.muster
 
