@@ -11,7 +11,7 @@
    - `claude`: `--model haiku`.
    - `codex`, `pi`, `omp`: the model that the repository's `<kind>-models:` line gives `haiku`. `openAgent` reads the file through `hooks/dev-loop.sh` on the machine where the repository is, as `devLoop` does, and only for these three kinds.
    - No line, no `haiku` entry, a failed read, or any other kind of agent: no model is passed, and the agent starts as it does today. A failed read never stops the removal.
-3. A pure function in `model.js` puts the model in the agent's command line. It takes out a model the command already names (`-m`, `--model`, and pi's and omp's `--provider`) and adds `--model <model>`. Codex refuses `--model` given twice (checked 2026-12-13), and web Home's pi command already names a provider and a model.
+3. A pure function in `model.js` puts the model in the agent's command line. It takes out a model the command already names (`-m`, `--model`, and pi's and omp's `--provider`) and adds `--model <model>`. Codex refuses `--model` given twice (checked 2026-12-13), and web Home's pi command already names a provider and a model. A command that starts another program first (`ollama launch claude`) is the person's own and stays as it is.
 4. Choice: which agent starts does not change. It is the track's agent, else the most-picked installed one.
 5. Tests: the command line for each kind, with and without a line and with a model already there (`model.test.js`); `openAgent` with a model, and with a read that fails (`load.test.js`); the removal from web Home (`home/start.test.js`) and from native Home. Every other start keeps its command line.
 

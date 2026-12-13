@@ -1311,4 +1311,6 @@ test("withModel: one model in the command, and the run it was given is unchanged
   const run = ["pi", "--provider", "p", "--model", "a"];
   assert.deepEqual(withModel(run, "q/b"), ["pi", "--model", "q/b"]); assert.equal(run.length, 5);
   assert.equal(withModel(run, null), run);
+  assert.deepEqual(withModel(["/opt/bin/claude"], "haiku"), ["/opt/bin/claude", "--model", "haiku"]);
+  for (const own of [["ollama", "launch", "claude", "--model", "x"], ["python3", "-m", "wrapper"]]) assert.equal(withModel(own, "haiku"), own); // a wrapper is the person's own
 });

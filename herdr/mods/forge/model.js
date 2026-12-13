@@ -168,8 +168,9 @@ export function modelFor(key, name, text) {
   return line.trim().split(/\s+/).find((w) => w.startsWith(`${name}=`))?.slice(name.length + 1) || null;
 }
 // The command with this model in place of one it already names: Codex refuses --model given twice, and a pi run can name a provider and a model.
+// A command that starts another program first (ollama launch claude, python3 -m wrapper) is the person's own choice and is passed on as it is.
 export function withModel(argv, model) {
-  if (!model) return argv;
+  if (!model || !["claude", ...MAPPED].includes(argv[0]?.split("/").pop())) return argv;
   const named = /^(-m|--(model|provider)(=|$))/, kept = argv.filter((a, i) => !named.test(a) && !/^(-m|--model|--provider)$/.test(argv[i - 1] ?? ""));
   return [...kept, "--model", model];
 }
