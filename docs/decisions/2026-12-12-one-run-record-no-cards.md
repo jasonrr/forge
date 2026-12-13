@@ -92,3 +92,4 @@ None.
 ### Pull request 2, part 3
 
 - T1 commit 24b29f8a — deviation: `tests/test_archive.py` (not named) wrote a marker by hand and makes a wait with `stored.wait` now; four test files that the plan named take any arguments and needed no change; none of the hand-written markers of `tests/test_runs.py` is about a pane, so none got `opened="pane"`. Until Task 5 a wait of the old code is not closed, and a crash between the request and the marker hides the wait from the marker's readers: both end with the marker, in this pull request — not fixed: none
+- T2 commit f97dd62, 323002f — deviation: the review found that the test of two calls for the same head was missing, and it was added; the tests of a closed wait read the archive of the requests too — not fixed: none
