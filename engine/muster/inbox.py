@@ -62,68 +62,91 @@ def with_run(entry):
         return entry
 
 
-def reviews(cards):
-    """Work the coordinator must review: finished builds that no request covers yet, and
-    labelled issues that wait for a design no run has taken (kind design-needed), or for a Full access agent because
-    theirs cannot be shut in (kind start-needed)."""
-    from . import cards as cards_  # renamed: the parameter is cards
+def reviews():
+    """Work the coordinator must review, worked out from the records: a finished build that no request covers yet (the
+    review that is due again for a new commit is run.json "review_due"), and a labelled issue that waits for a design no
+    run has taken (kind design-needed), or for a Full access agent because theirs cannot be shut in (kind start-needed)."""
     from . import intake, states
 
     every = decisions.read_all(False) + decisions.read_all(True)
     builds = [r for r in every if r.get("kind") == "build"]
     found = []
-    for card in cards:
-        key = card.get("key") or ""
-        if key.startswith("review:"):
-            parts = cards_.review_key(key)
-            if parts is None:
-                continue  # a malformed key is skipped, not a reason to hide every other card
-            led, head, cycle = parts  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
-            if not any(r.get("run_card") == led and r.get("head") == head and cycle in (None, str(r.get("cycle")))
-                       for r in builds):
-                found.append(with_run({"kind": "build", "run_card": led, "head": head, "card": card["id"]}))
-        elif key.startswith("design-needed:"):
-            led = key.split(":", 1)[1]
-            rec = intake.needed(led)
-            if rec and not (config.data_dir() / "runs" / led / "run.json").is_file():
-                found.append({"kind": "design-needed", "run_card": led, "card": card["id"], "repo": rec["repo"],
-                              "issue": rec["issue"], "title": rec["title"]})
-    for file in sorted((config.data_dir() / "runs").glob("*/run.json")):  # an ended run no build request covers yet
+    for file in sorted((config.data_dir() / "runs").glob("*/run.json")):
         led = file.parent.name
-        if (states.standing(led) == "ended" and reviewed_run(led)
-                and not any(r.get("run_card") == led for r in builds)):
+        standing = states.standing(led)
+        if standing == "gone" or not reviewed_run(led):
+            continue
+        try:
+            due = json.loads(file.read_text()).get("review_due")
+        except (OSError, ValueError):
+            due = None
+        mine = [r for r in builds if r.get("run_card") == led]
+        if due:  # a cycle: the commit is reviewed once more, so only that cycle's request covers it
+            if not any(r.get("head") == due["head"] and due.get("cycle") in (None, r.get("cycle")) for r in mine):
+                found.append(with_run({"kind": "build", "run_card": led, "head": due["head"], "card": led}))
+        elif standing == "ended" and not mine:  # an ended run no build request covers yet
             found.append(with_run({"kind": "build", "run_card": led, "card": led}))
-    for file in sorted(core.intake_dir().glob(f"*/{intake.START_NEEDED}")):  # no card stands for this row: the record is the row
-        rec = intake.start_needed(file.parent.name)
-        if (rec and not (config.data_dir() / "runs" / rec["card"] / "run.json").is_file()
-                and not intake.issue_run(rec["repo"], rec["issue"])):
-            found.append({"kind": "start-needed", "run_card": rec["card"], "card": rec["card"], "repo": rec["repo"],
-                          "issue": rec["issue"], "title": rec["title"], "reason": rec["reason"]})
+    for name, kind in ((intake.NEEDED, "design-needed"), (intake.START_NEEDED, "start-needed")):
+        for file in sorted(core.intake_dir().glob(f"*/{name}")):  # no card stands for these rows: the record is the row
+            try:
+                rec = json.loads(file.read_text())
+                row = {"kind": kind, "run_card": rec["card"], "card": rec["card"], "repo": rec["repo"],
+                       "issue": rec["issue"], "title": rec["title"]}
+            except (OSError, ValueError, KeyError, TypeError):
+                continue
+            if (config.data_dir() / "runs" / rec["card"] / "run.json").is_file():
+                continue  # a run took the record
+            if kind == "start-needed":
+                if intake.issue_run(rec["repo"], rec["issue"]):
+                    continue
+                row["reason"] = rec.get("reason")
+            found.append(row)
     return found
 
 
 def blocked(cards):
-    """What is blocked and needs a person: a Sandboxed run from its record (run.json "blocked"), any other blocked card
-    from the board."""
-    from . import states  # lazy: states imports status, which imports this module
+    """What is blocked and needs a person, from the records: a Sandboxed run (run.json "blocked"), an activation that is
+    not verified (run.json "activation": a row with an id of its own and the run's id as run_card), and a start that
+    failed before a run was registered (the intake record "start failed"), until a run takes its issue. Of the board,
+    only a run's open wait card is still listed (part 3 of the change makes a wait a request). A record that cannot be
+    read hides no other row."""
+    from . import intake, runs, states  # lazy: states imports status, which imports this module
 
-    found, mine = [], set()
+    bad = (OSError, ValueError, KeyError, TypeError, AttributeError)  # a file that is no JSON, or JSON of another shape
+    found, waits = [], set()
     for file in sorted((config.data_dir() / "runs").glob("*/run.json")):
         card = file.parent.name
-        standing = states.standing(card)
-        if standing is None:
-            continue  # a Full access run, or a run with no stored state: its card speaks below
-        mine.add(card)
-        if standing == "blocked":
-            why = states.blocked(card) or {}
-            try:
-                title = json.loads(file.read_text()).get("title") or ""
-            except (OSError, ValueError):
-                title = ""
-            found.append({"card": card, "title": title, "block_kind": why.get("kind"), "reason": why.get("text") or ""})
+        try:
+            waits.add(runs.wait_card(file.parent))
+            run = json.loads(file.read_text())
+            if states.standing(card) == "blocked":
+                why = states.blocked(card) or {}
+                found.append({"card": card, "title": run.get("title") or "", "block_kind": why.get("kind"),
+                              "reason": why.get("text") or ""})
+            act = run.get("activation") or {}
+            if act.get("kind") in ("steps", "unknown") and "verified" not in act:
+                found.append({"card": f"{card}:activation", "title": act.get("title") or "",
+                              "block_kind": "needs_input", "reason": decisions.activation_reason(act), "run_card": card})
+        except bad:
+            continue
+    for file in sorted(core.intake_dir().glob(f"*/{intake.FAILED}")):
+        rec = intake.start_failure(file.parent.name)
+        try:
+            if (config.data_dir() / "runs" / rec["card"] / "run.json").is_file():
+                continue  # a run took the record
+            row = {"card": rec["card"], "title": rec.get("title") or "", "block_kind": "capability",
+                   "reason": rec.get("reason") or ""}
+        except bad:
+            continue
+        try:
+            taken = intake.issue_run(rec["repo"], rec["issue"])  # started by hand: the run has another card
+        except bad:  # no issue in the record, or another run's record is bad: the failure still shows
+            taken = None
+        if not taken:
+            found.append(row)
     return found + [{"card": c["id"], "title": c["title"], "block_kind": c["block_kind"],
                      "reason": c["comments"][-1]["body"] if c["comments"] else ""}
-                    for c in cards if c["status"] == "blocked" and c["id"] not in mine]
+                    for c in cards if c["status"] == "blocked" and c["id"] in waits]
 
 
 def list_(args):
@@ -132,7 +155,7 @@ def list_(args):
     out = {"api": core.API, "requests": requests()}
     if config.standalone:
         cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-        out.update(reviews=reviews(cards), blocked=blocked(cards), problems=status.run_problems({c["id"] for c in cards}))
+        out.update(reviews=reviews(), blocked=blocked(cards), problems=status.run_problems({c["id"] for c in cards}))
     if args.json:
         print(json.dumps(out))
         return
@@ -228,6 +251,8 @@ def values(req, args, keep):
     if not count:
         return []  # nothing left to answer: answered or ended (answer says which)
     if args.text is not None:
+        if req["kind"] == "cleanup":
+            return "a cleanup request takes --choice"
         return [args.text] if count == 1 else "--text answers one question; this request has several"
     if len(args.choice or []) != count:
         return f"give --choice once per question ({count})"
@@ -283,6 +308,10 @@ def answer(args):
         return 1
     if result == "completed" and kind in ("build", "feedback"):
         decisions.execute(rid, f"cli:{os.getpid()}")
+    if result == "completed" and kind == "cleanup":
+        from . import cleanup  # lazy: cleanup imports states, which imports status, which imports this module
+
+        cleanup.answered(rid)
     final = decisions.load(rid)
     print(f"{final['status']}: {final.get('outcome') or ''}".rstrip(": "))
     return 1 if final["status"] == "failed" or kind != "permission" and lost else 0
@@ -294,26 +323,27 @@ def main(args):
     return {"list": list_, "show": show, "answer": answer}[args.decisions_command](args)
 
 
-def archive(args):
-    """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone from any state (states.MOVES, "any" to
-    "gone"): its sessions close, its wait ends and its card is archived. Any other card (a Full access run's, a card
-    that is no run) is archived on the board, as `muster card archive` did."""
+def end_asks(card):
+    """End the open requests of a run that is gone: nothing waits for an answer, and an open one holds its workspace
+    (cleanup.owner_free). Not cleanup's own request, and not a release request: that is about more than this run."""
+    for req in decisions.for_run_card(card):
+        ask = (req.get("release") or {}).get("ask")
+        if req["status"] == "open" and req["kind"] != "cleanup" and ask in (None, "merge"):
+            decisions.transition(req["id"], ("open",), "stale", outcome="The run is archived.")
+
+
+def end_run(card):
+    """End a Sandboxed run for good: it moves to gone from any state (states.MOVES, "any" to "gone"), its sessions
+    close, its wait and its open requests end and its card is archived. None once the run is gone (also when it was gone already: nothing
+    runs twice), else why it is not. `muster archive` and cleanup's Back up and remove (cleanup.answered) call it."""
     from . import cleanup, launcher, pipeline, runs, states  # lazy: states imports status, which imports this module
 
-    card = args.card
-    if os.environ.get("MUSTER_PANE"):
-        return fail("an agent pane cannot archive a run")
+    if not (runs.run_dir(card) / "run.json").is_file():  # before the lock: the lock would make the folder
+        return f"{card}: no run record"
     try:
-        run = runs.load(card)
-    except (OSError, ValueError):
-        run = {}
-    try:
-        if not (run.get("role") or run.get("pipeline")):
-            print(core.kanban("archive", card))
-            return 0
-        if states.standing(card) == "gone":  # archived already: nothing runs twice
-            print(json.dumps({"card": card, "state": "gone"}))
-            return 0
+        if states.standing(card) == "gone":
+            end_asks(card)  # a kill came between the move and this
+            return None
         with states.lock(card, 10):  # re-entrant: move takes it again
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
                 pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
@@ -324,11 +354,37 @@ def archive(args):
                 cleanup.mark_retired(card, "archived by hand", archived=True)
             states.clear(card, "unread")
     except launcher.LaunchFailure:
-        return fail(f"{card}: a launch, a recover or a flush holds the run; try again", 1)
+        return f"{card}: a launch, a recover or a flush holds the run; try again"
     except core.CommandError as error:
-        return fail(error, 1)
+        return str(error)
     if moved is False:
-        return fail(f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it", 1)
+        return f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it"
+    end_asks(card)
+    return None
+
+
+def archive(args):
+    """`muster archive <run>`: end a run for good. A Sandboxed run moves to gone (end_run). Any other card (a Full
+    access run's, a card that is no run) is archived on the board, as `muster card archive` did."""
+    from . import intake, runs  # lazy: as end_run
+
+    card = args.card
+    if os.environ.get("MUSTER_PANE"):
+        return fail("an agent pane cannot archive a run")
+    try:
+        run = runs.load(card)
+    except (OSError, ValueError):
+        run = {}
+    if not (run.get("role") or run.get("pipeline")):
+        (core.intake_dir() / card / intake.FAILED).unlink(missing_ok=True)  # a start that failed: the row ends, and the next tick starts the issue again
+        try:
+            print(core.kanban("archive", card))
+        except core.CommandError as error:
+            return fail(error, 1)
+        return 0
+    why = end_run(card)
+    if why:
+        return fail(why, 1)
     print(json.dumps({"card": card, "state": "gone"}))
     return 0
 

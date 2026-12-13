@@ -183,6 +183,9 @@ def files_world(monkeypatch):
     progress.launched(OLD, runs.run_dir(OLD), "x")
     card(BLOCKED, "blocked", "Lens cap", block_kind="capability",
          comments=[{"body": "launch failed at pane: no window", "created_at": 1}])
+    core.save_json(core.intake_dir() / BLOCKED / "start-failed.json",  # the row's record; the card is its copy
+                   {"card": BLOCKED, "repo": "o/r", "issue": 540, "title": "Lens cap", "event": 8, "what": "run start",
+                    "reason": "launch failed at pane: no window"})
     full_access_run(FULL)
     (core.intake_dir() / "t_5eed0001").mkdir(parents=True)  # a labelled issue whose agent cannot be shut in
     core.save_json(core.intake_dir() / "t_5eed0001" / "start-needed.json",

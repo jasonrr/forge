@@ -232,3 +232,40 @@ test("a hand-made confirmed=1 asks, it does not run", async () => {
   assert.equal((await app(POST("/answer", "id=rq1&pick=Merge&confirmed=1"))).status, 200);
   assert.equal(musters(f).length, 0);
 });
+
+// A cleanup request (design 2026-12-12-one-run-record-no-cards, point 7): a row of its own in Needs you, answered by its id.
+const KEPT = { id: "kp1", kind: "cleanup", backend: "files", run_card: "c1", repo: "o/forge", questions: [{ text: "2 files are not committed in feat/labels", multi: false, hints: ["", ""] }], choices: [["Back up and remove", "Keep it"]], actions: null, recommended: null, card: null, tool: null, note: null, checks: null, release: null };
+
+test("a cleanup request is a row of its own in Needs you: its forms answer it by id, and Back up and remove asks first", async () => {
+  const { f, req, app } = setup();
+  f.store.get("forge.muster.").files.requests = [req, KEPT];
+  const b = (await app(rq())).body;
+  assert.ok(b.includes("Workspace kept in forge") && b.includes("2 files are not committed in feat/labels") && b.includes("<b>Cleanup</b>"));
+  assert.ok(b.includes('name="pick" value="Back up and remove"') && b.includes('name="pick" value="Keep it"') && b.includes('name="id" value="kp1"'));
+  const needs = f.core.homeLanes({ root: "/r/forge", on: null }).lanes.find((l) => l.key === "needs").rows;
+  assert.deepEqual(needs.find((r) => r.run?.card === "c1").requests.map((q) => q.id), ["rq1"]); // the run's row keeps only its own request
+  assert.deepEqual(needs.find((r) => r.key === "cleanup::kp1").requests, [KEPT]);
+  const r = await app(POST("/answer", "id=kp1&pick=Back up and remove"));
+  assert.equal(r.status, 200);
+  assert.ok(r.body.includes("Back up and remove? The run is archived, and its workspace is removed after a backup."));
+  assert.equal(musters(f).length, 0);
+  assert.equal((await app(POST("/answer", hidden(r.body, "/answer")))).status, 303);
+  assert.equal((await app(POST("/answer", "id=kp1&pick=Keep it"))).status, 303);
+  assert.deepEqual(musters(f).map((c) => c.args), [["decisions", "answer", "kp1", "--choice=Back up and remove"], ["decisions", "answer", "kp1", "--choice=Keep it"]]);
+});
+
+test("a cleanup request on the hermes backend is a row with no form, and a post runs nothing", async () => {
+  const { f, app } = setup();
+  setReq(f, { ...KEPT, backend: "hermes" });
+  const b = (await app(rq())).body;
+  assert.ok(b.includes("Workspace kept in forge")); assert.ok(!b.includes('value="kp1"'));
+  await app(POST("/answer", "id=kp1&pick=Keep it"));
+  assert.equal(musters(f).length, 0);
+});
+
+test("a cleanup request has no field to type in", async () => {
+  const { f, app } = setup();
+  setReq(f, KEPT);
+  const b = (await app(rq())).body;
+  assert.ok(b.includes('value="kp1"')); assert.ok(!b.includes('name="text"'));
+});

@@ -79,3 +79,19 @@ test("the block follows its run to the row's new key", () => {
   const v = opened("q1"), key = v.h.ask.open; v.h.ask.open = "t::/wt/gone";
   assert.ok(v.draw().includes("q1 text 0")); assert.equal(v.h.ask.open, key);
 });
+
+test("a cleanup request is a row of its own: its Answer block asks before Back up and remove, and its run's row has no Answer", async () => {
+  const kept = { id: "k1", kind: "cleanup", run_card: "t_1", run: { repo: "o/forge", branch: "fix/t_1" }, questions: [{ text: "2 files are not committed in fix/t_1", multi: false }], choices: [["Back up and remove", "Keep it"]] };
+  const v = home({ runs: [runRow("t_1", { state: "working" })], requests: [kept] }); v.draw();
+  assert.notEqual(v.row("t_1").act?.label, "Answer"); assert.deepEqual(v.row("t_1").requests, []);
+  const row = v.h.order.find((r) => r.key === "cleanup::k1");
+  assert.equal(row.title, "Workspace kept in forge"); assert.equal(row.act.label, "Answer");
+  row.act.go(cx); assert.ok(v.draw().includes("2 files are not committed in fix/t_1"));
+  assert.equal(find(v.h.requestBlock(v.q("k1"), null), "rq-k1-write"), undefined); assert.equal(fields(v.draw()), 0); // it takes a choice only
+  const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: LINE, stderr: "" }; };
+  find(v.h.requestBlock(v.q("k1"), null), "rq-k1-0-0").click({}, cx);
+  assert.equal(v.h.ask.confirm, "k1"); assert.ok(v.draw().includes("Back up and remove? The run is archived, and its workspace is removed after a backup.")); assert.deepEqual(seen, []);
+  find(v.h.requestBlock(v.q("k1"), null), "rq-k1-merge").click({}, cx);
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(seen, [["decisions", "answer", "k1", "--choice=Back up and remove"]]);
+});

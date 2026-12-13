@@ -95,7 +95,7 @@ const over = (r, pr = null, head = 0) => (covered(r) ? !runLive(r) && !pr && hea
 const claims = (r) => !covered(r) || r.worktreeOwn !== false;
 export const ownsTree = (r, merged) => runLive(r) && (!merged || (covered(r) ? r.runState === "releasing" : r.state === "deploying"));
 export const sameRepo = (a, b) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
-const asks = (requests, run) => (requests ?? []).filter((q) => q.run_card === run.card && q.backend === run.backend);
+const asks = (requests, run) => (requests ?? []).filter((q) => q.kind !== "cleanup" && q.run_card === run.card && q.backend === run.backend); // a cleanup request is a row of its own (homeGroups)
 const releaseAsk = (q) => !!q.release && q.release.ask !== "merge"; // `merge` is a build request: left over once its pull request is merged
 // The engine's run of a track: the newest run on the same branch in the same repo (the run's clone is this checkout, else its GitHub name is this repo's).
 // Neither side stores the other's ids (merge design, point 3). ponytail: two clones of one repo that each hold the branch both claim a run whose clone is neither.
@@ -194,12 +194,13 @@ export function runs(status, backend) {
     pr: str(r.pr), title: str(r.title), at: Number(r.updated_at) || 0, blocked: why.get(r.card) ?? null,
     base: str(r.base), release: r.release && typeof r.release === "object" ? { branch: str(r.release.branch), state: str(r.release.state), deploy: str(r.release.deploy) } : null,
   })).filter((r) => r.state !== "archived"); // its card is gone: a branch that reuses the name is a new track
-  const qs = list(status.requests).filter((q) => q && str(q.id) && str(q.run_card)).map((q) => ({
+  const qs = list(status.requests).filter((q) => q && str(q.id) && (str(q.run_card) || q.kind === "cleanup")).map((q) => ({ // a cleanup request may name no run
     backend, id: q.id, kind: q.kind, run_card: q.run_card, // run_card: the run's card. `card` is a permission's {command, why}, not an id
     questions: list(q.questions).map((x) => ({ text: String(x?.text ?? ""), multi: !!x?.multi, hints: list(x.options).map((o) => String(o?.description ?? "")) })),
     choices: list(q.choices), actions: q.actions ?? null, recommended: q.recommended ?? null, card: q.card ?? null, tool: q.tool?.name ?? null, note: q.note ?? null,
     checks: str(q.checks?.result), // what GitHub's checks said at the engine's last reading: "passed", "running", or why not. Its time is left out: it changes with each reading
     release: q.release && typeof q.release === "object" ? { ask: str(q.release.ask), branch: str(q.release.branch), changes: list(q.release.changes) } : null,
+    repo: str(q.run?.repo), // the repository of the request's run ("owner/name"): a cleanup request's row names it
   }));
   const needed = list(status.reviews).filter((v) => (v?.kind === "design-needed" || v?.kind === "start-needed") && str(v.card) && str(v.repo) && Number.isInteger(v.issue)).map((v) => ({ backend, kind: v.kind, card: v.card, run_card: str(v.run_card), repo: v.repo, issue: v.issue, title: str(v.title) ?? "", reason: str(v.reason) ?? "" }));
   const problems = list(status.problems).filter((p) => p && str(p.card) && str(p.text)).map((p) => ({ backend, card: p.card, kind: str(p.kind), text: p.text, at: Number(p.at) || 0 }));
@@ -272,6 +273,7 @@ export function confirmOf(req, j, run) {
   if (isMerge(req, j)) return `Merge now, as it stands? ${!r?.branch ? "Nothing is deployed." : r.branch === run?.base ? `${r.branch} deploys: the deploy starts.` : `Nothing is deployed until it is released to ${r.branch}.`}`;
   if (r && label === "Release now") return `Release now? This moves ${r.branch} and starts the deploy.${r.changes?.length > 1 ? ` It releases ${r.changes.length} changes.` : ""}`;
   if (r && label === "Roll back") return `Roll back now? What that release carried is reverted, and ${r.branch} moves again.`;
+  if (req.kind === "cleanup" && label === "Back up and remove") return "Back up and remove? The run is archived, and its workspace is removed after a backup.";
   return null;
 }
 
@@ -528,6 +530,9 @@ export function homeGroups({ repos = [], assigned = [], paused = [], merged = []
     const r = st.runs?.find((x) => x.card === p.card), here = repos.find((x) => (x.on ?? "") === m && x.root === r?.clone);
     items.needs.push({ problem: p, run: undefined, title: r?.title ?? null, repo: (r?.repo ?? "").split("/").pop() || null, root: here?.root ?? null, on: m || null, agents: [], issues: [], at: p.at });
   }
+  for (const [m, st] of Object.entries(muster ?? {})) for (const q of st?.requests ?? []) { // a workspace that cleanup kept: a row of its own, also when its run has a row (asks leaves it out)
+    if (q.kind === "cleanup") items.needs.push({ cleanup: q, run: undefined, repo: (q.repo ?? "").split("/").pop() || null, root: null, on: m || null, agents: [], issues: [], at: 0 });
+  }
   const seen = new Set();
   for (const [i, isPaused] of [...paused.filter((i) => pausedBranch(i) !== null).map((i) => [i, true]), ...assigned.map((i) => [i, false])]) { // a paused-list row with no Branch line is not paused: only `assigned` can show it, as an ordinary row
     const nwo = i.repository?.nameWithOwner, key = `${nwo}#${i.number}`;
@@ -570,6 +575,7 @@ export const askKey = (open, card, rows) => (!open || open === "rail" || !card |
 export function homeRow(lane, it, now = Date.now()) {
   const meta = (...parts) => [it.on ? `${it.repo} @ ${it.on}` : it.repo, ...parts].filter(Boolean).join(" · ");
   if (it.needed) return { key: `needed:${it.on ?? ""}:${it.needed.repo}#${it.needed.issue}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: `#${it.needed.issue}`, title: it.needed.title || `Issue #${it.needed.issue}`, meta: meta(it.needed.kind === "start-needed" ? (it.needed.reason || "no Sandboxed run can start") : "needs a design before it can be built"), url: `https://github.com/${it.needed.repo}/issues/${it.needed.issue}` };
+  if (it.cleanup) return { key: `cleanup:${it.on ?? ""}:${it.cleanup.id}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: `Workspace kept${it.repo ? ` in ${it.repo}` : ""}${it.on ? ` @ ${it.on}` : ""}`, meta: it.cleanup.questions[0]?.text ?? "", url: null, requests: [it.cleanup] }; // its buttons are the request's choices (the Answer block)
   if (it.problem) return { key: `problem:${it.on ?? ""}:${it.problem.card}:${it.problem.kind}:${it.problem.at}`, lane, dense: false, tone: "blocked", icon: "circle-help", ref: null, title: it.title || it.problem.card, meta: meta(it.problem.text), url: null };
   if (lane === "planned") {
     const i = it.issue;

@@ -15,7 +15,6 @@ import muster.progress as progress
 import muster.runs as runs
 import muster.sendback as sendback
 import muster.states as states
-import muster.status as status
 from tests import steps, stored
 from tests.test_pipeline_branch import br  # noqa: F401 - fixture
 from tests.test_pipeline_design import env  # noqa: F401 - fixture
@@ -36,7 +35,7 @@ from tests.test_state_walk import (  # noqa: F401 - ship: fixture
 
 def listed(card):
     """The commits `muster status` lists as waiting for a review of this run."""
-    return [r["head"] for r in inbox.reviews(status.cards(comments=False)) if r["run_card"] == card and r.get("head")]
+    return [r["head"] for r in inbox.reviews() if r["run_card"] == card and r.get("head")]
 
 
 def live(b, card):

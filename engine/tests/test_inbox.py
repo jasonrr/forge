@@ -209,8 +209,10 @@ def test_a_design_needed_card_is_listed_until_a_run_takes_its_card(home, capsys)
     core.save_json(core.intake_dir() / "t_1" / "needed.json",
                    {"card": "t_1", "repo": "o/r", "issue": 7, "title": "Add a page", "event": 1, "cue": made["id"]})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert reviews == [{"kind": "design-needed", "run_card": "t_1", "card": made["id"], "repo": "o/r", "issue": 7,
+    assert reviews == [{"kind": "design-needed", "run_card": "t_1", "card": "t_1", "repo": "o/r", "issue": 7,
                         "title": "Add a page"}]
+    files_backend.call(config.settings["board"], ["archive", made["id"]])  # the cue card is not read
+    assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == reviews
     assert "--design FILE --issue N" in next(line for line in run(capsys, "decisions", "list")[1].splitlines()
                                               if line.startswith("Next:"))
     (config.data_dir() / "runs" / "t_1").mkdir(parents=True)
@@ -236,8 +238,7 @@ def test_a_start_needed_record_whose_issue_a_live_run_names_is_not_listed(home, 
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
-def test_a_malformed_review_key_and_a_foreign_run_card_file_are_skipped(home, capsys):
-    card("review:abc")
+def test_a_foreign_run_card_file_is_skipped(home, capsys):
     made = card("ok", "done")
     stored.make(made["id"], {})
     root = files_backend.root(config.settings["board"])
@@ -248,9 +249,10 @@ def test_a_malformed_review_key_and_a_foreign_run_card_file_are_skipped(home, ca
 
 
 def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, capsys):
-    made = card("review:t_1:abc123")
+    stored.make("t_1", {"review_due": {"head": "abc123", "cycle": None}})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert reviews == [{"kind": "build", "run_card": "t_1", "head": "abc123", "card": made["id"]}]
+    assert [{k: r[k] for k in ("kind", "run_card", "head", "card")} for r in reviews] == [
+        {"kind": "build", "run_card": "t_1", "head": "abc123", "card": "t_1"}]
     decisions.create("build", "t_1", head="older")  # a request for another head does not cover it
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == reviews
     decisions.create("build", "t_1", head="abc123")
@@ -258,9 +260,12 @@ def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, ca
 
 
 def test_a_blocked_card_is_listed_with_its_reason(home, capsys):
-    made = card("k")
+    made, other = card("k"), card("other")
     card("fine")  # a card that is not blocked stays out
-    files_backend.call(config.settings["board"], ["block", made["id"], "launch failed", "--kind", "capability"])
+    for c in (made, other):  # other is no run's open wait card: not listed
+        files_backend.call(config.settings["board"], ["block", c["id"], "launch failed", "--kind", "capability"])
+    stored.make("t_run", {}, "working")
+    (config.data_dir() / "runs" / "t_run" / core.WAIT_KIND).write_text(made["id"])
     blocked = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert blocked == [{"card": made["id"], "title": "k", "block_kind": "capability", "reason": "launch failed"}]
     assert "launch failed" in run(capsys, "decisions", "list")[1]
@@ -326,9 +331,7 @@ def test_a_slot_answered_meanwhile_is_reported_not_sent(home, capsys, monkeypatc
     assert decisions.load(rid)["answer"] == {"Which db?": "sqlite", "Which cache?": "pg"}
 
 
-def test_a_malformed_review_key_or_corrupt_run_record_does_not_break_list(home, capsys):
-    card("review:t_1", "done")
-    card("design:t_1:v1:abc", "done")  # a design review card of an older muster: not listed
+def test_a_corrupt_run_record_does_not_break_list(home, capsys):
     made = card("run", "done")
     (config.data_dir() / "runs" / made["id"]).mkdir(parents=True)
     (config.data_dir() / "runs" / made["id"] / "run.json").write_text("{not json")
@@ -446,11 +449,10 @@ def test_sweep_goes_on_after_a_request_raises(home, monkeypatch):
 
 def test_a_finished_debugger_run_is_not_a_build_to_review(home):
     made = card("run", "done")
-    cards = [{"id": made["id"], "key": "run", "status": "done"}]
     stored.make(made["id"], {"role": "debugger"})
-    assert inbox.reviews(cards) == []
+    assert inbox.reviews() == []
     stored.make(made["id"], {"role": "coder"})
-    assert [r["run_card"] for r in inbox.reviews(cards)] == [made["id"]]
+    assert [r["run_card"] for r in inbox.reviews()] == [made["id"]]
 
 
 def test_a_blocked_run_is_one_row_from_its_record(home, capsys):
@@ -458,18 +460,19 @@ def test_a_blocked_run_is_one_row_from_its_record(home, capsys):
     files_backend.call(config.settings["board"], ["block", made["id"], "x", "--kind", "capability"])
     stored.make(made["id"], {"title": "Run T"}, "working")
     stored.block(made["id"], "capability", "no window")
-    other = card("plain")  # a blocked card that is no run
+    other = card("plain")  # a blocked card that is no run: not listed
     files_backend.call(config.settings["board"], ["block", other["id"], "stuck"])
     rows = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert [(r["card"], r["title"], r["block_kind"], r["reason"]) for r in rows] == [
-        (made["id"], "Run T", "capability", "no window"), (other["id"], "plain", None, "stuck")]
+        (made["id"], "Run T", "capability", "no window")]
 
 
 def test_a_second_review_of_a_commit_is_listed_until_its_own_cycle_has_a_request(home, capsys):
     decisions.create("build", "t_1", head="abc123", cycle=1)  # the request that was sent back at this commit
-    made = card("review:t_1:abc123:2", "done")
+    stored.make("t_1", {"review_due": {"head": "abc123", "cycle": 2}})
     reviews = json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"]
-    assert reviews == [{"kind": "build", "run_card": "t_1", "head": "abc123", "card": made["id"]}]
+    assert [{k: r[k] for k in ("kind", "run_card", "head", "card")} for r in reviews] == [
+        {"kind": "build", "run_card": "t_1", "head": "abc123", "card": "t_1"}]
     decisions.create("build", "t_1", head="abc123", cycle=2)
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
@@ -499,3 +502,51 @@ def test_end_reviews_says_when_the_board_cannot_be_read(monkeypatch):
     monkeypatch.setattr(hermes_private, "task_rows", locked)
     with pytest.raises(core.CommandError, match="database is locked"):
         cards.end_reviews("t_1")
+
+
+def test_a_review_that_is_due_ends_when_the_run_is_merged_or_gone(home):
+    from muster import effects
+
+    stored.make("t_1", {"review_due": {"head": "h2", "cycle": None}})
+    decisions.create("build", "t_1", head="h1")
+    assert [r["head"] for r in inbox.reviews()] == ["h2"]
+    effects.EFFECTS["end_reviews"][1]("t_1", {}, 1)
+    assert json.loads((config.data_dir() / "runs" / "t_1" / "run.json").read_text())["review_due"] is None
+    assert inbox.reviews() == []
+    stored.make("t_2", {"review_due": {"head": "h3", "cycle": None}}, "gone")
+    assert inbox.reviews() == []
+    path = config.data_dir() / "runs" / "t_3" / "run.json"
+    path.parent.mkdir(parents=True)
+    path.write_text(json.dumps({"role": "coder", "review_due": {"head": "h4", "cycle": None}}))  # no stored state
+    assert [r["head"] for r in inbox.reviews()] == ["h4"]
+
+
+def test_the_review_effect_records_the_review_that_is_due(home):
+    from muster import effects
+
+    stored.make("t_1", {})
+    review = {"key": "review:t_1:h2", "title": "t", "body": "b", "text": "x"}
+    effects.EFFECTS["post_review"][1]("t_1", {"review": review, "due": {"head": "h2", "cycle": None}}, 1)
+    assert json.loads((config.data_dir() / "runs" / "t_1" / "run.json").read_text())["review_due"] == {
+        "head": "h2", "cycle": None}
+
+
+def cleanup_request():
+    labels = ["Keep it"]
+    return decisions.create("cleanup", "t_1", run={"repo": "o/r", "branch": "fix/x"}, actions=["keep"], choices=[labels],
+                            questions=[{"text": "Cleanup kept the workspace of fix/x: 1 uncommitted or untracked files: "
+                                                "a.py.", "header": "Workspace kept in r", "multi": False,
+                                        "options": [{"label": x, "description": ""} for x in labels]}])
+
+
+def test_a_cleanup_request_is_listed_answered_by_choice_and_acted_on(home, capsys):
+    from muster import cleanup
+
+    rid = cleanup_request()["id"]
+    [listed] = json.loads(run(capsys, "decisions", "list", "--json")[1])["requests"]
+    assert listed["kind"] == "cleanup" and listed["choices"] == [["Keep it"]] and listed["run_card"] == "t_1"
+    code, _, err = run(capsys, "decisions", "answer", rid, "--text", "keep it please")
+    assert code == 2 and "takes --choice" in err and decisions.load(rid)["status"] == "open"
+    code, out, _ = run(capsys, "decisions", "answer", rid, "--choice", "Keep it")
+    assert code == 0 and out.strip() == f"done: {cleanup.KEPT}"  # inbox.answer acted at once: cleanup.answered
+    assert decisions.load(rid)["status"] == "done"

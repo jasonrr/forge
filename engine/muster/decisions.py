@@ -297,6 +297,7 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
         "body": f"{why} run card {run_card} | {url} | head {head} | review cycle {cycle}\n{core.PROVENANCE}",
         "text": f"🔍 {progress.pr_name(url)} updated · {who()} is re-reviewing it. Nothing to decide yet; nothing is merged or "
                 f"deployed. {url}"}
+    due = {"head": head, "cycle": cycle if again else None}
     builds = [r for r in for_run_card(run_card, "build") if r["status"] == "open"]
     stale = [[r["id"], ["open"], "stale", {"outcome": f"Superseded: the pull request has new commits; {who()} reviews "
                                                       "them next."}]
@@ -305,11 +306,12 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
     if name == "revising" or name == "recommended" and stale and len(stale) == len(builds):
         # the old request ends first (#408): the saved move posts the card again when the board refused it
         if not states.move(run_card, "finished", {"end": stale, "review": review, "name": "review", "url": url,
-                                                  "at": time.time(), "keep": head},
+                                                  "at": time.time(), "keep": head, "due": due},
                            ["end_request", "post_review", "touch", "end_reviews"], TAP_WAIT):
             raise core.LaunchError("the move to finished is saved and not finished; the next flush tries it again")
         return cards.post(cards.WAKE, run_card, **review)[0]  # the key finds the card the move made
     # no saved move: the card first, for the open request is what makes the next check try again
+    states.keep(run_card, "review_due", due)
     card, ended = cards.post(cards.WAKE, run_card, **review)
     if ended or sendback.state(progress.mtimes(run_card)) is not None:  # a replay keeps "since", but a revision due ends (#409)
         progress.touch(run_card, "review", url)
@@ -320,14 +322,15 @@ def review_card(run_card, run, url, head, cycle, why, again=False):
 
 
 def superseded(run_card, head, url=None):
-    """`head` is the commit under review or recommended now: the review cards of the run's other commits end. With `url`,
-    only while the pull request is still at `head`: a push since has a card of its own, which must stay. Never raises:
-    one the board kept ends with the run's next move that ends them."""
+    """`head` is the commit under review or recommended now: the review that is due and the review cards of the run's
+    other commits end. With `url`, only while the pull request is still at `head`: a push since has a card of its own,
+    which must stay. Never raises: one the board kept ends with the run's next move that ends them."""
     from . import runs  # runs imports events, which imports decisions
 
     try:
         if url and view(url, "headRefOid").get("headRefOid") != head:
             return
+        states.end_due(run_card, head, TAP_WAIT)
         cards.end_reviews(run_card, head)
     except runs.ERRORS as caught:
         core.log("decisions", f"{run_card}: review cards of older commits not ended: {caught}")
@@ -1276,25 +1279,93 @@ def activation_for(run_card, repo, number, head):
     return "steps", f"Merged; activation not verified.\n{text}", url
 
 
+def activation_reason(act):
+    """What a person reads for an activation that is not verified: the handoff, with the pull request's link on its own
+    line after the first line when the handoff has steps (run.json "activation")."""
+    text, url = act.get("text") or "", act.get("url")
+    return text.replace("\n", f"\n{url}\n", 1) if act.get("kind") == "steps" and url else text
+
+
+def record_activation(run_card, kind, text, url, head, title):
+    """run.json "activation": the handoff of the merge at head. Safe to repeat: the same kind for the same head keeps the
+    record, and what `muster activated` wrote for that head stays also when the repeat reads another kind. Nothing for a
+    card with no run.json."""
+    from . import runs
+
+    if not (runs.run_dir(run_card) / "run.json").is_file():
+        return
+    with states.lock(run_card, TAP_WAIT):  # states.keep takes it again: it is re-entrant
+        old = runs.load(run_card).get("activation") or {}
+        if old.get("head") != head or old.get("kind") != kind and "verified" not in old:
+            states.keep(run_card, "activation", {"kind": kind, "text": text, "url": url, "head": head, "title": title,
+                                                 "at": time.time()})
+
+
 def handoff(run_card, repo, number, head):
     """Every merge Muster learns of (the Merge tap, its recovery, cleanup.resolve): open the Activate card for that head
     unless there is nothing to activate, and record the kind for the status line. Safe to repeat, from either process:
     the card's idempotency key is the head, and the lock keeps the gateway and cron from both blocking it. Returns the
     kind."""
     kind, text, url = activation_for(run_card, repo, number, head)
+    builds = for_run_card(run_card, "build")
+    run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": run_card}
+    title = f"Activate · {short(run)} ({progress.pr_name(url)})"
+    record_activation(run_card, kind, text, url, head, title)  # the record first: inbox.blocked reads it, not the card
     if kind == "none":
         progress.touch(run_card, "activation", "none")
         return kind
-    builds = for_run_card(run_card, "build")
-    run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": run_card}
     with locked(f"activate-{run_card}"):
         card, _ = cards.post(
-            cards.ASK, run_card, f"muster-activate:{run_card}:{head}", f"Activate · {short(run)} ({progress.pr_name(url)})",
+            cards.ASK, run_card, f"muster-activate:{run_card}:{head}", title,
             f"Activation handoff. run card {run_card} | {url} | head {head}\n{text}\n{core.PROVENANCE}",
             # the alert shows only this reason, so "steps" carries the link on its own line ("unknown" names it already)
-            text.replace("\n", f"\n{url}\n", 1) if kind == "steps" else text)
+            activation_reason({"kind": kind, "text": text, "url": url}))
     progress.touch(run_card, "activation", f"{kind} {card}")
     return kind
+
+
+def activated(args):
+    """`muster activated <run> --evidence FILE [--unverified]`: record that the merged change of this run is active, with
+    the evidence (the command of the live check and its output), or with --unverified that the human reported it done
+    and why it could not be checked. The row under blocked ends. The Activate card is completed too, while cards are
+    written. 0, or the refusal on stderr: 2 for a bad call, 1 for a run with nothing to activate or a busy run."""
+    from . import runs
+
+    def refuse(message, code):
+        print(f"muster activated: {message}", file=sys.stderr)
+        return code
+
+    if os.environ.get("MUSTER_PANE"):
+        return refuse("an agent pane cannot record an activation", 2)
+    try:
+        evidence = read_text(args.evidence, "evidence")
+    except (OSError, ValueError) as error:
+        return refuse(error, 2)
+    if not (runs.run_dir(args.card) / "run.json").is_file():  # before the lock: the lock would make the folder
+        return refuse(f"{args.card}: no run record; give the run's id (the run_card of the row)", 1)
+    try:
+        with states.lock(args.card, TAP_WAIT):
+            act = runs.load(args.card).get("activation") or {}
+            if act.get("kind") not in ("steps", "unknown"):
+                return refuse(f"{args.card}: no activation waits for this run", 1)
+            states.keep(args.card, "activation", {**act, "verified": not args.unverified, "evidence": evidence,
+                                                  "verified_at": time.time()})
+    except (OSError, ValueError, AttributeError):  # AttributeError: JSON that is no object
+        return refuse(f"{args.card}: its run record cannot be read", 1)
+    except launcher.LaunchFailure:
+        return refuse(f"{args.card}: a launch, a recover or a flush holds the run; try again", 1)
+    summary = (f"Reported done by you · not verified: {evidence}" if args.unverified
+               else f"✅ Active · verified: {evidence}")
+    try:  # handoff wrote "<kind> <card id>" (progress.touch): the Activate card, a copy while cards are written
+        words = (progress.activity(args.card) / "activation").read_text().split()
+    except OSError:
+        words = []
+    if len(words) > 1:
+        with contextlib.suppress(core.CommandError, OSError, ValueError, KeyError):  # the record is saved: the card may fail
+            core.kanban("comment", "--", words[1], evidence)  # --: evidence can start with a dash
+            core.kanban("complete", words[1], "--summary", summary[:200])
+    print(json.dumps({"card": args.card, "activation": "reported" if args.unverified else "verified"}))
+    return 0
 
 
 def activate(req, head, repo=None):

@@ -902,3 +902,12 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A web Home tap checked against the repository its form names (`repo`) → Home draws rows of every repository, so the check reads the wrong one; after the row is found, use the row's own `root`.
 - An agent list that could not be read passed on as an empty list → "no agents" frees a button while its agent still works; a failed read is null, and the last list stays.
+
+## one-run-record-no-cards-3 (PR #549, 2026-12-12)
+
+- A plan that moves a fact from a card to a record and names only the main place that ended the card (`end_reviews` on a move) → a recommendation for a newer commit left the old review listed; list every caller of the function that archives the card, and end the record in each.
+- A request id made from a signature (`move_rid` way) finds an ANSWERED request again when the same state comes back, and its old answer then silences the new question → skip every ended request (stale and done) when the next id is made, and test: answer, clean, same state again.
+- A signature made from `git status` and HEAD holds no file content and no index flag → what decides the choices of a question (here: can the work be preserved) goes into its signature too.
+- A one-time carry that is tried again after a busy record → its second try overwrote what the first one had carried and what had ended since; write a key only when the record does not have it, and let an ended fact stay as `null`, not as a missing key.
+- A button that ends a run and promises a later act (remove the workspace) → an open request of that run blocked the act for good while the button's own request said done; for each such promise, list every check that can refuse the later act, and test the button with one of each open.
+- A change of what the coordinator skill tells an agent to read → the old steps in other paragraphs ("read the card", "a completed review card") went on saying the opposite; after such a change, search the whole skill for each card name.

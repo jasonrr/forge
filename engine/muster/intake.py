@@ -144,6 +144,15 @@ def issue_card(repo, number):
 
 
 START_NEEDED = "start-needed.json"  # <intake dir>/<card>/start-needed.json: a labelled issue no Sandboxed run can take (need_start)
+FAILED = "start-failed.json"  # <intake dir>/<card>/start-failed.json: a start that failed before a run was registered (start_failed)
+
+
+def start_failure(card):
+    """The card's "start failed" record, or None."""
+    try:
+        return json.loads((core.intake_dir() / card / FAILED).read_text())
+    except (OSError, ValueError):
+        return None
 
 
 def unwalled_reason():
@@ -218,10 +227,9 @@ def started_run(repo, number, event_id):
 
 
 def waiting(card):
-    """True when the card's "design needed" record is settled: its cue card was made and is no longer ready. A record
-    a killed tick left half done is not: need_design runs again (it is idempotent)."""
-    rec = needed(card)
-    return bool(rec and rec.get("cue")) and launcher.card_status(rec["cue"]) != "ready"
+    """True when the card's "design needed" record is settled: its cue was sent (need_design saves "cued"). A record a
+    killed tick left half done is not: need_design runs again (it is idempotent)."""
+    return bool((needed(card) or {}).get("cued"))
 
 
 def records():
@@ -281,7 +289,8 @@ def replace_needed(repo, number, card):
     issues that left the list)."""
     from . import runs
 
-    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record")):
+    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record"),
+                      (FAILED, "start-failed record")):
         for file in sorted(core.intake_dir().glob(f"*/{name}")):
             try:
                 rec = json.loads(file.read_text())
@@ -294,17 +303,27 @@ def replace_needed(repo, number, card):
                 print(f"{repo}#{number}: {file}: {' '.join(str(error).split())}")
 
 
-def start_failed(repo, number, card, what, error):
-    """Name the failure and block the card once, with the retry. Not called `failed`: intake() has a local of that name."""
+def start_failed(repo, number, card, what, error, title="", event=None):
+    """Name the failure and record it once, with the retry: the record "start failed" is a row of blocked (inbox.blocked)
+    and keeps the next tick from starting the same event again. A run that is registered tells its own failure
+    (launch_run blocks it). Not called `failed`: intake() has a local of that name."""
     from . import runs
 
     said = " ".join(str(error).split())
-    retry = (f"muster recover {card}" if (config.data_dir() / "runs" / card / "run.json").is_file()
+    registered = (config.data_dir() / "runs" / card / "run.json").is_file()
+    retry = (f"muster recover {card}" if registered
              else f"remove the {config.settings['label']} label, wait one tick, and apply it again")
     print(f"{repo}#{number}: {what} failed: {said}. To retry: {retry}")
-    with contextlib.suppress(*runs.ERRORS):
-        if launcher.card_status(card) == "ready":  # launch_run blocks the card itself once the run is registered
-            launcher.report_failure(card, what, core.LaunchError(f"{said}. To retry: {retry}"))
+    if registered or start_failure(card):
+        return None
+    with contextlib.suppress(OSError):
+        (core.intake_dir() / card).mkdir(parents=True, exist_ok=True)
+        core.save_json(core.intake_dir() / card / FAILED, {"card": card, "repo": repo, "issue": number, "title": title,
+                                                          "event": event, "what": what,
+                                                          "reason": f"{said}. To retry: {retry}"})
+    with contextlib.suppress(*runs.ERRORS):  # the card too, while cards are written
+        launcher.report_failure(card, what, core.LaunchError(f"{said}. To retry: {retry}"))
+    return None
 
 
 def start_bug_run(repo, issue, card, event=None):
@@ -328,7 +347,7 @@ def start_bug_run(repo, issue, card, event=None):
         run = adhoc.launch_run(config.repos()[repo][0], branch, issue["title"], None, bug=pipeline.BUG_FROM_ISSUE,
                                issue=number, card=card)
     except runs.ERRORS as error:
-        return start_failed(repo, number, card, "run start", error)
+        return start_failed(repo, number, card, "run start", error, issue["title"], event["id"] if event else None)
     print(f"{repo}#{number} task {card} started as a bug run (first prompt: {run.get('state')})")
     return True
 
@@ -346,12 +365,13 @@ def need_design(repo, issue, card, event):
             core.save_json(directory / NEEDED, record)
             launcher.topic(card, repo, issue["title"], issue=number)
             core.subscribe(card, card)  # first, so a failure below blocks a card that pings the human
-            cards.post(
+            cue, _ = cards.post(
                 cards.WAKE, card, f"design-needed:{card}", f"{short}#{number}: design needed",
                 f"{cue_text} run card {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",
                 cue_text[:200], made=lambda cue: core.save_json(directory / NEEDED, {**record, "cue": cue}))
+            core.save_json(directory / NEEDED, {**record, "cue": cue, "cued": True})
     except runs.ERRORS as error:
-        return start_failed(repo, number, card, "design-needed card", error)
+        return start_failed(repo, number, card, "design-needed card", error, issue["title"], event["id"])
     print(f"{repo}#{number} task {card}: design needed")
     return True
 
@@ -397,7 +417,8 @@ def intake(repo, dry=False):
               if "pull_request" not in i]
     # A "design needed" or "start needed" record whose issue left the open labelled list, and that no run took, is closed.
     listed = {i["number"] for i in issues}
-    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record")):
+    for name, what in ((NEEDED, "design-needed card"), (START_NEEDED, "start-needed record"),
+                      (FAILED, "start-failed record")):
         for file in [] if dry else sorted(core.intake_dir().glob(f"*/{name}")):
             try:
                 rec = json.loads(file.read_text())
@@ -439,11 +460,11 @@ def intake(repo, dry=False):
             task = json.loads(core.kanban(*card_argv(repo, issue, event, auto)[4:]))
             # The create is idempotent: an existing card comes back with its old created_at,
             # and only a card made just now is started.
-            if task["created_at"] < before and (task.get("status") != "ready"
+            if task["created_at"] < before and (start_failure(task["id"])
                                                 or (core.intake_dir() / task["id"] / "launch.json").is_file()
                                                 or waiting(task["id"])
                                                 or (config.data_dir() / "runs" / task["id"] / "run.json").is_file()):
-                print(f"{repo}#{number} task {task['id']} ({task.get('status')}) card exists")
+                print(f"{repo}#{number} task {task['id']} card exists")
                 continue
             launched = start_issue(repo, issue, task["id"], event, auto)
             if launched is None:

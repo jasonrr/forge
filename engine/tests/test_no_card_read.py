@@ -90,6 +90,15 @@ def test_archive_is_a_command():
     assert "cards is not None" in source("states", "outside")
 
 
+def test_a_cleanup_warning_is_a_request():
+    """Point 5 of the design: the answer to a cleanup warning is a request's, read by cleanup, not the archive of its
+    card. The card is still written, and KEEP keeps its words until pull request 3 deletes the card."""
+    assert has("cleanup", "ask", "kept", "answered") == ["ask", "kept", "answered"]
+    assert "decisions.create(" in source("cleanup", "ask")
+    assert "kept(" in source("cleanup", "step") and "kept(" in source("cleanup", "overdue")
+    assert "cleanup" in source("inbox", "answer") and "end_run(" in source("cleanup", "answered")
+
+
 def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
     """Pull request 2 of docs/decisions/2026-12-12-one-run-record-no-cards.md: cleanup reads no run card (point 5), and
     the part that only an issue worktree reached is deleted (point 9)."""
@@ -100,3 +109,36 @@ def test_cleanup_reads_the_stored_state_and_has_no_issue_worktree_part():
         assert word not in code, word
     assert "states.standing(" in source("cleanup", "coding") and "states.standing(" in source("cleanup", "settle")
     assert '"done"' not in source("runs", "ended") and '"ended"' in source("runs", "ended")
+
+
+def test_the_review_list_reads_no_card():
+    from muster import inbox
+
+    assert not inspect.signature(inbox.reviews).parameters
+    code = source("inbox", "reviews")
+    assert "review_key" not in code and "startswith" not in code and "review_due" in code
+    assert "review_due" in source("effects", "post_review") and "review_due" in source("decisions", "review_card")
+    assert "review_due" in source("effects", "end_reviews")  # the review that is due ends with the run's review cards
+
+
+def test_the_intake_reads_no_card_status():
+    code = source("intake", "waiting") + source("intake", "start_failed") + source("intake", "intake")
+    assert "card_status(" not in code and 'get("status")' not in code
+    assert "start_failure(" in source("intake", "intake") and "cued" in source("intake", "waiting")
+    assert "FAILED" in source("inbox", "archive")
+
+
+def test_the_blocked_list_and_the_activation_come_from_records():
+    from muster import cli
+
+    assert cli.SUBCOMMANDS["activated"] == ("decisions", "activated")
+    assert has("decisions", "activated", "activation_reason") == ["activated", "activation_reason"]
+    assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
+    code = source("inbox", "blocked")
+    assert "activation_reason(" in code and "start_failure(" in code
+    assert "in waits" in code  # of the board, only a run's open wait card is still listed (part 3 ends that)
+
+
+def test_the_open_cards_are_carried_once():
+    assert has("cards", "carry", "CARRIED") == ["carry", "CARRIED"]
+    assert "cards.carry()" in source("runs", "flush")

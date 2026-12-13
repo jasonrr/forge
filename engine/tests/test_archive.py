@@ -172,3 +172,26 @@ def test_a_run_whose_card_the_board_lost_can_still_be_archived(mux, capsys):
     next((config.data_dir() / "cards").glob(f"*/{run}.json")).unlink()
     assert archive(run) == 0
     assert states.stored(run)["name"] == "gone"
+
+
+def test_archive_ends_a_start_failed_record(mux):
+    plain = card()
+    record = core.intake_dir() / plain / "start-failed.json"
+    core.save_json(record, {"card": plain, "repo": "o/r", "issue": 1, "what": "run start", "reason": "x. To retry: y"})
+    assert archive(plain) == 0
+    assert not record.exists() and status(plain) == "archived"
+
+
+def test_archive_ends_the_open_requests_of_the_run_but_no_release_request(mux, capsys):
+    import muster.decisions as decisions
+
+    def ask(kind, **fields):
+        return decisions.create(kind, run, questions=[{"text": "?", "header": "h", "multi": False, "options": []}],
+                                choices=[["Retry"]], **fields)["id"]
+
+    run = role_run("finished")
+    question, release = ask("question"), ask("question", release={"ask": "release", "repo": "o/r"})
+    assert archive(run) == 0
+    assert [decisions.load(r)["status"] for r in (question, release)] == ["stale", "open"]
+    late = ask("question")  # a kill between the move and the end of the requests: the next try ends them
+    assert archive(run) == 0 and decisions.load(late)["status"] == "stale"

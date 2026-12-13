@@ -166,6 +166,11 @@ def test_a_held_question_is_named_by_what_it_asks(header, what):
     assert [w for _, w in progress.needs([ask("a", header, held=True)])[L]] == [what]
 
 
+def test_a_cleanup_request_is_no_wait_of_its_run():
+    """It asks about a kept worktree, not about the run: `muster status` lists it under requests only."""
+    assert progress.needs([ask("c", "Workspace kept in r", kind="cleanup")]) == {}
+
+
 def test_build_and_feedback_requests_name_what_waits():
     reqs = [ask("b", "Build", kind="build", pr="https://github.com/o/r/pull/47"), ask("f", "Feedback", kind="feedback")]
     assert [w for _, w in progress.needs(reqs)[L]] == ["PR #47", "feedback to send"]
