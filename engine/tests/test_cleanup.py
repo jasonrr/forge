@@ -651,6 +651,56 @@ def test_a_warning_whose_state_comes_back_asks_again_with_a_new_request(world):
     assert again != first["id"] and decisions.load(again)["status"] == "open" and again == cleanup.request_id(saved_warnings()[world.path]["sig"])
 
 
+def test_the_same_dirt_after_keep_it_and_a_clean_worktree_asks_again(world):
+    """The signature holds no file content: the same file at the same HEAD can be new work."""
+    unfinished(world)
+    window(world)
+    [first] = cleanup_requests()
+    tap(first["id"], "Keep it")
+    world.status = ""
+    tick(world, 5)
+    assert saved_warnings() == {}
+    world.status = " M a.py\n"
+    window(world)
+    [old, new] = cleanup_requests()
+    assert old["id"] == first["id"] and (old["status"], old["outcome"]) == ("done", cleanup.KEPT)
+    assert new["status"] == "open" and new["id"] != old["id"] and saved_warnings()[world.path]["request"] == new["id"]
+    world.status = ""  # this asking's own request ends with its warning; the kept one stays as it was
+    tick(world, 5)
+    assert [(r["status"], r["outcome"]) for r in cleanup_requests()] == [("done", cleanup.KEPT), ("stale", cleanup.CHANGED)]
+
+
+def test_work_that_can_no_longer_be_preserved_after_back_up_and_remove_asks_again(world, monkeypatch):
+    """An index flag (git update-index --assume-unchanged) changes neither HEAD nor git status."""
+    standing(world, "finished")
+    unfinished(world)
+    window(world)
+    [first] = cleanup_requests()
+    tap(first["id"], "Back up and remove")
+    assert states.standing("t_1") == "gone"
+    monkeypatch.setattr(cleanup, "unpreservable", lambda path, rest: "cannot preserve: b.py is marked assume-unchanged")
+    window(world)
+    [old, new] = cleanup_requests()
+    assert old["id"] == first["id"] and old["status"] == "done" and removes(world) == []
+    assert new["status"] == "open" and new["choices"] == [["Keep it"]] and "cannot preserve" in new["questions"][0]["text"]
+    assert saved_warnings()[world.path]["request"] == new["id"]
+
+
+def test_a_refused_archive_never_overwrites_a_request_another_caller_finished(world, monkeypatch):
+    standing(world, "finished")
+    unfinished(world)
+    window(world)
+    [req] = cleanup_requests()
+
+    def refused(card):  # the other caller ends the request while this one waits for the run's lock
+        decisions.transition(req["id"], ("answered",), "done", outcome=cleanup.REMOVING)
+        return f"{card}: a launch, a recover or a flush holds the run; try again"
+    monkeypatch.setattr(inbox, "end_run", refused)
+    got = tap(req["id"], "Back up and remove")
+    assert (got["status"], got["outcome"]) == ("done", cleanup.REMOVING)
+    assert decisions.load(req["id"])["outcome"] == cleanup.REMOVING
+
+
 def test_a_warning_from_before_requests_gets_its_request(world):
     unfinished(world)
     window(world)

@@ -541,7 +541,9 @@ def coding(link, wt, now, clone, run_card=None, multiplexer=None):
     seen = multiplexer.quiet(workspace)
     # An open pull request is work still under way: its own run pages for it.
     under_way = any(pr.get("state") == "open" for pr in prs)
-    warning = ("; ".join(problems), digest([link, head, status])) if problems and not under_way else None
+    # `hard` too: an index flag shows in neither HEAD nor status, and it takes away the choice Back up and remove
+    signature = digest([link, head, status, *([hard] if hard else [])])
+    warning = ("; ".join(problems), signature) if problems and not under_way else None
     prs_seen = [[pr["number"], pr["merged_at"], pr["head"]["sha"]] for pr in prs]
     gate, standing = merged_gate(link, prs, head, now), None
     if gate and run_card and not under_way:
@@ -612,12 +614,13 @@ def escalate(link, reason, signature, made, run_card=None, overdue=False):
 
 def request_id(signature):
     """The id of a warning's request: 16 hex characters from its key, the same on a repeat (decisions.move_rid). A
-    warning that ended (its request is stale) and whose state came back asks again: the next id is made from the stale
-    one, so each asking has its own request and a repeat of one asking finds the same."""
+    request that ended (stale or done) is never found again: when its state comes back, the next id is made from the
+    ended one, so each asking has its own request and a repeat of one asking finds the same. A pass killed before it
+    saved the entry, whose request was answered meanwhile, asks once more."""
     rid = hashlib.sha256(warning_key(signature).encode()).hexdigest()[:16]
     while True:
         try:
-            if decisions.load(rid).get("status") != "stale":
+            if decisions.load(rid).get("status") not in ("stale", "done"):
                 return rid
         except (OSError, ValueError):  # no such request yet: this id is free
             return rid
@@ -690,7 +693,8 @@ def answered(rid):
         return decisions.transition(rid, ("answered",), "done", outcome=KEPT)[0]
     why = inbox.end_run(req["run_card"])
     if why:
-        return decisions.update(rid, outcome=f"Not removed yet: {why}. The next cleanup pass tries again.")
+        return decisions.transition(rid, ("answered",), "answered",  # another caller may have ended it meanwhile
+                                    outcome=f"Not removed yet: {why}. The next cleanup pass tries again.")[0]
     return decisions.transition(rid, ("answered",), "done", outcome=REMOVING)[0]
 
 
