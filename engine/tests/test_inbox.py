@@ -36,8 +36,19 @@ def build():
 def card(key, status="ready"):
     made = json.loads(files_backend.call(config.settings["board"], ["create", "--idempotency-key", key, "--json", "--", key]))
     if status != "ready":
-        files_backend.call(config.settings["board"], ["complete", made["id"], "--summary", "s"])
+        left(made, status)
     return made
+
+
+def left(made, status, text=None, kind=None):
+    """The card's file as an older muster left it, with its last comment: no verb of the board writes this now."""
+    rec = files_backend.load(config.settings["board"], made["id"])
+    rec.update(status=status, block_kind=kind, events=rec["events"] + 1)
+    if kind:
+        rec["kinds_blocked"].append(kind)
+    if text is not None:
+        rec["comments"].append({"body": text, "created_at": int(time.time())})
+    files_backend.save(config.settings["board"], rec)
 
 
 def test_a_question_is_listed_and_answered_by_choice(home, capsys):
@@ -269,6 +280,16 @@ def test_card_shows_a_card(home, capsys):
     assert code == 0 and json.loads(out)["task"]["id"] == made["id"]
 
 
+@pytest.mark.parametrize("argv", [("comment", "{}", "text"), ("complete", "{}", "--summary", "s"), ("block", "{}", "why"),
+                                  ("unblock", "{}")], ids=lambda argv: argv[0])
+def test_card_refuses_every_other_verb_and_writes_nothing(home, capsys, argv):
+    made = card("k")
+    before = files_backend.load(config.settings["board"], made["id"])
+    code, out, err = run(capsys, "card", *(a.format(made["id"]) for a in argv))
+    assert code == 1 and out == "" and "invalid choice" in err
+    assert files_backend.load(config.settings["board"], made["id"]) == before
+
+
 def test_display_hides_a_secret():
     assert core.display("token ghp_abc123 at postgres://u:hunter2@db") == "token [redacted] at postgres://u:[redacted]@db"
 
@@ -427,11 +448,11 @@ def test_a_finished_debugger_run_is_not_a_build_to_review(home):
 
 def test_a_blocked_run_is_one_row_from_its_record(home, capsys):
     made = card("run")
-    files_backend.call(config.settings["board"], ["block", made["id"], "x", "--kind", "capability"])
+    left(made, "blocked", "x", "capability")
     stored.make(made["id"], {"title": "Run T"}, "working")
     stored.block(made["id"], "capability", "no window")
     other = card("plain")  # a blocked card that is no run: not listed
-    files_backend.call(config.settings["board"], ["block", other["id"], "stuck"])
+    left(other, "blocked", "stuck")
     rows = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert [(r["card"], r["title"], r["block_kind"], r["reason"]) for r in rows] == [
         (made["id"], "Run T", "capability", "no window")]

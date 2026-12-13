@@ -181,7 +181,7 @@ def run(argv, env=None, timeout=300, cwd=None):
 
 
 def kanban(*args, timeout=300):
-    """One command on muster's cards. `timeout` has no effect: the cards are files."""
+    """One command on muster's cards: create, show or archive. `timeout` has no effect: the cards are files."""
     from . import files_backend
 
     return files_backend.call(config.settings["board"], list(args))

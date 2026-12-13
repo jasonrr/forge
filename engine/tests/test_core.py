@@ -156,7 +156,6 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
         world.worktree(clone, b, path=tmp_path / "elsewhere" / b.replace("/", "-"))
     worktree = core.worktrees_dir() / clone.name / "muster-397"
     git_dir = tmp_path / "gitdirs" / "muster-397"
-    completed = set(done)
 
     def fake_run(argv, env=None, timeout=300):
         if fail_on and fail_on(argv):
@@ -193,22 +192,15 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
             if verb == "create":
                 return json.dumps({"id": "t_abc123", "status": "ready", "assignee": None,
                                    "created_at": int(time.time()) - card_age}) + "\n"
-            if verb == "complete":
-                completed.add(argv[5])
-                return ""
             if verb == "show":
-                if argv[5] in completed:
+                if argv[5] in done:
                     return json.dumps({"task": {"id": argv[5], "status": "done", "assignee": None}})
                 return json.dumps({"task": card or {"id": argv[5], "status": "ready", "assignee": None}})
-            if verb in ("comment", "block", "archive"):
+            if verb == "archive":
                 return ""
         raise AssertionError(argv)
     fake_run.world = world
     return fake_run, worktree, git_dir
-
-
-def blocks(calls):
-    return [c for c in calls if c[:2] == ["hermes", "kanban"] and c[4] == "block"]
 
 
 def test_gate_skips_missing_clone(tmp_path, monkeypatch, capsys):
@@ -636,7 +628,6 @@ def test_a_failed_run_start_is_recorded_and_blocks_no_card(tmp_path, monkeypatch
     start_run(tmp_path, monkeypatch, calls, launch=core.LaunchError("--role needs the sandbox runtime"),
                labels=("bug",))
     assert tick() == 1
-    assert not blocks([c for c in calls if isinstance(c, list)])
     failed = intake.start_failure("t_abc123")
     assert "remove the agent-ready label, wait one tick, and apply it again" in failed["reason"]
     assert failed["what"] == "run start" and "To retry:" in failed["reason"] and failed["event"] == 407
@@ -703,14 +694,12 @@ def test_a_design_needed_record_that_fails_is_recorded_once(tmp_path, monkeypatc
         return real(path, *a, **k)
     monkeypatch.setattr(core, "save_json", save_json)
     assert tick() == 1
-    assert not blocks([c for c in calls if isinstance(c, list)])
     failed = intake.start_failure("t_abc123")
     assert failed["what"] == "design-needed record" and "To retry:" in failed["reason"] and failed["event"] == 407
     calls.clear()
     monkeypatch.setattr(launcher, "card_status", lambda card: "ready")  # the card is not read
     assert tick() == 0
     assert len(tried) == 1
-    assert not blocks([c for c in calls if isinstance(c, list)])
     assert "card exists" in capsys.readouterr().out
 
 

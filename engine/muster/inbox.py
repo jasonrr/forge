@@ -395,7 +395,8 @@ def archive(args):
 
 
 def card_cmd(args):
-    """`muster card <verb> ...`: any verb of the board (the coordinator mostly needs show, comment, complete)."""
+    """`muster card <verb> ...`: show, create or archive a card (`muster card archive` is `muster archive`); the board
+    refuses any other verb."""
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot use the cards")
     if len(args.args) == 2 and args.args[0] == "archive":  # Home's Archive button: a Sandboxed run moves to gone

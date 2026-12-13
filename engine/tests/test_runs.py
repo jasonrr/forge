@@ -42,8 +42,8 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 
 @pytest.fixture
 def board(tmp_path, monkeypatch):
-    """hermes, git, gh and herdr as the run sees them; hermes moves follow tests/test_kanban_contract.py."""
-    state = {"cards": {}, "blocks": {}, "keys": {}, "calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
+    """hermes, git, gh and herdr as the run sees them; the board moves as files_backend.call does."""
+    state = {"cards": {}, "keys": {}, "calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
              "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}}
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
@@ -80,7 +80,7 @@ def board(tmp_path, monkeypatch):
                                                     "state_change_seq": state["agent_seq"]}}})
         assert argv[:4] == ["hermes", "kanban", "--board", "muster"], argv
         verb, cards = argv[4], state["cards"]
-        if verb == "show":  # as the real CLI (test_kanban_contract): the body and every comment, whole
+        if verb == "show":  # as files_backend.call: the body and every comment, whole
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
         if verb == "create":
@@ -90,22 +90,11 @@ def board(tmp_path, monkeypatch):
             cards.setdefault(card, "ready")
             state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
             return json.dumps({"id": card, "status": cards[card], "created_at": state["created_at"][card]})
-        if verb == "comment":
-            text = argv[-1]  # `comment -- <card> <text>`
-            state["comments"].setdefault(argv[-2], []).append(text)
-            return ""
-        # unblock: only a recover, once, of a launch-failure block (see the contract test)
-        assert verb in ("block", "archive", "complete", "unblock"), argv
-        card = argv[-2] if verb == "block" else argv[5]  # block ... [--] <card> <reason>
-        allowed = {"block": ("ready",), "archive": ("ready", "blocked", "done"), "complete": ("ready", "blocked"),
-                   "unblock": ("blocked",)}
-        if cards[card] not in allowed[verb]:
-            raise core.CommandError(f"hermes kanban --board: exit 1\ncannot {verb} {card}")
-        if verb == "block":
-            state["blocks"][card] = state["blocks"].get(card, 0) + 1
-            state["kinds"][card] = argv[6]
-            state["comments"].setdefault(card, []).append(f"BLOCKED: {argv[-1]}")  # as the real CLI (the contract test)
-        cards[card] = {"block": "blocked", "archive": "archived", "complete": "done", "unblock": "ready"}[verb]
+        assert verb == "archive", argv  # the board has no other verb (tests/test_no_card_write.py)
+        card = argv[5]
+        if cards[card] not in ("ready", "blocked", "done"):
+            raise core.CommandError(f"hermes kanban --board: exit 1\ncannot archive {card}")
+        cards[card] = "archived"
         return ""
     monkeypatch.setattr(core, "run", fake_run)
     monkeypatch.setattr(files_backend, "cards", lambda name: stored.cards_of(

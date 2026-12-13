@@ -1,7 +1,7 @@
 """The files backend: the board's commands over one JSON file per card.
 
-`call(board, args)` takes a verb and its arguments (`show <card> --json`) and returns the text a command would print; a
-refusal is a core.CommandError.
+`call(board, args)` takes a verb, `create`, `show` or `archive`, and its arguments (`show <card> --json`) and returns the
+text a command would print; a refusal, also of any other verb, is a core.CommandError.
 """
 
 import argparse
@@ -13,8 +13,6 @@ import secrets
 import time
 
 from . import config, core
-
-KINDS = ("capability", "dependency", "needs_input", "transient")  # what `block --kind` accepts
 
 
 class Parser(argparse.ArgumentParser):
@@ -73,23 +71,17 @@ def parser():
     top = Parser(prog="kanban", exit_on_error=False)
     verbs = top.add_subparsers(dest="verb", required=True, parser_class=Parser)
 
-    def verb(name, positionals=(), options=(), required=(), flags=()):
+    def verb(name, positionals=(), options=(), flags=()):
         p = verbs.add_parser(name, exit_on_error=False)
         for positional in positionals:
             p.add_argument(positional)
         for option in options:
-            p.add_argument("--" + option.replace("_", "-"), dest=option, choices=KINDS if option == "kind" else None)
-        for option in required:
-            p.add_argument("--" + option.replace("_", "-"), dest=option, required=True)
+            p.add_argument("--" + option.replace("_", "-"), dest=option)
         for flag in flags:
             p.add_argument("--" + flag, action="store_true")
 
     verb("create", ["title"], ["body", "idempotency_key", "created_by"], flags=["json"])
     verb("show", ["card"], flags=["json"])
-    verb("comment", ["card", "text"])
-    verb("block", ["card", "reason"], ["kind"])
-    verb("unblock", ["card"])
-    verb("complete", ["card"], required=["summary"])
     verb("archive", ["card"])
     return top
 
@@ -116,21 +108,6 @@ def create(board, a):
     return rec
 
 
-def block(board, a):
-    rec = load(board, a.card)
-    if rec["status"] != "ready":
-        raise core.CommandError(f"cannot block {a.card}: it is {rec['status']}")
-    rec["comments"].append({"body": a.reason, "created_at": int(time.time())})
-    if a.kind and a.kind in rec["kinds_blocked"]:
-        rec["status"] = "triage"  # a second block of the same kind: a human triages it
-    else:
-        rec.update(status="blocked", block_kind=a.kind, events=rec["events"] + 1)
-        if a.kind:
-            rec["kinds_blocked"].append(a.kind)
-    save(board, rec)
-    return rec
-
-
 def call(board, args):
     try:
         a = parser().parse_args(args)
@@ -145,17 +122,6 @@ def call(board, args):
                 # "subs": the subscriptions an older muster wrote on a card file
                 task = {k: v for k, v in rec.items() if k not in ("comments", "subs")}
                 return json.dumps({"task": task, "comments": rec["comments"]})
-            case "comment":
-                rec = load(board, a.card)
-                rec["comments"].append({"body": a.text, "created_at": int(time.time())})
-                save(board, rec)
-            case "block":
-                block(board, a)
-            case "unblock":
-                move(board, a.card, ("blocked",), "ready", block_kind=None)
-            case "complete":
-                rec = load(board, a.card)
-                move(board, a.card, ("ready", "blocked"), "done", events=rec["events"] + 1)
             case "archive":
                 move(board, a.card, ("ready", "blocked", "triage", "done"), "archived")
     return ""

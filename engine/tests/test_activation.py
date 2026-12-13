@@ -5,7 +5,7 @@ import pytest
 
 from muster import config, core, decisions, files_backend, inbox, launcher, progress, runs, states
 from tests import stored
-from tests.test_inbox import card, home, run  # noqa: F401 - home: fixture
+from tests.test_inbox import card, home, left, run  # noqa: F401 - home: fixture
 
 URL = "https://github.com/o/r/pull/7"
 TEXT = "Merged; activation not verified.\nrestart the service"
@@ -84,7 +84,7 @@ def test_muster_activated_records_the_evidence_and_ends_the_row(home, capsys, pr
     stored.make("t_1", {})
     merge()
     made = card("muster-activate:t_1:h1")  # an older muster's Activate card, named in its activity file: left as it is
-    files_backend.call(config.settings["board"], ["block", made["id"], "activate"])
+    left(made, "blocked", "activate")
     progress.activity("t_1").mkdir(parents=True, exist_ok=True)
     progress.touch("t_1", "activation", f"steps {made['id']}")
     code, out, _ = run(capsys, "activated", "t_1", "--evidence", proof, *(["--unverified"] if unverified else []))

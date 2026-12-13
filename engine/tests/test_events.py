@@ -25,11 +25,11 @@ RUN = {k: v for k, v in LINKS.items() if k != "issue"} | {"branch": "fix/x"}  # 
 
 @pytest.fixture
 def board(tmp_path, monkeypatch):
-    """A board whose moves follow the real CLI as pinned by tests/test_kanban_contract.py."""
+    """A board that moves as files_backend.call does."""
     git_dir = tmp_path / "gitdir"
     git_dir.mkdir()
     (git_dir / core.CARD_FILE).write_text(json.dumps(LINKS))
-    state = {"cards": {"t_abc123": "ready"}, "blocks": {}, "keys": {}, "calls": [], "git_dir": git_dir,
+    state = {"cards": {"t_abc123": "ready"}, "keys": {}, "calls": [], "git_dir": git_dir,
              "comments": {}, "bodies": {}}
 
     def fake_run(argv, timeout=300):
@@ -37,7 +37,7 @@ def board(tmp_path, monkeypatch):
         if argv[0] == "git":
             return f"{git_dir}\n"
         verb, cards = argv[4], state["cards"]
-        if verb == "show":  # as the real CLI (test_kanban_contract): the body and every comment, whole
+        if verb == "show":  # as files_backend.call: the body and every comment, whole
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
         if verb == "create":
@@ -46,18 +46,11 @@ def board(tmp_path, monkeypatch):
             cards.setdefault(card, "ready")
             state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
             return json.dumps({"id": card, "status": cards[card]})
-        if verb == "comment":
-            assert argv[5] == "--", argv  # the text is the agent's: it may start with "--"
-            state["comments"].setdefault(argv[6], []).append(argv[7])
-            return ""
-        assert verb in ("block", "archive", "complete"), argv  # never unblock: see the contract test
-        card = argv[-2] if verb == "block" else argv[5]  # block ... [--] <card> <reason>
-        allowed = {"block": ("ready",), "archive": ("ready", "blocked", "done"), "complete": ("ready", "blocked")}
-        if cards[card] not in allowed[verb]:
-            raise core.CommandError(f"hermes kanban --board: exit 1\ncannot {verb} {card}")
-        if verb == "block":
-            state["blocks"][card] = state["blocks"].get(card, 0) + 1
-        cards[card] = {"block": "blocked", "archive": "archived", "complete": "done"}[verb]
+        assert verb == "archive", argv  # the board has no other verb (tests/test_no_card_write.py)
+        card = argv[5]
+        if cards[card] not in ("ready", "blocked", "done"):
+            raise core.CommandError(f"hermes kanban --board: exit 1\ncannot archive {card}")
+        cards[card] = "archived"
         return ""
     monkeypatch.setattr(core, "run", fake_run)
     core.save_json(runs.run_dir("t_abc123") / "run.json", RUN | {"role": "coder", "launched": True, "state": {}})

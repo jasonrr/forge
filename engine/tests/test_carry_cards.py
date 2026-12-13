@@ -2,13 +2,13 @@ import json
 
 from muster import cards, config, files_backend, inbox, launcher, runs, states
 from tests import stored
-from tests.test_inbox import card, home  # noqa: F401 - the fixture
+from tests.test_inbox import card, home, left  # noqa: F401 - the fixture
 
 
 def block(key, text, status="ready"):
     made = card(key, status)
     if status == "ready":
-        files_backend.call(config.settings["board"], ["block", made["id"], text, "--kind", "needs_input"])
+        left(made, "blocked", text, "needs_input")
     return made
 
 

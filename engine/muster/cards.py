@@ -1,5 +1,5 @@
-"""cards: what is left of the small board cards about a run: the key of an old review card, a card's status, and the
-one-time carry of the cards an older muster posted into run.json."""
+"""cards: what is left of the small board cards about a run, until pull request 3, part 3: `carry`, which reads the cards
+an older muster posted once, into run.json, and `status`, a card's status."""
 
 import json
 import sqlite3
