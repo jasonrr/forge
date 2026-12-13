@@ -967,6 +967,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A show pane dies about 0.1 s after it opens ("Unsupported terminal", exit 1) while the tool says "Opened" → a new Herdr terminal answers the kitty graphics question with "no" until a window is attached (measured: "no" at 2 and 55 ms, "OK" at 155 ms; never with no viewer), and terminal-browser asks once at its start. `PIXEL_SKIP_GRAPHICS_CHECK=1` skips the question. This is likely also the phone case under show-pane-remote. A started pane is proven by `hc get <terminal>`, not by the reply of `pane.split`.
 
+## home-tap-opens-track (PR #584, 2026-12-13)
+
+- A Herdr tab is found again only by its name (`panes()` gives no mod props) → a name made from the repository and branch selected another track's tab; put the machine and worktree path in the name.
+- A tap that changes its target can remove the only way to the old target → the row tap was the one way to the space of a track with an idle agent; look at every kind of row, not only the one in the request.
 ## home-action-follow-ups (PR #583, 2026-12-13)
 
 - A plan replaced a mark that ends with the work by a mark with a fixed time from the tap → work that takes longer than that time lost its guard, and its late end deleted the mark of the next tap; add up the time limits of every await behind the mark, and let the fixed time start when the work ends.
