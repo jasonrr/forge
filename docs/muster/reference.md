@@ -24,7 +24,7 @@ You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the
 | `muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | coordinator agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
 | `muster open --cwd <dir> --label "<label>"` | coordinator agent | Opens an [analysis workspace](#analysis-workspaces). |
 | `muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
-| `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, its wait and its open requests end and its card is archived. A pipeline run's orchestrator closes too. Any other card is archived on the board. `muster card archive <id>` does the same. |
+| `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, its wait and its open requests end and its card is archived (the card only freed its key for a later launch on the same branch). A pipeline run's orchestrator closes too. Any other card is archived on the board. `muster card archive <id>` does the same. |
 | `muster cleanup [--dry-run]` | timer, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
 | `muster activated <run> --evidence FILE [--unverified]` | coordinator agent | Records the live check of a merged change's activation (with `--unverified`, a report that it was done and could not be checked). The file holds the check's command and output, or the reason. Ends the `<run id>:activation` row. |
 | `muster flush` | timer, every minute | Delivers hook events a pane could not deliver itself. |
@@ -54,8 +54,7 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
 - A bug (the `bug_label`, or an automatic approval) gets a `--bug` run on the issue's own card, with the issue as
   quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
 - Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
-  needed" row, listed from its record until the label is removed, the issue closes or a run takes the issue (archiving
-  its cue card does not end it), and a cue card (key `design-needed:<card>`). The row shows in `muster status --json`, and the coordinator tells you when it polls.
+  needed" row, listed from its record until the label is removed, the issue closes or a run takes the issue. The row shows in `muster status --json`, and the coordinator tells you when it polls.
   Write the design with the coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
 - When the configured agent kind cannot be shut in on the multiplexer (see [roles](setup.md#roles)), nothing starts.
   Muster records the issue in `<intake dir>/<card>/start-needed.json` and the issue gets a "start needed" row: kind
@@ -66,15 +65,15 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
 - There are no duplicate holds: a labelled issue is never compared with live runs. Issue #540 keeps that question.
 - The approval rule, the card key and the tick lock decide who may label and how often a label starts work.
 - A tick skips an issue whose card already has a launch record (an old one still counts), a run record, or a settled
-  "design needed" record (its cue card was made and is no longer ready). A "design needed" record a killed tick left
+  "design needed" record (its `"cued"` mark says the record is whole). A "design needed" record a killed tick left
   half done, and a "start needed" record, are looked at again at each tick. It skips an issue that a live run
   (active or blocked) already names before making any card. A run that has ended does not mute a deliberate
   relabel: while that run still holds the issue's branch, the new bug run gets its own, `fix/issue-<n>-<card>`.
 - A label event that a run was started under never starts another, whatever became of that run (done, retired by
   cleanup, archived): only a new label event does. That is a bug run (`<intake dir>/<card>/started.json`), or a design
   run that took the event's "design needed" record (`<intake dir>/<card>/needed.json`, `launch --design --issue`).
-- A "design needed" record whose issue left the open labelled list, and that no run took, is closed: both cards
-  archived, the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
+- A "design needed" record whose issue left the open labelled list, and that no run took, is closed: its card is
+  archived and the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
   newer record.
 - A start that failed before a run was registered is a row under `blocked` while no run has the issue, with the retry in
   its reason: remove the label, wait one tick (which closes the record), and apply it again, which is a new label event
@@ -91,7 +90,7 @@ The coordinator agent's `coordinate` skill writes your request to a brief file a
 - **Base:** `--base`, else the repository's `@base` in `repos`, else origin's default branch.
 - **Model:** `--model`, else `agent_model`; for a role or pipeline on a kind other than claude, `haiku`/`sonnet`/`opus` go through `model_names` (an entry for that agent, `codex:sonnet=…`, wins over one for every agent).
 - **Agent:** `--agent`, else `agent_kind`. A role (`--role`, `--plan`, `--design`, `--bug`) on pi or omp needs the multiplexer herdr-core, `role_agent_domains`, a provider/model, and a credential for that provider in the harness's own store (omp: a login or an API key; pi: an API key); otherwise it is refused before any card.
-- **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the card;
+- **Output:** the run as JSON (exit 0), or the reason on stderr (exit 1). A failed step blocks the run;
   the retry is yours with `recover`.
 - **Brief:** your brief, then a footer naming the card, branch and base, and the rule never to push to the base, merge, deploy or force-push.
   A brief that already states the approach and scope counts as the approved design.
@@ -107,15 +106,15 @@ The coordinator agent's `coordinate` skill writes your request to a brief file a
 `--role coder --verify "<command>"`: the agent can read and write its worktree and nothing else, has no network
 and no GitHub login. When it ends a turn, the next flush (within a minute) stages what it changed, then runs the
 verify command inside the same wall. If it passes, muster commits what was staged, pushes the branch and opens the
-pull request; the card then completes as any run's. If it fails, nothing is published and nothing tells the agent:
+pull request; the run then finishes as any run's. If it fails, nothing is published and nothing tells the agent:
 you are paged after ten idle minutes with the line of the command's output that says why it failed (secrets
 hidden). The page names `<data dir>/runs/<card>/verify.log`, which holds the command's whole stdout and stderr
 (GitHub tokens hidden). A pipeline's check writes the same file.
 
 `--role debugger`: the agent cannot change the worktree and has no Edit tool (on Claude Code, pi and omp; on Codex the profile alone walls file edits); file writes reach only its
 `scratch` and cache folders. It is finished when
-`root-cause.md` and `repro.sh` exist in the run's `scratch` folder (`<data dir>/runs/<card>/scratch`); the card
-completes with the report's path. No pull request is made. Its worktree and branch stay until you remove them.
+`root-cause.md` and `repro.sh` exist in the run's `scratch` folder (`<data dir>/runs/<card>/scratch`); the run
+ends with the report's path. No pull request is made. Its worktree and branch stay until you remove them.
 The agent wrote `repro.sh`: read it before you run it.
 
 A role pane's Claude starts with nothing inherited from your terminal: no variable your shell or its rc files export
@@ -206,9 +205,9 @@ sends the task back. One fix round follows for p1 findings.
 Findings are posted as pull request comments. At the end muster removes the plan from the branch when the branch added
 it, and writes one `- T<n> commit <hash> — deviation: … — not fixed: …` bullet per task, plus one for the review's fix
 round, under `## Deviations` in the design (as one pull request comment when the run has no design file in the
-worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready. It gives GitHub a few seconds to show the push before it checks the pull request, and it asks you instead of recording when the plan or the design has changes that are not committed; Skip there leaves the pull request a draft on a blocked card that says the record was not made, and skips no review. The
-card completes like any build; a coder session stays open so a send-back still works. A run with skipped work does
-none of this: its pull request stays a draft with its plan. It can still be recommended for merge: `muster recommend` accepts that draft, the card says what was skipped and that the plan file is still on the branch, and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left, so its card has no send-back choice and a typed reply is refused (a fresh card follows). Merge waits for GitHub to settle the merge state after the ready mark, and completes the run's card once the pull request is merged. If git or the push fails while muster records this (someone
+worktree). It commits only those paths as `Remove the plan; record deviations`, then marks the pull request ready. It gives GitHub a few seconds to show the push before it checks the pull request, and it asks you instead of recording when the plan or the design has changes that are not committed; Skip there leaves the pull request a draft on a blocked run whose reason says the record was not made, and skips no review. The
+run finishes like any build; a coder session stays open so a send-back still works. A run with skipped work does
+none of this: its pull request stays a draft with its plan. It can still be recommended for merge: `muster recommend` accepts that draft, the request says what was skipped and that the plan file is still on the branch, and Merge marks the pull request ready before it merges. It cannot be sent back: no agent is left, so its request has no send-back choice and a typed reply is refused (a fresh request follows). Merge waits for GitHub to settle the merge state after the ready mark, and the run is recorded as merged once the pull request is merged. If git or the push fails while muster records this (someone
 else pushed to the branch, say), muster asks you instead of retrying on its own.
 
 A stop that is a session's or the network's trouble, not the work's, is retried once before muster asks you: a session
@@ -224,7 +223,7 @@ at two flushes in a row has lost its connection while its multiplexer still show
 
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
-Skip leaves the pull request a draft and blocks the card with what was skipped. Answer it where you answer any
+Skip leaves the pull request a draft and blocks the run with what was skipped. Answer it where you answer any
 question (Home, web Home, or `muster decisions`).
 
 **An orchestrator that decides for you.** `--mode ask` (the default, and every run before this) starts none. At `auto` the first question about stuck work (a role blocked, a task or the branch still failing after its rounds, a coder that changed nothing, a pull request not finished) starts one more agent, shut in like the others, in its own tab, until the run ends. It is given each question in `<run>/orchestrator/question-<n>.md` and answers in `answer-<n>.json`. Muster checks its choice and, when the mode allows it, answers the request as a tap would, with `by: orchestrator` and its reason in the request's audit trail. You are not asked while it holds a question. You are asked, with its lines above the question, when it chooses "ask", chooses what the mode does not allow, writes a file muster cannot use, does not answer within 10 minutes, shows a dialog in its tab, its session fails twice, or it already answered that step of that task twice. Your own answer wins whenever it comes first. At `yolo` it also answers a plan still failing its review, the root cause (Fix it or Leave it; never Roll back, and never for a release that is not live), and the finished pull request: it merges only when the pull request has checks and every one passed, the branch review was clean at that commit and the change stays inside `merge_paths` when the repo sets them, through the same merge a tap makes; it sends back once per run; a merge is not a release. A session or the network failing twice, a dialog, an unpublished final record, Roll back, Release and Not live stay yours at every mode.
@@ -254,15 +253,15 @@ Orca's CLI cannot remove a folder project, so the folder stays listed in Orca.
 
 ## During a run
 
-Each flush checks every Sandboxed run against the table of run states in `engine/muster/states.py` (the only copy). A run whose records do not fit its stored state gets the run problem `differs`. A run that stays in a state past its limit with nobody to act gets one notice card. muster repairs nothing. After any change to a state or a move, run `bash scripts/test-engine.sh tests/test_state_walk.py -v`: it drives a real run through every move of the table. A Sandboxed run with no stored state gets the run problem `unread`.
+Each flush checks every Sandboxed run against the table of run states in `engine/muster/states.py` (the only copy). A run whose records do not fit its stored state gets the run problem `differs`. A run that stays in a state past its limit with nobody to act is recorded once, by its key, and the run's row in `muster status --json` shows the line. muster repairs nothing. After any change to a state or a move, run `bash scripts/test-engine.sh tests/test_state_walk.py -v`: it drives a real run through every move of the table. A Sandboxed run with no stored state gets the run problem `unread`.
 
 ### Questions and permission prompts
 
 A Claude Code agent asks with its AskUserQuestion tool, because a plain-text question never reaches the list of requests. A Codex, pi or omp
 agent has no dialog muster can answer, so it asks by running `hook notification` with the question as a here-document.
 Each pane's hooks call `muster hook`: Claude Code's settings file, Codex's `-c hooks.…` flags, or the extension
-that pi and omp load. When a dialog waits for you, Muster opens
-a wait card and records a decision request under `<data dir>/decisions/`. Home and web Home show it, and `muster decisions list` lists it.
+that pi and omp load. When a dialog waits for you, Muster records a
+wait, a decision request, under `<data dir>/decisions/`. Home and web Home show it, and `muster decisions list` lists it.
 Answer there or in the pane; the first answer wins.
 
 - **Permission prompts** are decided once each; there is no "allow for the session". An unanswered prompt
@@ -281,7 +280,7 @@ When the pull request is ready, the run's `text` says "<coordinator> is reviewin
 to decide yet". The coordinator agent reads the diff, the surrounding code, the checks, the agent's review log and
 the production note, and records one recommendation: merge, send back, or nothing. It also checks the
 pull request's `## Activation` section against the diff and records the checked handoff. You get its full
-review, then a decision card whose summary (at most 900 characters) says what a merge triggers ("Merge
+review, then a request whose summary (at most 900 characters) says what a merge triggers ("Merge
 triggers: …") and what is left after it ("After merge: …").
 
 - **Leave PR open** records your choice.
@@ -310,7 +309,7 @@ does not overwrite an uncommitted change or an ignored file: it logs the reason 
 An agent of an ad-hoc run that stays stopped for 10 minutes before its revision is finished is prompted once, with the
 reason. If it stops for another 10 minutes, the run shows as waiting for you in Home, web Home and `muster status --json`.
 
-**After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
+**After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait opened before that ends.
 
 **Merge conflicts.** When a finished run's open pull request conflicts with its base, muster resolves it without being
 asked. The flush looks at each such pull request every 5 minutes. It starts a new run with its own card and worktree, where
@@ -322,7 +321,7 @@ into its base.
 
 The finished run's own worktree is not touched. Muster waits while its agent works, while a send-back is under way, and
 while that worktree has changes or commits that are not on the pull request. When anything but a working agent has held a
-conflict up for an hour, a wait card on the finished run says what. A run that is refused (no `srt`, no push permission)
+conflict up for an hour, a wait on the finished run says what. A run that is refused (no `srt`, no push permission)
 says so at once. A draft is left alone, and so is a pull request that you chose to leave open at that commit.
 
 A stuck run asks **Retry** or **Stop the pipeline**. Stop leaves the pull request as it was, saves what the run changed as
@@ -332,7 +331,7 @@ and asks nothing. In `run.json`, `lands` names the pull request, its branch, and
 
 **A merge GitHub cannot judge yet.** When you tap Merge while GitHub is still working out the pull request's merge
 state (`UNKNOWN`, most often when nothing has asked about it for a while), muster asks again for a few seconds. If
-the state is still unknown, nothing is merged, that request ends as stale, and the same card comes back open: tap it
+the state is still unknown, nothing is merged, that request ends as stale, and the same question comes back open: tap it
 again.
 
 ### Activation after merge
@@ -351,11 +350,11 @@ pull request (a setting, a timer script, a service restart). So the work carries
 4. **The run's record is the current record.** The handoff shows as a row under `blocked` whose `card` is
    `<run id>:activation` and whose `run_card` is the run, so `muster decisions list --json` shows everything
    merged but not verified. The run's final status line is history: "✅ PR #9 merged · activation not verified
-   at merge; current state on its Activate card". (The Activate card is still written, as a copy.)
+   at merge; current state in its activation row". No Activate card is written.
 5. **You decide.** Run the steps yourself, or ask the coordinator agent to; that request authorizes only that
    handoff's steps, and it shows a config change as a diff before writing it. When you say it is done, it runs the
    live check and records the result with `muster activated <run> --evidence FILE`, or with `--unverified` when
-   you reported it done and it could not check. Completing the Activate card by hand no longer ends the row. It
+   you reported it done and it could not check. `muster activated` ends the row. It
    never activates anything on its own.
 
 A repo with [release rules](setup.md#merge-release-and-the-live-check) changes nothing here: the handoff is
@@ -363,7 +362,7 @@ unchanged, and a live check does not record it as done.
 
 ### Release requests
 
-A repo that names a `deploy_branch` can ask you these. Each is a question on the run's card, answered where you answer
+A repo that names a `deploy_branch` can ask you these. Each is a request, answered where you answer
 other questions (Home, web Home, or `muster decisions answer`). The coordinator never answers them. See
 [merge, release and the live check](setup.md#merge-release-and-the-live-check) for the rules behind them.
 
@@ -384,19 +383,19 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 
 ## Cards
 
-Each run is tracked on Muster's board, one file per card under `<data dir>/cards/<board>` (`muster card`). The engine reads none of these cards any more: read the lists of `muster status --json` and `muster decisions list --json`.
+Each run has a card on Muster's board, one file per card under `<data dir>/cards/<board>`. The engine makes the card to get the run's id, and archives it when the run is gone: the archive frees the card's key, so a later launch on the same repository and branch gets a new id. `muster card` has three verbs: `show`, `create` and `archive`, and the board refuses any other. No card tells or asks anyone, and nothing blocks, completes or comments on one. Old cards on disk are read only by the one-time carry that copies an old record into the run's record. What waits on a person is a row in `muster status --json` or `muster decisions list --json`:
 
-- **Run card:** the record of one run. Blocked when the launch fails or the session
-  ends without a pull request; completed when the pull request is done.
-- **Wait card:** opened each time the agent waits for you, archived once you answer. It is a copy: the wait itself is a request of kind `wait`, listed as a row of `blocked` whose `card` is the wait's id and whose `run_card` is the run's id.
-- **Review cards:** one per revised pull request head, for the coordinator agent. A review that is due is listed from the run's record, and it ends when the run is merged or gone, or when a newer commit is reviewed.
-- **Cleanup warnings:** a request of kind `cleanup`; see [cleanup](#cleanup).
-- **Activate cards:** one per merged commit with something left to activate; the handoff is in the run's record and shows as a `blocked` row; see
+- **A wait:** a request of kind `wait`, opened each time the agent waits for you. It is listed as a row of `blocked` whose `card` is the wait's id and whose `run_card` is the run's id.
+- **A review that is due:** one per revised pull request head, for the coordinator agent. It is the run's record (`"review_due"`), listed under `reviews`, and it ends when the run is merged or gone, or when a newer commit is reviewed.
+- **A launch that failed, or a session that ended without a pull request:** the run is blocked (`"blocked"` in its record), and its row under `blocked` holds the reason.
+- **A cleanup warning:** a request of kind `cleanup`; see [cleanup](#cleanup).
+- **An activation:** one per merged commit with something left to activate; the handoff is in the run's record (`"activation"`) and shows as a `blocked` row; see
   [activation after merge](#activation-after-merge).
+- **A "design needed" issue:** the intake record `needed.json`, listed under `reviews`.
 
 A run whose agent waits for you has a row too: `card` is the id of the wait, `run_card` is the run, and `reason` is what the agent waits for. `muster decisions show <card>` prints the wait, with `opened`: what opened it (`asked`, `pane`, `stalled`, `note`, `idle`, `step`, `build` or `conflicts`). A wait has no answer to send: type in the run's pane, or end the run with `muster archive <run>`.
 
-No card pings anyone or wakes an agent: Home, web Home and `muster status --json` show what waits on a person, and the coordinator agent polls them. The coordinator agent never types into a pane on its own, answers the agent, moves a card or
+Nothing pings anyone or wakes an agent: Home, web Home and `muster status --json` show what waits on a person, and the coordinator agent polls them. The coordinator agent never types into a pane on its own, answers the agent, archives a run unless you ask, or
 merges; it tells you what happened and recommends. The exceptions are a message you ask it to send to a
 running agent, which it delivers through the run's multiplexer (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and recording an activation (`muster activated`) when you say the
 activation is done or ask it to carry it out. Its instructions are the skill `coordinate` and the files beside it (`standard.md`, `design.md`).
@@ -404,7 +403,7 @@ activation is done or ask it to carry it out. Its instructions are the skill `co
 ## Recovery
 
 If a launch failed ("The coding agent did not start", "did not become ready", "its first prompt may not
-have arrived", "The launch was refused"), fix the cause and run `muster recover <run card>`.
+have arrived", "The launch was refused"), fix the cause and run `muster recover <run>`.
 
 - **"May not have arrived":** look at the pane first. Add `--resend` only if the pane shows no brief.
 - **A branch with commits ahead of the base, or a worktree Muster did not make:** add `--adopt` to let the
@@ -417,7 +416,6 @@ The coordinator agent never runs `recover`; it tells you when the retry is yours
 
 `muster cleanup` runs every 5 minutes and touches only workspaces Muster recorded: ad-hoc runs and
 analysis workspaces. Cleanup never discards anything it has not preserved.
-It also archives the review cards of a run that is gone.
 
 - **Finished work:** a worktree is removed, and its branch kept, once its pull requests are merged and
   every pane has been quiet for 30 minutes (agents idle or done, no job running in a shell). On Orca, quiet is
@@ -434,11 +432,11 @@ It also archives the review cards of a run that is gone.
   request, an undelivered event, or any failed or incomplete check.
 - **Work that ended without a merge:** removed under the same checks once the run is gone (archived) and
   no pull request from its branch is open.
-- **Retiring runs:** a Sandboxed run whose steps ended and whose worktree is already gone, with no open pull request, is moved to gone and its run card is archived with a "retired" comment. A closed issue retires nothing.
+- **Retiring runs:** a Sandboxed run whose steps ended and whose worktree is already gone, with no open pull request, is moved to gone and its card is archived. The run's record keeps the reason (`"retired"` in `run.json`). A closed issue retires nothing.
 
 **Warnings that ask you:**
 
-A warning is a request in `requests` (kind `cleanup`). Home shows it as a row "Workspace kept in <repository>". Its choices are "Back up and remove" (the run is archived and its open requests end; when nothing runs in the workspace any more, cleanup backs up the unsaved work and removes it; the branch is kept) and "Keep it" (nothing is removed, and cleanup does not ask about this workspace again while it has unsaved work; new unsaved work after the workspace was clean is a new request). Archiving the warning card does nothing.
+A warning is a request in `requests` (kind `cleanup`). Home shows it as a row "Workspace kept in <repository>". Its choices are "Back up and remove" (the run is archived and its open requests end; when nothing runs in the workspace any more, cleanup backs up the unsaved work and removes it; the branch is kept) and "Keep it" (nothing is removed, and cleanup does not ask about this workspace again while it has unsaved work; new unsaved work after the workspace was clean is a new request).
 
 - *"Workspace kept · unsaved work in <repo>":* unsaved work, no open pull request, and a run that is not live (an active or blocked run is never asked about). Commit, push and
   open a pull request, or answer "Back up and remove". Work that cannot be preserved you resolve first; that warning offers "Keep it" only.
@@ -457,8 +455,7 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
 - **Later in a run:** `build-revision.md` (with `build-revision-ad-hoc.md`) and
   `revision-nudge.md`. `launch-envelope.md` wraps the first prompt of every run, and `reused-worktree.md` is
   added when a launch reuses a checkout with work in it.
-- **The coordinator agent:** `skills/coordinate/SKILL.md`, with `standard.md` (from `prompts/standards/review.md`) and `design.md` (from `prompts/standards/design.md`) beside it. `design-needed-cue.md` and
-  `cleanup-warning-cue.md` are the text of the cards that point the coordinator at a design or a warning.
+- **The coordinator agent:** `skills/coordinate/SKILL.md`, with `standard.md` (from `prompts/standards/review.md`) and `design.md` (from `prompts/standards/design.md`) beside it.
 - **Roles:** `role-coder.md`, `role-debugger.md`, `role-planner.md` or `role-reviewer.md` follows your brief.
 
 No prompt has an override: change one by editing its file.
@@ -467,7 +464,7 @@ No prompt has an override: change one by editing its file.
 ## Security and disclosure
 
 - **Shells out to** `gh`, `git`, `herdr`, `orca`, `hc` or `herdr-app`, and `lsof`. **Reads** GitHub issues and timelines, and the production notes.
-- **Writes** board cards, worktrees under `worktrees`, state and per-pane hook settings under
+- **Writes** a card for each run (its id), worktrees under `worktrees`, state and per-pane hook settings under
   `<data dir>` (Claude Code's settings file; Codex's hooks are command-line flags and pi and omp load
   `muster/pi_events.ts`, a role a copy of it in its session's folder). Your global agent config is not changed.
 - **A Full access run is not sandboxed.** Its agent is interactive and runs as you. Muster gives it no brief and only watches. A Sandboxed run is shut in (see [roles](#roles)).
@@ -487,7 +484,7 @@ No prompt has an override: change one by editing its file.
   - a question: `--choice <label>` once per question (a multi-select takes a JSON array), or `--text <words>` for a
     single question. Write `--text=<words>` when the words start with `-`.
   - a permission prompt: `--allow`, or `--deny [--message <reason>]`.
-- `muster card <args>` runs a verb of the board on the run card (the coordinator mostly needs `show`, `comment` and `complete`).
+- `muster card <args>` runs a verb of the board on the run's card: `show`, `create` or `archive`. The board refuses any other.
 
 `list --json` prints one object:
 

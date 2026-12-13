@@ -38,12 +38,12 @@ are in [Codex, pi and omp](../docs/muster/setup.md#codex-pi-and-omp).
 ## How a run goes
 
 1. **You start it:** label a GitHub issue (`agent-ready` by default), or ask your coordinator agent for the work.
-2. **Muster launches it:** a new git worktree and a terminal pane (herdr TUI, Orca or the Herdr app), Claude Code with a brief, and a card on
-   Muster's board.
+2. **Muster launches it:** a new git worktree and a terminal pane (herdr TUI, Orca or the Herdr app), Claude Code with a brief, and a run record
+   (its id comes from a card on Muster's board).
 3. **The agent asks you:** questions and permission prompts arrive in Home, web Home and `muster decisions list`. A feature starts from a design you approved with your coordinator.
 4. **It opens one pull request.** The coordinator agent reviews it and recommends merge or send-back.
 5. **You decide:** Merge, send feedback to the agent, or leave it open.
-6. **You activate it:** a merge is not activation. An Activate card gives you the checked steps to install or
+6. **You activate it:** a merge is not activation. A `blocked` row gives you the checked steps to install or
    deploy the change (including any change outside the pull request), how to check it is live, and how to roll
    it back. Run them, or ask the coordinator agent to.
 7. **Muster cleans up** the worktree after the merge.
@@ -109,7 +109,7 @@ Every decision is a request with buttons in Home or web Home, and `muster decisi
 - **Pull requests:** the coordinator agent reviews the build and says what a merge triggers and what is left
   after it. Merge, send feedback to the same agent, or leave it open. A merge is a squash of exactly the
   reviewed commit, made with your own `gh` login.
-- **Activation:** after a merge, the Activate card holds the steps. Merging authorizes none of them; your
+- **Activation:** after a merge, the run's activation row holds the steps. Merging authorizes none of them; your
   agent runs them only when you ask, and records the result as verified or as reported by you. See
   [activation after merge](../docs/muster/reference.md#activation-after-merge).
 
@@ -120,9 +120,9 @@ for you.
 
 Muster removes a worktree once its pull request is merged and its panes have been quiet for 30 minutes.
 The branch is kept. Uncommitted or unpushed work is backed up first, and a worktree whose state cannot be
-backed up faithfully is kept, with a card telling you why. See [cleanup](../docs/muster/reference.md#cleanup).
+backed up faithfully is kept, with a request telling you why. See [cleanup](../docs/muster/reference.md#cleanup).
 
-If a launch fails, the run's card says why; fix the cause and run `muster recover <card>`. See
+If a launch fails, the run's row says why; fix the cause and run `muster recover <card>`. See
 [recovery](../docs/muster/reference.md#recovery).
 
 ## Safety

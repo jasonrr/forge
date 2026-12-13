@@ -14,7 +14,7 @@ Muster does, start with the [README](../../engine/README.md).
 
 ## Standalone
 
-There is one install: the `muster` command. It keeps its settings, cards and requests in files, and any harness that can run a shell command can use it.
+There is one install: the `muster` command. It keeps its settings, runs and requests in files, and any harness that can run a shell command can use it.
 
 1. Install it from a checkout:
 
@@ -84,7 +84,7 @@ With an agent kind that has roles on your multiplexer (Claude Code or Codex; pi 
 other labelled issue waits for a design you write with the coordinator; see
 [labelled issues](reference.md#labelled-issues). Both need `srt` (see [roles](#roles)). When the agent kind cannot be shut
 in on your multiplexer, nothing starts and the issue gets a "start needed" row. When `srt` is missing, the run
-does not start and the issue's card is blocked with the reason.
+does not start and the issue gets a `blocked` row with the reason.
 
 ### The agent and the board
 
@@ -178,7 +178,7 @@ The Herdr desktop app's core (`hc`) is a third multiplexer. Set `multiplexer: he
 
 Worktrees are cut from, and pull requests target, the repository's base branch. Without an `@base` suffix,
 Muster reads `origin/HEAD` in the clone, runs `git remote set-head origin -a` once if it is unset, and
-falls back to `main` with a note on the card.
+falls back to `main`.
 
 An `@` right after `/` belongs to the path (`node_modules/@scope`); any other `@` in a path is read as the
 suffix, so give such a path an explicit `@base`. Two clones may not share a directory name, because herdr, Orca and herdr-core
@@ -274,7 +274,7 @@ hold:
 4. Every changed path inside `merge_paths`. A rename counts both its old and its new path, and a file list GitHub cut
    short means no.
 
-Otherwise the card waits for your tap and says which condition failed. A merge that is waiting for checks falls back
+Otherwise the request waits for your tap and says which condition failed. A merge that is waiting for checks falls back
 to your tap after an hour. A merge by itself is the same squash, pinned to the reviewed commit, that your tap makes,
 and you are told in one line. Once you chose Leave PR open or sent the work back, no later recommendation for that
 commit merges without your tap.
