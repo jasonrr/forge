@@ -42,6 +42,8 @@ def test_a_handoff_writes_the_activation_and_a_repeat_keeps_it(home, capsys, pro
     assert run(capsys, "activated", "t_1", "--evidence", proof)[0] == 0
     merge()
     assert kept()["verified"] is True
+    merge(kind="unknown")  # a repeat that reads the handoff another way: what the person recorded stays
+    assert kept()["verified"] is True
     merge("h2")
     assert kept()["head"] == "h2" and "verified" not in kept()
     decisions.record_activation("t_none", "steps", TEXT, URL, "h1", TITLE)  # no run.json: nothing, and no folder

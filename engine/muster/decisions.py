@@ -1288,14 +1288,15 @@ def activation_reason(act):
 
 def record_activation(run_card, kind, text, url, head, title):
     """run.json "activation": the handoff of the merge at head. Safe to repeat: the same kind for the same head keeps the
-    record, with what `muster activated` wrote. Nothing for a card with no run.json."""
+    record, and what `muster activated` wrote for that head stays also when the repeat reads another kind. Nothing for a
+    card with no run.json."""
     from . import runs
 
     if not (runs.run_dir(run_card) / "run.json").is_file():
         return
     with states.lock(run_card, TAP_WAIT):  # states.keep takes it again: it is re-entrant
         old = runs.load(run_card).get("activation") or {}
-        if (old.get("head"), old.get("kind")) != (head, kind):
+        if old.get("head") != head or old.get("kind") != kind and "verified" not in old:
             states.keep(run_card, "activation", {"kind": kind, "text": text, "url": url, "head": head, "title": title,
                                                  "at": time.time()})
 
