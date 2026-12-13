@@ -556,6 +556,9 @@ def coding(link, wt, now, clone, run_card=None, multiplexer=None):
             gate = None
         elif standing is None:
             gate = f"{gate}; run {run_card} has no stored state"
+    if warning and run_card and states.standing(run_card) in ("active", "blocked"):
+        # A live run is never offered for removal. The problems still keep its worktree when its pull request merged.
+        warning, gate = None, gate or "; ".join(problems)
     # Finished work kept only by what preserve() keeps: preserved, then removed.
     finished = not under_way and (standing == "gone" or merged_gate(link, prs, head, now, exact=False) is None)
     keep = bool(finished and not hard and (problems or gate))

@@ -919,3 +919,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A carry placed after the step that finishes cut-off moves → the move found nothing to close and the carry opened it again; carry first what a saved move can act on.
 - A new record that ends with its run → the plan named one move to `gone` (`cleanup.retired`) and two others (`states.carry`, `states.outside`) left it open; search for each `"gone"` in a move.
 - A table that turns `not <marker>.exists()` into `decisions.wait(CARD) is None` → in a test whose run has another id the new assert is always true; check the id of each changed assert.
+
+## cleanup-no-warning-for-a-live-run (2026-12-12)
+
+- A warning in `cleanup.coding` is also what stops the removal: `step` removes a worktree that has no warning and no gate → taking a warning away let cleanup remove a live run's worktree whose hidden edits it cannot back up (pull request merged); whoever takes a warning away gives a gate in its place.
