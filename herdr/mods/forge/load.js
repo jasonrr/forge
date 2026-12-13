@@ -367,7 +367,7 @@ export function createLoader(A) {
     // A pick must be one of its question's choices. A pick that confirmOf asks about gives confirm first; a yes counts only when the token is that of the
     // request as it is now (the engine is read first: a confirm can be open for long). The token covers the words shown, the pick, the questions, the choices and the release.
     async answer(id, input, { on = null, call, confirmed = null } = {}) {
-      if (confirmed !== null) await this.loadMuster(on, call, true);
+      if (confirmed !== null) { const no = this.unread(on, await this.loadMuster(on, call, true)); if (no) return { refused: no }; } // #571: a yes over a failed read could count for a request that changed
       const m = this.musterOf(on), q = (m?.requests ?? []).find((x) => x.id === id);
       if (!q) return { refused: "That request is gone: it was answered or it ended." };
       if (typeof input === "function") input = input(q);
@@ -393,8 +393,11 @@ export function createLoader(A) {
       if (a.error) return { refused: a.error };
       return { done: await engine(this, A, a.argv, "reply", 60000, on, call) };
     },
-    // Archives one run. The surface asks first in its own way (web Home: a confirm page; native Home: a second tap). done.text is null when it worked.
+    // Archives one run, after a read of the engine: the run can work again since the surface drew it. The surface asks first in its own way (web Home: a
+    // confirm page; native Home: a second tap). done.text is null when it worked.
     async archive(card, { on = null, call } = {}) {
+      const no = this.unread(on, await this.loadMuster(on, call, true)); // #572: the run can work again since the last read
+      if (no) return { refused: no };
       const m = this.musterOf(on), of = (m?.runs ?? []).find((r) => r.card === card);
       if (!of || !archivable(of, asks(m.requests, of))) return { refused: "That run cannot be archived now." };
       const [cmd, args] = musterCmd(archiveArgv(of));
