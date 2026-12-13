@@ -300,11 +300,12 @@ test("main.js keeps no copy of the loader's base", () => {
   for (const re of [/async cachedGh\(/, /async loadRepo\(/, /async loadMuster\(/, /async loadIssues\(/, /async loadAgents\(/, /^const (GIT|PR_FIELDS|GH_TTL|DAY|ISSUE_ARGS|AGENTS|MUSTER|CLAUDE|oneByOne|emptyData|repoKey) =/m]) assert.doesNotMatch(text, re);
   for (const re of [/async discoverRepos\(/, /saveHome\(\) \{/, /seedHome\(\) \{/, /homeModel\(\) \{/, /homeIssues\(cx\) \{/]) assert.doesNotMatch(text, re);
   for (const re of [/async hasBranch\(/, /async onOrigin\(/, /async homeOn\(/, /async startRun\(/, /"worktree", "add"/, /This branch is merged/]) assert.doesNotMatch(text, re);
-  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /nextStep\(/, /draftStep\(/, /designStep\(/]) assert.match(text, re);
+  for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /draftStep\(/]) assert.match(text, re);
   for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
   for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/]) assert.match(text, re);
   assert.match(text, /rowAction\(/); // what a row offers is model.js rowAction: homeView only maps it
-  assert.equal((text.match(/ownsTree\(/g) ?? []).length, 1); // only the track pane, until Pause and the step move to the loader core (pull request 3 of that design)
+  assert.doesNotMatch(text, /ownsTree\(|designStep\(|nextStep\(|skill: "pause"/); // Pause and a row's step run in the loader core; the step and the worktree-owner rule are model.js rowAction's and pausable's
+  for (const re of [/this\.core\.pause\(/, /this\.core\.step\(/, /pausable\(/]) assert.match(text, re);
   assert.match(text, /from "\.\/load\.js"/);
   assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
   assert.deepEqual(unimported("./main.js", model, "./model.js"), []);

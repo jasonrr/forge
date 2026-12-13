@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rowAction, STEP_KINDS } from "./model.js";
 import { actOf, WEB_STEPS } from "../../../home/server.js";
-import { home } from "./fake-herdr.js";
+import { home, herdr, cx } from "./fake-herdr.js";
 
 const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
@@ -95,4 +95,46 @@ test("the walk, native Home: homeView gives each row its button, and Archive whe
     assert.equal(r.drop?.label ?? null, c.archive ? "Archive" : null, c.name + ": Archive");
   }
   assert.deepEqual(Object.keys(v.h.stepTaps()).sort(), [...STEP_KINDS].sort()); // native Home has a tap for every kind
+});
+
+// Pull request 3 of the design: a step that starts an agent, and Pause, run in the loader core. These run the real main.js on fake-herdr.js.
+const branchIs = (name) => async (_cmd, args) => ({ code: 0, stdout: args.includes("--show-current") ? name + "\n" : "", stderr: "" });
+const caseOf = (name) => CASES.find((x) => x.name === name);
+
+test("native Home: a step that starts an agent goes through the loader core's checks, and a refusal is one of Home's warnings", async () => {
+  const v = home({ runs: [], requests: [] }), opened = [], empty = v.h.core.homeLanes;
+  Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here });
+  v.h.core.openAgent = async (folder, task, o) => { opened.push([folder, typeof task === "string" ? "text" : task.skill, o.agent?.key ?? null, !!o.track]); };
+  const show = (c) => { v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] }); return v.h.homeView().lanes[0].rows[0]; };
+  herdr.exec = branchIs("feat/x");
+  await show(caseOf("a track with no agent")).act.go(cx, { key: "codex" });
+  assert.deepEqual(opened, [["/w/x", "start", "codex", true]]); assert.equal(v.h.stepErr ?? null, null);
+  herdr.exec = branchIs("feat/other"); // the worktree left the branch that Home showed
+  const button = show(caseOf("a track with no agent")).act; await button.go(cx);
+  assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That worktree is now on feat/other, not on feat/x. Nothing ran. Tap Refresh, then try again.");
+  herdr.exec = branchIs("feat/x"); show(caseOf("a track whose agent works")); // the row that the button was drawn for is gone
+  await button.go(cx);
+  assert.equal(opened.length, 1); assert.equal(v.h.stepErr, "That row has no step to start now.");
+  await show(caseOf("design needed")).act.go(cx);
+  assert.deepEqual(opened[1], ["/r/forge", "brainstorm", null, false]); assert.equal(v.h.stepErr, null); // a good start clears the line
+  herdr.exec = branchIs("feat/old"); // a merged track with no space of its own: an agent removes the worktree, from the main checkout
+  const remove = show(caseOf("a merged track")).act; assert.equal(remove.pick, undefined); await remove.go(cx);
+  assert.deepEqual(opened[2], ["/r/forge", "text", null, true]);
+  v.h.core.homeLanes = empty; v.h.stepErr = "A LINE FOR HOME";
+  assert.ok(v.draw().some((x) => x.includes("A LINE FOR HOME"))); // drawn with Home's warnings
+});
+
+test("native Home: Pause goes through the loader core's checks, and a refusal is the track pane's message", async () => {
+  const v = home({ runs: [], requests: [] }), opened = [], shown = caseOf("a track with no agent").row.item; let now = shown;
+  v.h.track = () => now;
+  v.h.core.openAgent = async (folder, task, o) => { opened.push([folder, task.skill, o.agent?.key ?? null]); };
+  herdr.exec = branchIs("feat/x");
+  await v.h.pause(shown, cx, { key: "codex" });
+  assert.deepEqual(opened, [["/w/x", "pause", "codex"]]); assert.equal(v.h.saveMsg, null);
+  now = { ...shown, run: { card: "t_own", state: "working" } }; // a run took the worktree since the pane was drawn
+  await v.h.pause(shown, cx);
+  assert.equal(opened.length, 1); assert.equal(v.h.saveMsg, "That track cannot be paused now.");
+  now = shown; herdr.exec = branchIs("feat/other");
+  await v.h.pause(shown, cx);
+  assert.equal(opened.length, 1); assert.match(v.h.saveMsg, /^That worktree is now on feat\/other, not on feat\/x\./);
 });
