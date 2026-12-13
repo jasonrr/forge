@@ -634,7 +634,7 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
     adhoc.revised(run(ship))  # still idle at h1
     assert len(typed) == 1
     assert not any(k.startswith(f"review:{ship['card']}:h1:") for k in ship["board"]["keys"])
-    assert adhoc.wait_says(runs.run_dir(ship["card"]), adhoc.STALLED)  # the human is asked
+    assert adhoc.opened(ship["card"], "stalled")  # the human is asked
     assert state_of(ship["card"]) == "asking"
 
 

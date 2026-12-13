@@ -148,16 +148,17 @@ def marked(git, head, theirs):
 
 
 def tell(run, what=None, why=None):
-    """Say once per head, on the finished run's card, why its conflict run cannot start or land; with no reason, or for a new
-    head, the card that said so closes."""
-    directory = runs.run_dir(run["card"])
-    if adhoc.wait_says(directory, CANNOT) and not (why and adhoc.wait_says(directory, what)):
-        events.close_wait(run["card"], "conflicts")
+    """Say once per head, with a wait of the finished run, why its conflict run cannot start or land; with no reason, or
+    for a new head, the wait that said so closes. The wait's key names the head."""
+    card, key = run["card"], f"{run['card']}:conflicts:{what}"
+    wait = decisions.wait(card)
+    if wait is not None and wait.get("opened") == "conflicts" and not (why and wait.get("key") == key):
+        events.close_wait(card, "conflicts")
     if why:
         events.open_wait(adhoc.as_link(run),
                          f"{CANNOT}{what}. Fix the cause and it tries again by itself, or merge {run['base']} into "
                          f"{run['branch']} yourself.\nCause: {core.display(decisions.redact(adhoc.said(why)))}",
-                         f"{run['card']}:conflicts:{what}", "conflicts")
+                         key, "conflicts")
 
 
 def over(run, state):

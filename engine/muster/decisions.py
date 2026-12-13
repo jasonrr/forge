@@ -277,7 +277,7 @@ def rereview(run_card, run=None, again=False):
     again: the agent was nudged and stopped again with no new commit, so the revision ends with a review card for the
     head that was sent back (states.MOVES revising to finished).
     """
-    from . import adhoc, runs  # adhoc imports events, which imports decisions
+    from . import adhoc  # adhoc imports events, which imports decisions
 
     sent = sendback.delivered(for_run_card(run_card, "feedback"))
     if not sent:  # an outside push with no send-back gets its review card from obsolete()
@@ -299,7 +299,7 @@ def rereview(run_card, run=None, again=False):
     try:
         if (states.stored(run_card) or {}).get("name") == "asking":
             try:  # the revision the human was asked about is there now: its question ends, and the review ends the revision
-                if adhoc.wait_says(runs.run_dir(run_card), adhoc.STALLED):
+                if adhoc.opened(run_card, "stalled"):
                     events.moved(run_card, ("asking",), "revising", {"event": "review"}, ["close_wait"])
             except core.CommandError as caught:  # the board did not answer: a saved move is finished by the next flush
                 raise core.LaunchError(f"the stalled question is not closed yet: {caught}") from caught

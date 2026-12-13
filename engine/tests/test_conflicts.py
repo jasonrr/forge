@@ -348,6 +348,29 @@ def cannot(w):
     return [c[-1] for c in calls(w["board"], "block") if conflicts.CANNOT in c[-1]]
 
 
+def waits(status=None):
+    found = decisions.read_all(False, waits=True) + decisions.read_all(True, waits=True)
+    return [r for r in found if r.get("kind") == decisions.WAIT and r["run_card"] == CARD and status in (None, r["status"])]
+
+
+def test_tell_says_once_per_head_and_closes_with_no_reason(w):
+    run = runs.load(CARD)
+    conflicts.tell(run, "PR #7", "b")
+    assert len(waits("open")) == 1 and len(cannot(w)) == 1
+    first = waits("open")[0]["id"]
+    conflicts.tell(run, "PR #8", "c")
+    assert [r["status"] for r in waits() if r["id"] == first] == ["done"]
+    assert len(waits("open")) == 1 and waits("open")[0]["key"] == f"{CARD}:conflicts:PR #8"
+    conflicts.tell(run)
+    assert waits("open") == []
+
+
+def test_tell_does_not_close_a_wait_another_kind_opened(w):
+    stored.wait(CARD, opened="asked", detail=conflicts.CANNOT + "PR #7. Cause: x", key=f"{CARD}:conflicts:PR #7")
+    conflicts.tell(runs.load(CARD))
+    assert len(waits("open")) == 1
+
+
 def test_a_conflict_that_waits_for_an_hour_is_told_once_with_its_cause(w, monkeypatch):
     agent = w["world"].agents[RUN["pane"]]
     (w["tree"] / "gone").write_text("edit")

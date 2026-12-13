@@ -5,7 +5,8 @@ import time
 
 import pytest
 
-from muster import adhoc, core, decisions, progress, runs, states
+from muster import adhoc, core, decisions, events, progress, runs, states
+from tests import stored
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import CARD, PR, board, fire, run1  # noqa: F401 - board, run1: fixtures
 
@@ -44,6 +45,17 @@ def test_a_revision_that_ended_with_no_note_reads_revision_until_it_is_reviewed(
     assert state() == "revising"  # the stop is saved, and muster has not handled it yet
     runs.drain(CARD)
     assert state() == "revising"  # handled, and not published
+
+
+def test_the_text_of_a_wait_decides_nothing(note):
+    run = runs.load(CARD)
+    stored.wait(CARD, opened="asked", detail=adhoc.STALLED + "x.")
+    adhoc.close_note_wait(run, runs.run_dir(CARD), "stop")
+    assert decisions.wait(CARD) is not None  # the text says stalled, the wait does not
+    events.close_wait(CARD, "test")
+    stored.wait(CARD, opened="stalled", detail="Something else.", key=f"{CARD}:wait:2")
+    adhoc.close_note_wait(run, runs.run_dir(CARD), "stop")
+    assert decisions.wait(CARD) is None
 
 
 def blocked(*status):

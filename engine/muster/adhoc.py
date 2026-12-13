@@ -70,7 +70,7 @@ from . import (
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
 ORIGIN = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
-STALLED = "The revision is not finished and its agent has stopped: "  # opens its wait card's text (close_note_wait)
+STALLED = "The revision is not finished and its agent has stopped: "  # the text of a wait that a stopped revision opened
 IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 
@@ -169,11 +169,10 @@ def note_text(role):
     return f"The {role} is blocked: "
 
 
-def wait_says(directory, *phrases):
-    """Whether the open wait card's own block text holds one of these phrases: it says what opened the card."""
-    wait = runs.wait_card(directory)
-    return bool(wait) and any(phrase in c["body"] for phrase in phrases
-                              for c in json.loads(core.kanban("show", wait, "--json"))["comments"])
+def opened(card, *words):
+    """Whether one of these opened the run's open wait (decisions.OPENED): the wait itself says what opened it."""
+    wait = decisions.wait(card)
+    return wait is not None and wait.get("opened") in words
 
 
 def close_note_wait(run, directory, event, always=False):
@@ -182,10 +181,9 @@ def close_note_wait(run, directory, event, always=False):
     Cut test: a prompt closes any wait, but a finished pipeline's prompt closes none unless its coder's Blocked request is
     open (deliver), and a block cleared by a later turn sends no prompt it would be closed by. That wait would stay
     open, and its marker swallows the next block.
-    The card's own block text says whose it is, so nothing is kept here and a retry decides the same way. A
+    The wait says what opened it (its "opened"), so a retry decides the same way. A
     question's wait is not the note's, so a turn end does not close it."""
-    notes = (STALLED, note_text(run["role"]))
-    if always or wait_says(directory, *notes):
+    if always or opened(run["card"], "stalled", "note"):
         standing = states.standing(run["card"])
         if standing == "ended":  # a role that asked during a revision goes on with it
             events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
@@ -445,7 +443,7 @@ def revised(run):
     if head != sent.get("head"):
         _, why = decisions.rereview(card, run)
         if not why:
-            if wait_says(runs.run_dir(card), STALLED):  # it is under review now; a blocked note's wait still stands
+            if opened(card, "stalled"):  # it is under review now; a blocked note's wait still stands
                 events.close_wait(card, "revised")
             return
         runs.log(f"{card} revised: no re-review yet: {why}")

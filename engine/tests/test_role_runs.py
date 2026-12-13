@@ -367,7 +367,7 @@ def test_a_revision_nudge_for_a_failed_check_names_no_file_the_agent_cannot_read
 
 def test_the_humans_stalled_wait_for_a_failed_check_names_its_whole_output(board, coder, monkeypatch):
     stop_a_revision(board, monkeypatch, None)
-    assert adhoc.wait_says(coder["dir"], f"1 failed, 3 passed (whole output: {coder['dir'] / 'verify.log'})")
+    assert f"1 failed, 3 passed (whole output: {coder['dir'] / 'verify.log'})" in decisions.wait(coder["run"]["card"])["detail"]
 
 
 def test_a_blocked_note_stops_the_finish_before_anything_runs(board, coder):
