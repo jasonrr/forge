@@ -102,6 +102,7 @@ def test_a_file_that_does_not_parse_is_skipped_and_holds_nothing():
     old("m1", **build("done", "✅ Merged\nx"))
     bad = decisions.root() / "bad.json"
     bad.write_text("{oops")
+    (decisions.root() / "a-no-id.json").write_text('{"kind": "build", "questions": [{"header": "Build"}]}')  # save needs its status
     run_with("t_1", {"n": 1, "header": "Pipeline"})
     (runs.run_dir("t_1") / "checks.json").write_text("[1, 2")
     decisions.carry_facts()

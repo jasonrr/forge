@@ -586,7 +586,7 @@ def carry_facts():
                 more = old_request(req)
                 if more:
                     save({**req, **more})
-        except (ValueError, TypeError, AttributeError) as caught:  # it does not parse, or is no request: skipped for good
+        except (ValueError, KeyError, TypeError, AttributeError) as caught:  # it does not parse, or is no request: skipped for good
             core.log("decisions", f"carry_facts: {path.name}: {caught}")
         except OSError as caught:
             core.log("decisions", f"carry_facts: {path.name}: {caught}")
