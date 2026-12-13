@@ -245,5 +245,6 @@ test("web Home keeps no rule of its own for a row's step: actOf and POST /next m
   const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
   assert.doesNotMatch(text, /nextStep\(|designStep\(/);
   assert.match(text, /rowAction\(/);
-  assert.equal((text.match(/ownsTree\(/g) ?? []).length, 1); // only pausable, until Pause moves to the loader core (pull request 3 of the design)
+  assert.doesNotMatch(text, /ownsTree\(|--show-current|skill: "pause"|loadMuster\(/); // Pause and a row's step run in the loader core, with its checks
+  for (const re of [/core\.pause\(/, /core\.step\(/]) assert.match(text, re);
 });
