@@ -27,7 +27,9 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 const read = (file) => JSON.parse(readFileSync(file, 'utf8'))
 const first200 = (e) => String(e?.message ?? e).slice(0, 200)
 
-const env = () => ({ ...process.env, PATH: [process.env.FORGE_SHOW_PATH_FIRST, `${homedir()}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].filter(Boolean).join(':') })
+// PIXEL_SKIP_GRAPHICS_CHECK: terminal-browser asks once, at its start, if the terminal draws pictures, and exits on a "no".
+// Herdr says "no" until its window is on the new pane (about 0.1 s, or not before someone looks at that space).
+const env = () => ({ ...process.env, PIXEL_SKIP_GRAPHICS_CHECK: '1', PATH: [process.env.FORGE_SHOW_PATH_FIRST, `${homedir()}/.local/bin`, '/opt/homebrew/bin', '/usr/local/bin', process.env.PATH].filter(Boolean).join(':') })
 const sh = (argv, opts) => execFileSync(argv[0], argv.slice(1), { encoding: 'utf8', env: env(), timeout: 5000, ...opts })
 
 const runShell = (command, cwd) => sh(['sh', '-c', command], { cwd, timeout: 20000, maxBuffer: 8 << 20 })
