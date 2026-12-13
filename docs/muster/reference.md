@@ -391,15 +391,17 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 
 ## Cards
 
-Each run is tracked on Muster's Hermes kanban board. The engine reads none of these cards any more except a wait card: read the lists of `muster status --json` and `muster decisions list --json`.
+Each run is tracked on Muster's Hermes kanban board. The engine reads none of these cards any more: read the lists of `muster status --json` and `muster decisions list --json`.
 
 - **Run card:** the record of one run. Blocked when the launch fails or the session
   ends without a pull request; completed when the pull request is done.
-- **Wait card:** opened each time the agent waits for you, archived once you answer.
+- **Wait card:** opened each time the agent waits for you, archived once you answer. It is a copy: the wait itself is a request of kind `wait`, listed as a row of `blocked` whose `card` is the wait's id and whose `run_card` is the run's id.
 - **Review cards:** wake your Hermes agent, one per revised pull request head. A review that is due is listed from the run's record, and it ends when the run is merged or gone, or when a newer commit is reviewed.
 - **Cleanup warnings:** a request of kind `cleanup`; see [cleanup](#cleanup).
 - **Activate cards:** one per merged commit with something left to activate; the handoff is in the run's record and shows as a `blocked` row; see
   [activation after merge](#activation-after-merge).
+
+A run whose agent waits for you has a row too: `card` is the id of the wait, `run_card` is the run, and `reason` is what the agent waits for. `muster decisions show <card>` prints the wait, with `opened`: what opened it (`asked`, `pane`, `stalled`, `note`, `idle`, `step`, `build` or `conflicts`). A wait has no answer to send: type in the run's pane, or end the run with `muster archive <run>`.
 
 Cards that should reach you are subscribed `notify+wake`: the gateway pings you, then gives your Hermes
 agent a turn. Review starts are subscribed `wake` (a turn, no ping), since the status message already says the

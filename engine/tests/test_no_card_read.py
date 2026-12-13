@@ -136,9 +136,37 @@ def test_the_blocked_list_and_the_activation_come_from_records():
     assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
     code = source("inbox", "blocked")
     assert "activation_reason(" in code and "start_failure(" in code
-    assert "in waits" in code  # of the board, only a run's open wait card is still listed (part 3 ends that)
+    assert "in waits" not in code and "decisions.waits()" in code and "wait_card" not in code
 
 
 def test_the_open_cards_are_carried_once():
     assert has("cards", "carry", "CARRIED") == ["carry", "CARRIED"]
     assert "cards.carry()" in source("runs", "flush")
+
+
+def test_a_wait_is_a_request():
+    from muster import events
+
+    assert has("decisions", "WAIT", "OPENED", "wait", "waits") == ["WAIT", "OPENED", "wait", "waits"]
+    assert list(inspect.signature(events.open_wait).parameters) == ["link", "detail", "key", "opened", "ask", "bridged"]
+    assert list(inspect.signature(events.close_wait).parameters) == ["run_card", "event"]
+    assert has("events", "STALE_CLAIM") == [] and has("events", "copy_wait") == ["copy_wait"]
+    assert "decisions.wait(card)" in source("events", "moved") and "wait_card" not in source("events", "moved")
+    assert "O_EXCL" not in source("events", "open_wait")  # no claim by a file: the request is the claim
+    assert "decisions.WAIT" in source("inbox", "answer") and "decisions.WAIT" in source("cleanup", "owner_free")
+    assert '"close_wait"' in source("cleanup", "retired")
+    assert has("adhoc", "wait_says") == [] and has("adhoc", "opened") == ["opened"]
+    assert "kanban" not in source("adhoc", "opened") and "kanban" not in source("conflicts", "tell")
+    for module, name in (("adhoc", "close_note_wait"), ("adhoc", "revised"), ("decisions", "rereview"), ("conflicts", "tell")):
+        assert "wait_says" not in source(module, name), (module, name)
+    for module in ("adhoc", "states", "bridge", "conflicts", "pipeline", "decisions", "effects"):
+        assert "WAIT_KIND" not in source(module) and "wait_card(" not in source(module), module
+    assert "WAIT_KIND" not in source("runs", "multiplexer_block")
+    assert "directory" not in inspect.signature(importlib.import_module("muster.runs").multiplexer_block).parameters
+    assert has("adhoc", "clear_dead_claim") == []  # no code writes an empty marker any more
+    assert list(inspect.signature(importlib.import_module("muster.inbox").blocked).parameters) == []
+    assert has("runs", "wait_card") == [] and has("events", "carry_wait") == ["carry_wait"]
+    assert "WAIT_KIND" not in source("runs") and "WAIT_KIND" not in source("inbox")
+    assert "WAIT_KIND" not in source("events").replace(source("events", "carry_wait"), "")  # only the carry names the file
+    assert "events.carry_wait(card)" in source("runs", "flush")
+    assert "WAIT_KIND" not in (ROOT / "tests" / "stored.py").read_text()

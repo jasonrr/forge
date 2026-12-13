@@ -2,7 +2,7 @@
 import json
 import time
 
-from muster import runs, states
+from muster import decisions, runs, states
 
 
 def put(card, name):
@@ -24,3 +24,10 @@ def make(card, record, name="finished"):
 def block(card, kind="needs_input", text="blocked"):
     """Block the test's run as the set_card effect does (None as kind clears it)."""
     states.block(card, None if kind is None else {"kind": kind, "text": text})
+
+
+def wait(card, opened="asked", detail="The agent is waiting for you.", copy=None, key=None):
+    """An open wait of the test's run, as events.open_wait leaves one. copy: the id of its wait card."""
+    req = decisions.create(decisions.WAIT, card, opened=opened, detail=detail, key=key or f"{card}:wait:1",
+                           title="", ask=None, card=copy, run={})
+    return req

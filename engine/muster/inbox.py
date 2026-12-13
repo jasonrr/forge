@@ -104,20 +104,19 @@ def reviews():
     return found
 
 
-def blocked(cards):
+def blocked():
     """What is blocked and needs a person, from the records: a Sandboxed run (run.json "blocked"), an activation that is
     not verified (run.json "activation": a row with an id of its own and the run's id as run_card), and a start that
-    failed before a run was registered (the intake record "start failed"), until a run takes its issue. Of the board,
-    only a run's open wait card is still listed (part 3 of the change makes a wait a request). A record that cannot be
-    read hides no other row."""
-    from . import intake, runs, states  # lazy: states imports status, which imports this module
+    failed before a run was registered (the intake record "start failed"), until a run takes its issue. A
+    run's open wait (decisions.waits) is a row with the wait's id, as its wait card was. A record that cannot be read
+    hides no other row."""
+    from . import intake, states  # lazy: states imports status, which imports this module
 
     bad = (OSError, ValueError, KeyError, TypeError, AttributeError)  # a file that is no JSON, or JSON of another shape
-    found, waits = [], set()
+    found = []
     for file in sorted((config.data_dir() / "runs").glob("*/run.json")):
         card = file.parent.name
         try:
-            waits.add(runs.wait_card(file.parent))
             run = json.loads(file.read_text())
             if states.standing(card) == "blocked":
                 why = states.blocked(card) or {}
@@ -144,9 +143,15 @@ def blocked(cards):
             taken = None
         if not taken:
             found.append(row)
-    return found + [{"card": c["id"], "title": c["title"], "block_kind": c["block_kind"],
-                     "reason": c["comments"][-1]["body"] if c["comments"] else ""}
-                    for c in cards if c["status"] == "blocked" and c["id"] in waits]
+    for wait in decisions.waits():  # where its wait card was listed, with the id of the wait: no row of a run has it
+        try:
+            if ((config.data_dir() / "runs" / wait["run_card"] / "run.json").is_file()
+                    and states.standing(wait["run_card"]) != "gone"):  # a run that is gone waits no more
+                found.append({"card": wait["id"], "title": wait.get("title") or "", "block_kind": "needs_input",
+                              "reason": wait.get("detail") or "", "run_card": wait["run_card"]})
+        except bad:
+            continue
+    return found
 
 
 def list_(args):
@@ -155,7 +160,7 @@ def list_(args):
     out = {"api": core.API, "requests": requests()}
     if config.standalone:
         cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-        out.update(reviews=reviews(), blocked=blocked(cards), problems=status.run_problems({c["id"] for c in cards}))
+        out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems({c["id"] for c in cards}))
     if args.json:
         print(json.dumps(out))
         return
@@ -272,6 +277,9 @@ def answer(args):
     except FileNotFoundError:
         return fail(f"no request {args.id}")
     rid, kind = args.id, req["kind"]
+    if kind == decisions.WAIT:
+        return fail(f"{rid} is a wait, not a question: answer in the run's pane, or end the run with "
+                    f"`{config.muster_name()} archive {req['run_card']}`")
     if args.message and not args.deny:
         return fail("--message goes with --deny")
     if kind == "permission":

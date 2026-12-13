@@ -1301,6 +1301,12 @@ def test_an_unexpected_error_while_reading_a_runs_owner_prints_its_traceback(cap
     assert "AttributeError: 'list' object" in capsys.readouterr().out
 
 
+def test_an_open_wait_does_not_hold_the_workspace():
+    stored.make("t_1", {}, "asking")
+    stored.wait("t_1")
+    cleanup.owner_free("t_1")  # raises NotReady while anything owns the run
+
+
 def test_a_printed_traceback_redacts_anything_shaped_like_a_github_token(capsys):
     cleanup.trace(KeyError("ghp_ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"))
     assert "KeyError: '[redacted]'" in capsys.readouterr().out
@@ -2506,6 +2512,14 @@ def test_a_done_run_whose_folder_git_lists_as_prunable_is_retired(world):
     world.removed, world.prunable = False, True  # herdr still lists it; git says its folder is gone
     assert main([]) == 0
     assert world.cards[run_card]["status"] == "archived" and removes(world) == []
+
+
+def test_a_retired_run_waits_no_more(world):
+    run_card = vanished(world)
+    world.removed, world.prunable = False, True
+    stored.wait(run_card)
+    assert main([]) == 0
+    assert world.cards[run_card]["status"] == "archived" and decisions.wait(run_card) is None
 
 
 def test_git_facts_join_the_multiplexers_entries_by_real_path(tmp_path, monkeypatch):

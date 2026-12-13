@@ -5,7 +5,8 @@ import time
 
 import pytest
 
-from muster import adhoc, core, decisions, progress, runs, states
+from muster import adhoc, core, decisions, events, progress, runs, states
+from tests import stored
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import CARD, PR, board, fire, run1  # noqa: F401 - board, run1: fixtures
 
@@ -46,6 +47,17 @@ def test_a_revision_that_ended_with_no_note_reads_revision_until_it_is_reviewed(
     assert state() == "revising"  # handled, and not published
 
 
+def test_the_text_of_a_wait_decides_nothing(note):
+    run = runs.load(CARD)
+    stored.wait(CARD, opened="asked", detail=adhoc.STALLED + "x.")
+    adhoc.close_note_wait(run, "stop")
+    assert decisions.wait(CARD) is not None  # the text says stalled, the wait does not
+    events.close_wait(CARD, "test")
+    stored.wait(CARD, opened="stalled", detail="Something else.", key=f"{CARD}:wait:2")
+    adhoc.close_note_wait(run, "stop")
+    assert decisions.wait(CARD) is None
+
+
 def blocked(*status):
     return [r for r in decisions.for_run_card(CARD, "question")
             if r["questions"][0]["header"] == adhoc.BLOCKED_HEADER and (not status or r["status"] in status)]
@@ -54,11 +66,11 @@ def blocked(*status):
 def test_another_kinds_open_wait_card_is_not_a_block(note, monkeypatch):
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
-    wait = runs.wait_card(runs.run_dir(CARD))
+    wait = adhoc.wait_copy(CARD)
     assert wait and blocked() == []  # a question of the agent's is no blocked note: the human is not asked about one
     note.write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
     assert state() == "asking" and len(blocked("open")) == 1
     note.unlink()
     flush_stop(monkeypatch)
-    assert runs.wait_card(runs.run_dir(CARD)) == wait  # the other kind's card is not closed by the note going
+    assert adhoc.wait_copy(CARD) == wait  # the other kind's card is not closed by the note going

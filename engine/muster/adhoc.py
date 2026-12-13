@@ -70,7 +70,7 @@ from . import (
 IDLE_AFTER = 10 * 60
 BRANCH = re.compile(r"(feat|fix|chore|deps)/[a-z0-9][a-z0-9._-]*")
 ORIGIN = re.compile(r"github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$")
-STALLED = "The revision is not finished and its agent has stopped: "  # opens its wait card's text (close_note_wait)
+STALLED = "The revision is not finished and its agent has stopped: "  # the text of a wait that a stopped revision opened
 IDLE = "The agent has been idle for "  # opens the idle page's text (reconcile)
 DESIGN_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*\.md")
 
@@ -113,12 +113,13 @@ def end_wait(run):
     the pane says so. A question asked after that still stands. An unfinished run keeps its wait, as its agent may
     still need the answer. A failure never holds up the run's other events.
     ponytail: one GitHub read a minute per open wait card."""
-    card, marker = run["card"], runs.run_dir(run["card"]) / core.WAIT_KIND
+    card = run["card"]
     try:
-        if not marker.exists() or runs.pending(card):
+        wait = decisions.wait(card)
+        if wait is None or runs.pending(card):
             return
         at = ended(run)
-        if at is None or at < marker.stat().st_mtime:
+        if at is None or at < wait["created_at"]:
             return
         if states.standing(card) not in ("ended", "gone"):
             return
@@ -157,42 +158,37 @@ def apply(card, args, names):
         effects.EFFECTS[name][1](card, args, 0)
 
 
-def clear_dead_claim(directory):
-    """An empty wait marker is a claim whose creator died before recording its card. Under the run
-    lock no other hook can be mid-create, so clear it; the entry's fixed key finds that card."""
-    path = directory / core.WAIT_KIND
-    if path.is_file() and not path.read_text().strip():
-        path.unlink()
-
-
 def note_text(role):
     return f"The {role} is blocked: "
 
 
-def wait_says(directory, *phrases):
-    """Whether the open wait card's own block text holds one of these phrases: it says what opened the card."""
-    wait = runs.wait_card(directory)
-    return bool(wait) and any(phrase in c["body"] for phrase in phrases
-                              for c in json.loads(core.kanban("show", wait, "--json"))["comments"])
+def opened(card, *words):
+    """Whether one of these opened the run's open wait (decisions.OPENED): the wait itself says what opened it."""
+    wait = decisions.wait(card)
+    return wait is not None and wait.get("opened") in words
 
 
-def close_note_wait(run, directory, event, always=False):
+def wait_copy(card):
+    """The id of the wait card of the run's open wait, or None: the card whose notifier event a delivery acks."""
+    return (decisions.wait(card) or {}).get("card")
+
+
+def close_note_wait(run, event, always=False):
     """Closes the open wait card when a blocked note (issue 161) or a stalled revision (issue 167) opened it, or always.
 
     Cut test: a prompt closes any wait, but a finished pipeline's prompt closes none unless its coder's Blocked request is
     open (deliver), and a block cleared by a later turn sends no prompt it would be closed by. That wait would stay
     open, and its marker swallows the next block.
-    The card's own block text says whose it is, so nothing is kept here and a retry decides the same way. A
+    The wait says what opened it (its "opened"), so a retry decides the same way. A
     question's wait is not the note's, so a turn end does not close it."""
-    notes = (STALLED, note_text(run["role"]))
-    if always or wait_says(directory, *notes):
+    if always or opened(run["card"], "stalled", "note"):
         standing = states.standing(run["card"])
         if standing == "ended":  # a role that asked during a revision goes on with it
             events.moved(run["card"], ("asking",), "revising", {"event": event}, ["close_wait"])
-        elif run.get("pipeline") or standing != "active" or not runs.wait_card(directory):
+        elif run.get("pipeline") or standing != "active" or not decisions.wait(run["card"]):
             # A pipeline's answer moves in its own steps (pipeline.answered). A blocked run (session-end) still
             # asks after this close, and with no wait card open there is nothing the answer ends: no move.
-            events.close_wait(directory, event)
+            events.close_wait(run["card"], event)
         else:  # the human's own words reached the agent, and the run is active: the records read working
             events.moved(run["card"], ("asking",), "working", {"event": event}, ["close_wait"])
 
@@ -213,9 +209,9 @@ def stalled(run, directory, entry, why):
             if idle.get("request") == entry["nudge"]:
                 core.save_json(path, {**idle, "delivered": True})
         return None
-    events.moved(run["card"], ("revising",), "asking", {"detail": f"{STALLED}{why.rstrip('.')}.", "key": entry["key"]},
-                 ["open_wait"])
-    return runs.wait_card(directory)
+    events.moved(run["card"], ("revising",), "asking", {"detail": f"{STALLED}{why.rstrip('.')}.", "key": entry["key"],
+                                                        "opened": "stalled"}, ["open_wait"])
+    return wait_copy(run["card"])
 
 
 def deliver(run, entry):
@@ -225,7 +221,7 @@ def deliver(run, entry):
     # run state: asking
     # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
     if event == "ended":  # before the gone check: a gone run's wait card closes too
-        events.close_wait(directory, event)
+        events.close_wait(run["card"], event)
         if states.standing(card) == "ended":  # the human is asked anew about a reopened pull request's stopped revision
             (directory / "idle.json").unlink(missing_ok=True)
         return None
@@ -242,20 +238,19 @@ def deliver(run, entry):
         # alone is none either: a move that failed leaves it, and the stored state is then not asking. Both are read from
         # the disk, as a stop of this same drain may have changed them.
         asks = runs.load(card).get("blocked_request") and (states.stored(card) or {}).get("name") == "asking"
-        close_note_wait(run, directory, event,
-                        always=not run.get("pipeline") or not (directory / core.WAIT_KIND).exists() or bool(asks))
+        close_note_wait(run, event, always=not run.get("pipeline") or not decisions.wait(card) or bool(asks))
         return None
-    clear_dead_claim(directory)
     if event == "notification":
+        opener = entry.get("opened") or "asked"  # an entry that the old code saved names none
         if run.get("pipeline"):
             # A pipeline's steps own its waits (pipeline.page).
-            events.open_wait(directory, as_link(run), entry["detail"], entry["key"], entry.get("ask"),
-                              entry.get("proposal"), entry.get("bridged", False))
+            events.open_wait(as_link(run), entry["detail"], entry["key"], opener, entry.get("ask"),
+                             entry.get("bridged", False))
         else:  # the stored state follows the wait card: working or revising > asking
             events.moved(card, ("working", "revising"), "asking",
-                         {"detail": entry["detail"], "key": entry["key"], "ask": entry.get("ask"),
-                          "proposal": entry.get("proposal"), "bridged": entry.get("bridged", False)}, ["open_wait"])
-        card = runs.wait_card(directory)
+                         {"detail": entry["detail"], "key": entry["key"], "opened": opener, "ask": entry.get("ask"),
+                          "bridged": entry.get("bridged", False)}, ["open_wait"])
+        card = wait_copy(run["card"])
         # A wait muster pages itself has no subscription, so no notifier event to ack.
         return card if card and json.loads(core.kanban("notify-list", card, "--json")) else None
     if standing == "ended":
@@ -268,17 +263,17 @@ def deliver(run, entry):
             if reason is None:
                 if event == "stalled":
                     return stalled(run, directory, entry, why or "there is no result")
-                close_note_wait(run, directory, event)  # the note is gone: so is its wait
+                close_note_wait(run, event)  # the note is gone: so is its wait
             elif ended(run) is None:  # else nobody waits: issue 170
                 # Issue 161: the run has ended, so no idle page follows (reconcile). The role's own note is a
                 # wait, as on a first build's idle page. One card: a later event finds the marker.
                 progress.touch(card, "blocked")  # progress.state reads it
                 events.moved(card, ("revising",), "asking", *with_blocked_request(
-                    run, {"detail": f"{note_text(run['role'])}{core.display(reason).rstrip('.')}.", "key": entry["key"]},
-                    ["open_wait"]))
-                return runs.wait_card(directory) or card
+                    run, {"detail": f"{note_text(run['role'])}{core.display(reason).rstrip('.')}.", "key": entry["key"],
+                          "opened": "note"}, ["open_wait"]))
+                return wait_copy(run["card"]) or card
             return card
-        close_note_wait(run, directory, event)  # a verified revision is not blocked
+        close_note_wait(run, event)  # a verified revision is not blocked
         # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
         # send-back a verified revision is a new review card, and that card is the one to ack.
         # nudged once, the nudge delivered, and still stopped at the head sent back: the revision ends with a review card
@@ -289,7 +284,7 @@ def deliver(run, entry):
             if event == "stalled" and not why.startswith(decisions.BUSY_RUN):  # busy: the next flush's revised()
                 return stalled(run, directory, entry, why)
         if review:
-            close_note_wait(run, directory, event)  # a revision under review is not stalled
+            close_note_wait(run, event)  # a revision under review is not stalled
         return review or card
     pr, why = finish(run)
     if pr:
@@ -299,10 +294,11 @@ def deliver(run, entry):
         return None
     if event == "idle":
         events.moved(card, ("working",), "asking", *with_blocked_request(
-            run, {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"]}, ["open_wait"]))
-        return runs.wait_card(directory)
+            run, {"detail": f"{entry['detail']} and is not finished: {why}.", "key": entry["key"],
+                  "opened": "idle"}, ["open_wait"]))
+        return wait_copy(run["card"])
     # session-end: the agent is gone without a finished pull request.
-    events.close_wait(directory, event)
+    events.close_wait(run["card"], event)
     if standing == "active":
         events.moved(card, ("working",), "asking", {"status": "blocked", "ping": True, "event": event,
                                                     "text": f"The agent's session ended without a finished pull request: {why}."},
@@ -328,7 +324,7 @@ def reconcile(run):
     card, directory = run["card"], runs.run_dir(run["card"])
     if not run.get("launched") or runs.owned(card):
         return
-    if (directory / core.WAIT_KIND).exists() and not run.get("multiplexer_blocked"):  # a hook's wait: the hook closes it
+    if decisions.wait(card) and not run.get("multiplexer_blocked"):  # a hook's wait: the hook closes it
         return
     if states.standing(card) != "active":
         return
@@ -348,7 +344,7 @@ def reconcile(run):
         def flag(on):
             with launcher.launch_lock(directory):  # a recover saves run.json under it
                 runs.patch(card, multiplexer_blocked=on)
-        runs.multiplexer_block(card, directory, agent, run.get("multiplexer_blocked"), flag)
+        runs.multiplexer_block(card, agent, run.get("multiplexer_blocked"), flag)
         return
     if state not in launcher.READY:
         idle_file.unlink(missing_ok=True)
@@ -443,8 +439,8 @@ def revised(run):
     if head != sent.get("head"):
         _, why = decisions.rereview(card, run)
         if not why:
-            if wait_says(runs.run_dir(card), STALLED):  # it is under review now; a blocked note's wait still stands
-                events.close_wait(runs.run_dir(card), "revised")
+            if opened(card, "stalled"):  # it is under review now; a blocked note's wait still stands
+                events.close_wait(card, "revised")
             return
         runs.log(f"{card} revised: no re-review yet: {why}")
         if why.startswith(decisions.BUSY_RUN):
@@ -457,7 +453,7 @@ def stall(run, sent, agent):
     IDLE_AFTER without a change prompts the agent, once per send-back; another IDLE_AFTER ends the revision or asks the
     human (deliver)."""
     card, directory = run["card"], runs.run_dir(run["card"])
-    if (directory / core.WAIT_KIND).exists() or runs.owned(card):
+    if decisions.wait(card) or runs.owned(card):
         return
     path, seq = directory / "idle.json", (agent or {}).get("state_change_seq")
     idle = read_idle(path)
@@ -1298,7 +1294,8 @@ def handle(card, event, stream):
             except Exception as error:  # noqa: BLE001 - a hook never fails the agent
                 runs.log(f"{card} hook settle: {error}")
             launcher.prompt_seen(runs.run_dir(card), payload)  # the launch's evidence that its brief arrived
-        if event == "prompt" and not (runs.run_dir(card) / core.WAIT_KIND).exists() and not runs.pending(card):
+        # ponytail: one read of the open requests at each tool call; keep the wait's id in run.json if a hook gets slow
+        if event == "prompt" and not decisions.wait(card) and not runs.pending(card):
             return 0  # every PostToolUse lands here: nothing open, nothing queued, nothing to do
         core.prepare_env()
         if event == "notification" and claude.approval(payload):  # denied before, too: no proposal could be saved

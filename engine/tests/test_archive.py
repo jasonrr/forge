@@ -51,7 +51,7 @@ def role_run(name="working", **record):
 
 def with_wait(run):
     wait = card()
-    (runs.run_dir(run) / core.WAIT_KIND).write_text(wait)
+    stored.wait(run, copy=wait)
     return wait
 
 

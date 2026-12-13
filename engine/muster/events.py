@@ -8,7 +8,8 @@ Telegram ping for the human and a queued agent turn.
   notification   open a WAIT card (subscribed notify+wake, or none when muster pages it itself; blocked "<message>")
                  for a permission prompt or an AskUserQuestion (hook matchers in claude.hook_settings)
                  unless one is open or the run is gone (after its end the pull request is in
-                 review, so questions still page); its id is kept in <git dir>/muster-wait
+                 review, so questions still page). The wait is a request of kind "wait" (decisions.wait); its card is
+                 a copy
   prompt         archive the open wait card (silent): the human answered, or (via PostToolUse,
                  registered on the same event) the agent resumed on its own
   session-end    block the run card, if it is still ready (not on /clear)
@@ -34,13 +35,11 @@ import os
 import re
 import stat
 import sys
-import time
 from pathlib import Path
 
 from . import bridge, claude, config, core, decisions, states, track
 from .cards import expect, status  # this module's callers read them here
 
-STALE_CLAIM = 120  # s: an empty wait marker this old is from a hook killed at its 30 s timeout
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
 # Bytes. Each text rides in one argv (the run card comment, the wait card body), and Linux caps one argument at
 # 128 KB: a body over it would fail every retry and hold the run's queue. 48 + 16 previews x 2 KB stays under.
@@ -100,73 +99,118 @@ def muster_pages(directory, link, bridged):
         return False
 
 
-def open_wait(git_dir, link, detail, key, ask=None, proposal=None, bridged=False):
-    # proposal: always None since the design flow went; pull request 2 removes it with the wait card
-    standing = states.standing(link["card"])
+def open_wait(link, detail, key, opened, ask=None, bridged=False):
+    """The agent of a run waits for a person: one request of kind "wait" for the run (decisions.wait), which holds what
+    opened it. A run has one open wait at most: a call while one is open makes no second one, and only finishes that
+    wait's card. The check and the create are one step under a lock of their own, so of two passes only one makes it.
+    The wait card (copy_wait) is a copy: when the board fails, the wait stands, this raises, and the caller's next try
+    finishes the card."""
+    run_card = link["card"]
+    if opened not in decisions.OPENED:
+        raise ValueError(f"open_wait: {opened!r} is no word of decisions.OPENED")
+    standing = states.standing(run_card)
     if standing in (None, "gone"):  # ended, its pull request in review: questions still page
-        return f"notification: run {link['card']} is {standing or 'not read'}, no wait card"
-    path = git_dir / core.WAIT_KIND
-    try:
-        # Claim the marker atomically: of two racing Notification hooks, only one opens a card.
-        claim = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL)
-    except FileExistsError:
-        try:
-            card = path.read_text().strip()
-            stale = not card and time.time() - path.stat().st_mtime > STALE_CLAIM
-        except FileNotFoundError:  # another hook just reclaimed it
-            return open_wait(git_dir, link, detail, key, ask, proposal, bridged)
-        if stale:
-            # The hook that claimed it was killed (hook timeout) before recording a card.
-            # ponytail: two hooks reclaiming the same stale marker within milliseconds can open two wait cards;
-            # rename-to-unique and re-check if that is ever seen.
-            path.unlink(missing_ok=True)
-            return open_wait(git_dir, link, detail, key, ask, proposal, bridged)
-        # An empty marker is another hook mid-create. A recorded card still ready is one whose
-        # subscribe or block failed: finish it rather than open a second.
-        if not card or status(card) != "ready":
-            return f"notification: wait card {card or '(being opened)'} already open"
-    else:
-        name, ref = where(link)
-        try:
-            # The ping leads with this title; a links file from before "title" was recorded falls back.
-            title = link.get("title") or f"{name} waiting for you"
-            card = json.loads(core.kanban(
-                "create", "--body",
-                f"Waiting for you. run card {link['card']} | {ref} | pane {link['pane']} | "
-                f"worktree {link['worktree']}\n{link.get('provenance', core.PROVENANCE)}"
-                + asked(ask),
-                "--idempotency-key", key, "--created-by", core.CREATED_BY, "--json",
-                "--", title))["id"]
-            # Recorded before subscribe and block, so a failure there is finished or archived later.
-            os.write(claim, card.encode())
-        except BaseException:
-            path.unlink()
-            raise
-        finally:
-            os.close(claim)
-    if status(card) == "ready":
-        if not muster_pages(git_dir, link, bridged or bool(ask)):
-            core.subscribe(card, link["card"])
-        # "--": the agent's question may start with "--" (e.g. "--kind=..."); argparse would read it as a flag.
-        core.kanban("block", "--kind", "needs_input", "--", card, detail or "The agent is waiting for you.")
-    expect(card, "blocked", "notification")
-    return f"notification: wait card {card} blocked"
+        return f"notification: run {run_card} is {standing or 'not read'}, no wait"
+    with decisions.locked(f"{run_card}-wait"):
+        wait = decisions.wait(run_card)
+        if wait is None:
+            name, _ = where(link)
+            wait = decisions.create(
+                decisions.WAIT, run_card, opened=opened, detail=detail or "The agent is waiting for you.", key=key,
+                title=link.get("title") or f"{name} waiting for you", ask=ask, card=None,
+                run={"repo": link.get("repo"), "pane": link.get("pane"), "kind": "adhoc", "branch": link.get("branch")})
+    copy_wait(wait, link, bridged or bool(ask))
+    return f"notification: wait {wait['id']} open"
 
 
-def close_wait(git_dir, event):
-    path = git_dir / core.WAIT_KIND
-    if not path.is_file():
-        return f"{event}: no wait card open"
-    card = path.read_text().strip()
+def copy_wait(wait, link, pages):
+    """The wait card: the board's copy of an open wait, written until pull request 3. Nothing reads it to decide. Its id
+    is kept on the request ("card"). Safe to repeat: a card that exists is subscribed and blocked only while it is
+    still ready, so a card whose subscribe or block failed is finished, and a card that a person closed is left."""
+    from . import runs  # lazy: runs imports this module
+
+    run_card, card = link["card"], wait.get("card")
     if not card:
-        # A hook killed mid-create left its claim empty; the agent resumed, so clear it.
-        path.unlink()
-        return f"{event}: empty wait marker cleared"
+        _, ref = where(link)
+        card = json.loads(core.kanban(
+            "create", "--body",
+            f"Waiting for you. run card {run_card} | {ref} | pane {link['pane']} | "
+            f"worktree {link['worktree']}\n{link.get('provenance', core.PROVENANCE)}"
+            + asked(wait.get("ask")),
+            "--idempotency-key", wait["key"], "--created-by", core.CREATED_BY, "--json",
+            "--", wait["title"]))["id"]
+        decisions.update(wait["id"], card=card)
+    if status(card) != "ready":
+        return
+    if not muster_pages(runs.run_dir(run_card), link, pages):
+        core.subscribe(card, run_card)
+    # "--": the agent's question may start with "--" (e.g. "--kind=..."); argparse would read it as a flag.
+    core.kanban("block", "--kind", "needs_input", "--", card, wait["detail"])
+    expect(card, "blocked", "notification")
+
+
+def close_wait(run_card, event):
+    """End the run's open wait, when it has one. Its card (the copy) is archived first: a board that fails keeps the
+    wait open, and the caller's next try closes both. Then the request ends (done, with the event as its outcome)."""
+    wait = decisions.wait(run_card)
+    if wait is None:
+        return f"{event}: no wait open"
+    card = wait.get("card")
+    if card:
+        try:
+            drop_card(card, event)
+        except core.CommandError as error:
+            if "no such task" not in str(error):  # a card the board lost: nothing to archive, and the wait ends
+                raise
+    decisions.transition(wait["id"], ("open",), "done", outcome=event)
+    return f"{event}: wait {wait['id']} closed"
+
+
+def drop_card(card, event):
     if status(card) != "archived":
         core.kanban("archive", card)
     expect(card, "archived", event)
+
+
+def carry_wait(card):
+    """Once for a run that waited when muster stopped reading the marker file runs/<card>/muster-wait (it held the id of
+    the run's wait card): the file becomes the run's wait, and goes. What opened the wait is read from the text of the
+    card, this once: nothing else says it. A card that the board lost is carried as "asked", with the usual text: the run
+    waits all the same. A board that does not answer raises, and the file stays for the next flush. A run that a hook
+    gave a new wait before the first flush keeps that one, and the old card is archived. A run that is gone and an empty
+    file (a claim that nobody finished) get no wait: the file only goes. The flush calls this for a Sandboxed run with a stored state; the file of another run stays
+    and nothing reads it. A prompt between the upgrade and the first flush finds no wait and is not queued: the first
+    tool call after the flush closes the carried wait."""
+    from . import adhoc, conflicts, runs  # lazy: they import this module
+
+    path = runs.run_dir(card) / core.WAIT_KIND
+    if not path.is_file():
+        return
+    copy = path.read_text().strip()
+    if copy and states.standing(card) not in (None, "gone"):
+        run = runs.load(card)
+        try:
+            said = [c["body"] for c in json.loads(core.kanban("show", copy, "--json"))["comments"]]
+        except core.CommandError as error:
+            if "no such task" not in str(error):
+                raise
+            said = None
+        text = "\n".join(said or [])
+        opened = ("stalled" if adhoc.STALLED in text else "conflicts" if conflicts.CANNOT in text
+                  else "note" if run.get("role") and adhoc.note_text(run["role"]) in text else "asked")
+        # conflicts.tell compares the key: without the head in it, the same conflict would be told twice
+        key = f"{card}:conflicts:{text.split(conflicts.CANNOT)[-1].split('. Fix the cause')[0]}" if opened == "conflicts" else ""
+        name, _ = where(adhoc.as_link(run))
+        with decisions.locked(f"{card}-wait"):  # as open_wait: one wait for a run
+            wait = decisions.wait(card)
+            if wait is None:
+                decisions.create(decisions.WAIT, card, opened=opened, detail=said[-1] if said else "The agent is waiting for you.",
+                                 key=key, title=run.get("title") or f"{name} waiting for you", ask=None, card=copy,
+                                 run={"repo": run.get("repo"), "pane": run.get("pane"), "kind": "adhoc", "branch": run.get("branch")},
+                                 created_at=path.stat().st_mtime)
+        if wait is not None and wait.get("card") != copy and said is not None:
+            drop_card(copy, "carry")
     path.unlink()
-    return f"{event}: wait card {card} archived"
 
 
 def asked(questions):
@@ -184,12 +228,11 @@ def asked(questions):
     return "".join(lines)
 
 
-def enqueue(card, event, detail, payload, pin=None):
+def enqueue(card, event, detail, payload):
     """Save one hook event. An AskUserQuestion also saves its questions."""
-    # pin: always None since the design flow went; pull request 2 removes it with the wait card
     from . import runs  # lazy: runs imports events at the top of the module
     questions = claude.ask(payload) if event == "notification" else None
-    return runs.enqueue(card, event, detail, ask=questions, proposal=pin, bridged=is_bridged(event, payload))
+    return runs.enqueue(card, event, detail, ask=questions, bridged=is_bridged(event, payload))
 
 
 def deny(why):
@@ -203,8 +246,6 @@ def moved(card, froms, to, args, names):
     """states.move of the run (waiting up to 10 s for its lock) when its stored state is one of froms; else, or for a run
     with no stored state, the effects alone, as before stored states. A busy lock raises launcher.LaunchFailure and a move
     not finished raises CommandError: runs.drain keeps the saved event and the next flush tries again."""
-    from . import runs  # lazy: runs imports this module
-
     with decisions.run_lock(card, 10):  # the read of the stored state and the move are one step: a flush between them refuses it
         if (states.stored(card) or {}).get("name") in froms:
             if states.move(card, to, args, names, wait=10) is False:
@@ -212,7 +253,8 @@ def moved(card, froms, to, args, names):
         else:
             for name in names:
                 states.EFFECTS[name][1](card, args, 0)
-        if "open_wait" in names and not runs.wait_card(runs.run_dir(card)):  # the effect logs a failed open: the entry stays
+        wait = decisions.wait(card)
+        if "open_wait" in names and not (wait and wait.get("card")):  # the effect logs a failed card: the entry stays
             raise core.CommandError(f"run {card}: no wait card opened; the next flush tries again")
 
 

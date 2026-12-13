@@ -609,7 +609,7 @@ def test_a_skip_at_the_plan_review_survives_a_crash_and_a_failed_publish(dz, mon
     s = state(dz)
     s.update(plan_skipped=True, request=None, why=None, decision=None)  # the crash: after answered, before the accept
     steps.save(dz["card"], s)
-    pipeline.events.close_wait(runs.run_dir(dz["card"]), "pipeline")  # as answered did
+    pipeline.events.close_wait(dz["card"], "pipeline")  # as answered did
     with steps.lock(dz["card"]):  # and its move to working
         states.write_state(dz["card"], name="working")
     accept, failing = publish.publish, {"on": True}
@@ -636,7 +636,7 @@ def test_a_skipped_plan_review_is_accepted_whatever_its_reviewers_left(dz):
     s = state(dz)
     s.update(plan_skipped=True, request=None, why=None, decision=None)  # the crash: after answered, before the accept
     steps.save(dz["card"], s)
-    pipeline.events.close_wait(runs.run_dir(dz["card"]), "pipeline")  # as answered did
+    pipeline.events.close_wait(dz["card"], "pipeline")  # as answered did
     with steps.lock(dz["card"]):  # and its move to working
         states.write_state(dz["card"], name="working")
     note = Path(pipeline.contract(run(dz), "reviewer")["blocked"])

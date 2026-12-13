@@ -348,6 +348,44 @@ def cannot(w):
     return [c[-1] for c in calls(w["board"], "block") if conflicts.CANNOT in c[-1]]
 
 
+def waits(status=None):
+    found = decisions.read_all(False, waits=True) + decisions.read_all(True, waits=True)
+    return [r for r in found if r.get("kind") == decisions.WAIT and r["run_card"] == CARD and status in (None, r["status"])]
+
+
+def test_tell_says_once_per_head_and_closes_with_no_reason(w):
+    run = runs.load(CARD)
+    conflicts.tell(run, "PR #7", "b")
+    assert len(waits("open")) == 1 and len(cannot(w)) == 1
+    first = waits("open")[0]["id"]
+    conflicts.tell(run, "PR #7", "b, again")
+    assert [r["id"] for r in waits()] == [first] and len(cannot(w)) == 1  # the same head: said once
+    conflicts.tell(run, "PR #8", "c")
+    assert [r["status"] for r in waits() if r["id"] == first] == ["done"]
+    assert len(waits("open")) == 1 and waits("open")[0]["key"] == f"{CARD}:conflicts:PR #8"
+    conflicts.tell(run)
+    assert waits("open") == []
+
+
+def test_a_carried_conflict_is_not_told_again(w):
+    run = runs.load(CARD)
+    conflicts.tell(run, "PR #7 at abc", "b")
+    old = waits("open")[0]
+    decisions.transition(old["id"], ("open",), "done")  # as the old code left it: only the card and its marker file
+    w["board"]["comments"][old["card"]] = [old["detail"]]
+    (runs.run_dir(CARD) / core.WAIT_KIND).write_text(old["card"])
+    events.carry_wait(CARD)
+    carried = decisions.wait(CARD)
+    conflicts.tell(run, "PR #7 at abc", "b")
+    assert decisions.wait(CARD) == carried and w["board"]["cards"][old["card"]] == "blocked" and len(cannot(w)) == 1
+
+
+def test_tell_does_not_close_a_wait_another_kind_opened(w):
+    stored.wait(CARD, opened="asked", detail=conflicts.CANNOT + "PR #7. Cause: x", key=f"{CARD}:conflicts:PR #7")
+    conflicts.tell(runs.load(CARD))
+    assert len(waits("open")) == 1
+
+
 def test_a_conflict_that_waits_for_an_hour_is_told_once_with_its_cause(w, monkeypatch):
     agent = w["world"].agents[RUN["pane"]]
     (w["tree"] / "gone").write_text("edit")
@@ -365,7 +403,7 @@ def test_a_conflict_that_waits_for_an_hour_is_told_once_with_its_cause(w, monkey
     assert text.startswith(conflicts.CANNOT + "PR #7") and "has changes that are not committed" in text
     git(w["tree"], "checkout", "-q", "--", "gone")
     look()
-    assert len(made()) == 1 and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert len(made()) == 1 and decisions.wait(CARD) is None
 
 
 def test_the_card_closes_when_the_human_leaves_the_pull_request_open(w, monkeypatch):
@@ -376,7 +414,7 @@ def test_the_card_closes_when_the_human_leaves_the_pull_request_open(w, monkeypa
     rid = decisions.create("build", CARD, head=w["head"])["id"]
     decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
     look()
-    assert not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert decisions.wait(CARD) is None
 
 
 def test_a_started_run_ends_the_hour(w):
@@ -410,7 +448,7 @@ def test_a_landing_that_waits_for_an_hour_is_told_and_lands_when_it_can(w, monke
     w["pr"]["mergeable"] = "MERGEABLE"
     look()  # GitHub's new answer does not close the card: the landing still waits, and would open it again
     flushed(w, run)
-    assert len(cannot(w)) == 1 and (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert len(cannot(w)) == 1 and decisions.wait(CARD)
     git(w["tree"], "checkout", "-q", "--", "gone")
     flushed(w, run)
     assert tip(w) != w["head"] and len(pings(w)) == 1
@@ -507,7 +545,7 @@ def test_a_launch_that_fails_after_its_card_closes_the_older_card(w, monkeypatch
     monkeypatch.setattr(publish, "can_push", can)
     monkeypatch.setattr(pipeline, "begin", lambda *a: (_ for _ in ()).throw(core.CommandError("no multiplexer")))
     look()
-    assert w["board"]["cards"][made()[0]["card"]] == "blocked" and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert w["board"]["cards"][made()[0]["card"]] == "blocked" and decisions.wait(CARD) is None
 
 
 @pytest.mark.parametrize("action, runs_made", [("nothing", 0), ("send-back", 1)])

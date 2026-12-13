@@ -233,7 +233,7 @@ def grouped():
 
 
 def read(card, requests=None):
-    """One run's records: run.json, pipeline.json, its requests, release change, activity times, whether a wait card is open and when any of them last changed."""
+    """One run's records: run.json, pipeline.json, its requests, release change, activity times, whether a wait is open and when any of them last changed."""
     from . import (  # lazy: they import this module's neighbours
         conversation,
         decisions,
@@ -257,13 +257,16 @@ def read(card, requests=None):
     change = release.of(card)
     if change and change.get("repo"):  # a release that moves several changes writes this file, and none of an older change's own
         files.append(release.path(change["repo"]))
+    wait = decisions.wait(card) if run is not None else None  # ponytail: one read of the open requests for each run
+    if wait is not None:
+        files.append(decisions.root() / f"{wait['id']}.json")  # its time counts for "changed", as a request's does
     stamps = list(times.values())
     for f in files:
         with contextlib.suppress(FileNotFoundError):  # no is_file() first: another process can archive the file in between
             stamps.append(f.stat().st_mtime)
     return {"run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
             "resolved": bool(progress.resolved_at(card, conversation.load(card))),
-            "wait": run is not None and bool(runs.wait_card(directory)),
+            "wait": wait is not None,
             "changed": max(stamps, default=0.0)}
 
 
@@ -407,7 +410,7 @@ def carry(card):
                 said_ = shown.get("comments") or []  # the last comment: what status showed as the reason until now
                 block(card, {"kind": launcher.block_kind(card) or "needs_input",
                              "text": said_[-1].get("body") or "" if said_ else ""})
-            if status == "archived" and move(card, "gone") is False:
+            if status == "archived" and move(card, "gone", None, ["close_wait"]) is False:
                 return  # refused or not finished: not carried yet, the next flush tries again
             runs.save_key(card, "carried", True)
     except (launcher.LaunchFailure, core.CommandError, ValueError, KeyError, TypeError, sqlite3.Error):
@@ -991,7 +994,7 @@ def outside(card, cards=None):
         except core.CommandError:
             archived = False  # unknown to the board: not a hand Archive
         if archived:
-            move(card, "gone")  # drops a stuck move, as for any archive
+            move(card, "gone", None, ["close_wait"])  # drops a stuck move, as for any archive
         return
     if state.get("next") is not None:
         return  # a move cut off: settle finishes it first

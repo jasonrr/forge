@@ -70,7 +70,7 @@ def test_a_typed_answer_reaches_the_pane_and_the_run_goes_back_to_work(board, co
     answer(req, "Take A")
     runs.flush()
     assert typed == ["Take A"] and states.stored(CARD)["name"] == "working"
-    assert [r["status"] for r in blocked()] == ["done"] and not runs.wait_card(runs.run_dir(CARD))
+    assert [r["status"] for r in blocked()] == ["done"] and decisions.wait(CARD) is None
 
 
 def test_stop_archives_the_run_and_types_nothing(board, coder, typed, monkeypatch):
@@ -154,7 +154,7 @@ def test_a_typed_answer_the_agent_saw_before_a_hook_moved_the_run_ends_sent(boar
     asked(board, coder, monkeypatch)
     [req] = blocked("open")
     states.write_state(CARD, name="working")
-    events.close_wait(runs.run_dir(CARD), "prompt")
+    events.close_wait(CARD, "prompt")
     monkeypatch.setattr(adhoc.launcher, "seen", lambda evidence, sha, since=0: True)
     answer(req, "Take A")
     runs.flush()
@@ -300,12 +300,12 @@ def test_a_failed_question_with_a_newer_prompt_stays_queued(board, run1, monkeyp
 def behind(request, note, board, monkeypatch):  # noqa: F811 - note, board: fixtures
     """The open Blocked request of a sent-back coder whose stop found another wait card open."""
     revising(request.param)
-    events.open_wait(runs.run_dir(CARD), adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
-                     f"{CARD}:conflicts:x")  # as conflicts.tell opens it: no move
-    other = runs.wait_card(runs.run_dir(CARD))
+    events.open_wait(adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
+                     f"{CARD}:conflicts:x", "conflicts")  # as conflicts.tell opens it: no move
+    other = adhoc.wait_copy(CARD)
     note.write_text(NOTE)
     flush_stop(monkeypatch)
-    assert runs.pending(CARD) == [] and runs.wait_card(runs.run_dir(CARD)) == other and wait_cards(board) == ["blocked"]
+    assert runs.pending(CARD) == [] and adhoc.wait_copy(CARD) == other and wait_cards(board) == ["blocked"]
     assert states.stored(CARD)["name"] == "asking"
     [req] = blocked("open")
     return req
@@ -351,8 +351,8 @@ def test_a_prompt_in_the_pane_behind_another_wait_card_answers_the_note(behind, 
 
 def test_a_finished_pipelines_prompt_leaves_another_wait_card_open_when_no_note_asks(note, board, monkeypatch):  # noqa: F811
     revising(True)
-    events.open_wait(runs.run_dir(CARD), adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
-                     f"{CARD}:conflicts:x")
+    events.open_wait(adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
+                     f"{CARD}:conflicts:x", "conflicts")
     states.write_state(CARD, name="asking")  # the records read asking while the card is open
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
     runs.drain(CARD)
@@ -362,8 +362,8 @@ def test_a_finished_pipelines_prompt_leaves_another_wait_card_open_when_no_note_
 def test_a_question_that_was_not_saved_makes_a_prompt_close_no_other_card(note, board, monkeypatch):  # noqa: F811
     """The mark is set before the move that makes the request. The move fails, so the mark stays with no request."""
     revising(True)
-    events.open_wait(runs.run_dir(CARD), adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
-                     f"{CARD}:conflicts:x")
+    events.open_wait(adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
+                     f"{CARD}:conflicts:x", "conflicts")
     note.write_text(NOTE)
     fire(monkeypatch, "stop")
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")

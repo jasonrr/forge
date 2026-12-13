@@ -3,7 +3,7 @@ hook saves each event to the run's outbox before any kanban call (enqueue), drai
 order under the run's lock, and the flush cron retries what a hook could not deliver and checks the gateway's
 acks. What a run's event means is muster.adhoc (deliver, reconcile).
 
-One run is the directory <data dir>/runs/<card>/: run.json, lock, the wait marker (core.WAIT_KIND),
+One run is the directory <data dir>/runs/<card>/: run.json, lock,
 brief.md, settings.json, outbox/<ns>-<event>.json and sent/<ns>-<event>.json.
 """
 
@@ -123,11 +123,6 @@ def owned(card):
 def sent(card):
     """Delivered events still waiting for the gateway's ack."""
     return sorted((run_dir(card) / "sent").glob("*.json"))
-
-
-def wait_card(directory):
-    path = directory / core.WAIT_KIND
-    return (path.read_text().strip() or None) if path.is_file() else None
 
 
 def last_event(card):
@@ -277,8 +272,8 @@ def closed(card):
             and states.standing(card) in ("ended", "gone"))
 
 
-def multiplexer_block(card, directory, agent, flagged, flag):
-    """A block no hook reported (a logged-out agent runs none, #96): the multiplexer's word opens a wait card with its reason,
+def multiplexer_block(card, agent, flagged, flag):
+    """A block no hook reported (a logged-out agent runs none, #96): the multiplexer's word opens a wait with its reason,
     and closes it once the multiplexer shows the agent past it. `flagged` is the run record's multiplexer_blocked, saved by
     flag(value): "seen" after one flush showed the block, True once this check opened its card.
 
@@ -286,11 +281,11 @@ def multiplexer_block(card, directory, agent, flagged, flag):
     - A wait a hook opened is the hook's: not reported twice, never closed here.
     - Only a positive reading (working, or ready) ends the block: a gone pane or an unknown status is no news, and
       while the multiplexer still shows the block no second card opens, even after the human closed the first.
-    The caller has checked that nothing is queued. directory holds the run's wait marker."""
-    from . import adhoc  # lazy: adhoc imports runs at the top of the module
+    The caller has checked that nothing is queued."""
+    from . import adhoc, decisions  # lazy: adhoc imports runs at the top of the module
 
     status = (agent or {}).get("agent_status")
-    wait = (directory / core.WAIT_KIND).exists()
+    wait = decisions.wait(card) is not None
     if flagged is True:
         if status in ("working", *multiplexers.READY):
             if wait:
@@ -300,7 +295,7 @@ def multiplexer_block(card, directory, agent, flagged, flag):
         flag(True)  # first: a crash before the enqueue leaves no card, and a positive reading clears the key
         reason = agent.get("reason") and core.display(adhoc.said(agent["reason"])).rstrip(".")
         enqueue(card, "notification", f"The agent is blocked: {reason}." if reason
-                else "The agent is waiting on a dialog.")
+                else "The agent is waiting on a dialog.", opened="pane")
     elif status == "blocked" and not wait:
         flag("seen")
     elif flagged:
@@ -352,6 +347,10 @@ def flush(args=None):
                             states.problem(card, "unread", f"no stored state: name it with `{config.muster_name()} recover "
                                                            f"{card} --state <name>`, or archive the run")
                     continue
+                try:  # once: a run that waited at the change takes its marker file as its wait, before settle: a cut-off move may close it
+                    events.carry_wait(card)
+                except Exception as error:  # noqa: BLE001 - the carry never stops a flush
+                    log(f"{card} carry of the wait: {error}")
                 try:  # a cut-off move finished, a stored launching run moved on
                     states.settle(card)
                 except Exception as error:  # noqa: BLE001 - the state work never stops a flush

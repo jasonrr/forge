@@ -7,7 +7,7 @@ import types
 
 import pytest
 
-from muster import cli, config, core, decisions, files_backend, inbox, runs
+from muster import cli, config, core, decisions, events, files_backend, inbox, runs
 from tests import stored
 
 
@@ -65,6 +65,14 @@ def test_a_wrong_label_records_nothing(home, capsys):
     assert code == 2 and err
     req = decisions.load(rid)
     assert req["status"] == "open" and "partial" not in req
+
+
+def test_a_wait_cannot_be_answered(home, capsys):
+    stored.make("t_1", {}, "asking")
+    rid = stored.wait("t_1")["id"]
+    code, out, err = run(capsys, "decisions", "answer", rid, "--text", "x")
+    assert code != 0 and "archive t_1" in out + err
+    assert decisions.load(rid)["status"] == "open"
 
 
 def test_a_multi_select_takes_a_json_array_of_labels(home, capsys):
@@ -259,15 +267,13 @@ def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, ca
     assert json.loads(run(capsys, "decisions", "list", "--json")[1])["reviews"] == []
 
 
-def test_a_blocked_card_is_listed_with_its_reason(home, capsys):
-    made, other = card("k"), card("other")
+def test_a_wait_is_listed_with_its_reason(home, capsys):
     card("fine")  # a card that is not blocked stays out
-    for c in (made, other):  # other is no run's open wait card: not listed
-        files_backend.call(config.settings["board"], ["block", c["id"], "launch failed", "--kind", "capability"])
     stored.make("t_run", {}, "working")
-    (config.data_dir() / "runs" / "t_run" / core.WAIT_KIND).write_text(made["id"])
+    req = stored.wait("t_run", detail="launch failed", copy="t_wait")
     blocked = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
-    assert blocked == [{"card": made["id"], "title": "k", "block_kind": "capability", "reason": "launch failed"}]
+    assert blocked == [{"card": req["id"], "title": "", "block_kind": "needs_input", "reason": "launch failed",
+                        "run_card": "t_run"}]
     assert "launch failed" in run(capsys, "decisions", "list")[1]
 
 
@@ -550,3 +556,31 @@ def test_a_cleanup_request_is_listed_answered_by_choice_and_acted_on(home, capsy
     code, out, _ = run(capsys, "decisions", "answer", rid, "--choice", "Keep it")
     assert code == 0 and out.strip() == f"done: {cleanup.KEPT}"  # inbox.answer acted at once: cleanup.answered
     assert decisions.load(rid)["status"] == "done"
+
+
+WHY = "The agent has been idle for 10 minutes and is not finished: no pull request."
+
+
+def test_a_wait_is_a_blocked_row_with_its_own_id(home):
+    stored.make("t_w", {"title": "T"}, "working")
+    req = stored.wait("t_w", opened="idle", detail=WHY)
+    assert inbox.blocked() == [{"card": req["id"], "title": "", "block_kind": "needs_input", "reason": WHY, "run_card": "t_w"}]
+    events.close_wait("t_w", "prompt")
+    assert inbox.blocked() == []
+
+
+def test_a_blocked_card_on_the_board_is_no_row(home):
+    card("t_b", "blocked")
+    assert inbox.blocked() == []
+
+
+def test_a_wait_of_a_run_that_is_gone_is_no_row(home):
+    stored.make("t_w", {"title": "T"}, "working")
+    stored.wait("t_w", detail=WHY)
+    stored.put("t_w", "gone")
+    assert inbox.blocked() == []
+
+
+def test_a_wait_of_a_run_with_no_record_is_no_row(home):
+    decisions.create(decisions.WAIT, "t_none", opened="asked", detail="x", key="k", title="", ask=None, card=None, run={})
+    assert inbox.blocked() == []

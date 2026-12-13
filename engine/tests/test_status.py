@@ -200,7 +200,7 @@ def files_world(monkeypatch):
 def hermes_world(monkeypatch):
     """Exactly what contract/status/hermes.json shows; the cards are stubbed, since no Hermes runs here."""
     monkeypatch.setattr(config, "standalone", False)
-    monkeypatch.setattr(status, "cards", lambda: [{"id": "t_220", "title": "T", "status": "ready", "key": None,
+    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": "t_220", "title": "T", "status": "ready", "key": None,
                                                    "block_kind": None, "comments": []}])
     pipeline_run("t_220", tasks=("done", "pending"), card_too=False)
     stored.put("t_220", "launching")
@@ -371,6 +371,15 @@ def test_status_prints_one_object_with_the_api(home, capsys):
     out = json.loads(capsys.readouterr().out)
     assert list(out) == ["api", "backend", "runs", "requests", "reviews", "blocked", "problems"]
     assert out["api"] == 3 and out["backend"] == "files"
+
+
+def test_a_wait_is_under_blocked_not_under_requests(home, capsys):
+    stored.make(PIPE, {"title": "T"}, "working")
+    req = stored.wait(PIPE, opened="idle", detail="idle")
+    assert cli.standalone(["status", "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert [r["card"] for r in out["blocked"]] == [req["id"]] and out["blocked"][0]["run_card"] == PIPE
+    assert req["id"] not in [r["id"] for r in out["requests"]]
 
 
 def test_decisions_list_and_launch_carry_the_api(home, capsys, monkeypatch):

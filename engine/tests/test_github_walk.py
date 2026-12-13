@@ -260,7 +260,7 @@ def test_probe(ship, tmp_path, monkeypatch, start, event, want, actors, extra):
     actor = progress.who_acts((name, row_actor, None, facts, 0.0), waits, card)
     assert (name, problem) == (want, None) and states.fits(name, facts), (name, problem, facts)
     says(card, name, row_actor, facts)
-    assert not (actor == "human" and not waits and not runs.wait_card(runs.run_dir(card))), (
+    assert not (actor == "human" and not waits and decisions.wait(card) is None), (
         "the human must act with nothing to tap", name, facts)
     assert actor in actors, (name, actor, facts)
     if actors <= NOBODY:

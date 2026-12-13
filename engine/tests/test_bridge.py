@@ -57,13 +57,12 @@ def only():
 
 
 def test_question_request_is_created_with_everything_the_plan_lists(tmp_path):
-    (tmp_path / core.WAIT_KIND).write_text("t_wait")
     core.save_json(tmp_path / core.PIN_FILE, {"version": 2, "sha": "abc"})
     thread = answer_when_open(answer={"Which db?": "pg"})
     bridge.wait(tmp_path, LINK, ASK)
     thread.join()
     req = only()
-    assert req["kind"] == "question" and req["run_card"] == "t_led" and req["wait"] == "t_wait"
+    assert req["kind"] == "question" and req["run_card"] == "t_led" and req["wait"] is None
     assert req["questions"] == [{"text": "Which db?", "header": "DB", "multi": False, "options": [
         {"label": "pg", "description": "Postgres"}, {"label": "pg", "description": "again"}]}]
     assert req["choices"] == [["pg", "pg (2)"]]

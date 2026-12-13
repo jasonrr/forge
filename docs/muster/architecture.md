@@ -69,7 +69,7 @@ The three processes share no memory. They communicate only through files under `
 | `conflicts` | A finished pull request that conflicts with its base: start the pipeline run that resolves it, and push the result |
 | `lands` | What a conflict run (`run["lands"]`) does differently in the pipeline and in publish: the pull request it works on, an empty first round, no Skip, and landing after its task. Reads the run only and imports nothing |
 | `runs` | Every run's directory `<data dir>/runs/<card>/` and its durable event delivery: `enqueue`, `drain`, gateway acks and `flush` |
-| `events` | The hooks, wait cards, and `drain` for outbox entries |
+| `events` | The hooks, a run's wait (a request of kind `wait`) with its card, and `drain` for outbox entries |
 | `bridge` | The pane side of a permission prompt: record it, wait for the human's answer, then print it as the hook's decision |
 | `decisions` | The request store (one JSON file per question, approval or build), the actions a tap carries out, and the activation handoff after a merge |
 | `gateway`, `channels/` | The gateway side: present requests in Telegram or Slack and take the answers |

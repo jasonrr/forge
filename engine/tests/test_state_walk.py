@@ -243,7 +243,7 @@ def test_working_to_asking(br):
     assert state_of(br["card"]) == "asking"
     [req] = requests(br)
     assert req["status"] == "open" and state(br)["request"] == req["id"]
-    assert runs.wait_card(runs.run_dir(br["card"])) and state(br)["code"]
+    assert decisions.wait(br["card"]) and state(br)["code"]
 
 
 def stuck_run(p):
@@ -257,7 +257,7 @@ def test_asking_to_working(br):
     rid = answer(br, "Retry")
     advance(br)
     assert state_of(br["card"]) == "working"
-    assert decisions.load(rid)["status"] == "done" and runs.wait_card(runs.run_dir(br["card"])) is None
+    assert decisions.load(rid)["status"] == "done" and decisions.wait(br["card"]) is None
     s = state(br)
     assert not any(s.get(k) for k in ("request", "why", "code", "decision"))
 
@@ -609,7 +609,7 @@ def test_revising_to_finished_with_no_new_commit(ship, tmp_path, monkeypatch):
     adhoc.revised(run(ship))  # still idle at h1: the revision ends
     assert state_of(ship["card"]) == "finished" and len(typed) == 1
     assert f"review:{ship['card']}:h1:2" in ship["board"]["keys"]  # a review card for the same head, its own key
-    assert runs.wait_card(runs.run_dir(ship["card"])) is None
+    assert decisions.wait(ship["card"]) is None
     assert sendback.state(progress.mtimes(ship["card"])) is None  # no revision is due
     recommend(ship, tmp_path)  # at h1: no revision is due, so #398's refusal lets it through
     assert state_of(ship["card"]) == "recommended"
@@ -634,7 +634,7 @@ def test_an_undelivered_nudge_asks_the_human_and_ends_no_revision(ship, tmp_path
     adhoc.revised(run(ship))  # still idle at h1
     assert len(typed) == 1
     assert not any(k.startswith(f"review:{ship['card']}:h1:") for k in ship["board"]["keys"])
-    assert adhoc.wait_says(runs.run_dir(ship["card"]), adhoc.STALLED)  # the human is asked
+    assert adhoc.opened(ship["card"], "stalled")  # the human is asked
     assert state_of(ship["card"]) == "asking"
 
 
@@ -650,7 +650,7 @@ def blocked_revision(p, tmp_path, monkeypatch):
 @walks("revising", "asking")
 def test_revising_to_asking(ship, tmp_path, monkeypatch):
     blocked_revision(ship, tmp_path, monkeypatch)
-    assert runs.wait_card(runs.run_dir(ship["card"]))
+    assert decisions.wait(ship["card"])
     assert state_of(ship["card"]) == "asking"
     facts = states.facts(states.read(ship["card"]))
     assert states.placed("asking", facts) == ("human", None)
@@ -671,13 +671,13 @@ def test_asking_to_revising(ship, tmp_path, monkeypatch):
 
     blocked_revision(ship, tmp_path, monkeypatch)
     assert state_of(ship["card"]) == "asking"
-    wait = runs.wait_card(runs.run_dir(ship["card"]))
+    wait = adhoc.wait_copy(ship["card"])
     (Path(run(ship)["worktree"]) / "BLOCKED.md").unlink()  # the agent goes on: its note is gone
     prompt_hook(ship, monkeypatch)
     runs.drain(ship["card"])  # the flush delivers the saved prompt: adhoc.deliver closes the note's wait card
     assert state_of(ship["card"]) == "revising"
     assert states.placed("revising", states.facts(states.read(ship["card"]))) == ("session", None)
-    assert runs.wait_card(runs.run_dir(ship["card"])) is None and ship["board"]["cards"][wait] in ("done", "archived")
+    assert decisions.wait(ship["card"]) is None and ship["board"]["cards"][wait] in ("done", "archived")
 
 
 def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revising(ship, tmp_path, monkeypatch):
@@ -707,7 +707,7 @@ def test_a_finished_pipelines_failed_stop_with_a_newer_prompt_goes_back_to_revis
     runs.flush()
     runs.flush()
     assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
-    assert runs.wait_card(runs.run_dir(card)) is None and adhoc.blocked_questions(card, "open") == []
+    assert decisions.wait(card) is None and adhoc.blocked_questions(card, "open") == []
 
 
 def blocked_behind(p, tmp_path, monkeypatch):
@@ -719,13 +719,13 @@ def blocked_behind(p, tmp_path, monkeypatch):
 
     sent_back_run(p, tmp_path)
     card = p["card"]
-    events.open_wait(runs.run_dir(card), adhoc.as_link(run(p)), "Muster is stuck on the merge conflicts of x.",
-                     f"{card}:conflicts:x")  # as conflicts.tell opens it: no move
-    other = runs.wait_card(runs.run_dir(card))
+    events.open_wait(adhoc.as_link(run(p)), "Muster is stuck on the merge conflicts of x.",
+                     f"{card}:conflicts:x", "conflicts")  # as conflicts.tell opens it: no move
+    other = adhoc.wait_copy(card)
     (Path(run(p)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
     stop_hook(p, monkeypatch)
     [req] = adhoc.blocked_questions(card, "open")
-    assert run(p)["pipeline"] and other and runs.wait_card(runs.run_dir(card)) == other and state_of(card) == "asking"
+    assert run(p)["pipeline"] and other and adhoc.wait_copy(card) == other and state_of(card) == "asking"
     assert "I cannot edit the pull request body" in req["questions"][0]["text"]
     return other, req
 
@@ -756,7 +756,7 @@ def test_a_finished_pipelines_blocked_coder_asks_and_a_typed_answer_resumes_it(s
     answer_note(req, "Leave the body")
     runs.flush()
     assert typed == [(run(ship)["pane"], "Leave the body")] and state_of(card) == "revising"
-    assert states.stored(card)["name"] == "revising" and runs.wait_card(runs.run_dir(card)) is None
+    assert states.stored(card)["name"] == "revising" and decisions.wait(card) is None
     assert decisions.load(req["id"])["status"] == "done"
 
 
@@ -779,7 +779,7 @@ def test_a_prompt_in_the_pane_answers_a_finished_pipelines_blocked_coder(ship, t
     prompt_hook(ship, monkeypatch)  # its hook ends the question, and saves the prompt
     runs.flush()  # not runs.drain: the flush looks at the question before it delivers the prompt
     assert state_of(card) == "revising" and states.stored(card)["name"] == "revising"
-    assert runs.wait_card(runs.run_dir(card)) is None and ship["board"]["cards"][other] == "archived"
+    assert decisions.wait(card) is None and ship["board"]["cards"][other] == "archived"
     runs.flush()
     assert decisions.load(req["id"])["status"] == "stale" and state_of(card) == "revising"
     assert "blocked_request" not in run(ship)
