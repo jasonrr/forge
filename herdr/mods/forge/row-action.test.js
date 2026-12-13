@@ -4,6 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rowAction, STEP_KINDS } from "./model.js";
+import { actOf, WEB_STEPS } from "../../../home/server.js";
 
 const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
@@ -67,4 +68,18 @@ test("rowAction says in model.js when it moves to a file of its own", () => {
   const text = readFileSync(new URL("./model.js", import.meta.url), "utf8");
   assert.match(text, /ponytail: a row's action \(rowAction, its step kinds\) lives in model\.js/);
   assert.match(text, /candidate for a file of its own\. Move it out when/);
+});
+
+test("the walk, web Home: actOf maps each row to its link, its post or nothing", () => {
+  for (const c of CASES) {
+    assert.deepEqual(actOf(c.lane, c.row, { here, up: true }), c.web, c.name);
+    assert.equal(actOf(c.lane, c.row, { here, up: false }), null, c.name + ", with no multiplexer");
+  }
+  const at = (name) => CASES.find((x) => x.name === name);
+  const again = (c, key) => actOf(c.lane, c.row, { here, up: true, started: (k) => k === key });
+  assert.deepEqual(again(at("a track with no agent"), "track:/w/x"), { label: "Started", done: true }); // a tap is remembered by the track's worktree
+  assert.deepEqual(again(at("an issue of the backlog"), "issue:/r/forge#7"), { label: "Started", done: true });
+  assert.deepEqual(again(at("a draft"), "draft:/r/forge:ring"), { label: "Started", done: true });
+  assert.deepEqual(Object.keys(WEB_STEPS).sort(), [...STEP_KINDS].sort()); // web Home names every kind: a link, a post, or nothing
+  assert.ok(Object.values(WEB_STEPS).every((how) => ["link", "post", "none"].includes(how)));
 });

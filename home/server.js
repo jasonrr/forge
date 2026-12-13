@@ -4,8 +4,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { createLoader, GH_TTL, CLAUDE, MUSTER } from "../herdr/mods/forge/load.js";
 import { nodeAdapter } from "./adapter.js";
 import { esc, link, post, homePage, confirmPage, askUnder, startPage, backlogPage, matchQ, trackPage, TABS } from "./page.js";
-import { archivable, nextStep, draftStep, designStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
-  MODES, WAYS, REFUSED, musterErrors, pausedBranch, withLabels, slugify } from "../herdr/mods/forge/model.js";
+import { archivable, rowAction, draftStep, ownsTree, pickAgent, kindFor, canStartRun, wayOf, modeFor,
+  MODES, WAYS, REFUSED, musterErrors, withLabels, slugify } from "../herdr/mods/forge/model.js";
 
 // The lock (docs/decisions/2026-12-06-web-home.md). Each control, and the threat it stops:
 // - both ports listen on 127.0.0.1 only (serve). Threat: anyone on the local network taps Release now.
@@ -27,22 +27,22 @@ export function gate(req, { tailnet, allow, origins, names }) {
 // tapKey: what a tap on a row is remembered by. A track's is its worktree, never the row's key, which changes when an engine run for its branch appears.
 const tapKey = (row) => (row.item.path ? `track:${row.item.path}` : row.key);
 
-// A row's step on the page (native Home's homeView act, without what only shows a Herdr window): null, a link, a post to /next, or "Started".
-// A run that owns its worktree gets none: a second agent must never start in the engine's worktree.
+// How web Home does each step kind of a row (model.js rowAction, STEP_KINDS): a link to the Start form, a post to /next, or nothing for what only shows a
+// Herdr window. herdr/mods/forge/row-action.test.js fails when a kind has no entry here.
+export const WEB_STEPS = { issue: "link", draft: "link", design: "post", remove: "post", agent: "post", tab: "none", focus: "none" };
+// A row's step on the page: null, a link, a post to /next, or "Started". What the row offers is model.js rowAction; this only maps it.
+// No multiplexer (up is false): no step. A row with open requests shows its Answer form, and no step.
 export function actOf(lane, row, { here, up, started = () => false }) {
-  const it = row.item;
+  const a = rowAction(lane, row, here), s = a.step;
+  if (!up || a.ask === "answer" || !s) return null;
   const once = (key, v, what) => (started(key, what) ? { label: "Started", done: true } : v);
-  // step: the label shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
-  const step = (label) => once(tapKey(row), { label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: label } }, label);
-  if (lane.key === "backlog") return up ? once(`issue:${here.root}#${row.issue.number}`, { label: pausedBranch(row.issue) !== null ? "Resume" : "Start", href: `/start?repo=${encodeURIComponent(here.root)}&issue=${row.issue.number}` }) : null;
-  if (row.requests?.length) return null;
-  if (it.needed) return up && it.root ? step(designStep(it).label) : null;
-  if (lane.key === "planned") return up && it.root ? once(`issue:${it.root}#${it.issue.number}`, { label: it.paused ? "Resume" : "Start", href: `/start?repo=${encodeURIComponent(it.root)}&issue=${it.issue.number}` }) : null;
-  if (it.draft) return up ? once(`draft:${it.root}:${it.slug}`, { label: draftStep(it).label, href: `/start?repo=${encodeURIComponent(it.root)}&draft=${encodeURIComponent(it.slug)}` }) : null;
-  if (it.run && (!it.path || ownsTree(it.run, it.merged))) return null;
-  if (!it.path) return null;
-  const s = nextStep(it);
-  return (s.kind === "remove" || s.kind === "agent") && up ? step(s.label) : null;
+  const how = WEB_STEPS[s.kind];
+  if (how === "link") return s.kind === "issue" ? once(`issue:${s.root}#${s.issue}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&issue=${s.issue}` })
+    : once(`draft:${s.root}:${s.slug}`, { label: s.label, href: `/start?repo=${encodeURIComponent(s.root)}&draft=${encodeURIComponent(s.slug)}` });
+  if (how !== "post") return null;
+  // label: the one shown; branch: the one the row's worktree is on. Both are sent back only as a check (POST /next acts when they still hold), never as what runs.
+  const it = row.item;
+  return once(tapKey(row), { label: s.label, post: "/next", fields: { key: row.key, repo: here?.root ?? "", ...(it.path ? { branch: it.branch } : {}), step: s.label } }, s.label);
 }
 
 export function createApp({ core, A, auto = true, script }) {
@@ -74,7 +74,7 @@ export function createApp({ core, A, auto = true, script }) {
   const actions = (here, extra = {}) => (lane, row) => {
     const a = actOf(lane, row, { here, up: A.up(), started });
     const step = !a ? "" : a.done ? "Started" : a.href ? link(a.href, a.label, "btn") : post(a.post, { ...a.fields, ...extra }, a.label);
-    return step + (row.run && archivable(row.item?.run, row.item?.requests ?? []) ? post("/archive", { card: row.run.card, repo: here?.root ?? "", ...extra }, "Archive") : "");
+    return step + (rowAction(lane, row, here).archive ? post("/archive", { card: row.item.run.card, repo: here?.root ?? "", ...extra }, "Archive") : "");
   };
   // The row of the track in this worktree, or null. path comes from an address or a form: it is only compared with the server's own rows, never opened.
   const trackOf = (here, path) => {
@@ -207,13 +207,9 @@ export function createApp({ core, A, auto = true, script }) {
       if (no) return gone(no);
       const other = it.path ? await moved(it, form.get("branch") ?? "") : null;
       if (other) return gone(other);
-      let folder, p;
-      if (it.needed) { folder = it.root; p = core.openAgent(it.root, designStep(it).task, { on: null }); }
-      else {
-        const s = nextStep(it);
-        if (s.kind === "remove") { folder = it.root; p = core.openAgent(it.root, s.task, { on: null, track: it }); }
-        else { folder = s.path; p = core.openAgent(s.path, s.task, { on: null, track: it }); }
-      }
+      const s = rowAction(lane, row, here).step; // the step actOf drew a post for: design, remove or agent
+      const folder = s.kind === "agent" ? s.path : it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
+      const p = core.openAgent(folder, s.task, { on: null, ...(s.kind === "design" ? {} : { track: it }) });
       try {
         tapped(tapKey(row), now.label, await p);
         said = startedText(folder);

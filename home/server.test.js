@@ -240,3 +240,10 @@ test("web Home runs no engine action by itself: an answer, a Reply and an archiv
   assert.doesNotMatch(text, /answerArgv|replyArgv|archiveArgv|musterCmd|confirmOf|isMerge|createHash/);
   for (const re of [/core\.answer\(/, /core\.reply\(/, /core\.archive\(/]) assert.match(text, re);
 });
+
+test("web Home keeps no rule of its own for a row's step: actOf and POST /next map model.js rowAction", () => {
+  const text = readFileSync(new URL("./server.js", import.meta.url), "utf8");
+  assert.doesNotMatch(text, /nextStep\(|designStep\(/);
+  assert.match(text, /rowAction\(/);
+  assert.equal((text.match(/ownsTree\(/g) ?? []).length, 1); // only pausable, until Pause moves to the loader core (pull request 3 of the design)
+});
