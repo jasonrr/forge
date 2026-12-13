@@ -135,8 +135,8 @@ WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the hum
 def notice(run_card, key, title, line):
     """Tell the human one thing that needs no answer: a small card, completed with the line, as
     decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
-    Unlike rereview it pings the human too: no status message said this, and the coordinator is woken to say it in one
-    sentence. True once the board has the card: a caller that must tell the human tries again on its next pass when it
+    Unlike rereview it is for the human too: no status message said this, and the coordinator agent says it in one
+    sentence when it polls. True once the board has the card: a caller that must tell the human tries again on its next pass when it
     is False."""
     try:
         cards.post(cards.TELL_AND_WAKE, run_card, f"notice:{run_card}:{key}", title,

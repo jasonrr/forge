@@ -298,7 +298,7 @@ def rereview(run_card, run=None, again=False):
 
 
 def review_card(run_card, run, url, head, cycle, why, again=False):
-    """The card that wakes the coordinator to review a finished run's new head; the build requests for older ones end,
+    """The card that tells the coordinator agent, when it polls, to review a finished run's new head; the build requests for older ones end,
     and so do the review cards of older ones. Its idempotency key holds the head, so a repeat makes nothing new. again: a
     head already reviewed, reviewed once more: the key holds the review cycle too, else the first review's card is found
     and none is made. LaunchError when the run's move was saved and not finished: the next flush finishes it."""

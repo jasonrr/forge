@@ -92,7 +92,7 @@ export function createApp({ core, A, auto = true, script }) {
     await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
     return hereOf(query);
   };
-  const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it from your chat channel, or at the multiplexer.`, bad: false });
+  const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it there.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;

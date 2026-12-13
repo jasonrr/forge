@@ -71,7 +71,7 @@ GitHub issue. Tell your coordinator agent what you want and in which repository:
 > Start a muster run in ~/Code/app: add a `--json` flag to `app export`. Keep the text output as it is.
 
 The coordinator agent writes your request into a brief and launches the run. A new branch (`feat/…`,
-`fix/…`, `chore/…` or `deps/…`), worktree and pane open, and it tells you the run's card id. Questions
+`fix/…`, `chore/…` or `deps/…`), worktree and pane open, and the coordinator agent tells you the run's card id. Questions
 and permission prompts arrive as for any run.
 
 A request that starts a run needs something written: a plan, an approved design, a bug report, or a brief with `--role coder --verify <command>` or `--role debugger`. A brief with no `--role` is refused. You review one pull request into the

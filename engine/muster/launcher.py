@@ -35,7 +35,7 @@ def pane_env():
 
 
 def setup_trouble(step, error):
-    """A launch failure's block reason: kind capability, so the ping says "Setup trouble", not a decision."""
+    """A launch failure's block reason: kind capability, so the request says "Setup trouble", not a decision."""
     return (f"The coding agent did not start (the {step} step failed). This is setup trouble, not a product "
             f"decision.\nDetails: {' '.join(str(error).split()) or type(error).__name__}")
 

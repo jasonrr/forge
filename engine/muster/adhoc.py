@@ -1,6 +1,5 @@
 """adhoc: the ad-hoc route. An ad-hoc herdr coding run gets a run card before it launches. Its waits, its
-session end and a turn end with a finished pull request become verified kanban events that ping the
-human and wake the agent.
+session end and a turn end with a finished pull request become verified kanban events on the board.
 
   launch --cwd <clone> --branch <type>/<name> --title <t> --brief <file> --role coder|debugger [--verify <command>] [--base <branch>] [--model m] [--agent claude|codex|pi|omp]
       [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
@@ -136,7 +135,7 @@ def completion(pr):
     merged = pr["state"] == "MERGED"
     # One line (the board keeps a completion's first summary line only), stating only what gh said.
     # Provenance stays on the card's links comment and in run.json.
-    # No ping for an open one: the status message says the review started (as adhoc.complete).
+    # An open one needs nothing more: the status message says the review started (as adhoc.complete).
     args = {"status": "done", "text": f"Merged: {pr['url']} (not checked live)" if merged else progress.opened(pr["url"]),
             "wake": not merged, "event": "complete"}
     if merged:  # merged is no longer waiting for a review
@@ -740,7 +739,7 @@ def finish(run):
 
 def report_completion(result):
     """The args and effects of a run that ends in a report, not a pull request: the card completes with the report's
-    path, and pings."""
+    path."""
     return ({"status": "done", "event": "complete", "text": f"Root cause written: {result['report']} "
                                                             f"(the agent wrote repro.sh: read it before you run it)"},
             ["set_card", "close_wait"])
@@ -806,7 +805,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
     mode: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
     tasks, lands: a plan's tasks with no plan file, on the pull request in lands; only conflicts.notice passes them.
-    Raises LaunchError. After the card exists, a failed step blocks it, which pings the human and wakes the agent.
+    Raises LaunchError. After the card exists, a failed step blocks it, and the run shows as blocked in Home and in `muster status --json`.
     """
     if not (role or plan or design or tasks or bug is not None):  # tasks: conflicts.notice starts its fix run with them
         raise core.LaunchError("--brief needs --role coder or --role debugger: muster starts no run without a role")

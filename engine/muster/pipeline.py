@@ -2011,7 +2011,7 @@ def page(run, state):
     with contextlib.suppress(FileNotFoundError):
         if decisions.load(state["request"]).get("holder"):
             return  # the orchestrator holds it
-    try:  # bridged: when muster shows the question itself, the wait card pings no one a second time
+    try:  # bridged: when muster shows the question itself, the wait card is not a second notice of it
         events.open_wait(adhoc.as_link(run), wait_detail(run, state), f"{card}:pipeline:{state['request']}", "step",
                          bridged=True)
     except runs.ERRORS as error:  # the request is saved and stands

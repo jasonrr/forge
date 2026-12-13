@@ -114,7 +114,7 @@ def pending(card):
 
 
 def owned(card):
-    """Saved events that still own the run: all but a design wake, which retries on its own and holds nothing up."""
+    """Saved events that still own the run: all but a design card, which retries on its own and holds nothing up."""
     return [p for p in pending(card) if not p.name.endswith("-design.json")]
 
 

@@ -55,7 +55,7 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
   quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
 - Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
   needed" row, listed from its record until the label is removed, the issue closes or a run takes the issue (archiving
-  its cue card does not end it), and a cue card (key `design-needed:<card>`) that wakes the coordinator, which tells you.
+  its cue card does not end it), and a cue card (key `design-needed:<card>`). The row shows in `muster status --json`, and the coordinator tells you when it polls.
   Write the design with the coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
 - When the configured agent kind cannot be shut in on the multiplexer (see [roles](setup.md#roles)), nothing starts.
   Muster records the issue in `<intake dir>/<card>/start-needed.json` and the issue gets a "start needed" row: kind
@@ -98,9 +98,9 @@ The coordinator agent's `coordinate` skill writes your request to a brief file a
 - **Completion:** the agent does not report it. Each time its turn ends, Muster checks GitHub. The run
   is finished when exactly one open or merged, non-draft pull request goes from the branch
   (never a fork's branch of the same name) into the base, its head is the worktree's HEAD, and no tracked
-  file has uncommitted changes. If the agent sits idle for 10 minutes without that, a wait card tells you.
-  That card closes when its pull request closes. If you reopen the pull request and the agent is still idle, a new
-  card tells you within about 10 minutes.
+  file has uncommitted changes. If the agent sits idle for 10 minutes without that, the run shows as waiting for you in Home, web Home and `muster status --json`.
+  That wait closes when its pull request closes. If you reopen the pull request and the agent is still idle, the run
+  shows as waiting again within about 10 minutes.
 
 #### Roles
 
@@ -258,7 +258,7 @@ Each flush checks every Sandboxed run against the table of run states in `engine
 
 ### Questions and permission prompts
 
-A Claude Code agent asks with its AskUserQuestion tool, because a plain-text question pings no one. A Codex, pi or omp
+A Claude Code agent asks with its AskUserQuestion tool, because a plain-text question never reaches the list of requests. A Codex, pi or omp
 agent has no dialog muster can answer, so it asks by running `hook notification` with the question as a here-document.
 Each pane's hooks call `muster hook`: Claude Code's settings file, Codex's `-c hooks.…` flags, or the extension
 that pi and omp load. When a dialog waits for you, Muster opens
@@ -308,7 +308,7 @@ So is a push to an ad-hoc run's branch from another checkout: once the agent is 
 worktree forward to the pushed commit. It does not follow a branch whose history was rewritten (a force push), and it
 does not overwrite an uncommitted change or an ignored file: it logs the reason and leaves the worktree as it is.
 An agent of an ad-hoc run that stays stopped for 10 minutes before its revision is finished is prompted once, with the
-reason. If it stops for another 10 minutes, a wait card tells you.
+reason. If it stops for another 10 minutes, the run shows as waiting for you in Home, web Home and `muster status --json`.
 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
 
@@ -317,7 +317,7 @@ asked. The flush looks at each such pull request every 5 minutes. It starts a ne
 a shut-in coder resolves the merge and a shut-in reviewer reads the resolution. The repository's `role_prepare` command
 runs on the base's files there, not on the conflicted ones. The check is the finished run's own, plus no conflict marker
 left; a run with no check command gets only the marker check. After the review, muster pushes one merge commit to the pull
-request, tells you that it can merge again, and has it reviewed as after any revision. It never merges the pull request
+request, shows that it can merge again, and has it reviewed as after any revision. It never merges the pull request
 into its base.
 
 The finished run's own worktree is not touched. Muster waits while its agent works, while a send-back is under way, and

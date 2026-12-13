@@ -211,7 +211,7 @@ def land(run, state):
     except core.LaunchError as error:  # the finished run's lock is busy: the next flush lands again, an up-to-date push
         runs.log(f"{run['card']} conflicts: no review card yet: {error}")
         return
-    # The review card only wakes an agent. This one only pings the human, who may have no agent there.
+    # The review card is for the coordinator agent. This one is for the human, who may have no agent there.
     pr = progress.pr_name(lands["pr"])
     cards.post(
         cards.TELL, lands["card"], f"landed:{lands['card']}:{state['merge']}",

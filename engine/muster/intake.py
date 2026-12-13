@@ -350,8 +350,8 @@ def start_bug_run(repo, issue, card, event=None):
 
 
 def need_design(repo, issue, card, event):
-    """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it, and wake the
-    coordinator with a card of its own, as events.review does for a design version. Safe to repeat."""
+    """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it, and give the
+    coordinator a card of its own, as events.review does for a design version. Safe to repeat."""
     from . import runs
 
     number, short, directory = issue["number"], config.repos()[repo][1], core.intake_dir() / card
