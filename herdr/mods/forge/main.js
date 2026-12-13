@@ -255,8 +255,8 @@ export default class Forge extends View {
   // --- actions: every write is an agent's or the person's, never the panel's bookkeeping ---
   // open: the key under which a block is open. ids: the requests that block draws. said: the last printed line (askSaid). typing: whose field has the keyboard (keysBack), or false.
   // spare, dropped: see makeFields.
-  initAsk() { this.ask = { open: null, card: null, on: null, ids: [], notes: {}, spare: {}, dropped: [], reply: null, picks: {}, busy: null, said: null, confirm: null, asked: null, typing: false }; }
-  // Closes the open block. The printed line (said) and a running command (busy) stay: neither belongs to the block.
+  initAsk() { this.ask = { open: null, card: null, on: null, ids: [], notes: {}, spare: {}, dropped: [], reply: null, picks: {}, busy: new Set(), said: null, confirm: null, asked: null, typing: false }; }
+  // Closes the open block. The printed line (said) and the running commands (busy: request ids and run cards) stay: neither belongs to the block.
   closeAsk() {
     this.ask.dropped.push(...Object.values(this.ask.notes), ...Object.values(this.ask.spare).map((f) => f.s));
     Object.assign(this.ask, { open: null, card: null, ids: [], notes: {}, spare: {}, reply: null, picks: {}, confirm: null, asked: null, typing: false });
@@ -322,20 +322,20 @@ export default class Forge extends View {
   // Runs one Reply (`muster reply`); its printed line stays with the run (askSaid). The field is emptied after a send that worked.
   async sendReply(run, on, text, cx) {
     const field = this.ask.notes.reply, say = (t, bad) => { this.ask.said = { id: null, card: run.card, text: t, bad }; };
-    if (this.ask.busy === run.card) return; // a second tap before the spinner is drawn
-    this.ask.busy = run.card; cx.notify();
+    if (this.ask.busy.has(run.card)) return; // a second tap before the spinner is drawn
+    this.ask.busy.add(run.card); cx.notify();
     try {
       const r = await this.core.reply(run.card, text, { on, call: callOf(cx) });
       if (r.refused) say(r.refused, true);
       else { say(r.done.text, r.done.bad); if (!r.done.bad && field && this.ask.notes.reply === field) field.set_value(""); } // another run's Reply field may be open by now
     } catch (e) { say(`The reply could not be sent: ${e?.message ?? e}`, true); }
-    finally { this.keysBack(run.card); if (this.ask.busy === run.card) this.ask.busy = null; cx.notify(); } // the busy spinner replaces the focused field without a blur: give the keys back
+    finally { this.keysBack(run.card); this.ask.busy.delete(run.card); cx.notify(); } // the busy spinner replaces the focused field without a blur: give the keys back
   }
   // The Reply line under an open row: the field and Send, or a spinner while it sends.
   replyBlock(run, on) {
     const k = tokens(), s = this.ask.notes.reply, box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none();
     if (!s) return null;
-    if (this.ask.busy === run.card) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
+    if (this.ask.busy.has(run.card)) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
     return box.child(h_flex().gap(6).items_center().child(Field(s)).child(Button("reply-send", { label: "Send", size: "sm", onClick: (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendReply(run, on, s.value(), cx)); } })));
   }
   // Runs one answer. What the engine printed is kept with the request's id and its
@@ -343,15 +343,16 @@ export default class Forge extends View {
   // confirmed: the token of the confirm the person said yes to (ask.asked.token), or null for a first tap.
   async sendAnswer(q, on, input, cx, confirmed = null) {
     const say = (text, bad) => { this.ask.said = { id: q.id, card: q.run_card, text, bad }; };
-    if (this.ask.busy === q.id) return; // a second tap before the spinner is drawn
-    this.ask.busy = q.id; cx.notify();
+    const unask = () => { if (this.ask.confirm === q.id) { this.ask.confirm = null; this.ask.asked = null; } }; // another request's confirm may be open by now
+    if (this.ask.busy.has(q.id)) return; // a second tap before the spinner is drawn
+    this.ask.busy.add(q.id); cx.notify();
     try {
       const r = await this.core.answer(q.id, input, { on, call: callOf(cx), confirmed });
       if (r.confirm) { this.ask.confirm = q.id; this.ask.asked = r.confirm; return; } // ask first, or ask again: the request changed since the confirm was drawn
-      this.ask.confirm = null; this.ask.asked = null;
+      unask();
       if (r.refused) say(r.refused, true); else say(r.done.text, r.done.bad);
-    } catch (e) { this.ask.confirm = null; this.ask.asked = null; say(`The answer could not be sent: ${e?.message ?? e}`, true); } // never draw an old token again
-    finally { this.keysBack(q.id); if (this.ask.busy === q.id) this.ask.busy = null; cx.notify(); } // the focused note field may vanish with the answered request without a blur: give the keys back
+    } catch (e) { unask(); say(`The answer could not be sent: ${e?.message ?? e}`, true); } // never draw an old token again
+    finally { this.keysBack(q.id); this.ask.busy.delete(q.id); cx.notify(); } // the focused note field may vanish with the answered request without a blur: give the keys back
   }
   // Archive button: the first tap arms that run (10 s), the second runs `muster archive <card>` and rereads status. A failure shows in Home's warnings.
   async archive(run, on, cx) {
@@ -372,7 +373,7 @@ export default class Forge extends View {
     const send = (input) => (_e, cx) => { cx.stop_propagation(); cx.spawn((cx) => this.sendAnswer(q, on, input(), cx)); };
     const note = this.ask.notes[q.id], id = (s) => `rq-${q.id}-${s}`;
     const write = () => Button(id("write"), { label: "Write a note", size: "sm", variant: "ghost", onClick: (_e, cx) => { cx.stop_propagation(); this.makeFields([q]); cx.notify(); } }); // no spare field was left for it (holdRequests)
-    if (this.ask.busy === q.id) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
+    if (this.ask.busy.has(q.id)) return box.child(h_flex().gap(6).items_center().text_size(TEXT.sm).text_color(k.mutedFg).child(Spinner({ size: 14, color: k.working })).child("Sending…"));
     if (q.kind === "permission") {
       if (q.card?.command) box.child(Mono(q.card.command));
       if (q.card?.why) box.child(div().text_size(TEXT.sm).child(q.card.why));

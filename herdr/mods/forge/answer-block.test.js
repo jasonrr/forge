@@ -2,7 +2,7 @@
 // Design: docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { herdr, cx, runRow, question, find, home, FIELD, REPLY } from "./fake-herdr.js";
+import { herdr, cx, runRow, question, find, home, FIELD, REPLY, walk } from "./fake-herdr.js";
 
 const LINE = "PRINTED LINE";
 const one = (...ids) => ({ runs: [runRow("t_1")], requests: ids.map((id) => question(id, "t_1")) });
@@ -135,5 +135,15 @@ test("two taps before the block is drawn again send one answer, and one Reply", 
   const q = v.q("q1"), pick = { picks: [q.choices[0][0]] };
   await Promise.all([v.h.sendAnswer(q, null, pick, cx), v.h.sendAnswer(q, null, pick, cx)]); assert.equal(seen.length, 1);
   await Promise.all([v.h.sendReply({ card: "t_1" }, null, "go", cx), v.h.sendReply({ card: "t_1" }, null, "go", cx)]); assert.equal(seen.length, 2);
-  assert.equal(v.h.ask.busy, null);
+  assert.equal(v.h.ask.busy.size, 0);
+});
+
+test("a tap on one request frees no other that still sends, and an answer that ends closes only its own confirm", async () => {
+  const v = home({ runs: [runRow("t_1", { base: "main" })], requests: [question("q1", "t_1"), mergeReq("passed")] }); v.draw(); v.open("t_1"); v.draw();
+  let end; const seen = []; herdr.exec = (_cmd, args) => { seen.push(args[2]); return new Promise((r) => { end = () => r({ code: 0, stdout: LINE, stderr: "" }); }); };
+  const q = v.q("q1"), pick = { picks: [q.choices[0][0]] }, first = v.h.sendAnswer(q, null, pick, cx);
+  find(v.h.requestBlock(v.q("b1"), null), "rq-b1-0-0").click({}, cx); await tick(); // only asks
+  assert.equal(v.h.ask.confirm, "b1"); assert.ok(walk(v.h.requestBlock(q, null)).includes("Sending…"));
+  await v.h.sendAnswer(q, null, pick, cx); assert.deepEqual(seen, ["q1"]);
+  end(); await first; assert.equal(v.h.ask.confirm, "b1"); assert.equal(v.h.ask.busy.size, 0);
 });
