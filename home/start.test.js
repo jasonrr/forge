@@ -164,6 +164,16 @@ test("POST /next refuses when the row now shows another step", async () => {
   assert.equal(f.opened.length, 0);
 });
 
+test("Remove worktree starts its agent on haiku; another step names no model", async () => {
+  const { f, app } = setup();
+  await app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Start" }));
+  assert.deepEqual(f.opened[0].argv, ["claude"]);
+  const g = setup(), at = new Date().toISOString();
+  g.f.core.repos[0].data.prs = [{ number: 5, title: "X", url: "https://github.com/o/forge/pull/5", state: "MERGED", isDraft: false, headRefName: "feat/x", mergedAt: at, updatedAt: at, body: "" }];
+  await g.app(POST("/next", { key: "t::/w/feat-x", repo: "/r/forge", branch: "feat/x", step: "Remove worktree" }));
+  assert.deepEqual(g.f.opened[0].argv, ["claude", "--model", "haiku"]); assert.equal(g.f.opened[0].folder, "/r/forge");
+});
+
 // #351: a From-scratch start is guarded for one minute by its title, as an issue or a draft start is.
 test("two From-scratch starts with the same title start one worktree", async () => {
   const { f, app } = setup({}, gitOk);

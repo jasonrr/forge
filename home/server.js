@@ -209,7 +209,7 @@ export function createApp({ core, A, auto = true, script }) {
       if (other) return gone(other);
       const s = rowAction(lane, row, here).step; // the step actOf drew a post for: design, remove or agent
       const folder = s.kind === "agent" ? s.path : it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
-      const p = core.openAgent(folder, s.task, { on: null, ...(s.kind === "design" ? {} : { track: it }) });
+      const p = core.openAgent(folder, s.task, { on: null, model: s.model, script, ...(s.kind === "design" ? {} : { track: it }) });
       try {
         tapped(tapKey(row), now.label, await p);
         said = startedText(folder);

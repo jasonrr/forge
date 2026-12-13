@@ -953,3 +953,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A task says "run the test: it fails", and the coder filters the output with a grep that matches nothing → three of four coders never saw the failure and went on; the dispatcher puts the old code file back for one run (`git show <commit>:<file>`), sees the new tests fail, and restores it before the review starts.
 - A change that must keep behavior, with the old code still in git → run the old and the new file side by side on made-up rows and compare the calls of each tap, not only the labels; limit the rows to shapes that `homeGroups` can make, or impossible mixes hide the result in noise.
+
+## remove-worktree-haiku (PR #576, 2026-12-13)
+
+- A plan edits flags in a program's `run` by the agent's key alone → the `run` can be a wrapper (`ollama launch claude --model x`, `python3 -m wrapper`) whose flags mean something else; check that the first word is the program itself before you add or remove a flag.
