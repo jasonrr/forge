@@ -439,10 +439,11 @@ export default class Forge extends View {
     const open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === "Forge");
     if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: "Forge", mod: "forge", props: { view: "home" } });
   }
-  // A track's pane as a tab of its own in the shown space. One tab per track: a second tap selects the open one, by its name, as openHome does.
+  // A track's pane as a tab of its own in the shown space. A second tap selects the open one, by the end of its name: the machine and the worktree's path,
+  // because a branch name is not one track (two repositories, a detached worktree). Only in the shown space: another machine's tabs can have the same path.
   showTrack(it) {
-    const name = [it.on, it.repo, it.branch].filter(Boolean).join(" · "), open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === name);
-    if (open) run("tab.select", { id: open.id }); else run("tab.new", { name, mod: "forge", props: { view: "track", track: it.path, root: it.root, on: it.on ?? null } });
+    const end = ` · ${it.on ? `${it.on}:` : ""}${it.path}`, open = (spaces().find((s) => s.active)?.tabs ?? []).find((tb) => tb.named && tb.name.endsWith(end));
+    if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: it.branch + end, mod: "forge", props: { view: "track", track: it.path, root: it.root, on: it.on ?? null } });
   }
   openStart(issue, root = this.root, on = this.on, draft = null) { openOverlay({ mod: "forge", props: { view: "start", root, on, issue, draft }, kind: "dialog", width: OVERLAY, height: OVERLAY }); }
   // A run's tab: its agent when one is on it, else the pane sitting in its worktree, else nothing. Home's rows and a sandboxed run's track pane share it.
@@ -525,7 +526,7 @@ export default class Forge extends View {
       .on_click((_e, cx) => { cx.stop_propagation(); this.menu = null; this.keys?.focus(); cx.notify(); go(cx, a); });
     const menu = v_flex().p(4).min_w(160).rounded(RADIUS.md).border_1().border_color(k.border).bg(k.popover).text_size(TEXT.sm).text_color(k.foreground).children(list.map(item));
     return [div().id(`${id}-w`).flex_none()
-      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row jumps to its space)
+      .on_mouse_down("left", (_e, cx) => cx.stop_propagation()).on_click((_e, cx) => cx.stop_propagation()) // a press here is not a press on the row behind it (a Home row opens its track)
       .child(Popover.new(id).anchor("top_right").open(this.menu === id).on_open_change((open, cx) => { this.menu = open ? id : this.menu === id ? null : this.menu; if (!open) this.keys?.focus(); cx.notify(); }) // top_right: every ▾ sits at the right end of its row, so the menu grows leftward (top_left ran off the pane's right edge, seen live). Closing clears only its own id: a press on another ▾ may report that one's open first. The Popover took the keyboard on open and does not hand it back to Home's handle (seen live: every key dead until a click on the row), so a close returns it (this.keys: Home only)
         .trigger(Button(`${id}-t`, { label: def.key, iconRight: "chevron-down", size: "sm", variant: "ghost", tooltip: "Run with another agent" }))
         .content(menu))];
@@ -578,7 +579,7 @@ export default class Forge extends View {
   homeView() {
     const here = this.hereRepo(), v = this.core.homeLanes(here), now = Date.now();
     const toSpace = (it) => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // the worktree's space, opening one if it has none
-    const jump = (lane, it) => () => (lane.key === "needs" || lane.key === "flight" ? this.showTrack(it) : toSpace(it)); // a tap on a live row opens its track; its Open tab button goes to the agent
+    const toTab = (it) => { const a = lead(it); return { label: "Open tab", go: () => (a ? run("agent.focus", { terminal: a.address }) : toSpace(it)) }; }; // the track's agent, else its space
     const lanes = v.lanes.map((lane) => ({ ...lane, rows: lane.rows.map((row) => {
       const a = rowAction(lane, row, here), it = row.item ?? null; // what the row offers is model.js rowAction; this only maps it
       if (!it) return { ...row, act: this.stepAct(a.step, null, null), jump: null }; // a backlog row has an issue and no item
@@ -586,7 +587,10 @@ export default class Forge extends View {
       const ask = a.ask === "answer" ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) }
         : a.ask === "reply" ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
       const drop = a.archive ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
-      return { ...row, act: ask ?? this.stepAct(a.step, it, tab, () => this.rowNow(row.key)), tab: ask ? tab : null, drop, jump: it.path ? jump(lane, it) : null };
+      const act = ask ?? this.stepAct(a.step, it, tab, () => this.rowNow(row.key)), live = !!it.path && (lane.key === "needs" || lane.key === "flight");
+      const shows = !ask && act && ["tab", "focus"].includes(a.step.kind); // the row's own button goes to the tab already
+      // A tap on a live row opens its track, so each live row also has a button to its tab.
+      return { ...row, act, tab: (ask ? tab : null) ?? (live && !shows ? toTab(it) : null), drop, jump: live ? () => this.showTrack(it) : it.path ? () => toSpace(it) : null };
     }) }));
     return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }
