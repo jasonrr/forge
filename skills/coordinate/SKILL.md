@@ -216,7 +216,7 @@ The muster board (the `board` setting) holds five kinds of card:
   run card, the pull request and the merged head; its block text is the activation handoff (or "Activation unknown",
   when no reviewed handoff matches the merged commit). It stays blocked until activation is recorded (step 4).
 
-The engine reads none of these cards any more except a wait card: read the lists of `muster status --json` and `muster decisions list --json` instead. A cleanup warning is a request of kind `cleanup`. An activation that is not verified is a `blocked` row whose `card` ends in `:activation`. A "design needed" row is read from the row itself.
+The engine reads none of these cards any more: read the lists of `muster status --json` and `muster decisions list --json` instead. A run whose agent waits for the human is a `blocked` row whose `card` is the id of the wait and whose `run_card` is the run; `muster decisions show <card>` says what opened it. A cleanup warning is a request of kind `cleanup`. An activation that is not verified is a `blocked` row whose `card` ends in `:activation`. A "design needed" row is read from the row itself.
 
 Questions and permission prompts reach the human as their own message (Telegram or Slack), with every option as a
 button. The human answers there (a tap, or a reply to that message) or in the pane; muster delivers the

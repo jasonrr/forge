@@ -109,8 +109,11 @@ _Avoid_: ledger card
 **Review card**:
 The sign that a design version or a changed pull request is ready for review.
 
+**Wait**:
+The request that says an agent in a run waits for a person, and what opened it.
+
 **Wait card**:
-The sign that an agent in a run waits for a person.
+The card on the board that copies a wait.
 
 **Notice card**:
 A short message about a run that needs no answer.
