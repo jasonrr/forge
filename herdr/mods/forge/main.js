@@ -1,5 +1,5 @@
 // forge: the dev-loop's work, one track per worktree of the shown repo. Views in one mod, chosen by route() from props():
-// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed, and the agent starts of the last minute (TAPS) (shared()); everything else is derived
+// Home {view:"home"}; track pane {view:"track"} or {track}; backlog {view:"backlog"}; Start ({view:"start"} or the mod.open overlay); and the "moved" notice for an old docked block. Stored state: only the shared gh cache, each machine's agent list, each machine's last run-start status and a run start whose dialog was closed, and the agent starts that still run or ended less than a minute ago (TAPS) (shared()); everything else is derived
 // from git worktrees, the docs on each branch, gh PRs/issues and the multiplexer's agents.
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle, TextView, InputState, Input, TextareaState, Textarea, EditorState, Editor, Popover } from "gpui-base";
