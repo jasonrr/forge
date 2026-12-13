@@ -966,3 +966,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## show-pane-graphics-race (PR #580, 2026-12-13)
 
 - A show pane dies about 0.1 s after it opens ("Unsupported terminal", exit 1) while the tool says "Opened" → a new Herdr terminal answers the kitty graphics question with "no" until a window is attached (measured: "no" at 2 and 55 ms, "OK" at 155 ms; never with no viewer), and terminal-browser asks once at its start. `PIXEL_SKIP_GRAPHICS_CHECK=1` skips the question. This is likely also the phone case under show-pane-remote. A started pane is proven by `hc get <terminal>`, not by the reply of `pane.split`.
+
+## facts-in-fields (PR #586, 2026-12-13)
+
+- A one-time step over saved files caught a file that does not parse (`ValueError`, `TypeError`, `AttributeError`) but not one that parses and lacks a key its own writer needs (`KeyError` in `decisions.save`) → that one file would have stopped the step for every record after it, at every flush. In a loop over saved records, list what the write raises too, and put a record that parses but has no keys in the test.
