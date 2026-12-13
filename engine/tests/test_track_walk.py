@@ -95,8 +95,9 @@ def tap(req):
     return decisions.load(req["id"])
 
 
-def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
+def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys, board_wire):
     config.load_file()
+    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: run() holds none
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
     gh = Gh()

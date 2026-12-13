@@ -30,8 +30,9 @@ def pull(number, state="OPEN", **fields):
 
 
 @pytest.fixture
-def home(standalone_home, tmp_path, monkeypatch):
+def home(standalone_home, tmp_path, monkeypatch, board_wire):
     config.load_file()
+    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: Gh holds none
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     return tmp_path
 

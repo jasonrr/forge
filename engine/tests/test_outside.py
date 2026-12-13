@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import muster.core as core
 import muster.decisions as decisions
 import muster.gateway as gateway
+import muster.inbox as inbox
 import muster.pulls as pulls
 import muster.release as release
 import muster.runs as runs
@@ -17,14 +18,6 @@ from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_state_walk import finished_run, recommend, ship, skipped, stopped, tap  # noqa: F401 - fixtures
-
-
-def test_a_hand_archive_is_the_move_to_gone(br):
-    assert states.stored(br["card"])["name"] == "working"
-    core.kanban("archive", br["card"])
-    flush()
-    state = states.stored(br["card"])
-    assert state["name"] == "gone" and state["next"] is None
 
 
 def test_a_merge_on_github_is_the_move_to_merged(ship, tmp_path):
@@ -96,13 +89,6 @@ def test_a_closed_pull_request_of_a_stopped_run_is_no_problem(stopped, monkeypat
     states.outside(card, states.board())
     assert states.stored(card)["name"] == "stopped"
     assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
-
-
-def test_a_hand_archive_of_a_stopped_run_is_the_move_to_gone(stopped):
-    core.kanban("archive", stopped["card"])
-    flush()
-    state = states.stored(stopped["card"])
-    assert state["name"] == "gone" and state["next"] is None
 
 
 def test_a_refused_tap_then_a_hand_merge_is_not_muster_s_merge(skipped):
@@ -235,8 +221,7 @@ def test_a_tap_on_an_archived_run_does_nothing(ship, tmp_path):
     finished_run(ship)
     req = recommend(ship, tmp_path)
     card = ship["card"]
-    core.kanban("archive", card)
-    flush()
+    assert inbox.archive(SimpleNamespace(card=card)) == 0
     assert states.stored(card)["name"] == "gone"
     decisions.transition(req["id"], ("open", "stale"), "answered", answer={"action": "merge"})
     decisions.execute(req["id"])

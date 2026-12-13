@@ -1,4 +1,3 @@
-import argparse
 import json
 import os
 import sys
@@ -105,17 +104,6 @@ def test_a_builder_pane_cannot_answer(home, capsys, monkeypatch):
     code, _, err = run(capsys, "decisions", "answer", rid, "--choice", "pg")
     assert code == 2 and "pane" in err and decisions.load(rid)["status"] == "open"
     assert run(capsys, "card", "show", "t_x")[0] == 2
-
-
-def test_answer_under_hermes_exits_2_and_records_nothing(home, capsys):
-    rid = question()["id"]
-    config.standalone = False
-    args = argparse.ArgumentParser()
-    cli.setup(args)
-    code = inbox.main(args.parse_args(["decisions", "answer", rid, "--choice", "pg"]))
-    config.standalone = True
-    assert code == 2 and "chat channel" in capsys.readouterr().err
-    assert decisions.load(rid)["status"] == "open"
 
 
 def test_a_bad_id_exits_2(home, capsys):
@@ -281,14 +269,6 @@ def test_card_shows_a_card(home, capsys):
     made = card("k")
     code, out, _ = run(capsys, "card", "show", made["id"], "--json")
     assert code == 0 and json.loads(out)["task"]["id"] == made["id"]
-
-
-def test_card_under_hermes_is_refused(home, capsys):
-    config.standalone = False
-    args = argparse.ArgumentParser()
-    cli.setup(args)
-    assert inbox.card_cmd(args.parse_args(["card", "show", "t_1"])) == 2
-    assert "hermes kanban" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize("standalone", [True, False])
@@ -501,11 +481,12 @@ def test_end_reviews_archives_the_runs_review_cards_but_those_of_one_commit(home
 def test_end_reviews_says_when_the_board_cannot_be_read(monkeypatch):
     import sqlite3
 
-    from muster import cards, hermes_private
+    from muster import cards, files_backend, hermes_private
 
-    def locked(db):
+    def locked(board):
         raise sqlite3.OperationalError("database is locked")
     monkeypatch.setattr(hermes_private, "task_rows", locked)
+    monkeypatch.setattr(files_backend, "cards", locked)
     with pytest.raises(core.CommandError, match="database is locked"):
         cards.end_reviews("t_1")
 

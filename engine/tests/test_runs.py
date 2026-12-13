@@ -18,6 +18,7 @@ import muster.claude as claude
 import muster.config as config
 import muster.core as core
 import muster.events as events
+import muster.files_backend as files_backend
 import muster.hermes_private as hermes_private
 import muster.intake as intake
 import muster.launcher as launcher
@@ -44,7 +45,7 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 def board(tmp_path, monkeypatch):
     """hermes, git, gh and herdr as the run sees them; hermes moves follow tests/test_kanban_contract.py."""
     state = {"cards": {}, "blocks": {}, "keys": {}, "calls": [], "fail": {}, "down": False, "mode": "notify+wake", "modes": {}, "events": {},
-             "seq": 0, "cursor": 0, "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
+             "seq": 0, "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
              "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}}
     monkeypatch.setattr(runs, "last_event", lambda card: state["events"].get(card, 0))
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
@@ -91,11 +92,10 @@ def board(tmp_path, monkeypatch):
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
         if verb == "notify-list":
-            if cards[argv[5]] == "archived" or state.get("no_subs"):
+            if cards[argv[5]] == "archived":
                 return "[]"  # the notifier drops a card's subscriptions on archive
-            return json.dumps([{"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profile": "default", "platform": "telegram",
-                                "delivery_mode": state["modes"].get(argv[5], "notify+wake"),
-                                "last_event_id": state["cursor"], "last_ping_event_id": state["cursor"]}])
+            return json.dumps([{"chat_id": "local", "user_id": "local", "chat_type": "dm", "notifier_profile": "default", "platform": "telegram",
+                                "delivery_mode": state["modes"].get(argv[5], "notify+wake")}])
         if verb == "create":
             key = argv[argv.index("--idempotency-key") + 1]
             card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
@@ -128,13 +128,16 @@ def board(tmp_path, monkeypatch):
         return ""
     monkeypatch.setattr(core, "run", fake_run)
     monkeypatch.setattr(hermes_private, "task_rows", lambda db: board_rows(state))
+    monkeypatch.setattr(files_backend, "cards", lambda name: stored.cards_of(
+        board_rows(state, archived=True), state["comments"], state["bodies"]))
     return state
 
 
-def board_rows(state):
-    """hermes_private.task_rows over the fake board: (id, title, status, key, block kind) of each card not archived."""
+def board_rows(state, archived=False):
+    """The fake board's cards as (id, title, status, key, block kind): those not archived (hermes_private.task_rows), or
+    all of them (files_backend.cards)."""
     keys = {card: key for key, card in state["keys"].items()}
-    return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items() if s != "archived"]
+    return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items() if archived or s != "archived"]
 
 
 def board_database(state, monkeypatch):
@@ -182,19 +185,14 @@ def files(run_dir, box):
     return sorted(p.name for p in (run_dir / box).glob("*.json"))
 
 
-def test_blocked_an_ask_opens_one_subscribed_wait_card_and_waits_for_the_gateway_ack(board, run1, monkeypatch, capsys):
+def test_blocked_an_ask_opens_one_subscribed_wait_card(board, run1, monkeypatch, capsys):
     told(monkeypatch, "notification", message="Claude needs your permission")
     assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
     assert block_text(board, "t_wait1") == "Claude needs your permission"
     assert [c[5] for c in calls(board, "notify-subscribe")] == ["t_wait1"]
     body = calls(board, "create")[0]
     assert "| branch fix/x |" in body[body.index("--body") + 1] and core.PROVENANCE in body[body.index("--body") + 1]
-    assert files(run1, "outbox") == [] and len(files(run1, "sent")) == 1
-    runs.drain(CARD)  # the gateway has not pinged yet
-    assert len(files(run1, "sent")) == 1
-    board["cursor"] = board["seq"]
-    runs.drain(CARD)
-    assert files(run1, "sent") == []
+    assert files(run1, "outbox") == [] and files(run1, "sent") == []
     assert capsys.readouterr().out == ""
 
 
@@ -256,15 +254,6 @@ def test_a_session_end_block_after_a_wake_run_card_pings_again(board, run1, monk
     assert moves(board, CARD) == ["notify+wake", "block"]
 
 
-@pytest.mark.parametrize("mode, cursor, ping, want", [
-    ("wake", 5, 0, True), ("wake", 4, 0, False), ("notify+wake", 5, 0, False), ("notify+wake", 5, 5, True)])
-def test_a_wake_subscription_is_acked_without_a_ping(monkeypatch, mode, cursor, ping, want):
-    monkeypatch.setattr(runs, "last_event", lambda card: 5)
-    monkeypatch.setattr(core, "kanban", lambda *argv: json.dumps(
-        [{"delivery_mode": mode, "last_event_id": cursor, "last_ping_event_id": ping}]))
-    assert runs.acked(CARD) is want
-
-
 def test_duplicate_delivery_completes_once(board, run1, monkeypatch):
     board["prs"] = [PR]
     told(monkeypatch, "stop")
@@ -291,10 +280,7 @@ def test_a_kill_after_the_move_before_the_record_redelivers_without_a_second_mov
     assert board["cards"][CARD] == "done" and len(files(run1, "outbox")) == 1
     runs.drain(CARD)
     assert len(calls(board, "complete")) == 1
-    assert files(run1, "outbox") == [] and len(files(run1, "sent")) == 1  # the completion's ack is still owed
-    board["cursor"] = board["seq"]
-    runs.drain(CARD)
-    assert files(run1, "sent") == []
+    assert files(run1, "outbox") == [] and files(run1, "sent") == []
 
 
 def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
@@ -355,15 +341,6 @@ def test_the_hook_never_raises_or_prints(board, run1, monkeypatch, capsys):
     assert "t_nope hook stop: no run t_nope" in log and "division by zero" in log
 
 
-def test_an_unacked_event_is_logged_once_after_15_minutes(board, run1, monkeypatch):
-    told(monkeypatch, "notification", message="Claude needs your permission")
-    [path] = (run1 / "sent").glob("*.json")
-    path.write_text(json.dumps(json.loads(path.read_text()) | {"moved_at": int(time.time()) - 16 * 60}))
-    runs.drain(CARD)
-    runs.drain(CARD)
-    assert runs.log_path().read_text().count("has not acked card t_wait1 after 15 min") == 1
-
-
 def test_a_held_lock_leaves_the_event_for_the_flush(board, run1, monkeypatch):
     with open(run1 / "lock", "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
@@ -391,9 +368,6 @@ def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(boar
     board.update(agent="idle", prs=[PR])
     runs.flush()
     assert board["cards"][CARD] == "done"
-    assert json.loads((run1 / "run.json").read_text()).get("closed") is None  # its ack is still owed
-    board["cursor"] = board["seq"]
-    runs.flush()
     assert json.loads((run1 / "run.json").read_text())["closed"] is True
     board["calls"].clear()
     runs.flush()
@@ -745,22 +719,11 @@ def test_launch_carries_the_pane_env_and_recover_refreshes_it(board, clone, srt,
         launch(clone)
     env = runs.load("t_wait1")["launch"]["env"]
     assert env == adhoc.role_env("t_wait1") and set(env) > {e for e in launcher.pane_env() if not e.startswith("GH")}
-    monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path / "moved"))
+    moved = [f"MUSTER_HOME={tmp_path / 'moved'}", "MUSTER_PANE=1"]
+    monkeypatch.setattr(launcher, "pane_env", lambda: moved)
     board["world"].start = "ready"
     assert recover("t_wait1") == 0
-    assert "HERMES_KANBAN_HOME=" + str(tmp_path / "moved") in runs.load("t_wait1")["launch"]["env"]
-
-
-@pytest.mark.parametrize("gap", ["no-event-in-the-db", "subscription-gone-on-a-live-card"])
-def test_an_ack_that_cannot_be_read_is_not_an_ack(board, run1, monkeypatch, gap):
-    told(monkeypatch, "notification", message="Claude needs your permission")
-    board["cursor"] = 99
-    if gap == "no-event-in-the-db":
-        board["events"].clear()
-    else:
-        board["no_subs"] = True
-    runs.drain(CARD)
-    assert len(files(run1, "sent")) == 1
+    assert runs.load("t_wait1")["launch"]["env"][:2] == moved
 
 
 def test_a_failed_links_comment_leaves_the_running_pane_unblocked(board, clone, srt):
@@ -1007,7 +970,9 @@ def test_flush_marks_a_run_closed_only_under_its_launch_lock(board, run1):
     """relaunch saves run.json under launch.lock: a flush must not write over a record saved meanwhile."""
     board.update(agent="idle", prs=[PR])
     runs.flush()
-    board["cursor"] = board["seq"]
+    record = json.loads((run1 / "run.json").read_text())
+    assert record.pop("closed") is True
+    core.save_json(run1 / "run.json", record)  # as a flush that died before it closed the run
     with steps.elsewhere(run1):
         runs.flush()
     assert json.loads((run1 / "run.json").read_text()).get("closed") is None
@@ -1070,7 +1035,7 @@ def test_a_revised_pull_request_after_a_send_back_makes_a_ready_for_re_review_ca
     assert revised["modes"]["t_wait1"] == "wake"  # no ping: the status message says the re-review started
     assert revised["cards"][CARD] == "done" and calls(revised, "block") == [] and revised["comments"] == {}
     assert decisions.load(open_build)["status"] == "stale"
-    assert [json.loads(p.read_text())["ack"] for p in runs.sent(CARD)] == ["t_wait1"]
+    assert runs.pending(CARD) == [] and runs.sent(CARD) == []
 
 
 def test_the_same_head_never_notifies_twice(revised, monkeypatch):

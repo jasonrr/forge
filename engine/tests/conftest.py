@@ -29,6 +29,14 @@ os.environ.pop("MUSTER_PANE", None)
 # A stand-in hermes goes at the END of PATH, so a real hermes earlier on PATH still wins.
 os.environ["PATH"] = os.environ.get("PATH", "") + os.pathsep + str(Path(__file__).parent / "bin")
 
+REAL_RUN = core.run
+REAL_KANBAN = core.kanban
+
+# Test modules of Hermes mode (config.standalone False): deleted by Task 2 of the plan
+HERMES_ONLY = ("test_gateway", "test_gateway_readiness", "test_gateway_scans", "test_channel_host", "test_channels",
+               "test_slack", "test_hermes_private", "test_conversation", "test_kanban_contract",
+               "test_operating_profile")
+
 REPO_NAMES = ("radicalcandorai", "radicalcandorwebsite", "RC-Data-Tools", "hermes-rc-engineering-intake")
 
 
@@ -46,8 +54,8 @@ def clone_template(tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
-def sandbox(tmp_path, monkeypatch, clone_template):
-    """No test touches the real lock, the real hermes home, a real gh config or a real clone."""
+def sandbox(tmp_path, monkeypatch, clone_template, request):
+    """No test touches the real lock, the real muster or hermes home, a real gh config or a real clone."""
     # The launching profile's environment (HERMES_PROFILE, HERMES_KANBAN_DB, ...) would outrank the sandbox home.
     for name in [n for n in os.environ if n.startswith("HERMES_")]:
         monkeypatch.delenv(name)
@@ -56,6 +64,13 @@ def sandbox(tmp_path, monkeypatch, clone_template):
     (hermes / ".env").write_text("OTHER=1\nTELEGRAM_HOME_CHANNEL=4242\n")
     monkeypatch.setenv("HERMES_HOME", str(hermes))
     monkeypatch.setenv("HERMES_KANBAN_HOME", str(hermes))
+    home = tmp_path / "muster-home"
+    home.mkdir()
+    monkeypatch.setenv("MUSTER_HOME", str(home))
+    name = request.module.__name__
+    if name.rpartition(".")[2] not in HERMES_ONLY and ".acceptance." not in name:
+        monkeypatch.setattr(config, "standalone", True)
+    monkeypatch.setattr(config, "muster_bin", lambda: "/bin/muster")  # no test names or runs the machine's own muster
     # prepare_env() rewrites PATH; setenv first so pytest restores it afterwards.
     monkeypatch.setenv("PATH", os.environ.get("PATH", ""))
     bot = tmp_path / "gh-bot"
@@ -70,7 +85,24 @@ def sandbox(tmp_path, monkeypatch, clone_template):
         monkeypatch.setitem(config.settings, key, value)
     monkeypatch.setattr(orca, "ROOT", str(tmp_path / "orca-workspaces"))
     monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex-home"))  # never the operator's ~/.codex (codex.mcp_ids)
+    # A mistake here would write test records into the machine's live runs, under ~/.muster/data
+    assert config.home().is_relative_to(tmp_path) and config.data_dir().is_relative_to(tmp_path)
     return tmp_path
+
+
+@pytest.fixture(autouse=True)
+def board_wire(monkeypatch):
+    """A test that fakes core.run gives its board there, as the command line the old board had. core.kanban sends
+    its call to that fake; a test with no fake gets the board on files under its tmp_path. Its value is the real
+    core.kanban, for a test whose fake of core.run holds no board. Part 3 of pull request 3 deletes the board, and this
+    with it."""
+    def kanban(*args, timeout=300):
+        if core.run is REAL_RUN:
+            return REAL_KANBAN(*args, timeout=timeout)
+        return core.run(["hermes", "kanban", "--board", config.settings["board"], *args], timeout=timeout)
+
+    monkeypatch.setattr(core, "kanban", kanban)
+    return REAL_KANBAN
 
 
 @pytest.fixture(autouse=True)
@@ -297,7 +329,6 @@ def standalone_home(sandbox, monkeypatch):
     """A MUSTER_HOME whose config.toml holds the sandbox settings; the flag is off until load_file or standalone()
     turns it on, and is restored afterwards."""
     home = sandbox / "muster-home"
-    home.mkdir()
     monkeypatch.setenv("MUSTER_HOME", str(home))
     monkeypatch.setattr(config, "settings", dict(config.settings))
     monkeypatch.setattr(config, "standalone", False)

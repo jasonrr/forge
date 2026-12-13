@@ -483,7 +483,7 @@ def test_unsaved_unfinished_work_is_kept_and_warns_the_human_once(world, dirty, 
     [(card, data)] = world.cards.items()
     assert data["status"] == "blocked" and world.subscribed == [card] and world.run_cards == ["t_1"]  # its run's topic
     assert reason in data["reason"] and data["reason"].endswith("\nHerdr workspace: wR.")
-    assert "- Archive the run (`hermes muster archive t_1`): cleanup then backs up the unsaved work" in data["reason"]
+    assert "- Archive the run (`muster archive t_1`): cleanup then backs up the unsaved work" in data["reason"]
     assert "Nothing is removed." in data["reason"]  # committing and pushing unfinished work removes nothing
     assert "muster/15" in data["body"] and "muster/15" not in data["reason"]  # provenance stays on the card
     assert "Decision for the human" in data["body"] and world.path in data["body"]
@@ -1612,7 +1612,7 @@ def test_an_archived_run_with_work_it_cannot_preserve_warns_and_is_never_removed
     assert [c["title"] for k, c in world.cards.items() if k != "t_1"] == ["Workspace kept · unsaved work in r"]
     [warning] = [c["reason"] for k, c in world.cards.items() if k != "t_1"]
     assert "Resolve that in the workspace" in warning and "Commit and push" not in warning
-    assert "its pull request merged, or the run archived with `hermes muster archive t_1`" in warning
+    assert "its pull request merged, or the run archived with `muster archive t_1`" in warning
     assert [r["choices"] for r in cleanup_requests()] == [[["Keep it"]]]  # nothing to back up: only Keep it
 
 
@@ -2401,13 +2401,17 @@ def test_a_run_with_no_topic_gets_the_same_handoff_and_its_saved_approvals_end(w
 
 def test_the_resolving_pass_ends_the_review_card_of_a_merge_by_hand(world, monkeypatch):
     """The pass that resolves a merge made by hand ends the run's review card too (#434)."""
+    import muster.files_backend as files_backend
     import muster.hermes_private as hermes_private
 
     without_topic(world)
     world.cards["t_review"] = {"status": "done", "comments": []}
     keys = {"t_review": "review:t_1:h2"}
-    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [
-        (card, card, c["status"], keys.get(card), None) for card, c in world.cards.items() if c["status"] != "archived"])
+
+    def rows():
+        return [(card, card, c["status"], keys.get(card), None) for card, c in world.cards.items()]
+    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [r for r in rows() if r[2] != "archived"])
+    monkeypatch.setattr(files_backend, "cards", lambda board: stored.cards_of(rows()))
     assert main(["--dry-run"]) == 0 and world.cards["t_review"]["status"] == "done"
     assert main([]) == 0 and world.cards["t_review"]["status"] == "archived" and world.cards["t_1"]["status"] == "done"
 

@@ -156,7 +156,7 @@ def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
 
 def stopped(board, monkeypatch, typed):
     """The agent of a sent-back run is idle with no new commit, and each flush is past the idle clock."""
-    board["agent"], board["head"], board["cursor"] = "idle", "old", 99  # 99: the gateway acked everything
+    board["agent"], board["head"] = "idle", "old"
     board["prs"] = [{**PR, "headRefOid": "old"}]
     run = runs.load(CARD)
     core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
@@ -309,7 +309,7 @@ def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeyp
 
 def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch)
-    board["agent"], board["cursor"] = "idle", 99
+    board["agent"] = "idle"
     closed_then_flushed(board)
     assert board["cards"]["t_wait1"] == "blocked" and review_cards(board)["t_wait2"] == "done"
 

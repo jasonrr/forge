@@ -147,7 +147,7 @@ def test_card_argv_is_an_unassigned_card_on_the_board_keyed_by_the_label_event()
 
 
 def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, branches=(),
-               subs=None, card=None, world=None, boards=("muster",), labels=(), done=()):
+               subs=None, card=None, world=None, labels=(), done=()):
     """Stubs gh and hermes; herdr, git and `gh pr list` are fake_herdr's World.
     `fail_on(argv)` true → that call raises. `branches` are checkouts made earlier by nobody we know.
     `done`: card ids that `show` answers done."""
@@ -189,8 +189,6 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
             number = int(argv[-1].split("/issues/")[1].split("/")[0])
             actor = JASON if number == 397 else OTHER
             return json.dumps(labeled(actor, 10 + number, "2026-09-16T10:00:00Z")) + "\n"
-        if argv[:4] == ["hermes", "kanban", "boards", "list"]:
-            return json.dumps([{"slug": b} for b in boards])
         if argv[:2] == ["hermes", "kanban"]:
             verb = argv[4]
             if verb == "create":
@@ -206,7 +204,7 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
                     return json.dumps({"task": {"id": argv[5], "status": "done", "assignee": None}})
                 return json.dumps({"task": card or {"id": argv[5], "status": "ready", "assignee": None}})
             if verb == "notify-list":
-                return json.dumps(subs if subs is not None else [{"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profile": "default", "delivery_mode": "notify+wake"}])
+                return json.dumps(subs if subs is not None else [{"chat_id": "local", "user_id": "local", "chat_type": "dm", "notifier_profile": "default", "delivery_mode": "notify+wake"}])
             if verb in ("notify-subscribe", "comment", "block", "archive"):
                 return ""
         raise AssertionError(argv)
@@ -259,29 +257,6 @@ def test_tick_keeps_the_hermes_home_and_leaves_the_kanban_home_to_hermes(tmp_pat
     assert os.environ["HERMES_KANBAN_HOME"] == str(tmp_path / "kanban")
 
 
-def test_tick_refuses_missing_board(tmp_path, monkeypatch):
-    calls = []
-    monkeypatch.setattr(core, "run", fake_world(tmp_path, calls, boards=())[0])
-    with pytest.raises(config.ConfigError, match="muster"):
-        tick()
-    assert not any(c[4:5] == ["create"] for c in calls)
-
-
-@pytest.mark.parametrize("out", ["boom", "not json", "5"])
-def test_a_board_list_that_fails_or_is_not_json_is_a_config_error(tmp_path, monkeypatch, out):
-    base = fake_world(tmp_path, [])[0]
-
-    def run(argv, env=None, timeout=300):
-        if argv[:4] == ["hermes", "kanban", "boards", "list"]:
-            if out == "boom":
-                raise core.CommandError("hermes kanban boards: exit 1\ndatabase is locked")
-            return out
-        return base(argv)
-    monkeypatch.setattr(core, "run", run)
-    with pytest.raises(config.ConfigError, match="cannot list kanban boards"):
-        tick()
-
-
 def test_unparseable_create_output_is_reported_and_nothing_launches(tmp_path, monkeypatch, capsys):
     calls = []
     base = fake_world(tmp_path, calls)[0]
@@ -299,9 +274,8 @@ def test_pane_env_expands_a_tilde_gh_config_dir(monkeypatch):
     assert f"GH_CONFIG_DIR={expected}" in launcher.pane_env()
 
 
-def test_pane_env_carries_a_kanban_home_that_differs(tmp_path, monkeypatch):
-    monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path / "kanban"))
-    assert launcher.pane_env()[:2] == [f"HERMES_HOME={tmp_path / 'hermes'}", f"HERMES_KANBAN_HOME={tmp_path / 'kanban'}"]
+def test_pane_env_carries_musters_home_and_marks_the_pane():
+    assert launcher.pane_env()[:2] == [f"MUSTER_HOME={config.home()}", "MUSTER_PANE=1"]
 
 
 def test_notify_target_stringifies_ids_yaml_parsed_as_ints(monkeypatch):
@@ -327,15 +301,14 @@ def test_slack_never_reads_the_telegram_home(monkeypatch):
         monkeypatch.setitem(config.settings, key, value)
     assert core.notify_target() == {"chat_id": "C1", "user_id": "U1", "chat_type": "group"}
     monkeypatch.setitem(config.settings, "notify_chat_id", "")
-    with pytest.raises(config.ConfigError, match="notify_chat_id"):
-        core.notify_target()
+    assert core.notify_target() == {"chat_id": "local", "user_id": "local", "chat_type": "dm"}
 
 
 def test_approvers_fall_back_to_the_dm_but_never_in_a_group(monkeypatch):
     monkeypatch.setitem(config.settings, "notify_user_id", "")
-    assert core.approvers() == ["4242"]  # TELEGRAM_HOME_CHANNEL: the DM chat is the human
+    assert core.approvers() == ["local"]  # no chat: the human at this machine
     monkeypatch.setitem(config.settings, "notify_user_id", "55")
-    assert core.approvers() == ["4242"]  # a DM has only its human in it, as before
+    assert core.approvers() == ["local"]
     monkeypatch.setitem(config.settings, "notify_user_id", "")
     monkeypatch.setitem(config.settings, "notify_chat_id", "-100123")
     assert core.approvers() == []
@@ -537,7 +510,7 @@ def test_issue_data_is_two_gh_reads_and_refuses_what_is_not_an_open_issue(monkey
             intake.issue_data("o/r", 7)
 
 
-SUB = {"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profile": "default",
+SUB = {"chat_id": "local", "user_id": "local", "chat_type": "dm", "notifier_profile": "default",
        "delivery_mode": "notify+wake"}
 WAKE_SUBS = [SUB, {**SUB, "delivery_mode": "wake"}]
 
@@ -587,7 +560,7 @@ def test_an_approved_issue_gets_one_card_and_one_subscription(tmp_path, monkeypa
     assert len(kanban_calls(calls, "create")) == 1
     sub = next(c for c in kanban_calls(calls, "notify-subscribe"))
     assert sub[5] == "t_abc123"
-    for flag, value in (("--platform", "telegram"), ("--chat-id", "4242"), ("--user-id", "4242"),
+    for flag, value in (("--platform", "telegram"), ("--chat-id", "local"), ("--user-id", "local"),
                         ("--chat-type", "dm"), ("--notifier-profile", "default"), ("--delivery-mode", "notify+wake")):
         assert sub[sub.index(flag) + 1] == value
     out = capsys.readouterr().out
@@ -674,15 +647,6 @@ def test_a_group_subscription_that_reads_back_as_a_dm_blocks_the_card(tmp_path, 
     start_run(tmp_path, monkeypatch, calls, subs=[sub], labels=("bug",))
     assert tick() == 1
     assert blocks([c for c in calls if isinstance(c, list)])
-
-
-def test_a_missing_telegram_home_blocks_the_card_without_printing_env(tmp_path, monkeypatch, capsys):
-    (core.hermes_home() / ".env").write_text("OTHER=secret-value\n")
-    calls = []
-    start_run(tmp_path, monkeypatch, calls, labels=("bug",))
-    assert tick() == 1
-    assert "TELEGRAM_HOME_CHANNEL" in blocks([c for c in calls if isinstance(c, list)])[0][8]
-    assert "secret-value" not in capsys.readouterr().out
 
 
 def test_a_failing_repository_is_reported_and_the_rest_still_run(tmp_path, monkeypatch, capsys):

@@ -1216,32 +1216,6 @@ def test_recover_an_executing_send_back_build_creates_its_feedback_once(world):
     assert len(world.prompts) == 1 and len(decisions.for_run_card("t_1", "feedback")) == 1
 
 
-def test_gateway_up_reads_hermess_runtime_status(monkeypatch):
-    import sys
-    import types
-    assert decisions.gateway_up() is False  # no Hermes gateway.status here
-    rec = {"platforms": {"telegram": {"state": "connected"}}}
-    status = types.ModuleType("gateway.status")
-    status.read_runtime_status = lambda path=None: rec
-    status.get_runtime_status_running_pid = lambda r, *, expected_home: 42
-    status.runtime_status_is_stale = lambda r: False
-    status.runtime_status_pid_is_live = lambda r: True
-    home = config.data_dir().parent.parent  # before the stub: with Hermes importable, data_dir() calls the stub
-    constants = types.ModuleType("hermes_constants")
-    constants.get_hermes_home = lambda: home
-    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
-    package = types.ModuleType("gateway")
-    package.status = status
-    monkeypatch.setitem(sys.modules, "gateway", package)
-    monkeypatch.setitem(sys.modules, "gateway.status", status)
-    assert decisions.gateway_up() is True
-    rec["platforms"]["telegram"]["state"] = "disconnected"
-    assert decisions.gateway_up() is False
-    rec["platforms"]["telegram"]["state"] = "connected"
-    status.runtime_status_is_stale = lambda r: True
-    assert decisions.gateway_up() is False
-
-
 # -- obsolete: a saved build or feedback request is checked against its pull request before it is shown ---------
 
 @pytest.mark.parametrize("kind, change, why", [

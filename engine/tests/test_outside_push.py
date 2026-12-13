@@ -197,7 +197,6 @@ def prompts(outside, monkeypatch):
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "finish", lambda run: (None, "not finished"))
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
-    outside["board"]["cursor"] = 99  # the gateway acked everything
     for _ in range(3):
         runs.flush()
     return typed

@@ -84,10 +84,10 @@ def test_require_passes_when_configured():
     config.require()
 
 
-def test_data_dir_honors_hermes_home(tmp_path, monkeypatch):
-    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
-    assert config.data_dir() == tmp_path / "plugin-data" / "muster"
-    assert config.notes_dir() == tmp_path / "plugin-data" / "muster" / "repos"
+def test_data_dir_honors_muster_home(tmp_path, monkeypatch):
+    monkeypatch.setenv("MUSTER_HOME", str(tmp_path))
+    assert config.data_dir() == tmp_path / "data"
+    assert config.notes_dir() == tmp_path / "data" / "repos"
 
 
 @pytest.mark.parametrize("prefix", [None, "", 7])

@@ -42,7 +42,7 @@ def board(tmp_path, monkeypatch):
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
         if verb == "notify-list":
-            return json.dumps([{"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profile": "default", "platform": "telegram",
+            return json.dumps([{"chat_id": "local", "user_id": "local", "chat_type": "dm", "notifier_profile": "default", "platform": "telegram",
                                 "delivery_mode": state["modes"].get(argv[5], "notify+wake")}])
         if state["flaky"]:
             state["flaky"] -= 1
@@ -413,7 +413,7 @@ def test_each_missing_condition_keeps_notify_wake(board, monkeypatch, spoil):
                  hook_key="Notification" if spoil == "no hook" else "PermissionRequest")
     if spoil == "platform":
         monkeypatch.setitem(config.settings, "notify_platform", "discord")  # require() refuses it; nothing delivers
-        monkeypatch.setitem(config.settings, "notify_chat_id", "4242")  # no channel home: name the DM the fake reads
+        monkeypatch.setitem(config.settings, "notify_chat_id", "local")  # no channel home: name the DM the fake reads
         monkeypatch.setitem(config.settings, "notify_chat_type", "dm")
     if spoil == "no settings":
         (runs.run_dir("t_abc123") / "settings.json").unlink()

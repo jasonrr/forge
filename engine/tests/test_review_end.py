@@ -67,14 +67,6 @@ def test_cleanup_archives_the_run_and_its_review_card(ship, tmp_path):
     assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
 
 
-def test_a_run_archived_by_hand_ends_its_review_card(ship, tmp_path):
-    """states.outside asks for the move to gone and names no effect."""
-    outside_push(ship, tmp_path)
-    core.kanban("archive", ship["card"])
-    runs.flush()
-    assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
-
-
 def test_a_merge_at_a_later_commit_ends_the_review_card(ship, tmp_path):
     outside_push(ship, tmp_path)
     ship["gh"].prs[PR]["headRefOid"] = "h3"  # one more push, then a person merges it

@@ -107,7 +107,6 @@ def w(board, clone, srt, tmp_path, monkeypatch):
     stored.put(CARD, "finished")
     board["cards"][CARD] = "done"
     world.live_agent(RUN["pane"], RUN["workspace"], "builder", str(tree))
-    board["cursor"] = 99
     return s
 
 
