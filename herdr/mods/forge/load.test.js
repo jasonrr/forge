@@ -522,6 +522,8 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(rd("../../../GLOSSARY.md"), /^\*\*Action\*\*:$/m);
   assert.match(mod, /prepares a start and runs the engine actions/);
   assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
+  assert.match(mod, /each row's action \(.rowAction.:/);
+  assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {
