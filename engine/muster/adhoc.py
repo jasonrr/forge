@@ -133,12 +133,8 @@ def completion(pr):
     """The args and effects (muster/effects.py) that finish a run with its pull request: its block is cleared, its wait
     closed, and an open pull request is due for review. The pipeline's move to finished runs them, and complete() runs
     them for any other run."""
-    merged = pr["state"] == "MERGED"
-    # One line, stating only what gh said. Provenance is in run.json.
-    # An open one needs nothing more: the status message says the review started (as adhoc.complete).
-    args = {"status": "done", "text": f"Merged: {pr['url']} (not checked live)" if merged else progress.opened(pr["url"]),
-            "event": "complete"}
-    if merged:  # merged is no longer waiting for a review
+    args = {"status": "done", "event": "complete"}
+    if pr["state"] == "MERGED":  # merged is no longer waiting for a review
         return args, ["set_card", "close_wait"]
     return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_card", "close_wait", "touch"]
 
