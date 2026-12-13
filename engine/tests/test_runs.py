@@ -903,7 +903,7 @@ import muster.decisions as decisions  # noqa: E402
 def sent_back(run_card, head, cycle=1, build=None):
     """A delivered send-back (a feedback request done with "Sent ✓") that reviewed `head`: a revision is due."""
     rid = decisions.create("feedback", run_card, head=head, cycle=cycle)["id"]
-    decisions.transition(rid, ("open",), "done", outcome="Sent ✓")
+    decisions.transition(rid, ("open",), "done", **decisions.ended_as("delivered"))
     progress.touch(run_card, "launched")  # makes the activity folder
     progress.touch(run_card, "revision")
     if states.name_of(run_card) in ("finished", "recommended"):

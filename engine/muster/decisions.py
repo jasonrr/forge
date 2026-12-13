@@ -34,6 +34,25 @@ WAIT = "wait"  # the kind of a wait: the agent of a run waits for a person (even
 # revision stopped, a role wrote a blocked note, an agent is idle and not finished, a pipeline's step asks, the Build
 # question ended unsettled, a conflict run cannot start or land.
 OPENED = ("asked", "pane", "stalled", "note", "idle", "step", "build", "conflicts")
+RESULTS = ("merged", "queued", "delivered")  # a request's result: what its end did; no key or None for any other end
+
+
+def ended_as(result, outcome=None):
+    """The fields that end a request with result (one of RESULTS, or None) and its outcome, saved in one write. The
+    words are the caller's, or the fixed sentence of queued and delivered. Every writer of those ends calls this, and
+    result_of reads the field: no code reads the words (docs/decisions/2026-12-13-facts-in-fields.md)."""
+    if result is not None and result not in RESULTS:
+        raise ValueError(f"no such result: {result!r}")
+    if outcome is None:
+        outcome = {"queued": QUEUED, "delivered": DELIVERED}.get(result)
+    if outcome is None:
+        raise ValueError(f"the end {result!r} needs its words")
+    return {"result": result, "outcome": outcome}
+
+
+def result_of(req):
+    """What the request's end did: merged, queued or delivered (ended_as), else None."""
+    return req.get("result")
 
 
 def root():
@@ -954,15 +973,15 @@ def _feedback_from_build(req, boot=""):
         fb = make_feedback(req, text, source=req["id"], status="answered", answer={"action": "send"})
         execute(fb["id"], boot)  # never raises: anything that goes wrong ends the feedback request failed
         made = [load(fb["id"])]
-    fb = made[0]
-    if fb["status"] == "done":
-        outcome = fb.get("outcome")
+    fb, result = made[0], None
+    if fb["status"] == "done":  # the build request says delivered only when its send did
+        outcome, result = fb.get("outcome") or "", result_of(fb)
     elif fb["status"] in TERMINAL:
         outcome = f"⚠️ Needs attention\n{fb.get('outcome')}"
     else:  # a recovery: the send was interrupted, and its own recovery confirms it or offers a retry
         outcome = ("⏳ Sending\nMuster was interrupted while sending your feedback. The run's status line shows when "
                    "it arrives; if it can't be confirmed, a retry appears below.")
-    settled(req, ("executing",), "done", {"outcome": outcome, "resolved": text}, "finished", ("recommended",))
+    settled(req, ("executing",), "done", {**ended_as(result, outcome), "resolved": text}, "finished", ("recommended",))
 
 
 def closed(req, why):
@@ -1112,9 +1131,9 @@ def _merge(req, boot):
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
             if own:
-                transition(rid, ("executing",), "done", outcome=f"Merged {progress.pr_name(req['pr'])}")
+                transition(rid, ("executing",), "done", **ended_as("merged", f"Merged {progress.pr_name(req['pr'])}"))
                 return
-            settled(req, ("executing",), "done", {"outcome": merged(req, *activate(req, head, run["repo"]), head)},
+            settled(req, ("executing",), "done", ended_as("merged", merged(req, *activate(req, head, run["repo"]), head)),
                     "merged", merging(req["run_card"]))
             if draft_ok:
                 complete_skipped(req)
@@ -1124,13 +1143,14 @@ def _merge(req, boot):
     elif error:
         stop(error, refused=True)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
-        transition(rid, ("executing",), "done", outcome=QUEUED)
+        transition(rid, ("executing",), "done", **ended_as("queued"))
     else:
         stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again",
              refused=True)
 
 
 QUEUED = "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet."
+MERGED_OUTSIDE = "✅ Merged outside muster\n{url} was merged on GitHub, not by muster."  # effects.note_merged's words
 
 
 def complete_skipped(req):
@@ -1384,8 +1404,8 @@ def delivered(req, froms):
     came from too. True when this call ended the request."""
     ends, src = [], req.get("source")
     if src and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
-        ends = [[src, ["executing"], "done", {"outcome": DELIVERED, "resolved": req.get("resolved")}]]
-    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended", "finished"),  # finished > revising, deciding-merge > revising
+        ends = [[src, ["executing"], "done", {**ended_as("delivered"), "resolved": req.get("resolved")}]]
+    return settled(req, froms, "done", ended_as("delivered"), "revising", ("recommended", "finished"),  # finished > revising, deciding-merge > revising
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
@@ -1458,13 +1478,13 @@ def _recover(req):
             pr = None
         if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
             head = pr.get("headRefOid")
-            settled(req, ("executing",), "done", {"outcome": merged(req, *activate(req, head), head)}, "merged",
+            settled(req, ("executing",), "done", ended_as("merged", merged(req, *activate(req, head), head)), "merged",
                     merging(req["run_card"]))
             if skipped_pipeline(req["run_card"]):
                 complete_skipped(req)
             return
         if pr and pr.get("state") == "OPEN" and pr.get("autoMergeRequest"):  # queued on GitHub, as _merge reads it
-            transition(rid, ("executing",), "done", outcome=QUEUED)
+            transition(rid, ("executing",), "done", **ended_as("queued"))
             return
         if (by_rule or req.get("unconfirmed")) and pr is None:  # it may have merged: read again, not called unmerged
             unconfirmed(req)

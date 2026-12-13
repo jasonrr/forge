@@ -468,7 +468,7 @@ def test_merging_to_merged(ship, tmp_path):
     req = tap(ship, "merge")
     assert ship["gh"].observed == ["merging"]
     assert state_of(ship["card"]) == "merged"
-    assert req["status"] == "done" and req["outcome"].startswith("✅ Merged")
+    assert req["status"] == "done" and decisions.result_of(req) == "merged"
 
 
 @pytest.fixture
@@ -495,7 +495,7 @@ def test_recommended_to_revising(ship, tmp_path):
     assert state_of(ship["card"]) == "recommended"
     req = tap(ship, "send-back")
     assert state_of(ship["card"]) == "revising"
-    assert req["status"] == "done" and req["outcome"] in sendback.SENT  # the feedback reached the agent
+    assert req["status"] == "done" and decisions.result_of(req) == "delivered"  # the feedback reached the agent
 
 
 @walks("recommended", "finished")
@@ -538,7 +538,7 @@ def test_a_run_s_own_merge_ends_merged_in_one_call(yship):
     orchestrator_merge(yship)
     assert state_of(yship["card"]) == "merged"  # a merge happens inside one call: the look after it sees merged
     [req] = builds(yship)
-    assert req["answer"] == {"action": "merge", "by": "orchestrator"} and req["outcome"].startswith("✅ Merged")
+    assert req["answer"] == {"action": "merge", "by": "orchestrator"} and decisions.result_of(req) == "merged"
 
 
 # -- a push from outside, a revision ---------------------------------------------------------------------------------
@@ -1386,6 +1386,7 @@ def merged_outside(p):
     hand_merge(p["gh"])
     runs.flush()
     assert state_of(p["card"]) == "merged" and states.stored(p["card"])["name"] == "merged"
+    assert decisions.result_of(builds(p)[0]) == "merged"  # effects.note_merged's request, the newest
 
 
 @walks("finished", "merged")

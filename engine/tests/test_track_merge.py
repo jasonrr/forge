@@ -214,6 +214,7 @@ def test_the_tap_merges_and_no_release_follows(gh, capsys, monkeypatch):
             "release"} <= set(listed)
     code, done = tap(capsys, req)
     assert code == 0 and done["status"] == "done" and done["outcome"] == "Merged PR #3"
+    assert decisions.result_of(done) == "merged"  # saved for #453; nothing reads it for a Full access run yet
     assert gh.merges == [["gh", "pr", "merge", URL, "--squash", "--match-head-commit", "h1"]]
     assert track.read_pr(runs.load(CARD), NOW, force=True)[0]["state"] == "merged"
     assert [r for r in decisions.read_all(False) + decisions.read_all(True) if r["kind"] == "release"] == []

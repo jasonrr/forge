@@ -383,9 +383,9 @@ def test_a_run_that_cannot_be_found_is_a_refusal(world, tmp_path, monkeypatch, c
 
 
 def test_cycle_counts_sent_feedback_requests(world, tmp_path, capsys):
-    for outcome in ("Sent ✓", "Sent ✓", "Not sent"):
+    for ended in (decisions.ended_as("delivered"), decisions.ended_as("delivered"), decisions.ended_as(None, "Not sent")):
         rid = decisions.create("feedback", "t_1")["id"]
-        decisions.transition(rid, ("open",), "done", outcome=outcome)
+        decisions.transition(rid, ("open",), "done", **ended)
     decisions.recommend(rec_args(tmp_path))
     assert decisions.load(capsys.readouterr().out.strip())["cycle"] == 3
 
@@ -618,6 +618,7 @@ def test_a_queued_merge_is_reported_as_queued(world, monkeypatch):
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
     assert state(rid) == ("done", "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet.")
+    assert decisions.result_of(decisions.load(rid)) == "queued"
 
 
 def test_two_answer_deliveries_make_one_merge_call(world):
@@ -1144,6 +1145,7 @@ def test_a_failed_handoff_never_fails_the_merge_that_landed(world, monkeypatch):
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "done" and outcome.startswith("✅ Merged\nMerged into main, as reviewed. Activation not verified")
+    assert decisions.result_of(decisions.load(rid)) == "merged"
     assert "cleanup tries again" in outcome and URL in outcome
 
 
@@ -1340,12 +1342,10 @@ def test_read_checks_does_not_ask_when_the_switch_is_off(world, monkeypatch):
 
 
 def test_obsolete_reviews_an_outside_push_at_the_next_cycle(world, monkeypatch):
-    from muster import sendback
-
     cycles = []
     monkeypatch.setattr(decisions, "review_card", lambda run_card, url, head, cycle, again=False: cycles.append(cycle))
     fb = decisions.create("feedback", "t_1", run=world.run_dict, pr=URL, head=HEAD)
-    decisions.transition(fb["id"], ("open",), "done", outcome=sendback.DELIVERED)  # one delivered send-back
+    decisions.transition(fb["id"], ("open",), "done", **decisions.ended_as("delivered"))  # one delivered send-back
     world.pr.update(headRefOid="b" * 40)
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
     assert decisions.obsolete(req).startswith("stale")
@@ -1446,3 +1446,15 @@ def test_a_send_tap_on_an_archived_run_is_refused_and_a_cancel_is_not(world, arc
     decisions.transition(cancelled["id"], ("open",), "answered", answer={"action": "cancel"})
     decisions.execute(cancelled["id"])
     assert state(cancelled["id"])[0] == "done"
+
+
+def test_ended_as_saves_the_result_with_its_words():
+    assert decisions.ended_as("queued") == {"result": "queued", "outcome": decisions.QUEUED}
+    assert decisions.ended_as("delivered") == {"result": "delivered", "outcome": decisions.DELIVERED}
+    assert decisions.ended_as("merged", "✅ Merged\nx") == {"result": "merged", "outcome": "✅ Merged\nx"}
+    assert decisions.ended_as(None, "Not sent") == {"result": None, "outcome": "Not sent"}
+    for wrong in (("sent-back", "x"), ("merged", None)):  # no such result; merged has no fixed words
+        with pytest.raises(ValueError):
+            decisions.ended_as(*wrong)
+    assert decisions.result_of({"outcome": "✅ Merged\nx"}) is None
+    assert decisions.result_of({"result": "merged"}) == "merged"

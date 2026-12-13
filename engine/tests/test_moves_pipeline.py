@@ -117,7 +117,7 @@ def test_at_yolo_the_agent_s_merge_is_merging_then_merged(yb, monkeypatch):
     asked(yb)
     answers(yb, 1, choice="merge", reason="small and tested")
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
-    executes(yb, monkeypatch, "✅ Merged by itself\nx")
+    executes(yb, monkeypatch, "merged")
     advance(yb)
     assert same(yb["card"]) == "merged"
 

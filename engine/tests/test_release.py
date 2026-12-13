@@ -439,7 +439,7 @@ def finished(gh, card, number, title="Export CSV", review=True):
 
 def merged_request(card):
     """The done build request of a merge, which says that the run is merged also when no release change does."""
-    decisions.create("build", card, status="done", outcome="✅ Merged")
+    decisions.create("build", card, status="done", **decisions.ended_as("merged", "✅ Merged"))
 
 
 def test_discover_enrolls_a_finished_run_and_not_a_working_one(shipped):

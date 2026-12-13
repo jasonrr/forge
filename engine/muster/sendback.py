@@ -7,8 +7,11 @@ SENT = (DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # 
 
 
 def arrived(req):
-    """Whether this request ended with the feedback at the agent. A build request ends with its send's outcome."""
-    return req["status"] == "done" and req.get("outcome") in SENT
+    """Whether this request ended with the feedback at the agent: its result (decisions.result_of) is delivered. A build
+    request ends with its send's result."""
+    from . import decisions  # lazy: decisions imports this module
+
+    return req["status"] == "done" and decisions.result_of(req) == "delivered"
 
 
 def delivered(requests):

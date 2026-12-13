@@ -113,11 +113,24 @@ def test_a_merging_run_waits_longer_for_a_queued_merge():
     assert states.placed("merging", executing, 600)[1] == "stuck"
 
 
-@pytest.mark.parametrize("requests", [[], [{"id": "r1", "status": "done", "outcome": "✅ Merged x"}]])
+@pytest.mark.parametrize("requests", [[], [{"id": "r1", "status": "done", "result": "merged"}],
+                                      [{"id": "r1", "status": "done", "outcome": "⏳ Merge queued\nx"}]])
 def test_queue_ended_moves_nothing_without_a_queued_build_request(monkeypatch, requests):
     monkeypatch.setattr(decisions, "for_run_card", lambda card, kind: requests)
     monkeypatch.setattr(states, "move", lambda *a, **k: pytest.fail("moved"))
     states.queue_ended("c", {"state": "CLOSED"})
+
+
+def test_queue_ended_ends_the_queued_request_with_no_result(monkeypatch):
+    req = {"id": "r1", "status": "done", "result": "queued", "outcome": "x"}
+    monkeypatch.setattr(decisions, "for_run_card", lambda card, kind: [req])
+    monkeypatch.setattr(decisions, "skipped_pipeline", lambda card: None)
+    moved = []
+    monkeypatch.setattr(states, "move", lambda card, to, args, names: moved.append((to, args["end"], names)))
+    states.queue_ended("c", {"state": "CLOSED"})
+    assert moved == [("finished", [["r1", ["done"], "failed",
+                                    {"result": None, "outcome": "Merge queued, then GitHub did not merge it"}]],
+                      ["end_request"])]
 
 
 def test_a_finished_run_with_no_review_has_no_limit():
@@ -205,7 +218,8 @@ BUILD = [
     ("open", {}, "open"), ("answered", {}, "open"),
     ("executing", {"intent": {"action": "merge"}}, "executing"),
     ("executing", {"intent": {"action": "send-back"}}, "open"),
-    ("done", {"outcome": "✅ Merged x"}, "merged"), ("done", {"outcome": "⏳ Merge queued x"}, "queued"),
+    ("done", {"result": "merged", "outcome": "x"}, "merged"), ("done", {"result": "queued", "outcome": "x"}, "queued"),
+    ("done", {"outcome": "✅ Merged x"}, "sent-back"),  # words with no result field say nothing
     ("answered", {"answer": {"by": "rule"}}, "waiting"), ("answered", {"answer": {"by": "orchestrator"}}, "waiting"),
     ("answered", {"answer": {"action": "merge"}}, "open"),
     ("done", {"answer": {"action": "nothing"}}, "left-open"), ("done", {"answer": {"action": "send-back"}}, "sent-back"),

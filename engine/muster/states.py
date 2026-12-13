@@ -185,12 +185,11 @@ def build_fact(pj, requests):
         return "executing" if (r.get("intent") or {}).get("action") == "merge" else "open"
     if r["status"] != "done":
         return BUILD.get(r["status"], r["status"])  # a status nobody knows: it fits no state
-    outcome = r.get("outcome") or ""
-    # ponytail: a request keeps no field for "merged"; the outcome's first words are the only record (issue #388)
-    if outcome.startswith("✅ Merged"):
-        return "merged"
-    if outcome.startswith("⏳ Merge queued"):
-        return "queued"
+    from . import decisions  # lazy: see facts
+
+    result = decisions.result_of(r)
+    if result in ("merged", "queued"):
+        return result
     a = r.get("answer") or {}
     return "left-open" if a.get("action") == "nothing" and "text" not in a else "sent-back"
 
@@ -1015,10 +1014,10 @@ def queue_ended(card, pr):
     from . import decisions
 
     req = next((r for r in decisions.for_run_card(card, "build")
-                if r["status"] == "done" and (r.get("outcome") or "").startswith("⏳ Merge queued")), None)
+                if r["status"] == "done" and decisions.result_of(r) == "queued"), None)
     if req is None:
         return
-    end = [[req["id"], ["done"], "failed", {"outcome": "Merge queued, then GitHub did not merge it"}]]
+    end = [[req["id"], ["done"], "failed", decisions.ended_as(None, "Merge queued, then GitHub did not merge it")]]
     if pr["state"] == "CLOSED":
         move(card, "finished-skipped" if decisions.skipped_pipeline(card) else "finished", {"end": end}, ["end_request"])
     elif not pr.get("autoMergeRequest"):

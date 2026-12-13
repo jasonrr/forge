@@ -574,7 +574,7 @@ def test_the_flush_looks_at_a_closed_run_even_when_its_revision_look_fails(w, mo
 
 def test_landing_does_not_stall_a_run_that_was_sent_back(w, monkeypatch):
     rid = decisions.create("feedback", CARD, head=w["head"], cycle=1)["id"]
-    decisions.transition(rid, ("open",), "done", outcome=decisions.DELIVERED)
+    decisions.transition(rid, ("open",), "done", **decisions.ended_as("delivered"))
     monkeypatch.setattr(adhoc, "stall", lambda *a: pytest.fail("the landed merge is not the builder's to finish"))
     run = ready_to_land(w)
     flushed(w, run)
