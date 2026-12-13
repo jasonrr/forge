@@ -13,6 +13,7 @@ import muster.launcher as launcher
 import muster.multiplexers as multiplexers
 import muster.pipeline as pipeline
 import muster.runs as runs
+import muster.states as states
 from tests import steps, stored
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, calls, clone, fire  # noqa: F401 - fixtures
@@ -85,7 +86,6 @@ def test_a_plan_launches_a_pipeline_run_and_its_first_coder_session(board, clone
         assert settings["sandbox"]["filesystem"]["allowWrite"] == [run["worktree"], str(directory / "cache")]
         assert settings["sandbox"]["network"]["allowLocalBinding"] is False
     assert session["settings"] == str(directory / "settings-1.json")
-    assert len(calls(board, "comment")) == 1
 
 
 def test_a_run_json_that_fails_to_save_leaves_no_steps_record(board, clone, srt, tmp_path, monkeypatch):
@@ -121,7 +121,6 @@ def test_a_second_session_opens_its_own_tab_with_the_reviewers_wall_and_both_clo
         pipeline.close_sessions(run, state)
     closed = [c[3] for c in board["calls"] if c[:3] == ["herdr", "pane", "close"]]
     assert closed == [first["pane"], second["pane"]] and pipeline.load(card)["sessions"] == []
-    assert len(calls(board, "comment")) == 1  # only the first session posts the links comment
 
 
 def test_a_tab_that_will_not_close_does_not_stop_the_others(board, clone, srt, tmp_path):
@@ -154,7 +153,7 @@ def test_ensure_sessions_finishes_a_session_whose_agent_did_not_start(board, clo
     with pytest.raises(core.LaunchError, match="launch failed at agent"):
         launch(clone, tmp_path)
     [card] = [c for c in board["cards"]]
-    assert board["cards"][card] == "blocked"
+    assert states.blocked(card)["kind"] == "capability"
     board["world"].start = "ready"
     run, state = runs.load(card), pipeline.load(card)
     with launcher.launch_lock(runs.run_dir(card)):
@@ -171,13 +170,13 @@ def test_recover_starts_the_first_session_of_a_launch_that_failed_before_it(boar
     with pytest.raises(core.LaunchError):
         launch(clone, tmp_path)
     [card] = [c for c in board["cards"]]
-    assert board["cards"][card] == "blocked" and pipeline.load(card)["sessions"] == []
+    assert states.blocked(card)["kind"] == "capability" and pipeline.load(card)["sessions"] == []
     monkeypatch.setattr(pipeline, "begin", begin)
     capsys.readouterr()
     assert adhoc.recover(card) == 0
     assert json.loads(capsys.readouterr().out) == {"card": card, "state": "resumed; the flush advances the pipeline"}
     [session] = pipeline.load(card)["sessions"]
-    assert session["prompt"]["state"] in multiplexers.DELIVERED and board["cards"][card] == "ready"
+    assert session["prompt"]["state"] in multiplexers.DELIVERED and states.blocked(card) is None
     assert runs.load(card)["launched"] is True
 
 
@@ -197,7 +196,6 @@ def test_advance_keeps_the_sessions_of_a_ready_run_started(board, clone, srt, tm
     monkeypatch.setattr(pipeline, "ensure_sessions", lambda run, state: seen.append(state["step"]))
     pipeline.advance(runs.load(card))
     assert seen == ["coder"]
-    board["cards"][card] = "blocked"
     stored.block(card)
     pipeline.advance(runs.load(card))
     assert seen == ["coder"]
@@ -215,11 +213,9 @@ def test_the_flush_advances_a_pipeline_run_instead_of_reconciling_it(board, clon
 def test_a_stop_on_a_ready_pipeline_run_is_delivered_without_the_finish(board, clone, srt, tmp_path, monkeypatch):
     card = launch(clone, tmp_path)["card"]
     monkeypatch.setattr(adhoc, "finish", lambda run: pytest.fail("finished"))
-    before = len(board["calls"])
     fire(monkeypatch, "stop", card=card)
     runs.drain(card)
-    assert runs.pending(card) == [] and board["cards"][card] == "ready"
-    assert not [c for c in board["calls"][before:] if c[:2] == ["hermes", "kanban"] and c[4] in ("block", "complete")]
+    assert runs.pending(card) == [] and states.stored(card)["name"] == "working" and states.blocked(card) is None
 
 
 def test_recover_passes_resend_and_adopt_to_a_session_whose_prompt_is_not_delivered(board, clone, srt, tmp_path,

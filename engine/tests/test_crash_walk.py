@@ -15,10 +15,10 @@ fault.
 
 | probe                                                  | result | issue |
 |--------------------------------------------------------|--------|-------|
-| conclude_step: run card done, then the step saved      | holds  |       |
-| conclude_step: run card done, then the review activity | holds  |       |
-| build_finish: run card done, then the step saved       | holds  |       |
-| build_finish: run card done, then the wait card        | holds  |       |
+| conclude_step: the block cleared, then the step saved  | holds  |       |
+| conclude_step: block cleared, then the review activity | holds  |       |
+| build_finish: the block cleared, then the step saved   | holds  |       |
+| build_finish: the block cleared, then the wait card    | holds  |       |
 | open_wait: the wait made, then its wait card           | holds  |       |
 | handed_back: request failed, then the fresh card       | holds  |       |
 | _recover: request failed, then the fresh card          | holds  |       |
@@ -28,7 +28,7 @@ fault.
 | settle_failed: new question, then the release record   | holds  |       |
 | cleanup step: warning card, then its request           | holds  |       |
 
-The four conclude_step and build_finish probes die inside one stored move (states.move): the run card and the step
+The four conclude_step and build_finish probes die inside one stored move (states.move): the cleared block and the step
 are effects of the move to finished, its next is saved first, and the next flush finishes it (check 1 waits for that
 flush). So do _recover's (the request and the fresh card are effects of merging > recommended; the card has the move's
 id, so the next flush makes the one card, #410), _merge's and the send-back's.
@@ -148,7 +148,7 @@ def held(p):
     one(p)
 
 
-# -- pipeline.conclude_step (ask mode: the run card completes) ----------------------------------------------------
+# -- pipeline.conclude_step (ask mode: the run finishes) ----------------------------------------------------------
 
 @pytest.fixture
 def concluding(br):

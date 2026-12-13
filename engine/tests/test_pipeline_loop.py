@@ -18,6 +18,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.states as states
 from tests import steps, stored
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone, fire  # noqa: F401 - fixtures
@@ -494,16 +495,15 @@ def test_a_skip_that_cannot_clean_the_tree_asks_again(pipe):
     assert "could not skip: the worktree's .git file was changed" in text
 
 
-def test_stop_the_pipeline_blocks_the_card_and_ends_the_run(pipe):
+def test_stop_the_pipeline_blocks_and_ends_the_run(pipe):
     stuck(pipe)
     pane = state(pipe)["sessions"][0]["pane"]
     answer(pipe, "Stop the pipeline")
     advance(pipe)
     s = state(pipe)
     assert s["step"] == "stopped" and s["sessions"] == [] and pane in closed(pipe)
-    assert pipe["board"]["cards"][pipe["card"]] == "blocked" and pipe["board"]["kinds"][pipe["card"]] == "needs_input"
+    assert states.blocked(pipe["card"])["kind"] == "needs_input"
     before = (len(pipe["board"]["calls"]), s)
-    pipe["board"]["cards"][pipe["card"]] = "ready"
     advance(pipe)
     assert (len(pipe["board"]["calls"]), state(pipe)) == before
 
@@ -697,17 +697,16 @@ def test_a_stop_never_adopts_an_answered_request(pipe):
     assert new != rid and decisions.load(new)["status"] == "open"
 
 
-def test_a_stop_that_blocked_the_card_then_crashed_finishes(pipe):
+def test_a_stop_that_blocked_the_run_then_crashed_finishes(pipe):
     stuck(pipe)
     answer(pipe, "Stop the pipeline")
     s = state(pipe)
     s["decision"] = "Stop the pipeline"
     steps.save(pipe["card"], s)
-    core.kanban("block", "--kind", "needs_input", pipe["card"], "stopped")  # then a crash before step="stopped"
-    blocks = len([c for c in pipe["board"]["calls"] if "block" in c])
+    states.block(pipe["card"], {"kind": "needs_input", "text": "stopped"})  # then a crash before step="stopped"
     advance(pipe)
     assert state(pipe)["step"] == "stopped" and state(pipe)["request"] is None
-    assert len([c for c in pipe["board"]["calls"] if "block" in c]) == blocks
+    assert states.blocked(pipe["card"]) == {"kind": "needs_input", "text": "stopped"}  # not blocked a second time
 
 
 def test_a_crash_mid_transition_never_leaves_the_next_task_in_the_old_step(pipe, monkeypatch):

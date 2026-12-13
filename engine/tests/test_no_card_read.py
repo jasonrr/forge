@@ -58,6 +58,7 @@ def test_standing_and_the_block_exist():
     assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
         "standing", "standing_of", "block", "blocked", "carry"]
     assert "states.block(" in source("effects", "set_card")
+    assert "kanban(\"complete\"" not in source("effects", "set_card") and "kanban(\"block\"" not in source("effects", "set_card")
 
 
 def test_the_hook_path_and_recover_read_no_run_card():
@@ -67,7 +68,7 @@ def test_the_hook_path_and_recover_read_no_run_card():
     assert "status(card)" not in source("events", "blocked")
     assert "card_status(" not in source("launcher", "recoverable")
     assert "block_kind(" not in source("launcher", "recoverable") + source("launcher", "report_failure")
-    assert "states.standing(" in source("launcher", "report_failure")  # its card read is for an intake record only
+    assert "states.standing(" in source("launcher", "report_failure")  # an intake record's card gets nothing
 
 
 def test_the_flush_the_release_pass_and_the_lists_read_no_run_card():

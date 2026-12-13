@@ -260,7 +260,7 @@ def run_of(run_card):
 def rereview(run_card, run=None, again=False):
     """(review card, None) once a verified revision follows a delivered send-back, else (None, why or None).
 
-    The run card stays `done`. The cheap local check comes first: no delivered send-back, no git or gh call.
+    The run still stands ended. The cheap local check comes first: no delivered send-back, no git or gh call.
     The review card's idempotency key holds the head, so a repeated call, retry or replay finds it.
     again: the agent was nudged and stopped again with no new commit, so the revision ends with a review card for the
     head that was sent back (states.MOVES revising to finished).
@@ -1140,14 +1140,14 @@ QUEUED = "⏳ Merge queued\nGitHub merges it once its checks pass; not merged ye
 
 
 def complete_skipped(req):
-    """A merged pipeline with skipped work: its run card still blocks on its draft, so complete it as a normal run's is,
-    for cleanup."""
+    """A merged pipeline with skipped work: the run still stands blocked on its draft, so complete it as a normal run is:
+    its block is cleared and its wait closed, for cleanup."""
     from . import adhoc, runs
 
     try:
         adhoc.complete(runs.load(req["run_card"]), {"url": req["pr"], "state": "MERGED"})
     except (OSError, ValueError, core.CommandError, core.LaunchError) as caught:
-        core.log("decisions", f"{req['id']}: merged, but the run's card was not completed: {caught}")
+        core.log("decisions", f"{req['id']}: merged, but the run was not completed: {caught}")
 
 
 def fresh(req, why=None, waits=None):

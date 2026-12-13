@@ -13,7 +13,7 @@ session end and a turn end with a finished pull request become verified kanban e
   hook --card <card> <event>            the pane's hooks: save the event to the run's outbox, then deliver it
   flush                                 cron, every minute: deliver every saved event; find missed hooks
 
-A turn end is not success. `stop` completes the run card only when exactly one open or merged, non-draft pull request
+A turn end is not success. `stop` finishes the run only when exactly one open or merged, non-draft pull request
 from the run's branch (in the run's own repository: never a fork's, muster.pulls) into its base has the worktree's
 HEAD as its head and no tracked file is changed; otherwise it pages no one, because a turn also ends while background
 work runs. The human is paged when the agent asks (a permission prompt or AskUserQuestion, as in
@@ -130,14 +130,14 @@ def as_link(run):
 
 
 def completion(pr):
-    """The args and effects (muster/effects.py) that complete a run card with its pull request: the pipeline's move to
-    finished runs them, and complete() runs them for any other run."""
+    """The args and effects (muster/effects.py) that finish a run with its pull request: its block is cleared, its wait
+    closed, and an open pull request is due for review. The pipeline's move to finished runs them, and complete() runs
+    them for any other run."""
     merged = pr["state"] == "MERGED"
-    # One line (the board keeps a completion's first summary line only), stating only what gh said.
-    # Provenance stays on the card's links comment and in run.json.
+    # One line, stating only what gh said. Provenance is in run.json.
     # An open one needs nothing more: the status message says the review started (as adhoc.complete).
     args = {"status": "done", "text": f"Merged: {pr['url']} (not checked live)" if merged else progress.opened(pr["url"]),
-            "wake": not merged, "event": "complete"}
+            "event": "complete"}
     if merged:  # merged is no longer waiting for a review
         return args, ["set_card", "close_wait"]
     return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_card", "close_wait", "touch"]
@@ -281,7 +281,7 @@ def deliver(run, entry):
         return review or card
     pr, why = finish(run)
     if pr:
-        return complete_report(run, pr) if "report" in pr else complete(run, pr)
+        return complete_report(run) if "report" in pr else complete(run, pr)
     if event == "stop":  # a turn end is not success, and not a wait: the flush pages if it stays idle
         runs.log(f"{card} {event}: not finished yet: {why}")  # issue 364: as the done branch logs it
         return None
@@ -293,7 +293,7 @@ def deliver(run, entry):
     # session-end: the agent is gone without a finished pull request.
     events.close_wait(run["card"], event)
     if standing == "active":
-        events.moved(card, ("working",), "asking", {"status": "blocked", "ping": True, "event": event,
+        events.moved(card, ("working",), "asking", {"status": "blocked",
                                                     "text": f"The agent's session ended without a finished pull request: {why}."},
                      ["set_card"])
     return card
@@ -737,16 +737,14 @@ def finish(run):
     return verify(run)
 
 
-def report_completion(result):
-    """The args and effects of a run that ends in a report, not a pull request: the card completes with the report's
-    path."""
-    return ({"status": "done", "event": "complete", "text": f"Root cause written: {result['report']} "
-                                                            f"(the agent wrote repro.sh: read it before you run it)"},
-            ["set_card", "close_wait"])
+def report_completion():
+    """The args and effects of a run that ends in a report, not a pull request: its block is cleared and its wait closed.
+    The report's path is the first output of its role (roles.get("debugger"))."""
+    return {"status": "done", "event": "complete"}, ["set_card", "close_wait"]
 
 
-def complete_report(run, result):
-    events.moved(run["card"], ("working",), "finished", *report_completion(result))
+def complete_report(run):
+    events.moved(run["card"], ("working",), "finished", *report_completion())
     return run["card"]
 
 
@@ -783,13 +781,6 @@ def relaunch(run, prepare_text):
     run["state"] = launcher.ensure(run["launch"], save, directory, prepare, known, hook=hook)
     run["launched"] = True
     save(run["launch"])
-    # The pane runs now: a failed comment must not block it. run.json holds the same links.
-    try:
-        core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
-            {**{k: run[k] for k in ("card", "repo", "branch", "pane", "workspace", "worktree")},
-             "multiplexer": run["launch"].get("multiplexer") or "herdr"}))
-    except runs.ERRORS as error:
-        runs.log(f"{card} launch: links comment failed: {error}")
     return run
 
 
@@ -805,7 +796,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     deploy: the failed release a --bug run looks into ({"repo", "branch", "sha"}); only release.investigate passes it.
     mode: ask, auto or yolo, kept in run.json; above ask only with plan, design or bug.
     tasks, lands: a plan's tasks with no plan file, on the pull request in lands; only conflicts.notice passes them.
-    Raises LaunchError. After the card exists, a failed step blocks it, and the run shows as blocked in Home and in `muster status --json`.
+    Raises LaunchError. After run.json exists, a failed step blocks the run, and it shows as blocked in Home and in `muster status --json`.
     """
     if not (role or plan or design or tasks or bug is not None):  # tasks: conflicts.notice starts its fix run with them
         raise core.LaunchError("--brief needs --role coder or --role debugger: muster starts no run without a role")
@@ -1022,7 +1013,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 run = relaunch(run, text)
                 if run.get("launched"):  # stored working only once the records read it, as for a pipeline
                     states.move(card, "working")
-        except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
+        except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its run
             step = run["launch"].get("phase") or "launch"
             reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
             try:

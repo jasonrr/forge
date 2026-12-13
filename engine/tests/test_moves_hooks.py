@@ -36,11 +36,11 @@ def test_a_blocked_note_waits_in_the_outbox_for_a_busy_lock_then_moves_to_asking
         runs.drain(CARD)
     assert len(runs.pending(CARD)) == 1
     assert stored(CARD) == "working"
-    assert board["cards"][CARD] == "ready"
+    assert states.blocked(CARD) is None
     runs.flush()
     assert not runs.pending(CARD)
     assert stored(CARD) == "asking"
-    assert board["cards"][CARD] == "blocked"
+    assert states.blocked(CARD)["kind"] == "needs_input"
 
 
 def test_an_entry_over_600_seconds_old_is_one_outbox_problem(board, coder, monkeypatch):
@@ -59,8 +59,7 @@ def test_a_role_runs_done_event_stores_finished(board, coder, monkeypatch):
     board["prs"] = [PR]
     fire(monkeypatch, "stop")
     runs.drain(CARD)
-    assert board["cards"][CARD] == "done"
-    assert stored(CARD) == "finished"
+    assert stored(CARD) == "finished" and states.blocked(CARD) is None
 
 
 def test_the_outbox_problem_is_cleared_when_the_queue_empties(board, coder, monkeypatch):

@@ -222,11 +222,7 @@ class World:
             if verb == "show":
                 if argv[5] not in self.cards:
                     raise core.CommandError(f"hermes kanban: exit 1\nno such task: {argv[5]}")
-                return json.dumps({"task": {"id": argv[5], "status": self.cards[argv[5]]["status"]},
-                                   "comments": [{"body": b} for b in self.cards[argv[5]].get("comments", [])]})
-            if verb == "comment":
-                self.cards[argv[5]].setdefault("comments", []).append(argv[6])
-                return ""
+                return json.dumps({"task": {"id": argv[5], "status": self.cards[argv[5]]["status"]}})
             if verb == "block":
                 card = argv[7]
                 assert self.cards[card]["status"] == "ready"
@@ -1691,7 +1687,7 @@ def vanished(world, adhoc=False):
         run_card = "t_run1"
     world.removed, world.pulls = True, []
     standing(world, "finished", run_card)
-    world.cards[run_card] = {"status": "done", "comments": []}
+    world.cards[run_card] = {"status": "done"}
     return run_card
 
 
@@ -1700,9 +1696,9 @@ def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc):
     run_card = vanished(world, adhoc)
     assert main([]) == 0
     assert world.cards[run_card]["status"] == "archived" and removes(world) == []
-    [comment] = world.cards[run_card]["comments"]
-    assert comment.startswith(f"retired {run_card}:") and world.path in comment and "branch kept" in comment
-    assert tick(world, 5) == 0 and len(world.cards[run_card]["comments"]) == 1
+    retired = runs.load(run_card)["retired"]
+    assert retired["reason"] == "worktree gone" and retired["archived"]
+    assert tick(world, 5) == 0 and runs.load(run_card)["retired"] == retired
 
 
 def test_a_never_launched_run_is_kept_silently(world, capsys):
@@ -1743,8 +1739,7 @@ def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
     assert world.cards[run_card]["status"] == "done"
     world.fail_on.clear()
     assert cleanup.settle(False) is False
-    assert world.cards[run_card]["status"] == "archived"
-    assert len(world.cards[run_card]["comments"]) == 1
+    assert world.cards[run_card]["status"] == "archived" and cleanup.retirement_complete(run_card) is True
 
 
 def test_a_failed_archive_of_a_run_with_a_stored_state_is_not_recorded_archived(world):
@@ -1762,7 +1757,7 @@ def test_a_failed_archive_of_a_run_with_a_stored_state_is_not_recorded_archived(
 def test_a_dry_run_retires_no_vanished_run(world, capsys):
     vanished(world)
     assert main(["--dry-run"]) == 0
-    assert world.cards["t_1"] == {"status": "done", "comments": []}
+    assert world.cards["t_1"] == {"status": "done"}
     assert "t_1: would retire the run: worktree" in capsys.readouterr().out
 
 
@@ -1804,7 +1799,7 @@ def test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence(world, case):
     else:
         code = main([])
     assert code == (1 if case == "list-fails" else 0)  # a failed command is reported
-    assert world.cards.get("t_1", {}).get("status") != "archived" and not world.cards.get("t_1", {}).get("comments")
+    assert world.cards.get("t_1", {}).get("status") != "archived"
     assert removes(world) == []
 
 
@@ -1828,7 +1823,7 @@ def test_a_run_that_changes_before_the_lock_is_checked_again_under_it(world, mon
             yield
     monkeypatch.setattr(cleanup, "run_card_lock", flip)
     assert main([]) == 0
-    assert world.cards["t_1"] == {"status": "done", "comments": []} and not runs.load("t_1").get("retired")
+    assert world.cards["t_1"] == {"status": "done"} and not runs.load("t_1").get("retired")
 
 
 # resolved work (lifecycles): the merge is recorded, whatever keeps the worktree -------------------------------------
@@ -1837,7 +1832,7 @@ def resolvable(world, reviewed=16):
     """Run t_1, finished, its PR merged, its worktree still checked out. Its `review` activity record names
     PR #`reviewed`, as a verified completion writes it."""
     standing(world, "finished")
-    world.cards["t_1"] = {"status": "done", "comments": []}
+    world.cards["t_1"] = {"status": "done"}
     progress.activity("t_1").mkdir(parents=True, exist_ok=True)
     (progress.activity("t_1") / "review").write_text(f"https://github.com/{REPO}/pull/{reviewed}")
 
@@ -1979,7 +1974,7 @@ def test_two_runs_resolve_independently(world):
     stored.make("t_2", world.card, "working")
     progress.activity("t_2").mkdir(parents=True)
     (progress.activity("t_2") / "review").write_text(f"https://github.com/{REPO}/pull/16")
-    world.cards["t_2"] = {"status": "ready", "comments": []}  # still running
+    world.cards["t_2"] = {"status": "ready"}  # still running
     assert main([]) == 0
     assert progress.resolved_at("t_1") == BASE and progress.resolved_at("t_2") is None
 
@@ -2002,7 +1997,7 @@ def test_a_kept_worktree_gets_no_second_warning_a_day_after_its_work_resolved(wo
 def test_an_overdue_entry_of_an_older_muster_stays_until_its_gate_clears(world):
     resolvable(world)
     world.pulls[0]["base"]["ref"] = "other"
-    world.cards["t_warn9"] = {"status": "blocked", "comments": []}
+    world.cards["t_warn9"] = {"status": "blocked"}
     cleanup.state_path().parent.mkdir(parents=True, exist_ok=True)
     entry = {"sig": "s", "card": "t_warn9", "overdue": True}
     cleanup.state_path().write_text(json.dumps({"warned": {world.path: entry}}))
@@ -2358,7 +2353,7 @@ def test_the_resolving_pass_ends_the_review_card_of_a_merge_by_hand(world, monke
     import muster.files_backend as files_backend
 
     resolvable(world)
-    world.cards["t_review"] = {"status": "done", "comments": []}
+    world.cards["t_review"] = {"status": "done"}
     keys = {"t_review": "review:t_1:h2"}
 
     def rows():

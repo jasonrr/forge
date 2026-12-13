@@ -1,6 +1,6 @@
 """launcher: the pane launch and its recovery, shared by the issue route (muster.intake) and the ad-hoc route
 (muster.adhoc). ensure() brings a launch record from wherever it stopped to a delivered first prompt: a trusted
-herdr worktree, a tab, the agent started with no task, then the brief. A failed launch blocks its card as setup
+herdr worktree, a tab, the agent started with no task, then the brief. A failed launch blocks its run as setup
 trouble (report_failure), and `muster recover` resumes it (recoverable).
 The multiplexer (muster.multiplexers) does each step; herdr's protocol is described below, orca's in muster.multiplexers.orca.
 """
@@ -537,29 +537,19 @@ def recoverable(card):
 
 
 def report_failure(card, step, error):
-    """Tell the human once. A run in launching moves to launch-failed. Another active run is blocked (capability:
-    setup trouble). A run already blocked keeps its block with the new text; an ended one gets the comment alone. A
-    card with no Sandboxed run (an intake record's) is blocked or commented on as before."""
+    """Tell the human once, in run.json. A run in launching moves to launch-failed. Another active run is blocked
+    (capability: setup trouble). A run already blocked keeps its block with the new text. An ended run, and a card with
+    no stored state (an intake record's: its "start failed" record says it), get nothing here."""
     text = trouble(step, error)
     standing = states.standing(card)
-    if standing is None:  # an intake record's card: part 2 of this change
-        try:
-            status = card_status(card)
-        except (core.CommandError, ValueError, KeyError, TypeError):
-            status = "ready"  # unreadable: try the block; the board itself refuses a card that is not ready
-        if status == "ready":
-            core.kanban("block", "--kind", "capability", card, text)
-        else:
-            core.kanban("comment", card, "Recovery failed again. " + text)
-    elif states.name_of(card) == "launching":
+    if standing is None:
+        return
+    if states.name_of(card) == "launching":
         states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_card"])
     elif standing == "active":
         states.block(card, {"kind": "capability", "text": text})
-        core.kanban("block", "--kind", "capability", card, text)
-    else:
-        if standing == "blocked":
-            states.block(card, {**(states.blocked(card) or {"kind": "capability"}), "text": "Recovery failed again. " + text})
-        core.kanban("comment", card, "Recovery failed again. " + text)
+    elif standing == "blocked":
+        states.block(card, {**(states.blocked(card) or {"kind": "capability"}), "text": "Recovery failed again. " + text})
 
 
 def trouble(step, error):

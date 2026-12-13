@@ -63,7 +63,7 @@ def merge_by_hand(p):
 def test_cleanup_archives_the_run_and_its_review_card(ship, tmp_path):
     outside_push(ship, tmp_path)
     with cleanup.run_card_lock(ship["card"]):
-        cleanup.retired(ship["card"], "worktree gone", f"retired {ship['card']}: worktree gone")
+        cleanup.retired(ship["card"], "worktree gone")
     assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
 
 

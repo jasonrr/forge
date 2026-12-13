@@ -10,6 +10,7 @@ import muster.core as core
 import muster.decisions as decisions
 import muster.progress as progress
 import muster.runs as runs
+import muster.states as states
 from tests.test_role_runs import coder, srt  # noqa: F401 - fixtures
 from tests.test_runs import CARD, block_text, board, fire, run1  # noqa: F401 - fixtures
 
@@ -90,8 +91,8 @@ def test_a_prompt_after_the_session_ended_leaves_the_run_asking(board, coder, mo
     runs.flush()  # adopt: working
     fire(monkeypatch, "session-end")
     runs.drain(CARD)
-    assert stored() == "asking" and board["cards"][CARD] == "blocked"
+    assert stored() == "asking" and states.blocked(CARD)["kind"] == "needs_input"
     # The hook drops a prompt with no wait card open and nothing queued; a prompt queued behind another event is kept
     runs.enqueue(CARD, "prompt", "the human typed to the agent")
-    runs.drain(CARD)  # the blocked run card still asks, and no wait card was open: nothing moves
-    assert stored() == "asking" and board["cards"][CARD] == "blocked"
+    runs.drain(CARD)  # the blocked run still asks, and no wait card was open: nothing moves
+    assert stored() == "asking" and states.blocked(CARD)["kind"] == "needs_input"

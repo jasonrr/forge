@@ -19,6 +19,7 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.states as states
 from tests import steps, stored
 from tests.test_outside_push import git
 from tests.test_role_runs import srt  # noqa: F401 - fixture
@@ -267,7 +268,7 @@ def test_stop_removes_the_copy_and_leaves_the_pull_request(w, word):
     [req] = decisions.for_run_card(run["card"])
     decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: word})
     assert flushed(w, run)["step"] == "stopped" and tip(w) == w["head"] and not Path(run["worktree"]).exists()
-    assert "keeps its conflicts" in calls(w["board"], "block")[-1][-1]
+    assert "keeps its conflicts" in states.blocked(run["card"])["text"]
     look()
     assert len(made()) == 1  # not again for this head
 
@@ -466,7 +467,7 @@ def test_the_prepare_command_runs_on_the_bases_files_and_no_session_starts_on_th
     monkeypatch.setattr(sandbox, "run", once)
     look()
     [run] = made()
-    assert w["board"]["cards"][run["card"]] == "blocked" and w["world"].submitted == []
+    assert states.blocked(run["card"])["kind"] == "capability" and w["world"].submitted == []
     assert adhoc.recover(run["card"]) == 0
     run = runs.load(run["card"])
     assert git(run["worktree"], "status", "--porcelain") == "?? installed"
@@ -542,7 +543,7 @@ def test_a_launch_that_fails_after_its_card_closes_the_older_card(w, monkeypatch
     monkeypatch.setattr(publish, "can_push", can)
     monkeypatch.setattr(pipeline, "begin", lambda *a: (_ for _ in ()).throw(core.CommandError("no multiplexer")))
     look()
-    assert w["board"]["cards"][made()[0]["card"]] == "blocked" and decisions.wait(CARD) is None
+    assert states.blocked(made()[0]["card"])["kind"] == "capability" and decisions.wait(CARD) is None
 
 
 @pytest.mark.parametrize("action, runs_made", [("nothing", 0), ("send-back", 1)])

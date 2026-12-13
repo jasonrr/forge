@@ -52,7 +52,7 @@ def adhoc_run(cid, branch="feat/status-json", **fields):
 def pipeline_run(cid, tasks=("done", "done", "pending", "pending", "pending"), card_too=True):
     if card_too:
         card(cid)
-    adhoc_run(cid, pipeline=True, role="coder", worktree="/w/tree")
+    adhoc_run(cid, pipeline=True, role="coder", worktree="/w/tree", pane="p1")
     steps.save(cid, {"step": "review", "pr": "u", "tasks": [{"state": s} for s in tasks]})
 
 
@@ -375,6 +375,7 @@ def test_a_covered_working_run_nothing_flushed_for_is_called_unchecked(home):
 def test_a_working_run_has_a_state_and_no_problem(home):
     run = one(working_run())
     assert run["run_state"] == "working" and run["problem"] is None
+    assert run["pane"] == "p1" and list(run)[5:7] == ["worktree", "pane"]
     assert list(run)[-8:] == ["run_state", "problem", "actor", "why", "kind", "reply", "problems", "worktree_own"]
 
 def test_a_covered_run_says_who_acts_and_why(home):

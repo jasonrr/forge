@@ -270,7 +270,7 @@ def close_needed(file, rec):
 
 
 def start_issue(repo, issue, card, event, auto=None):
-    """Start what a newly approved issue gets: True from the route that took it, None after blocking the card."""
+    """Start what a newly approved issue gets: True from the route that took it, None after a failed start."""
     reason = unwalled_reason()
     if reason:
         started = need_start(repo, issue, card, event, reason)
@@ -304,11 +304,9 @@ def replace_needed(repo, number, card):
 
 
 def start_failed(repo, number, card, what, error, title="", event=None):
-    """Name the failure and record it once, with the retry: the record "start failed" is a row of blocked (inbox.blocked)
-    and keeps the next tick from starting the same event again. A run that is registered tells its own failure
+    """Name the failure and record it once, with the retry. The record "start failed" is the whole report: it is a row of
+    blocked (inbox.blocked) and keeps the next tick from starting the same event again. A run that is registered tells its own failure
     (launch_run blocks it). Not called `failed`: intake() has a local of that name."""
-    from . import runs
-
     said = " ".join(str(error).split())
     registered = (config.data_dir() / "runs" / card / "run.json").is_file()
     retry = (f"muster recover {card}" if registered
@@ -321,8 +319,6 @@ def start_failed(repo, number, card, what, error, title="", event=None):
         core.save_json(core.intake_dir() / card / FAILED, {"card": card, "repo": repo, "issue": number, "title": title,
                                                           "event": event, "what": what,
                                                           "reason": f"{said}. To retry: {retry}"})
-    with contextlib.suppress(*runs.ERRORS):  # the card too, while cards are written
-        launcher.report_failure(card, what, core.LaunchError(f"{said}. To retry: {retry}"))
     return None
 
 

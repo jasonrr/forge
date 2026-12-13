@@ -638,15 +638,14 @@ def test_a_design_needed_record_is_closed_when_its_issue_leaves_the_list(tmp_pat
     assert f"{REPO}#900: design-needed card closed, the issue left the list" in capsys.readouterr().out
 
 
-def test_a_failed_run_start_blocks_the_card(tmp_path, monkeypatch):
+def test_a_failed_run_start_is_recorded_and_blocks_no_card(tmp_path, monkeypatch):
     calls = []
     start_run(tmp_path, monkeypatch, calls, launch=core.LaunchError("--role needs the sandbox runtime"),
                labels=("bug",))
     assert tick() == 1
-    [block] = blocks([c for c in calls if isinstance(c, list)])
-    assert block[5:8] == ["--kind", "capability", "t_abc123"]
-    assert "remove the agent-ready label, wait one tick, and apply it again" in block[8]
+    assert not blocks([c for c in calls if isinstance(c, list)])
     failed = intake.start_failure("t_abc123")
+    assert "remove the agent-ready label, wait one tick, and apply it again" in failed["reason"]
     assert failed["what"] == "run start" and "To retry:" in failed["reason"] and failed["event"] == 407
 
 
@@ -703,15 +702,13 @@ def test_a_design_needed_record_from_before_cued_is_sent_again_once(tmp_path, mo
     assert not [c for c in kanban_calls(calls, "create") if "design-needed:t_abc123" in c]
 
 
-def test_a_failed_design_needed_card_blocks_the_issue_s_card(tmp_path, monkeypatch, capsys):
+def test_a_failed_design_needed_card_is_recorded_once(tmp_path, monkeypatch, capsys):
     calls = []
     start_run(tmp_path, monkeypatch, calls, card_age=60,
                fail_on=lambda argv: argv[:2] == ["hermes", "kanban"] and argv[4] == "create"
                and "design-needed:t_abc123" in argv)
     assert tick() == 1
-    lists = [c for c in calls if isinstance(c, list)]
-    [block] = blocks(lists)
-    assert block[7] == "t_abc123"
+    assert not blocks([c for c in calls if isinstance(c, list)])
     failed = intake.start_failure("t_abc123")
     assert failed["what"] == "design-needed card" and "To retry:" in failed["reason"] and failed["event"] == 407
     calls.clear()

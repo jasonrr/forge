@@ -15,6 +15,7 @@ import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
 import muster.sendback as sendback
+import muster.states as states
 from tests import steps
 from tests.test_decisions import rec_args, world  # noqa: F401
 from tests.test_orchestrator_hold import Died, answers, dies, logged, orch  # noqa: F401
@@ -83,7 +84,7 @@ def asked(p):
 def test_build_waits_for_the_orchestrator(yb):
     concluded(yb)
     assert state(yb)["step"] == "build" and yb["completed"] == []
-    assert yb["board"]["cards"][yb["card"]] == "ready"
+    assert states.standing(yb["card"]) == "active"
     advance(yb)
     assert orch(yb)["role"] == "orchestrator"
     question = (runs.run_dir(yb["card"]) / "orchestrator" / "question-1.md").read_text()
@@ -335,7 +336,7 @@ def test_not_clean_at_yolo_finishes_as_before(yb, monkeypatch):
     assert not (runs.run_dir(yb["card"]) / "orchestrator" / "question-1.md").exists()
 
 
-def test_auto_closes_the_orchestrator_before_the_card_completes(br, monkeypatch):
+def test_auto_closes_the_orchestrator_before_the_run_finishes(br, monkeypatch):
     at(br, "auto")
     order = []
     monkeypatch.setattr(publish, "comment", lambda run, text, marker: (br["comments"].append((marker, text)),
@@ -387,7 +388,7 @@ def test_through_runs_flush_at_yolo(yb):
     pane = orch(yb)["pane"]
     answers(yb, 1, choice="nothing")
     runs.flush()
-    assert state(yb)["step"] == "finished" and yb["board"]["cards"][yb["card"]] == "done"
+    assert state(yb)["step"] == "finished" and states.blocked(yb["card"]) is None
     assert pane in closed(yb) and len(orchestrator_comments(yb)) == 1
 
 

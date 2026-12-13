@@ -53,7 +53,7 @@ RETRIED = ("session", "findings", "report", "publish", "nothing")
 TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
-NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them once the card is ready
+NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them while the run is active
 QUESTION_HEADER = "Pipeline"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
@@ -753,14 +753,6 @@ def ensure_sessions(run, state):
             run["state"] = got
         run["launched"] = True
         save_rec(rec)
-        if state["seq"] == 1 and own(rec):  # the links are a step's session's, never the orchestrator's
-            # The pane runs now: a failed comment must not block it. run.json holds the same links.
-            try:
-                core.kanban("comment", card, f"{core.LINKS_PREFIX} " + json.dumps(
-                    {**{k: run[k] for k in ("card", "repo", "branch", "pane", "workspace", "worktree")},
-                     "multiplexer": rec.get("multiplexer") or "herdr"}))
-            except runs.ERRORS as error:
-                runs.log(f"{card} launch: links comment failed: {error}")
 
 
 def place_design(run, worktree, name):
@@ -1568,10 +1560,10 @@ def record(run, state):
 
 
 def conclude_step(run, state):
-    """Hand the pull request back: finished as a build is, or left a draft on a blocked card when work was skipped.
-    The card and the step change in one move, which the next flush finishes when a crash cuts it. At yolo a clean
-    finish goes to the step "build" first, with the card still ready, and build_done completes it. Every other end
-    closes the orchestrator before the card completes: a closed run gets no more flushes."""
+    """Hand the pull request back: finished as a build is, or left a draft and blocked when work was skipped.
+    The block and the step change in one move, which the next flush finishes when a crash cuts it. At yolo a clean
+    finish goes to the step "build" first, with the run still active, and build_done finishes it. Every other end
+    closes the orchestrator before the run finishes: a closed run gets no more flushes."""
     card = run["card"]
     if what := skipped(state):
         close_orchestrator(run, state)
@@ -1612,7 +1604,7 @@ def conclude_step(run, state):
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
         if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), BUILD_HEADER, None):
-            # build_step asks the orchestrator; build_done completes the card
+            # build_step asks the orchestrator; build_done finishes the run
             move(run, state, "deciding-merge", {"patch": {"step": "build"}}, ["save_step"])
             return
         close_orchestrator(run, state)
@@ -1715,9 +1707,9 @@ def root_kind(decision):
 
 
 def leave(run, state):
-    """Nothing is built: the card completes as a debugger run's does (adhoc.report_completion)."""
+    """Nothing is built: the run ends as a debugger run's does (adhoc.report_completion)."""
     close_orchestrator(run, state)
-    args, names = adhoc.report_completion({"report": str(runs.run_dir(run["card"]) / "root-cause.md")})
+    args, names = adhoc.report_completion()
     # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
     answered(run, state, "dismissed", {**args, "patch": {"step": "left"}}, ["close_sessions", *names])
 
@@ -2423,7 +2415,7 @@ def apply_answer(run, state, req, ans):
 
 
 def close_orchestrator(run, state):
-    """At the run's end, before its card completes (a closed run gets no more flushes): the orchestrator's pane closes,
+    """At the run's end, before it finishes (a closed run gets no more flushes): the orchestrator's pane closes,
     unless it shows a dialog (left for the human to read), and its answers go into one pull request comment. Tried
     once: a comment that fails is logged, never retried."""
     if rec := state.get("orchestrator"):
@@ -2457,7 +2449,7 @@ BUILD_OPTIONS = [
 
 
 def build_step(run, state):
-    """At yolo, after a run that finished clean, with the card still ready: the orchestrator answers the Build question
+    """At yolo, after a run that finished clean, with the run still active: the orchestrator answers the Build question
     once. Its merge and its send-back go through decisions as a tap's do, and only when muster's own checks agree;
     anything else leaves the pull request to the coordinator and the human (build_done)."""
     if state.get("merging"):  # it chose merge while GitHub's checks still ran
@@ -2617,8 +2609,8 @@ def send_back(run, state, ans):
 
 
 def build_done(run, state, why, ans=None, merged=False, ask=True):
-    """The Build question is over: the orchestrator closes, the card completes (merged, or open for the coordinator's
-    review as at auto) and the run is finished. A question it did not settle (why) also opens a wait card with its
+    """The Build question is over: the orchestrator closes and the run is finished (merged, or open for the
+    coordinator's review as at auto). A question it did not settle (why) also opens a wait card with its
     lines, so the human is asked even with no coordinator running."""
     if not state.get("build_outcome"):  # saved first: a retry after a failed or cut step only finishes, never asks again
         log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans,
@@ -2629,7 +2621,7 @@ def build_done(run, state, why, ans=None, merged=False, ask=True):
 
 
 def build_finish(run, state):
-    """build_done's steps from the saved outcome, the card and the step in one move. advance runs this again while the
+    """build_done's steps from the saved outcome, the block and the step in one move. advance runs this again while the
     step is still build: a crash before the move began."""
     card, out = run["card"], state["build_outcome"]
     why, ans = out["why"], out["ans"]

@@ -7,6 +7,7 @@ import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.runs as runs
+import muster.states as states
 from tests import stored
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
@@ -69,7 +70,7 @@ def test_a_run_never_sent_back_is_not_looked_at(board, run1):
 
 def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the run card is done now
+    flush_stop(monkeypatch)  # the run is finished now
     said = []
     monkeypatch.setattr(runs, "log", said.append)
     monkeypatch.setattr(adhoc, "finish", lambda run: (None, f"the newest commits are not pushed to {PR['url']}"))
@@ -80,10 +81,10 @@ def test_a_coders_revision_that_fails_its_end_check_logs_why(board, coder, monke
 
 def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the run card is done now
+    flush_stop(monkeypatch)  # the run is finished now
     (coder["tree"] / "BLOCKED.md").write_text("# Blocked: I cannot edit the pull request body\nMore.\n")
     flush_stop(monkeypatch)
-    assert review_cards(board) == {"t_wait1": "blocked"} and board["cards"][CARD] == "done"
+    assert review_cards(board) == {"t_wait1": "blocked"} and states.blocked(CARD) is None
     assert block_text(board, "t_wait1") == "The coder is blocked: # Blocked: I cannot edit the pull request body."
     flush_stop(monkeypatch)  # a later turn end with the note still there opens no second card
     assert review_cards(board) == {"t_wait1": "blocked"}
@@ -91,7 +92,7 @@ def test_a_coder_blocked_on_a_revision_opens_a_wait_card_with_its_reason(board, 
 
 def blocked_revision(board, coder, monkeypatch, **more):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the run card is done now
+    flush_stop(monkeypatch)  # the run is finished now
     sent_back(CARD, "old")
     core.save_json(coder["dir"] / "run.json", {**runs.load(CARD), **more})  # a pipeline's own stop is the flush's
     (coder["tree"] / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
@@ -115,7 +116,7 @@ def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait_card(board, c
 
 def test_a_turn_end_does_not_close_a_questions_wait_card(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the run card is done now
+    flush_stop(monkeypatch)  # the run is finished now
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
     assert review_cards(board)["t_wait1"] == "blocked"
@@ -209,7 +210,7 @@ def test_a_merged_run_is_neither_prompted_nor_paged(revised, monkeypatch):
 
 def test_a_stopped_coders_prompt_says_why_its_revision_was_not_published(board, coder, monkeypatch):
     board["prs"] = [PR]
-    flush_stop(monkeypatch)  # the run card is done now
+    flush_stop(monkeypatch)  # the run is finished now
     typed = []
     stopped(board, monkeypatch, typed)
     rid = decisions.create("feedback", CARD, head="old")["id"]

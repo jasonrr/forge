@@ -25,8 +25,9 @@ import muster.publish as publish
 import muster.roles as roles
 import muster.runs as runs
 import muster.sandbox as sandbox
+import muster.states as states
 from tests import stored
-from tests.test_runs import CARD, PR, RUN, block_text, board, calls, clone, fire, run1, srt  # noqa: F401 - fixtures
+from tests.test_runs import CARD, PR, RUN, board, calls, clone, fire, run1, srt  # noqa: F401 - fixtures
 
 REAL_RUN = core.run  # the real subprocess seam, kept before the coder fixture replaces it
 
@@ -245,7 +246,7 @@ def test_a_passing_verify_stages_first_publishes_then_completes_on_the_pull_requ
     board["prs"] = [PR]
     flush_stop(monkeypatch)
     assert coder["steps"] == ["refuse_merged", "stage", "verify", "exclude_untracked", "publish"]
-    assert board["cards"][CARD] == "done"
+    assert states.stored(CARD)["name"] == "finished"
 
 
 def test_the_verify_command_runs_in_the_worktree_inside_the_coders_own_wall(board, coder, monkeypatch):
@@ -263,7 +264,7 @@ def test_a_failing_verify_publishes_nothing_and_stays_quiet(board, coder, monkey
         raise core.CommandError("srt --settings: exit 1\n1 failed,   3 passed")
     monkeypatch.setattr(sandbox, "run", fail)
     flush_stop(monkeypatch)
-    assert "publish" not in coder["steps"] and board["cards"][CARD] == "ready"
+    assert "publish" not in coder["steps"] and states.stored(CARD)["name"] == "working"
     assert coder["steps"][-1] == "exclude_untracked"  # a failed check's output stays out of the next attempt
     assert not runs.pending(CARD)  # delivered: a turn end is not a page
     assert adhoc.finish(coder["run"]) == (None, "the verify command failed: 1 failed, 3 passed")
@@ -338,10 +339,10 @@ def test_a_session_end_block_hides_a_secret_from_the_check(board, coder, monkeyp
     fire(monkeypatch, "session-end")
     runs.drain(CARD)
     said = "The agent's session ended without a finished pull request: "
-    text = block_text(board, CARD)
+    text = states.blocked(CARD)["text"]
     assert text.startswith(said)
     assert_hidden(text.removeprefix(said).removesuffix("."), coder["dir"] / "verify.log")
-    assert "hunter2pw" not in json.dumps(board)
+    assert "hunter2pw" not in json.dumps(board) + (coder["dir"] / "run.json").read_text()
 
 
 def stop_a_revision(board, monkeypatch, nudge):
@@ -411,7 +412,7 @@ def test_a_push_that_fails_is_reported_not_retried_every_minute(board, coder, mo
         raise core.CommandError("git --git-dir /g: exit 128\nremote: Permission denied")
     monkeypatch.setattr(publish, "publish", down)
     flush_stop(monkeypatch)
-    assert not runs.pending(CARD) and board["cards"][CARD] == "ready"
+    assert not runs.pending(CARD) and states.stored(CARD)["name"] == "working"
     assert adhoc.finish(coder["run"]) == (None, "publishing failed: remote: Permission denied")
 
 
@@ -434,20 +435,18 @@ def test_a_debugger_is_done_when_both_files_exist_and_is_never_published(board, 
     (scratch / "repro.sh").write_text("  \n")
     assert adhoc.finish(run) == (None, "not written yet: repro.sh")  # empty does not count
     (scratch / "repro.sh").write_text("pytest tests/test_cache.py::test_tenant\n")
+    assert adhoc.finish(run) == ({"report": str(scratch / "root-cause.md")}, None)
     flush_stop(monkeypatch)
-    assert board["cards"][CARD] == "done"
-    [complete] = calls(board, "complete")
-    assert complete[7] == (f"Root cause written: {scratch / 'root-cause.md'} "
-                           f"(the agent wrote repro.sh: read it before you run it)")
+    assert states.stored(CARD)["name"] == "finished" and states.blocked(CARD) is None
     assert coder["steps"] == []
 
 
 def test_a_late_stop_after_done_republishes_a_coders_revision(board, coder, monkeypatch):
     board["prs"] = [PR]
     flush_stop(monkeypatch)
-    flush_stop(monkeypatch)  # the run card is done now
+    flush_stop(monkeypatch)  # the run is finished now
     assert coder["steps"].count("publish") == 2
-    assert len(calls(board, "complete")) == 1
+    assert states.stored(CARD)["name"] == "finished" and states.stored(CARD)["count"] == 1  # one move
 
 
 def test_a_late_stop_after_the_merge_publishes_nothing(board, coder, monkeypatch):

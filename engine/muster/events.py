@@ -10,14 +10,13 @@ without <git dir>/muster-card.json.
                  a copy
   prompt         archive the open wait card (silent): the human answered, or (via PostToolUse,
                  registered on the same event) the agent resumed on its own
-  session-end    block the run card, if it is still ready (not on /clear)
+  session-end    block the run (run.json "blocked"), if it is still active (not on /clear)
 
-Every block reason and completion summary is written for the human to read whole. Provenance
-(pane, branch, worktree, issue) stays on the card: its body and its links comment.
+Every block reason is written for the human to read whole. Provenance (pane, branch, worktree, issue) is in run.json.
 
 A card per wait because the board routes a second same-kind block of one card to triage, where
-unblock, block and complete all fail. The run card is blocked
-at most once and completed once. Each event is saved to <data dir>/runs/<card>/outbox/ before any
+unblock, block and complete all fail. The run is blocked
+at most once and finished once. Each event is saved to <data dir>/runs/<card>/outbox/ before any
 kanban call and delivered from there in order (runs.drain, adhoc.deliver); one that does not land
 in two tries stays queued, and the flush (runs.flush, every minute) delivers it. A hook never fails
 the agent: the error goes to <data dir>/logs/events.log and it exits 0. A UserPromptSubmit hook's stdout
@@ -279,12 +278,12 @@ MAX_LISTED = 1000  # names one pass reads from the folder; more blocks the run i
 
 
 def blocked(card, kind, why):
-    """A shut-in role's event folder muster will not read: logged, and the run blocked with the reason, once."""
+    """A shut-in role's event folder muster will not read: logged, and the run blocked with the reason (run.json
+    "blocked"), once."""
     log(f"{card}: {why}")
     with contextlib.suppress(Exception):
         if states.standing(card) == "active":
             states.block(card, {"kind": "needs_input", "text": why})
-            core.kanban("block", "--kind", "needs_input", card, why)
 
 
 def walled(run):

@@ -33,7 +33,7 @@ from tests.test_pipeline_loop import (
     to_review,
 )
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import block_text, board, calls, clone, fire  # noqa: F401 - fixtures
+from tests.test_runs import board, calls, clone, fire  # noqa: F401 - fixtures
 
 LENSES = Path(__file__).resolve().parent / "golden" / "review-lenses.md"
 
@@ -179,7 +179,7 @@ def test_clean_reviews_hand_the_pull_request_back_through_a_standby_coder(br):
     settle(br)
     s, r = state(br), run(br)
     assert br["ready"] == 1 and br["completed"] == [PR] and s["step"] == "finished"
-    assert br["board"]["cards"][br["card"]] == "done"
+    assert states.stored(br["card"])["name"] == "finished" and states.blocked(br["card"]) is None
     assert s["sessions"] == [standby] and standby["pane"] not in closed(br) and r["launch"]["pane"] == standby["pane"]
     advance(br)
     assert br["completed"] == [PR] and [m for m, _ in br["comments"]] == ["branch-review", "deviations"]
@@ -302,9 +302,8 @@ def test_a_skipped_task_reviews_the_branch_then_blocks_with_the_draft(br):
     reviewed(br, [], [])
     assert state(br)["step"] == "conclude" and state(br)["sessions"] == []
     advance(br)
-    assert br["board"]["cards"][br["card"]] == "blocked" and br["board"]["kinds"][br["card"]] == "needs_input"
-    assert block_text(br["board"], br["card"]) == (
-        f"The pipeline finished with task 1 skipped, so the pull request stays a draft: {PR}")
+    assert states.blocked(br["card"]) == {"kind": "needs_input", "text": (
+        f"The pipeline finished with task 1 skipped, so the pull request stays a draft: {PR}")}
     assert state(br)["step"] == "finished" and br["ready"] == 0 and br["completed"] == []
 
 
@@ -316,7 +315,7 @@ def test_all_tasks_skipped_skips_the_branch_review(br):
     advance(br)
     assert state(br)["step"] == "conclude" and state(br)["sessions"] == [] and state(br)["lenses"] == []
     advance(br)
-    assert block_text(br["board"], br["card"]) == (
+    assert states.blocked(br["card"])["text"] == (
         "The pipeline finished with tasks 1, 2 skipped, so the pull request stays a draft: none was opened. "
         f"The plan is saved in {runs.run_dir(br['card']) / 'plan.md'}.")
     assert state(br)["step"] == "finished" and br["ready"] == 0
@@ -347,7 +346,7 @@ def test_skip_in_the_branch_fix_discards_and_blocks(br):
     advance(br)
     s = state(br)
     assert br["calls"].count("discard") == 1 and s["branch_skipped"] and s["step"] == "finished"
-    assert block_text(br["board"], br["card"]).startswith("The pipeline finished with the branch review skipped")
+    assert states.blocked(br["card"])["text"].startswith("The pipeline finished with the branch review skipped")
 
 
 def to_rereview(p):
@@ -515,7 +514,6 @@ def test_a_replayed_conclude_writes_no_second_bullet(br, monkeypatch):
     s = state(br)
     s["step"] = "conclude"
     steps.save(br["card"], s)
-    br["board"]["cards"][br["card"]] = "ready"
     with steps.lock(br["card"]):  # as the records now are: the move to finished not made
         states.write_state(br["card"], name="working")
     settle(br)
@@ -579,8 +577,8 @@ def test_skip_after_a_refused_record_push_blocks_with_that_reason(br, monkeypatc
     s = state(br)
     assert s["step"] == "finished" and not s["branch_skipped"] and s["request"] is None
     assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
-    assert br["board"]["kinds"][br["card"]] == "needs_input"
-    assert block_text(br["board"], br["card"]) == (
+    assert states.blocked(br["card"])["kind"] == "needs_input"
+    assert states.blocked(br["card"])["text"] == (
         "The plan removal and Deviations record could not be pushed, so the pull request stays a draft: " + PR)
 
 
@@ -600,7 +598,7 @@ def test_skip_after_an_unreviewed_edit_blocks_with_that_reason(br, monkeypatch):
     s = state(br)
     assert s["step"] == "finished" and not s["branch_skipped"] and pipeline.skipped(s) == ""
     assert br["ready"] == 0 and br["completed"] == [] and "discard" not in br["calls"]
-    assert block_text(br["board"], br["card"]) == (
+    assert states.blocked(br["card"])["text"] == (
         "The plan removal and Deviations record were not made because docs/decisions/x.md has uncommitted changes, "
         "so the pull request stays a draft: " + PR)
 

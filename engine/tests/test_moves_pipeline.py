@@ -23,7 +23,7 @@ from tests.test_pipeline_design import env  # noqa: F401 - fixture
 from tests.test_pipeline_loop import PR, advance, answer, pipe, requests, settle, state, stuck  # noqa: F401 - pipe is a fixture
 from tests.test_pipeline_runs import launch
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import CARD, board, clone, run1  # noqa: F401 - fixtures
+from tests.test_runs import CARD, board, calls, clone, run1  # noqa: F401 - fixtures
 from tests.test_state_walk import yship  # noqa: F401 - fixture
 
 
@@ -91,6 +91,7 @@ def test_conclude_finishes_the_run(br):
     br["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h1"}, None))
     settle(br)
     assert same(br["card"]) == "finished" and state(br)["step"] == "finished"
+    assert states.blocked(br["card"]) is None and calls(br["board"], "complete") == []
 
 
 def test_a_skip_at_conclude_finishes_the_run_skipped(br, monkeypatch):
@@ -147,13 +148,21 @@ def test_fix_it_saves_the_design_in_its_move_before_the_plan_starts(bug, monkeyp
     assert s["design"] == s["bug"] and s["note"] is None and s["request"] is None
 
 
-@pytest.mark.parametrize("now", ["done", "archived", "ready"])
-def test_set_card_ready_unblocks_only_a_blocked_card(monkeypatch, now):
+@pytest.mark.parametrize("now, archives", [("ready", 1), ("blocked", 1), ("archived", 0), ("no such task", 0)])
+def test_set_card_writes_the_card_for_an_archive_only(monkeypatch, now, archives):
     called = []
-    monkeypatch.setattr(events, "status", lambda card: now)
-    monkeypatch.setattr(core, "kanban", lambda *a: called.append(a))
-    effects.EFFECTS["set_card"][1]("t_1", {"status": "ready"}, 1)
+
+    def status(card):
+        if now == "no such task":
+            raise core.CommandError("no such task: t_1")
+        return now
+    monkeypatch.setattr(events, "status", status)
+    monkeypatch.setattr(core, "kanban", lambda *a, **kw: called.append(a))
+    for to in ("ready", "done", "blocked"):
+        set_card("t_1", to, text="s")
     assert called == []
+    set_card("t_1", "archived")
+    assert called == [("archive", "t_1")] * archives
 
 
 def set_card(card, status, **args):

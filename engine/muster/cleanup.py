@@ -925,11 +925,10 @@ def run_card_lock(run_card):
     return contextlib.nullcontext()
 
 
-def retired(run_card, reason, comment):
-    """Record the run as retired, say so on its run card in the pass that records it, archive it. Each part reads
-    state first, so a failure is finished by the next run. The caller holds the run's launch lock."""
-    if mark_retired(run_card, reason):  # run.json "retired" is the once-only mark: the card's comments are not read
-        core.kanban("comment", run_card, comment)
+def retired(run_card, reason):
+    """Record the run as retired (run.json "retired", the once-only mark), then archive it. Each part reads state first,
+    so a failure is finished by the next run. The caller holds the run's launch lock."""
+    mark_retired(run_card, reason)
     pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
     if states.move(run_card, "gone", {"status": "archived"}, ["set_card", "close_wait"]) is False:  # any > gone; no stored state: the effects alone
         raise core.CommandError(f"run {run_card}: the archive is not finished; the next pass tries again")
@@ -1019,13 +1018,12 @@ def settle(dry):
             if os.path.lexists(link["worktree"]):
                 continue  # still checked out: targets() owns it
             vanished(run_card, link)
-            comment = f"retired {run_card}: worktree {link['worktree']} already gone; no open PR; branch kept"
             if dry:
                 say(f"{run_card}: would retire the run: worktree {link['worktree']} already gone")
                 continue
             with run_card_lock(run_card):
                 vanished(run_card, link)
-                retired(run_card, "worktree gone", comment)
+                retired(run_card, "worktree gone")
             say(f"{run_card}: retired the run: worktree {link['worktree']} already gone")
         except NotReady as why:
             say(f"{run_card}: kept, {why}")

@@ -84,16 +84,16 @@ MERGED_OUTSIDE = ("The pull request was merged outside muster (states.outside re
 # refuses it and records a run problem. Each row has a walk in tests/test_state_walk.py.
 MOVES = [
     ("launching", "working", "The brief reached the agent. After: launched is saved."),
-    ("launching", "launch-failed", "The launch raised. After: the run card is blocked, kind capability."),
-    ("launch-failed", "working", "The human ran recover. After: the session started, launched is saved, and the run card "
-                                 "is unblocked. The run is never seen in launching again."),
+    ("launching", "launch-failed", "The launch raised. After: run.json blocked is set, kind capability."),
+    ("launch-failed", "working", "The human ran recover. After: the session started, launched is saved, and run.json "
+                                 "blocked is cleared. The run is never seen in launching again."),
     ("working", "working", "The step's own check passed. After: the next step's sessions are recorded before they start."),
     ("working", "asking", "A stop with its code, a blocked note, or an idle role run. After: the question, request and "
                           "wait card all exist."),
-    ("working", "finished", "The last step passed, the pull request is ready and read back, the run card is done. "
-                            "After: verdict.head is the pull request's head."),
+    ("working", "finished", "The last step passed, the pull request is ready and read back, and run.json blocked "
+                            "is cleared. After: verdict.head is the pull request's head."),
     ("working", "finished-skipped", "As finished, with a task or review skipped. After: the pull request is a draft "
-                                    "and the run card is blocked."),
+                                    "and run.json blocked is set."),
     ("working", "deciding-merge", "The mode is yolo and the verdict is clean."),
     ("working", "gone", "A conflict run only: it pushed its merge, or the pull request moved on."),
     ("asking", "working", "The answer is Retry, Skip or the human's own words. After: the request is done, the wait "
@@ -104,12 +104,12 @@ MOVES = [
     ("asking", "dismissed", "Root cause question, answer Dismiss it (issue #385; the code's Leave it). After: nothing "
                             "is built and nothing is recorded."),
     ("launching", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
-    ("working", "stopped", "The human stops the run (issue #386). After: sessions are closed, the run card is blocked, "
+    ("working", "stopped", "The human stops the run (issue #386). After: sessions are closed, run.json blocked is set, "
                            "a pull request stays a draft, the work so far is kept."),
     ("deciding-merge", "stopped", "The human stops the run (issue #386). After, as for the answer Stop."),
     ("deciding-merge", "merging", "The run's own agent chose to merge."),
-    ("deciding-merge", "finished", "The run's own agent gave the choice to the human. After: the run card is done."),
-    ("deciding-merge", "revising", "At yolo the run's own agent sent it back, and the send-back reached the agent. After: the run card is done and the revision is due, with no review touch."),
+    ("deciding-merge", "finished", "The run's own agent gave the choice to the human. After: run.json blocked is cleared."),
+    ("deciding-merge", "revising", "At yolo the run's own agent sent it back, and the send-back reached the agent. After: run.json blocked is cleared and the revision is due, with no review touch."),
     ("finished", "recommended", "recommend passed its refusal checks: the pull request is open, not a draft, at the "
                                 "reviewed head."),
     ("finished", "revising", "A send-back retried after its first delivery failed reached the agent. After: the feedback request is done and the revision is due."),
@@ -154,7 +154,7 @@ MOVES = [
     ("stopped", "gone", "The cleanup pass's own rules."),
     ("recorded", "gone", "The cleanup pass's own rules."),
     ("dismissed", "gone", "The cleanup pass's own rules."),
-    ("any", "gone", "The human archived the run card by hand, or answered Stop the run to a blocked coder's question. A live session after that is a problem."),
+    ("any", "gone", "The human archived the run (muster archive), or answered Stop the run to a blocked coder's question. A live session after that is a problem."),
 ]
 
 WORDS = {"kind": "kind", "launched": "launched", "step": "pipeline step", "ask": "open question",
