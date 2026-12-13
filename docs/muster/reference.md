@@ -520,7 +520,7 @@ carries `"api": 1`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in
   a repo that names a deploy branch. Such a run adds the `state` values `held`, `deploying`, `live`, `not-live` and
   `rolled-back`; one released with no live check reads `finished`. A request carries `release` too: `ask`, `repo`,
-  `branch`, `sha` and `changes`, or null. A request also carries `checks`, between `tool` and `release`: null, or `head`, `result` (`passed`, `running`, or the sentence for the failure) and `at` (seconds) for a reviewed pull request's checks. The reading is kept in `runs/<card>/checks.json`, read by the sweep each minute or by `status` when none or an old one is saved.
+  `branch`, `sha` and `changes`, or null. A request also carries `checks`, between `tool` and `release`: null, or `head`, `result` (`passed`, `running`, or the sentence for the failure) and `at` (seconds) for a reviewed pull request's checks. The reading is kept in `runs/<card>/checks.json`, read by the sweep each minute or by `status` when none or an old one is saved. That file also keeps `verdict` (`green`, `wait` or `no`) and `failed` (the name of the check that did not pass, or null): the engine reads those, and `status` does not print them.
   A bug run adds the `step` values `debug`, `root-cause` and `left`. A run adds the `step` value `build` (at yolo, the run's orchestrator reviews the finished pull request).
 - `muster plan check <file> [--json]` exits 0 when the plan is valid, 1 when it is refused, and 2 when the file
   could not be read. It also refuses what stopped earlier runs: a Verify with a `-k` filter, a Verify that runs a

@@ -70,7 +70,7 @@ The two processes share no memory. They communicate only through files under `<d
 | `runs` | Every run's directory `<data dir>/runs/<card>/` and its durable event delivery: `enqueue`, `drain` and `flush` |
 | `events` | The hooks, a run's wait (a request of kind `wait`), and `drain` for outbox entries |
 | `bridge` | The pane side of a permission prompt: record it, wait for the human's answer, then print it as the hook's decision |
-| `decisions` | The request store (one JSON file per question, approval or build), the actions a tap carries out, and the activation handoff after a merge |
+| `decisions` | The request store (one JSON file per question, approval or build), the actions a tap carries out, and the activation handoff after a merge. It owns the facts of a request (`result`, `ask`, `handed_up`, `advised_by`) and of a checks reading (`verdict`, `failed`): one function saves each and one reads it. `carry_facts` runs once per data dir and writes those fields into older records from their words (issue #585 deletes it) |
 | `progress` | The evidence behind each run's one-line `text` |
 | `sendback` | What became of a send-back: delivered or not, at which commit, and whether its revision is pending, working or blocked |
 | `states` | The table of a Sandboxed run's states and moves, and the check that tells the human when a run's records do not fit its stored state or nobody acts |
