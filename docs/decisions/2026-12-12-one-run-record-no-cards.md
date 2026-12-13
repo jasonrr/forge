@@ -96,3 +96,4 @@ None.
 - T3 commit f3191a5, 3fb7b1f — deviation: `bridge.wait` keeps its parameter `directory`, which its pin file uses; `runs.multiplexer_block` imports `decisions` inside the function. The request of a question still has the field `wait`, always None, and two places copy it — not fixed: none
 - T4 commit 9f3fcc4, da751a0 — deviation: the old test of a blocked wait card tests a wait now; a stub of `status.cards` in `tests/test_status.py` takes `comments` — not fixed: none
 - T5 commit fe28958, f33ddd3 — deviation: `test_a_marker_file_alone_is_no_wait` calls `adhoc.reconcile` and not the flush, because the flush carries the file now; one changed assert named the wrong run and was corrected — not fixed: none
+- T6 commit a54a77b — deviation: the new paragraph of `docs/muster/reference.md` stands after the whole list of cards, not inside it — not fixed: none
