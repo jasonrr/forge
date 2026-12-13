@@ -11,6 +11,7 @@ import contextlib
 import fcntl
 import json
 import os
+import secrets
 import sqlite3
 import time
 
@@ -34,6 +35,16 @@ def log(line):
 
 def run_dir(card):
     return runs_dir() / card
+
+
+def new_id():
+    """A new run id: "t_" and 8 hex characters, the shape of every id a card gave before the engine made them. Drawn
+    again while a run folder or an intake record has it. The caller holds runs/launch.lock (adhoc.launch_run,
+    track.make) or the tick lock (intake.intake), so no other launch draws at the same time."""
+    while True:
+        card = "t_" + secrets.token_hex(4)
+        if not run_dir(card).exists() and not (core.intake_dir() / card).exists():
+            return card
 
 
 def ended(run_card, standing):

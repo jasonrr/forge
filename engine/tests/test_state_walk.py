@@ -172,7 +172,7 @@ def launch_plan(board, clone, srt, tmp_path, monkeypatch, begin=None):
     try:
         p["card"] = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan))["card"]
     except core.LaunchError:
-        p["card"] = next(iter(board["cards"]))
+        p["card"] = board["made"][0]
     monkeypatch.setattr(pipeline, "begin", real)
     return p
 
@@ -762,7 +762,7 @@ def test_stop_the_run_on_a_finished_pipelines_blocked_coder_archives_it(ship, tm
     runs.flush()
     card = ship["card"]
     assert state_of(card) == "gone" and states.stored(card)["name"] == "gone"
-    assert ship["board"]["cards"][card] == "archived" and decisions.load(other)["status"] == "done"
+    assert states.standing(card) == "gone" and decisions.load(other)["status"] == "done"
     assert decisions.load(req["id"])["outcome"] == adhoc.STOPPED
 
 
@@ -1363,7 +1363,7 @@ def test_any_to_gone_by_muster_archive(br):
     assert state_of(br["card"]) == "working"
     assert inbox.archive(argparse.Namespace(card=br["card"])) == 0
     assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
-    assert br["board"]["cards"][br["card"]] == "archived"
+    assert states.standing(br["card"]) == "gone"
 
 
 def merged_outside(p):

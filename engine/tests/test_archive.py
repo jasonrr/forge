@@ -59,7 +59,7 @@ def test_archive_ends_a_role_run(mux, capsys):
     assert archive(run) == 0
     assert json.loads(capsys.readouterr().out) == {"card": run, "state": "gone"}
     assert states.stored(run)["name"] == "gone" and states.standing(run) == "gone"
-    assert status(run) == "archived" and stored.waits(run) == ["done"]
+    assert stored.waits(run) == ["done"]
     assert mux.closed == [PANE]
 
 
@@ -85,7 +85,7 @@ def test_card_archive_does_the_same(mux, capsys):
     run = role_run()
     assert cli.standalone(["card", "archive", run]) == 0
     assert json.loads(capsys.readouterr().out) == {"card": run, "state": "gone"}
-    assert states.stored(run)["name"] == "gone" and status(run) == "archived" and mux.closed == [PANE]
+    assert states.stored(run)["name"] == "gone" and mux.closed == [PANE]
 
 
 def test_a_cut_off_move_is_dropped(mux):

@@ -1677,7 +1677,7 @@ def vanished(world, adhoc=False):
 def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc):
     run_card = vanished(world, adhoc)
     assert main([]) == 0
-    assert world.cards[run_card]["status"] == "archived" and removes(world) == []
+    assert removes(world) == []
     retired = runs.load(run_card)["retired"]
     assert retired["reason"] == "worktree gone" and retired["archived"]
     assert tick(world, 5) == 0 and runs.load(run_card)["retired"] == retired
@@ -1714,26 +1714,40 @@ def test_settle_dry_run_does_not_mark_an_archived_run(world, adhoc):
 
 
 @pytest.mark.parametrize("adhoc", [False, True])
-def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
+def test_settle_retries_retirement_until_archive_succeeds(world, adhoc, monkeypatch):
     run_card = vanished(world, adhoc)
-    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
+    from muster import events
+    real, tries = events.close_wait, []
+
+    def close_wait(*a):
+        tries.append(a)
+        if len(tries) == 1:
+            raise core.CommandError("the wait is not closed")
+        return real(*a)
+    monkeypatch.setattr(events, "close_wait", close_wait)
     assert cleanup.settle(False) is True
-    assert world.cards[run_card]["status"] == "done"
-    world.fail_on.clear()
+    assert cleanup.retirement_complete(run_card) is False
     assert cleanup.settle(False) is False
-    assert world.cards[run_card]["status"] == "archived" and cleanup.retirement_complete(run_card) is True
+    assert cleanup.retirement_complete(run_card) is True and states.standing(run_card) == "gone"
 
 
-def test_a_failed_archive_of_a_run_with_a_stored_state_is_not_recorded_archived(world):
+def test_a_failed_archive_of_a_run_with_a_stored_state_is_not_recorded_archived(world, monkeypatch):
     from muster import states
     run_card = vanished(world, True)
     states.write_state(run_card, name="finished", since=0, count=0, next=None)
-    world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
+    from muster import events
+    real, tries = events.close_wait, []
+
+    def close_wait(*a):
+        tries.append(a)
+        if len(tries) == 1:
+            raise core.CommandError("the wait is not closed")
+        return real(*a)
+    monkeypatch.setattr(events, "close_wait", close_wait)
     assert cleanup.settle(False) is True
-    assert world.cards[run_card]["status"] == "done" and cleanup.retirement_complete(run_card) is False
-    world.fail_on.clear()
+    assert cleanup.retirement_complete(run_card) is False
     assert cleanup.settle(False) is False
-    assert world.cards[run_card]["status"] == "archived" and cleanup.retirement_complete(run_card) is True
+    assert cleanup.retirement_complete(run_card) is True and states.standing(run_card) == "gone"
 
 
 def test_a_dry_run_retires_no_vanished_run(world, capsys):
@@ -1946,7 +1960,7 @@ def test_a_merged_run_whose_worktree_is_gone_resolves_and_retires(world):
     resolvable(world)
     world.removed = True
     assert main([]) == 0 and tick(world, 5) == 0
-    assert progress.resolved_at("t_1") == BASE and world.cards["t_1"]["status"] == "archived"
+    assert progress.resolved_at("t_1") == BASE and states.standing("t_1") == "gone"
 
 
 def test_two_runs_resolve_independently(world):
@@ -2420,7 +2434,7 @@ def test_a_done_run_whose_folder_git_lists_as_prunable_is_retired(world):
     run_card = vanished(world)
     world.removed, world.prunable = False, True  # herdr still lists it; git says its folder is gone
     assert main([]) == 0
-    assert world.cards[run_card]["status"] == "archived" and removes(world) == []
+    assert runs.load(run_card)["retired"]["archived"] is True and removes(world) == []
 
 
 def test_a_retired_run_waits_no_more(world):
@@ -2428,7 +2442,7 @@ def test_a_retired_run_waits_no_more(world):
     world.removed, world.prunable = False, True
     stored.wait(run_card)
     assert main([]) == 0
-    assert world.cards[run_card]["status"] == "archived" and decisions.wait(run_card) is None
+    assert states.standing(run_card) == "gone" and decisions.wait(run_card) is None
 
 
 def test_git_facts_join_the_multiplexers_entries_by_real_path(tmp_path, monkeypatch):

@@ -26,6 +26,9 @@ fault.
 | settle_failed: deploy left, then request done          | holds  |       |
 | settle_failed: new question, then the release record   | holds  |       |
 | cleanup step: the warning saved, then its request      | holds  |       |
+| launch_run: the id drawn, then run.json                | holds  |       |
+
+The launch probe dies before any record of the run exists: its own checks replace 1 and 2.
 
 The four conclude_step and build_finish probes die inside one stored move (states.move): the cleared block and the step
 are effects of the move to finished, its next is saved first, and the next flush finishes it (check 1 waits for that
@@ -45,6 +48,7 @@ import subprocess
 
 import pytest
 
+import muster.adhoc as adhoc
 import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
@@ -55,13 +59,14 @@ import muster.progress as progress
 import muster.release as release
 import muster.runs as runs
 import muster.states as states
+import muster.status as status
 from tests import test_cleanup as tc
 from tests.test_orchestrator_build import asked, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_loop import PLAN, PR, agents, fakes, pipe  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone  # noqa: F401 - fixtures
+from tests.test_runs import board, clone, launch  # noqa: F401 - fixtures
 from tests.test_state_walk import (  # noqa: F401 - ship, rship and recommended_run are fixtures
     RUN_DEPLOY,
     at,
@@ -338,3 +343,26 @@ def test_cleanup_dies_between_the_saved_warning_and_its_request(warning_due, mon
     [req] = tc.cleanup_requests()
     assert req["status"] == "open" and req["id"] == cleanup.request_id(sig)
     assert tc.saved_warnings()[warning_due.path] == {"sig": sig, "request": req["id"]}
+
+
+def test_launch_dies_between_the_id_and_the_run_record(board, clone, srt, monkeypatch):  # noqa: F811
+    """A launch killed after it drew its id and before runs.create: runs/<id>/ holds only its launch.lock. Nothing reads
+    it, nothing is told, and the next launch on the branch draws a new id and starts."""
+    real = runs.create
+
+    def create(card, run):
+        raise Died()
+    monkeypatch.setattr(runs, "create", create)
+    with pytest.raises(Died):
+        launch(clone)
+    [left] = board["made"]
+    assert [p.name for p in runs.run_dir(left).iterdir()] == ["launch.lock"]
+    monkeypatch.setattr(runs, "create", real)
+    runs.flush()
+    states.sweep()
+    cleanup.clear_gone()
+    snap = status.snapshot()
+    assert left not in [r["card"] for r in snap["runs"]] + [p["card"] for p in snap["problems"]]
+    assert left not in [b["card"] for b in snap["blocked"]] and adhoc.branch_holder("o/r", "fix/x") is None
+    again = launch(clone)
+    assert again["card"] != left and states.standing(again["card"]) == "active"

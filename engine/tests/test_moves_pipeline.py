@@ -8,7 +8,6 @@ import muster.adhoc as adhoc
 import muster.core as core
 import muster.decisions as decisions
 import muster.effects as effects
-import muster.events as events
 import muster.pipeline as pipeline
 import muster.release as release
 import muster.runs as runs
@@ -57,7 +56,7 @@ def test_a_failed_launch_stores_launch_failed_and_recover_stores_working(board, 
     monkeypatch.setattr(pipeline, "begin", lambda run, state: (_ for _ in ()).throw(core.CommandError("herdr down")))
     with pytest.raises(core.LaunchError):
         launch(clone, tmp_path)
-    [card] = board["cards"]
+    [card] = board["made"]
     assert same(card) == "launch-failed"
     monkeypatch.setattr(pipeline, "begin", begin)
     assert adhoc.recover(card) == 0
@@ -148,21 +147,12 @@ def test_fix_it_saves_the_design_in_its_move_before_the_plan_starts(bug, monkeyp
     assert s["design"] == s["bug"] and s["note"] is None and s["request"] is None
 
 
-@pytest.mark.parametrize("now, archives", [("ready", 1), ("blocked", 1), ("archived", 0), ("no such task", 0)])
-def test_set_card_writes_the_card_for_an_archive_only(monkeypatch, now, archives):
+def test_set_card_writes_no_card(monkeypatch):
     called = []
-
-    def status(card):
-        if now == "no such task":
-            raise core.CommandError("no such task: t_1")
-        return now
-    monkeypatch.setattr(events, "status", status)
     monkeypatch.setattr(core, "kanban", lambda *a, **kw: called.append(a))
-    for to in ("ready", "done", "blocked"):
+    for to in ("ready", "done", "blocked", "archived"):
         set_card("t_1", to, text="s")
     assert called == []
-    set_card("t_1", "archived")
-    assert called == [("archive", "t_1")] * archives
 
 
 def set_card(card, status, **args):

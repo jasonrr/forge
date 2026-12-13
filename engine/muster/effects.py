@@ -35,29 +35,17 @@ def effect(kind):
 
 @effect("checked")
 def set_card(card, args, n):
-    """Two things only. For a run with a stored state it keeps run.json "blocked": set from args "kind" (default
-    needs_input) and "text" when args["status"] is "blocked" and the run is active, cleared by every other status. For
-    args["status"] "archived" it archives the run's card: that frees the card's idempotency key for a later launch on
-    the same repository and branch (adhoc.launch_run); a card the board lost is nothing to archive. The name stays
-    until pull request 3, part 3: a move cut off before this change names it in its journal."""
-    from . import core, events, states  # lazy: see the module docstring
+    """Keep run.json "blocked" for a run with a stored state: set from args "kind" (default needs_input) and "text" when
+    args["status"] is "blocked" and the run is active, cleared by every other status. It writes nothing else. The name
+    stays: a move cut off before this change names it in its journal."""
+    from . import states  # lazy: see the module docstring
 
-    status = args["status"]
-    if states.name_of(card) is not None:  # set from active only, cleared by any other status
-        if status != "blocked":
-            states.block(card, None)
-        elif states.standing(card) == "active":
-            states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
-    if status != "archived":
+    if states.name_of(card) is None:
         return
-    try:
-        if events.status(card) == "archived":
-            return
-    except core.CommandError as error:
-        if "no such task" in str(error):  # a card deleted by hand: nothing to archive
-            return
-        raise
-    core.kanban("archive", card, timeout=60)
+    if args["status"] != "blocked":
+        states.block(card, None)
+    elif states.standing(card) == "active":
+        states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
 
 
 @effect("checked")

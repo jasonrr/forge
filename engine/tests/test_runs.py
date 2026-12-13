@@ -42,10 +42,16 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 
 @pytest.fixture
 def board(tmp_path, monkeypatch):
-    """hermes, git, gh and herdr as the run sees them; the board moves as files_backend.call does."""
+    """hermes, git, gh and herdr as the run sees them; the run ids come from its runs.new_id (made)."""
     state = {"cards": {}, "keys": {}, "calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
-             "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}}
+             "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}, "made": []}
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
+
+    def new_id():  # runs.new_id: t_wait<N>, one counter with the fake create below
+        card = f"t_wait{len(state['keys']) + len(state['made']) + 1}"
+        state["made"].append(card)
+        return card
+    monkeypatch.setattr(runs, "new_id", new_id)
 
     def fake_run(argv, env=None, timeout=300):
         if argv[:1] == ["ps"]:  # a process's start time: the real one
@@ -85,7 +91,7 @@ def board(tmp_path, monkeypatch):
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
         if verb == "create":
             key = argv[argv.index("--idempotency-key") + 1]
-            card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
+            card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + len(state['made']) + 1}")
             state["created_at"].setdefault(card, int(time.time()))
             cards.setdefault(card, "ready")
             state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
@@ -436,15 +442,18 @@ def launch(clone, branch="fix/x"):
     return adhoc.launch_run(clone["path"], branch, "Fix the thing", clone["brief"], role="coder", verify="pytest -q")
 
 
-def test_launch_registers_before_any_herdr_call(board, clone, srt):
+def test_launch_registers_before_any_herdr_call(board, clone, srt, monkeypatch):
+    made_at, real = [], runs.create
+
+    def create(card, rec):
+        made_at.append(len(board["calls"]))
+        return real(card, rec)
+    monkeypatch.setattr(runs, "create", create)
     run = launch(clone)
     card = run["card"]
-    verbs = [c[4] if c[:2] == ["hermes", "kanban"] else " ".join(c[:3]) for c in board["calls"]]
+    verbs = [" ".join(c[:3]) for c in board["calls"]]
     first_herdr = next(i for i, v in enumerate(verbs) if v.startswith("herdr"))
-    assert verbs.index("create") < first_herdr
-    create = calls(board, "create")[0]
-    assert create[create.index("--idempotency-key") + 1] == "run:o/r:fix/x" and create[-1] == "Fix the thing"
-    assert core.PROVENANCE in create[create.index("--body") + 1]
+    assert made_at == [made_at[0]] and made_at[0] <= first_herdr  # run.json is written before any herdr call
     saved = json.loads((runs.run_dir(card) / "run.json").read_text())
     worktree = str(launcher.worktree_path(clone["path"].resolve(), "fix/x"))
     assert saved.pop("state")["name"] == "working"  # the run state; run's own is the launch's outcome
@@ -594,11 +603,44 @@ def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(board, c
 
 def test_a_second_launch_on_the_same_branch_is_refused(board, clone, srt):
     launch(clone)
-    board["created_at"]["t_wait1"] = 0
     board["calls"].clear()
     with pytest.raises(core.LaunchError, match=r"already has run t_wait1 \(active\)"):
         launch(clone)
     assert [c for c in board["calls"] if c[:1] == ["herdr"]] == []
+
+
+def test_a_new_id_is_drawn_again_while_a_run_or_an_intake_record_has_it(monkeypatch):
+    drawn = iter(["0000aaaa", "0000bbbb", "0000cccc"])
+    monkeypatch.setattr(runs.secrets, "token_hex", lambda n: next(drawn))
+    runs.run_dir("t_0000aaaa").mkdir(parents=True)
+    (core.intake_dir() / "t_0000bbbb").mkdir(parents=True)
+    assert runs.new_id() == "t_0000cccc"
+
+
+def test_a_launch_makes_no_card(board, clone, srt):
+    run = launch(clone)
+    assert run["card"] == "t_wait1" and board["made"] == ["t_wait1"]
+    assert [c for c in board["calls"] if c[:2] == ["hermes", "kanban"]] == []
+
+
+def test_the_branch_and_the_id_are_read_under_the_launch_lock(board, clone, srt, monkeypatch):
+    """Two launches on one branch at once: only runs/launch.lock, held from the read of the run records to
+    runs.create, keeps the second from taking the branch. A second open of the file cannot take it meanwhile."""
+    seen = []
+
+    def held():
+        with open(runs.runs_dir() / "launch.lock", "w") as other:
+            try:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(other, fcntl.LOCK_UN)
+            return False
+    real_holder, real_new = adhoc.branch_holder, runs.new_id
+    monkeypatch.setattr(adhoc, "branch_holder", lambda *a: seen.append(("branch_holder", held())) or real_holder(*a))
+    monkeypatch.setattr(runs, "new_id", lambda: seen.append(("new_id", held())) or real_new())
+    launch(clone)
+    assert seen == [("branch_holder", True), ("new_id", True)]
 
 
 @pytest.mark.parametrize("branch", ["main", "feature/x", "fix/", "fix/X y"])
@@ -694,12 +736,6 @@ def test_a_killed_launch_still_blocks_its_run(board, clone, srt, monkeypatch):
         "The coding agent did not start (the agent step failed). This is setup trouble, not a product decision.\n"
         "Details: KeyboardInterrupt")}
     assert calls(board, "block") == []
-
-
-def test_a_second_launch_in_the_same_second_is_refused(board, clone, srt):
-    launch(clone)  # the fake hands the same card back with the same created_at
-    with pytest.raises(core.LaunchError, match="already has run t_wait1"):
-        launch(clone)
 
 
 # recover: resume a failed launch from its record, never sending the brief twice on a guess
@@ -1387,7 +1423,7 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
     with cleanup.run_card_lock("t_walled"):
         cleanup.retired("t_walled", "merged")
     assert not (d / "pi-agent-1").exists() and not (d / "omp-2").exists() and (d / "run.json").is_file()
-    assert board["cards"]["t_walled"] == "archived"
+    assert runs.load("t_walled")["retired"]["archived"] is True
 
 
 def test_the_flush_takes_a_closed_walled_runs_events(board, fed):

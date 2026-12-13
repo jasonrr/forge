@@ -5,7 +5,6 @@ import argparse
 import pytest
 
 import muster.adhoc as adhoc
-import muster.cards as cards
 import muster.core as core
 import muster.intake as intake
 import muster.runs as runs
@@ -21,8 +20,8 @@ REAL = states.notify  # the fixture state_problems replaces it per test
 
 
 def row(card, monkeypatch):
-    """The run's status row; the cards are stubbed from the test's board."""
-    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": card, "title": "T", "status": cards.status(card),
+    """The run's status row; the cards are a stub, as no launch makes one."""
+    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": card, "title": "T", "status": "ready",
                                                                  "key": None, "block_kind": None, "comments": []}])
     return next(r for r in status.snapshot()["runs"] if r["card"] == card)
 
@@ -179,5 +178,5 @@ def test_a_queued_event_of_an_archived_run_with_no_stored_state_is_dropped(br):
 def test_recover_of_a_run_blocked_in_its_record_with_a_ready_card_succeeds(br):
     card = br["card"]
     states.block(card, {"kind": "capability", "text": "setup trouble"})
-    assert core.kanban("show", card) and adhoc.recover(card) == 0
+    assert adhoc.recover(card) == 0
     assert states.blocked(card) is None

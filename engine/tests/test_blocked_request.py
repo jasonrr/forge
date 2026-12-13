@@ -79,7 +79,7 @@ def test_stop_archives_the_run_and_types_nothing(board, coder, typed, monkeypatc
     [req] = blocked("open")
     answer(req, "Stop the run")
     runs.flush()
-    assert typed == [] and states.stored(CARD)["name"] == "gone" and board["cards"][CARD] == "archived"
+    assert typed == [] and states.stored(CARD)["name"] == "gone"
     assert [r["status"] for r in blocked()] == ["done"]
 
 
@@ -126,7 +126,7 @@ def test_a_stop_tapped_after_the_run_finished_ends_stale_and_archives_nothing(bo
     states.write_state(CARD, name="finished")
     answer(req, "Stop the run")
     runs.flush()
-    assert states.stored(CARD)["name"] == "finished" and board["cards"][CARD] != "archived"
+    assert states.stored(CARD)["name"] == "finished"
     assert [r["status"] for r in blocked()] == ["stale"] and typed == []
 
 
@@ -334,7 +334,7 @@ def test_stop_the_run_behind_another_wait_archives_the_run(behind, board, typed)
     answer(behind, "Stop the run")
     runs.flush()
     assert typed == [] and states.stored(CARD)["name"] == "gone"
-    assert board["cards"][CARD] == "archived" and stored.waits(CARD) == ["done"]
+    assert states.standing(CARD) == "gone" and stored.waits(CARD) == ["done"]
     assert [(r["status"], r["outcome"]) for r in blocked()] == [("done", adhoc.STOPPED)]
 
 

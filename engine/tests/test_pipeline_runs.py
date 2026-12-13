@@ -98,7 +98,7 @@ def test_a_run_json_that_fails_to_save_leaves_no_steps_record(board, clone, srt,
     monkeypatch.setattr(core, "save_json", save)
     with pytest.raises(OSError):
         launch(clone, tmp_path)
-    [card] = [c for c in board["cards"]]
+    [card] = board["made"]
     assert (runs.run_dir(card) / "plan.md").is_file()  # the steps record is in run.json: no half run (#380)
     assert not (runs.run_dir(card) / "run.json").exists() and not (runs.run_dir(card) / "pipeline.json").exists()
 
@@ -152,7 +152,7 @@ def test_ensure_sessions_finishes_a_session_whose_agent_did_not_start(board, clo
     board["world"].start = "timeout"
     with pytest.raises(core.LaunchError, match="launch failed at agent"):
         launch(clone, tmp_path)
-    [card] = [c for c in board["cards"]]
+    [card] = board["made"]
     assert states.blocked(card)["kind"] == "capability"
     board["world"].start = "ready"
     run, state = runs.load(card), pipeline.load(card)
@@ -169,7 +169,7 @@ def test_recover_starts_the_first_session_of_a_launch_that_failed_before_it(boar
     monkeypatch.setattr(pipeline, "begin", lambda run, state: (_ for _ in ()).throw(core.CommandError("herdr down")))
     with pytest.raises(core.LaunchError):
         launch(clone, tmp_path)
-    [card] = [c for c in board["cards"]]
+    [card] = board["made"]
     assert states.blocked(card)["kind"] == "capability" and pipeline.load(card)["sessions"] == []
     monkeypatch.setattr(pipeline, "begin", begin)
     capsys.readouterr()
@@ -223,7 +223,7 @@ def test_recover_passes_resend_and_adopt_to_a_session_whose_prompt_is_not_delive
     board["world"].start = "timeout"
     with pytest.raises(core.LaunchError):
         launch(clone, tmp_path)
-    [card] = [c for c in board["cards"]]
+    [card] = board["made"]
     board["world"].start = "ready"
     seen = []
     real = pipeline.ensure_sessions
@@ -283,7 +283,7 @@ def test_the_drafts_are_taken_when_the_launch_or_its_recover_has_worked(board, c
     monkeypatch.setattr(pipeline, "begin", lambda run, state: (_ for _ in ()).throw(core.CommandError("herdr down")))
     with pytest.raises(core.LaunchError):
         launch(clone, tmp_path)
-    [card] = [c for c in board["cards"]]
+    [card] = board["made"]
     assert adhoc.recover(card) == 1 and taken == []
     monkeypatch.setattr(pipeline, "begin", begin)
     assert adhoc.recover(card) == 0 and taken == ["docs/plans/the-plan.md"]
