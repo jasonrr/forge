@@ -3,7 +3,7 @@ import types
 
 import pytest
 
-from muster import cli, config, core, decisions, launcher
+from muster import cli, config, core, launcher
 
 
 def test_load_file_reads_settings(standalone_home):
@@ -98,11 +98,6 @@ def test_pane_env_under_hermes(standalone_home):
     env = launcher.pane_env()
     assert env[0].startswith("HERMES_HOME=")
     assert not any(pair.startswith("MUSTER_") for pair in env)
-
-
-def test_gateway_up_standalone(standalone_home):
-    config.load_file()
-    assert decisions.gateway_up() is True
 
 
 def test_standalone_entry_runs_subcommand(standalone_home, monkeypatch):

@@ -284,7 +284,7 @@ def shown(card):
     got = states.check(card, time.time(), None, confirm=False)
     waits = progress.needs(decisions.open_requests()).get(card, [])
     [req] = inbox.requests()
-    return progress.state(card, time.time(), waits, None, False, got=got)[1], req
+    return progress.state(card, time.time(), waits, False, got=got)[1], req
 
 
 def test_a_failed_check_takes_the_advice_to_merge_back(ship, tmp_path):

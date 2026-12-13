@@ -147,7 +147,7 @@ def test_card_argv_is_an_unassigned_card_on_the_board_keyed_by_the_label_event()
 
 
 def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, branches=(),
-               subs=None, card=None, world=None, labels=(), done=()):
+               card=None, world=None, labels=(), done=()):
     """Stubs gh and hermes; herdr, git and `gh pr list` are fake_herdr's World.
     `fail_on(argv)` true → that call raises. `branches` are checkouts made earlier by nobody we know.
     `done`: card ids that `show` answers done."""
@@ -203,9 +203,7 @@ def fake_world(tmp_path, calls, failing_repo=None, card_age=0, fail_on=None, bra
                 if argv[5] in completed:
                     return json.dumps({"task": {"id": argv[5], "status": "done", "assignee": None}})
                 return json.dumps({"task": card or {"id": argv[5], "status": "ready", "assignee": None}})
-            if verb == "notify-list":
-                return json.dumps(subs if subs is not None else [{"chat_id": "local", "user_id": "local", "chat_type": "dm", "notifier_profile": "default", "delivery_mode": "notify+wake"}])
-            if verb in ("notify-subscribe", "comment", "block", "archive"):
+            if verb in ("comment", "block", "archive"):
                 return ""
         raise AssertionError(argv)
     fake_run.world = world
@@ -218,21 +216,13 @@ def blocks(calls):
 
 def test_gate_skips_missing_clone(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls)
     skipped = list(config.repos())[2]
     clone = config.repos()[skipped][0]
     shutil.rmtree(clone / ".git")
     assert tick() == 0
     assert not any(skipped in c[-1] for c in calls if c[:2] == ["gh", "api"])
     assert f"{skipped}: skipped, clone {clone} has no .git" in capsys.readouterr().out
-
-
-GROUP = {"chat_id": "-1004455490829", "user_id": "8768235002", "chat_type": "group"}
-
-
-def use_group(monkeypatch):
-    for key, value in GROUP.items():
-        monkeypatch.setitem(config.settings, f"notify_{key}", value)
 
 
 def test_a_held_lock_means_another_tick_is_running_and_this_one_does_nothing(tmp_path, monkeypatch):
@@ -428,19 +418,6 @@ def test_without_a_rule_the_bot_issue_is_skipped(tmp_path, monkeypatch, capsys):
 
 
 
-def test_switch_mode_changes_each_matching_row_in_place(monkeypatch):
-    """Only the row key and the mode: Hermes updates that row's mode and keeps its user, chat type and cursor."""
-    rows = [{"platform": "slack", "chat_id": "C1", "thread_id": "171.5", "delivery_mode": "notify+wake"},
-            {"platform": "telegram", "chat_id": 4242, "thread_id": None, "delivery_mode": "notify+wake"},
-            {"platform": "slack", "chat_id": "C1", "thread_id": "", "delivery_mode": "notify"}]
-    seen = []
-    monkeypatch.setattr(core, "kanban", lambda *argv: json.dumps(rows) if argv[0] == "notify-list" else seen.append(argv))
-    core.switch_mode("t_1", "notify+wake", "wake")
-    assert seen == [
-        ("notify-subscribe", "t_1", "--platform", "slack", "--chat-id", "C1", "--thread-id", "171.5", "--delivery-mode", "wake"),
-        ("notify-subscribe", "t_1", "--platform", "telegram", "--chat-id", "4242", "--delivery-mode", "wake")]
-
-
 def fake_exit(monkeypatch):
     class Exits:
         pid, returncode = 0, 1
@@ -501,11 +478,6 @@ def test_issue_data_is_two_gh_reads_and_refuses_what_is_not_an_open_issue(monkey
             intake.issue_data("o/r", 7)
 
 
-SUB = {"chat_id": "local", "user_id": "local", "chat_type": "dm", "notifier_profile": "default",
-       "delivery_mode": "notify+wake"}
-WAKE_SUBS = [SUB, {**SUB, "delivery_mode": "wake"}]
-
-
 def start_run(tmp_path, monkeypatch, calls, launch=None, **world):
     """The sandboxed route over fake_world; adhoc.launch_run is a recorder that appends to calls."""
     from muster import adhoc
@@ -537,23 +509,16 @@ def test_a_labelled_bug_is_started_with_the_issue_as_data(tmp_path, monkeypatch)
     _, args, kwargs = run
     assert kwargs["bug"] == pipeline.BUG_FROM_ISSUE and kwargs["issue"] == 397 and kwargs["card"] == "t_abc123"
     assert args[1] is None and args[2] == "Add a unit test"
-    sub = next(c for c in kanban_calls(calls, "notify-subscribe") if c[5] == "t_abc123")
-    assert calls.index(sub) < calls.index(run)
     assert not any(isinstance(c, list) and c[:3] == ["herdr", "agent", "start"] for c in calls)
 
 
-def test_an_approved_issue_gets_one_card_and_one_subscription(tmp_path, monkeypatch, capsys):
+def test_an_approved_issue_gets_one_card(tmp_path, monkeypatch, capsys):
     calls = []
     start_run(tmp_path, monkeypatch, calls, labels=("bug",))
     assert tick() == 0
     # one active path: never the Docker dispatcher, never an assignee
     assert not any("dispatch" in c or "--assignee" in c for c in calls if isinstance(c, list))
     assert len(kanban_calls(calls, "create")) == 1
-    sub = next(c for c in kanban_calls(calls, "notify-subscribe"))
-    assert sub[5] == "t_abc123"
-    for flag, value in (("--platform", "telegram"), ("--chat-id", "local"), ("--user-id", "local"),
-                        ("--chat-type", "dm"), ("--notifier-profile", "default"), ("--delivery-mode", "notify+wake")):
-        assert sub[sub.index(flag) + 1] == value
     out = capsys.readouterr().out
     assert f"{REPO}#5 skipped" in out and "#6" not in out
 
@@ -609,41 +574,10 @@ def test_a_ready_card_a_killed_tick_left_without_a_run_is_started(tmp_path, monk
     assert "card exists" not in capsys.readouterr().out
 
 
-def test_a_subscription_that_does_not_read_back_blocks_the_card(tmp_path, monkeypatch):
-    calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=[], labels=("bug",))
-    assert tick() == 1
-    assert not any(c[0] == "launch_run" for c in calls)
-    [block] = blocks([c for c in calls if isinstance(c, list)])
-    assert block[5:8] == ["--kind", "capability", "t_abc123"]
-
-
-def test_cards_subscribe_the_configured_group_with_the_configured_user(tmp_path, monkeypatch):
-    (core.hermes_home() / ".env").write_text("OTHER=1\n")  # the group never needs the DM
-    use_group(monkeypatch)
-    calls = []
-    sub = {**GROUP, "notifier_profile": "default", "delivery_mode": "notify+wake"}
-    start_run(tmp_path, monkeypatch, calls, subs=[sub], labels=("bug",))
-    assert tick() == 0
-    argv = kanban_calls(calls, "notify-subscribe")[0]
-    for flag, value in (("--chat-id", "-1004455490829"), ("--user-id", "8768235002"), ("--chat-type", "group"),
-                        ("--notifier-profile", "default"), ("--delivery-mode", "notify+wake")):
-        assert argv[argv.index(flag) + 1] == value
-
-
-def test_a_group_subscription_that_reads_back_as_a_dm_blocks_the_card(tmp_path, monkeypatch):
-    use_group(monkeypatch)
-    calls = []
-    sub = {**GROUP, "chat_type": "dm", "notifier_profile": "default", "delivery_mode": "notify+wake"}
-    start_run(tmp_path, monkeypatch, calls, subs=[sub], labels=("bug",))
-    assert tick() == 1
-    assert blocks([c for c in calls if isinstance(c, list)])
-
-
 def test_a_failing_repository_is_reported_and_the_rest_still_run(tmp_path, monkeypatch, capsys):
     calls = []
     failing = list(config.repos())[1]
-    start_run(tmp_path, monkeypatch, calls, failing_repo=failing, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls, failing_repo=failing)
     assert tick() == 1
     out = capsys.readouterr().out
     assert f"{failing}: gh api: exit 4" in out
@@ -652,7 +586,7 @@ def test_a_failing_repository_is_reported_and_the_rest_still_run(tmp_path, monke
 
 def test_one_issue_with_a_failing_timeline_is_named_and_the_next_issue_still_runs(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls)
     base = core.run
     monkeypatch.setattr(core, "run",
                         lambda a, env=None, timeout=300: ("[]\n" if a[:2] == ["gh", "api"] and "/issues/5/timeline" in a[-1]
@@ -698,21 +632,9 @@ def test_dry_run_says_an_issue_would_start_automatically(tmp_path, monkeypatch, 
     assert f"{REPO}#397 would start a bug run (automatic): {REPO}#397@407" in capsys.readouterr().out
 
 
-def test_an_issue_start_asks_for_its_topic_before_subscribing_in_it(tmp_path, monkeypatch):
-    calls, order = [], []
-    start_run(tmp_path, monkeypatch, calls, labels=("bug",))
-    monkeypatch.setattr(launcher, "topic", lambda card, repo, title, issue=None, branch=None:
-                        order.append(("topic", card, repo, issue)))
-    real = core.subscribe
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: (order.append(("subscribe", card, run_card)),
-                                                                      real(card, run_card)))
-    assert tick() == 0
-    assert order[:2] == [("topic", "t_abc123", REPO, 397), ("subscribe", "t_abc123", "t_abc123")]
-
-
 def test_a_labelled_feature_opens_a_design_needed_card_and_starts_nothing(tmp_path, monkeypatch):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls)
     assert tick() == 0
     assert not any(c[0] == "launch_run" for c in calls)
     record = json.loads((core.intake_dir() / "t_abc123" / "needed.json").read_text())
@@ -720,17 +642,15 @@ def test_a_labelled_feature_opens_a_design_needed_card_and_starts_nothing(tmp_pa
     [create] = [c for c in kanban_calls(calls, "create")
                 if c[c.index("--idempotency-key") + 1] == "design-needed:t_abc123"]
     assert create[-1] == "radicalcandorai#397: design needed"
-    sub = next(c for c in kanban_calls(calls, "notify-subscribe") if c[5] == "t_cue")
-    assert sub[sub.index("--delivery-mode") + 1] == "wake"
     [complete] = [c for c in kanban_calls(calls, "complete") if c[5] == "t_cue"]
     summary = complete[complete.index("--summary") + 1]
     assert summary.startswith(f"Design needed: {REPO}#397.") and len(summary) <= 200
-    assert calls.index(create) < calls.index(sub) < calls.index(complete)
+    assert calls.index(create) < calls.index(complete)
 
 
 def test_a_second_tick_leaves_a_waiting_design_needed_card_alone(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60, done=("t_cue",))
+    start_run(tmp_path, monkeypatch, calls, card_age=60, done=("t_cue",))
     core.save_json(core.intake_dir() / "t_abc123" / "needed.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
                     "cue": "t_cue", "cued": True})
@@ -742,7 +662,7 @@ def test_a_second_tick_leaves_a_waiting_design_needed_card_alone(tmp_path, monke
 
 def test_an_issue_a_live_run_names_gets_no_card(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls)
     stored.make("t_run", {"repo": REPO, "issue": 397}, "working")
     assert tick() == 0
     assert not kanban_calls(calls, "create")
@@ -750,7 +670,7 @@ def test_an_issue_a_live_run_names_gets_no_card(tmp_path, monkeypatch, capsys):
 
 
 def test_a_record_a_finished_run_took_is_skipped_whatever_its_card_says(tmp_path, monkeypatch):
-    start_run(tmp_path, monkeypatch, [], subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, [])
     for card, took in (("t_took", True), ("t_free", False)):
         core.save_json(core.intake_dir() / card / "needed.json",
                        {"card": card, "repo": REPO, "issue": 55, "title": "T", "event": 1, "cue": "c"})
@@ -764,7 +684,7 @@ def test_a_record_a_finished_run_took_is_skipped_whatever_its_card_says(tmp_path
 
 def test_a_design_needed_record_is_closed_when_its_issue_leaves_the_list(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls)
     old = core.intake_dir() / "t_old" / "needed.json"
     core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 900, "title": "Gone", "event": 1, "cue": "t_cue900"})
     assert tick() == 0
@@ -812,7 +732,7 @@ def test_a_relabelled_bug_whose_earlier_run_is_done_gets_a_branch_of_its_own(tmp
 
 def test_a_design_needed_card_whose_cue_was_never_sent_is_sent_on_the_next_tick(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60)
+    start_run(tmp_path, monkeypatch, calls, card_age=60)
     core.save_json(core.intake_dir() / "t_abc123" / "needed.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
                     "cue": None})
@@ -826,7 +746,7 @@ def test_a_design_needed_card_whose_cue_was_never_sent_is_sent_on_the_next_tick(
 
 def test_a_design_needed_record_from_before_cued_is_sent_again_once(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60)
+    start_run(tmp_path, monkeypatch, calls, card_age=60)
     path = core.intake_dir() / "t_abc123" / "needed.json"
     core.save_json(path, {"card": "t_abc123", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 407,
                           "cue": "t_old"})
@@ -838,17 +758,15 @@ def test_a_design_needed_record_from_before_cued_is_sent_again_once(tmp_path, mo
     assert not [c for c in kanban_calls(calls, "create") if "design-needed:t_abc123" in c]
 
 
-def test_a_failed_design_needed_card_blocks_a_watched_card(tmp_path, monkeypatch, capsys):
+def test_a_failed_design_needed_card_blocks_the_issue_s_card(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, card_age=60,
+    start_run(tmp_path, monkeypatch, calls, card_age=60,
                fail_on=lambda argv: argv[:2] == ["hermes", "kanban"] and argv[4] == "create"
                and "design-needed:t_abc123" in argv)
     assert tick() == 1
     lists = [c for c in calls if isinstance(c, list)]
     [block] = blocks(lists)
     assert block[7] == "t_abc123"
-    sub = next(c for c in kanban_calls(lists, "notify-subscribe") if c[5] == "t_abc123")
-    assert lists.index(sub) < lists.index(block)
     failed = intake.start_failure("t_abc123")
     assert failed["what"] == "design-needed card" and "To retry:" in failed["reason"] and failed["event"] == 407
     calls.clear()
@@ -861,7 +779,7 @@ def test_a_failed_design_needed_card_blocks_a_watched_card(tmp_path, monkeypatch
 
 def test_a_newer_design_needed_record_for_the_same_issue_closes_the_older_one(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls)
     old = core.intake_dir() / "t_old" / "needed.json"
     core.save_json(old, {"card": "t_old", "repo": REPO, "issue": 397, "title": "Add a unit test", "event": 1,
                          "cue": "t_cueold"})
@@ -886,7 +804,7 @@ def test_a_started_bug_run_is_not_dispatched_again_under_the_same_label_event(tm
 def test_a_design_run_is_not_asked_for_again_under_the_same_label_event(tmp_path, monkeypatch, capsys):
     # launch --design --issue took the record's card; that run's card done, then archived: create makes a new card.
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS, done=("t_abc123",))
+    start_run(tmp_path, monkeypatch, calls, done=("t_abc123",))
     assert tick() == 0
     core.save_json(config.data_dir() / "runs" / "t_abc123" / "run.json",
                    {"card": "t_abc123", "repo": REPO, "issue": 397, "branch": "muster/397"})
@@ -957,7 +875,7 @@ def test_an_old_record_still_ends_its_approval_event(tmp_path, monkeypatch):
 
 def test_a_start_failed_record_goes_when_its_issue_leaves_the_list_or_gets_a_new_label_event(tmp_path, monkeypatch, capsys):
     calls = []
-    start_run(tmp_path, monkeypatch, calls, subs=WAKE_SUBS)
+    start_run(tmp_path, monkeypatch, calls)
     gone = core.intake_dir() / "t_gone" / intake.FAILED
     core.save_json(gone, {"card": "t_gone", "repo": REPO, "issue": 900, "title": "Gone", "event": 1, "what": "run start",
                           "reason": "x. To retry: y"})

@@ -329,7 +329,6 @@ def warning_due(tmp_path, monkeypatch):
     cleanup.lock_path().parent.mkdir(parents=True, exist_ok=True)
     w = tc.World(tmp_path)
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: None)
     w.t = [tc.BASE]
     monkeypatch.setattr(cleanup, "clock", lambda: w.t[0])
     tc.unfinished(w)

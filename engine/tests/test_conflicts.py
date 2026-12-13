@@ -97,7 +97,6 @@ def w(board, clone, srt, tmp_path, monkeypatch):
             raise core.CommandError(done.stderr)
         return done.stdout
     monkeypatch.setattr(sandbox, "run", walled)
-    monkeypatch.setattr(events, "muster_pages", lambda *a: False)
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
     monkeypatch.setattr(conflicts, "LOOK", 0)
     role = {"verify": "test -f more # with a comment", "tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
@@ -156,12 +155,12 @@ def tip(w):
 
 
 def pings(w):
-    """The cards that ping (and do not wake), by how often each completed."""
-    return [c[-1] for c in calls(w["board"], "complete") if w["board"]["modes"].get(c[5]) == "notify"]
+    """The text of each completed card that tells the person the pull request can merge again."""
+    landed = {card for key, card in w["board"]["keys"].items() if key.startswith("landed:")}
+    return [c[-1] for c in calls(w["board"], "complete") if c[5] in landed]
 
 
 def test_a_conflict_is_resolved_in_a_copy_reviewed_and_landed_as_one_merge(w):
-    w["board"]["modes"].clear()
     old = decisions.create("build", CARD, head=w["head"])["id"]
     before = git(w["here"], "status", "--porcelain"), git(w["here"], "rev-parse", "HEAD")
     look()
@@ -488,7 +487,6 @@ def test_a_launch_that_was_killed_is_resumed_by_the_next_flush(w):
     w["board"]["calls"].clear()
     pipeline.advance(runs.load(run["card"]))
     assert runs.load(run["card"])["launched"] and len(pipeline.load(run["card"])["sessions"]) == 1
-    assert [c for c in calls(w["board"], "notify-subscribe") if c[5] == run["card"]]
 
 
 @pytest.mark.parametrize("choice", ["left open", "archived"])

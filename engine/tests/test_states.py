@@ -249,21 +249,10 @@ def test_an_executing_merge_shows_while_the_run_s_own_agent_merges(home):
     assert states.fits("merging", facts_of(cid))
 
 
-def test_review_is_due_with_a_review_file_unless_resolved(home):
-    from muster import conversation
+def test_review_is_due_with_a_review_file_until_cleanup_recorded_the_merge(home):
+    """#501: cleanup records the merge in the run's activity folder (progress.mark_resolved)."""
     cid = piped()
     assert facts_of(cid)["review"] == "none"
-    d = progress.activity(cid)
-    d.mkdir(parents=True)
-    (d / "review").write_text("")
-    assert facts_of(cid)["review"] == "due"
-    conversation.update(cid, resolved_at=1)
-    assert facts_of(cid)["review"] == "none"
-
-
-def test_review_is_not_due_once_cleanup_recorded_the_merge_of_a_run_with_no_topic(home):
-    """#501: a run with no conversation file has its merge recorded in its activity folder (progress.mark_resolved)."""
-    cid = piped()
     d = progress.activity(cid)
     d.mkdir(parents=True)
     (d / "review").write_text("")

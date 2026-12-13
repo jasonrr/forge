@@ -235,7 +235,6 @@ def grouped():
 def read(card, requests=None):
     """One run's records: run.json, pipeline.json, its requests, release change, activity times, whether a wait is open and when any of them last changed."""
     from . import (  # lazy: they import this module's neighbours
-        conversation,
         decisions,
         pipeline,
         progress,
@@ -265,7 +264,7 @@ def read(card, requests=None):
         with contextlib.suppress(FileNotFoundError):  # no is_file() first: another process can archive the file in between
             stamps.append(f.stat().st_mtime)
     return {"run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
-            "resolved": bool(progress.resolved_at(card, conversation.load(card))),
+            "resolved": bool(progress.resolved_at(card)),
             "wait": wait is not None,
             "changed": max(stamps, default=0.0)}
 

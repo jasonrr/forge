@@ -1,4 +1,4 @@
-"""runs: an ad-hoc run's hooks become verified, saved, acked kanban events; a turn end is not success."""
+"""runs: an ad-hoc run's hooks become verified, saved kanban events; a turn end is not success."""
 
 import argparse
 import fcntl
@@ -43,10 +43,8 @@ PR = {"url": "https://github.com/o/r/pull/7", "state": "OPEN", "headRefOid": "ab
 @pytest.fixture
 def board(tmp_path, monkeypatch):
     """hermes, git, gh and herdr as the run sees them; hermes moves follow tests/test_kanban_contract.py."""
-    state = {"cards": {}, "blocks": {}, "keys": {}, "calls": [], "fail": {}, "down": False, "mode": "notify+wake", "modes": {}, "events": {},
-             "seq": 0, "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
+    state = {"cards": {}, "blocks": {}, "keys": {}, "calls": [], "fail": {}, "down": False, "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
              "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}}
-    monkeypatch.setattr(runs, "last_event", lambda card: state["events"].get(card, 0))
     monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
     def fake_run(argv, env=None, timeout=300):
@@ -90,11 +88,6 @@ def board(tmp_path, monkeypatch):
         if verb == "show":  # as the real CLI (test_kanban_contract): the body and every comment, whole
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
-        if verb == "notify-list":
-            if cards[argv[5]] == "archived":
-                return "[]"  # the notifier drops a card's subscriptions on archive
-            return json.dumps([{"chat_id": "local", "user_id": "local", "chat_type": "dm", "notifier_profile": "default", "platform": "telegram",
-                                "delivery_mode": state["modes"].get(argv[5], "notify+wake")}])
         if verb == "create":
             key = argv[argv.index("--idempotency-key") + 1]
             card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
@@ -105,9 +98,6 @@ def board(tmp_path, monkeypatch):
         if verb == "comment":
             text = argv[-1]  # `comment -- <card> <text>`, or the launch's links comment without "--"
             state["comments"].setdefault(argv[-2], []).append(text)
-            return ""
-        if verb == "notify-subscribe":
-            state["mode"] = state["modes"][argv[5]] = argv[argv.index("--delivery-mode") + 1]
             return ""
         # unblock: only a recover, once, of a launch-failure block (see the contract test)
         assert verb in ("block", "archive", "complete", "unblock"), argv
@@ -120,9 +110,6 @@ def board(tmp_path, monkeypatch):
             state["blocks"][card] = state["blocks"].get(card, 0) + 1
             state["kinds"][card] = argv[6]
             state["comments"].setdefault(card, []).append(f"BLOCKED: {argv[-1]}")  # as the real CLI (the contract test)
-        if verb in ("block", "complete"):
-            state["seq"] += 1
-            state["events"][card] = state["seq"]
         cards[card] = {"block": "blocked", "archive": "archived", "complete": "done", "unblock": "ready"}[verb]
         return ""
     monkeypatch.setattr(core, "run", fake_run)
@@ -182,14 +169,13 @@ def files(run_dir, box):
     return sorted(p.name for p in (run_dir / box).glob("*.json"))
 
 
-def test_blocked_an_ask_opens_one_subscribed_wait_card(board, run1, monkeypatch, capsys):
+def test_blocked_an_ask_opens_one_wait_card(board, run1, monkeypatch, capsys):
     told(monkeypatch, "notification", message="Claude needs your permission")
     assert board["cards"] == {CARD: "ready", "t_wait1": "blocked"}
     assert block_text(board, "t_wait1") == "Claude needs your permission"
-    assert [c[5] for c in calls(board, "notify-subscribe")] == ["t_wait1"]
     body = calls(board, "create")[0]
     assert "| branch fix/x |" in body[body.index("--body") + 1] and core.PROVENANCE in body[body.index("--body") + 1]
-    assert files(run1, "outbox") == [] and files(run1, "sent") == []
+    assert files(run1, "outbox") == []
     assert capsys.readouterr().out == ""
 
 
@@ -197,7 +183,7 @@ def test_a_turn_end_without_a_pull_request_is_not_success_and_pages_no_one(board
     """A turn also ends while background work runs (issue #15): only the flush's idle page follows."""
     told(monkeypatch, "stop", last_assistant_message="I think I am done.")
     assert board["cards"] == {CARD: "ready"} and calls(board, "complete") == []
-    assert calls(board, "block") == [] and files(run1, "outbox") == [] and files(run1, "sent") == []
+    assert calls(board, "block") == [] and files(run1, "outbox") == []
 
 
 @pytest.mark.parametrize("change", [
@@ -231,24 +217,11 @@ def test_a_verified_pr_completes_the_run_card_with_run_pr_pane_links(board, run1
     assert decisions.wait(CARD) is None
 
 
-def moves(state, card):
-    """The card's kanban moves in order, a subscription as its delivery mode."""
-    return [c[c.index("--delivery-mode") + 1] if c[4] == "notify-subscribe" else c[4] for c in state["calls"]
-            if c[:2] == ["hermes", "kanban"] and c[4] in ("notify-subscribe", "complete", "block") and card in c]
-
-
-@pytest.mark.parametrize("state, want", [("OPEN", ["wake", "complete"]), ("MERGED", ["complete"])])
-def test_an_open_pr_completes_the_run_card_without_a_ping(board, run1, state, want):
-    """"PR opened · is reviewing" would stay in the thread after the decision card; "Merged" is no review notice."""
+@pytest.mark.parametrize("state", ["OPEN", "MERGED"])
+def test_a_pr_completes_the_run_card_and_blocks_nothing(board, run1, state):
     board["prs"] = [PR | {"state": state}]
     adhoc.complete(runs.load(CARD), board["prs"][0])
-    assert moves(board, CARD) == want
-
-
-def test_a_session_end_block_after_a_wake_run_card_pings_again(board, run1, monkeypatch):
-    board["modes"][CARD] = "wake"  # a completion that switched the run card, then failed
-    told(monkeypatch, "session-end", reason="logout")
-    assert moves(board, CARD) == ["notify+wake", "block"]
+    assert [c[5] for c in calls(board, "complete")] == [CARD] and calls(board, "block") == []
 
 
 def test_duplicate_delivery_completes_once(board, run1, monkeypatch):
@@ -261,23 +234,23 @@ def test_duplicate_delivery_completes_once(board, run1, monkeypatch):
     assert files(run1, "outbox") == []
 
 
-def test_a_kill_after_the_move_before_the_record_redelivers_without_a_second_move(board, run1, monkeypatch):
+def test_a_kill_after_the_move_before_the_entry_goes_redelivers_without_a_second_move(board, run1, monkeypatch):
     board["prs"] = [PR]
-    real, killed = core.save_json, []
+    real, killed = adhoc.deliver, []
 
-    def save_json(path, data):
-        if path.parent.name == "sent" and not killed:
-            killed.append(path)
-            raise KeyboardInterrupt  # the process dies between the kanban move and its record
-        real(path, data)
-    monkeypatch.setattr(core, "save_json", save_json)
+    def deliver(run, entry):
+        real(run, entry)
+        if not killed:
+            killed.append(entry)
+            raise KeyboardInterrupt  # the process dies between the kanban move and the end of its outbox entry
+    monkeypatch.setattr(adhoc, "deliver", deliver)
     runs.enqueue(CARD, "stop", "")
     with pytest.raises(KeyboardInterrupt):
         runs.drain(CARD)
     assert board["cards"][CARD] == "done" and len(files(run1, "outbox")) == 1
     runs.drain(CARD)
     assert len(calls(board, "complete")) == 1
-    assert files(run1, "outbox") == [] and files(run1, "sent") == []
+    assert files(run1, "outbox") == []
 
 
 def test_unknown_fails_closed_and_is_retried(board, run1, monkeypatch):
@@ -304,11 +277,11 @@ def test_a_prompt_with_nothing_open_writes_nothing(board, run1, monkeypatch):
     assert board["calls"] == [] and not (run1 / "outbox").exists()
 
 
-def test_a_prompt_closes_the_open_wait_silently_and_the_archive_acks_it(board, run1, monkeypatch):
+def test_a_prompt_closes_the_open_wait_silently(board, run1, monkeypatch):
     told(monkeypatch, "notification", message="Claude needs your permission")
     told(monkeypatch, "prompt")
     assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
-    assert files(run1, "sent") == [] and board["blocks"] == {"t_wait1": 1}
+    assert board["blocks"] == {"t_wait1": 1}
 
 
 def test_session_end_without_a_pr_blocks_the_run_card_once_and_clear_does_nothing(board, run1, monkeypatch):
@@ -470,7 +443,7 @@ def test_flush_retries_a_failed_event(board, run1, monkeypatch):
     assert board["cards"][CARD] == "done"
 
 
-# launch: the run is registered and subscribed before any worktree or pane exists
+# launch: the run is registered before any worktree or pane exists
 
 
 @pytest.fixture
@@ -512,12 +485,12 @@ def launch(clone, branch="fix/x"):
     return adhoc.launch_run(clone["path"], branch, "Fix the thing", clone["brief"], role="coder", verify="pytest -q")
 
 
-def test_launch_registers_and_subscribes_before_any_herdr_call(board, clone, srt):
+def test_launch_registers_before_any_herdr_call(board, clone, srt):
     run = launch(clone)
     card = run["card"]
     verbs = [c[4] if c[:2] == ["hermes", "kanban"] else " ".join(c[:3]) for c in board["calls"]]
     first_herdr = next(i for i, v in enumerate(verbs) if v.startswith("herdr"))
-    assert verbs.index("create") < verbs.index("notify-subscribe") < verbs.index("notify-list") < first_herdr
+    assert verbs.index("create") < first_herdr
     create = calls(board, "create")[0]
     assert create[create.index("--idempotency-key") + 1] == "run:o/r:fix/x" and create[-1] == "Fix the thing"
     assert core.PROVENANCE in create[create.index("--body") + 1]
@@ -668,14 +641,6 @@ def test_launch_first_prompt_is_native_not_pasted_or_a_read_of_its_file(board, c
     assert submit[4].startswith("Execute the authorized task")
     assert json.loads(submit[4].split("Task brief (JSON): ", 1)[1]) == brief
     assert board["calls"].index(start) < board["calls"].index(submit)
-
-
-def test_a_failed_subscribe_blocks_the_card_and_opens_no_worktree(board, clone, srt):
-    board["fail"]["notify-subscribe"] = 1
-    with pytest.raises(core.LaunchError, match="launch failed at subscribe"):
-        launch(clone)
-    assert board["cards"] == {"t_wait1": "blocked"}
-    assert [c for c in board["calls"] if c[:1] == ["herdr"]] == []
 
 
 def test_a_second_launch_on_the_same_branch_is_refused(board, clone, srt):
@@ -903,11 +868,12 @@ def test_an_unreadable_outbox_entry_is_dropped_and_the_next_is_delivered(board, 
     assert "1-notification.json: unreadable, dropped" in runs.log_path().read_text()
 
 
-def test_an_unreadable_sent_entry_is_dropped(board, run1):
+def test_the_sent_folder_of_an_older_muster_is_left_and_holds_no_run_open(board, run1):
     (run1 / "sent").mkdir()
     (run1 / "sent" / "1-notification.json").write_text('{"ev')
-    runs.flush()
-    assert files(run1, "sent") == [] and "unreadable, dropped" in runs.log_path().read_text()
+    stored.put(CARD, "finished")
+    runs.drain(CARD)
+    assert runs.closed(CARD) and files(run1, "sent") == ["1-notification.json"]
 
 
 @pytest.mark.parametrize("raw", ['{"se', "[]"])
@@ -1029,10 +995,9 @@ def test_a_revised_pull_request_after_a_send_back_makes_a_ready_for_re_review_ca
     assert [c[5:] for c in calls(revised, "complete")] == [["t_wait1", "--summary",
                                                            f"🔍 PR #7 updated · Coordinator is re-reviewing it. Nothing "
                                                            f"to decide yet; nothing is merged or deployed. {PR['url']}"]]
-    assert revised["modes"]["t_wait1"] == "wake"  # no ping: the status message says the re-review started
     assert revised["cards"][CARD] == "done" and calls(revised, "block") == [] and revised["comments"] == {}
     assert decisions.load(open_build)["status"] == "stale"
-    assert runs.pending(CARD) == [] and runs.sent(CARD) == []
+    assert runs.pending(CARD) == []
 
 
 def test_the_same_head_never_notifies_twice(revised, monkeypatch):
@@ -1116,17 +1081,6 @@ def test_a_stale_build_request_cannot_merge(revised, monkeypatch):
     decisions.execute(stale)
     assert decisions.load(stale)["status"] == "stale"
     assert not [c for c in revised["calls"] if c[:3] == ["gh", "pr", "merge"]]
-
-
-def test_launch_asks_for_the_runs_topic_before_subscribing_in_it(board, clone, srt, monkeypatch):
-    order = []
-    monkeypatch.setattr(launcher, "topic", lambda card, repo, title, issue=None, branch=None:
-                        order.append(("topic", card, repo, title, branch)))
-    real = core.subscribe
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: (order.append(("subscribe", card, run_card)),
-                                                                      real(card, run_card)))
-    card = launch(clone)["card"]
-    assert order[:2] == [("topic", card, "o/r", "Fix the thing", "fix/x"), ("subscribe", card, card)]
 
 
 def test_the_run_hook_settles_a_question_answered_in_the_pane(board, run1, monkeypatch):
@@ -1518,7 +1472,7 @@ def test_retiring_a_run_removes_every_agent_dir_and_keeps_the_run_dir(board):
 
 
 def test_the_flush_takes_a_closed_walled_runs_events(board, fed):
-    d = walled_run(closed=True)  # published and acked: a send-back's revision still reports through files
+    d = walled_run(closed=True)  # published: a send-back's revision still reports through files
     event_file(d, 1, "stop", {"hook_event_name": "Stop"})
     runs.flush()
     assert [event for _, event, _ in fed] == ["stop"]

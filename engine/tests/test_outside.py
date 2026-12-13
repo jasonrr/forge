@@ -103,6 +103,17 @@ def test_a_refused_tap_then_a_hand_merge_is_not_muster_s_merge(skipped):
     assert release.tapped(card) is True
 
 
+def test_a_closed_pull_request_keeps_the_request_open(ship, tmp_path):
+    finished_run(ship)
+    req = recommend(ship, tmp_path)
+    card = ship["card"]
+    ship["gh"].prs[PR].update(state="CLOSED")
+    flush()
+    assert decisions.obsolete(decisions.load(req["id"])) is None
+    assert decisions.load(req["id"])["status"] == "open"
+    assert _read(card) == "recommended"
+
+
 def test_a_pull_request_closed_then_merged_leaves_no_closed_problem(ship, tmp_path):
     finished_run(ship)
     recommend(ship, tmp_path)

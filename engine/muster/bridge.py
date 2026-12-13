@@ -13,8 +13,7 @@ How a request ends without an answer from outside the pane, all from Claude itse
 - the hook dies outright: it stops writing `alive`, and the flush stales the request after ALIVE_MAX.
 
 A subagent's prompt (the payload names `agent_id`) differs: Claude shows its dialog only after this hook
-returns (seen live), so the pane cannot answer it while we wait. It is sent only when the gateway is up;
-otherwise the hook returns at once and the dialog shows.
+returns (seen live), so the pane cannot answer it while we wait.
 
 `muster-pin` under the run's directory holds the proposal an AskUserQuestion approval carried (written by
 the PreToolUse hook; consumed here).
@@ -105,9 +104,6 @@ def wait(directory, link, payload, session=None):
         core.prepare_env()
         name, tool_input = payload.get("tool_name"), payload.get("tool_input")
         sub = (payload.get("agent_type") or "worker") if payload.get("agent_id") else None
-        if sub and not decisions.gateway_up():
-            log(f"permission {link.get('card')}: gateway down; the {sub} subagent's dialog is left to the pane")
-            return 0  # its dialog shows only once this hook returns: holding it would hide the prompt
         own = link.get("kind") == "full-access"
         pin = None
         if name == ASKED:
@@ -252,7 +248,7 @@ def settle(run_card, payload, before=None, keep=None, session=None):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
     and the waiting hook, seeing it no longer open, returns printing nothing. Only `open` moves: an `answered` one
     is bridge.deliver's to report. Claude does not SIGTERM the hook when the pane answers an AskUserQuestion
-    (seen live, 2.1.302: #42), so without this the request stays open and every topic reopen asks it again.
+    (seen live, 2.1.302: #42), so without this the request stays open.
 
     - PostToolUse of AskUserQuestion: the run's open requests with these questions are done, "Answered in the
       pane" (partial answers stay; none are invented). PostToolUseFailure: stale, "Cancelled in the

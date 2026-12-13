@@ -333,9 +333,6 @@ def start_bug_run(repo, issue, card, event=None):
 
     number = issue["number"]
     try:
-        launcher.topic(card, repo, issue["title"], issue=number)
-        core.subscribe(card, card)  # first, so a block at any later step pings the human; launch_run's own
-        # subscribe of the same card and chat repeats it harmlessly (Hermes keeps one row per card, platform, chat)
         # A relabel after a run that is done (issue_run let it through) still finds the issue's own branch held by
         # that run until it is gone: the new run gets a branch of its own.
         if event is not None:
@@ -363,8 +360,6 @@ def need_design(repo, issue, card, event):
     try:
         with launcher.launch_lock(directory):
             core.save_json(directory / NEEDED, record)
-            launcher.topic(card, repo, issue["title"], issue=number)
-            core.subscribe(card, card)  # first, so a failure below blocks a card that pings the human
             cue, _ = cards.post(
                 cards.WAKE, card, f"design-needed:{card}", f"{short}#{number}: design needed",
                 f"{cue_text} run card {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",

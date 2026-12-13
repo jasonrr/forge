@@ -1,4 +1,4 @@
-"""progress: what a run's one status message says (issue #46). Evidence only; nothing here acts on the run.
+"""progress: what muster says about a run in one line (issue #46). Evidence only; nothing here acts on the run.
 
 Writers touch one file per kind in <data dir>/runs/<run_card>/activity/; its mtime is when it was observed:
   launched  launcher.ensure, once the brief is sent (JSON: the launch dir and the brief's sha256)
@@ -11,14 +11,11 @@ Writers touch one file per kind in <data dir>/runs/<run_card>/activity/; its mti
   recommended  the coordinator's recommendation was recorded: decisions.recommend
   revision  the human's feedback reached the agent (delivery evidence): decisions
   blocked   the role ended a revision's turn with a blocked note (BLOCKED.md): adhoc.deliver
-  resolved  cleanup.resolve: the work of a run with no conversation reference resolved (text: the time)
+  resolved  cleanup.resolve: the work of the run resolved (text: the time)
 Only `launched` and `resolved` make the directory, so a run from before this feature, or one cleanup removed, gets nothing.
 "Needs your decision" is the open requests the human must answer (muster.decisions), which only their own paths end.
 A run with a stored state gets its words from the state table (told); the times of these files only feed those words.
 herdr's screen state is never read.
-
-<data dir>/runs/<run_card>/progress.json is the record of a status message in a chat, which nothing posts now: {mid,
-thread, key, text, edited_at, final, posting, lost, retry_at}. Only hooks and completions write activity, so a message edit never moves a time.
 """
 
 import collections
@@ -28,11 +25,10 @@ import os
 import re
 import time
 
-from . import config, conversation, core
+from . import config, core
 
 QUIET = 15 * 60  # s without a tool before the message says no new activity was observed
-REFRESH = 5 * 60  # s between edits that only age the same state's times
-RETRY = 60  # s before a send or edit the platform refused is tried again
+SHORT = 48  # characters of a title in a run's name
 WORKING = "Working · "  # the working state's line opens with this
 
 
@@ -40,19 +36,16 @@ def activity(run_card):
     return config.data_dir() / "runs" / run_card / "activity"
 
 
-def path(run_card):
-    return config.data_dir() / "runs" / run_card / "progress.json"
-
-
-def load(run_card):
-    try:
-        return json.loads(path(run_card).read_text())
-    except (OSError, ValueError):
-        return {}
-
-
-def save(run_card, **fields):
-    core.save_json(path(run_card), {**load(run_card), **fields})
+def short(title, repo=""):
+    """A run's title as people name it: a leading repo or product tag ("muster: …", "[app] …") dropped, cut at a word
+    near SHORT. The full title stays in the linked issue."""
+    text = " ".join(str(title or "").split())
+    tag = re.match(r"\[([^\]]+)\]\s*|([\w.-]+):\s+", text)
+    if tag and (tag.group(1) or tag.group(2)).lower() in {repo.split("/")[-1].lower(), "muster"}:
+        text = text[tag.end():]
+    if len(text) <= SHORT:
+        return text
+    return (text[:SHORT].rsplit(" ", 1)[0] or text[:SHORT]).rstrip(" ,;:-") + "…"
 
 
 def touch(run_card, kind, text=None):
@@ -97,49 +90,6 @@ def hooked(run_card, event, payload):
             core.log("progress", f"{run_card}: {event}: {caught}")
 
 
-def tracked(skip=()):
-    """Run cards with a launched run whose message is not final yet; `skip`: run cards already known final."""
-    names = (file.parent.parent.name for file in sorted((config.data_dir() / "runs").glob("*/activity/launched")))
-    return [n for n in names if n not in skip and not load(n).get("final")]
-
-
-def record(run_card):
-    """The run's launch record (an issue run's launch.json, else an ad-hoc run's run.json), or {}."""
-    for file in (core.intake_dir() / run_card / "launch.json", config.data_dir() / "runs" / run_card / "run.json"):
-        try:
-            rec = json.loads(file.read_text())
-            if isinstance(rec, dict) and rec.get("repo"):
-                return rec
-        except (OSError, ValueError):
-            continue
-    return {}
-
-
-def name(run_card, ref):
-    """The run as its message names it: its topic's name, else the same name built from its launch record."""
-    if ref and ref.get("name"):
-        return ref["name"]
-    rec = record(run_card)
-    try:
-        return conversation.name(rec["repo"], rec.get("title") or "", issue=rec.get("issue"), branch=rec.get("branch"))
-    except (KeyError, TypeError, AttributeError):
-        return run_card
-
-
-SLUG = re.compile(r"[\w.-]+/[\w.-]+")
-
-
-def identity(run_card, fallback=None):
-    """(short title, issue url or None, link label): what a thread parent shows. The url is built from the launch
-    record's repo slug and issue number, never from text an agent wrote. `fallback`: the title without a record."""
-    rec = record(run_card)
-    repo, issue, branch = str(rec.get("repo") or ""), rec.get("issue"), rec.get("branch") or ""
-    title = conversation.short(rec.get("title") or "", repo) or branch or fallback or run_card
-    if SLUG.fullmatch(repo) and isinstance(issue, int) and not isinstance(issue, bool):
-        return title, f"https://github.com/{repo}/issues/{issue}", f"Issue #{issue}"
-    return title, None, branch
-
-
 def mtimes(run_card):
     out = {}
     for file in activity(run_card).iterdir() if activity(run_card).is_dir() else ():
@@ -148,19 +98,16 @@ def mtimes(run_card):
 
 
 def mark_resolved(run_card, at):
-    """Record that the work of a run with no conversation reference resolved at `at` (cleanup.resolve, issue #501).
-    A run with a topic records `resolved_at` in its conversation file instead. Makes the activity folder: a run from
-    before the activity files has none. Raises OSError; the caller reports it."""
+    """Record that the work of a run resolved at `at` (cleanup.resolve, issue #501). Makes the activity folder: a run
+    from before the activity files has none. Raises OSError; the caller reports it."""
     directory = activity(run_card)
     directory.mkdir(parents=True, exist_ok=True)
     (directory / "resolved").write_text(str(at))
 
 
-def resolved_at(run_card, ref=None):
-    """When cleanup saw the run's work resolve: its conversation reference's `resolved_at`, else the `resolved`
-    activity record (mark_resolved), else None. Never raises."""
-    if (ref or {}).get("resolved_at"):
-        return ref["resolved_at"]
+def resolved_at(run_card):
+    """When cleanup saw the run's work resolve: the `resolved` activity record (mark_resolved), else None. Never
+    raises."""
     try:
         return float((activity(run_card) / "resolved").read_text())
     except (OSError, ValueError):
@@ -220,19 +167,19 @@ def ago(t, now):
     return f"{int((now - t) // 60)} min ago ({hm(t)})"
 
 
-def state(run_card, now, waits, ref, archived, got=None):
+def state(run_card, now, waits, archived, got=None):
     """(key, text, final) for the run's message, in human terms: what is happening and whether it needs the human.
-    `waits`: (created_at, what) of each open request the human must answer (needs). `ref`: its conversation reference
-    or None. `archived`: the run card reads archived (True), or not. `got`: the state table's answer for the run. The
+    `waits`: (created_at, what) of each open request the human must answer (needs). `archived`: the run card reads
+    archived (True), or not. `got`: the state table's answer for the run. The
     first match wins: a decision the human owes outranks everything but the run's end. A run the table does not place
     says only an open request, else that it has no stored state."""
-    ref, who = ref or {}, config.settings.get("coordinator_name") or "Coordinator"
+    who = config.settings.get("coordinator_name") or "Coordinator"
     m = mtimes(run_card)
 
     def read(kind):
         return (activity(run_card) / kind).read_text().strip() if kind in m else ""
 
-    if archived is True or ref.get("state") in ("retiring", "deleted"):
+    if archived is True:
         return "archived", "Archived", True
     from . import release  # lazy: release imports decisions, which imports progress
 
@@ -241,7 +188,7 @@ def state(run_card, now, waits, ref, archived, got=None):
     covered = got is not None and got[0] is not None  # the state table places this run: it picks the words
     if said and not waits and not covered:  # an open request (release now, root cause) still outranks it, below
         return said
-    resolved = resolved_at(run_card, ref) and not (rel and waits)  # cleanup saw the merge; a human's close of the topic is not this
+    resolved = resolved_at(run_card) and not (rel and waits)  # cleanup saw the merge
     if resolved and not (covered and said):  # a covered run with release words keeps them: told(), below
         # Final, so never read again: it states the merge and what was known then; the Activate card is current.
         pr, kind = pr_name(read("review")), read("activation").split(" ")[0]
@@ -397,8 +344,3 @@ def who_acts(got, waits, run_card):
         # with no request of its own has nothing for the human, so cleanup is who acts (Home: Done).
         return "cleanup"
     return actor
-
-
-def due(saved, key, text, now):
-    """A new state edits at once; the same state's aging times at most every REFRESH."""
-    return saved.get("key") != key or (text != saved.get("text") and now - saved.get("edited_at", 0) >= REFRESH)

@@ -595,14 +595,3 @@ def trouble(step, error):
         return (f"The launch was refused before the agent got its brief (the {step} step). This is setup trouble, not "
                 f"a product decision.\nDetails: {detail}")
     return setup_trouble(step, error)
-
-
-def topic(card, repo, title, issue=None, branch=None):
-    """Ask for the run's topic (muster.conversation); a fallback is said once on the card. Never raises."""
-    from . import conversation
-
-    ref = conversation.request(card, conversation.name(repo, title, issue=issue, branch=branch))
-    if ref and ref.get("state") == "fallback" and not ref.get("commented"):
-        with contextlib.suppress(core.CommandError, OSError):
-            core.kanban("comment", card, f"topic: not created: {ref.get('why')}; this run stays in the main chat")
-            conversation.update(card, commented=True)

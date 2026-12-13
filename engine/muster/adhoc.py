@@ -1,4 +1,4 @@
-"""adhoc: the ad-hoc route. An ad-hoc herdr coding run gets a subscribed run card before it launches. Its waits, its
+"""adhoc: the ad-hoc route. An ad-hoc herdr coding run gets a run card before it launches. Its waits, its
 session end and a turn end with a finished pull request become verified kanban events that ping the
 human and wake the agent.
 
@@ -6,13 +6,13 @@ human and wake the agent.
       [--plan <file> | --design <file> | --bug <file>]   a pipeline run instead of a brief (muster.pipeline)
       [--issue <n>]   the run's pull request closes the issue; --branch may then be left out
       (--base defaults to the repos entry's @base, else origin's default branch, else main)
-      the run card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then the
-      notify+wake subscription, then launcher.ensure: a trusted herdr worktree, an agent pane (its own
+      the run card (key run:<repo>:<branch>), then <data dir>/runs/<card>/run.json, then
+      launcher.ensure: a trusted herdr worktree, an agent pane (its own
       --settings carry the hooks) started with no task, then its brief as the first prompt (brief.md
       keeps a copy for audit; run.json's "launch" is the resumable record)
   recover <card> [--resend] [--adopt]   resume a failed launch where its record stops
   hook --card <card> <event>            the pane's hooks: save the event to the run's outbox, then deliver it
-  flush                                 cron, every minute: deliver or ack every saved event; find missed hooks
+  flush                                 cron, every minute: deliver every saved event; find missed hooks
 
 A turn end is not success. `stop` completes the run card only when exactly one open or merged, non-draft pull request
 from the run's branch (in the run's own repository: never a fork's, muster.pulls) into its base has the worktree's
@@ -20,10 +20,7 @@ HEAD as its head and no tracked file is changed; otherwise it pages no one, beca
 work runs. The human is paged when the agent asks (a permission prompt or AskUserQuestion, as in
 events), when its session ends unfinished, and when herdr shows it idle for IDLE_AFTER with no
 finished pull request (the flush). Unknown (a failed gh, git or hermes call) moves nothing: the event
-stays in outbox/ and the next hook or flush tries it again. A delivered event is kept in sent/ until
-every notify+wake subscription of the card it moved has pinged the human and claimed the wake past
-that card's newest blocked or completed event. The claim is the gateway's, before the wake runs: it
-proves the human was told, not that the agent's turn ran.
+stays in outbox/ and the next hook or flush tries it again.
 
 A role run (--role) is walled by its contract (muster.roles). Its hooks only save events; the flush runs
 finish(): a coder's verify command inside the wall, then muster's own commit, push and pull request
@@ -169,7 +166,7 @@ def opened(card, *words):
 
 
 def wait_copy(card):
-    """The id of the wait card of the run's open wait, or None: the card whose notifier event a delivery acks."""
+    """The id of the wait card of the run's open wait, or None."""
     return (decisions.wait(card) or {}).get("card")
 
 
@@ -215,8 +212,8 @@ def stalled(run, directory, entry, why):
 
 
 def deliver(run, entry):
-    """One saved event's kanban moves, each read back. Returns the card whose notifier event must be
-    acked, or None when the move raised none. Safe to repeat: every move reads state first."""
+    """One saved event's kanban moves, each read back. Nothing reads what it returns. Safe to repeat: every move reads
+    state first."""
     card, event, directory = run["card"], entry["event"], runs.run_dir(run["card"])
     # run state: asking
     # (muster/states.py); after the pull request ended nothing asks the human and the run still reads asking, issue #397
@@ -250,9 +247,7 @@ def deliver(run, entry):
             events.moved(card, ("working", "revising"), "asking",
                          {"detail": entry["detail"], "key": entry["key"], "opened": opener, "ask": entry.get("ask"),
                           "bridged": entry.get("bridged", False)}, ["open_wait"])
-        card = wait_copy(run["card"])
-        # A wait muster pages itself has no subscription, so no notifier event to ack.
-        return card if card and json.loads(core.kanban("notify-list", card, "--json")) else None
+        return None
     if standing == "ended":
         # A coder's revision after a send-back is published the same way, then re-reviewed as any run's.
         result, why = finish(run)
@@ -274,8 +269,7 @@ def deliver(run, entry):
                 return wait_copy(run["card"]) or card
             return card
         close_note_wait(run, event)  # a verified revision is not blocked
-        # A late hook, or a redelivery after a kill: its completion still needs its ack. After a delivered
-        # send-back a verified revision is a new review card, and that card is the one to ack.
+        # After a delivered send-back a verified revision is a new review card.
         # nudged once, the nudge delivered, and still stopped at the head sent back: the revision ends with a review card
         # for that head. An undelivered nudge asks the human instead (issue #398)
         review, why = decisions.rereview(card, run, again=event == "stalled" and entry.get("again", False))
@@ -763,7 +757,7 @@ LAUNCH_KEYS = ("launch", "workspace", "worktree", "pane", "launched", "tree_git_
 
 
 def relaunch(run, prepare_text):
-    """Every launch step after the card and its subscription, safe to repeat: the run with its pane."""
+    """Every launch step after the card, safe to repeat: the run with its pane."""
     card, directory = run["card"], runs.run_dir(run["card"])
     hook = [*core.hook_cmd(), "--card", card]
 
@@ -802,7 +796,7 @@ def relaunch(run, prepare_text):
 
 def launch_run(clone, branch, title, brief, base=None, model=None, role=None, verify=None, plan=None, design=None,
                agent=None, bug=None, issue=None, card=None, deploy=None, mode=None, tasks=None, lands=None):
-    """Register the run (card, run.json, subscription), then open its pane. Returns run.json's content.
+    """Register the run (card, run.json), then open its pane. Returns run.json's content.
 
     plan: a plan file run as a pipeline (muster.pipeline) instead of a brief: a walled coder, the plan's first task.
     design: an approved design a walled planner turns into the plan first; then as plan.
@@ -1019,11 +1013,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             runs.create(card, states.start(card, {**run, "pipeline_state": steps}) if steps is not None
                         else states.start(card, run))
             (directory / "caller-brief.md").write_text(text)  # what a recover rebuilds the brief from
-        step = "subscribe"
         try:
-            launcher.topic(card, repo, title, issue=issue, branch=branch)  # never raises; the subscription names the topic
-            core.subscribe(card, card)
-            step = "launch"
             if tasks is not None:
                 pipeline.begin(run, pipeline.load(card))  # its first session saves launched
                 if runs.load(card).get("launched"):  # stored working only once the records read it
@@ -1034,7 +1024,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 if run.get("launched"):  # stored working only once the records read it, as for a pipeline
                     states.move(card, "working")
         except BaseException as error:  # a killed launch (Ctrl-C, a caller's timeout) still blocks its card
-            step = run["launch"].get("phase") or step if step == "launch" else step
+            step = run["launch"].get("phase") or "launch"
             reason = f"launch failed at {step}: {' '.join(str(error).split()) or type(error).__name__}"
             try:
                 launcher.report_failure(card, step, error)

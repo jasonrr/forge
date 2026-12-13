@@ -62,13 +62,6 @@ def cards(board):
     return sorted(found, key=lambda rec: rec["created_at"])
 
 
-def last_event(board, card):
-    try:
-        return load(board, card)["events"]
-    except core.CommandError:
-        return 0
-
-
 def block_kind(board, card):
     try:
         return load(board, card)["block_kind"]
@@ -98,10 +91,6 @@ def parser():
     verb("unblock", ["card"])
     verb("complete", ["card"], required=["summary"])
     verb("archive", ["card"])
-    subscription = ["thread_id", "user_id", "chat_type", "notifier_profile", "delivery_mode"]
-    verb("notify-subscribe", ["card"], subscription, required=["platform", "chat_id"])
-    verb("notify-unsubscribe", ["card"], ["thread_id"], required=["platform", "chat_id"])
-    verb("notify-list", ["card"], flags=["json"])
     return top
 
 
@@ -122,7 +111,7 @@ def create(board, a):
                 return rec
     rec = {"id": "t_" + secrets.token_hex(4), "title": a.title, "body": a.body or "", "status": "ready",
            "assignee": None, "created_at": int(time.time()), "created_by": a.created_by or "", "key": a.idempotency_key,
-           "block_kind": None, "kinds_blocked": [], "events": 0, "comments": [], "subs": []}
+           "block_kind": None, "kinds_blocked": [], "events": 0, "comments": []}
     save(board, rec)
     return rec
 
@@ -142,26 +131,6 @@ def block(board, a):
     return rec
 
 
-def subscribe(board, a):
-    rec = load(board, a.card)
-    key = {"platform": a.platform, "chat_id": a.chat_id, "thread_id": a.thread_id}
-    row = next((s for s in rec["subs"] if all(s[k] == v for k, v in key.items())), None)
-    if row is None:
-        row = {**key, "user_id": None, "chat_type": None, "notifier_profile": "default",
-               "delivery_mode": "notify+wake", "last_event_id": 0, "last_ping_event_id": 0}
-        rec["subs"].append(row)
-    row.update({k: v for k, v in vars(a).items() if k in row and v is not None})
-    save(board, rec)
-
-
-def unsubscribe(board, a):
-    rec = load(board, a.card)
-    kept = [s for s in rec["subs"] if (s["platform"], s["chat_id"], s["thread_id"]) != (a.platform, a.chat_id, a.thread_id)]
-    if len(kept) == len(rec["subs"]):
-        raise core.CommandError(f"no such subscription on {a.card}")
-    save(board, {**rec, "subs": kept})
-
-
 def call(board, args):
     try:
         a = parser().parse_args(args)
@@ -173,6 +142,7 @@ def call(board, args):
                 return json.dumps(create(board, a))
             case "show":
                 rec = load(board, a.card)
+                # "subs": the subscriptions on a card file from before muster ran without Hermes
                 task = {k: v for k, v in rec.items() if k not in ("comments", "subs")}
                 return json.dumps({"task": task, "comments": rec["comments"]})
             case "comment":
@@ -188,10 +158,4 @@ def call(board, args):
                 move(board, a.card, ("ready", "blocked"), "done", events=rec["events"] + 1)
             case "archive":
                 move(board, a.card, ("ready", "blocked", "triage", "done"), "archived")
-            case "notify-subscribe":
-                subscribe(board, a)
-            case "notify-unsubscribe":
-                unsubscribe(board, a)
-            case "notify-list":
-                return json.dumps(load(board, a.card)["subs"])
     return ""

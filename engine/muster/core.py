@@ -1,6 +1,6 @@
 """core: the plumbing every muster module shares. Names of the files muster writes, the data paths, the one
 subprocess seam (run, which tests replace) and kanban(), the environment, the board check, the chat that
-muster pings and the notify+wake subscription, and save_json. No route logic lives here: the issue route is
+muster pings, and save_json. No route logic lives here: the issue route is
 muster.intake, the ad-hoc route muster.adhoc, the launch engine both use muster.launcher, and every run's
 event delivery muster.runs.
 """
@@ -307,37 +307,6 @@ def notify_target():
         return {"chat_id": str(s["notify_chat_id"]), "user_id": ([*approvers(), str(s["notify_chat_id"])])[0],
                 "chat_type": s["notify_chat_type"]}
     return {"chat_id": "local", "user_id": "local", "chat_type": "dm"}
-
-
-def subscribe(card, run_card=None, mode="notify+wake"):
-    """notify+wake: the gateway pings the human, then queues a fresh agent turn, for every card event (`wake`: the
-    turn only, no ping). With the
-    run's run card, in the run's topic when it has one: Hermes's notifier sends the ping and runs the wake in the
-    subscription's thread, so the coordinator's commentary lands there too."""
-    from . import conversation  # conversation imports core
-
-    owner = operating_profile()  # the gateway that delivers and wakes; raises before anything is subscribed
-    target = conversation.target(run_card) if run_card else {**notify_target(), "thread_id": None}
-    thread = target.pop("thread_id")
-    kanban("notify-subscribe", card, "--platform", config.settings["notify_platform"], "--chat-id", target["chat_id"],
-           *(["--thread-id", thread] if thread else []), "--user-id", target["user_id"], "--chat-type",
-           target["chat_type"], "--notifier-profile", owner, "--delivery-mode", mode)
-    subs = json.loads(kanban("notify-list", card, "--json"))
-    want = {**target, **({"thread_id": thread} if thread else {}), "notifier_profile": owner,
-            "delivery_mode": mode}
-    if not any(all(str(s.get(k)) == str(v) for k, v in want.items()) for s in subs):
-        raise LaunchError(f"the {mode} subscription did not read back")
-    if run_card:
-        conversation.add_card(run_card, card)
-
-
-def switch_mode(card, old, new):
-    """Each of the card's `old` subscriptions in `new` delivery mode, in place: Hermes keeps one row per (card, platform,
-    chat, thread), and a notify-subscribe naming only that key and the mode changes only the mode."""
-    for sub in json.loads(kanban("notify-list", card, "--json")):
-        if sub.get("delivery_mode") == old:
-            kanban("notify-subscribe", card, "--platform", sub["platform"], "--chat-id", str(sub["chat_id"]),
-                   *(["--thread-id", str(sub["thread_id"])] if sub.get("thread_id") else []), "--delivery-mode", new)
 
 
 def gh_config_dir():

@@ -706,7 +706,7 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
 def ensure_sessions(run, state):
     """Bring every session whose prompt is not delivered to a delivered one, the orchestrator's too. Safe to repeat;
     errors propagate. The run's own pane (run["launch"], run["pane"]) is a step's, the one a send-back reaches: never
-    the orchestrator's, which also leaves the run's shared settings.json (events.muster_pages reads it) alone."""
+    the orchestrator's, which also leaves the run's shared settings.json alone."""
     card, directory = run["card"], runs.run_dir(run["card"])
     hook = [*core.hook_cmd(), "--card", card]
 
@@ -738,8 +738,8 @@ def ensure_sessions(run, state):
         prompt = rec["brief"].rstrip() + "\n" + adhoc.role_footer(role_run, contract)
         (directory / "brief.md").write_text(prompt)  # the newest session's, for audit
         adapter = core.adapter(core.kind_of(rec))
-        # events.muster_pages reads settings.json for its PermissionRequest hook. A pi or omp role never asks, and each
-        # write makes an agent directory with a credential: one only, which close_tabs removes.
+        # A pi or omp role gets no run-wide settings.json: each write makes an agent directory with a
+        # credential: one only, which close_tabs removes.
         credential = adapter.SESSION_CREDENTIAL
         for file in (rec["settings"], *(() if credential or not own(rec) else (directory / "settings.json",))):
             adapter.write(hook_of(rec), file, {**contract, "model": rec["model"]}, cwd=rec["path"])
@@ -963,7 +963,6 @@ def advance(run):
         with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
             states.finish(card)  # a cut-off launching > launch-failed
         if run.get("lands") and states.standing(card) == "active":  # a flush launches these, and that one was killed
-            core.subscribe(card, card)
             adhoc.recover(card)
         return
     with contextlib.ExitStack() as stack:

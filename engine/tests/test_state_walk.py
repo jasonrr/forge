@@ -100,7 +100,7 @@ def state_of(cid, moving=False):
 
 def says(cid, name, row_actor, facts):
     """The engine's one answer at this state: who acts, why, and words that fit both."""
-    from muster import conversation, progress
+    from muster import progress
 
     waits = progress.needs(decisions.open_requests()).get(cid, [])
     actor = progress.who_acts((name, row_actor, None, facts, 0.0), waits, cid)
@@ -108,7 +108,7 @@ def says(cid, name, row_actor, facts):
     why = states.why(name, actor)
     assert isinstance(why, str) and why, (name, actor)
     got = (name, row_actor, None, facts, 0.0)
-    key, text, _ = progress.state(cid, time.time(), waits, conversation.load(cid), False, got=got)
+    key, text, _ = progress.state(cid, time.time(), waits, False, got=got)
     assert isinstance(text, str) and text, (name, key)
     assert "no question open" not in text, (name, text)
     if key.split(":", 1)[0] not in ("archived", "finished"):  # the two final keys of a chat message that ended

@@ -143,7 +143,7 @@ class World:
         self.merges_anyway = False
         self.merge_lag = 0  # readbacks that still show OPEN after the merge call
         self.lagging = None
-        self.cards, self.keys, self.blocks, self.subscribed = {}, {}, {}, []  # the board, as Hermes keeps it
+        self.cards, self.keys, self.blocks = {}, {}, {}  # the board, as Hermes keeps it
         self.kanban_error = None
 
     def kanban(self, argv):
@@ -219,7 +219,6 @@ def world(tmp_path, monkeypatch):
     w = World(tmp_path)
     run = {**RUN, "evidence_dir": str(w.evidence)}
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: w.subscribed.append((card, run_card)))
     monkeypatch.setattr(decisions, "run_of", lambda run_card: dict(run))
     monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: None, raising=False)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0, raising=False)
@@ -1015,16 +1014,14 @@ def launched_run():
     progress.touch("t_1", "launched", "{}")  # the run's activity directory, where the handoff's evidence goes
 
 
-def test_a_merge_with_steps_opens_one_blocked_activate_card_in_the_runs_thread(world):
-    from muster import conversation
+def test_a_merge_with_steps_opens_one_blocked_activate_card(world):
     launched_run()
-    conversation.update("t_1", state="open", chat_id="c", thread_id="790", cards=[])
     rid = build(world, {"action": "merge"}, activation=STEPS)
     decisions.execute(rid, "boot1")
     assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Activation not verified: its steps and "
                                    "check are on the Activate card."))
     [(card, rec)] = world.cards.items()
-    assert world.keys == {f"muster-activate:t_1:{HEAD}": card} and world.subscribed == [(card, "t_1")]
+    assert world.keys == {f"muster-activate:t_1:{HEAD}": card}
     assert rec["status"] == "blocked" and rec["reason"] == f"Merged; activation not verified.\n{URL}\n" + STEPS
     assert URL in rec["reason"].splitlines()  # the alert shows only the block reason, so the link must be in it
     assert rec["title"] == "Activate · T (PR #9)" and URL in rec["body"]
@@ -1064,7 +1061,7 @@ def test_the_handoff_is_idempotent_across_the_tap_its_recovery_and_a_replay(worl
     for _ in range(2):
         decisions.handoff("t_1", "acme/app", 9, HEAD)
     decisions.recover(decisions.load(req["id"]))
-    assert len(world.cards) == 1 and list(world.blocks.values()) == [1] and len(world.subscribed) == 1
+    assert len(world.cards) == 1 and list(world.blocks.values()) == [1]
 
 
 def test_another_head_merged_later_gets_its_own_card(world):

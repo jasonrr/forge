@@ -3,7 +3,7 @@
 Registered only for the run's own pane: Claude Code's --settings file (muster/claude.py write), Codex's -c hook flags
 (muster/codex.py) or the extension pi and omp load with -e (muster/pi_events.ts); a no-op in any checkout
 without <git dir>/muster-card.json.
-  notification   open a WAIT card (subscribed notify+wake, or none when muster pages it itself; blocked "<message>")
+  notification   open a WAIT card (blocked "<message>")
                  for a permission prompt or an AskUserQuestion (hook matchers in claude.hook_settings)
                  unless one is open or the run is gone (after its end the pull request is in
                  review, so questions still page). The wait is a request of kind "wait" (decisions.wait); its card is
@@ -74,25 +74,6 @@ def is_bridged(event, payload):
                                         or payload.get("notification_type") == "permission_prompt")
 
 
-def muster_pages(directory, link, bridged):
-    """True when muster pages the human itself (its gateway sends the question with buttons), so the wait card takes
-    no subscription: a Hermes ping, or a woken agent's own message, would be a second message for one decision
-    (seen live: the human replied to the agent's message instead of the question's).
-
-    Without a subscription nothing else pings, so every condition guards against a page nobody sends:
-    - bridged: only a question or permission prompt gets a decision request (and its message);
-      idle, reconcile and other waits have none, so Hermes must ping them.
-    - the pane carries the PermissionRequest hook: an older pane never creates the request.
-    - Hermes reports its gateway up with the platform connected: else nothing would deliver the request.
-    """
-    if not bridged:
-        return False
-    try:
-        return '"PermissionRequest"' in (directory / "settings.json").read_text() and decisions.gateway_up()
-    except OSError:
-        return False
-
-
 def open_wait(link, detail, key, opened, ask=None, bridged=False):
     """The agent of a run waits for a person: one request of kind "wait" for the run (decisions.wait), which holds what
     opened it. A run has one open wait at most: a call while one is open makes no second one, and only finishes that
@@ -113,16 +94,14 @@ def open_wait(link, detail, key, opened, ask=None, bridged=False):
                 decisions.WAIT, run_card, opened=opened, detail=detail or "The agent is waiting for you.", key=key,
                 title=link.get("title") or f"{name} waiting for you", ask=ask, card=None,
                 run={"repo": link.get("repo"), "pane": link.get("pane"), "kind": "adhoc", "branch": link.get("branch")})
-    copy_wait(wait, link, bridged or bool(ask))
+    copy_wait(wait, link)
     return f"notification: wait {wait['id']} open"
 
 
-def copy_wait(wait, link, pages):
+def copy_wait(wait, link):
     """The wait card: the board's copy of an open wait, written until pull request 3. Nothing reads it to decide. Its id
-    is kept on the request ("card"). Safe to repeat: a card that exists is subscribed and blocked only while it is
-    still ready, so a card whose subscribe or block failed is finished, and a card that a person closed is left."""
-    from . import runs  # lazy: runs imports this module
-
+    is kept on the request ("card"). Safe to repeat: a card that exists is blocked only while it is still
+    ready, so a card whose block failed is finished, and a card that a person closed is left."""
     run_card, card = link["card"], wait.get("card")
     if not card:
         _, ref = where(link)
@@ -136,8 +115,6 @@ def copy_wait(wait, link, pages):
         decisions.update(wait["id"], card=card)
     if status(card) != "ready":
         return
-    if not muster_pages(runs.run_dir(run_card), link, pages):
-        core.subscribe(card, run_card)
     # "--": the agent's question may start with "--" (e.g. "--kind=..."); argparse would read it as a flag.
     core.kanban("block", "--kind", "needs_input", "--", card, wait["detail"])
     expect(card, "blocked", "notification")

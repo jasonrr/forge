@@ -5,14 +5,14 @@ import json
 import sqlite3
 import time
 
-from . import config, conversation, core
+from . import config, core
 
-# A purpose says who hears of the card and how it ends. No mode: core.subscribe's own, notify+wake.
+# A purpose says who the card is for and how it ends.
 WAKE, TELL, TELL_AND_WAKE, ASK = "wake", "tell", "tell-and-wake", "ask"
-PURPOSES = {WAKE: ({"mode": "wake"}, "done"),  # the coordinator alone: the run's status message tells the human
-            TELL: ({"mode": "notify"}, "done"),  # the human alone
-            TELL_AND_WAKE: ({}, "done"),
-            ASK: ({}, "blocked")}  # the human must act
+PURPOSES = {WAKE: "done",  # the coordinator alone
+            TELL: "done",  # the human alone
+            TELL_AND_WAKE: "done",
+            ASK: "blocked"}  # the human must act
 
 
 def review_key(key):
@@ -46,12 +46,6 @@ def expect(card, want, event):
         raise core.CommandError(f"{event}: card {card} read back {got}, wanted {want}")
 
 
-def where(run_card):
-    """The run card whose conversation gets a ping, or None for the main chat: a closed topic may refuse it."""
-    ref = (conversation.load(run_card) if run_card else None) or {}
-    return None if ref.get("resolved_at") or ref.get("state") in ("closing", "closed") else run_card
-
-
 def drop(key, card=None):
     """Archive the card that `post` made with `key`, and return its id. `card` is that id when the caller knows it.
     Without it the key finds the card, and only `create` looks a key up: it makes a card when there is none. So call
@@ -67,16 +61,15 @@ def drop(key, card=None):
 def post(purpose, run_card, key, title, body, text, made=None):
     """Post a card about the run `run_card` (None: about no run) and end it with `text`: (its id, whether this call ended
     it). The key finds the card an earlier try made, and one that is no longer ready is left alone. `made` gets the id
-    before anyone is subscribed, for a caller that must know a card whose next step failed. Raises when a step fails or
+    before the card ends, for a caller that must know a card whose next step failed. Raises when a step fails or
     the card does not read back as ended: call again with the same key."""
-    mode, end = PURPOSES[purpose]
+    end = PURPOSES[purpose]
     card = json.loads(core.kanban("create", "--body", body, "--idempotency-key", key, "--created-by", core.CREATED_BY,
                                   "--json", "--", title))
     if made:
         made(card["id"])
     if card["status"] != "ready":
         return card["id"], False
-    core.subscribe(card["id"], run_card if purpose == WAKE else where(run_card), **mode)
     if end == "done":
         core.kanban("complete", card["id"], "--summary", text)
     else:

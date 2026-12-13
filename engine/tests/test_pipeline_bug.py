@@ -266,8 +266,8 @@ def test_a_design_with_an_issue_is_not_given_its_text(issue):
 def test_a_run_tied_to_an_issue_pages_as_any_ad_hoc_run_does(issue, monkeypatch):
     """The run's "issue" key does not reach events and bridge: they read an "issue" as another kind of record."""
     p = issue
-    seen = []
-    monkeypatch.setattr(events, "muster_pages", lambda directory, link, bridged: seen.append(link) or True)
+    seen, real = [], events.copy_wait
+    monkeypatch.setattr(events, "copy_wait", lambda wait, link: (seen.append(link), real(wait, link)))
     p["card"] = adhoc.launch_run(p["clone"]["path"], "fix/x", "Fix the crash", None, bug="It crashes.", issue=12)["card"]
     asked(p)
     assert seen and all("issue" not in link for link in seen)

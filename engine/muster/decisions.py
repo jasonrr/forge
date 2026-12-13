@@ -40,34 +40,6 @@ def root():
     return config.data_dir() / "decisions"
 
 
-def gateway_up():
-    """A fresh, live gateway serving this home has the notify transport connected.
-
-    A multiplexed profile has no status file of its own. Ask Hermes for its serving host;
-    prefer the profile's adapter, otherwise use the host's shared transport (e.g. Slack).
-    """
-    if config.standalone:  # muster presents requests itself, through `muster decisions`
-        return True
-    try:
-        from gateway import status
-        from hermes_constants import get_hermes_home
-    except ImportError:
-        return False
-    home = get_hermes_home()
-    rec = status.read_runtime_status(home / "gateway_state.json")
-    platforms = (rec or {}).get("platforms") or {}
-    if status.get_runtime_status_running_pid(rec or {}, expected_home=home) is None:
-        served = status.multiplexer_liveness_for_profile(home)
-        if served is None:
-            return False
-        _, rec = served
-        platforms = {**(rec.get("platforms") or {}), **status.profile_platforms_from_multiplexer(
-            rec, status.profile_name_for_home(home) or "default")}
-    platform = platforms.get(config.settings["notify_platform"]) or {}
-    return (not status.runtime_status_is_stale(rec) and status.runtime_status_pid_is_live(rec)
-            and platform.get("state") == "connected")
-
-
 def move_rid(card, n):
     """A move's request id: 16 hex characters from the card and the move's number, the same on a replay."""
     return hashlib.sha256(f"{card}-m{n}".encode()).hexdigest()[:16]
@@ -570,9 +542,7 @@ def who():
 
 
 def short(run):
-    from . import conversation
-
-    return conversation.short(run.get("title") or "", run.get("repo") or "") or run.get("branch") or run.get("card")
+    return progress.short(run.get("title") or "", run.get("repo") or "") or run.get("branch") or run.get("card")
 
 
 def summary_of(args, kind, review):

@@ -7,7 +7,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, conversation, core, decisions, inbox, progress, runs, track
+from . import config, core, decisions, inbox, progress, runs, track
 
 LASTING = ("failing", "orphan", "open-agent")  # kinds shown for a card that is not on the board
 OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status, so a hung worktree must not stall it
@@ -93,7 +93,7 @@ def entry(card, rec, file, now, waits, requests):
                 problem = states.said(got[0], got[2], got[3], got[4])
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
-    key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
+    key, text, _ = progress.state(card, now, waits.get(card, []), False, got=got)
     updated = int(max(max(times.values(), default=file.stat().st_mtime), moved_at(rec)))
     # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
     if (rec.get("pipeline") and key.split(":", 1)[0] in ("unread", "launching", "merging", "releasing", "working", "revising")
