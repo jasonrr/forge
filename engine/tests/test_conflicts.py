@@ -358,6 +358,8 @@ def test_tell_says_once_per_head_and_closes_with_no_reason(w):
     conflicts.tell(run, "PR #7", "b")
     assert len(waits("open")) == 1 and len(cannot(w)) == 1
     first = waits("open")[0]["id"]
+    conflicts.tell(run, "PR #7", "b, again")
+    assert [r["id"] for r in waits()] == [first] and len(cannot(w)) == 1  # the same head: said once
     conflicts.tell(run, "PR #8", "c")
     assert [r["status"] for r in waits() if r["id"] == first] == ["done"]
     assert len(waits("open")) == 1 and waits("open")[0]["key"] == f"{CARD}:conflicts:PR #8"
