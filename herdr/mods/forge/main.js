@@ -808,6 +808,7 @@ export default class Forge extends View {
     const paneRow = () => { const now = this.track(); return now ? { lane: { key: "track" }, row: { item: now } } : null; }; // the track as the data has it after the loader core's read
     const paneStep = (s) => (s.kind === "focus" ? STEP_TAPS.focus(this, s) : this.agentStep(s, tr, paneRow, { root: this.root, on: this.on })); // a track with a worktree has the kinds focus, remove and agent
     const color = this.groupColor(t, tr.group), nx = live ? this.runTab(tr, this.on) : paneStep(act.step), gh = this.repoUrl();
+    const nextButton = (id) => h_flex().gap(4).items_center().child(this.button(t, id, nx.label, nx.go, true)).children(this.agentMenu(`m-${id}`, nx.pick, nx.go)); // the track's next step with its agent picker; only where nx is set
     const tabs = [["design", "Design"], ["plan", "Plan"], ["pr", tr.pr ? `PR #${tr.pr.number}${tr.pr.isDraft ? " (draft)" : ""}` : "PR"], ["issues", `Issues (${tr.issues.filter((n) => !this.issueInfo[n]?.pr).length})`]];
     const tabEl = (k, l) => div().id(`t-${k}`).flex_none().px(10).py(7).text_size(12.5).cursor_pointer().border_b(2).border_color(this.tab === k ? t.accent : NONE).text_color(this.tab === k ? t.foreground : t.muted).child(l)
       .on_click((_e, cx) => {
@@ -818,9 +819,8 @@ export default class Forge extends View {
         cx.notify();
       });
     const doc = (key) => {
-      const begin = (_cx, agent) => this.openAgent(tr.path, { skill: "start" }, { agent, track: tr });
       const d = this.docs[key];
-      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).when(!live, (e) => e.child(h_flex().gap(4).items_center().child(this.button(t, `mk-${key}`, key === "design" ? "Brainstorm" : "Plan", begin, true)).children(this.agentMenu(`m-mk-${key}`, { on: this.on, track: tr }, begin))));
+      if (!tr[key]) return v_flex().p(12).gap(8).child(div().text_color(t.dim).child(`no ${key} on this branch yet`)).when(!live && act.step.kind !== "remove", (e) => e.child(nextButton(`mk-${key}`))); // the track's next step, as under NEXT STEP; a removal does not belong in an empty doc
       if (!d) return this.empty(t, "loading…");
       if (d.text === null) return this.empty(t, `can't read ${d.rel}: ${d.err}`);
       if (this.editing) return Editor.new(this.editor).flex_1().min_h(0);
@@ -860,7 +860,7 @@ export default class Forge extends View {
         .child(h_flex().child(Button("rail-ask", { label: tr.requests.length ? "Answer" : "Close", size: "sm", onClick: (_e, cx) => this.toggleAsk("rail", tr.requests, this.on, cx) })))
         .children(said && !railReqs.some((q) => q.id === said.id) ? [this.askSaid()] : []) // its request is gone or not drawn: the line stays under the button
         .children(railReqs.flatMap((q) => [this.requestBlock(q, this.on), ...(q.id === said?.id ? [this.askSaid()] : [])]))))
-      .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT")).child(h_flex().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go)))))
+      .when(nx, (el) => el.child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("NEXT STEP")).child(nextButton("rnx"))))
       .child(v_flex().gap(4).child(div().text_size(10.5).font_semibold().text_color(t.muted).child("AGENTS ON THIS TRACK"))
         .children(tr.agents.length ? tr.agents.map((a) => h_flex().id(`ag-${a.address}`).gap(6).items_center().cursor_pointer().hover((e) => e.text_color(t.accent)).on_click(() => run("agent.focus", { terminal: a.address }))
           .child(div().w(7).h(7).rounded(4).bg(t[a.status] ?? t.idle)).child(MONO(div()).child(a.address)).child(div().text_color(t.muted).child(a.status))) : [div().text_color(t.dim).child("none")]))
@@ -879,7 +879,7 @@ export default class Forge extends View {
       .when(slim, (el) => el.child(h_flex().px(12).py(6).gap(8).items_center().border_b(1).border_color(t.border).text_size(12)
         .child(div().text_size(10.5).font_semibold().text_color(t.muted).flex_none().child("WAITING ON"))
         .child(div().flex_1().min_w(0).truncate().text_color(tr.group === "needs" ? t.blocked : t.foreground).child(tr.reason))
-        .when(nx, (e) => e.child(h_flex().flex_none().gap(4).items_center().child(this.button(t, "rnx", nx.label, nx.go, true)).children(this.agentMenu("m-rnx", nx.pick, nx.go))))))
+        .when(nx, (e) => e.child(nextButton("rnx").flex_none()))))
       .child(h_flex().flex_1().min_h(0).items_stretch()
         .child(v_flex().flex_1().min_w(0)
           .child(h_flex().px(8).items_center().gap(8).border_b(1).border_color(t.border)

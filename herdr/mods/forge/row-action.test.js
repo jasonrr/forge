@@ -203,6 +203,17 @@ test("native Home: a start that did not happen frees its button, and a draft's b
   assert.deepEqual(opened, ["docs/decisions/ring.md", "docs/decisions/bell.md"]);
 });
 
+test("the track pane: an empty doc tab shows the track's next step, with its checks", async () => {
+  const p = pane(), label = () => { p.draw(); return walk(find(p.el, `mk-${p.h.tab}`)); };
+  herdr.exec = branchIs("feat/other"); assert.deepEqual(label(), ["Start"]);
+  await p.tap("mk-design"); assert.deepEqual(p.opened, []); assert.match(p.h.stepErr, /^That worktree is now on feat\/other/);
+  herdr.exec = branchIs("feat/x"); await p.tap("mk-design"); assert.deepEqual(p.opened, [["/w/x", "start"]]);
+  p.tr = { ...p.tr, design: "docs/decisions/x.md" }; p.h.tab = "plan"; assert.deepEqual(label(), ["Plan"]);
+  p.tr = { ...p.tr, agents: [{ address: "t2", status: "working" }] }; assert.deepEqual(label(), ["Open tab"]); // no second agent beside one that works
+  p.tr = { ...p.tr, agents: [], merged: true }; assert.deepEqual(label(), []); assert.deepEqual(walk(find(p.el, "rnx")), ["Remove worktree"]);
+  p.tr = { ...p.tr, merged: false, run: { card: "t_own", state: "working" } }; assert.deepEqual(label(), []); // a run owns the worktree
+});
+
 test("native Home: the agent that removes a worktree starts on haiku", async () => {
   const v = home({ runs: [], requests: [] }), c = caseOf("a merged track"), opened = [];
   v.h.data = { worktrees: [] }; v.h.core.openAgent = async (...a) => { opened.push(a); };
