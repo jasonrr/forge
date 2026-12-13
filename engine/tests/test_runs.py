@@ -233,7 +233,7 @@ def test_a_verified_pr_completes_the_run_card_with_run_pr_pane_links(board, run1
     [complete] = calls(board, "complete")
     assert complete[5:7] == [CARD, "--summary"]
     assert complete[7] == progress.opened(PR["url"])
-    assert not (run1 / "muster-wait").exists()
+    assert decisions.wait(CARD) is None
 
 
 def moves(state, card):
@@ -324,7 +324,7 @@ def test_a_prompt_with_nothing_open_writes_nothing(board, run1, monkeypatch):
 def test_a_prompt_closes_the_open_wait_silently_and_the_archive_acks_it(board, run1, monkeypatch):
     told(monkeypatch, "notification", message="Claude needs your permission")
     told(monkeypatch, "prompt")
-    assert board["cards"]["t_wait1"] == "archived" and not (run1 / "muster-wait").exists()
+    assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
     assert files(run1, "sent") == [] and board["blocks"] == {"t_wait1": 1}
 
 
@@ -379,7 +379,7 @@ def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(board, run1, 
     told(monkeypatch, "prompt")  # the wait fails again: the prompt waits behind it, not run first
     assert len(files(run1, "outbox")) == 2 and board["cards"] == {CARD: "ready"}
     runs.drain(CARD)
-    assert board["cards"]["t_wait1"] == "archived" and not (run1 / "muster-wait").exists()
+    assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
     assert files(run1, "outbox") == []
 
 
@@ -1216,7 +1216,7 @@ def test_a_logged_out_run_is_blocked_with_the_multiplexers_reason_on_the_second_
     board["agent"] = "working"
     runs.flush()
     assert board["cards"] == {CARD: "ready", "t_wait1": "archived"}
-    assert runs.load(CARD)["multiplexer_blocked"] is False and not (run1 / core.WAIT_KIND).exists()
+    assert runs.load(CARD)["multiplexer_blocked"] is False and decisions.wait(CARD) is None
 
 
 @pytest.mark.parametrize("after", [None, {"agent_status": "error"}])
@@ -1230,12 +1230,12 @@ def test_a_gone_pane_or_an_unknown_status_is_no_news_the_block_card_stays(board,
     assert runs.load(CARD)["multiplexer_blocked"] is True
 
 
-def test_a_marker_file_alone_is_no_wait(board, run1):
+def test_the_flush_carries_a_marker(board, run1):
     (runs.run_dir(CARD) / "muster-wait").write_text("t_wait9")
-    board["agent"] = "blocked"
+    board["cards"]["t_wait9"] = "blocked"
+    stored.put(CARD, "asking")
     runs.flush()
-    assert runs.load(CARD)["multiplexer_blocked"] == "seen"  # not held back by the marker
-    assert states.read(CARD)["wait"] is False
+    assert decisions.wait(CARD)["card"] == "t_wait9" and not (runs.run_dir(CARD) / "muster-wait").exists()
 
 
 def test_a_hook_one_flush_late_opens_its_own_card_and_the_sighting_is_dropped(board, run1, monkeypatch):
@@ -1638,7 +1638,7 @@ def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind)
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)
     runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush
-    assert board["cards"]["t_wait1"] == "archived" and not (d / core.WAIT_KIND).exists()
+    assert board["cards"]["t_wait1"] == "archived" and decisions.wait(CARD) is None
 
 
 PULLS_RUN = {"card": "t_v", "repo": "o/r", "branch": "feat/x", "base": "main", "worktree": "/wt", "tree_git_dir": "/git"}

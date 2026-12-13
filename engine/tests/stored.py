@@ -2,7 +2,7 @@
 import json
 import time
 
-from muster import core, decisions, runs, states
+from muster import decisions, runs, states
 
 
 def put(card, name):
@@ -30,6 +30,4 @@ def wait(card, opened="asked", detail="The agent is waiting for you.", copy=None
     """An open wait of the test's run, as events.open_wait leaves one. copy: the id of its wait card."""
     req = decisions.create(decisions.WAIT, card, opened=opened, detail=detail, key=key or f"{card}:wait:1",
                            title="", ask=None, card=copy, run={})
-    if copy:
-        (runs.run_dir(card) / core.WAIT_KIND).write_text(copy)  # the marker: its readers move to the request, then this line goes
     return req

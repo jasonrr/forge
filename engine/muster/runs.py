@@ -3,7 +3,7 @@ hook saves each event to the run's outbox before any kanban call (enqueue), drai
 order under the run's lock, and the flush cron retries what a hook could not deliver and checks the gateway's
 acks. What a run's event means is muster.adhoc (deliver, reconcile).
 
-One run is the directory <data dir>/runs/<card>/: run.json, lock, the wait marker (core.WAIT_KIND),
+One run is the directory <data dir>/runs/<card>/: run.json, lock,
 brief.md, settings.json, outbox/<ns>-<event>.json and sent/<ns>-<event>.json.
 """
 
@@ -123,11 +123,6 @@ def owned(card):
 def sent(card):
     """Delivered events still waiting for the gateway's ack."""
     return sorted((run_dir(card) / "sent").glob("*.json"))
-
-
-def wait_card(directory):
-    path = directory / core.WAIT_KIND
-    return (path.read_text().strip() or None) if path.is_file() else None
 
 
 def last_event(card):
@@ -360,6 +355,10 @@ def flush(args=None):
                     states.carry(card)
                 except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                     log(f"{card} carry: {error}")
+                try:  # once: a run that waited at the change takes its marker file as its wait
+                    events.carry_wait(card)
+                except Exception as error:  # noqa: BLE001 - the carry never stops a flush
+                    log(f"{card} carry of the wait: {error}")
                 try:  # a hand Archive, or the pull request merged or closed on GitHub
                     states.outside(card, None if config.standalone else board())
                 except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush

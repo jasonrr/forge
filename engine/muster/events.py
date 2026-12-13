@@ -140,7 +140,6 @@ def copy_wait(wait, link, pages):
             "--idempotency-key", wait["key"], "--created-by", core.CREATED_BY, "--json",
             "--", wait["title"]))["id"]
         decisions.update(wait["id"], card=card)
-        (runs.run_dir(run_card) / core.WAIT_KIND).write_text(card)  # the marker: its readers move to the request, then this line goes
     if status(card) != "ready":
         return
     if not muster_pages(runs.run_dir(run_card), link, pages):
@@ -153,8 +152,6 @@ def copy_wait(wait, link, pages):
 def close_wait(run_card, event):
     """End the run's open wait, when it has one. Its card (the copy) is archived first: a board that fails keeps the
     wait open, and the caller's next try closes both. Then the request ends (done, with the event as its outcome)."""
-    from . import runs  # lazy: runs imports this module
-
     wait = decisions.wait(run_card)
     if wait is None:
         return f"{event}: no wait open"
@@ -164,8 +161,38 @@ def close_wait(run_card, event):
             core.kanban("archive", card)
         expect(card, "archived", event)
     decisions.transition(wait["id"], ("open",), "done", outcome=event)
-    (runs.run_dir(run_card) / core.WAIT_KIND).unlink(missing_ok=True)  # the marker: its readers move to the request, then this line goes
     return f"{event}: wait {wait['id']} closed"
+
+
+def carry_wait(card):
+    """Once for a run that waited when muster stopped reading the marker file runs/<card>/muster-wait (it held the id of
+    the run's wait card): the file becomes the run's wait, and goes. What opened the wait is read from the text of the
+    card, this once: nothing else says it. A card that the board cannot show is carried as "asked", with the usual
+    text: the run waits all the same. A run that is gone and an empty file (a claim that nobody finished) get no wait:
+    the file only goes. The flush calls this for a Sandboxed run with a stored state; the file of another run stays
+    and nothing reads it. A prompt between the upgrade and the first flush finds no wait and is not queued: the first
+    tool call after the flush closes the carried wait."""
+    from . import adhoc, conflicts, runs  # lazy: they import this module
+
+    path = runs.run_dir(card) / core.WAIT_KIND
+    if not path.is_file():
+        return
+    copy = path.read_text().strip()
+    if copy and states.standing(card) not in (None, "gone") and decisions.wait(card) is None:
+        run = runs.load(card)
+        try:
+            said = [c["body"] for c in json.loads(core.kanban("show", copy, "--json"))["comments"]]
+        except (core.CommandError, ValueError, KeyError, TypeError):  # the board lost the card, or cannot be read
+            said = []
+        text = "\n".join(said)
+        opened = ("stalled" if adhoc.STALLED in text else "conflicts" if conflicts.CANNOT in text
+                  else "note" if run.get("role") and adhoc.note_text(run["role"]) in text else "asked")
+        name, _ = where(adhoc.as_link(run))
+        decisions.create(decisions.WAIT, card, opened=opened, detail=said[-1] if said else "The agent is waiting for you.",
+                         key="", title=run.get("title") or f"{name} waiting for you", ask=None, card=copy,
+                         run={"repo": run.get("repo"), "pane": run.get("pane"), "kind": "adhoc", "branch": run.get("branch")},
+                         created_at=path.stat().st_mtime)
+    path.unlink()
 
 
 def asked(questions):

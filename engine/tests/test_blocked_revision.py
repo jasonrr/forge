@@ -66,11 +66,11 @@ def blocked(*status):
 def test_another_kinds_open_wait_card_is_not_a_block(note, monkeypatch):
     fire(monkeypatch, "notification", message="Which table?")
     flush_stop(monkeypatch)
-    wait = runs.wait_card(runs.run_dir(CARD))
+    wait = adhoc.wait_copy(CARD)
     assert wait and blocked() == []  # a question of the agent's is no blocked note: the human is not asked about one
     note.write_text("I cannot edit the pull request body\n")
     flush_stop(monkeypatch)
     assert state() == "asking" and len(blocked("open")) == 1
     note.unlink()
     flush_stop(monkeypatch)
-    assert runs.wait_card(runs.run_dir(CARD)) == wait  # the other kind's card is not closed by the note going
+    assert adhoc.wait_copy(CARD) == wait  # the other kind's card is not closed by the note going

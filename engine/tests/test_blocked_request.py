@@ -70,7 +70,7 @@ def test_a_typed_answer_reaches_the_pane_and_the_run_goes_back_to_work(board, co
     answer(req, "Take A")
     runs.flush()
     assert typed == ["Take A"] and states.stored(CARD)["name"] == "working"
-    assert [r["status"] for r in blocked()] == ["done"] and not runs.wait_card(runs.run_dir(CARD))
+    assert [r["status"] for r in blocked()] == ["done"] and decisions.wait(CARD) is None
 
 
 def test_stop_archives_the_run_and_types_nothing(board, coder, typed, monkeypatch):
@@ -302,10 +302,10 @@ def behind(request, note, board, monkeypatch):  # noqa: F811 - note, board: fixt
     revising(request.param)
     events.open_wait(adhoc.as_link(runs.load(CARD)), "Muster is stuck on the merge conflicts of x.",
                      f"{CARD}:conflicts:x", "conflicts")  # as conflicts.tell opens it: no move
-    other = runs.wait_card(runs.run_dir(CARD))
+    other = adhoc.wait_copy(CARD)
     note.write_text(NOTE)
     flush_stop(monkeypatch)
-    assert runs.pending(CARD) == [] and runs.wait_card(runs.run_dir(CARD)) == other and wait_cards(board) == ["blocked"]
+    assert runs.pending(CARD) == [] and adhoc.wait_copy(CARD) == other and wait_cards(board) == ["blocked"]
     assert states.stored(CARD)["name"] == "asking"
     [req] = blocked("open")
     return req

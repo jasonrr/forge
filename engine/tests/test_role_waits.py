@@ -7,6 +7,7 @@ import json
 import time
 
 import muster.core as core
+import muster.decisions as decisions
 import muster.progress as progress
 import muster.runs as runs
 from tests.test_role_runs import coder, srt  # noqa: F401 - fixtures
@@ -66,11 +67,11 @@ def test_a_revising_coders_question_moves_to_asking_and_its_answer_back_to_revis
     progress.touch(CARD, "revision")  # a send-back reached the agent: the records read revising
     fire(monkeypatch, "notification", message="Claude needs your permission")
     runs.drain(CARD)
-    assert runs.wait_card(coder["dir"])
+    assert decisions.wait(CARD)
     assert stored() == "asking"
     fire(monkeypatch, "prompt", prompt="Yes, go on.")
     runs.drain(CARD)
-    assert not (coder["dir"] / core.WAIT_KIND).exists()
+    assert decisions.wait(CARD) is None
     assert stored() == "revising"
 
 
@@ -81,7 +82,7 @@ def test_the_answer_after_the_idle_page_moves_back_to_working(board, coder, monk
     board["agent"] = "working"
     fire(monkeypatch, "prompt", prompt="The table is called orders.")  # the human's answer reaches the agent
     runs.flush()
-    assert not (coder["dir"] / core.WAIT_KIND).exists()
+    assert decisions.wait(CARD) is None
     assert stored() == "working"
 
 

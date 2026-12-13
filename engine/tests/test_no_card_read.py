@@ -165,3 +165,8 @@ def test_a_wait_is_a_request():
     assert "directory" not in inspect.signature(importlib.import_module("muster.runs").multiplexer_block).parameters
     assert has("adhoc", "clear_dead_claim") == []  # no code writes an empty marker any more
     assert list(inspect.signature(importlib.import_module("muster.inbox").blocked).parameters) == []
+    assert has("runs", "wait_card") == [] and has("events", "carry_wait") == ["carry_wait"]
+    assert "WAIT_KIND" not in source("runs") and "WAIT_KIND" not in source("inbox")
+    assert "WAIT_KIND" not in source("events").replace(source("events", "carry_wait"), "")  # only the carry names the file
+    assert "events.carry_wait(card)" in source("runs", "flush")
+    assert "WAIT_KIND" not in (ROOT / "tests" / "stored.py").read_text()

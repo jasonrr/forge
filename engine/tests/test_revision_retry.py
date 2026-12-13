@@ -106,14 +106,14 @@ def test_a_block_cleared_with_no_prompt_closes_its_wait_card(board, coder, monke
     blocked_revision(board, coder, monkeypatch)
     (coder["tree"] / "BLOCKED.md").unlink()  # the human fixed it outside the pane
     flush_stop(monkeypatch)
-    assert review_cards(board)["t_wait1"] == "archived" and runs.wait_card(coder["dir"]) is None
+    assert review_cards(board)["t_wait1"] == "archived" and decisions.wait(CARD) is None
 
 
 def test_a_finished_pipelines_prompt_closes_the_blocked_notes_wait_card(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch, pipeline="bug")
     fire(monkeypatch, "prompt", hook_event_name="UserPromptSubmit")
     runs.drain(CARD)
-    assert review_cards(board)["t_wait1"] == "archived" and runs.wait_card(coder["dir"]) is None
+    assert review_cards(board)["t_wait1"] == "archived" and decisions.wait(CARD) is None
 
 
 def test_a_turn_end_does_not_close_a_questions_wait_card(board, coder, monkeypatch):
@@ -182,7 +182,7 @@ def test_a_stopped_revision_is_prompted_once_then_ends_with_a_review_card_for_th
     revised["agent_seq"] = 2  # it worked, and stopped again
     runs.flush()
     runs.flush()
-    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "done"} and runs.wait_card(runs.run_dir(CARD)) is None
+    assert len(typed) == 1 and review_cards(revised) == {"t_wait1": "done"} and decisions.wait(CARD) is None
     create = calls(revised, "create")[0]
     assert create[create.index("--idempotency-key") + 1] == f"review:{CARD}:old:2"  # the cycle: the first review's key
     runs.flush()
@@ -243,11 +243,11 @@ def test_the_end_of_the_pull_request_closes_the_open_wait_card(board, coder, mon
         board["cards"][CARD] = run_card
         ended(board, state, time.time() + 5)
         runs.flush()
-        assert board["cards"][f"t_wait{n}"] == "archived" and runs.wait_card(coder["dir"]) is None
+        assert board["cards"][f"t_wait{n}"] == "archived" and decisions.wait(CARD) is None
         if run_card == "done":
             fire(monkeypatch, "session-end", reason="logout")  # the note is still there, and no agent can answer
             runs.drain(CARD)
-            assert runs.wait_card(coder["dir"]) is None
+            assert decisions.wait(CARD) is None
         (coder["tree"] / "BLOCKED.md").unlink()
 
 
@@ -281,7 +281,7 @@ def test_a_finished_revision_closes_its_stalled_wait_card_with_no_prompt(revised
         closed_then_flushed(revised)
         for _ in range(3):
             runs.flush()
-        wait = runs.wait_card(runs.run_dir(CARD))
+        wait = adhoc.wait_copy(CARD)
         assert revised["cards"][wait] == "blocked"
         revised["head"] = f"new{n}"
         revised["prs"] = [{**PR, "headRefOid": f"new{n}"}]

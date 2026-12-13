@@ -248,7 +248,7 @@ def test_a_stalled_revision_that_asks_ends_at_its_new_commit(ship, tmp_path, mon
     ship["verify"].append(({"url": PR, "state": "OPEN", "headRefOid": "h2"}, None))
     adhoc.revised(run(ship))
     assert state_of(ship["card"]) == states.stored(ship["card"])["name"] == "finished"
-    assert runs.wait_card(runs.run_dir(ship["card"])) is None
+    assert decisions.wait(ship["card"]) is None
     assert sendback.state(progress.mtimes(ship["card"])) is None and listed(ship["card"]) == ["h2"]
 
 
@@ -266,7 +266,7 @@ def test_a_stalled_question_the_board_does_not_close_is_tried_again(ship, tmp_pa
     states.settle(ship["card"])  # the next flush: a saved move first, then the look at the revision
     adhoc.revised(run(ship))
     assert states.stored(ship["card"])["name"] == "finished" and listed(ship["card"]) == ["h2"]
-    assert runs.wait_card(runs.run_dir(ship["card"])) is None
+    assert decisions.wait(ship["card"]) is None
 
 
 # -- the advice follows the checks (#437) ------------------------------------------------------------------------------

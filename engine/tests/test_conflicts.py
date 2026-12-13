@@ -390,7 +390,7 @@ def test_a_conflict_that_waits_for_an_hour_is_told_once_with_its_cause(w, monkey
     assert text.startswith(conflicts.CANNOT + "PR #7") and "has changes that are not committed" in text
     git(w["tree"], "checkout", "-q", "--", "gone")
     look()
-    assert len(made()) == 1 and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert len(made()) == 1 and decisions.wait(CARD) is None
 
 
 def test_the_card_closes_when_the_human_leaves_the_pull_request_open(w, monkeypatch):
@@ -401,7 +401,7 @@ def test_the_card_closes_when_the_human_leaves_the_pull_request_open(w, monkeypa
     rid = decisions.create("build", CARD, head=w["head"])["id"]
     decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
     look()
-    assert not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert decisions.wait(CARD) is None
 
 
 def test_a_started_run_ends_the_hour(w):
@@ -435,7 +435,7 @@ def test_a_landing_that_waits_for_an_hour_is_told_and_lands_when_it_can(w, monke
     w["pr"]["mergeable"] = "MERGEABLE"
     look()  # GitHub's new answer does not close the card: the landing still waits, and would open it again
     flushed(w, run)
-    assert len(cannot(w)) == 1 and (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert len(cannot(w)) == 1 and decisions.wait(CARD)
     git(w["tree"], "checkout", "-q", "--", "gone")
     flushed(w, run)
     assert tip(w) != w["head"] and len(pings(w)) == 1
@@ -532,7 +532,7 @@ def test_a_launch_that_fails_after_its_card_closes_the_older_card(w, monkeypatch
     monkeypatch.setattr(publish, "can_push", can)
     monkeypatch.setattr(pipeline, "begin", lambda *a: (_ for _ in ()).throw(core.CommandError("no multiplexer")))
     look()
-    assert w["board"]["cards"][made()[0]["card"]] == "blocked" and not (runs.run_dir(CARD) / core.WAIT_KIND).exists()
+    assert w["board"]["cards"][made()[0]["card"]] == "blocked" and decisions.wait(CARD) is None
 
 
 @pytest.mark.parametrize("action, runs_made", [("nothing", 0), ("send-back", 1)])
