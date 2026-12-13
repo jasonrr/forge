@@ -60,7 +60,7 @@ def test_the_text_of_a_wait_decides_nothing(note):
 
 def blocked(*status):
     return [r for r in decisions.for_run_card(CARD, "question")
-            if r["questions"][0]["header"] == adhoc.BLOCKED_HEADER and (not status or r["status"] in status)]
+            if decisions.ask_of(r) == "blocked" and (not status or r["status"] in status)]
 
 
 def test_another_kinds_open_wait_is_not_a_block(note, monkeypatch):

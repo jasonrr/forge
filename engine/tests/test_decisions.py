@@ -1,7 +1,9 @@
 """decisions: a persisted request store; transition is the one guard against double clicks and replays."""
 
 import json
+import re
 import threading
+from pathlib import Path
 
 import pytest
 
@@ -383,9 +385,9 @@ def test_a_run_that_cannot_be_found_is_a_refusal(world, tmp_path, monkeypatch, c
 
 
 def test_cycle_counts_sent_feedback_requests(world, tmp_path, capsys):
-    for outcome in ("Sent ✓", "Sent ✓", "Not sent"):
+    for ended in (decisions.ended_as("delivered"), decisions.ended_as("delivered"), decisions.ended_as(None, "Not sent")):
         rid = decisions.create("feedback", "t_1")["id"]
-        decisions.transition(rid, ("open",), "done", outcome=outcome)
+        decisions.transition(rid, ("open",), "done", **ended)
     decisions.recommend(rec_args(tmp_path))
     assert decisions.load(capsys.readouterr().out.strip())["cycle"] == 3
 
@@ -618,6 +620,7 @@ def test_a_queued_merge_is_reported_as_queued(world, monkeypatch):
     rid = build(world, {"action": "merge"})
     decisions.execute(rid)
     assert state(rid) == ("done", "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet.")
+    assert decisions.result_of(decisions.load(rid)) == "queued"
 
 
 def test_two_answer_deliveries_make_one_merge_call(world):
@@ -1144,6 +1147,7 @@ def test_a_failed_handoff_never_fails_the_merge_that_landed(world, monkeypatch):
     decisions.execute(rid)
     status, outcome = state(rid)
     assert status == "done" and outcome.startswith("✅ Merged\nMerged into main, as reviewed. Activation not verified")
+    assert decisions.result_of(decisions.load(rid)) == "merged"
     assert "cleanup tries again" in outcome and URL in outcome
 
 
@@ -1340,12 +1344,10 @@ def test_read_checks_does_not_ask_when_the_switch_is_off(world, monkeypatch):
 
 
 def test_obsolete_reviews_an_outside_push_at_the_next_cycle(world, monkeypatch):
-    from muster import sendback
-
     cycles = []
     monkeypatch.setattr(decisions, "review_card", lambda run_card, url, head, cycle, again=False: cycles.append(cycle))
     fb = decisions.create("feedback", "t_1", run=world.run_dict, pr=URL, head=HEAD)
-    decisions.transition(fb["id"], ("open",), "done", outcome=sendback.DELIVERED)  # one delivered send-back
+    decisions.transition(fb["id"], ("open",), "done", **decisions.ended_as("delivered"))  # one delivered send-back
     world.pr.update(headRefOid="b" * 40)
     req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
     assert decisions.obsolete(req).startswith("stale")
@@ -1446,3 +1448,59 @@ def test_a_send_tap_on_an_archived_run_is_refused_and_a_cancel_is_not(world, arc
     decisions.transition(cancelled["id"], ("open",), "answered", answer={"action": "cancel"})
     decisions.execute(cancelled["id"])
     assert state(cancelled["id"])[0] == "done"
+
+
+def test_ended_as_saves_the_result_with_its_words():
+    assert decisions.ended_as("queued") == {"result": "queued", "outcome": decisions.QUEUED}
+    assert decisions.ended_as("delivered") == {"result": "delivered", "outcome": decisions.DELIVERED}
+    assert decisions.ended_as("merged", "✅ Merged\nx") == {"result": "merged", "outcome": "✅ Merged\nx"}
+    assert decisions.ended_as(None, "Not sent") == {"result": None, "outcome": "Not sent"}
+    for wrong in (("sent-back", "x"), ("merged", None)):  # no such result; merged has no fixed words
+        with pytest.raises(ValueError):
+            decisions.ended_as(*wrong)
+    assert decisions.result_of({"outcome": "✅ Merged\nx"}) is None
+    assert decisions.result_of({"result": "merged"}) == "merged"
+
+
+def test_pending_is_the_one_name_of_asked_and_not_taken():
+    """decisions.PENDING is the one copy of the pair: no module under muster/ spells it out again."""
+    pair = re.compile(r"""["']open["'],\s*["']answered["']\s*[)\]]""")
+    root = Path(decisions.__file__).parent
+    found = [f"{path.name}:{n}" for path in sorted(root.rglob("*.py"))
+             for n, line in enumerate(path.read_text().splitlines(), 1)
+             if pair.search(line) and not line.startswith("PENDING = ")]
+    assert decisions.PENDING == ("open", "answered") and not found, found
+
+
+def test_asked_saves_the_ask_and_makes_the_header_from_it():
+    got = decisions.asked("root-cause", "Why?", [{"label": "Fix it", "description": ""}], own_pick="Fix it")
+    assert got == {"ask": "root-cause", "questions": [{"text": "Why?", "own_pick": "Fix it", "header": "Root cause",
+                                                        "multi": False,
+                                                        "options": [{"label": "Fix it", "description": ""}]}]}
+    assert decisions.ask_of(got) == "root-cause"
+    assert decisions.ask_of({"questions": [{"header": "Root cause"}]}) is None  # the header says nothing
+
+
+def test_a_reading_keeps_its_verdict_and_the_failed_check(world):
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD)
+    for rollup, verdict, failed in ((FAILED, "no", "engine"),
+                                    ([{**FAILED[0], "conclusion": "SUCCESS"}], "green", None),
+                                    ([{**FAILED[0], "status": "IN_PROGRESS", "conclusion": ""}], "wait", None)):
+        decisions.reading(req, checks_view(rollup)(URL, ""))
+        assert decisions.verdict_of(req) == (verdict, failed)
+        assert set(decisions.checks_of(req)) == {"head", "result", "at"}  # what status prints stays as it was
+    assert decisions.verdict_of({**req, "head": "b" * 40}) == (None, None)  # a reading of another head
+
+
+def test_advised_swaps_the_lead_made_from_advised_by(world):
+    text = "**🟡 PR #9 · T**\n**Ella recommends merging it.**\n\nWhy"
+    req = decisions.create("build", "t_1", run=world.run_dict, pr=URL, head=HEAD, recommended="merge", advised_by="Ella",
+                           questions=[{"text": text, "header": "Build", "multi": False, "options": []}])
+    decisions.reading(req, checks_view(FAILED)(URL, ""))
+    shown = decisions.advised(decisions.load(req["id"]))
+    assert shown["recommended"] is None
+    assert shown["questions"][0]["text"] == ("**🟡 PR #9 · T**\n**Don't merge it yet:** the check engine did not pass. "
+                                             "Ella recommended merging it before that.\n\nWhy")
+    other = decisions.update(req["id"], advised_by="Bob")  # the text names Ella: no pattern finds her
+    assert decisions.advised(other)["questions"] == other["questions"]
+    assert decisions.advised(other)["recommended"] is None

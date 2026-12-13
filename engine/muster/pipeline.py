@@ -54,7 +54,6 @@ TASK_STEPS = ("coder", "review")
 PLAN_STEPS = ("plan", "plan-review")
 BRANCH_STEPS = ("branch-review", "branch-fix", "branch-rereview")
 NO_SESSION = ("build", "root-cause", "land")  # steps with no session: advance runs them while the run is active
-QUESTION_HEADER = "Pipeline"
 CHOICES = ["Retry", "Skip", "Stop the pipeline"]
 OUTCOMES = {"skip": "Skipped", "stop": "Stopped", "retry": "Retrying", "note": "Retrying with your note"}
 SKIP_SAYS = {  # what Skip does differs in the two plan steps (skip)
@@ -71,7 +70,6 @@ STOP_SAYS = "End the run here. Nothing more is built. The pull request stays a d
 ROLE_WORDS = {"coder": "the agent writing the code", "reviewer": "the agent reviewing the code",
               "planner": "the agent writing the plan", "debugger": "the agent looking for the cause"}
 BLOCKED = {f"{role}-blocked": role for role in ROLE_WORDS}
-ROOT_HEADER = "Root cause"
 # run state: recorded or dismissed (muster/states.py); the code has one answer, Leave it, issue #385
 ROOT_CHOICES = ["Fix it", "Leave it"]
 ROOT_OUTCOMES = {"fix": "Fixing it", "leave": "Left as it is", "note": "Fixing it, with your note",
@@ -1603,7 +1601,7 @@ def conclude_step(run, state):
                             "clean": state.get("blocking") == 0 and state["rereview_base"] is None and not unfixed_findings(state)
                             and not state.get("lenses_left") and reviewed_only(run, state, head)}
         save(card, state)
-        if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), BUILD_HEADER, None):
+        if state["verdict"]["clean"] and orchestrator.may_ask(orchestrator.mode(run), "build", None):
             # build_step asks the orchestrator; build_done finishes the run
             move(run, state, "deciding-merge", {"patch": {"step": "build"}}, ["save_step"])
             return
@@ -1646,12 +1644,12 @@ def ask_root_cause(run, state):
         return goto(run, state, "plan")
     if not state["request"]:
         req = next((r for r in decisions.for_run_card(card, "question") if r.get("held")
-                    and r["status"] in ("open", "answered") and r["questions"][0].get("header") == ROOT_HEADER), None)
+                    and r["status"] in decisions.PENDING and decisions.ask_of(r) == "root-cause"), None)
         if req is None:
             cause = (directory / "root-cause.md").read_text()  # cut at ROOT_SHOWN by debug_step: shown whole
             deploy = run.get("deploy")
             back = bool(deploy) and release.can_roll_back(deploy)
-            held, note = holds(run, state, ROOT_HEADER, None) if not deploy else (False, None)
+            held, note = holds(run, state, "root-cause", None) if not deploy else (False, None)
             found = (f"The release of {deploy['repo']} to {deploy['branch']} at {deploy['sha'][:7]} is not live. "
                      "The agent looking for the reason found it:" if deploy else
                      f"The agent looking for the cause of {adhoc.said(run['title'], 120)} found it:")
@@ -1677,7 +1675,7 @@ def ask_root_cause(run, state):
             args = {"save_as": "request", "request": {
                 "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
                 "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-                "questions": [{"text": text, "own_pick": pick, "header": ROOT_HEADER, "multi": False, "options": options}],
+                **decisions.asked("root-cause", text, options, own_pick=pick),
                 "choices": [(["Roll back"] if back else []) + ROOT_CHOICES], **released}}
             names, quiet = ["save_step", "make_request"], held
         else:
@@ -1962,10 +1960,10 @@ def stop(run, state, why, code=None, unpushed=False):
         why, again = why + " (muster already retried this step once)", True
     state.update(why=why, code=code, unpushed=unpushed)  # unpushed: what Skip means at this stop (skip); saved by the move
     klass = orchestrator.classify(code, unpushed)
-    held, note = holds(run, state, QUESTION_HEADER, klass)
+    held, note = holds(run, state, "pipeline", klass)
     # Only an open one: an answered one is an earlier stop's, whose answer act already used.
     req = next((r for r in decisions.for_run_card(card, "question") if r.get("held")
-                and r["status"] == "open" and r["questions"][0].get("header") == QUESTION_HEADER), None)
+                and r["status"] == "open" and decisions.ask_of(r) == "pipeline"), None)
     if req is None:
         pick = f"Muster would pick Retry: {retry_because(code, again)}"
         decide = "What you need to decide: what the run does next."
@@ -1984,7 +1982,7 @@ def stop(run, state, why, code=None, unpushed=False):
         args = {"save_as": "request", "patch": {}, "request": {
             "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
             "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            "questions": [{"text": text, "own_pick": pick, "header": QUESTION_HEADER, "multi": False, "options": options}],
+            **decisions.asked("pipeline", text, options, own_pick=pick),
             "choices": [[o["label"] for o in options]]}}
         names, holder = ["save_step", "make_request"], held
     else:
@@ -2023,7 +2021,7 @@ def applied(req, asking):
     reason = next((e.get("reason") for e in req["audit"] if e["step"] == "part" and e.get("by") == "orchestrator"), None)
     if chosen:
         return {"choice": value, "reason": reason}
-    return {"choice": "Fix it" if asking["header"] == ROOT_HEADER else "Retry", "note": value, "reason": reason}
+    return {"choice": "Fix it" if asking["ask"] == "root-cause" else "Retry", "note": value, "reason": reason}
 
 
 def answer(run, state, ans=None):
@@ -2038,10 +2036,10 @@ def answer(run, state, ans=None):
     asking = state.get("asking") or {}
     if req and asking.get("request") == req["id"] and not req.get("holder"):  # a crash cut hand_up after its first write
         log_answer(run, asking, None, applied=False,
-                   handed_up=orchestrator.why_of(req["questions"][0]["text"]) or "it did not answer")
+                   handed_up=decisions.handed_up(req) or "it did not answer")
         state["asking"], asking = None, {}
         save(card, state)
-    if req is None or req["status"] not in ("open", "answered"):
+    if req is None or req["status"] not in decisions.PENDING:
         if asking.get("request") == state["request"]:
             state["asking"] = None  # saved by the move: a question that ended is never read as a later one
         answered(run, state)
@@ -2220,10 +2218,10 @@ ORCH_MAX = 600  # seconds the orchestrator has for one question; then it is the 
 # whose session hangs in a way silent() and lost() cannot see would wait for ever, hidden from every list
 
 
-def holds(run, state, header, klass):
+def holds(run, state, ask, klass):
     """(True, None) when the run's orchestrator answers this question first; (False, why) when only its dialog or the
     cap kept it from it (the question says so first); (False, None) when the run's mode leaves it to the human."""
-    if not orchestrator.may_ask(orchestrator.mode(run), header, klass):
+    if not orchestrator.may_ask(orchestrator.mode(run), ask, klass):
         return False, None
     if (state.get("orchestrator") or {}).get("dialog"):
         return False, "its session shows a dialog: look at its tab"
@@ -2239,7 +2237,7 @@ def orchestrated(run, state, req, klass):
         return True  # asked already: a repeat after a crash
     first = req["questions"][0]
     n = state.get("asked", 0) + 1
-    state.update(asked=n, asking={"n": n, "request": req["id"], "header": first["header"], "class": klass,
+    state.update(asked=n, asking={"n": n, "request": req["id"], "ask": decisions.ask_of(req), "class": klass,
                                   "mark": [state["step"], state["at"]], "failed": 0, "at": None, "idle_since": None})
     save(run["card"], state)
     got, why = ask_orchestrator(run, state, first)
@@ -2356,12 +2354,10 @@ def heard(run, state, choices):
 
 
 def hand_up(run, state, req, why, ans):
-    """The question is the human's: the orchestrator's lines (orchestrator.lines) go above it and the hold is lifted,
-    in one write. answer() finishes the rest when a crash cuts it here. The caller pages."""
-    first, *rest = req["questions"]
-    decisions.update(req["id"], holder=None,
-                     questions=[{**first, "text": orchestrator.lines(why, ans, first["text"], first.get("own_pick"))}, *rest])
-    log_answer(run, state.get("asking") or {"header": first.get("header")}, ans, applied=False, handed_up=why)
+    """The question is the human's: decisions.hand_up saves why, puts the orchestrator's lines above it and lifts the
+    hold, in one write. answer() finishes the rest when a crash cuts it here. The caller pages."""
+    decisions.hand_up(req, why, ans)
+    log_answer(run, state.get("asking") or {"ask": decisions.ask_of(req)}, ans, applied=False, handed_up=why)
     state["asking"] = None
     save(run["card"], state)
 
@@ -2370,7 +2366,7 @@ def log_answer(run, asking, ans, applied, handed_up=None):
     """One line in <run>/orchestrator.jsonl per answer or hand-up; remembered is the evidence for one orchestrator per
     run against one per question. A side record, as keep's: the run goes on without it."""
     ans = ans or {}
-    line = {"at": int(time.time()), "n": asking.get("n"), "question": asking.get("header"),
+    line = {"at": int(time.time()), "n": asking.get("n"), "question": decisions.HEADERS.get(asking.get("ask")),
             "class": asking.get("class"), **{k: ans.get(k) for k in ("choice", "note", "reason", "remembered")},
             "applied": applied, "handed_up": handed_up}
     try:
@@ -2391,7 +2387,7 @@ def await_orchestrator(run, state, req):
         why = value
     elif ans["choice"] == "ask":
         why = f"it handed this to you, saying: {ans['reason']}" if ans["reason"] else "it handed this to you"
-    elif not orchestrator.may(orchestrator.mode(run), asking["header"], asking["class"], ans["choice"]):
+    elif not orchestrator.may(orchestrator.mode(run), asking["ask"], asking["class"], ans["choice"]):
         why = f"it chose {ans['choice']}, which this run leaves to you (started at mode {orchestrator.mode(run)})"
     else:
         return apply_answer(run, state, req, ans)
@@ -2405,8 +2401,8 @@ def apply_answer(run, state, req, ans):
     request now holds: a human who answered first wins (answer_part keeps the first answer). answer() alone logs and
     counts it, from the request's answered_by, so a crash after the save changes neither."""
     asking, value, note = state["asking"], ans["choice"], ans["note"]
-    if note and ((asking["header"] == QUESTION_HEADER and value == "Retry" and kind(note) == "note")
-                 or (asking["header"] == ROOT_HEADER and value == "Fix it" and root_kind(note) == "note")):
+    if note and ((asking["ask"] == "pipeline" and value == "Retry" and kind(note) == "note")
+                 or (asking["ask"] == "root-cause" and value == "Fix it" and root_kind(note) == "note")):
         value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
     decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1,
                           lambda parts: decisions.compose(req, parts), by="orchestrator", reason=ans["reason"])
@@ -2437,7 +2433,6 @@ def close_orchestrator(run, state):
         runs.log(f"{run['card']} pipeline: the orchestrator's answers were not posted: {error}")
 
 
-BUILD_HEADER = "Build"
 BUILD_OPTIONS = [
     {"label": "merge", "description": "Merge the pull request now. Muster merges it only when it has checks and every "
                                       "one passed, the branch review was clean at this commit, and the change stays "
@@ -2460,7 +2455,7 @@ def build_step(run, state):
         except (OSError, ValueError, core.CommandError) as error:
             return build_done(run, state, f"GitHub could not be read: {adhoc.last_line(error)}")
         n = state.get("asked", 0) + 1
-        state.update(asked=n, asking={"n": n, "request": None, "header": BUILD_HEADER, "class": None,
+        state.update(asked=n, asking={"n": n, "request": None, "ask": "build", "class": None,
                                       "mark": ["build", state["at"]], "failed": 0, "at": None, "idle_since": None})
         save(run["card"], state)
         listed = "\n".join(f"- {c.get('name') or c.get('context') or 'a check'}: "
@@ -2469,7 +2464,8 @@ def build_step(run, state):
         text = (f"The run finished. Its pull request is {pr}, at commit {head}. The branch review found nothing to "
                 f"fix at that commit. Read the change with: git diff origin/{run['base']}...{head}\n\n"
                 f"GitHub's merge state: {seen.get('mergeStateStatus')}. Its checks:\n{listed}")
-        got, why = ask_orchestrator(run, state, {"header": BUILD_HEADER, "text": text, "options": BUILD_OPTIONS})
+        got, why = ask_orchestrator(run, state, {"header": decisions.HEADERS["build"], "text": text,
+                                                 "options": BUILD_OPTIONS})
         if got == "failed":
             build_done(run, state, why)
         return
@@ -2484,7 +2480,7 @@ def build_step(run, state):
     ans = value
     if ans["choice"] == "ask":
         return build_done(run, state, f"it handed this to you, saying: {ans['reason']}", ans)
-    if not orchestrator.may(orchestrator.mode(run), BUILD_HEADER, None, ans["choice"]):
+    if not orchestrator.may(orchestrator.mode(run), "build", None, ans["choice"]):
         return build_done(run, state, f"it chose {ans['choice']}, which this run leaves to you", ans)
     if ans["choice"] == "nothing":
         return build_done(run, state, None, ans)
@@ -2547,8 +2543,8 @@ def build_merge(run, state, ans):
             "kind": "build", "run": decisions.run_of(run["card"]), "head": head, "base": run["base"], "pr": pr,
             "review": ans["reason"], "summary": None, "feedback": None, "activation": None, "cycle": 1, "proposal": None,
             "wait": None, "actions": ["merge"], "choices": [["Merge"]], "recommended": "merge", "hints": [],
-            "questions": [{"text": f"The run's orchestrator chose to merge {pr}: {ans['reason']}", "header": BUILD_HEADER,
-                           "multi": False, "options": [{"label": "Merge", "description": ""}]}],
+            **decisions.asked("build", f"The run's orchestrator chose to merge {pr}: {ans['reason']}",
+                              [{"label": "Merge", "description": ""}]),
             "rule": {"state": "merge", "why": None}, "status": "answered",
             "answer": {"action": "merge", "by": "orchestrator"}}}, ["make_request", "merge_request"])
         req = own_build(run, head, "merge")
@@ -2589,8 +2585,8 @@ def send_back(run, state, ans):
         pr=state["pr"], review=ans["reason"], summary=None, feedback=ans["note"][:decisions.FEEDBACK_MAX],
         activation=None, cycle=1, proposal=None, wait=None, actions=["send-back"], choices=[["Send back"]],
         recommended="send-back", hints=[],
-        questions=[{"text": f"The run's orchestrator sent {state['pr']} back: {ans['reason']}", "header": BUILD_HEADER,
-                    "multi": False, "options": [{"label": "Send back", "description": ""}]}],
+        **decisions.asked("build", f"The run's orchestrator sent {state['pr']} back: {ans['reason']}",
+                          [{"label": "Send back", "description": ""}]),
         status="answered", answer={"action": "send-back", "by": "orchestrator"})
 
     def feedback():  # the request the build request sends its note with
@@ -2612,7 +2608,7 @@ def build_done(run, state, why, ans=None, merged=False, ask=True):
     coordinator's review as at auto). A question it did not settle (why) also opens a wait with its
     lines, so the human is asked even with no coordinator running."""
     if not state.get("build_outcome"):  # saved first: a retry after a failed or cut step only finishes, never asks again
-        log_answer(run, state.get("asking") or {"header": BUILD_HEADER}, ans,
+        log_answer(run, state.get("asking") or {"ask": "build"}, ans,
                    applied=why is None and ((ans or {}).get("choice") != "merge" or merged), handed_up=why)
         state.update(asking=None, merging=None, build_outcome={"why": why, "ans": ans, "merged": merged, "ask": ask})
         save(run["card"], state)

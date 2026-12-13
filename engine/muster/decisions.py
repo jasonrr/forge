@@ -19,10 +19,11 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, core, events, launcher, multiplexers, progress, sendback, states
+from . import config, core, events, launcher, multiplexers, orchestrator, progress, sendback, states
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
+PENDING = ("open", "answered")  # asked, and no step has taken it yet: the reads and the from-statuses of transition
 ALIVE_MAX = 30  # s without a hook heartbeat before a question or permission request is stale
 STALE = "Ended: the builder stopped waiting. Nothing was sent."
 # An outcome's first line says what happened, the rest what follows. Each claims
@@ -34,6 +35,53 @@ WAIT = "wait"  # the kind of a wait: the agent of a run waits for a person (even
 # revision stopped, a role wrote a blocked note, an agent is idle and not finished, a pipeline's step asks, the Build
 # question ended unsettled, a conflict run cannot start or land.
 OPENED = ("asked", "pane", "stalled", "note", "idle", "step", "build", "conflicts")
+RESULTS = ("merged", "queued", "delivered")  # a request's result: what its end did; no key or None for any other end
+
+
+def ended_as(result, outcome=None):
+    """The fields that end a request with result (one of RESULTS, or None) and its outcome, saved in one write. The
+    words are the caller's, or the fixed sentence of queued and delivered. Every writer of those ends calls this, and
+    result_of reads the field: no code reads the words (docs/decisions/2026-12-13-facts-in-fields.md)."""
+    if result is not None and result not in RESULTS:
+        raise ValueError(f"no such result: {result!r}")
+    if outcome is None:
+        outcome = {"queued": QUEUED, "delivered": DELIVERED}.get(result)
+    if outcome is None:
+        raise ValueError(f"the end {result!r} needs its words")
+    return {"result": result, "outcome": outcome}
+
+
+def result_of(req):
+    """What the request's end did: merged, queued or delivered (ended_as), else None."""
+    return req.get("result")
+
+
+# A request's ask: which question it is. Code reads the ask (ask_of); a person reads the header made from it.
+HEADERS = {"root-cause": "Root cause", "pipeline": "Pipeline", "blocked": "Blocked", "build": "Build"}
+
+
+def asked(ask, text, options, **more):
+    """The ask of a request that muster makes, and its one question, whose header is made from the ask. more: other keys
+    of the question (own_pick)."""
+    return {"ask": ask, "questions": [{"text": text, **more, "header": HEADERS[ask], "multi": False, "options": options}]}
+
+
+def ask_of(req):
+    """Which question the request is (a key of HEADERS), or None for one that muster did not make with asked."""
+    return req.get("ask")
+
+
+def hand_up(req, why, ans):
+    """The held question is the human's: its handed_up (why the run's orchestrator did not settle it), the lines made
+    from it above the question (orchestrator.lines), and the hold lifted, in one write. The request as saved."""
+    first, *rest = req["questions"]
+    text = orchestrator.lines(why, ans, first["text"], first.get("own_pick"))
+    return update(req["id"], holder=None, handed_up=why, questions=[{**first, "text": text}, *rest])
+
+
+def handed_up(req):
+    """Why the run's orchestrator handed the request to the human (hand_up), or None."""
+    return req.get("handed_up")
 
 
 def root():
@@ -452,38 +500,178 @@ def checks_file(req):
 
 
 def checks_of(req):
-    """{head, result, at} for the request's own head, or None: what status prints and the words read."""
+    """{head, result, at} for the request's own head, or None: what status prints. Code reads verdict_of."""
     got = checks_file(req)
     if not req.get("head") or got.get("head") != req.get("head") or not got.get("result"):
         return None
     return {"head": got["head"], "result": got["result"], "at": got.get("at", 0)}
 
 
+def verdict_of(req):
+    """(verdict, failed) of the saved reading of the request's own head (reading): verdict green, wait or no
+    (release.checks), and failed the name of the check that did not pass, or None (a merge state such as BEHIND is no
+    failed check). (None, None) with no reading of that head."""
+    got = checks_file(req)
+    if not req.get("head") or got.get("head") != req.get("head"):
+        return None, None
+    return got.get("verdict"), got.get("failed")
+
+
 NOT_YET = "don't merge yet"  # the advice shown for a saved merge whose checks did not pass
 
 
 def held_off(req):
-    """The failed check that speaks against the request's saved advice to merge ("the check ci did not pass"), else None:
-    other advice, no reading, checks that passed or still run, or only a merge state (release.failed_check)."""
-    from . import release  # lazy: release imports decisions
-
-    if req.get("kind") != "build" or req.get("recommended") != "merge":
+    """The words of the failed check that speaks against the request's saved advice to merge ("the check ci did not
+    pass"), else None: other advice, no reading, checks that passed or still run, or only a merge state (verdict_of
+    gives no failed check)."""
+    if req.get("kind") != "build" or req.get("recommended") != "merge" or verdict_of(req)[1] is None:
         return None
-    result = (checks_of(req) or {}).get("result")
-    return result if release.failed_check(result) else None
+    return (checks_of(req) or {}).get("result")
 
 
 def advised(req):
     """The request as a person is shown it: while a check of it failed, it recommends no button and its text
     says not to merge yet (#437). A copy: the saved `recommended` and text stay, for withdrawable and for the day the
-    checks pass. Every surface reads it: inbox.requests (both Homes)."""
+    checks pass. Every surface reads it: inbox.requests (both Homes). The line swapped is the
+    exact one lead() made from advised_by; a request with no advised_by keeps its text."""
     why = held_off(req)
     if why is None:
         return req
-    lead = re.compile(re.escape(f"**{LEADS['merge']}**").replace(re.escape("{who}"), "(.+?)"), re.MULTILINE)
+    by = advised_by(req)
+    old = f"**{lead('merge', by)}**" if by else None
+    new = f"**Don't merge it yet:** {why}. {by} recommended merging it before that."
     return {**req, "recommended": None, "questions": [
-        {**q, "text": lead.sub(lambda m: f"**Don't merge it yet:** {why}. {m[1]} recommended merging it before that.",
-                               q["text"], count=1)} for q in req.get("questions") or []]}
+        {**q, "text": q["text"].replace(old, new, 1) if old else q["text"]} for q in req.get("questions") or []]}
+
+
+def lead(choice, by):
+    """The line of a build request's text that says who recommends what (LEADS), made from advised_by."""
+    return LEADS[choice].format(who=by)
+
+
+def advised_by(req):
+    """Who recommended the build request (recommend saves it), or None."""
+    return req.get("advised_by")
+
+
+# -- the one-time step: facts that older records kept only in words become fields (issue #585 deletes it) ---------
+
+FACTS_CARRIED = "facts-carried"  # <data dir>/facts-carried: carry_facts() ran on every record
+OLD_RESULTS = (("✅ Merged", "merged"), ("Merged PR", "merged"), ("⏳ Merge queued", "queued"))  # an outcome's first words
+OLD_SENT = (DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # delivered: now, before #58, before #48
+OLD_ASKS = {"Root cause": "root-cause", "Pipeline": "pipeline", "Blocked": "blocked", "Build": "build"}  # header: ask
+OLD_FAILED = ("the check ", " did not pass")  # release.checks' words for a check that failed
+
+
+def carry_facts():
+    """Once for a data dir: each fact that older records kept only in words is written as its field, so no reader looks
+    at the words (docs/decisions/2026-12-13-facts-in-fields.md). This and old_request, old_move and old_reading are the
+    only code that reads those words; issue #585 deletes them once the marker is on every machine that runs muster.
+
+    A key is written only into a record that lacks it: a key that is there, also as null, is newer than the words.
+    Requests (decisions/ and decisions/archive/): result, ask, handed_up and advised_by (old_request). Each run's
+    checks.json: verdict and failed (old_reading). Each run's steps record (run.json "pipeline_state"): asking.ask from
+    asking.header; and a move that was cut off (run.json "state", next): the requests it still has to make or end
+    (old_move). The marker is written only when every record that can be read was done: an OSError, or a run whose
+    lock is busy, leaves none, and the next flush tries again. A file that does not parse is logged and skipped and
+    holds nothing: save_json writes whole or not at all, so it never gets better, and read_all skips it too."""
+    from . import runs  # lazy: runs imports events, which imports this module
+
+    marker = config.data_dir() / FACTS_CARRIED
+    if marker.exists():
+        return
+    done = True
+    for path in [*sorted(root().glob("*.json")), *sorted((root() / "archive").glob("*.json"))]:
+        try:
+            with locked(path.stem):
+                req = load(path.stem)
+                more = old_request(req)
+                if more:
+                    save({**req, **more})
+        except (ValueError, KeyError, TypeError, AttributeError) as caught:  # it does not parse, or is no request: skipped for good
+            core.log("decisions", f"carry_facts: {path.name}: {caught}")
+        except OSError as caught:
+            core.log("decisions", f"carry_facts: {path.name}: {caught}")
+            done = False
+    folders = sorted(p for p in runs.runs_dir().iterdir() if p.is_dir()) if runs.runs_dir().is_dir() else []
+    for folder in folders:
+        try:
+            reading_path = folder / "checks.json"
+            if reading_path.is_file():
+                try:
+                    got = json.loads(reading_path.read_text())
+                    more = old_reading(got)
+                except (ValueError, TypeError, AttributeError) as caught:  # it does not parse: skipped for good
+                    core.log("decisions", f"carry_facts: {folder.name}/checks.json: {caught}")
+                    more = None
+                if more:  # no lock, as reading() takes none: a reading saved meanwhile is read again in CHECKS_OLD
+                    core.save_json(reading_path, {**got, **more})
+            if (folder / "run.json").is_file():
+                with states.lock(folder.name):
+                    steps = runs.load(folder.name).get("pipeline_state")
+                    asking = steps.get("asking") if isinstance(steps, dict) else None
+                    ask = OLD_ASKS.get(asking.get("header")) if isinstance(asking, dict) and "ask" not in asking else None
+                    if ask:
+                        runs.save_steps(folder.name, {**steps, "asking": {**asking, "ask": ask}})
+                    pending = old_move((states.stored(folder.name) or {}).get("next"))
+                    if pending:
+                        states.write_state(folder.name, next=pending)
+        except (ValueError, TypeError, AttributeError) as caught:  # a run.json that does not parse: skipped for good
+            core.log("decisions", f"carry_facts: {folder.name}: {caught}")
+        except (OSError, launcher.LaunchFailure) as caught:
+            core.log("decisions", f"carry_facts: {folder.name}: {caught}")
+            done = False
+    if done:
+        marker.write_text("")
+
+
+def old_request(req):
+    """The fields an older request kept only in words, for each key it lacks (carry_facts): result from an outcome's
+    first words, ask from a question's header, handed_up from the first line the run's orchestrator put above it, and
+    advised_by from the lead line of a build request that recommends a merge."""
+    out, outcome = {}, req.get("outcome") or ""
+    first = (req.get("questions") or [{}])[0]
+    if "result" not in req and req.get("status") == "done":
+        got = "delivered" if outcome in OLD_SENT else next((r for words, r in OLD_RESULTS if outcome.startswith(words)), None)
+        if got:
+            out["result"] = got
+    if "ask" not in req and (req.get("held") or req.get("kind") == "build") and first.get("header") in OLD_ASKS:
+        out["ask"] = OLD_ASKS[first["header"]]
+    line = (first.get("text") or "").split("\n", 1)[0]
+    if "handed_up" not in req and req.get("held") and line.startswith(orchestrator.HANDED_UP):
+        out["handed_up"] = line[len(orchestrator.HANDED_UP):]
+    if "advised_by" not in req and req.get("kind") == "build" and req.get("recommended") == "merge":
+        found = re.search(re.escape(f"**{LEADS['merge']}**").replace(re.escape("{who}"), "(.+?)"), first.get("text") or "")
+        if found:  # the pattern advised() ran over this text before advised_by was saved
+            out["advised_by"] = found[1]
+    return out
+
+
+def old_move(pending):
+    """A saved move (run.json "state", next) whose args make or end a request with no fields (carry_facts), with those
+    fields added, because finish() runs the args as they were saved. None when there is none, or it lacks nothing."""
+    args = (pending or {}).get("args") or {}
+    more = dict(args)
+    if args.get("request"):
+        more["request"] = {**args["request"], **old_request(args["request"])}
+    if args.get("end"):
+        more["end"] = [[rid, froms, to, {**fields, **old_request({**fields, "status": to})}]
+                       for rid, froms, to, fields in args["end"]]
+    return None if more == args else {**pending, "args": more}
+
+
+def old_reading(got):
+    """verdict and failed of an older checks reading, from the words of its result, for each key it lacks (carry_facts).
+    A file with no result (only a failed try) gets none."""
+    result, out = got.get("result"), {}
+    if not isinstance(result, str):
+        return out
+    if "verdict" not in got:
+        out["verdict"] = {"passed": "green", "running": "wait"}.get(result, "no")
+    if "failed" not in got:
+        named = result.startswith(OLD_FAILED[0]) and result.endswith(OLD_FAILED[1])
+        out["failed"] = result[len(OLD_FAILED[0]):-len(OLD_FAILED[1])] if named else None
+    return out
 
 
 def reading(req, pr, now=None):
@@ -495,7 +683,9 @@ def reading(req, pr, now=None):
         return None
     now = int(time.time() if now is None else now)
     verdict, why = release.checks(pr)
-    got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "at": now, "tried": now}
+    failed = release.rollup(pr)[1] if verdict == "no" else []
+    got = {"head": req["head"], "result": {"green": "passed", "wait": "running"}.get(verdict, why), "verdict": verdict,
+           "failed": failed[0] if failed else None, "at": now, "tried": now}
     core.save_json(checks_path(req), got)
     return checks_of(req)
 
@@ -643,7 +833,8 @@ def recommend(args):
     if skipped:
         shown = (f"Skipped by {skipper(args.run_card)}: {skipped}. The pull request is a draft, and its plan file is still on the "
                  f"branch.\n\n{shown}")
-    text = card(f"🟡 {pr} · {short(run)}", LEADS[args.choice].format(who=who()), feedback, shown,
+    by = who()
+    text = card(f"🟡 {pr} · {short(run)}", lead(args.choice, by), feedback, shown,
                 sending=args.choice == "send-back")
     if word:
         text += rule_line({"state": word, "why": why})
@@ -655,10 +846,9 @@ def recommend(args):
     fields = dict(run=run, head=args.head, base=run["base"], pr=args.pr, review=review,
                  summary=summary, feedback=feedback,
                  activation=activation, cycle=1 + sent, proposal=None, wait=None, actions=order,
-                 choices=[[labels[a] for a in order]], recommended=args.choice,
+                 choices=[[labels[a] for a in order]], recommended=args.choice, advised_by=by,
                  hints=[f"• {labels[a]}: {hints[a]}" for a in order],
-                 questions=[{"text": text, "header": "Build", "multi": False,
-                             "options": [{"label": labels[a], "description": ""} for a in order]}],
+                 **asked("build", text, [{"label": labels[a], "description": ""} for a in order]),
                  **({"rule": {"state": word, "why": why}} if word else {}),
                  **({"release": {"ask": "merge", "repo": run["repo"], "branch": branch, "sha": None, "changes": []}}
                     if after else {}),
@@ -954,15 +1144,15 @@ def _feedback_from_build(req, boot=""):
         fb = make_feedback(req, text, source=req["id"], status="answered", answer={"action": "send"})
         execute(fb["id"], boot)  # never raises: anything that goes wrong ends the feedback request failed
         made = [load(fb["id"])]
-    fb = made[0]
-    if fb["status"] == "done":
-        outcome = fb.get("outcome")
+    fb, result = made[0], None
+    if fb["status"] == "done":  # the build request says delivered only when its send did
+        outcome, result = fb.get("outcome") or "", result_of(fb)
     elif fb["status"] in TERMINAL:
         outcome = f"⚠️ Needs attention\n{fb.get('outcome')}"
     else:  # a recovery: the send was interrupted, and its own recovery confirms it or offers a retry
         outcome = ("⏳ Sending\nMuster was interrupted while sending your feedback. The run's status line shows when "
                    "it arrives; if it can't be confirmed, a retry appears below.")
-    settled(req, ("executing",), "done", {"outcome": outcome, "resolved": text}, "finished", ("recommended",))
+    settled(req, ("executing",), "done", {**ended_as(result, outcome), "resolved": text}, "finished", ("recommended",))
 
 
 def closed(req, why):
@@ -1091,9 +1281,10 @@ def _merge(req, boot):
         return
     if own:  # a Full access run merges only on passed checks
         got = reading(req, pr)
-        result = got and got["result"]
-        if result != "passed":
-            stop("checks running" if result == "running" else result or "the checks were not read yet", refused=True)
+        verdict = verdict_of(req)[0] if got else None
+        if verdict != "green":
+            stop("checks running" if verdict == "wait" else got and got["result"] or "the checks were not read yet",
+                 refused=True)
             return
     try:
         core.run(["gh", "pr", "merge", req["pr"], "--squash", "--match-head-commit", head], env=env)
@@ -1112,9 +1303,9 @@ def _merge(req, boot):
         if state.get("state") == "MERGED":  # maybe another head, pushed and merged elsewhere while ours ran
             head = state.get("headRefOid")
             if own:
-                transition(rid, ("executing",), "done", outcome=f"Merged {progress.pr_name(req['pr'])}")
+                transition(rid, ("executing",), "done", **ended_as("merged", f"Merged {progress.pr_name(req['pr'])}"))
                 return
-            settled(req, ("executing",), "done", {"outcome": merged(req, *activate(req, head, run["repo"]), head)},
+            settled(req, ("executing",), "done", ended_as("merged", merged(req, *activate(req, head, run["repo"]), head)),
                     "merged", merging(req["run_card"]))
             if draft_ok:
                 complete_skipped(req)
@@ -1124,13 +1315,14 @@ def _merge(req, boot):
     elif error:
         stop(error, refused=True)
     elif state.get("state") == "OPEN" and state.get("autoMergeRequest"):
-        transition(rid, ("executing",), "done", outcome=QUEUED)
+        transition(rid, ("executing",), "done", **ended_as("queued"))
     else:
         stop(f"Merge not confirmed: GitHub reads {state.get('state') or 'unknown'}. Check the PR before tapping again",
              refused=True)
 
 
 QUEUED = "⏳ Merge queued\nGitHub merges it once its checks pass; not merged yet."
+MERGED_OUTSIDE = "✅ Merged outside muster\n{url} was merged on GitHub, not by muster."  # effects.note_merged's words
 
 
 def complete_skipped(req):
@@ -1156,7 +1348,7 @@ def fresh_request(req, why=None, waits=None):
     release.WAIT_MAX still bounds the whole wait."""
     fields = {k: req[k] for k in (  # only what it has: no `hints` on a pre-#58 card
         "run", "head", "base", "pr", "review", "summary", "feedback", "activation", "cycle", "proposal", "wait",
-        "actions", "choices", "questions", "recommended", "hints", "release") if k in req}
+        "actions", "choices", "ask", "questions", "recommended", "advised_by", "hints", "release") if k in req}
     by = (req.get("answer") or {}).get("by")
     rule = ({"state": "wait", "why": waits, **({"by": by} if by == "orchestrator" else {})} if waits else
             {"state": "ask", "why": why} if why else None)
@@ -1384,8 +1576,8 @@ def delivered(req, froms):
     came from too. True when this call ended the request."""
     ends, src = [], req.get("source")
     if src and (states.stored(req["run_card"]) or {}).get("name") == "recommended":
-        ends = [[src, ["executing"], "done", {"outcome": DELIVERED, "resolved": req.get("resolved")}]]
-    return settled(req, froms, "done", {"outcome": DELIVERED}, "revising", ("recommended", "finished"),  # finished > revising, deciding-merge > revising
+        ends = [[src, ["executing"], "done", {**ended_as("delivered"), "resolved": req.get("resolved")}]]
+    return settled(req, froms, "done", ended_as("delivered"), "revising", ("recommended", "finished"),  # finished > revising, deciding-merge > revising
                    {"name": "revision", "at": time.time()}, ["touch"], ends=ends)
 
 
@@ -1458,13 +1650,13 @@ def _recover(req):
             pr = None
         if pr and pr.get("state") == "MERGED":  # at whatever head GitHub merged: the handoff and the text follow it
             head = pr.get("headRefOid")
-            settled(req, ("executing",), "done", {"outcome": merged(req, *activate(req, head), head)}, "merged",
+            settled(req, ("executing",), "done", ended_as("merged", merged(req, *activate(req, head), head)), "merged",
                     merging(req["run_card"]))
             if skipped_pipeline(req["run_card"]):
                 complete_skipped(req)
             return
         if pr and pr.get("state") == "OPEN" and pr.get("autoMergeRequest"):  # queued on GitHub, as _merge reads it
-            transition(rid, ("executing",), "done", outcome=QUEUED)
+            transition(rid, ("executing",), "done", **ended_as("queued"))
             return
         if (by_rule or req.get("unconfirmed")) and pr is None:  # it may have merged: read again, not called unmerged
             unconfirmed(req)

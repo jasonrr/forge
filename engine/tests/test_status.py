@@ -127,15 +127,18 @@ def test_a_reviewed_runs_why_carries_its_check_reading(home, monkeypatch, actor,
     req = reviewed("t_c1")
     monkeypatch.setattr(states, "check", lambda *a, **k: ("recommended", actor, None, {"build": build}, 0.0))
     line = states.why("recommended", actor)
-    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "the check engine did not pass", "at": time.time()})
+    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "the check engine did not pass",
+                                                "verdict": "no", "failed": "engine", "at": time.time()})
     run = one("t_c1")
     assert (run["run_state"], run["actor"]) == ("recommended", actor)
     assert run["why"] == line + " · the check engine did not pass" and run["text"].endswith(" · the check engine did not pass")
     old = time.time() - 900
-    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "running", "at": old})
+    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "running", "verdict": "wait", "failed": None,
+                                                "at": old})
     run = one("t_c1")
     assert run["why"] == line + f" · checks running (read {progress.hm(old)})" and run["text"].endswith(run["why"][len(line):])
-    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "passed", "at": time.time()})
+    core.save_json(decisions.checks_path(req), {"head": "a" * 40, "result": "passed", "verdict": "green", "failed": None,
+                                                "at": time.time()})
     assert one("t_c1")["why"] == line
     core.save_json(decisions.checks_path(req), {"head": "b" * 40, "result": "the check engine did not pass", "at": time.time()})
     assert one("t_c1")["why"] == line  # a reading of another head is not this request's

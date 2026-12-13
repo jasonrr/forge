@@ -266,7 +266,7 @@ def test_a_dialog_in_its_pane_hands_the_question_up_and_keeps_the_pane(auto):
     auto["world"].agents[orch(auto)["pane"]]["agent_status"] = "blocked"
     assert heard(auto) == ("failed", "its session shows a dialog: look at its tab")
     assert orch(auto)["pane"] not in closed(auto) and orch(auto)["dialog"] is True
-    assert pipeline.holds(run(auto), state(auto), "Pipeline", "stuck") == (
+    assert pipeline.holds(run(auto), state(auto), "pipeline", "stuck") == (
         False, "its session shows a dialog: look at its tab")
 
 

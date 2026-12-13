@@ -43,9 +43,9 @@ def changed(repo, number):
     return [p for f in files for p in (f["filename"], f.get("previous_filename")) if p]
 
 
-def checks(pr):
-    """("green", None), ("wait", why) or ("no", why) from one read of mergeStateStatus and statusCheckRollup. GitHub
-    stays the authority on checks (decisions.MERGEABLE). An entry of a shape this does not know counts as failed."""
+def rollup(pr):
+    """(waiting, failed): the names of the checks that still run and of those that did not pass, from one read of
+    statusCheckRollup. An entry of a shape this does not know counts as failed."""
     waiting, failed = [], []
     for c in pr.get("statusCheckRollup") or []:
         name = c.get("name") or c.get("context") or "a check"
@@ -58,6 +58,13 @@ def checks(pr):
             waiting.append(name)
         elif c.get("state") != "SUCCESS":
             failed.append(name)
+    return waiting, failed
+
+
+def checks(pr):
+    """("green", None), ("wait", why) or ("no", why) from one read of mergeStateStatus and statusCheckRollup (rollup).
+    GitHub stays the authority on checks (decisions.MERGEABLE)."""
+    waiting, failed = rollup(pr)
     state = pr.get("mergeStateStatus")
     if failed:
         return "no", f"the check {failed[0]} did not pass"
@@ -66,12 +73,6 @@ def checks(pr):
     if waiting or state in WAITS:
         return "wait", "its checks pass" if waiting else f"GitHub's merge state is no longer {state}"
     return "no", f"GitHub's merge state is {state}"
-
-
-def failed_check(result):
-    """Whether a saved reading's result is the sentence checks() gives for a check that failed. False for its other "no",
-    a merge state such as BEHIND or DIRTY: that holds the merge and says nothing against the work."""
-    return bool(result) and result.startswith("the check ") and result.endswith(" did not pass")
 
 
 def reviewer_verdict(run):
@@ -246,7 +247,7 @@ def answered(rid):
         req = decisions.load(rid)
     except (FileNotFoundError, TypeError):
         return None, None
-    if req["status"] not in ("open", "answered"):
+    if req["status"] not in decisions.PENDING:
         return None, None
     if req["status"] == "open":
         return req, None
@@ -333,11 +334,11 @@ def lines(entries):
 def found(card, ask, sha):
     """The open or answered held question on this card for this ask and commit, so a replay adopts the request it
     made, with a tap made before its id was saved."""
-    return next((r for r in decisions.for_run_card(card, "question") if r["status"] in ("open", "answered")
+    return next((r for r in decisions.for_run_card(card, "question") if r["status"] in decisions.PENDING
                  and (r.get("release") or {}).get("ask") == ask and r["release"].get("sha") == sha), None)
 
 
-def question(repo, rec, change, ask, entries, text, options, choices, header=HEADER, branch=None, sha=None,
+def question(repo, rec, change, ask, entries, text, options, choices, header=None, branch=None, sha=None,
              refused=None):
     """A held question on the change's card. `branch` and `sha` default to the deploy branch and the change's commit.
     `refused`: the refusal its text says, kept on the request so a request that replaces it says it too (roll_up)."""
@@ -346,7 +347,7 @@ def question(repo, rec, change, ask, entries, text, options, choices, header=HEA
         run={"repo": repo, "pane": None, "kind": "adhoc", "branch": change["run_branch"], "title": change["title"]},
         release={"ask": ask, "repo": repo, "branch": branch or rec["branch"], "sha": sha or change["sha"],
                  "changes": entries},
-        questions=[{"text": text, "header": header, "multi": False, "options": options}], choices=choices,
+        questions=[{"text": text, "header": header or HEADER, "multi": False, "options": options}], choices=choices,
         **({"refused": refused} if refused else {}))
 
 
@@ -485,7 +486,7 @@ def shown(rec):
         req = decisions.load(rec["standing"]) if rec["standing"] else None
     except (FileNotFoundError, TypeError):
         return None
-    if not req or req["status"] not in ("open", "answered") or moved(rec, req):
+    if not req or req["status"] not in decisions.PENDING or moved(rec, req):
         return None
     if DONT not in (req.get("choices") or [[]])[0]:
         return None  # made before Don't release existed: made again
@@ -503,7 +504,7 @@ def standing(repo, rec, refused=None):
     first request made after it, on a later pass when this one fails."""
     refused = refused or rec.get("refused")
     if rec["standing"]:
-        decisions.transition(rec["standing"], ("open", "answered"), "stale",
+        decisions.transition(rec["standing"], decisions.PENDING, "stale",
                              outcome="Superseded: the list of waiting changes changed")
     newest = wanted(rec)
     if newest is None:
@@ -807,7 +808,7 @@ def wait_for_ci(repo, rec, change, why):
 
 def stale(rid, outcome):
     try:
-        decisions.transition(rid, ("open", "answered"), "stale", outcome=outcome)
+        decisions.transition(rid, decisions.PENDING, "stale", outcome=outcome)
     except (FileNotFoundError, TypeError):
         pass
 
@@ -1571,7 +1572,7 @@ def settle_failed(repo, rec):
         end(rid, "Left as it is" + ("\nThe roll back goes on." if going else ""))
     else:  # a request a crash made and did not save is adopted, with any tap on it
         again = next((r for r in decisions.for_run_card(req["run_card"], "question") if r["id"] != rid
-                      and r["status"] in ("open", "answered") and r.get("release") == req["release"]), None)
+                      and r["status"] in decisions.PENDING and r.get("release") == req["release"]), None)
         again = again or decisions.create("question", req["run_card"], **{k: req[k] for k in (
             "held", "wait", "run", "release", "questions", "choices")})
         rec["deploy"]["request"] = again["id"]

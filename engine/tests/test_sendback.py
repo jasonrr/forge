@@ -5,17 +5,17 @@ import pytest
 from muster import sendback
 
 
-def req(kind="feedback", status="done", outcome=sendback.DELIVERED, head="old", at=1):
-    return {"kind": kind, "status": status, "outcome": outcome, "head": head, "created_at": at}
+def req(kind="feedback", status="done", result="delivered", head="old", at=1):
+    return {"kind": kind, "status": status, "result": result, "outcome": "words", "head": head, "created_at": at}
 
 
-@pytest.mark.parametrize("outcome", [sendback.DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓"])
-def test_every_outcome_a_delivered_send_back_ever_had_counts(outcome):
-    assert sendback.arrived(req(outcome=outcome))
+def test_a_delivered_send_back_is_read_from_its_result():
+    assert sendback.arrived(req())
+    assert not sendback.arrived({**req(), "result": None, "outcome": sendback.DELIVERED})  # the words say nothing
 
 
 def test_a_send_back_that_was_not_delivered_does_not_count():
-    unsent = [req(outcome="Not sent"), req(status="open", outcome=None), req(status="failed"), req(kind="build")]
+    unsent = [req(result=None), req(status="open", result=None), req(status="failed"), req(kind="build")]
     newest, oldest = req(head="b", at=3), req(head="a", at=2)
     assert sendback.delivered(unsent) == []
     assert sendback.delivered([unsent[0], newest, *unsent[1:], oldest]) == [newest, oldest]

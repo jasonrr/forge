@@ -14,7 +14,6 @@ import muster.progress as progress
 import muster.publish as publish
 import muster.release as release
 import muster.runs as runs
-import muster.sendback as sendback
 import muster.states as states
 from tests import steps
 from tests.test_decisions import rec_args, world  # noqa: F401
@@ -58,12 +57,13 @@ def concluded(p):
     settle(p)
 
 
-def executes(p, monkeypatch, outcome):
+def executes(p, monkeypatch, result):
+    """decisions.execute ends the request with result (decisions.ended_as): merged or delivered."""
     def execute(rid, boot=""):
         p["executed"].append(rid)
-        if outcome.startswith("✅ Merged"):
+        if result == "merged":
             p["github"] = "MERGED"
-        decisions.transition(rid, ("answered",), "done", outcome=outcome)
+        decisions.transition(rid, ("answered",), "done", **decisions.ended_as(result, f"ended {result}"))
     monkeypatch.setattr(decisions, "execute", execute)
 
 
@@ -96,7 +96,7 @@ def test_merge(yb, monkeypatch):
     pane = orch(yb)["pane"]
     answers(yb, 1, choice="merge", reason="small and tested")
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
-    executes(yb, monkeypatch, "✅ Merged by itself\nx")
+    executes(yb, monkeypatch, "merged")
     advance(yb)
     [req] = builds(yb)
     assert req["answer"] == {"action": "merge", "by": "orchestrator"} and yb["executed"] == [req["id"]]
@@ -124,7 +124,7 @@ def test_checks_still_running_wait_then_merge(yb, monkeypatch):
     asked(yb)
     answers(yb, 1, choice="merge", reason="small and tested")
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("wait", "its checks pass"))
-    executes(yb, monkeypatch, "✅ Merged by itself\nx")
+    executes(yb, monkeypatch, "merged")
     advance(yb)
     assert state(yb)["step"] == "build" and state(yb)["merging"] and builds(yb) == []
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
@@ -145,7 +145,7 @@ def test_checks_that_never_settle_leave_it_to_the_human(yb, monkeypatch):
 
 
 def test_send_back_once(yb, monkeypatch):
-    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
+    executes(yb, monkeypatch, "delivered")
     asked(yb)
     answers(yb, 1, choice="send-back", note="rename x", reason="a name")
     advance(yb)
@@ -176,7 +176,7 @@ def sent_once(p):
 
 
 def test_a_crash_before_the_send_back_is_made_still_sends_it_once(yb, monkeypatch):
-    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
+    executes(yb, monkeypatch, "delivered")
     cut_send_back(yb, monkeypatch, decisions, "create")
     assert builds(yb) == []
     advance(yb)
@@ -186,7 +186,7 @@ def test_a_crash_before_the_send_back_is_made_still_sends_it_once(yb, monkeypatc
 def test_a_crash_between_the_send_back_made_and_sent_sends_that_one(yb, monkeypatch):
     cut_send_back(yb, monkeypatch, decisions, "execute")
     assert [r["status"] for r in builds(yb)] == ["answered"]
-    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
+    executes(yb, monkeypatch, "delivered")
     advance(yb)
     assert yb["executed"] == [sent_once(yb)["id"]]
 
@@ -197,10 +197,10 @@ def test_a_crash_during_the_send_back_recovers_it_and_never_sends_it_again(yb, m
         raise Died
 
     cut_send_back(yb, monkeypatch, decisions, "execute", cut)
-    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
+    executes(yb, monkeypatch, "delivered")
     recovered = []
     monkeypatch.setattr(decisions, "recover", lambda req: (recovered.append(req["id"]), decisions.transition(
-        req["id"], ("executing",), "done", outcome=sorted(sendback.SENT)[0])))
+        req["id"], ("executing",), "done", **decisions.ended_as("delivered"))))
     advance(yb)
     assert recovered == [sent_once(yb)["id"]] and yb["executed"] == []
 
@@ -219,7 +219,7 @@ def recovers(monkeypatch, seen):
     """decisions.recover reads that the feedback arrived. A build request recovered before its feedback says Sending."""
     def recover(req):
         seen.append(req["kind"])
-        decisions.transition(req["id"], ("executing",), "done", outcome=sorted(sendback.SENT)[0])
+        decisions.transition(req["id"], ("executing",), "done", **decisions.ended_as("delivered"))
     monkeypatch.setattr(decisions, "recover", recover)
 
 
@@ -249,7 +249,7 @@ def test_a_send_back_another_live_process_has_is_left_to_it(yb, monkeypatch):
     advance(yb)
     assert seen == [] and state(yb)["step"] == "build" and yb["waits"] == []
     [req] = builds(yb)
-    decisions.transition(req["id"], ("executing",), "done", outcome=sorted(sendback.SENT)[0])
+    decisions.transition(req["id"], ("executing",), "done", **decisions.ended_as("delivered"))
     advance(yb)
     sent_once(yb)
 
@@ -263,7 +263,7 @@ def test_the_feedback_a_crash_cut_is_carried_on_before_its_build_request(yb, mon
         raise Died
 
     cut_send_back(yb, monkeypatch, decisions, "execute", half)
-    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
+    executes(yb, monkeypatch, "delivered")
     recovers(monkeypatch, seen := [])
     advance(yb)
     sent_once(yb)
@@ -289,7 +289,7 @@ def test_a_send_back_whose_feedback_did_not_arrive_says_why(yb, monkeypatch):
 @pytest.mark.parametrize("gone", [False, True])
 def test_a_crash_after_the_send_back_reads_its_result(yb, monkeypatch, gone):
     """gone: the orchestrator's session died too. It is not asked again: what it chose is in the request."""
-    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
+    executes(yb, monkeypatch, "delivered")
     cut_send_back(yb, monkeypatch, pipeline, "build_done")
     if gone:
         yb["world"].agents.pop(orch(yb)["pane"])
@@ -298,7 +298,7 @@ def test_a_crash_after_the_send_back_reads_its_result(yb, monkeypatch, gone):
 
 
 def test_a_second_send_back_is_the_human_s(yb, monkeypatch):
-    executes(yb, monkeypatch, sorted(sendback.SENT)[0])
+    executes(yb, monkeypatch, "delivered")
     concluded(yb)
     s = state(yb)
     s["sent_back"] = True
@@ -441,7 +441,7 @@ def test_a_replay_after_the_merge_looks_for_the_request_before_the_merge_rule(yb
     asked(yb)
     answers(yb, 1, choice="merge", reason="small and tested")
     monkeypatch.setattr(release, "merge_rule", lambda run, pr, head, by="rule": ("merge", None))
-    executes(yb, monkeypatch, "✅ Merged by itself\nx")
+    executes(yb, monkeypatch, "merged")
     real, calls = pipeline.build_done, []
 
     def build_done(*a, **kw):

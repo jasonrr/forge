@@ -212,7 +212,7 @@ def test_a_stopped_coders_prompt_says_why_its_revision_was_not_published(board, 
     typed = []
     stopped(board, monkeypatch, typed)
     rid = decisions.create("feedback", CARD, head="old")["id"]
-    decisions.transition(rid, ("open",), "done", outcome=decisions.DELIVERED)
+    decisions.transition(rid, ("open",), "done", **decisions.ended_as("delivered"))
     monkeypatch.setattr(adhoc, "finish", lambda run: (None, "the verify command failed: 1 failed"))
     closed_then_flushed(board)
     runs.flush()

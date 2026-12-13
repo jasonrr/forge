@@ -3,12 +3,14 @@ worked out from records the caller has read: the run's requests, newest first (d
 its evidence (progress.mtimes). Nothing here reads, stores or acts."""
 
 DELIVERED = "↩️ Sent back\nYour feedback reached the builder; revisions are pending."  # the prompt hook saw it (launcher.seen)
-SENT = (DELIVERED, "✓ Feedback delivered · revision pending", "Sent ✓")  # its outcome now, before #58, before #48
 
 
 def arrived(req):
-    """Whether this request ended with the feedback at the agent. A build request ends with its send's outcome."""
-    return req["status"] == "done" and req.get("outcome") in SENT
+    """Whether this request ended with the feedback at the agent: its result (decisions.result_of) is delivered. A build
+    request ends with its send's result."""
+    from . import decisions  # lazy: decisions imports this module
+
+    return req["status"] == "done" and decisions.result_of(req) == "delivered"
 
 
 def delivered(requests):

@@ -574,7 +574,6 @@ def blocked_reason(contract):
     return said(decisions.redact(lines[0])) if lines else "(no reason given)"  # an empty note is still a block
 
 
-BLOCKED_HEADER = "Blocked"
 STOP = "Stop the run"
 STOPPED = "⏹ Stopped\nThe run is archived; nothing was merged or sent."
 SENT = "↩️ Sent\nThe agent received your answer."
@@ -593,14 +592,14 @@ def blocked_request(run, contract):
     options = [{"label": STOP, "description": "Archives the run. Nothing is merged or sent."}]
     return {"kind": "question", "held": True, "wait": None,
             "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
-            "questions": [{"text": text, "header": BLOCKED_HEADER, "multi": False, "options": options}],
+            **decisions.asked("blocked", text, options),
             "choices": [[STOP]]}
 
 
 def blocked_questions(card, *statuses):
     """The run's held Blocked questions in these statuses, newest first."""
     return [r for r in decisions.for_run_card(card, "question") if r.get("held") and r["status"] in statuses
-            and r["questions"][0].get("header") == BLOCKED_HEADER]
+            and decisions.ask_of(r) == "blocked"]
 
 
 def mark_blocked(card, on):
@@ -617,7 +616,7 @@ def with_blocked_request(run, args, names):
     """args and names of a move to asking, plus the held question for the role's note, when it has one and none is
     open or answered. A finished pipeline run's sent-back coder gets it too: another wait can hide the note's own
     (issue #171). Checked here, not in the effect: a replayed move makes a request with a new id."""
-    if blocked_questions(run["card"], "open", "answered"):
+    if blocked_questions(run["card"], *decisions.PENDING):
         return args, names
     request = blocked_request(run, roles.resolve(run))
     if request is None:
@@ -632,7 +631,7 @@ def answer_blocked(run):
     asking. Any other question or answer a run that left asking holds ends stale (a prompt typed in the pane closes the
     wait, never the request); a typed answer the agent already saw ends sent."""
     card = run["card"]
-    asked = blocked_questions(card, "open", "answered")
+    asked = blocked_questions(card, *decisions.PENDING)
     stored = states.stored(card) or {}
     if not asked:
         if not runs.pending(card):  # a prompt in the pane ended the request (bridge.settle): its delivery reads the mark
@@ -646,7 +645,7 @@ def answer_blocked(run):
     since = int(req["created_at"]) if req else 0  # only a prompt the agent saw after the request was asked is its answer
     if name == "gone":
         for r in asked:
-            decisions.transition(r["id"], ("open", "answered"), "stale", outcome="The run is archived.")
+            decisions.transition(r["id"], decisions.PENDING, "stale", outcome="The run is archived.")
         mark_blocked(card, False)
         return
     if req is not None and value == STOP and name in ("asking", "working", "revising"):
@@ -659,7 +658,7 @@ def answer_blocked(run):
             if r is req and seen:
                 decisions.transition(r["id"], ("answered",), "done", outcome=SENT)
             else:
-                decisions.transition(r["id"], ("open", "answered"), "stale",
+                decisions.transition(r["id"], decisions.PENDING, "stale",
                                      outcome="The run is no longer waiting on its note.")
         mark_blocked(card, False)
         return
@@ -669,7 +668,7 @@ def answer_blocked(run):
         why = decisions.type_prompt(req["id"], decisions.run_of(card), value, since)
         if why:  # the copy has its own id from this one's, so a kill between the two makes no second
             shown = req["questions"][0]
-            copy = {k: req[k] for k in ("held", "wait", "run", "choices")}
+            copy = {k: req[k] for k in ("held", "wait", "run", "choices", "ask") if k in req}
             decisions.create("question", card, rid=hashlib.sha256(f"{req['id']}-retry".encode()).hexdigest()[:16],
                              retry_of=req["id"], **copy,
                              questions=[{**shown, "text": f"**{why}.** {shown['text']}"}])

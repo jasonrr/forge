@@ -97,11 +97,12 @@ def test_a_long_lean_is_cut_at_a_word_with_an_ellipsis(tmp_path):
 
 
 def test_a_choice_the_mode_does_not_allow_is_handed_up(auto, monkeypatch):
-    monkeypatch.setitem(orchestrator.TABLE, ("Pipeline", "stuck"), {"auto": ("Retry",)})
+    monkeypatch.setitem(orchestrator.TABLE, ("pipeline", "stuck"), {"auto": ("Retry",)})
     req = stopped(auto)
     answers(auto, 1, choice="Skip")
     advance(auto)
     assert "which this run leaves to you" in handed_up(auto, req)
+    assert decisions.handed_up(decisions.load(req["id"])) == "it chose Skip, which this run leaves to you (started at mode auto)"
     assert state(auto)["tasks"][0]["state"] == "pending"
 
 
@@ -178,7 +179,7 @@ def test_a_crash_after_its_answer_is_saved_keeps_it_its_own(auto, monkeypatch, n
 def test_a_root_cause_s_note_is_read_back_as_fix_it():
     req = {"partial": {"0": ["keep the old parser", None]},
            "audit": [{"step": "part", "by": "orchestrator", "reason": "r"}]}
-    assert pipeline.applied(req, {"header": pipeline.ROOT_HEADER}) == {
+    assert pipeline.applied(req, {"ask": "root-cause"}) == {
         "choice": "Fix it", "note": "keep the old parser", "reason": "r"}
 
 
@@ -315,10 +316,22 @@ def test_a_hand_up_cut_before_its_log_line_is_logged_as_a_hand_up(auto, monkeypa
     assert state(auto)["asking"] is None and not state(auto).get("orchestrated")
 
 
-def test_the_reason_of_a_hand_up_is_read_back_from_its_text():
-    for answer_ in ({}, {"lean": "Skip", "looked": "the diff"}):
-        assert orchestrator.why_of(orchestrator.lines("it broke: x", answer_, "the question")) == "it broke: x"
-    assert orchestrator.why_of("the question") is None
+def test_a_hand_up_cut_before_its_log_line_logs_the_reason_it_saved(auto, monkeypatch):
+    req = stopped(auto)
+    answers(auto, 1, choice="ask", reason="it needs a login", lean="Skip")
+    with monkeypatch.context() as m:
+        m.setattr(pipeline, "log_answer", dies)
+        with pytest.raises(Died):
+            advance(auto)
+    saved = decisions.load(req["id"])
+    first = saved["questions"][0]
+    decisions.update(req["id"], questions=[{**first, "text": "the question, with no line above it"}])
+    advance(auto)
+    answer(auto, "Stop the pipeline")
+    advance(auto)
+    [line] = logged(auto)
+    assert line["handed_up"] == decisions.handed_up(saved) == "it handed this to you, saying: it needs a login"
+    assert not hasattr(orchestrator, "why_of")  # the reason is the field: the text is not read
 
 
 def test_a_question_file_that_was_never_written_is_written_before_the_session_is_prompted(auto):

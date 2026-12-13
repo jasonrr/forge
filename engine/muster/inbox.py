@@ -190,7 +190,7 @@ def show(args):
 def stale(req):
     """Why an open request must not be shown, else None; the request is ended first."""
     if req["kind"] in ("question", "permission") and not req.get("held") and time.time() - req.get("alive", req.get("created_at", 0)) > decisions.ALIVE_MAX:
-        decisions.transition(req["id"], ("open", "answered"), "stale", outcome=STALE)
+        decisions.transition(req["id"], decisions.PENDING, "stale", outcome=STALE)
         return STALE
     if req["kind"] in ("build", "feedback") and (why := decisions.obsolete(req)):
         decisions.transition(req["id"], ("open",), "stale", outcome=f"Not shown: {why}")

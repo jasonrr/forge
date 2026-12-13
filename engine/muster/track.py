@@ -539,8 +539,7 @@ def ask_merge(card, run, pr):
         "build", card, run={"repo": run["repo"], "branch": run["branch"], "base": base, "kind": KIND}, head=pr["head"],
         base=base, pr=pr["url"], review="", summary="", feedback=None, activation=None, cycle=1, proposal=None, wait=None,
         actions=["merge"], choices=[[label]], recommended=None, hints=[f"• {label}: puts it into {base} now, as it stands."],
-        questions=[{"text": f"{name} is ready. Merge it?", "header": "Build", "multi": False,
-                    "options": [{"label": label, "description": ""}]}])
+        **decisions.asked("build", f"{name} is ready. Merge it?", [{"label": label, "description": ""}]))
     decisions.stale_others(card, ("build",), req["id"], "superseded by a newer head")
 
 

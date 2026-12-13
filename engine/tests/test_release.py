@@ -230,7 +230,9 @@ def test_checks_reads_githubs_own_state(state, rollup, word, why):
         assert got[1] == why
     else:
         assert got[1]
-    assert release.failed_check(got[1]) is (why is not ... and bool(why) and why.startswith("the check "))
+    failed = release.rollup({"mergeStateStatus": state, "statusCheckRollup": rollup})[1]
+    assert bool(failed) is (why is not ... and bool(why) and why.startswith("the check "))
+    assert not hasattr(release, "failed_check")
 
 
 def test_changed_lists_every_path_and_refuses_a_short_list(gh):
@@ -439,7 +441,7 @@ def finished(gh, card, number, title="Export CSV", review=True):
 
 def merged_request(card):
     """The done build request of a merge, which says that the run is merged also when no release change does."""
-    decisions.create("build", card, status="done", outcome="✅ Merged")
+    decisions.create("build", card, status="done", **decisions.ended_as("merged", "✅ Merged"))
 
 
 def test_discover_enrolls_a_finished_run_and_not_a_working_one(shipped):

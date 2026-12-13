@@ -34,11 +34,11 @@ def test_a_finished_branch_that_could_not_be_pushed_is_the_humans():
 def test_the_table():
     keys = list(orchestrator.TABLE)
     assert not any(orchestrator.may_ask("ask", h, k) for h, k in keys)
-    assert [key for key in keys if orchestrator.may_ask("auto", *key)] == [("Pipeline", "stuck")]
+    assert [key for key in keys if orchestrator.may_ask("auto", *key)] == [("pipeline", "stuck")]
     assert all(orchestrator.may_ask("yolo", *key) for key in keys) and len(keys) == 4
-    assert not orchestrator.may("yolo", "Root cause", None, "Roll back")
-    assert not orchestrator.may("auto", "Pipeline", "plan", "Retry")
-    assert orchestrator.may("yolo", "Build", None, "merge")
+    assert not orchestrator.may("yolo", "root-cause", None, "Roll back")
+    assert not orchestrator.may("auto", "pipeline", "plan", "Retry")
+    assert orchestrator.may("yolo", "build", None, "merge")
     assert orchestrator.mode({}) == "ask"
 
 
