@@ -490,7 +490,7 @@ SETTLE = 120  # s a stored state must be old before a difference is told: taps a
 
 
 def key(card, state, problem):
-    """The notice card's idempotency key."""
+    """The key of a told problem, one line of told()."""
     return f"state:{card}:{problem}" + (f":{state}" if problem == "stuck" else "")
 
 
@@ -501,8 +501,8 @@ def told_path(card):
 
 
 def told(card):
-    """The keys already told for this run. A notice card the human archives is not found again by its key, so this file
-    stops the same problem posting a new card each minute. It is the only thing this feature stores."""
+    """The keys of the problems already told for this run, once each: status shows the line of a stuck state from then
+    on (status.entry), and check() keeps a told row without asking for its age or its agent again."""
     try:
         return set(told_path(card).read_text().split("\n")) - {""}
     except (OSError, ValueError):  # missing, a directory, or not UTF-8: one bad file must not fail every check
@@ -568,10 +568,9 @@ def check(card, now, requests=None, confirm=True):
 
 
 def notify(card, run, state, problem, facts, age):
-    """Post the notice card for a problem, once: the key is kept in told(). Never raises."""
+    """Tell a problem once: a run problem is recorded in run.json "problems"; a stuck state's key goes into told(), and
+    from then on status shows its line. Never raises."""
     try:
-        from . import cards, core  # lazy: see told_path
-
         who = f"{run['repo'].split('/')[-1]} · {run.get('branch') or card}" if run and run.get("repo") else card
         title, line = {
             "differs": (f"{who}: the run's records do not fit its stored state",
@@ -584,17 +583,14 @@ def notify(card, run, state, problem, facts, age):
                            "The run is archived and an agent of it still works. Close its terminal."),
         }[problem]
         k = key(card, state, problem)
-        if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows it where the notice card reaches no one
+        if problem in ("orphan", "open-agent", "differs"):  # a run problem: status shows its row
             text = f"{title}. {line}"
             if problem == "differs" and any(p["kind"] == problem and p["text"] != text for p in record(card).get("problems") or []):
                 clear(card, problem)  # the stored name changed and the records still do not fit: one row, the newer
             return record_problem(card, problem, text, key=k)
         if k in told(card):
             return
-        worktree = (run or {}).get("worktree") or "none"
-        cards.post(cards.TELL, card, k, title, f"{line}\nrun card {card}\nworktree {worktree}\n{core.PROVENANCE}",
-                   line[:200])
-        with open(told_path(card), "a") as out:
+        with open(told_path(card), "a") as out:  # status shows the line of a told problem (status.entry)
             out.write(k + "\n")
     except Exception as error:  # noqa: BLE001 - telling never stops a flush
         with contextlib.suppress(Exception):
@@ -621,7 +617,7 @@ def quiet(card, got, now):
 
 
 def quiet_text(last):
-    """The quiet row's text. It names no age, so the same quiet spell keeps one row and one notice card."""
+    """The quiet row's text. It names no age, so the same quiet spell keeps one row."""
     from . import progress  # lazy: see told_path
 
     return (f"working, but no tool event, turn end or prompt since {progress.hm(last)} "
@@ -650,7 +646,7 @@ def sweep(now=None):
                     clear(directory.name, kind)
             last = quiet(directory.name, got, now)
             if last is not None:  # a row, apart from check(): live() and the heartbeat must not hide it
-                # the stuck notice's key: one hang is one card, whichever of the two is told first
+                # the stuck problem's key: one hang is told once, whichever of the two is first
                 problem(directory.name, "quiet", quiet_text(last), key=key(directory.name, "working", "stuck"))
             elif any(p["kind"] == "quiet" for p in record(directory.name).get("problems") or []):
                 clear(directory.name, "quiet")  # an event came, or the run left working: its row ends
@@ -831,7 +827,7 @@ def failed(card, what, error, todo, tries=TRIES, path=None):
                 found = record(card).get("problems") or []
                 old = [p for p in found if p["kind"] == "failing" and p["text"].startswith(f"{what} ")]
                 if not any(p["text"] == text for p in old):
-                    if old:  # the same failure with a new error text: one row and one notice card, the text replaced
+                    if old:  # the same failure with a new error text: one row, the text replaced
                         save_record(card, "problems", [
                             {**p, "text": text, "key": p.get("key") or f"problem:failing:{p['text']}"} if p is old[0] else p
                             for p in found])
@@ -873,8 +869,8 @@ def worked(card, what):
 
 
 def problem(card, kind, text, redo=None, key=None):
-    """Record a run problem once in run.json's problems and tell the human with one notice card. Never raises after the
-    record: status shows the record wherever no notice card reaches anyone (#392)."""
+    """Record a run problem once in run.json's problems, and its key in told() (status reads both, #392). Never raises
+    after the record."""
     assert kind in PROBLEMS, kind
     with lock(card):
         found = record(card).get("problems") or []
@@ -884,12 +880,9 @@ def problem(card, kind, text, redo=None, key=None):
             save_record(card, "problems", [*found, {"kind": kind, "text": text, "at": time.time(),
                                                     **({"redo": redo} if redo else {}), **({"key": key} if key else {})}])
         elif (mine.get("key") or k) in told(card):
-            return  # recorded and told; a recorded row whose notice card failed is posted again
+            return  # recorded and told; the key of a recorded row that could not be written is written again
     try:
-        from . import cards  # lazy: see told_path
-
         if k not in told(card):
-            cards.post(cards.TELL, card, k, f"Run {card}: {kind}", f"{text}\nrun card {card}", text[:200])
             with open(told_path(card), "a") as out:
                 out.write(k + "\n")
     except Exception as error:  # noqa: BLE001 - the record is kept; telling never stops a move

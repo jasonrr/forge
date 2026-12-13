@@ -4,7 +4,6 @@ import json
 
 import pytest
 
-import muster.cards as cards
 import muster.config as config
 import muster.runs as runs
 import muster.states as states
@@ -81,11 +80,10 @@ def test_worked_and_due_make_no_folder(board):
     assert not runs.run_dir(card).exists()
 
 
-def test_a_keyed_problem_posts_with_its_key_and_clear_forgets_it(board, monkeypatch):
-    card, posted = "t_orphan", []
-    monkeypatch.setattr(cards, "post", lambda *a, **k: posted.append(a))
+def test_a_keyed_problem_is_told_by_its_key_and_clear_forgets_it(board):
+    card = "t_orphan"
     states.problem(card, "orphan", "gone", key="state:X:orphan")
-    assert posted[0][2] == "state:X:orphan" and "state:X:orphan" in states.told(card)
+    assert states.told(card) == {"state:X:orphan"}
     states.clear(card, "orphan")
     assert "state:X:orphan" not in states.told(card)
 
@@ -161,26 +159,20 @@ def test_a_worktree_with_no_run_card_counts_nothing(monkeypatch):
     assert calls == []
 
 
-def test_a_notice_whose_post_failed_is_posted_again(run, monkeypatch):
-    posted = []
-
-    def post(*a, **k):
-        if not posted:
-            posted.append("raised")
-            raise OSError("down")
-        posted.append(a)
-    monkeypatch.setattr(cards, "post", post)
-    for _ in range(3):
+def test_a_key_whose_write_failed_is_written_again(run):
+    states.told_path(CARD).mkdir()  # the write of the key raises
+    states.problem(CARD, "failing", "x keeps failing: y")
+    assert states.told(CARD) == set() and len(failing()) == 1
+    states.told_path(CARD).rmdir()
+    for _ in range(2):
         states.problem(CARD, "failing", "x keeps failing: y")
-    assert len(posted) == 2 and len(failing()) == 1
+    assert states.told_path(CARD).read_text() == "problem:failing:x keeps failing: y\n" and len(failing()) == 1
 
 
-def test_a_changing_error_keeps_one_row_and_one_notice(run, monkeypatch):
-    posted = []
-    monkeypatch.setattr(cards, "post", lambda *a, **k: posted.append(a))
+def test_a_changing_error_keeps_one_row_told_once(run):
     for i in range(8):
         fail(1, error=f"request {i}", tries=1)
-    assert len(failing()) == 1 and "request 7" in failing()[0]["text"] and len(posted) == 1
+    assert len(failing()) == 1 and "request 7" in failing()[0]["text"] and len(states.told(CARD)) == 1
     states.worked(CARD, "gh tick")
     assert failing() == [] and not states.told(CARD)
 

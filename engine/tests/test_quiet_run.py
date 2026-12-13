@@ -5,7 +5,7 @@ first two tests show WHY the row was missing, layer by layer: the fix leaves eac
 import os
 import time
 
-from muster import config, core, files_backend, progress, runs, states, status
+from muster import core, progress, runs, states, status
 from tests import stored
 from tests.test_states import changed, notices, piped, real_notify  # noqa: F401  (real_notify: fixture)
 from tests.test_status import home  # noqa: F401  (fixture)
@@ -49,7 +49,7 @@ def test_claude_run_hung_command_multiplexer_says_working(home, state_problems, 
     got = states.check(cid, now)
     assert got[0] == "working" and got[2] is None, got  # layer 1: live() == working cancels stuck
     states.sweep(now)  # what runs.flush calls
-    assert state_problems == []  # so no stuck notice card either
+    assert state_problems == []  # so stuck is not told either
 
     run, rows = problem_rows(cid, now)
     assert run["text"].startswith("Quiet 27 min") and run["problem"] is None, run  # the incident's exact view
@@ -109,29 +109,22 @@ def test_a_run_with_no_tool_turn_end_or_prompt_gets_no_row(home, monkeypatch):
     assert problem_rows(cid, now)[1] == []
 
 
-def test_a_quiet_run_that_check_calls_stuck_gets_one_card(home, real_notify, monkeypatch):
-    """No agent works (live() False): check() says stuck and notify() posts its card. The quiet row shares that card's
-    key, so the human gets one card and one problems row for one hang."""
+def test_a_quiet_run_that_check_calls_stuck_is_told_once(home, real_notify, monkeypatch):
+    """No agent works (live() False): check() says stuck and notify() tells its key. The quiet row shares that key, so
+    one hang is told once and has one problems row."""
     now = time.time()
     cid = working_quiet_run(now)
     monkeypatch.setattr(states, "live", lambda *a: False)
     assert states.check(cid, now)[2] == "stuck"
     states.sweep(now)
     states.sweep(now + 60)
-    assert [c["key"] for c in notices()] == [f"state:{cid}:stuck:working"]
-    assert [c for c in files_backend.cards(config.settings["board"]) if (c["key"] or "").startswith("problem:")] == []
+    assert states.told_path(cid).read_text() == f"state:{cid}:stuck:working\n" and notices() == []
     assert [p["kind"] for p in problem_rows(cid, now)[1]] == ["quiet"]
 
 
 def quiet_rows(cid):
     """The quiet rows in run.json: status lists no row of an archived run's card, so read the record itself."""
     return [p for p in states.record(cid).get("problems") or [] if p["kind"] == "quiet"]
-
-
-def quiet_notices(cid):
-    """The quiet row's notice cards: it shares the stuck notice's key (Task 1), and posts no problem:quiet: key."""
-    return [c for c in files_backend.cards(config.settings["board"])
-            if c["key"] == states.key(cid, "working", "stuck") or (c["key"] or "").startswith("problem:quiet:")]
 
 
 def test_the_quiet_row_ends_at_the_next_tool_event(home, monkeypatch):
@@ -158,14 +151,15 @@ def test_the_quiet_row_ends_when_the_run_leaves_working(home, monkeypatch):
     assert quiet_rows(cid) == []
 
 
-def test_the_same_quiet_spell_is_one_row_and_one_notice(home, real_notify, monkeypatch):
+def test_the_same_quiet_spell_is_one_row_told_once(home, real_notify, monkeypatch):
     now = time.time()
     cid = working_quiet_run(now)
     monkeypatch.setattr(states, "live", lambda *a: True)
     states.sweep(now)
     states.sweep(now + 60)
     states.sweep(now + 120)
-    assert len(quiet_rows(cid)) == 1 and len(quiet_notices(cid)) == 1
+    assert len(quiet_rows(cid)) == 1
+    assert states.told_path(cid).read_text() == states.key(cid, "working", "stuck") + "\n"
 
 
 def test_a_new_quiet_spell_after_an_event_is_told_again(home, monkeypatch):

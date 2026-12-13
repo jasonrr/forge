@@ -155,10 +155,10 @@ def tip(w):
     return git(w["origin"], "rev-parse", "fix/x")
 
 
-def pings(w):
-    """The text of each completed card that tells the person the pull request can merge again."""
-    landed = {card for key, card in w["board"]["keys"].items() if key.startswith("landed:")}
-    return [c[-1] for c in calls(w["board"], "complete") if c[5] in landed]
+def landed(w, run):
+    """The merge is on the pull request, its review is due in the finished run's record, and the conflict run is gone."""
+    due = runs.load(CARD).get("review_due") or {}
+    return due.get("head") == tip(w) and states.name_of(run["card"]) == "gone"
 
 
 def test_a_conflict_is_resolved_in_a_copy_reviewed_and_landed_as_one_merge(w):
@@ -188,13 +188,13 @@ def test_a_conflict_is_resolved_in_a_copy_reviewed_and_landed_as_one_merge(w):
     assert git(w["origin"], "for-each-ref", "--format=%(refname)").split() == ["refs/heads/fix/x", "refs/heads/main"]
     assert decisions.load(old)["status"] == "stale"
     assert [c for c in calls(w["board"], "create") if f"review:{CARD}:{new}" in c]
-    assert len(pings(w)) == 1 and pings(w)[0].startswith("✅ PR #7 can merge again")
+    assert landed(w, run)
     assert w["board"]["cards"][run["card"]] == "archived" and not Path(run["worktree"]).exists()
     assert git(w["here"], "branch", "--list", "chore/*") == "" and git(w["tree"], "rev-parse", "HEAD") == w["head"]
     assert list(runs.run_dir(run["card"]).glob("*.patch")) == []
     assert {argv[2] for argv in w["gh"]} == {"list", "view"}  # it edits and comments on nothing
     runs.flush()
-    assert len(pings(w)) == 1
+    assert landed(w, run)
 
 
 def test_a_merge_that_is_right_as_git_left_it_needs_no_change(w):
@@ -214,11 +214,11 @@ def test_a_crash_after_the_push_lands_once(w):
     with pytest.raises(KeyboardInterrupt):
         flushed(w, run)
     new = tip(w)
-    assert new != w["head"] and pings(w) == []
+    assert new != w["head"] and not landed(w, run)
     git(w["tree"], "fetch", "-q", "origin", "fix/x")
     git(w["tree"], "merge", "-q", "--ff-only", new)  # adhoc.revised followed the branch meanwhile
     flushed(w, run)
-    assert tip(w) == new and len(pings(w)) == 1 and w["board"]["cards"][run["card"]] == "archived"
+    assert tip(w) == new and landed(w, run) and w["board"]["cards"][run["card"]] == "archived"
 
 
 def pushed_by_another(w):
@@ -233,7 +233,7 @@ def test_a_push_by_someone_else_ends_the_run_and_the_next_look_starts_from_it(w)
     run = ready_to_land(w)
     new = pushed_by_another(w)
     flushed(w, run)
-    assert tip(w) == new and w["board"]["cards"][run["card"]] == "archived" and pings(w) == []
+    assert tip(w) == new and w["board"]["cards"][run["card"]] == "archived" and not landed(w, run)
     assert decisions.for_run_card(run["card"]) == []
     look()
     assert [r["lands"]["head"] for r in made() if w["board"]["cards"][r["card"]] == "ready"] == [new]
@@ -295,7 +295,7 @@ def test_a_refused_push_asks(w):
     decisions.transition(req["id"], ("open",), "answered", answer={req["questions"][0]["text"]: "Retry"})
     flushed(w, run)
     flushed(w, run)
-    assert tip(w) != w["head"] and len(pings(w)) == 1
+    assert tip(w) != w["head"] and landed(w, run)
 
 
 @pytest.mark.parametrize("busy", ["turn", "edit", "commit", "send-back"])
@@ -450,7 +450,7 @@ def test_a_landing_that_waits_for_an_hour_is_told_and_lands_when_it_can(w, monke
     assert len(cannot(w)) == 1 and decisions.wait(CARD)
     git(w["tree"], "checkout", "-q", "--", "gone")
     flushed(w, run)
-    assert tip(w) != w["head"] and len(pings(w)) == 1
+    assert tip(w) != w["head"] and landed(w, run)
 
 
 def test_the_prepare_command_runs_on_the_bases_files_and_no_session_starts_on_them(w, monkeypatch):
@@ -500,7 +500,7 @@ def test_a_landing_the_human_has_since_declined_is_not_pushed(w, choice):
         rid = decisions.create("build", CARD, head=w["head"])["id"]
         decisions.transition(rid, ("open",), "done", answer={"action": "nothing"})
     flushed(w, run)
-    assert tip(w) == w["head"] and w["board"]["cards"][run["card"]] == "archived" and pings(w) == []
+    assert tip(w) == w["head"] and w["board"]["cards"][run["card"]] == "archived" and not landed(w, run)
     assert len(list(runs.run_dir(run["card"]).glob("discarded-*.patch"))) == 1
 
 
@@ -584,5 +584,5 @@ def test_landing_does_not_stall_a_run_that_was_sent_back(w, monkeypatch):
     run = ready_to_land(w)
     flushed(w, run)
     adhoc.revised(runs.load(CARD))
-    assert git(w["tree"], "rev-parse", "HEAD") == tip(w) and len(pings(w)) == 1
+    assert git(w["tree"], "rev-parse", "HEAD") == tip(w) and landed(w, run)
     assert len([c for c in calls(w["board"], "create") if f"review:{CARD}:{tip(w)}" in c]) == 2  # the same key: one card

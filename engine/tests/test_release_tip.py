@@ -191,7 +191,7 @@ def test_a_failure_says_the_branch_holds_more_than_the_release(deploying, not_li
     fail()
     said = ("he deploy failed (production was at the newer c9, which holds other commits too: a roll back does not "
             "revert those)")  # no first letter: the report starts a sentence with it
-    assert said in deploying.told[-1][2]
+    assert said in deploy()["why"]
     deploying.raises.append(core.LaunchError("srt is not on PATH"))
     release.rollbacks()
     assert said in deploying.launches[0]["bug"]

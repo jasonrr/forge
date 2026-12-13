@@ -4,7 +4,6 @@ and acts with the human's own gh login (decisions.human_gh_env). In a repo with 
 
 import contextlib
 import fcntl
-import hashlib
 import json
 import os
 import shlex
@@ -12,7 +11,6 @@ import time
 
 from . import (
     adhoc,
-    cards,
     config,
     core,
     decisions,
@@ -130,21 +128,6 @@ def merge_rule(run, pr_url, head, by="rule"):
 
 
 WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the human's tap decides
-
-
-def notice(run_card, key, title, line):
-    """Tell the human one thing that needs no answer: a small card, completed with the line, as
-    decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
-    Unlike rereview it is for the human too: no status message said this, and the coordinator agent says it in one
-    sentence when it polls. True once the board has the card: a caller that must tell the human tries again on its next pass when it
-    is False."""
-    try:
-        cards.post(cards.TELL_AND_WAKE, run_card, f"notice:{run_card}:{key}", title,
-                   f"{line}\nrun card {run_card}\n{core.PROVENANCE}", line[:200])
-        return True
-    except runs.ERRORS as error:
-        runs.log(f"{run_card} notice {key}: {error}")
-        return False
 
 
 OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card
@@ -804,11 +787,8 @@ def move(repo, rec, change):
 
 def wait_for_ci(repo, rec, change, why):
     """A release by itself that has no CI result yet: the change stays `merged`, so take tries it again on the next
-    pass. A `moving` a crash left is dropped: advance compared, and the branch had not moved. The wait has no end, so
-    once DEPLOY_WAIT is past the human is told, once. That clock is the oldest waiting change's: a newer merge does not
-    start it again. Told before it is saved: the key makes a replay after a crash the same card."""
+    pass. A `moving` a crash left is dropped: advance compared, and the branch had not moved. The wait has no end."""
     now = time.time()
-    change.setdefault("ci_since", now)
     if isinstance(why, NoRun):  # its own clock: an earlier failed read or running CI does not use up the grace
         if now - change.setdefault("run_since", now) > why.limit:
             refuse(repo, rec, change, str(why))
@@ -816,13 +796,6 @@ def wait_for_ci(repo, rec, change, why):
     else:
         change.pop("run_since", None)
     rec["moving"] = None
-    first = min((c for c in rec["changes"] if c["state"] == "merged" and c.get("ci_since")),
-                key=lambda c: c["ci_since"], default=change)
-    if now - first["ci_since"] > DEPLOY_WAIT and not first.get("ci_told"):
-        tell_about(repo, rec, first, f"ci-waits:{first['sha']}", "release waits for CI",
-                   f"⚠️ {rec['branch']} is not released yet: {why}. It has waited for more than {DEPLOY_WAIT // 60} "
-                   "minutes. Muster looks again about once a minute, and releases it by itself when CI passes.")
-        first["ci_told"] = True
     save(rec)
 
 
@@ -1096,39 +1069,10 @@ def made_by(repo, rec, going, gained):
     return [c["sha"] for c in gained if c["sha"] in mine or c["sha"] not in known and linked(c["sha"])]
 
 
-def untold():
-    return config.data_dir() / "release" / "untold"
-
-
-def tell(run_card, key, title, line):
-    """A notice that must reach the human though nothing will ask for it again (a merge the rule made: its request is
-    done). Saved to release/untold/ before it is sent and removed once the board takes it, so the retell pass sends a
-    notice the board did not take; the key makes that a retry of the same card. Never raises."""
-    path = untold() / f"{hashlib.sha256(f'{run_card}:{key}'.encode()).hexdigest()[:16]}.json"
-    try:
-        core.save_json(path, {"run_card": run_card, "key": key, "title": title, "line": line})
-    except OSError as caught:
-        runs.log(f"{run_card} notice {key}: not kept for a retry: {caught!r}")
-    if notice(run_card, key, title, line):
-        path.unlink(missing_ok=True)
-
-
-def retell():
-    """Send again each notice tell kept because the board did not take it."""
-    for path in sorted(untold().glob("*.json")):
-        try:
-            entry = json.loads(path.read_text())
-            if notice(entry["run_card"], entry["key"], entry["title"], entry["line"]):
-                path.unlink(missing_ok=True)
-        except (OSError, ValueError, KeyError, TypeError) as caught:
-            runs.log(f"release retell {path.name}: {caught!r}")
-
-
 def judged(req):
     """A request that waits for its checks, judged again: (request, True) once the rule answers it, else (request,
-    False). When the rule no longer holds, or it still waits after WAIT_MAX, the human's tap decides: the card says so
-    and `untold` marks the notice still to send. A rule that cannot be read is unknown, never yes: it waits, as checks
-    do, until WAIT_MAX."""
+    False). When the rule no longer holds, or it still waits after WAIT_MAX, the human's tap decides, and the request
+    says so. A rule that cannot be read is unknown, never yes: it waits, as checks do, until WAIT_MAX."""
     error, by = None, (req["rule"] or {}).get("by", "rule")  # a rewaited orchestrator merge stays the orchestrator's
     try:
         word, why = merge_rule(decisions.run_of(req["run_card"]), req["pr"], req["head"], by=by)
@@ -1144,7 +1088,7 @@ def judged(req):
     elif word is None:
         why = "this repo no longer merges by itself"
     rule = {"state": "ask", "why": why}
-    return decisions.update(req["id"], rule=rule, questions=decisions.reruled(req, rule), untold=True), False
+    return decisions.update(req["id"], rule=rule, questions=decisions.reruled(req, rule)), False
 
 
 def merges():
@@ -1160,11 +1104,6 @@ def merges():
         try:
             if req["status"] == "open" and req["rule"]["state"] == "wait":
                 req, ruled = judged(req)
-            if req["status"] == "open" and req.get("untold") and notice(  # until the board takes it
-                    req["run_card"], f"rule:{req['head']}", f"{decisions.short(req['run'])}: needs your tap",
-                    f"⚠️ {progress.pr_name(req['pr'])} was not merged by itself: {req['rule']['why']}. It waits for "
-                    "your tap."):
-                decisions.update(rid, untold=False)
             if req["status"] == "answered" and ruled:
                 decisions.execute(rid, f"cli:{os.getpid()}")
             elif req["status"] == "executing" and (req.get("unconfirmed") or ruled and not inbox.running(
@@ -1295,18 +1234,11 @@ def cards_of(rec):
     return cards, max(cards, key=lambda c: c["merged_at"] or "", default=None)
 
 
-def tell_about(repo, rec, change, key, what, line):
-    if change is not None:
-        title = decisions.short({"title": change["title"], "repo": repo, "card": change["card"]})
-        tell(change["card"], key, f"{title}: {what}", line)
-
-
 def settle(repo, rec, state):
-    """The deploy ended well: `live` (its check passed) or `released` (the repo names no check). One save, then one
-    notice keyed by the commit, so a replay tells once. Every change not live or still deploying that was merged
-    before what it carried ends the same way (live, or released): the branch now holds it, unless the branch also
-    holds a merged revert of it: that one reads rolled back. A roll back's cards read rolled back, and move no other
-    change."""
+    """The deploy ended well: `live` (its check passed) or `released` (the repo names no check). One save. Every
+    change not live or still deploying that was merged before what it carried ends the same way (live, or released):
+    the branch now holds it, unless the branch also holds a merged revert of it: that one reads rolled back. A roll
+    back's cards read rolled back, and move no other change."""
     d, now = rec["deploy"], time.time()
     cards, newest = cards_of(rec)
     undone = held_reverts(repo, rec)
@@ -1327,24 +1259,6 @@ def settle(repo, rec, state):
         rec["live"] = installed(d)
     d["state"] = state
     save(rec)
-    if newest is None:
-        return
-    branch, pr = deployed_to(rec), f"PR #{newest['number']} {newest['title']}"
-    when = f"{'merged' if branch == rec['base'] else f'released to {branch}'} {progress.hm(d['moved_at'])}"
-    others = len(cards) - 1
-    ran = "the deploy passed" if d["run"] else "no deploy run was found"  # a branch no workflow runs on says nothing
-    if d["rollback"]:
-        line = (f"↩️ Rolled back · {pr} · the revert is live on {branch} · checked {progress.hm(now)}" if state == "live"
-                else f"↩️ Rolled back · {pr} · the revert is released to {branch} · {ran} · not checked live")
-        what = "rolled back"
-    elif state == "live":
-        line = f"✅ Live · {pr} · {when} · checked {progress.hm(now)}" + (
-            f" · with {others} other change{'s' * (others != 1)}" if others else "")
-        what = "live"
-    else:
-        line = f"✅ {pr} · {when} · {ran} · not checked live"
-        what = "released"
-    tell_about(repo, rec, newest, f"{state}:{d['sha']}", what, line)
 
 
 def held_reverts(repo, rec):
@@ -1357,22 +1271,17 @@ def held_reverts(repo, rec):
 
 
 def failed(repo, rec, what, run=None):
-    """The deploy did not go live. Its cards read not live (a roll back's stay as they are), one save, one notice keyed
-    by the commit. Nothing else: tasks 7 and 8 act on a `failed` deploy in their own pass, which resumes after a
-    crash."""
+    """The deploy did not go live. Its cards read not live (a roll back's stay as they are), one save. Nothing
+    else: tasks 7 and 8 act on a `failed` deploy in their own pass, which resumes after a crash."""
     d = rec["deploy"]
     if installed(d) != d["sha"]:  # said wherever `why` is: to the human, the debugger and in the revert
         what += (f" ({deployed_to(rec)} was at the newer {installed(d)[:7]}, which holds other commits too: a roll back "
                  "does not revert those)")
     d.update(state="failed", why=what, failed_at=time.time(), failed_run=run)
-    cards, newest = cards_of(rec)
     if not d["rollback"]:
-        for c in cards:
+        for c in cards_of(rec)[0]:
             c["state"] = "not-live"
     save(rec)
-    if newest is not None:
-        tell_about(repo, rec, newest, f"failed:{d['sha']}", "not live",
-                   f"⚠️ Not live · PR #{newest['number']} {newest['title']} · {what}. Nothing was rolled back.")
 
 
 SETTLED = ("left", "fixing", "stuck")  # a failed deploy tasks 7 and 8 finished with: its not-live line is final
@@ -1676,14 +1585,11 @@ def busy(rec):
 
 
 def stuck(repo, rec, why):
-    """The roll back stopped and code does no more: one save, one notice keyed by the commit."""
+    """The roll back stopped and code does no more: one save."""
     d = rec["deploy"]
     d["revert"] = {**(d.get("revert") or {}), "why": why}
     d["state"] = "stuck"
     save(rec)
-    _, newest = cards_of(rec)
-    tell_about(repo, rec, newest, f"stuck:{d['sha']}", "roll back stopped",
-               f"⚠️ {why}. {deployed_to(rec)} is as the failed release left it. Nothing more is done by itself.")
 
 
 def git_in(folder, *args):
@@ -1927,7 +1833,7 @@ def rollbacks():
             runs.log(f"release rollbacks {repo}: {caught!r}")
 
 
-PASSES = [merges, retell]  # tasks 4 to 8 add theirs
+PASSES = [merges]  # tasks 4 to 8 add theirs
 PASSES.append(releases)
 PASSES.append(deploys)
 PASSES.insert(PASSES.index(deploys), rollbacks)

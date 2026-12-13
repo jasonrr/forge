@@ -1122,8 +1122,6 @@ def _merge(req, boot):
                     "merged", merging(req["run_card"]))
             if draft_ok:
                 complete_skipped(req)
-            if by_rule:
-                ruled_notice(req, head)
             return
     if not read:  # it may have merged: unread is not "not merged". The pass reads it back (unconfirmed)
         unconfirmed(req)
@@ -1216,19 +1214,6 @@ def retap(req):
     buttons and its "needs your tap" paragraph, as rewait's follows for a card that waits."""
     back(req, "Not merged yet: GitHub is still working out whether this pull request can merge. The same card "
               "follows: tap it again in a moment", fresh_request(req, (req.get("rule") or {}).get("why")), "stale")
-
-
-def ruled_notice(req, head):
-    """The one notice of a merge the repo's rule made. release.tell keys it by head, so a replay tells once, and keeps
-    it until the board takes it: the request is done, so no later pass would find it to tell again."""
-    from . import release  # lazy: release imports decisions
-
-    why = ("the run's orchestrator chose to merge it, the reviewer found nothing to fix and checks passed"
-           if (req.get("answer") or {}).get("by") == "orchestrator" else
-           f"the reviewer found nothing to fix, checks passed, {who()} recommended merging and the change stays "
-           "inside the listed paths")
-    release.tell(req["run_card"], f"merged:{head}", f"{short(req['run'])}: merged by itself",
-                 f"✅ Merged by itself · {progress.pr_name(req['pr'])} · {why}")
 
 
 def merged(req, kind, text, head):
@@ -1501,8 +1486,6 @@ def _recover(req):
                     merging(req["run_card"]))
             if skipped_pipeline(req["run_card"]):
                 complete_skipped(req)
-            if by_rule:
-                ruled_notice(req, head)
             return
         if pr and pr.get("state") == "OPEN" and pr.get("autoMergeRequest"):  # queued on GitHub, as _merge reads it
             transition(rid, ("executing",), "done", outcome=QUEUED)

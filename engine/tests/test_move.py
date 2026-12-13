@@ -262,15 +262,13 @@ def test_resend_reports_and_resends_a_once_effect_cut_off_before_any_finish(run)
 
 
 def test_a_cleared_problem_is_told_again(run):
-    def told():
-        return [c for c in run["calls"] if c[4:5] == ["create"] and "problem:refused:x" in c]
     states.problem(CARD, "refused", "x")
     states.problem(CARD, "refused", "x")
-    assert len(problems("refused")) == 1 and len(told()) == 1
+    assert len(problems("refused")) == 1 and "problem:refused:x" in states.told(CARD)
     states.clear(CARD, "refused")
     assert "problem:refused:x" not in states.told(CARD)
     states.problem(CARD, "refused", "x")
-    assert len(problems("refused")) == 1 and len(told()) == 2
+    assert len(problems("refused")) == 1 and "problem:refused:x" in states.told(CARD)
 
 
 PENDING = {"to": "working", "args": {}, "n": 1, "effects": ["checked_step"], "done": [], "tries": 0, "error": None}

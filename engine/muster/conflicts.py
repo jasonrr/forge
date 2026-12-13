@@ -10,7 +10,6 @@ from pathlib import Path
 
 from . import (
     adhoc,
-    cards,
     config,
     core,
     decisions,
@@ -211,14 +210,6 @@ def land(run, state):
     except core.LaunchError as error:  # the finished run's lock is busy: the next flush lands again, an up-to-date push
         runs.log(f"{run['card']} conflicts: no review card yet: {error}")
         return
-    # The review card is for the coordinator agent. This one is for the human, who may have no agent there.
-    pr = progress.pr_name(lands["pr"])
-    cards.post(
-        cards.TELL, lands["card"], f"landed:{lands['card']}:{state['merge']}",
-        f"{decisions.short(finished)}: {pr} can merge again",
-        f"Merge conflicts resolved. run card {lands['card']} | {lands['pr']}\n{core.PROVENANCE}",
-        f"✅ {pr} can merge again: its conflicts with {run['base']} are resolved. Read the new version before you merge "
-        f"it. {lands['pr']}")
     end(run, state, landed=True)
 
 
