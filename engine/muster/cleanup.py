@@ -505,6 +505,8 @@ def owner_free(run_card):
                 continue  # advisory: nothing waits on an untapped design review (stale_requests ends it)
             if req.get("kind") == "cleanup":
                 continue  # cleanup's own question: it ends with its warning (end_warning)
+            if req.get("kind") == decisions.WAIT:
+                continue  # a wait asks no question: its card held no workspace either
             if req.get("run_card") == run_card and req.get("status") in decisions.OPEN:
                 raise NotReady(f"decision request {req.get('id') or path.stem} is {req.get('status')}")
         if runs.owned(run_card):
@@ -982,7 +984,7 @@ def retired(run_card, reason, comment):
     if mark_retired(run_card, reason):  # run.json "retired" is the once-only mark: the card's comments are not read
         core.kanban("comment", run_card, comment)
     pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
-    if states.move(run_card, "gone", {"status": "archived"}, ["set_card"]) is False:  # any > gone; no stored state: set_card alone
+    if states.move(run_card, "gone", {"status": "archived"}, ["set_card", "close_wait"]) is False:  # any > gone; no stored state: the effects alone
         raise core.CommandError(f"run {run_card}: the archive is not finished; the next pass tries again")
     mark_retired(run_card, reason, archived=True)
 

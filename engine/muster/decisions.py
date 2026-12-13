@@ -27,6 +27,11 @@ OPEN = ("open", "answered", "executing")
 # only its evidence: delivered is not done, so nothing says the agent "is revising".
 ANSWER_SENT = "Answer sent to the builder"  # a question the pane's hook answered (bridge.deliver)
 TERMINAL = ("done", "failed", "stale")
+WAIT = "wait"  # the kind of a wait: the agent of a run waits for a person (events.open_wait makes it, close_wait ends it)
+# What opened a wait, its "opened": the agent asked (a hook's notification), the multiplexer shows its pane blocked, a
+# revision stopped, a role wrote a blocked note, an agent is idle and not finished, a pipeline's step asks, the Build
+# question ended unsettled, a conflict run cannot start or land.
+OPENED = ("asked", "pane", "stalled", "note", "idle", "step", "build", "conflicts")
 
 
 def root():
@@ -161,15 +166,33 @@ def note(rid, step, result):
         save(req)
 
 
-def read_all(archive):
-    """Every readable request in decisions/ (or archive/); a file that does not parse is logged and skipped."""
+def read_all(archive, waits=False):
+    """Every readable request in decisions/ (or archive/); a file that does not parse is logged and skipped. Not a wait
+    (kind "wait") unless waits: a wait asks no question, so no list, count or channel of requests shows it. wait() and
+    waits() read the open ones."""
     out = []
     for path in sorted((root() / "archive" if archive else root()).glob("*.json")):
         try:
-            out.append(json.loads(path.read_text()))
+            req = json.loads(path.read_text())
         except (OSError, ValueError) as error:
             core.log("decisions", f"{path.name}: unreadable, skipped: {error}")
+            continue
+        if waits or not (isinstance(req, dict) and req.get("kind") == WAIT):
+            out.append(req)
     return out
+
+
+def waits():
+    """Every open wait, oldest first. A wait holds "run_card", "opened" (a word of OPENED), "detail" (the text for the
+    person), "key", "title", "ask" (the agent's questions, or None) and "card" (the id of its wait card, a copy on the
+    board, or None while none is posted)."""
+    return sorted((r for r in read_all(False, waits=True) if isinstance(r, dict) and r.get("kind") == WAIT
+                   and r.get("status") == "open"), key=lambda r: r.get("created_at", 0))
+
+
+def wait(run_card):
+    """The run's open wait, or None. A run has one at most (events.open_wait)."""
+    return next((r for r in waits() if r.get("run_card") == run_card), None)
 
 
 def open_requests(orchestrated=False):

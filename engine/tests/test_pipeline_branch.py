@@ -244,9 +244,9 @@ def test_a_long_failure_line_does_not_cut_off_the_path_of_the_whole_output(br, m
     """The reason is capped again on its way to the question and the wait card: the cap must spare the path."""
     details, real = [], events.open_wait
 
-    def wait(git_dir, link, detail, *a, **kw):
+    def wait(link, detail, *a, **kw):
         details.append(detail)
-        return real(git_dir, link, detail, *a, **kw)
+        return real(link, detail, *a, **kw)
     monkeypatch.setattr(events, "open_wait", wait)
     built(br)
     reviewed(br, ["p1"], [])

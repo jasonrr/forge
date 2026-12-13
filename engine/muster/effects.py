@@ -161,26 +161,26 @@ def merge_request(card, args, n):
 
 @effect("checked")
 def open_wait(card, args, n):
-    """A wait card, as events.open_wait opens one (its marker, claimed by exclusive create, is the check): "detail",
-    "key" (default <card>:pipeline:<the steps record's request>), "ask" (the agent's questions), "proposal" and
-    "bridged". A wait card that fails to open is logged: the request stands, and the pipeline's page opens it at the
-    next flush."""
+    """The run's wait, as events.open_wait makes one: "detail", "key" (default <card>:pipeline:<the steps record's
+    request>), "opened" (what opened it, a word of decisions.OPENED; default "step"), "ask" (the agent's questions) and
+    "bridged". A wait card that fails to post is logged: the wait stands (events.moved checks that it does), and the
+    next open of the run finishes its card."""
     from . import adhoc, events, pipeline, runs  # lazy: see the module docstring
 
     key = args.get("key") or f"{card}:pipeline:{pipeline.load(card)['request']}"
     try:
-        events.open_wait(runs.run_dir(card), adhoc.as_link(runs.load(card)), detail=args.get("detail"), key=key,
-                         ask=args.get("ask"), proposal=args.get("proposal"), bridged=bool(args.get("bridged")))
+        events.open_wait(adhoc.as_link(runs.load(card)), detail=args.get("detail"), key=key,
+                         opened=args.get("opened") or "step", ask=args.get("ask"), bridged=bool(args.get("bridged")))
     except runs.ERRORS as error:
-        runs.log(f"{card} move {n}: no wait card: {error}")
+        runs.log(f"{card} move {n}: the wait card is not posted: {error}")
 
 
 @effect("checked")
 def close_wait(card, args, n):
-    """Archive the wait card in the run's marker, when there is one."""
-    from . import events, runs  # lazy: see the module docstring
+    """End the run's open wait, when it has one."""
+    from . import events  # lazy: see the module docstring
 
-    events.close_wait(runs.run_dir(card), args.get("event") or "move")
+    events.close_wait(card, args.get("event") or "move")
 
 
 @effect("checked")

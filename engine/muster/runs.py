@@ -300,7 +300,7 @@ def multiplexer_block(card, directory, agent, flagged, flag):
         flag(True)  # first: a crash before the enqueue leaves no card, and a positive reading clears the key
         reason = agent.get("reason") and core.display(adhoc.said(agent["reason"])).rstrip(".")
         enqueue(card, "notification", f"The agent is blocked: {reason}." if reason
-                else "The agent is waiting on a dialog.")
+                else "The agent is waiting on a dialog.", opened="pane")
     elif status == "blocked" and not wait:
         flag("seen")
     elif flagged:

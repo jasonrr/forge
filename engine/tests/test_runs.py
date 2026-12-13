@@ -339,10 +339,10 @@ def test_session_end_without_a_pr_blocks_the_run_card_once_and_clear_does_nothin
     assert block_text(board, CARD) == ("The agent's session ended without a finished pull request: there is no open pull request yet.")
 
 
-def test_an_empty_wait_marker_left_by_a_killed_hook_does_not_swallow_the_next_wait(board, run1, monkeypatch):
-    (run1 / "muster-wait").write_text("")  # claimed, then killed before the card id was recorded
+def test_a_wait_left_without_its_card_by_a_killed_hook_gets_it_with_the_next_wait(board, run1, monkeypatch):
+    stored.wait(CARD)  # made, then killed before its card was posted
     told(monkeypatch, "notification", message="Claude needs your permission")
-    assert board["cards"]["t_wait1"] == "blocked" and (run1 / "muster-wait").read_text() == "t_wait1"
+    assert board["cards"]["t_wait1"] == "blocked" and decisions.wait(CARD)["card"] == "t_wait1"
 
 
 def test_the_hook_never_raises_or_prints(board, run1, monkeypatch, capsys):
@@ -474,7 +474,7 @@ def test_nothing_is_enqueued_when_there_is_nothing_to_catch(board, run1, setup):
     if setup == "working":
         board["agent"] = "working"
     elif setup == "open-wait":
-        (run1 / "muster-wait").write_text("t_wait9")
+        stored.wait(CARD, copy="t_wait9")
         stored.put(CARD, "asking")
     elif setup == "herdr-down":
         board["agent"] = "herdr-down"
@@ -1265,7 +1265,7 @@ def test_the_multiplexers_reason_is_one_capped_displayed_line_without_a_doubled_
 
 
 def test_a_block_a_hook_reported_is_not_reported_twice_nor_closed_by_the_multiplexer_check(board, run1):
-    (run1 / core.WAIT_KIND).write_text("t_wait9")
+    stored.wait(CARD, copy="t_wait9")
     board["cards"]["t_wait9"] = "blocked"
     stored.put(CARD, "asking")
     board["agent"] = "blocked"
@@ -1626,7 +1626,7 @@ def test_a_prompt_file_after_a_walled_roles_own_wait_card_closes_it(board, kind)
     d = walled_run(kind)
     board["cards"].update(t_walled="ready", t_wait1="blocked")
     stored.put("t_walled", "asking")
-    (d / core.WAIT_KIND).write_text("t_wait1")
+    stored.wait("t_walled", copy="t_wait1")
     event_file(d, 1, "prompt", {"hook_event_name": "UserPromptSubmit", "prompt": "I logged in, go on"})
     events.drain(d)
     runs.drain("t_walled")  # a role's events are saved by the hook and delivered by the flush

@@ -719,8 +719,8 @@ def blocked_behind(p, tmp_path, monkeypatch):
 
     sent_back_run(p, tmp_path)
     card = p["card"]
-    events.open_wait(runs.run_dir(card), adhoc.as_link(run(p)), "Muster is stuck on the merge conflicts of x.",
-                     f"{card}:conflicts:x")  # as conflicts.tell opens it: no move
+    events.open_wait(adhoc.as_link(run(p)), "Muster is stuck on the merge conflicts of x.",
+                     f"{card}:conflicts:x", "conflicts")  # as conflicts.tell opens it: no move
     other = runs.wait_card(runs.run_dir(card))
     (Path(run(p)["worktree"]) / "BLOCKED.md").write_text("I cannot edit the pull request body\n")
     stop_hook(p, monkeypatch)

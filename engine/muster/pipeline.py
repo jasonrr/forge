@@ -2013,8 +2013,8 @@ def page(run, state):
         if decisions.load(state["request"]).get("holder"):
             return  # the orchestrator holds it
     try:  # bridged: when muster's gateway shows the question itself, the wait card pings no one a second time
-        events.open_wait(runs.run_dir(card), adhoc.as_link(run), wait_detail(run, state),
-                         f"{card}:pipeline:{state['request']}", bridged=True)
+        events.open_wait(adhoc.as_link(run), wait_detail(run, state), f"{card}:pipeline:{state['request']}", "step",
+                         bridged=True)
     except runs.ERRORS as error:  # the request is saved and stands
         runs.log(f"{card} pipeline: no wait card: {error}")
 
@@ -2639,7 +2639,7 @@ def build_finish(run, state):
     close_orchestrator(run, state)
     args, names = adhoc.completion({"url": state["pr"], "state": "MERGED" if out["merged"] else "OPEN"})
     if why and out["ask"]:  # a wait card that fails to open is logged: the comment and the coordinator's review stand
-        args.update(detail=orchestrator.lines(why, ans), key=f"{card}:pipeline:build")
+        args.update(detail=orchestrator.lines(why, ans), key=f"{card}:pipeline:build", opened="build")
         names.append("open_wait")
     to, stored = "finished", (states.stored(card) or {}).get("name")
     if stored == "merging":  # its own agent chose to merge: merged, or handed back

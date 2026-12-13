@@ -142,3 +142,16 @@ def test_the_blocked_list_and_the_activation_come_from_records():
 def test_the_open_cards_are_carried_once():
     assert has("cards", "carry", "CARRIED") == ["carry", "CARRIED"]
     assert "cards.carry()" in source("runs", "flush")
+
+
+def test_a_wait_is_a_request():
+    from muster import events
+
+    assert has("decisions", "WAIT", "OPENED", "wait", "waits") == ["WAIT", "OPENED", "wait", "waits"]
+    assert list(inspect.signature(events.open_wait).parameters) == ["link", "detail", "key", "opened", "ask", "bridged"]
+    assert list(inspect.signature(events.close_wait).parameters) == ["run_card", "event"]
+    assert has("events", "STALE_CLAIM") == [] and has("events", "copy_wait") == ["copy_wait"]
+    assert "decisions.wait(card)" in source("events", "moved") and "wait_card" not in source("events", "moved")
+    assert "O_EXCL" not in source("events", "open_wait")  # no claim by a file: the request is the claim
+    assert "decisions.WAIT" in source("inbox", "answer") and "decisions.WAIT" in source("cleanup", "owner_free")
+    assert '"close_wait"' in source("cleanup", "retired")

@@ -14,6 +14,7 @@ import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
 import muster.events as events
+import muster.inbox as inbox
 import muster.runs as runs
 from tests import stored
 
@@ -29,7 +30,7 @@ def board(tmp_path, monkeypatch):
     git_dir.mkdir()
     (git_dir / core.CARD_FILE).write_text(json.dumps(LINKS))
     state = {"cards": {"t_abc123": "ready"}, "blocks": {}, "keys": {}, "calls": [], "flaky": 0, "git_dir": git_dir,
-             "fail": {}, "mode": "notify+wake", "modes": {}, "on_create": None, "comments": {}, "bodies": {}}
+             "fail": {}, "mode": "notify+wake", "modes": {}, "comments": {}, "bodies": {}}
 
     def fake_run(argv, timeout=300):
         state["calls"].append(argv)
@@ -49,9 +50,6 @@ def board(tmp_path, monkeypatch):
             state["fail"][verb] -= 1
             raise core.CommandError(f"hermes kanban --board: exit 1\n{verb} failed")
         if verb == "create":
-            if state["on_create"]:
-                state["on_create"], nested = None, state["on_create"]
-                nested()
             key = argv[argv.index("--idempotency-key") + 1]
             card = state["keys"].setdefault(key, f"t_wait{len(state['keys']) + 1}")
             cards.setdefault(card, "ready")
@@ -92,11 +90,13 @@ def ns(event):
 
 def wait(event, message="Claude is waiting for your input"):
     """What a delivery of a notification or a prompt does: open_wait or close_wait, tried twice, a failure logged."""
-    git_dir, _ = events.context("/wt")
     key = f"t_abc123:wait:{time.time_ns()}"
     for attempt in range(2):
         try:
-            events.open_wait(git_dir, RUN, message, key) if event == "notification" else events.close_wait(git_dir, event)
+            if event == "notification":
+                events.open_wait(RUN, message, key, "asked")
+            else:
+                events.close_wait("t_abc123", event)
             return 0
         except core.CommandError as error:
             if attempt:
@@ -161,7 +161,7 @@ def test_an_unreadable_links_file_is_logged_and_never_fails_the_agent(board, mon
 def test_a_wait_card_whose_subscribe_failed_is_recorded_and_finished_by_the_next_wait(board, monkeypatch):
     board["fail"]["notify-subscribe"] = 2  # both attempts of this hook
     assert wait("notification") == 0
-    assert (board["git_dir"] / core.WAIT_KIND).read_text() == "t_wait1"  # recorded, not leaked
+    assert decisions.wait("t_abc123")["card"] == "t_wait1"  # recorded, not leaked
     assert board["cards"]["t_wait1"] == "ready"
     assert wait("notification") == 0
     assert verbs(board).count("create") == 1
@@ -174,7 +174,7 @@ def test_a_wait_card_whose_block_failed_is_archived_when_the_agent_resumes(board
     assert board["cards"]["t_wait1"] == "ready"
     assert wait("prompt") == 0
     assert board["cards"]["t_wait1"] == "archived"
-    assert not (board["git_dir"] / core.WAIT_KIND).exists()
+    assert decisions.wait("t_abc123") is None
 
 
 def test_a_block_the_board_ignored_is_read_back_and_logged_not_taken_for_done(board, monkeypatch):
@@ -191,19 +191,10 @@ def test_an_archive_the_board_ignored_is_read_back_and_keeps_the_wait_open_for_a
     monkeypatch.setattr(core, "run", lambda argv, timeout=300: "" if argv[4:5] == ["archive"] else real(argv, timeout=timeout))
     assert wait("prompt") == 0
     assert "card t_wait1 read back blocked, wanted archived" in events.log_path().read_text()
-    assert (board["git_dir"] / core.WAIT_KIND).read_text() == "t_wait1"  # still recorded: the next prompt closes it
+    assert decisions.wait("t_abc123")["card"] == "t_wait1"  # still recorded: the next prompt closes it
     monkeypatch.setattr(core, "run", real)
     wait("prompt")
-    assert board["cards"]["t_wait1"] == "archived" and not (board["git_dir"] / core.WAIT_KIND).exists()
-
-
-def test_two_racing_notifications_open_one_wait_card(board, monkeypatch):
-    # The second hook runs while the first is inside `create`: the marker must already be claimed.
-    board["on_create"] = lambda: wait("notification")
-    assert wait("notification") == 0
-    assert verbs(board).count("create") == 1
-    assert board["cards"]["t_wait1"] == "blocked"
-    assert (board["git_dir"] / core.WAIT_KIND).read_text() == "t_wait1"
+    assert board["cards"]["t_wait1"] == "archived" and decisions.wait("t_abc123") is None
 
 
 def test_a_question_after_done_still_pages(board, monkeypatch):
@@ -220,7 +211,7 @@ def test_no_wait_card_once_the_run_card_is_archived(board, monkeypatch):
     stored.put("t_abc123", "gone")
     assert wait("notification") == 0
     assert verbs(board) == []
-    assert not (board["git_dir"] / core.WAIT_KIND).exists()
+    assert decisions.wait("t_abc123") is None
 
 
 def test_a_wait_opens_while_the_run_card_is_blocked(board, monkeypatch):
@@ -233,7 +224,7 @@ def test_a_wait_opens_while_the_run_card_is_blocked(board, monkeypatch):
 def test_a_run_link_without_an_issue_names_its_branch(board):
     """the run hooks reuse open_wait for an ad-hoc run, which has a branch and no issue."""
     run = {k: v for k, v in LINKS.items() if k != "issue"} | {"branch": "fix/x", "provenance": "Made by test"}
-    events.open_wait(board["git_dir"], run, "why", "t_abc123:wait:1")
+    events.open_wait(run, "why", "t_abc123:wait:1", "asked")
     create = next(c for c in board["calls"] if c[4:5] == ["create"])
     body = create[create.index("--body") + 1]
     assert "| branch fix/x |" in body and body.endswith("\nMade by test") and "issues/" not in body
@@ -242,8 +233,99 @@ def test_a_run_link_without_an_issue_names_its_branch(board):
 
 def test_a_wait_card_takes_the_human_title_from_its_links(board):
     """The gateway's ping leads with this title; links files from before "title" fall back (tests above)."""
-    events.open_wait(board["git_dir"], RUN | {"title": "Series research"}, "Which repo?", "t_abc123:wait:1")
+    events.open_wait(RUN | {"title": "Series research"}, "Which repo?", "t_abc123:wait:1", "asked")
     assert next(c for c in board["calls"] if c[4:5] == ["create"])[-1] == "Series research"
+
+
+# --- a wait is a request of kind "wait" ---
+
+def ask(opened="asked", key="t_abc123:wait:1"):
+    return events.open_wait(RUN, "Why?", key, opened)
+
+
+def test_open_wait_makes_one_request_that_says_what_opened_it(board):
+    ask()
+    wait = decisions.wait("t_abc123")
+    assert {k: wait[k] for k in ("kind", "status", "opened", "detail", "key", "card")} == {
+        "kind": "wait", "status": "open", "opened": "asked", "detail": "Why?", "key": "t_abc123:wait:1", "card": "t_wait1"}
+    assert board["cards"]["t_wait1"] == "blocked"
+
+
+def test_a_second_open_while_one_is_open_makes_no_second_wait(board):
+    ask()
+    ask("idle", "t_abc123:wait:2")
+    assert len(decisions.waits()) == 1 and decisions.wait("t_abc123")["opened"] == "asked"
+    assert board["cards"] == {"t_abc123": "ready", "t_wait1": "blocked"}
+
+
+def test_a_board_that_fails_keeps_the_wait_and_the_next_open_finishes_its_card(board):
+    board["fail"]["create"] = 1
+    with pytest.raises(core.CommandError):
+        ask()
+    assert decisions.wait("t_abc123")["card"] is None
+    ask()
+    assert len(decisions.waits()) == 1 and board["cards"][decisions.wait("t_abc123")["card"]] == "blocked"
+
+
+def test_a_block_that_fails_keeps_the_wait_and_the_next_open_blocks_its_card(board):
+    board["fail"]["block"] = 1
+    with pytest.raises(core.CommandError):
+        ask()
+    assert board["cards"][decisions.wait("t_abc123")["card"]] == "ready"
+    ask()
+    assert len(decisions.waits()) == 1 and board["cards"]["t_wait1"] == "blocked" and board["blocks"] == {"t_wait1": 1}
+
+
+def test_close_wait_ends_the_request_and_archives_its_card(board):
+    ask()
+    rid = decisions.wait("t_abc123")["id"]
+    events.close_wait("t_abc123", "prompt")
+    assert decisions.wait("t_abc123") is None and board["cards"]["t_wait1"] == "archived"
+    assert decisions.load(rid)["status"] == "done" and decisions.load(rid)["outcome"] == "prompt"
+    before = len(board["calls"])
+    assert events.close_wait("t_abc123", "prompt").endswith("no wait open") and len(board["calls"]) == before
+
+
+def test_a_card_that_does_not_archive_keeps_the_wait_open(board):
+    ask()
+    board["fail"]["archive"] = 1
+    with pytest.raises(core.CommandError):
+        events.close_wait("t_abc123", "prompt")
+    assert decisions.wait("t_abc123")["status"] == "open"
+    events.close_wait("t_abc123", "prompt")
+    assert decisions.wait("t_abc123") is None and board["cards"]["t_wait1"] == "archived"
+
+
+def test_a_run_that_is_gone_gets_no_wait(board):
+    stored.put("t_abc123", "gone")
+    ask()
+    assert decisions.waits() == [] and "create" not in verbs(board)
+
+
+def test_open_wait_refuses_a_word_that_is_no_opener(board):
+    with pytest.raises(ValueError):
+        ask("other")
+    assert decisions.waits() == [] and verbs(board) == []
+
+
+def test_a_wait_is_in_no_list_of_requests(board):
+    ask()
+    assert decisions.open_requests(orchestrated=True) == [] and decisions.for_run_card("t_abc123") == []
+    assert inbox.requests() == []
+    assert [r["kind"] for r in decisions.read_all(False, waits=True)] == ["wait"]
+
+
+def test_a_wait_with_no_card_keeps_its_event_queued(board):
+    """events.moved raises, so runs.drain keeps the saved event until the wait has its card."""
+    def moved():
+        events.moved("t_abc123", ("working",), "asking",
+                     {"detail": "Why?", "key": "t_abc123:wait:1", "opened": "asked"}, ["open_wait"])
+    board["fail"]["create"] = 1
+    with pytest.raises(core.CommandError, match="no wait card opened"):
+        moved()
+    assert decisions.wait("t_abc123")["card"] is None
+    moved()
+    assert board["cards"][decisions.wait("t_abc123")["card"]] == "blocked"
 
 
 def test_hook_with_card_delegates_to_runs(monkeypatch):
@@ -251,17 +333,6 @@ def test_hook_with_card_delegates_to_runs(monkeypatch):
     monkeypatch.setattr(adhoc, "hook", lambda args: seen.append(args.card) or 0)
     assert events.hook(argparse.Namespace(event="stop", url=None, card="t_run1")) == 0
     assert seen == ["t_run1"]
-
-
-def test_a_stale_empty_wait_marker_is_replaced_and_a_fresh_one_is_left(board, monkeypatch):
-    marker = board["git_dir"] / core.WAIT_KIND
-    marker.write_text("")
-    assert wait("notification") == 0
-    assert verbs(board) == []  # fresh: another hook is mid-create
-    old = time.time() - 121
-    os.utime(marker, (old, old))
-    assert wait("notification") == 0
-    assert board["cards"]["t_wait1"] == "blocked" and marker.read_text() == "t_wait1"
 
 
 QUESTION = {"question": "Approve this design, as described above?", "header": "Approval", "multiSelect": False,
@@ -312,7 +383,7 @@ def hermes_gateway(monkeypatch):
 
 def bridge_ready(board, directory=None, gateway_up=True, hook_key="PermissionRequest"):
     """Everything wake mode needs: the pane's settings carry the hook, Hermes reports its gateway up."""
-    settings = (directory or board["git_dir"]) / "settings.json"
+    settings = (directory or runs.run_dir("t_abc123")) / "settings.json"
     settings.parent.mkdir(parents=True, exist_ok=True)
     settings.write_text(json.dumps({"hooks": {hook_key: []}}))
     GATEWAY["up"] = gateway_up
@@ -325,13 +396,13 @@ def wait_mode(board):
 
 def test_a_bridged_wait_with_everything_in_place_takes_no_subscription(board):
     bridge_ready(board)
-    events.open_wait(board["git_dir"], RUN, "why", "k1", bridged=True)
+    events.open_wait(RUN, "why", "k1", "asked", bridged=True)
     assert wait_mode(board) == "none"
 
 
 def test_an_ask_is_paged_by_muster_without_the_bridged_flag(board):
     bridge_ready(board)
-    events.open_wait(board["git_dir"], RUN, "why", "k1", [QUESTION])
+    events.open_wait(RUN, "why", "k1", "asked", [QUESTION])
     assert wait_mode(board) == "none"
 
 
@@ -344,22 +415,22 @@ def test_each_missing_condition_keeps_notify_wake(board, monkeypatch, spoil):
         monkeypatch.setitem(config.settings, "notify_chat_id", "4242")  # no channel home: name the DM the fake reads
         monkeypatch.setitem(config.settings, "notify_chat_type", "dm")
     if spoil == "no settings":
-        (board["git_dir"] / "settings.json").unlink()
-    events.open_wait(board["git_dir"], RUN, "why", "k1", bridged=spoil != "not bridged")
+        (runs.run_dir("t_abc123") / "settings.json").unlink()
+    events.open_wait(RUN, "why", "k1", "asked", bridged=spoil != "not bridged")
     assert wait_mode(board) == "notify+wake"
 
 
 def test_slack_pages_the_human_itself_too(board, monkeypatch):
     bridge_ready(board)
     monkeypatch.setitem(config.settings, "notify_platform", "slack")
-    events.open_wait(board["git_dir"], RUN, "why", "k1", bridged=True)
+    events.open_wait(RUN, "why", "k1", "asked", bridged=True)
     assert wait_mode(board) == "none"
 
 
 def test_a_wait_without_a_bridged_question_stays_notify_wake_with_everything_in_place(board):
     """idle, reconcile and every other wait call open_wait without bridged."""
     bridge_ready(board)
-    events.open_wait(board["git_dir"], RUN, "idle", "k1")
+    events.open_wait(RUN, "idle", "k1", "idle")
     assert wait_mode(board) == "notify+wake"
 
 

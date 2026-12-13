@@ -67,6 +67,14 @@ def test_a_wrong_label_records_nothing(home, capsys):
     assert req["status"] == "open" and "partial" not in req
 
 
+def test_a_wait_cannot_be_answered(home, capsys):
+    stored.make("t_1", {}, "asking")
+    rid = stored.wait("t_1")["id"]
+    code, out, err = run(capsys, "decisions", "answer", rid, "--text", "x")
+    assert code != 0 and "archive t_1" in out + err
+    assert decisions.load(rid)["status"] == "open"
+
+
 def test_a_multi_select_takes_a_json_array_of_labels(home, capsys):
     rid = question()["id"]
     decisions.update(rid, questions=[{**decisions.load(rid)["questions"][0], "multi": True}])

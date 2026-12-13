@@ -152,12 +152,12 @@ def tell(run, what=None, why=None):
     head, the card that said so closes."""
     directory = runs.run_dir(run["card"])
     if adhoc.wait_says(directory, CANNOT) and not (why and adhoc.wait_says(directory, what)):
-        events.close_wait(directory, "conflicts")
+        events.close_wait(run["card"], "conflicts")
     if why:
-        events.open_wait(directory, adhoc.as_link(run),
+        events.open_wait(adhoc.as_link(run),
                          f"{CANNOT}{what}. Fix the cause and it tries again by itself, or merge {run['base']} into "
                          f"{run['branch']} yourself.\nCause: {core.display(decisions.redact(adhoc.said(why)))}",
-                         f"{run['card']}:conflicts:{what}")
+                         f"{run['card']}:conflicts:{what}", "conflicts")
 
 
 def over(run, state):

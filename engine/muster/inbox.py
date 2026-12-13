@@ -272,6 +272,9 @@ def answer(args):
     except FileNotFoundError:
         return fail(f"no request {args.id}")
     rid, kind = args.id, req["kind"]
+    if kind == decisions.WAIT:
+        return fail(f"{rid} is a wait, not a question: answer in the run's pane, or end the run with "
+                    f"`{config.muster_name()} archive {req['run_card']}`")
     if args.message and not args.deny:
         return fail("--message goes with --deny")
     if kind == "permission":
