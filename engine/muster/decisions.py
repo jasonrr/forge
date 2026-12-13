@@ -1021,7 +1021,7 @@ def _merge(req, boot):
     fields = ("state,headRefOid,headRefName,baseRefName,isDraft,isCrossRepository,mergeStateStatus,"
               "autoMergeRequest")
     try:
-        run = run_of(req["run_card"])  # an issue run reads GitHub: it can fail as GitHub can
+        run = run_of(req["run_card"])
         own = run["kind"] == "full-access"
         if own:
             fields += ",statusCheckRollup"  # every re-read below judges checks too

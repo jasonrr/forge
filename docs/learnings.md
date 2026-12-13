@@ -935,3 +935,10 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A fake board that raised on a read hid an engine fault: the effect `end_reviews` failed in the release tests, so the move to `merged` stayed cut off and the state check skipped the run; with the card read gone, 9 tests failed on an older gap (a run enrolled after its deploy ended stayed `merged`) → a plan that deletes a card command says which fakes raise on it, and expects the state check to look at more runs after the deletion.
 - A plan that wrote the new sentence of a manual from memory ("`root-cause.md` is in the worktree, the row says it is recorded") → both halves were false, and a deleted card had been the only text that named the file; for each fact a deleted text told, read where the code keeps it and what the row prints before you write the new sentence.
 - A task that greps the manual for the words "card" and "notice" → four promises of a deleted notice stayed, because they say "tells you" and "you are told"; list the verbs of a deleted message (tell, say, show, ask) beside its nouns.
+
+## one-run-record-no-cards-7 (PR #567, 2026-12-13)
+
+- A plan written through a tool that eats backslashes lost the one in two patterns (`t_w+` for `t_\w+`, `/s*` for `/\s*`) → the second would have made a guard that can never fail; read each regular expression of a finished plan back from the file, and see each new guard fail once.
+- A new glossary pattern for a word that stays in one compound ("card file") → it hit the plan's own new sentences; run the pattern over the plan's replacement texts before the plan is approved.
+- A task that replaces a word in a comment ("reads the board") → the new comment said something the code does not do ("reads GitHub"); read the function that the comment names, and delete a comment whose reason is gone.
+- A one-time read of old records is cheap to prove on real ones: copy each `run.json`, `cards/` and `intake/*/*.json` to a scratch `MUSTER_HOME` with outside commands refused, and compare each run before and after (111 runs here); copy by name, because `runs/` holds gigabytes of work files.

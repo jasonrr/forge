@@ -87,7 +87,7 @@ the live check). It keeps one record per repo, saved around each act so a crash 
 
 ## One store
 
-muster keeps its records in files under `<data dir>`. settings come from `<home>/config.toml`, and `inbox.py` lists and answers requests. `inbox.sweep` runs from `muster flush`. The design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/2026-11-21-standalone-muster.md).
+muster keeps its records in files under `<data dir>`. Settings come from `<home>/config.toml`, and `inbox.py` lists and answers requests. `inbox.sweep` runs from `muster flush`. The design is in [`docs/decisions/2026-11-21-standalone-muster.md`](../decisions/2026-11-21-standalone-muster.md).
 
 ## Where durable state lives
 
