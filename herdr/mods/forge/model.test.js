@@ -957,6 +957,30 @@ test("problems: a well-formed entry is kept as the engine says it, a malformed o
   assert.deepEqual(runs({ api: 3, runs: [], requests: [] }, "files").problems, []);
 });
 
+const KEPT = { id: "k".repeat(16), kind: "cleanup", run_card: "t_1", run: { repo: "o/forge", branch: "fix/label" }, questions: [{ header: "Workspace kept", text: "2 uncommitted or untracked files: a.py, b.py in fix/label", multi: false, options: [{ label: "Back up and remove", description: "Archive the run, back up the files, remove the workspace" }, { label: "Keep it", description: "Do not ask again" }] }], choices: [["Back up and remove", "Keep it"]], actions: null, recommended: null, card: null, tool: null, checks: null, release: null };
+test("cleanup: a kept workspace is a Needs-you row of its own, with the request's choices, and its run's row does not carry it", () => {
+  const st = runs({ api: 3, runs: [{ card: "t_1", repo: "o/forge", clone: "/c/forge", branch: "fix/label", state: "working" }], requests: [KEPT] }, "files");
+  assert.deepEqual(st.requests.map((q) => [q.id, q.kind, q.run_card, q.repo]), [[KEPT.id, "cleanup", "t_1", "o/forge"]]);
+  const g = homeGroups({ repos: [], muster: { "": st } });
+  const row = homeRow("needs", g.find((x) => x.key === "needs").items.find((it) => it.cleanup));
+  assert.deepEqual(row, { key: `cleanup::${KEPT.id}`, lane: "needs", dense: false, tone: "blocked", icon: "circle-help", ref: null, title: "Workspace kept in forge", meta: "2 uncommitted or untracked files: a.py, b.py in fix/label", url: null, requests: [st.requests[0]] });
+  const own = g.flatMap((x) => x.items).find((it) => it.run?.card === "t_1");
+  assert.deepEqual(own.requests, []); assert.deepEqual(homeRow("flight", own).requests, []); // no run row shows its buttons
+  assert.deepEqual(tracks(input({ root: "/r", nwo: "me/r", runs: [RUN], requests: [{ ...st.requests[0] }] })).find((t) => t.branch === "feat/ring").requests, []);
+  const q = row.requests[0];
+  assert.deepEqual(q.choices[0].map((label) => answerArgv(q, { picks: [label] }).argv), [["decisions", "answer", KEPT.id, "--choice=Back up and remove"], ["decisions", "answer", KEPT.id, "--choice=Keep it"]]);
+  assert.equal(confirmOf(q, 0, null), "Back up and remove? The run is archived, and its workspace is removed after a backup.");
+  assert.equal(confirmOf(q, 1, null), null);
+  assert.equal(confirmOf({ ...q, kind: "question" }, 0, null), null); // only a cleanup request asks for that label
+});
+test("cleanup: a request with no run is still a row, with no repository in its title; another machine's says which; only a cleanup request may have no run", () => {
+  const st = runs({ api: 3, runs: [], requests: [{ ...KEPT, run_card: null, run: null }, { ...KEPT, id: null }, { ...KEPT, id: "q".repeat(16), kind: "question", run_card: null }] }, "files");
+  assert.deepEqual(st.requests.map((q) => [q.id, q.run_card, q.repo]), [[KEPT.id, null, null]]);
+  const g = homeGroups({ repos: [], muster: { mini: st } });
+  const row = homeRow("needs", g.find((x) => x.key === "needs").items[0]);
+  assert.equal(row.key, `cleanup:mini:${KEPT.id}`); assert.equal(row.title, "Workspace kept @ mini"); assert.equal(row.meta, KEPT.questions[0].text);
+});
+
 test("design needed: a status with no reviews, and no engine at all, change nothing", () => {
   assert.deepEqual(runs({ api: 3, runs: [], requests: [] }, "files").needed, []);
   const repos = [{ root: "/c/r", on: null, nwo: "o/r", tracks: [] }];

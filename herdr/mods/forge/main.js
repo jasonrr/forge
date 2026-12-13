@@ -19,7 +19,7 @@ const NONE = "#00000000"; // gpui takes only #rgb/#rrggbb/#rrggbbaa literals —
 const alpha = (c, aa) => (/^#[0-9a-f]{6}$/i.test(c) ? c + aa : c);
 // A request's note field: the placeholder of each kind, and the kind a request takes (null: no field, its answer is in its buttons or its chat channel).
 const NOTES = { permission: "reason, if you deny", question: "or type an answer", change: "or type what to change: it is sent back" };
-const noteKind = (q) => (q.backend !== "files" || (q.kind !== "permission" && q.questions.length !== 1) ? null : NOTES[q.kind] ? q.kind : "change");
+const noteKind = (q) => (q.backend !== "files" || q.kind === "cleanup" || (q.kind !== "permission" && q.questions.length !== 1) ? null : NOTES[q.kind] ? q.kind : "change"); // a cleanup request takes a choice only
 
 // Where the person is: the space, the focused pane, or a terminal pane in the same tab. Read once at init by the views opened without a root (init: this.here), and on clicks.
 function location() {
@@ -365,7 +365,7 @@ export default class Forge extends View {
   askSaid() { const s = this.ask.said, k = tokens(); return s ? div().pl(32).py(2).text_size(TEXT.sm).text_color(s.bad ? k.blocked : k.mutedFg).child(s.text) : null; }
   // One request as a block under its row: the question or review card, one button per choice, and (files backend) a note field.
   requestBlock(q, on, run = null) {
-    const k = tokens(), caption = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back" }[q.kind] ?? q.kind;
+    const k = tokens(), caption = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" }[q.kind] ?? q.kind;
     const head = h_flex().gap(6).items_center().text_size(TEXT.xs).text_color(k.mutedFg).child(div().font_medium().child(caption)).when(q.tool, (e) => e.child(Mono(q.tool))).when(q.note, (e) => e.child(div().truncate().child(q.note)));
     const box = v_flex().gap(6).py(6).pl(32).pr(8).min_w(0).flex_none().child(head);
     if (q.backend === "hermes") {

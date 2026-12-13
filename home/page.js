@@ -78,7 +78,7 @@ const bar = (title, sub, right = "", left = "") => `<header class="bar">${left}<
 const note = (text) => `<p class="note">${esc(text)}</p>`;
 const out = (url, label) => (typeof url === "string" && url.startsWith("https://") ? `<a class="btn icon" href="${esc(url)}" target="_blank" rel="noreferrer" title="${esc(label)}" aria-label="${esc(label)}">${icon("external")}</a>` : "");
 
-const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back" };
+const CAPTION = { question: "Question", permission: "Permission", build: "Review", design: "Design review", feedback: "Send-back", cleanup: "Cleanup" };
 const hid = (id) => `<input type="hidden" name="id" value="${esc(id)}">`;
 // Where a tap goes back to: the repository Home shows, or on the Track page { repo, track, tab }.
 const repoField = (place) => Object.entries(typeof place === "string" ? { repo: place } : place).map(([k, v]) => `<input type="hidden" name="${esc(k)}" value="${esc(v)}">`).join("");
@@ -106,7 +106,7 @@ export function requestBlock(q, repo = "") {
   } else {
     main = form(`${q.questions.map((x, i) => `<div class="q">${esc(x.text)}</div>${(q.choices[i] ?? []).map((label) => `<label class="opt"><input type="${x.multi ? "checkbox" : "radio"}" name="q${i}" value="${esc(label)}"> ${esc(label)}</label> `).join("")}`).join("")}<button class="primary">Answer</button>`);
   }
-  const typed = q.kind !== "permission" && one ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
+  const typed = q.kind !== "permission" && q.kind !== "cleanup" && one ? form(`<input type="text" name="text" placeholder="${q.kind === "question" ? "or type an answer" : "or type what to change: it is sent back"}"><button>Send note</button>`) : "";
   return box(`${main}${typed}`);
 }
 
