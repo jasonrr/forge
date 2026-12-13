@@ -36,3 +36,17 @@ def test_only_decisions_names_the_key(key):
     assert "decisions.py" in got  # its owner saves and reads it
     assert {name: n for name, n in got.items() if name != "decisions.py"} == {
         name: n for (name, k), n in OTHER_RECORDS.items() if k == key}
+
+
+# A question's header is words for a person; which question it is, is its ask (decisions.ask_of). The readers that are
+# left: an agent's own question in bridge.py and claude.py, the question file an orchestrator reads in pipeline.py, and
+# decisions.old_request and carry_facts, which issue #585 deletes. The walk with other words reaches no request that a
+# crash left behind (pipeline.stop finds it again), so the source is checked here.
+HEADER_READ = re.compile(r"""(?:\[|\.get\()["']header["']""")
+HEADER_READERS = {"bridge.py": 1, "claude.py": 1, "decisions.py": 3, "pipeline.py": 1}
+
+
+def test_no_other_code_reads_a_questions_header():
+    found = {path.relative_to(ROOT).as_posix(): len(HEADER_READ.findall(path.read_text()))
+             for path in sorted(ROOT.rglob("*.py"))}
+    assert {name: n for name, n in found.items() if n} == HEADER_READERS
