@@ -90,7 +90,7 @@ test("a cleanup request is a row of its own: its Answer block asks before Back u
   assert.equal(find(v.h.requestBlock(v.q("k1"), null), "rq-k1-write"), undefined); assert.equal(fields(v.draw()), 0); // it takes a choice only
   const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: LINE, stderr: "" }; };
   find(v.h.requestBlock(v.q("k1"), null), "rq-k1-0-0").click({}, cx);
-    await new Promise((r) => setTimeout(r, 0));
+  await new Promise((r) => setTimeout(r, 0));
   assert.equal(v.h.ask.confirm, "k1"); assert.ok(v.draw().includes("Back up and remove? The run is archived, and its workspace is removed after a backup.")); assert.deepEqual(seen, []);
   find(v.h.requestBlock(v.q("k1"), null), "rq-k1-merge").click({}, cx);
   await new Promise((r) => setTimeout(r, 10));
@@ -127,4 +127,13 @@ test("Archive: the second tap runs it through the loader core, and a refusal sho
   v.box.status = { runs: [runRow("t_1", { state: "working" })], requests: [] };
   await v.h.archive({ card: "t_1" }, null, cx); await v.h.archive({ card: "t_1" }, null, cx);
   assert.equal(v.h.archiveErr, "That run cannot be archived now."); assert.equal(seen.length, 1);
+});
+
+test("two taps before the block is drawn again send one answer, and one Reply", async () => {
+  const v = home({ runs: [runRow("t_1", { reply: true })], requests: [question("q1", "t_1")] }); v.draw(); v.open("t_1"); v.draw();
+  const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); await tick(); return { code: 0, stdout: LINE, stderr: "" }; };
+  const q = v.q("q1"), pick = { picks: [q.choices[0][0]] };
+  await Promise.all([v.h.sendAnswer(q, null, pick, cx), v.h.sendAnswer(q, null, pick, cx)]); assert.equal(seen.length, 1);
+  await Promise.all([v.h.sendReply({ card: "t_1" }, null, "go", cx), v.h.sendReply({ card: "t_1" }, null, "go", cx)]); assert.equal(seen.length, 2);
+  assert.equal(v.h.ask.busy, null);
 });

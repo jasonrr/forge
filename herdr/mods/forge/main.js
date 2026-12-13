@@ -322,6 +322,7 @@ export default class Forge extends View {
   // Runs one Reply (`muster reply`); its printed line stays with the run (askSaid). The field is emptied after a send that worked.
   async sendReply(run, on, text, cx) {
     const field = this.ask.notes.reply, say = (t, bad) => { this.ask.said = { id: null, card: run.card, text: t, bad }; };
+    if (this.ask.busy === run.card) return; // a second tap before the spinner is drawn
     this.ask.busy = run.card; cx.notify();
     try {
       const r = await this.core.reply(run.card, text, { on, call: callOf(cx) });
@@ -342,6 +343,7 @@ export default class Forge extends View {
   // confirmed: the token of the confirm the person said yes to (ask.asked.token), or null for a first tap.
   async sendAnswer(q, on, input, cx, confirmed = null) {
     const say = (text, bad) => { this.ask.said = { id: q.id, card: q.run_card, text, bad }; };
+    if (this.ask.busy === q.id) return; // a second tap before the spinner is drawn
     this.ask.busy = q.id; cx.notify();
     try {
       const r = await this.core.answer(q.id, input, { on, call: callOf(cx), confirmed });
