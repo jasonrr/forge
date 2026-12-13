@@ -514,13 +514,6 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
     return state
 
 
-def block_kind(card):
-    """The kind of the card's current block."""
-    from . import files_backend
-
-    return files_backend.block_kind(config.settings["board"], card)
-
-
 def recoverable(card):
     """How the run stands, if a recover may relaunch it: active, or blocked by a launch failure.
     A needs_input block is a session that ended after its launch, not a launch to resume."""

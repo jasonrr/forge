@@ -271,7 +271,7 @@ def flush_command(args=None):
 
 
 def flush(args=None):
-    from . import adhoc, cards, conflicts, pipeline, states, track  # lazy: they import runs at the top of the module
+    from . import adhoc, carries, conflicts, pipeline, states, track  # lazy: they import runs at the top of the module
 
     core.prepare_env()
     runs_dir().mkdir(parents=True, exist_ok=True)
@@ -282,9 +282,9 @@ def flush(args=None):
             return 0
         os.utime(lock.fileno())  # status reads this file's time as the last flush
         try:
-            cards.carry()
+            carries.carry()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
-            log(f"carry of the cards: {error}")
+            log(f"carry of the old cards: {error}")
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:

@@ -1,5 +1,6 @@
 """No code reads the run card of a Sandboxed run (docs/decisions/2026-12-12-one-run-record-no-cards.md, pull request 2)."""
 import importlib
+import importlib.util
 import inspect
 from pathlib import Path
 
@@ -143,8 +144,9 @@ def test_the_blocked_list_and_the_activation_come_from_records():
 
 
 def test_the_open_cards_are_carried_once():
-    assert has("cards", "carry", "CARRIED") == ["carry", "CARRIED"]
-    assert "cards.carry()" in source("runs", "flush")
+    assert has("carries", "carry", "CARRIED") == ["carry", "CARRIED"]
+    assert "carries.carry()" in source("runs", "flush")
+    assert importlib.util.find_spec("muster.cards") is None
 
 
 def test_a_wait_is_a_request():

@@ -7,19 +7,11 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, core, decisions, inbox, progress, runs, track
+from . import core, decisions, inbox, progress, runs, track
 
 LASTING = ("failing", "orphan", "open-agent")  # kinds still shown for a run that ended for good
 OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status, so a hung worktree must not stall it
 OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
-
-
-def cards(comments=True):  # comments: its callers say if they read them; the files board gives them always
-    """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
-    block_kind, comments."""
-    from . import files_backend
-
-    return [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
 
 
 def records():

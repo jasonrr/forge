@@ -4,7 +4,7 @@ import itertools
 
 import pytest
 
-from muster import core, progress, runs, states
+from muster import carries, core, progress, runs, states
 from tests import stored
 from tests.test_runs import CARD, board, run1  # noqa: F401 - fixtures
 
@@ -72,14 +72,21 @@ def uncarried(run):
         runs.save_key(CARD, "carried", False)
 
 
-def test_carry_takes_a_blocked_cards_kind_and_last_comment_once(run1, board, monkeypatch):
+def old(monkeypatch, status, kind=None, text=None, card=CARD, reads=None):
+    """carries.left as it reads an old card of this status (CARD has no id of the old shape: no file is read)."""
+    rec = {"id": card, "status": status, "block_kind": kind, "comments": [] if text is None else [{"body": text}]}
+
+    def left(asked):
+        if reads is not None:
+            reads.append(asked)
+        return rec if asked == card else None
+    monkeypatch.setattr(carries, "left", left)
+
+
+def test_carry_takes_a_blocked_cards_kind_and_last_comment_once(run1, monkeypatch):
     uncarried(run1)
-    board["cards"][CARD] = "blocked"
-    board["kinds"][CARD] = "capability"
     reads = []
-    real = core.kanban
-    monkeypatch.setattr(core, "kanban", lambda *a, **k: (reads.append(a), real(*a, **k))[1])
-    board["comments"][CARD] = ["first", "last words"]
+    old(monkeypatch, "blocked", "capability", "last words", reads=reads)
     states.carry(CARD)
     assert runs.load(CARD)["blocked"] == {"kind": "capability", "text": "last words"}
     assert runs.load(CARD)["carried"] is True
@@ -88,9 +95,9 @@ def test_carry_takes_a_blocked_cards_kind_and_last_comment_once(run1, board, mon
     assert len(reads) == n
 
 
-def test_carry_moves_a_hand_archived_run_to_gone_and_not_when_refused(run1, board, monkeypatch):
+def test_carry_moves_a_hand_archived_run_to_gone_and_not_when_refused(run1, monkeypatch):
     uncarried(run1)
-    board["cards"][CARD] = "archived"
+    old(monkeypatch, "archived")
     real = states.move
     monkeypatch.setattr(states, "move", lambda *a, **k: False)
     states.carry(CARD)
@@ -100,13 +107,13 @@ def test_carry_moves_a_hand_archived_run_to_gone_and_not_when_refused(run1, boar
     assert states.name_of(CARD) == "gone" and runs.load(CARD)["carried"] is True
 
 
-def test_carry_with_an_unreadable_board_sets_no_mark(run1, board, monkeypatch):
+def test_carry_with_an_unreadable_card_file_sets_no_mark(run1, monkeypatch):
     uncarried(run1)
 
     def down(*a, **k):
-        raise core.CommandError("board down")
+        raise OSError("permission denied")
 
-    monkeypatch.setattr(core, "kanban", down)
+    monkeypatch.setattr(carries, "left", down)
     states.carry(CARD)
     assert runs.load(CARD)["carried"] is False
 
@@ -124,26 +131,26 @@ def cut_off(run):
         runs.save_key(CARD, "state", {**states.stored(CARD), "next": CUT_OFF})
 
 
-def test_a_flush_finishes_a_cut_off_move_before_it_carries_a_hand_archive(run1, board):
+def test_a_flush_finishes_a_cut_off_move_before_it_carries_a_hand_archive(run1, monkeypatch):
     cut_off(run1)
-    board["cards"][CARD] = "archived"
+    old(monkeypatch, "archived")
     runs.flush()
     assert states.name_of(CARD) == "gone" and runs.load(CARD)["carried"] is True
     assert not [p for p in runs.load(CARD).get("problems") or [] if p["kind"] == "dropped"]
 
 
-def test_a_hand_archived_run_waits_no_more(run1, board):
+def test_a_hand_archived_run_waits_no_more(run1, monkeypatch):
     uncarried(run1)
-    board["cards"][CARD] = "archived"
+    old(monkeypatch, "archived")
     stored.wait(CARD)
     states.carry(CARD)
     assert states.name_of(CARD) == "gone" and stored.waits(CARD) == ["done"]
 
 
-def test_a_cut_off_close_of_a_wait_ends_the_old_marker_too(run1, board):
+def test_a_cut_off_close_of_a_wait_ends_the_old_marker_too(run1, monkeypatch):
     """The old code died in a move that closes the wait: the flush carries the marker first, so the move ends the wait."""
     stored.put(CARD, "asking")
-    board["cards"]["t_w"] = "blocked"
+    old(monkeypatch, "blocked", card="t_w")
     (runs.run_dir(CARD) / core.WAIT_KIND).write_text("t_w")
     with states.lock(CARD):
         runs.save_key(CARD, "state", {**states.stored(CARD), "next": {**CUT_OFF, "to": "working", "effects": ["close_wait"]}})
@@ -151,9 +158,9 @@ def test_a_cut_off_close_of_a_wait_ends_the_old_marker_too(run1, board):
     assert states.name_of(CARD) == "working" and stored.waits(CARD) == ["done"]
 
 
-def test_a_flush_does_not_carry_a_run_whose_move_could_not_finish(run1, board, monkeypatch):
+def test_a_flush_does_not_carry_a_run_whose_move_could_not_finish(run1, monkeypatch):
     cut_off(run1)
-    board["cards"][CARD] = "archived"
+    old(monkeypatch, "archived")
     monkeypatch.setattr(states, "finish", lambda card: False)
     runs.flush()
     assert runs.load(CARD)["carried"] is False  # settle left the move; carry waited

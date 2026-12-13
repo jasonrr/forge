@@ -371,13 +371,12 @@ def test_a_carried_conflict_is_not_told_again(w):
     conflicts.tell(run, "PR #7 at abc", "b")
     old = waits("open")[0]
     decisions.transition(old["id"], ("open",), "done")  # as the old code left it: only the card and its marker file
-    w["board"]["cards"]["t_w"] = "blocked"
-    w["board"]["comments"]["t_w"] = [old["detail"]]
-    (runs.run_dir(CARD) / core.WAIT_KIND).write_text("t_w")
+    stored.old_card("t_0000c0f1", "blocked", text=old["detail"])
+    (runs.run_dir(CARD) / core.WAIT_KIND).write_text("t_0000c0f1")
     events.carry_wait(CARD)
     carried = decisions.wait(CARD)
     conflicts.tell(run, "PR #7 at abc", "b")
-    assert waits("open") == [carried] and len(waits()) == 2 and w["board"]["cards"]["t_w"] == "blocked"
+    assert waits("open") == [carried] and len(waits()) == 2
 
 
 def test_tell_does_not_close_a_wait_another_kind_opened(w):

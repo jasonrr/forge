@@ -89,13 +89,14 @@ def close_wait(run_card, event):
 def carry_wait(card):
     """Once for a run that waited when muster stopped reading the marker file runs/<card>/muster-wait (it held the id of
     a card that copied the wait): the file becomes the run's wait, and goes. What opened the wait is read from the text
-    of the card, this once: nothing else says it. A card that the board lost is carried as "asked", with the usual text: the run
-    waits all the same. A board that does not answer raises, and the file stays for the next flush. A run that a hook
-    gave a new wait before the first flush keeps that one. The old card is left as it is: nothing reads it after this.
-    A run that is gone and an empty file (a claim that nobody finished) get no wait: the file only goes. The flush calls
-    this for a Sandboxed run with a stored state; the file of another run stays and nothing reads it. A
-    prompt between the upgrade and the first flush finds no wait and is not queued: the first tool call after the flush closes the carried wait."""
-    from . import adhoc, conflicts, runs  # lazy: they import this module
+    of the card, this once: nothing else says it. A card file that is gone (or an id of another shape) is carried as
+    "asked", with the usual text: the run waits all the same. A card file that cannot be read raises, and the marker
+    file stays for the next flush. A run that a hook gave a new wait before the first flush keeps that one. The old
+    card is left as it is: nothing reads it after this. A run that is gone and an empty file (a claim that nobody
+    finished) get no wait: the file only goes. The flush calls this for a Sandboxed run with a stored state; the file of
+    another run stays and nothing reads it. A prompt between the upgrade and the first flush finds no wait and is not
+    queued: the first tool call after the flush closes the carried wait."""
+    from . import adhoc, carries, conflicts, runs  # lazy: they import this module
 
     path = runs.run_dir(card) / core.WAIT_KIND
     if not path.is_file():
@@ -103,12 +104,8 @@ def carry_wait(card):
     copy = path.read_text().strip()
     if copy and states.standing(card) not in (None, "gone"):
         run = runs.load(card)
-        try:
-            said = [c["body"] for c in json.loads(core.kanban("show", copy, "--json"))["comments"]]
-        except core.CommandError as error:
-            if "no such task" not in str(error):
-                raise
-            said = None
+        old = carries.left(copy)  # OSError: the marker file stays for the next flush
+        said = [c.get("body") or "" for c in old.get("comments") or []] if old else None
         text = "\n".join(said or [])
         opened = ("stalled" if adhoc.STALLED in text else "conflicts" if conflicts.CANNOT in text
                   else "note" if run.get("role") and adhoc.note_text(run["role"]) in text else "asked")

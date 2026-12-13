@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import muster
-from muster import cards, core, events, files_backend
+from muster import carries, core, events, files_backend
 
 ROOT = Path(muster.__file__).parent  # engine/muster
 # runs.new_id draws every run id: a create anywhere is a card made for a person.
@@ -18,7 +18,7 @@ CREATES = set()
 BUILT = {("inbox.py", "card_cmd")}
 
 
-@pytest.mark.parametrize("module", ["cards", "events", "decisions", "intake", "cleanup", "release",
+@pytest.mark.parametrize("module", ["carries", "events", "decisions", "intake", "cleanup", "release",
                                     "conflicts", "states"])
 def test_each_module_imports_first_with_no_cycle(module):
     subprocess.run([sys.executable, "-c", f"import muster.{module}"], cwd=Path(__file__).parents[1], check=True)
@@ -65,5 +65,5 @@ def test_the_engine_writes_a_card_only_to_make_a_run_id_or_to_archive_it():
 
 
 def test_the_card_posts_are_gone():
-    assert [n for n in ("post", "drop", "end_reviews", "expect", "PURPOSES") if hasattr(cards, n)] == []
+    assert [n for n in ("post", "drop", "end_reviews", "expect", "PURPOSES") if hasattr(carries, n)] == []
     assert [n for n in ("copy_wait", "drop_card", "asked") if hasattr(events, n)] == []

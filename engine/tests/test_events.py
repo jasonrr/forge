@@ -10,6 +10,8 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.bridge as bridge
+import muster.carries as carries
+import muster.config as config
 import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
@@ -20,6 +22,7 @@ from tests import stored
 
 LINKS = {"card": "t_abc123", "repo": "acme/app", "issue": 397, "pane": "p_agent",
          "workspace": "w_1", "worktree": "/wt"}
+OLD_WAIT = "t_0000a009"  # the card that an older muster posted beside the wait
 RUN = {k: v for k, v in LINKS.items() if k != "issue"} | {"branch": "fix/x"}  # an ad-hoc run's link
 
 
@@ -277,11 +280,10 @@ def test_a_hook_in_an_old_issue_worktree_does_nothing(board, monkeypatch):
 
 
 def marker(board, comments=("Which base branch?",), when=None):
-    """The marker file as the old code left it: the id of the wait's card, and that card on the board."""
-    board["cards"]["t_wait9"] = "blocked"
-    board["comments"]["t_wait9"] = list(comments)
+    """The marker file as the old code left it: the id of the wait's card, and that card's file."""
+    stored.old_card(OLD_WAIT, "blocked", text=comments[-1] if comments else None)
     path = runs.run_dir("t_abc123") / "muster-wait"
-    path.write_text("t_wait9")
+    path.write_text(OLD_WAIT)
     if when:
         os.utime(path, (when, when))
     return path
@@ -317,15 +319,11 @@ def test_an_empty_marker_and_a_run_that_is_gone_get_no_wait(board):
     path = marker(board)
     events.carry_wait("t_abc123")
     assert decisions.wait("t_abc123") is None and not path.exists()
-    assert [c for c in board["calls"] if c[4:5] == ["show"]] == []
 
 
-def test_a_card_that_the_board_cannot_show_is_carried_as_asked(board, monkeypatch):
+def test_a_card_file_that_is_gone_is_carried_as_asked(board):
     path = marker(board)
-
-    def gone(*args, **kwargs):
-        raise core.CommandError("no such task: t_wait9")
-    monkeypatch.setattr(core, "kanban", gone)
+    (config.data_dir() / "cards" / "muster" / f"{OLD_WAIT}.json").unlink()
     events.carry_wait("t_abc123")
     wait = decisions.wait("t_abc123")
     assert (wait["opened"], wait["detail"]) == ("asked", "The agent is waiting for you.")
@@ -334,17 +332,17 @@ def test_a_card_that_the_board_cannot_show_is_carried_as_asked(board, monkeypatc
     assert decisions.wait("t_abc123") is None
 
 
-def test_a_board_that_does_not_answer_leaves_the_marker_for_the_next_flush(board, monkeypatch):
+def test_a_card_file_that_cannot_be_read_leaves_the_marker_for_the_next_flush(board, monkeypatch):
     path = marker(board, comments=(adhoc.STALLED + "no result.",))
-    real = core.kanban
+    real = carries.left
 
-    def busy(*args, **kwargs):
-        raise core.CommandError("database is locked")
-    monkeypatch.setattr(core, "kanban", busy)
-    with pytest.raises(core.CommandError):
+    def unreadable(card):
+        raise OSError("permission denied")
+    monkeypatch.setattr(carries, "left", unreadable)
+    with pytest.raises(OSError):
         events.carry_wait("t_abc123")
     assert decisions.wait("t_abc123") is None and path.exists()
-    monkeypatch.setattr(core, "kanban", real)
+    monkeypatch.setattr(carries, "left", real)
     events.carry_wait("t_abc123")
     assert decisions.wait("t_abc123")["opened"] == "stalled" and not path.exists()
 
@@ -354,4 +352,5 @@ def test_a_run_that_waits_already_only_loses_the_file(board):
     path = marker(board)
     events.carry_wait("t_abc123")
     assert len(decisions.waits()) == 1 and not path.exists()
-    assert board["cards"]["t_wait9"] == "blocked" and verbs(board) == []  # the old card is left as it is
+    # the old card file is left as it is
+    assert verbs(board) == [] and (config.data_dir() / "cards" / "muster" / f"{OLD_WAIT}.json").exists()

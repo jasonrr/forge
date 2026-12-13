@@ -61,7 +61,6 @@ def test_a_blocked_coder_that_stops_opens_one_held_question_with_the_whole_note(
     assert all(line in text for line in ("Doing: the parser", "Stuck on: two readers disagree", "A) keep both",
                                          "B) drop the old", "C) ask upstream"))
     assert [o["label"] for o in req["questions"][0]["options"]] == ["Stop the run"] and req["choices"] == [["Stop the run"]]
-    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": CARD, "title": "Fix the thing", "status": "ready"}])
     assert req["id"] in [r["id"] for r in status.snapshot()["requests"]]
 
 

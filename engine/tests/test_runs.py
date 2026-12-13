@@ -48,7 +48,6 @@ def board(tmp_path, monkeypatch):
     """hermes, git, gh and herdr as the run sees them; the run ids come from its runs.new_id (made)."""
     state = {"cards": {}, "keys": {}, "calls": [], "head": "abc", "dirty": "", "prs": [], "gh_fail": 0, "agent": "working", "agent_seq": 1,
              "created_at": {}, "kinds": {}, "comments": {}, "bodies": {}, "made": []}
-    monkeypatch.setattr(launcher, "block_kind", lambda card: state["kinds"].get(card))
 
     def new_id():  # runs.new_id: t_wait<N>, one counter with the fake create below
         card = f"t_wait{len(state['keys']) + len(state['made']) + 1}"
