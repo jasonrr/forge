@@ -948,3 +948,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan that moves "does this ask first?" behind a call makes each tap take the busy mark, also a tap that runs nothing → the one mark (`ask.busy`) was taken from another request that still ran, and its button could send twice; when a step becomes a call, list each piece of one-value view state that it now touches, and test two requests at once.
 - A rule "read the engine first" with tests whose fake read always fails → the tests hold that a yes runs on old data (#571); for each read before an action, the plan says what happens when the read fails, and its fake has a read that works and one that fails.
+
+## home-engine-actions-2 (PR #574, 2026-12-13)
+
+- A task says "run the test: it fails", and the coder filters the output with a grep that matches nothing → three of four coders never saw the failure and went on; the dispatcher puts the old code file back for one run (`git show <commit>:<file>`), sees the new tests fail, and restores it before the review starts.
+- A change that must keep behavior, with the old code still in git → run the old and the new file side by side on made-up rows and compare the calls of each tap, not only the labels; limit the rows to shapes that `homeGroups` can make, or impossible mixes hide the result in noise.
