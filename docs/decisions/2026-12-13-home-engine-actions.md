@@ -63,3 +63,4 @@ Pull request 2 of 3 (#574):
 - T3 commit 490aecc3 — deviation: none — not fixed: none
 - T4 commit 87e000db — deviation: none — not fixed: none
 - review: no findings, no fix — deviation: none — not fixed: none
+- T1 commit 149313ae (pull request 3) — deviation: none — not fixed: none
