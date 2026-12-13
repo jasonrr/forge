@@ -354,6 +354,31 @@ export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Pl
 export const designStep = (it) => it.needed.kind === "start-needed"
   ? { label: "Start it with Full access", task: { skill: "start", args: `#${it.needed.issue} --build-with full-access` } } // no --mode: the repository's dev-loop file names the mode
   : { label: "Write the design", task: { skill: "brainstorm", args: designArgs(it.needed.issue) } };
+// --- a row's action (docs/decisions/2026-12-13-home-engine-actions.md) ---
+// ponytail: a row's action (rowAction, its step kinds) lives in model.js because it reads only what model.js already makes: the row, its lane and the repository
+// that Home shows. It is a candidate for a file of its own. Move it out when a row's action needs more than those three: the state of a surface (a tap that was
+// remembered, a field that is open), or anything read from the machine.
+// The kinds of step a row can have. Each Home names every one: how it does it, or that it draws nothing (WEB_STEPS in home/server.js, STEP_TAPS in main.js).
+// row-action.test.js walks every kind through both Homes.
+export const STEP_KINDS = ["issue", "design", "draft", "tab", "focus", "remove", "agent"];
+// A row's step: what its button starts or opens, apart from Answer and Reply. it: the row's item. The order is the one both Homes had.
+// A run that owns its worktree, or has none, gets "tab": a second agent must never start in the engine's worktree, so only the run's own tab can be opened.
+const rowStep = (lane, it) => {
+  if (it.needed) return it.root ? { kind: "design", ...designStep(it) } : null;
+  if (lane.key === "planned") return it.root ? { kind: "issue", label: it.paused ? "Resume" : "Start", issue: it.issue.number, root: it.root, on: it.on ?? null } : null;
+  if (it.draft) return { kind: "draft", label: draftStep(it).label, slug: it.slug, root: it.root };
+  if (it.run && (!it.path || ownsTree(it.run, it.merged))) return { kind: "tab", label: "Open tab" };
+  return it.path ? nextStep(it) : null; // a row with a worktree: focus, remove or agent (nextStep gives "pr" only with no worktree)
+};
+// What a row of Home offers, as data: every surface maps it to its own tap and draws nothing for what it cannot do. lane: its lane (only its key is read).
+// row: a row of homeLanes. here: the repository Home shows, or null. Gives { ask, step, archive }:
+// ask: "answer" (the row has open requests), "reply" (none, and its run takes a Reply) or null. step: see rowStep and STEP_KINDS; a backlog row has an issue
+// and no item. archive: whether Archive is offered (archivable). ask and step are two fields because web Home shows a track's step beside a Reply.
+export function rowAction(lane, row, here = null) {
+  const it = row.item ?? null;
+  if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false };
+  return { ask: row.requests?.length ? "answer" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []) };
+}
 
 const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : path + "/");
 

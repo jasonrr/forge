@@ -303,6 +303,8 @@ test("main.js keeps no copy of the loader's base", () => {
   for (const re of [/this\.core\.refreshHome\(/, /this\.core\.homeLanes\(/, /this\.core\.prepareStart\(/, /this\.core\.draftRun\(/, /this\.core\.devLoop\(/, /nextStep\(/, /draftStep\(/, /designStep\(/]) assert.match(text, re);
   for (const re of [/answerArgv\(/, /replyArgv\(/, /archiveArgv\(/, /musterCmd\(/, /confirmOf\(/]) assert.doesNotMatch(text, re); // the engine actions are the loader core's
   for (const re of [/this\.core\.answer\(/, /this\.core\.reply\(/, /this\.core\.archive\(/]) assert.match(text, re);
+  assert.match(text, /rowAction\(/); // what a row offers is model.js rowAction: homeView only maps it
+  assert.equal((text.match(/ownsTree\(/g) ?? []).length, 1); // only the track pane, until Pause and the step move to the loader core (pull request 3 of that design)
   assert.match(text, /from "\.\/load\.js"/);
   assert.deepEqual(unimported("./main.js", load, "./load.js"), []);
   assert.deepEqual(unimported("./main.js", model, "./model.js"), []);
@@ -520,6 +522,8 @@ test("the agent files and the glossary say how Home is built", () => {
   assert.match(rd("../../../GLOSSARY.md"), /^\*\*Action\*\*:$/m);
   assert.match(mod, /prepares a start and runs the engine actions/);
   assert.match(rd("../../../home/AGENTS.md"), /The loader core's .answer. makes that digest/);
+  assert.match(mod, /each row's action \(.rowAction.:/);
+  assert.match(rd("../../../home/AGENTS.md"), /.actOf. in .server\.js. only maps its step kinds \(.WEB_STEPS.\)/);
 });
 
 test("openAgent gives back the adapter's result, and its failure", async () => {
