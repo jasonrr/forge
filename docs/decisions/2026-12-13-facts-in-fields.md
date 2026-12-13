@@ -50,3 +50,4 @@ The engine learns facts by reading words it wrote for a person. `states.build_fa
 - T3 commit 1e2ac75d — deviation: none — not fixed: none
 - T4 commit 4691152c — deviation: none — not fixed: none
 - T5 commit 5e4aa16c — deviation: none — not fixed: none
+- T6 commit a757ee51, 9271de11 — deviation: the carry also skips a request file that parses but has no status (KeyError), so it cannot stop the records after it; the proof on real records printed only 4 expected differences (Merged PR #n) — not fixed: none
