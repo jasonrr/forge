@@ -379,6 +379,8 @@ export function rowAction(lane, row, here = null) {
   if (!it) return { ask: null, step: { kind: "issue", label: pausedBranch(row.issue) !== null ? "Resume" : "Start", issue: row.issue.number, root: here?.root ?? null, on: here?.on ?? null }, archive: false };
   return { ask: row.requests?.length ? "answer" : row.reply ? "reply" : null, step: rowStep(lane, it), archive: archivable(it.run, it.requests ?? []) };
 }
+// A track can be paused: it has a worktree, it is not merged, and no run of the engine owns that worktree (a second agent must never start there).
+export const pausable = (it) => !!it?.path && !it.merged && !ownsTree(it.run, it.merged);
 
 const under = (cwd, path) => cwd === path || cwd.startsWith(path.endsWith("/") ? path : path + "/");
 
