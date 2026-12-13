@@ -28,3 +28,7 @@ Followed: `2026-11-28-agent-picker.md` (no agent menu on Remove worktree) and `2
 ## Open questions
 
 None.
+
+## Deviations
+
+- T1 commit 0526cddd — deviation: the task's own review is the branch review, because the branch has one task and both would read the same diff — not fixed: none
