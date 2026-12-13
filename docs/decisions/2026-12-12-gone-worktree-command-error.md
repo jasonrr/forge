@@ -96,3 +96,7 @@ PY
 ## A note from the run's orchestrator
 
 Catch `OSError` only around the `core.run` call in `sandbox.run` (`engine/muster/sandbox.py`). Raise `core.CommandError` there. Pass the message through `core.SECRET.sub`, as `core.run` does. Do not change `core.run`. Keep `cwd=`. Keep the `OSError` catches in the callers. Add a test in `engine/tests/test_role_sandbox.py` that uses a missing folder and the real `core.run`.
+
+## Deviations
+
+- T1 commit d6facc9 — deviation: none — not fixed: none
