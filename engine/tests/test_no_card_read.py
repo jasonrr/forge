@@ -57,8 +57,8 @@ def test_the_stored_state_must_fit_the_records():
 def test_standing_and_the_block_exist():
     assert has("states", "standing", "standing_of", "block", "blocked", "carry") == [
         "standing", "standing_of", "block", "blocked", "carry"]
-    assert "states.block(" in source("effects", "set_card")
-    assert "kanban(\"complete\"" not in source("effects", "set_card") and "kanban(\"block\"" not in source("effects", "set_card")
+    assert "states.block(" in source("effects", "set_blocked")
+    assert "kanban(\"complete\"" not in source("effects", "set_blocked") and "kanban(\"block\"" not in source("effects", "set_blocked")
 
 
 def test_the_hook_path_and_recover_read_no_run_card():

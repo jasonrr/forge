@@ -147,45 +147,45 @@ def test_fix_it_saves_the_design_in_its_move_before_the_plan_starts(bug, monkeyp
     assert s["design"] == s["bug"] and s["note"] is None and s["request"] is None
 
 
-def test_set_card_writes_no_card(monkeypatch):
+def test_set_blocked_writes_no_card(monkeypatch):
     called = []
     monkeypatch.setattr(core, "kanban", lambda *a, **kw: called.append(a))
     for to in ("ready", "done", "blocked", "archived"):
-        set_card("t_1", to, text="s")
+        set_blocked("t_1", to, text="s")
     assert called == []
 
 
-def set_card(card, status, **args):
-    effects.EFFECTS["set_card"][1](card, {"status": status, **args}, 1)
+def set_blocked(card, status, **args):
+    effects.EFFECTS["set_blocked"][1](card, {"status": status, **args}, 1)
 
 
-def test_set_card_blocked_on_an_active_run_sets_the_block_once(run1, board, monkeypatch):
+def test_set_blocked_blocked_on_an_active_run_sets_the_block_once(run1, board, monkeypatch):
     board["cards"][CARD] = "ready"
-    set_card(CARD, "blocked", kind="capability", text="need a key")
+    set_blocked(CARD, "blocked", kind="capability", text="need a key")
     assert runs.load(CARD)["blocked"] == {"kind": "capability", "text": "need a key"}
     saves = []
     monkeypatch.setattr(runs, "save_key", lambda *a: saves.append(a))
-    set_card(CARD, "blocked", kind="capability", text="need a key")
+    set_blocked(CARD, "blocked", kind="capability", text="need a key")
     assert saves == []
 
 
-def test_set_card_blocked_on_a_finished_run_sets_no_block(run1, board):
+def test_set_blocked_blocked_on_a_finished_run_sets_no_block(run1, board):
     stored.put(CARD, "finished")
     board["cards"][CARD] = "done"
-    set_card(CARD, "blocked", text="why")
+    set_blocked(CARD, "blocked", text="why")
     assert "blocked" not in runs.load(CARD)
 
 
 @pytest.mark.parametrize("status", ["ready", "done", "archived"])
-def test_set_card_other_statuses_clear_the_block(run1, board, status):
+def test_set_blocked_other_statuses_clear_the_block(run1, board, status):
     stored.block(CARD)
-    set_card(CARD, status, text="s")
+    set_blocked(CARD, status, text="s")
     assert not states.blocked(CARD)
 
 
-def test_set_card_on_a_card_with_no_run_json_writes_no_file(board, tmp_path):
+def test_set_blocked_on_a_card_with_no_run_json_writes_no_file(board, tmp_path):
     board["cards"]["t_intake"] = "ready"
-    set_card("t_intake", "blocked", text="why")
+    set_blocked("t_intake", "blocked", text="why")
     assert not (runs.run_dir("t_intake") / "run.json").exists()
 
 

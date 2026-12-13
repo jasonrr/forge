@@ -219,7 +219,7 @@ def end(run, state, landed=False):
     asks = [[r["id"], ["open", "answered"], "stale", {"outcome": GONE}]
             for r in decisions.for_run_card(run["card"], "question") if r["status"] in ("open", "answered")]
     pipeline.answered(run, state, "gone", {"end": asks, "status": "archived", "patch": {"step": "finished"}},
-                      ["close_sessions", "end_request", "set_card"])
+                      ["close_sessions", "end_request", "set_blocked"])
     remove(run, None if landed else state)
 
 

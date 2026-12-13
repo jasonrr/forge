@@ -22,7 +22,7 @@ def make(card, record, name="finished"):
 
 
 def block(card, kind="needs_input", text="blocked"):
-    """Block the test's run as the set_card effect does (None as kind clears it)."""
+    """Block the test's run as the set_blocked effect does (None as kind clears it)."""
     states.block(card, None if kind is None else {"kind": kind, "text": text})
 
 

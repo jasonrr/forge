@@ -353,7 +353,7 @@ def end_run(card):
             if pipeline.exists(card):  # the orchestrator's pane is no step's session: leave and halt close it the same way
                 pipeline.close_orchestrator(runs.load(card), pipeline.load(card))
             moved = states.move(card, "gone", {"status": "archived", "event": "archive"},
-                                ["close_sessions", "set_card", "close_wait"], wait=10)
+                                ["close_sessions", "set_blocked", "close_wait"], wait=10)
         if moved is None:  # no stored state: the effects ran, and the retire record says gone (states.standing reads it)
             with states.lock(card, 10):
                 cleanup.mark_retired(card, "archived by hand", archived=True)

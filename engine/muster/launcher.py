@@ -541,7 +541,7 @@ def report_failure(card, step, error):
     if standing is None:
         return
     if states.name_of(card) == "launching":
-        states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_card"])
+        states.move(card, "launch-failed", {"status": "blocked", "kind": "capability", "text": text}, ["set_blocked"])
     elif standing == "active":
         states.block(card, {"kind": "capability", "text": text})
     elif standing == "blocked":

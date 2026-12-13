@@ -135,8 +135,8 @@ def completion(pr):
     them for any other run."""
     args = {"status": "done", "event": "complete"}
     if pr["state"] == "MERGED":  # merged is no longer waiting for a review
-        return args, ["set_card", "close_wait"]
-    return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_card", "close_wait", "touch"]
+        return args, ["set_blocked", "close_wait"]
+    return {**args, "name": "review", "url": pr["url"], "at": time.time()}, ["set_blocked", "close_wait", "touch"]
 
 
 def complete(run, pr):
@@ -283,7 +283,7 @@ def deliver(run, entry):
     if standing == "active":
         events.moved(card, ("working",), "asking", {"status": "blocked",
                                                     "text": f"The agent's session ended without a finished pull request: {why}."},
-                     ["set_card"])
+                     ["set_blocked"])
     return card
 
 
@@ -650,7 +650,7 @@ def answer_blocked(run):
         mark_blocked(card, False)
         return
     if req is not None and value == STOP and name in ("asking", "working", "revising"):
-        events.moved(card, ("asking", "working", "revising"), "gone", {"status": "archived"}, ["set_card", "close_wait"])
+        events.moved(card, ("asking", "working", "revising"), "gone", {"status": "archived"}, ["set_blocked", "close_wait"])
         outcome = STOPPED
     elif name != "asking":
         sha = hashlib.sha256((value or "").encode()).hexdigest()
@@ -728,7 +728,7 @@ def finish(run):
 def report_completion():
     """The args and effects of a run that ends in a report, not a pull request: its block is cleared and its wait closed.
     The report's path is the first output of its role (roles.get("debugger"))."""
-    return {"status": "done", "event": "complete"}, ["set_card", "close_wait"]
+    return {"status": "done", "event": "complete"}, ["set_blocked", "close_wait"]
 
 
 def complete_report(run):
@@ -1185,9 +1185,9 @@ def recover(card, resend=False, adopt=False, state=None):
                 run["launched"] = True  # a crash between "prompt delivered" and this save left nothing to advance it
                 runs.patch(card, launched=True)
                 if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
-                    states.move(card, "working", {"status": "ready"}, ["set_card"])
+                    states.move(card, "working", {"status": "ready"}, ["set_blocked"])
                 elif status == "blocked":
-                    effects.EFFECTS["set_card"][1](card, {"status": "ready"}, 0)
+                    effects.EFFECTS["set_blocked"][1](card, {"status": "ready"}, 0)
                 take_drafts(run)
                 print(json.dumps({"card": card, "state": "resumed; the flush advances the pipeline"}))
                 return 0
@@ -1207,9 +1207,9 @@ def recover(card, resend=False, adopt=False, state=None):
             text = caller_brief(directory)
             run = relaunch(run, text)
             if (states.stored(card) or {}).get("name") in ("launching", "launch-failed"):
-                states.move(card, "working", {"status": "ready"}, ["set_card"])
+                states.move(card, "working", {"status": "ready"}, ["set_blocked"])
             elif status == "blocked":
-                effects.EFFECTS["set_card"][1](card, {"status": "ready"}, 0)  # once: recover never blocks again (report_failure)
+                effects.EFFECTS["set_blocked"][1](card, {"status": "ready"}, 0)  # once: recover never blocks again (report_failure)
     except runs.ERRORS as error:
         if step == "launch":
             step = run["launch"].get("phase") or step

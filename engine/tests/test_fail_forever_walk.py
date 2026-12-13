@@ -310,7 +310,7 @@ def open_agent(pipe, monkeypatch):
 
     agents(pipe, "working")
     at(pipe["card"], "working")
-    states.move(pipe["card"], "gone", {"status": "archived"}, ["set_card"])
+    states.move(pipe["card"], "gone", {"status": "archived"}, ["set_blocked"])
     if states.check(pipe["card"], 0, confirm=False)[0] != "gone":
         raise RuntimeError("the setup did not archive the run card")
     monkeypatch.setattr(states, "notify", REAL_NOTIFY)

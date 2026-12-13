@@ -28,6 +28,7 @@ fault.
 | cleanup step: the warning saved, then its request      | holds  |       |
 | launch_run: the id drawn, then run.json                | holds  |       |
 | intake: the id drawn, then the first record            | holds  |       |
+| a move cut off before set_card was renamed             | holds  |       |
 
 The launch and intake probes die before any record of the id exists: their own checks replace 1 and 2.
 
@@ -54,6 +55,7 @@ import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
+import muster.effects as effects
 import muster.inbox as inbox
 import muster.pipeline as pipeline
 import muster.progress as progress
@@ -61,13 +63,14 @@ import muster.release as release
 import muster.runs as runs
 import muster.states as states
 import muster.status as status
+from tests import stored
 from tests import test_cleanup as tc
 from tests.test_orchestrator_build import asked, yb  # noqa: F401 - yb is a fixture
 from tests.test_orchestrator_hold import answers
 from tests.test_pipeline_branch import br, to_conclude  # noqa: F401 - br is a fixture
 from tests.test_pipeline_loop import PLAN, PR, agents, fakes, pipe  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
-from tests.test_runs import board, clone, launch  # noqa: F401 - fixtures
+from tests.test_runs import CARD, board, clone, launch, run1  # noqa: F401 - fixtures
 from tests.test_state_walk import (  # noqa: F401 - ship, rship and recommended_run are fixtures
     RUN_DEPLOY,
     at,
@@ -394,3 +397,15 @@ def test_tick_dies_between_the_id_and_the_first_record(tmp_path, monkeypatch, ca
     assert [r["card"] for r in inbox.reviews() if r["kind"] == "design-needed"] == ["t_0000a11e"]
     assert inbox.archive(argparse.Namespace(card="t_0000a11e")) == 0
     assert [r for r in inbox.reviews() if r["kind"] == "design-needed"] == []
+
+
+def test_a_move_cut_off_before_the_rename_settles_by_its_old_name(run1):  # noqa: F811
+    """A move that a crash cut off before set_card was named set_blocked names set_card in its journal: settle finishes
+    it by that name."""
+    stored.put(CARD, "working")
+    states.write_state(CARD, next={"to": "asking", "args": {"status": "blocked", "kind": "needs_input", "text": "why"},
+                                   "n": 2, "effects": ["set_card"], "done": [], "tries": 0, "error": None})
+    states.settle(CARD)
+    assert states.stored(CARD)["name"] == "asking" and states.blocked(CARD) == {"kind": "needs_input", "text": "why"}
+    assert states.stored(CARD)["next"] is None
+    assert effects.EFFECTS["set_card"] is effects.EFFECTS["set_blocked"]

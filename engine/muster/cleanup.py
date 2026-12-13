@@ -893,7 +893,7 @@ def retired(run_card, reason):
     so a failure is finished by the next run. The caller holds the run's launch lock."""
     mark_retired(run_card, reason)
     pi.forget(runs.run_dir(run_card))  # every pi or omp session's credential goes; the run directory stays
-    if states.move(run_card, "gone", {"status": "archived"}, ["set_card", "close_wait"]) is False:  # any > gone; no stored state: the effects alone
+    if states.move(run_card, "gone", {"status": "archived"}, ["set_blocked", "close_wait"]) is False:  # any > gone; no stored state: the effects alone
         raise core.CommandError(f"run {run_card}: the archive is not finished; the next pass tries again")
     mark_retired(run_card, reason, archived=True)
 

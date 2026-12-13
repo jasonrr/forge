@@ -341,8 +341,8 @@ def test_auto_closes_the_orchestrator_before_the_run_finishes(br, monkeypatch):
     order = []
     monkeypatch.setattr(publish, "comment", lambda run, text, marker: (br["comments"].append((marker, text)),
                                                                       order.append(marker)))
-    kind, wrapped = effects.EFFECTS["set_card"]
-    monkeypatch.setitem(effects.EFFECTS, "set_card", (kind, lambda card, args, n: (
+    kind, wrapped = effects.EFFECTS["set_blocked"]
+    monkeypatch.setitem(effects.EFFECTS, "set_blocked", (kind, lambda card, args, n: (
         order.append("complete" if args["status"] == "done" else args["status"]), wrapped(card, args, n))[1]))
     s = state(br)
     with steps.lock(br["card"]):
@@ -393,15 +393,15 @@ def test_through_runs_flush_at_yolo(yb):
 
 
 def completes_once_failing(p, monkeypatch):
-    """The run card's completion fails the first time ("kanban busy"): the move is finished by the next flush."""
-    (kind, real), calls = effects.EFFECTS["set_card"], []
+    """The run's block or completion fails the first time ("busy"): the move is finished by the next flush."""
+    (kind, real), calls = effects.EFFECTS["set_blocked"], []
 
-    def set_card(card, args, n):
+    def set_blocked(card, args, n):
         calls.append(args)
         if len(calls) == 1:
-            raise core.CommandError("kanban busy")
+            raise core.CommandError("busy")
         return real(card, args, n)
-    monkeypatch.setitem(effects.EFFECTS, "set_card", (kind, set_card))
+    monkeypatch.setitem(effects.EFFECTS, "set_blocked", (kind, set_blocked))
 
 
 @pytest.mark.parametrize("choice, fields", [("ask", {"reason": "needs a person"}),
@@ -411,7 +411,7 @@ def test_a_failed_complete_never_asks_the_build_question_again(yb, monkeypatch, 
     answers(yb, 1, choice=choice, **fields)
     completes_once_failing(yb, monkeypatch)
     advance(yb)
-    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["error"] == "set_card: kanban busy"
+    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["error"] == "set_blocked: busy"
     advance(yb)
     assert state(yb).get("asked") == 1 and not (runs.run_dir(yb["card"]) / "orchestrator" / "question-2.md").exists()
     assert builds(yb) == [] and state(yb)["step"] == "finished" and yb["completed"] == [PR]
@@ -430,7 +430,7 @@ def test_a_stop_after_complete_still_opens_the_wait_card(yb, monkeypatch):
         return real(*a, **kw)
     monkeypatch.setattr(pipeline.events, "open_wait", open_wait)
     advance(yb)  # the move to finished fails at its wait, after the block is cleared
-    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["done"] == ["set_card", "close_wait",
+    assert state(yb)["step"] == "build" and runs.load(yb["card"])["state"]["next"]["done"] == ["set_blocked", "close_wait",
                                                                                                 "touch"]
     advance(yb)
     assert state(yb)["step"] == "finished" and len(yb["waits"]) == 1

@@ -34,10 +34,9 @@ def effect(kind):
 
 
 @effect("checked")
-def set_card(card, args, n):
+def set_blocked(card, args, n):
     """Keep run.json "blocked" for a run with a stored state: set from args "kind" (default needs_input) and "text" when
-    args["status"] is "blocked" and the run is active, cleared by every other status. It writes nothing else. The name
-    stays: a move cut off before this change names it in its journal."""
+    args["status"] is "blocked" and the run is active, cleared by every other status. It writes nothing else."""
     from . import states  # lazy: see the module docstring
 
     if states.name_of(card) is None:
@@ -46,6 +45,11 @@ def set_card(card, args, n):
         states.block(card, None)
     elif states.standing(card) == "active":
         states.block(card, {"kind": args.get("kind") or "needs_input", "text": args["text"]})
+
+
+# A move that a crash cut off before set_card was renamed names it in its journal (state.next.effects and done), and a
+# lost effect names it in its problem's redo.effect: the old name runs the same effect.
+EFFECTS["set_card"] = EFFECTS["set_blocked"]
 
 
 @effect("checked")

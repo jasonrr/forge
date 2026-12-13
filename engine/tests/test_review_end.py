@@ -108,7 +108,7 @@ def test_a_run_with_no_stored_state_ends_its_review_when_it_is_retired(revised):
     with steps.lock(CARD):
         runs.save_key(CARD, "state", None)
     assert states.stored(CARD) is None
-    assert states.move(CARD, "gone", {"status": "archived"}, ["set_card"]) is None
+    assert states.move(CARD, "gone", {"status": "archived"}, ["set_blocked"]) is None
     assert review_due(CARD) is None and review_due("t_other") == {"head": "h2", "cycle": None}
 
 
