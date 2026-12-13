@@ -532,7 +532,8 @@ def held_off(req):
 def advised(req):
     """The request as a person is shown it: while a check of it failed, it recommends no button and its text
     says not to merge yet (#437). A copy: the saved `recommended` and text stay, for withdrawable and for the day the
-    checks pass. Every surface reads it: inbox.requests (both Homes). The line swapped is the exact one lead() made from advised_by; a request with no advised_by keeps its text."""
+    checks pass. Every surface reads it: inbox.requests (both Homes). The line swapped is the
+    exact one lead() made from advised_by; a request with no advised_by keeps its text."""
     why = held_off(req)
     if why is None:
         return req
@@ -564,13 +565,14 @@ OLD_FAILED = ("the check ", " did not pass")  # release.checks' words for a chec
 
 def carry_facts():
     """Once for a data dir: each fact that older records kept only in words is written as its field, so no reader looks
-    at the words (docs/decisions/2026-12-13-facts-in-fields.md). This and old_request and old_reading are the only code
-    that reads those words; issue #585 deletes them once the marker is on every machine that runs muster.
+    at the words (docs/decisions/2026-12-13-facts-in-fields.md). This and old_request, old_move and old_reading are the
+    only code that reads those words; issue #585 deletes them once the marker is on every machine that runs muster.
 
     A key is written only into a record that lacks it: a key that is there, also as null, is newer than the words.
-    Requests (decisions/ and decisions/archive/): result, ask, handed_up and advised_by (old_request). Each run's checks.json:
-    verdict and failed (old_reading). Each run's steps record (run.json "pipeline_state"): asking.ask from
-    asking.header. The marker is written only when every record that can be read was done: an OSError, or a run whose
+    Requests (decisions/ and decisions/archive/): result, ask, handed_up and advised_by (old_request). Each run's
+    checks.json: verdict and failed (old_reading). Each run's steps record (run.json "pipeline_state"): asking.ask from
+    asking.header; and a move that was cut off (run.json "state", next): the requests it still has to make or end
+    (old_move). The marker is written only when every record that can be read was done: an OSError, or a run whose
     lock is busy, leaves none, and the next flush tries again. A file that does not parse is logged and skipped and
     holds nothing: save_json writes whole or not at all, so it never gets better, and read_all skips it too."""
     from . import runs  # lazy: runs imports events, which imports this module
@@ -606,11 +608,15 @@ def carry_facts():
                     core.save_json(reading_path, {**got, **more})
             if (folder / "run.json").is_file():
                 with states.lock(folder.name):
-                    steps = runs.load(folder.name).get("pipeline_state")
+                    run = runs.load(folder.name)
+                    steps = run.get("pipeline_state")
                     asking = steps.get("asking") if isinstance(steps, dict) else None
                     ask = OLD_ASKS.get(asking.get("header")) if isinstance(asking, dict) and "ask" not in asking else None
                     if ask:
                         runs.save_steps(folder.name, {**steps, "asking": {**asking, "ask": ask}})
+                    pending = old_move((run.get("state") or {}).get("next"))
+                    if pending:
+                        states.write_state(folder.name, next=pending)
         except (ValueError, TypeError, AttributeError) as caught:  # a run.json that does not parse: skipped for good
             core.log("decisions", f"carry_facts: {folder.name}: {caught}")
         except (OSError, launcher.LaunchFailure) as caught:
@@ -640,6 +646,19 @@ def old_request(req):
         if found:  # the pattern advised() ran over this text before advised_by was saved
             out["advised_by"] = found[1]
     return out
+
+
+def old_move(pending):
+    """A saved move (run.json "state", next) whose args make or end a request with no fields (carry_facts), with those
+    fields added, because finish() runs the args as they were saved. None when there is none, or it lacks nothing."""
+    args = (pending or {}).get("args") or {}
+    more = dict(args)
+    if args.get("request"):
+        more["request"] = {**args["request"], **old_request(args["request"])}
+    if args.get("end"):
+        more["end"] = [[rid, froms, to, {**fields, **old_request({**fields, "status": to})}]
+                       for rid, froms, to, fields in args["end"]]
+    return None if more == args else {**pending, "args": more}
 
 
 def old_reading(got):

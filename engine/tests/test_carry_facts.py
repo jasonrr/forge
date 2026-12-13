@@ -98,6 +98,25 @@ def test_old_readings_and_steps_records_get_their_fields():
     assert marker().exists()
 
 
+def test_a_move_cut_off_before_the_update_ends_with_the_fields():
+    """A move saved in run.json with its effects not yet run: finish() replays its args, so they get the fields too."""
+    merge = old("m1", **{**build("executing", None), "answer": {"action": "merge"}})
+    moves = {"t_1": {"to": "merged", "args": {"end": [["m1", ["executing"], "done", {"outcome": "✅ Merged\nx"}]]},
+                     "effects": ["end_request"]},
+             "t_2": {"to": "asking", "args": {"request": {**held("Blocked"), "wait": None}}, "effects": ["make_request"]}}
+    for run_id, pending in moves.items():
+        run_with(run_id)
+        saved = {"name": {"t_1": "merging", "t_2": "working"}[run_id], "since": 1, "count": 1,
+                 "next": {**pending, "n": 2, "done": [], "tries": 0, "error": None}}
+        core.save_json(runs.run_dir(run_id) / "run.json", {**runs.load(run_id), "state": saved})
+    decisions.carry_facts()
+    for run_id in moves:
+        states.settle(run_id)
+        assert states.stored(run_id)["next"] is None, run_id
+    assert not merge.exists() and decisions.result_of(decisions.load("m1")) == "merged"
+    assert [decisions.ask_of(r) for r in decisions.for_run_card("t_2", "question")] == ["blocked"]
+
+
 def test_a_file_that_does_not_parse_is_skipped_and_holds_nothing():
     old("m1", **build("done", "✅ Merged\nx"))
     bad = decisions.root() / "bad.json"

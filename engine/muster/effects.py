@@ -95,8 +95,8 @@ def end_reviews(card, args, n):
 @effect("checked")
 def note_merged(card, args, n):
     """A pull request merged outside muster, recorded where states.build_fact reads it: each open or answered build
-    request ends stale, then a done build request (id decisions.move_rid, so a replay finds it) has the result merged (decisions.ended_as). Its
-    answer "by": "outside" keeps release.tapped from reading it as muster's own merge."""
+    request ends stale, then a done build request (id decisions.move_rid, so a replay finds it) has the result
+    merged (decisions.ended_as). Its answer "by": "outside" keeps release.tapped from reading it as muster's own merge."""
     from . import decisions  # lazy: see the module docstring
 
     for r in decisions.for_run_card(card, "build"):
