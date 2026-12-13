@@ -137,7 +137,7 @@ If a launch fails, the run's card says why; fix the cause and run `muster recove
   give it a restricted identity. GitHub permissions constrain that identity's repository operations,
   not the agent's local access. Merges use your own login, on your explicit decision or by a rule you set.
 - **Issue text is data.** It never enters the agent's instructions.
-- **Only you answer.** A request is answered in Home, in web Home or with `muster decisions answer`, never from an agent pane, and the coordinator agent answers only when you ask it to.
+- **Only you answer.** A request is answered in Home, in web Home or with `muster decisions answer`, or by you at the dialog in the agent's pane. An agent in a pane cannot run `muster decisions answer`, and the coordinator agent answers only when you ask it to.
 - **On error, nothing is allowed.** A permission prompt Muster cannot handle falls back to the pane's own
   dialog.
 
