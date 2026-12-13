@@ -101,7 +101,7 @@ test("Archive: only the blocked run without a request, confirmed first", async (
   assert.ok(r.body.includes("Archive this run?"));
   assert.equal(musters(f).length, 0);
   await app(POST("/archive", "card=c2&confirmed=1"));
-  assert.deepEqual(musters(f).map((c) => c.args), [["card", "archive", "c2"]]);
+  assert.deepEqual(musters(f).map((c) => c.args), [["archive", "c2"]]);
   for (const card of ["c1", "nope"]) await app(POST("/archive", `card=${card}&confirmed=1`));
   assert.equal(musters(f).length, 1);
 });

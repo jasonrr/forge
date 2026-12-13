@@ -521,10 +521,6 @@ def block_kind(card):
     return files_backend.block_kind(config.settings["board"], card)
 
 
-def card_status(card):
-    return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
-
-
 def recoverable(card):
     """How the run stands, if a recover may relaunch it: active, or blocked by a launch failure.
     A needs_input block is a session that ended after its launch, not a launch to resume."""

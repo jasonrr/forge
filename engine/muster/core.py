@@ -20,11 +20,9 @@ from . import config, redact
 # Names every module shares: the card file, the brief copy and the wait kind.
 CARD_FILE = "muster-card.json"
 SETTINGS_FILE = "muster-settings.json"
-CREATED_BY = "muster"
 WAIT_KIND = "muster-wait"
 PIN_FILE = "muster-pin"  # the proposal an approval request carried, for the bridge (bridge.write_pin)
 API = 3  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
-PROVENANCE = "Made by muster. The run card id is the provenance; its run.json names the pane."
 
 def kind_of(rec):
     """The agent kind a launch record was planned with; a record from before agent kinds is Claude's."""

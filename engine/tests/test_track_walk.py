@@ -230,6 +230,27 @@ def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, 
     assert [r["card"] for r in on_branch] == [launched["card"]] and on_branch[0]["kind"] != "full-access"
 
 
+def test_muster_archive_ends_a_full_access_run(standalone_home, board, clone, srt, tmp_path, monkeypatch, capsys):  # noqa: F811
+    sim = core.run
+    real = tmp_path / "real"
+    main, wt = real / "clone", real / "wt"
+
+    def run(argv, env=None, **kw):
+        return real_git(argv) if argv[0] == "git" and str(real) in " ".join(argv) else sim(argv, env=env)
+
+    monkeypatch.setattr(core, "run", run)
+    sh("git", "init", "-b", "main", str(main))
+    sh("git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "i")
+    sh("git", "-C", str(main), "worktree", "add", "-b", "feat/z", str(wt))
+    card = track.make(wt)
+    rec = runs.load(card)
+    capsys.readouterr()
+    assert cli.standalone(["archive", card]) == 0
+    assert json.loads(capsys.readouterr().out) == {"card": card, "state": "gone"}
+    assert card not in [r["card"] for r in status.snapshot()["runs"]]
+    assert adhoc.branch_holder(rec["repo"], rec["branch"]) is None
+
+
 def test_every_row_was_walked():
     if os.environ.get("PYTEST_XDIST_WORKER"):  # each worker fills its own SEEN; the serial run (scripts/test-engine.sh) checks it
         pytest.skip("SEEN is per process under pytest-xdist")

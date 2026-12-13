@@ -235,7 +235,7 @@ export const kindFor = (key) => (Object.hasOwn(KINDS, key) ? KINDS[key] : null);
 // a done run is retired by cleanup itself, and a turn/ended/reviewed run may be a pipeline between sessions or a merge already answered.
 export const archivable = (r, requests = []) => !!r && !!r.blocked && requests.length === 0
   && (!r.release || ["live", "released", "rolled-back", "held", "unreleased"].includes(r.release.state));
-export const archiveArgv = (r) => ["card", "archive", r.card];
+export const archiveArgv = (r) => ["archive", r.card];
 // The arguments of a Reply (engine/muster/track.py reply): the human's text, typed into the terminal of a Full access run's agent.
 // `=` keeps a text that starts with "-". Returns { argv } or { error }: the words the row shows.
 export const replyArgv = (run, text) => (String(text ?? "").trim() ? { argv: ["reply", run.card, `--text=${String(text).trim()}`] } : { error: "Type a message first." });

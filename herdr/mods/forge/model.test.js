@@ -1124,7 +1124,7 @@ test("archivable: only a blocked files-backend run with nothing asked and no rel
   assert.equal(archivable(r("ended", { release: { state: "merged" } })), false);
   assert.equal(archivable(r("ended", { release: { state: "live" } })), true);
   assert.equal(archivable(null), false);
-  assert.deepEqual(musterCmd(archiveArgv(r("ended"))), ["muster", ["card", "archive", "t_1"]]);
+  assert.deepEqual(musterCmd(archiveArgv(r("ended"))), ["muster", ["archive", "t_1"]]);
 });
 
 test("labelNames: every label of an issue, in its own order", () => {

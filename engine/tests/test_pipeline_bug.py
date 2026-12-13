@@ -283,18 +283,17 @@ def test_an_issue_with_a_design_needed_record_gives_its_card(issue):
         design_launch(p, "feat/y")
 
 
-def needed(p, card, status="ready"):
-    """A "design needed" record for o/r#12 and its card."""
+def needed(p, card):
+    """A "design needed" record for o/r#12."""
     record = core.intake_dir() / card / intake.NEEDED
     record.parent.mkdir(parents=True)
     core.save_json(record, {"card": card, "repo": "o/r", "issue": 12, "title": "T", "event": 1})
-    p["board"]["cards"][card] = status
 
 
 def test_a_finished_design_needed_record_is_not_the_open_one(issue):
     p = issue
-    needed(p, "t_a", "done")
-    core.save_json(runs.run_dir("t_a") / "run.json", {"card": "t_a", "repo": "o/r", "branch": "feat/old"})
+    needed(p, "t_a")
+    stored.make("t_a", {"card": "t_a", "repo": "o/r", "branch": "feat/old", "role": "coder"}, "gone")
     assert intake.issue_card("o/r", 12) is None
     needed(p, "t_b")
     assert design_launch(p)["card"] == "t_b"
@@ -306,20 +305,22 @@ def test_a_design_needed_card_is_not_given_a_branch_another_run_holds(issue):
     needed(p, "t_need")
     with pytest.raises(core.LaunchError, match=f"o/r feat/x already has run {held}"):
         design_launch(p)
-    assert p["board"]["cards"]["t_need"] == "ready" and not (runs.run_dir("t_need") / "run.json").exists()
+    assert not (runs.run_dir("t_need") / "run.json").exists()
     assert design_launch(p, "feat/y")["card"] == "t_need"
 
 
-@pytest.mark.parametrize("status", ["ready", "done"])
-def test_the_branch_of_a_design_needed_run_is_refused_before_any_card(issue, status):
+def test_a_design_needed_record_is_taken_whatever_its_old_card_says(issue):
+    needed(issue, "t_need")
+    stored.old_card("t_need", "archived")
+    assert design_launch(issue)["card"] == "t_need"
+
+
+def test_the_branch_of_a_design_needed_run_is_refused_before_the_run_s_id(issue):
     p = issue
     needed(p, "t_need")
     design_launch(p)
-    p["board"]["cards"]["t_need"] = status  # keyed by no run:<repo>:<branch>, so the create would not find it
-    cards = dict(p["board"]["cards"])
     with pytest.raises(core.LaunchError, match="o/r feat/x already has run t_need"):
         adhoc.launch_run(p["clone"]["path"], "feat/x", "Build it", None, design=str(p["design"]))
-    assert p["board"]["cards"] == cards
 
 
 # -- a failed release's debugger (release.investigate, task 7) -------------------------------------------------------

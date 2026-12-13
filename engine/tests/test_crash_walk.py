@@ -27,8 +27,9 @@ fault.
 | settle_failed: new question, then the release record   | holds  |       |
 | cleanup step: the warning saved, then its request      | holds  |       |
 | launch_run: the id drawn, then run.json                | holds  |       |
+| intake: the id drawn, then the first record            | holds  |       |
 
-The launch probe dies before any record of the run exists: its own checks replace 1 and 2.
+The launch and intake probes die before any record of the id exists: their own checks replace 1 and 2.
 
 The four conclude_step and build_finish probes die inside one stored move (states.move): the cleared block and the step
 are effects of the move to finished, its next is saved first, and the next flush finishes it (check 1 waits for that
@@ -366,3 +367,30 @@ def test_launch_dies_between_the_id_and_the_run_record(board, clone, srt, monkey
     assert left not in [b["card"] for b in snap["blocked"]] and adhoc.branch_holder("o/r", "fix/x") is None
     again = launch(clone)
     assert again["card"] != left and states.standing(again["card"]) == "active"
+
+
+def test_tick_dies_between_the_id_and_the_first_record(tmp_path, monkeypatch, capsys):
+    """A tick killed after it drew the id of a label event and before need_design's record: nothing names the id, so
+    the next tick draws a new one and records the event once. muster archive of that id ends its row."""
+    import argparse
+
+    import muster.intake as intake
+    from tests.test_core import start_run, tick
+
+    calls = []
+    start_run(tmp_path, monkeypatch, calls)  # a labelled feature: it needs a design
+    drawn = iter(["t_0000dead", "t_0000a11e"])
+    monkeypatch.setattr(runs, "new_id", lambda: next(drawn))
+    real = intake.need_design
+
+    def need_design(*a):
+        raise Died()
+    monkeypatch.setattr(intake, "need_design", need_design)
+    with pytest.raises(Died):
+        tick()
+    assert not (core.intake_dir() / "t_0000dead").exists()
+    monkeypatch.setattr(intake, "need_design", real)
+    assert tick() == 0 and tick() == 0  # the second tick takes the record's id again: no third id is drawn
+    assert [r["card"] for r in inbox.reviews() if r["kind"] == "design-needed"] == ["t_0000a11e"]
+    assert inbox.archive(argparse.Namespace(card="t_0000a11e")) == 0
+    assert [r for r in inbox.reviews() if r["kind"] == "design-needed"] == []

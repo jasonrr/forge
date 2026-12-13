@@ -8,15 +8,14 @@ from pathlib import Path
 import pytest
 
 import muster
-from muster import cards, core, events, files_backend, intake
+from muster import cards, core, events, files_backend
 
 ROOT = Path(muster.__file__).parent  # engine/muster
-# The issue id comes from a card until Task 3 of pull request 3, part 3 (BUILT): a create anywhere else is a card made
-# for a person.
+# runs.new_id draws every run id: a create anywhere is a card made for a person.
 CREATES = set()
-# A verb the caller builds: intake makes the create of an issue card (card_argv), and `muster card` passes the
-# person's own verb, which the board refuses but for create, show and archive.
-BUILT = {("intake.py", "intake"), ("inbox.py", "card_cmd")}
+# A verb the caller builds: `muster card` passes the person's own verb, which the board refuses but for create, show and
+# archive.
+BUILT = {("inbox.py", "card_cmd")}
 
 
 @pytest.mark.parametrize("module", ["cards", "events", "decisions", "intake", "cleanup", "release",
@@ -63,7 +62,6 @@ def test_the_engine_writes_a_card_only_to_make_a_run_id_or_to_archive_it():
     bad = [c for c in calls if not (c[2] in ("show", "archive") or c[2] == "create" and c[:2] in CREATES
                                     or c[:2] in BUILT)]
     assert bad == []
-    assert intake.card_argv("o/r", {"number": 1, "title": "t"}, {"id": 2})[0] == "create"
 
 
 def test_the_card_posts_are_gone():

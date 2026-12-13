@@ -350,7 +350,7 @@ export default class Forge extends View {
     } catch (e) { say(`The answer could not be sent: ${e?.message ?? e}`, true); }
     finally { this.keysBack(q.id); try { await this.core.loadMuster(on, callOf(cx), true); } finally { if (this.ask.busy === q.id) this.ask.busy = null; cx.notify(); } } // the focused note field may vanish with the answered request without a blur: give the keys back
   }
-  // Archive button: the first tap arms that run (10 s), the second runs `muster card archive <card>` and rereads status. A failure shows in Home's warnings.
+  // Archive button: the first tap arms that run (10 s), the second runs `muster archive <card>` and rereads status. A failure shows in Home's warnings.
   async archive(run, on, cx) {
     if (!(this.armed?.card === run.card && Date.now() - this.armed.at < 10000)) { this.armed = { card: run.card, at: Date.now() }; cx.notify(); return; } // an arm older than 10 s needs a fresh tap
     this.armed = null; this.archiveErr = null; cx.notify();

@@ -1,7 +1,6 @@
 """cards: what is left of the small board cards about a run, until pull request 3, part 3: `carry`, which reads the cards
-an older muster posted once, into run.json, and `status`, a card's status."""
+an older muster posted once, into run.json."""
 
-import json
 import sqlite3
 import time
 
@@ -14,10 +13,6 @@ def review_key(key):
     return (parts[1], parts[2], parts[3] if len(parts) == 4 else None) if parts[0] == "review" and len(parts) in (3, 4) else None
 
 
-def status(card):
-    return json.loads(core.kanban("show", card, "--json"))["task"]["status"]
-
-
 CARRIED = "cards-carried"  # <data dir>/cards-carried: carry() ran
 
 
@@ -28,7 +23,7 @@ def carry():
     read for this again. A board that cannot be read or a busy run: no marker, and the next flush tries again. A cleanup
     warning needs no carry: the cleanup pass makes the request of a warning that stands."""
     from . import launcher, runs, states
-    from . import status as board  # lazy; renamed, status() is a function here
+    from . import status as board  # lazy
 
     marker = config.data_dir() / CARRIED
     if marker.exists():

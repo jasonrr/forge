@@ -20,9 +20,7 @@ REAL = states.notify  # the fixture state_problems replaces it per test
 
 
 def row(card, monkeypatch):
-    """The run's status row; the cards are a stub, as no launch makes one."""
-    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": card, "title": "T", "status": "ready",
-                                                                 "key": None, "block_kind": None, "comments": []}])
+    """The run's status row (status reads no card: monkeypatch stays so the callers do not change)."""
     return next(r for r in status.snapshot()["runs"] if r["card"] == card)
 
 

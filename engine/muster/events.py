@@ -30,7 +30,6 @@ import sys
 from pathlib import Path
 
 from . import bridge, claude, core, decisions, states, track
-from .cards import status  # noqa: F401 - this module's callers read it here
 
 PR_URL = re.compile(r"https://github\.com/([\w.-]+/[\w.-]+)/pull/\d+")
 PROPOSAL_MAX = 48 * 1024  # bytes: the longest text file of a person or an agent that decisions.read_text takes
