@@ -195,9 +195,8 @@ def files_world(monkeypatch):
     return status.snapshot(time.time())
 
 
-def hermes_world(monkeypatch):
-    """Exactly what contract/status/hermes.json shows; the cards are stubbed, since no Hermes runs here."""
-    monkeypatch.setattr(config, "standalone", False)
+def launching_world(monkeypatch):
+    """The shape contract/status/hermes.json shows (Home's tests read that file): a run that is launching."""
     monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": "t_220", "title": "T", "status": "ready", "key": None,
                                                    "block_kind": None, "comments": []}])
     pipeline_run("t_220", tasks=("done", "pending"), card_too=False)

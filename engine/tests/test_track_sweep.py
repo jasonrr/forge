@@ -252,10 +252,8 @@ def test_status_asks_github_at_most_once_for_everything(home, monkeypatch):
     assert gh.calls == 2
 
 
-@pytest.mark.parametrize("standalone", [True, False])
-def test_flush_runs_the_track_sweep(standalone_home, monkeypatch, standalone):
+def test_flush_runs_the_track_sweep(standalone_home, monkeypatch):
     config.load_file()
-    monkeypatch.setattr(config, "standalone", standalone)
     seen = []
     monkeypatch.setattr(track, "sweep", lambda: seen.append(1))
     runs.flush()

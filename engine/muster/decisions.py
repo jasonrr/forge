@@ -580,7 +580,7 @@ def card(head, lead, feedback, reason, sending, what="feedback"):
 
 
 def recommend(args):
-    """`hermes muster recommend`: print the id of the open `build` request, or the refusal on stderr and 1."""
+    """`muster recommend`: print the id of the open `build` request, or the refusal on stderr and 1."""
     core.prepare_env()
     config.require()
     try:

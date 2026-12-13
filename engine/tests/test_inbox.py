@@ -1,8 +1,6 @@
 import json
 import os
-import sys
 import time
-import types
 
 import pytest
 
@@ -271,21 +269,8 @@ def test_card_shows_a_card(home, capsys):
     assert code == 0 and json.loads(out)["task"]["id"] == made["id"]
 
 
-@pytest.mark.parametrize("standalone", [True, False])
-def test_display_hides_a_secret_without_hermes(monkeypatch, standalone):
-    monkeypatch.setattr(config, "standalone", standalone)
-    monkeypatch.setitem(sys.modules, "agent.redact", None)
+def test_display_hides_a_secret():
     assert core.display("token ghp_abc123 at postgres://u:hunter2@db") == "token [redacted] at postgres://u:[redacted]@db"
-
-
-def test_display_gives_hermes_the_text_before_hidden_characters_are_made_visible(monkeypatch):
-    given, hermes = [], types.ModuleType("agent.redact")
-    hermes.redact_approval_display = lambda text, force, prose: given.append((text, force, prose)) or "as Hermes shows it"
-    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
-    monkeypatch.setitem(sys.modules, "agent.redact", hermes)
-    split = f"hermes{chr(0x200B)}only"  # a key only Hermes knows must reach it unchanged
-    assert core.display(f"token ghp_abc123 {split}", prose=True) == "as Hermes shows it"
-    assert given == [(f"token [redacted] {split}", True, True)]
 
 
 def two_questions():
@@ -398,11 +383,10 @@ def test_sweep_recovers_a_request_whose_answer_command_died(home, monkeypatch):
     assert seen == [rid]
 
 
-def test_flush_sweeps_only_in_standalone(standalone_home, monkeypatch):
+def test_flush_sweeps(standalone_home, monkeypatch):
     def boom():
         raise AssertionError("sweep ran")
     monkeypatch.setattr(inbox, "sweep", boom)
-    assert runs.flush() == 0  # flag off
     config.load_file()
     with pytest.raises(AssertionError):
         runs.flush()

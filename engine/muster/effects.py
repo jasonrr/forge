@@ -23,7 +23,7 @@ def effect(kind):
         def limited(card, args, n):
             from . import core  # lazy: see the module docstring
 
-            with core.limited(TIMEOUT):  # the design's 60 s for each outside call (gh, hermes kanban, the multiplexer)
+            with core.limited(TIMEOUT):  # the design's 60 s for each outside call (gh, the multiplexer)
                 return fn(card, args, n)
         EFFECTS[fn.__name__] = (kind, limited)
         return limited
@@ -35,7 +35,7 @@ def effect(kind):
 
 @effect("checked")
 def set_card(card, args, n):
-    """The run card to args["status"]: done (args "text" the summary), blocked (from ready only: hermes routes a second
+    """The run card to args["status"]: done (args "text" the summary), blocked (from ready only: the board routes a second
     same-kind block to triage; "kind", default needs_input, "text"; "event" reads the block back), ready (from blocked
     only) or archived. For a run with a stored state it also keeps run.json's blocked: set when it blocks an active run, cleared by every other status. Pull request 3 takes the card writes out of this
     effect; the block stays its work."""

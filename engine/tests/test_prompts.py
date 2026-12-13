@@ -16,12 +16,10 @@ from muster import adhoc, cleanup, config, decisions, launcher, pipeline, runs
 GOLDEN = Path(__file__).parent / "golden"
 ROOT = Path(__file__).resolve().parent.parent
 NASTY = 'a {x} ${y} $z `tick` "dq" \'sq\'\nnext line \\n {{}}'
-HERMES = "/opt/he$rmes/{bin}/hermes"
 
 
 @pytest.fixture
 def nasty(sandbox, monkeypatch):
-    monkeypatch.setattr(config, "hermes_bin", lambda: HERMES)
     monkeypatch.setitem(config.settings, "gh_config_dir", "/gh/{cfg}/$x")
     notes = sandbox / "notes"
     notes.mkdir()
@@ -122,10 +120,3 @@ def test_no_standard_or_role_prompt_uses_a_word_the_design_bans():
 def test_a_placeholder_without_a_value_raises():
     with pytest.raises(KeyError):
         config.prompt("design-needed-cue")
-
-
-def test_muster_cli_names_the_command_for_each_mode(standalone_home, monkeypatch):
-    monkeypatch.setattr(config, "hermes_bin", lambda: HERMES)
-    assert config.muster_cli() == f"{HERMES} muster"
-    monkeypatch.setattr(config, "standalone", True)
-    assert config.muster_cli() == "/bin/muster"

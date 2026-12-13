@@ -15,7 +15,7 @@ without <git dir>/muster-card.json.
 Every block reason and completion summary is written for the human to read whole. Provenance
 (pane, branch, worktree, issue) stays on the card: its body and its links comment.
 
-A card per wait because hermes routes a second same-kind block of one card to triage, where
+A card per wait because the board routes a second same-kind block of one card to triage, where
 unblock, block and complete all fail. The run card is blocked
 at most once and completed once. Each event is saved to <data dir>/runs/<card>/outbox/ before any
 kanban call and delivered from there in order (runs.drain, adhoc.deliver); one that does not land

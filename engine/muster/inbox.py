@@ -158,9 +158,8 @@ def list_(args):
     from . import status  # lazy: status imports this module
 
     out = {"api": core.API, "requests": requests()}
-    if config.standalone:
-        cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-        out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems({c["id"] for c in cards}))
+    cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
+    out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems({c["id"] for c in cards}))
     if args.json:
         print(json.dumps(out))
         return
@@ -268,8 +267,6 @@ def values(req, args, keep):
 
 
 def answer(args):
-    if not config.standalone:
-        return fail("answer in your chat channel")
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot answer its own request")
     try:
@@ -279,7 +276,7 @@ def answer(args):
     rid, kind = args.id, req["kind"]
     if kind == decisions.WAIT:
         return fail(f"{rid} is a wait, not a question: answer in the run's pane, or end the run with "
-                    f"`{config.muster_name()} archive {req['run_card']}`")
+                    f"`muster archive {req['run_card']}`")
     if args.message and not args.deny:
         return fail("--message goes with --deny")
     if kind == "permission":
@@ -366,7 +363,7 @@ def end_run(card):
     except core.CommandError as error:
         return str(error)
     if moved is False:
-        return f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it"
+        return f"{card}: the archive is not finished; `muster recover {card}` finishes it"
     end_asks(card)
     return None
 
@@ -398,9 +395,7 @@ def archive(args):
 
 
 def card_cmd(args):
-    """`muster card <hermes kanban args>`: any kanban verb (the coordinator mostly needs show, comment, complete)."""
-    if not config.standalone:
-        return fail("use hermes kanban")
+    """`muster card <verb> ...`: any verb of the board (the coordinator mostly needs show, comment, complete)."""
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot use the cards")
     if len(args.args) == 2 and args.args[0] == "archive":  # Home's Archive button: a Sandboxed run moves to gone

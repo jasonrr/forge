@@ -135,16 +135,6 @@ def test_outside_a_muster_worktree_nothing_happens(tmp_path, monkeypatch):
     assert all(c[0] == "git" for c in calls)
 
 
-def test_hook_events_point_hermes_at_the_configured_home(board, monkeypatch, tmp_path):
-    monkeypatch.delenv("HERMES_KANBAN_HOME")
-    hook(monkeypatch, "prompt")
-    assert os.environ["HERMES_HOME"] == str(tmp_path / "hermes") and "HERMES_KANBAN_HOME" not in os.environ
-    monkeypatch.delenv("HERMES_HOME")  # a cron hook with no home set: hermes's default one
-    monkeypatch.setenv("HOME", str(tmp_path / "me"))
-    hook(monkeypatch, "prompt")
-    assert os.environ["HERMES_HOME"] == str(tmp_path / "me" / ".hermes")
-
-
 def test_an_unreadable_links_file_is_logged_and_never_fails_the_agent(board, monkeypatch):
     (board["git_dir"] / core.CARD_FILE).write_text("{not valid json")
     assert hook(monkeypatch, "notification") == 0

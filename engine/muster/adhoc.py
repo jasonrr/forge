@@ -19,7 +19,7 @@ from the run's branch (in the run's own repository: never a fork's, muster.pulls
 HEAD as its head and no tracked file is changed; otherwise it pages no one, because a turn also ends while background
 work runs. The human is paged when the agent asks (a permission prompt or AskUserQuestion, as in
 events), when its session ends unfinished, and when herdr shows it idle for IDLE_AFTER with no
-finished pull request (the flush). Unknown (a failed gh, git or hermes call) moves nothing: the event
+finished pull request (the flush). Unknown (a failed gh, git or board call) moves nothing: the event
 stays in outbox/ and the next hook or flush tries it again.
 
 A role run (--role) is walled by its contract (muster.roles). Its hooks only save events; the flush runs
@@ -958,7 +958,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
     runs.runs_dir().mkdir(parents=True, exist_ok=True)
     with contextlib.ExitStack() as held_lock:  # the run's launch lock, from its first write to its launch
         with open(runs.runs_dir() / "launch.lock", "w") as lock:
-            fcntl.flock(lock, fcntl.LOCK_EX)  # hermes' idempotency check is not atomic
+            fcntl.flock(lock, fcntl.LOCK_EX)  # the board's idempotency check is not atomic
             card = card or (intake.issue_card(repo, issue) if issue is not None else None)
             if card and (launcher.card_status(card) != "ready" or (runs.run_dir(card) / "run.json").exists()):
                 raise core.LaunchError(f"{repo}#{issue} already has run {card}")
@@ -970,7 +970,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
             if held:
                 raise core.LaunchError(f"{repo} {branch} already has run {held} "
                                        f"({'Full access' if track.is_ours(runs.load(held)) else states.standing(held) or 'no stored state'}); "
-                                       f"use a new branch, or `{config.muster_name()} recover {held}`")
+                                       f"use a new branch, or `muster recover {held}`")
             if card:  # the card that waited for this run
                 directory = runs.run_dir(card)
                 directory.mkdir(parents=True, exist_ok=True)
@@ -983,7 +983,7 @@ def launch_run(clone, branch, title, brief, base=None, model=None, role=None, ve
                 # A card made before this call, or in the same second by a launch that already registered it.
                 if task["created_at"] < before or (directory / "run.json").exists():
                     raise core.LaunchError(f"{repo} {branch} already has run {card} ({task.get('status')}); "
-                                           f"use a new branch, or `{config.muster_name()} recover {card}`")
+                                           f"use a new branch, or `muster recover {card}`")
             held_lock.enter_context(launcher.launch_lock(directory))
             rec.update(owner=card, settings=str(directory / "settings.json"))
             run = {"card": card, "repo": repo, "clone": str(clone), "branch": branch, "base": base, "title": title,
@@ -1226,7 +1226,7 @@ def recover(card, resend=False, adopt=False, state=None):
             if prs:
                 raise launcher.LaunchFailure("refused", f"{prs[0]} is already open or merged from {run['branch']}; "
                                                     f"nothing to relaunch")
-            # The recorded env pairs were fixed at launch; the hermes homes may have moved since.
+            # The recorded env pairs were fixed at launch; muster's home may have moved since.
             run["launch"]["env"] = role_env(card, core.kind_of(run["launch"]), run.get("codex_home"),
                                             run["launch"].get("settings"))
             if resend:

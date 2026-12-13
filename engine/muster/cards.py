@@ -28,7 +28,7 @@ def end_reviews(run_card, keep=None):
 
     try:
         live = board.cards(comments=False)
-    except sqlite3.Error as error:  # Hermes's board file: the callers handle a board that does not answer as this error
+    except sqlite3.Error as error:  # the callers handle a board that does not answer as this error
         raise core.CommandError(f"the board could not be read: {error}") from error
     for c in live:
         found = review_key(c.get("key"))

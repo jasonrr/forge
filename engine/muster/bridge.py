@@ -4,7 +4,7 @@ Claude Code runs a PermissionRequest hook in parallel with the pane's own dialog
 answers first. `wait` records the dialog as a request (muster.decisions), polls until a person has
 answered it, prints that answer as the hook's decision and closes the request. Printing nothing leaves the
 dialog to decide, so every failure path prints nothing: muster never allows on error. A permission prompt
-nobody answers in PERMISSION_DEADLINE gets an explicit deny (Hermes's own approvals.timeout usually denies first).
+nobody answers in PERMISSION_DEADLINE gets an explicit deny.
 
 How a request ends without an answer from outside the pane, all from Claude itself:
 - the pane denies a permission prompt (Esc or No), or Claude stops: Claude sends the hook SIGTERM within 0.1 s (seen
@@ -76,8 +76,8 @@ def normalize(question):
 
 
 def approval_card(name, tool_input, sub=None, agent="Claude"):
-    """What Hermes's approval card shows: the command (a Bash command as is, any other tool's input as JSON) and
-    why, both as Hermes displays its own (core.display). The card offers Allow once and Deny only: a session rule
+    """What an approval request shows: the command (a Bash command as is, any other tool's input as JSON) and
+    why, both through core.display. The card offers Allow once and Deny only: a session rule
     did not stop the next prompt for the same command (seen live, 2.1.295; Claude's own "don't ask again" did not
     either)."""
     bash = name == "Bash" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str)

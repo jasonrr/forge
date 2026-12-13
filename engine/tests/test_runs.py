@@ -124,13 +124,6 @@ def board_rows(state):
     return [(c, c, s, keys.get(c), state["kinds"].get(c)) for c, s in state["cards"].items()]
 
 
-def board_database(state, monkeypatch):
-    """states.board as Hermes's reads it: one read of the board database, no command (conftest's FakeBoard runs kanban
-    show for each card, which a real flush never does)."""
-    monkeypatch.setattr(states, "board", lambda: {c: {"id": c, "status": s, "block_kind": state["kinds"].get(c)}
-                                                  for c, s in state["cards"].items() if s != "archived"})
-
-
 @pytest.fixture
 def run1(board, monkeypatch):
     """A launched coder run. Its verify command passes; what muster stages and publishes is not run (tests/test_publish.py)."""
@@ -333,8 +326,7 @@ def test_a_prompt_behind_an_undelivered_wait_is_delivered_after_it(board, run1, 
 # flush: the backstop for a hook that never ran, and the page for an agent that stopped unfinished
 
 
-def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(board, run1, monkeypatch):
-    board_database(board, monkeypatch)
+def test_missed_callback_an_idle_pane_with_a_finished_pr_completes_on_flush(board, run1):
     board.update(agent="idle", prs=[PR])
     runs.flush()
     assert board["cards"][CARD] == "done"
@@ -846,7 +838,6 @@ def test_the_run_hook_records_the_submitted_prompt_for_the_launcher(board, run1,
 
 def test_core_recover_dispatches_to_runs(board, run1, monkeypatch):
     monkeypatch.setattr(config, "require", lambda: None)
-    monkeypatch.setattr(core, "board_exists", lambda: None)
     seen = []
     monkeypatch.setattr(adhoc, "recover", lambda card, resend, adopt, state=None: seen.append((card, resend, adopt)) or 0)
     assert intake.recover(argparse.Namespace(card=CARD, resend=True, adopt=False)) == 0

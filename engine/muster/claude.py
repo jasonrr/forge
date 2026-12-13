@@ -35,7 +35,7 @@ def check_role(models, clone, base):
 def hook_settings(hook_cmd: list[str]) -> dict:
     """Claude Code settings.json: every hook runs `<hook_cmd> <event>`. Same eight hooks for issue and ad-hoc runs."""
     def hook(event, matcher=None):
-        # A short timeout: a hook waits on hermes, git and gh, and a killed one's saved event is delivered by the flush.
+        # A short timeout: a hook waits on git and gh, and a killed one's saved event is delivered by the flush.
         h = {"hooks": [{"type": "command", "command": " ".join(shlex.quote(a) for a in [*hook_cmd, event]), "timeout": 30}]}
         if matcher:
             h["matcher"] = matcher

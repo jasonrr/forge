@@ -1,26 +1,12 @@
-import importlib.util
 import json
 import os
 import shutil
-import sqlite3
 import subprocess
-import sys
-from pathlib import Path
 
 import pytest
 
 import muster.multiplexers.orca as orca
 from muster import config, core
-
-# Hermes's own launcher puts its checkout root on sys.path; its venv's editable-install map can predate newer
-# root modules (hermes_yaml). Appended, so this repo's own packages still win.
-# An interpreter without Hermes (this repo's .venv) gets the checkout too, so core.display runs with Hermes's redactor
-# (agent.redact) where there is one. A sandboxed run has none, and the tests must pass there too.
-_hermes = importlib.util.find_spec("hermes_cli")
-_hermes_root = (Path(_hermes.origin).parent.parent if _hermes and _hermes.origin
-                else Path(os.environ.get("HERMES_AGENT_DIR") or Path.home() / ".hermes" / "hermes-agent"))
-if (_hermes_root / "agent" / "redact.py").is_file() and str(_hermes_root) not in sys.path:
-    sys.path.append(str(_hermes_root))
 
 # A muster pane sets MUSTER_PANE, and with it `muster decisions answer` refuses: the suite hung when an agent ran
 # pytest directly. scripts/test-engine.sh removes it too.
@@ -47,19 +33,10 @@ def clone_template(tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def sandbox(tmp_path, monkeypatch, clone_template):
-    """No test touches the real lock, the real muster or hermes home, a real gh config or a real clone."""
-    # The launching profile's environment (HERMES_PROFILE, HERMES_KANBAN_DB, ...) would outrank the sandbox home.
-    for name in [n for n in os.environ if n.startswith("HERMES_")]:
-        monkeypatch.delenv(name)
-    hermes = tmp_path / "hermes"
-    hermes.mkdir()
-    (hermes / ".env").write_text("OTHER=1\nTELEGRAM_HOME_CHANNEL=4242\n")
-    monkeypatch.setenv("HERMES_HOME", str(hermes))
-    monkeypatch.setenv("HERMES_KANBAN_HOME", str(hermes))
+    """No test touches the real lock, the real muster home, a real gh config or a real clone."""
     home = tmp_path / "muster-home"
     home.mkdir()
     monkeypatch.setenv("MUSTER_HOME", str(home))
-    monkeypatch.setattr(config, "standalone", True)
     monkeypatch.setattr(config, "muster_bin", lambda: "/bin/muster")  # no test names or runs the machine's own muster
     # prepare_env() rewrites PATH; setenv first so pytest restores it afterwards.
     monkeypatch.setenv("PATH", os.environ.get("PATH", ""))
@@ -70,7 +47,7 @@ def sandbox(tmp_path, monkeypatch, clone_template):
     repos = [f"Radical-Candor-LLC/{name}={tmp_path / 'clones' / name}" for name in REPO_NAMES]
     for key, value in {
         "approver_login": "jasonrr", "approver_id": 108170, "repos": repos,
-        "gh_config_dir": str(bot), "notify_chat_id": "", "worktrees": str(tmp_path / "worktrees"),
+        "gh_config_dir": str(bot), "worktrees": str(tmp_path / "worktrees"),
     }.items():
         monkeypatch.setitem(config.settings, key, value)
     monkeypatch.setattr(orca, "ROOT", str(tmp_path / "orca-workspaces"))
@@ -166,26 +143,6 @@ def state_problems(monkeypatch, request):
     monkeypatch.setattr(states, "notify", lambda card, run, state, problem, facts, age: told.append(
         (card, state, problem, facts)))
 
-    class FakeBoard:
-        """What states.board() reads from Hermes's database, read through the fake core.kanban the tests use."""
-
-        def get(self, card_id):
-            from muster import cards, launcher
-
-            try:
-                status = cards.status(card_id)
-                if status == "archived":
-                    return None
-                kind = launcher.block_kind(card_id) if status == "blocked" else None
-            except sqlite3.OperationalError:  # block_kind reads the board database, which the test world lacks
-                kind = None
-            except core.CommandError:
-                return None
-            return {"id": card_id, "status": status, "block_kind": kind}
-
-    real_board = states.board
-    # The test world has no Hermes board database: standalone is read at call time (load_file turns it on later).
-    monkeypatch.setattr(states, "board", lambda: real_board() if config.standalone else FakeBoard())
     errors = []
     if request.module.__name__ in NO_SWEEP:
         monkeypatch.setattr(states, "sweep", lambda now=None: None)
@@ -303,12 +260,10 @@ def state_problems(monkeypatch, request):
 
 @pytest.fixture
 def standalone_home(sandbox, monkeypatch):
-    """A MUSTER_HOME whose config.toml holds the sandbox settings; the flag is off until load_file or standalone()
-    turns it on, and is restored afterwards."""
+    """A MUSTER_HOME whose config.toml holds the sandbox settings, for load_file or cli.standalone() to read."""
     home = sandbox / "muster-home"
     monkeypatch.setenv("MUSTER_HOME", str(home))
     monkeypatch.setattr(config, "settings", dict(config.settings))
-    monkeypatch.setattr(config, "standalone", False)
     monkeypatch.setattr(config, "muster_bin", lambda: "/bin/muster")  # under pytest sys.argv[0] sits in .hermes
     keys = ("repos", "worktrees", "gh_config_dir", "approver_login", "approver_id")
     (home / "config.toml").write_text("".join(f"{k} = {json.dumps(config.settings[k])}\n" for k in keys))

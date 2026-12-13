@@ -14,7 +14,6 @@ from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
     PR,
     block_text,
     board,
-    board_database,
     calls,
     fire,
     review_cards,
@@ -51,8 +50,7 @@ def test_an_agent_still_at_work_is_left_to_its_own_stop(revised):
     assert review_cards(revised) == {}
 
 
-def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends(revised, monkeypatch):
-    board_database(revised, monkeypatch)
+def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends(revised):
     revised["agent"], revised["head"] = "idle", "old"  # the head that was sent back
     closed_then_flushed(revised)
     before = len(revised["calls"])
@@ -60,8 +58,7 @@ def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_i
     assert [c for c in revised["calls"][before:] if c[0] not in ("git", "herdr")] == [] and review_cards(revised) == {}
 
 
-def test_a_run_never_sent_back_is_not_looked_at(board, run1, monkeypatch):
-    board_database(board, monkeypatch)
+def test_a_run_never_sent_back_is_not_looked_at(board, run1):
     board["cards"][CARD], board["prs"], board["agent"] = "done", [PR], "idle"
     stored.put(CARD, "finished")
     closed_then_flushed(board)
@@ -133,8 +130,7 @@ def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
     assert token not in block_text(board, "t_wait1")
 
 
-def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised, monkeypatch):
-    board_database(revised, monkeypatch)
+def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised):
     revised["agent"] = "idle"
     closed_then_flushed(revised)  # the review card is made
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision

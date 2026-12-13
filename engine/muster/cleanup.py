@@ -7,7 +7,7 @@ Cron runs it every five minutes. Every workspace with a durable owner record is 
             and workspace (a Full access run's record is skipped)
   coding    <data dir>/workspaces/<name>.json, kind "coding", with the same fields
   analysis  <data dir>/workspaces/<name>.json, kind "analysis": a workspace with no pull request,
-            opened by `hermes muster open`. herdr reuses workspace ids, so the record also names
+            opened by `muster open`. herdr reuses workspace ids, so the record also names
             the workspace label and the terminal id of its first pane.
 
 A workspace without a record is not ours and is never touched.
@@ -576,7 +576,7 @@ def escalate(link, reason, signature, made, run_card=None):
     name = str(link.get("repo")).split("/")[-1]
     body = (f"Cleanup warning. {where}\nNot removed: {reason}.\nDecision for the human: push or commit the "
             f"work, discard it, or keep the workspace? Cleanup waits until the checkout is clean and pushed.")
-    archive = f"`{config.muster_name()} archive {run_card}`"
+    archive = f"`muster archive {run_card}`"
     if "cannot preserve" in reason:
         choices = ("- Resolve that in the workspace: once the work is finished (its pull request merged"
                    + (f", or the run archived with {archive}" if run_card else "")

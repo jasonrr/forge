@@ -140,13 +140,6 @@ def test_a_hand_archived_run_waits_no_more(run1, board):
     assert states.name_of(CARD) == "gone" and decisions.wait(CARD) is None and board["cards"]["t_w"] == "archived"
 
 
-def test_a_run_archived_on_the_hermes_board_waits_no_more(run1, board):
-    board["cards"].update({CARD: "archived", "t_w": "blocked"})
-    stored.wait(CARD, copy="t_w")
-    states.outside(CARD, {})  # board() leaves archived cards out
-    assert states.name_of(CARD) == "gone" and decisions.wait(CARD) is None and board["cards"]["t_w"] == "archived"
-
-
 def test_a_cut_off_close_of_a_wait_ends_the_old_marker_too(run1, board):
     """The old code died in a move that closes the wait: the flush carries the marker first, so the move ends the wait."""
     stored.put(CARD, "asking")

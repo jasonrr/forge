@@ -9,7 +9,6 @@ brief.md, settings.json and outbox/<ns>-<event>.json.
 
 import contextlib
 import fcntl
-import functools
 import json
 import os
 import sqlite3
@@ -248,13 +247,13 @@ def multiplexer_block(card, agent, flagged, flag):
         flag(False)  # the sighting was not repeated, or a hook's wait reports it
 
 
-AGAIN = 30  # s after its flush the standalone command flushes once more: a once-a-minute timer checks twice a minute
+AGAIN = 30  # s after its flush `muster flush` flushes once more: a once-a-minute timer checks twice a minute
 
 
 def flush_command(args=None):
-    """`muster flush`. --once, and Hermes's own job, flush once."""
+    """`muster flush`. --once flushes once."""
     flush(args)
-    if config.standalone and AGAIN and not getattr(args, "once", False):
+    if AGAIN and not getattr(args, "once", False):
         time.sleep(AGAIN)
         flush(args)
     return 0
@@ -275,7 +274,6 @@ def flush(args=None):
             cards.carry()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
             log(f"carry of the cards: {error}")
-        board = functools.cache(states.board)  # one read for the pass
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
@@ -290,7 +288,7 @@ def flush(args=None):
                         drain(card)
                     elif not load(card).get("retired"):
                         with contextlib.suppress(launcher.LaunchFailure):  # a busy lock: the next flush tells it
-                            states.problem(card, "unread", f"no stored state: name it with `{config.muster_name()} recover "
+                            states.problem(card, "unread", f"no stored state: name it with `muster recover "
                                                            f"{card} --state <name>`, or archive the run")
                     continue
                 try:  # once: a run that waited at the change takes its marker file as its wait, before settle: a cut-off move may close it
@@ -305,8 +303,8 @@ def flush(args=None):
                     states.carry(card)
                 except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                     log(f"{card} carry: {error}")
-                try:  # a hand Archive, or the pull request merged or closed on GitHub
-                    states.outside(card, None if config.standalone else board())
+                try:  # the pull request merged or closed on GitHub
+                    states.outside(card)
                 except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush
                     log(f"{card} outside: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
@@ -351,8 +349,7 @@ def flush(args=None):
     from . import release  # lazy: release imports runs
 
     release.tick()  # never raises; in a repo with no rule set it reads local files only
-    if config.standalone:  # the requests' housekeeping; after the lock: execute can take a while
-        from . import inbox  # lazy: only this needs it
+    from . import inbox  # lazy: only this needs it
 
-        inbox.sweep()
+    inbox.sweep()  # the requests' housekeeping; after the lock: execute can take a while
     return 0

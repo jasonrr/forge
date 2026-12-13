@@ -123,8 +123,8 @@ def secrets(text):
 
 
 def display(text, prose=False):
-    """`secrets`, then each hidden character as a visible escape. `prose` is Hermes's argument (core.display): this
-    function treats both kinds of text alike."""
+    """`secrets`, then each hidden character as a visible escape. `prose` (text, not a command) changes
+    nothing: both kinds are treated alike."""
     text = secrets(text)
     return "".join(c.encode("unicode_escape").decode() if hidden(c) and not emoji(text, n) else c
                    for n, c in enumerate(text))

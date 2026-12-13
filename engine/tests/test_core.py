@@ -8,7 +8,6 @@ import shlex
 import shutil
 import sys
 import time
-import types
 from pathlib import Path
 
 import pytest
@@ -134,7 +133,7 @@ def test_no_auto_approvers_leaves_the_human_rule_alone():
 
 def test_card_argv_is_an_unassigned_card_on_the_board_keyed_by_the_label_event():
     argv = intake.card_argv(REPO, {"number": 397, "title": "-Add a unit test"}, {"id": 10})
-    assert argv[:5] == ["hermes", "kanban", "--board", "muster", "create"]
+    assert argv[0] == "create"
     assert argv[-2:] == ["--", "-Add a unit test"]
     assert argv[argv.index("--idempotency-key") + 1] == f"{REPO}#397@10"
     assert "--json" in argv
@@ -235,18 +234,6 @@ def test_a_held_lock_means_another_tick_is_running_and_this_one_does_nothing(tmp
     assert calls == []
 
 
-def test_tick_keeps_the_hermes_home_and_leaves_the_kanban_home_to_hermes(tmp_path, monkeypatch):
-    # Hermes shares one board root across profiles; pinning it to a profile's home would fork the board.
-    monkeypatch.setattr(core, "run", fake_world(tmp_path, [])[0])
-    monkeypatch.delenv("HERMES_KANBAN_HOME")
-    tick(dry_run=True)
-    assert os.environ["HERMES_HOME"] == str(tmp_path / "hermes")
-    assert "HERMES_KANBAN_HOME" not in os.environ
-    monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path / "kanban"))
-    tick(dry_run=True)
-    assert os.environ["HERMES_KANBAN_HOME"] == str(tmp_path / "kanban")
-
-
 def test_unparseable_create_output_is_reported_and_nothing_launches(tmp_path, monkeypatch, capsys):
     calls = []
     base = fake_world(tmp_path, calls)[0]
@@ -266,48 +253,6 @@ def test_pane_env_expands_a_tilde_gh_config_dir(monkeypatch):
 
 def test_pane_env_carries_musters_home_and_marks_the_pane():
     assert launcher.pane_env()[:2] == [f"MUSTER_HOME={config.home()}", "MUSTER_PANE=1"]
-
-
-def test_notify_target_stringifies_ids_yaml_parsed_as_ints(monkeypatch):
-    monkeypatch.setitem(config.settings, "notify_chat_id", -1004455490829)
-    monkeypatch.setitem(config.settings, "notify_user_id", 8768235002)
-    assert core.notify_target() == {"chat_id": "-1004455490829", "user_id": "8768235002", "chat_type": "group"}
-    monkeypatch.setitem(config.settings, "notify_user_id", "")
-    assert core.notify_target()["user_id"] == "-1004455490829"
-
-
-@pytest.mark.parametrize("users, expected", [("42", ["42"]), (42, ["42"]), (["42", 43], ["42", "43"]),
-                                             ("42, 43,", ["42", "43"])])
-def test_approvers_reads_one_id_a_comma_list_or_a_yaml_list(monkeypatch, users, expected):
-    monkeypatch.setitem(config.settings, "notify_chat_id", "-100123")
-    monkeypatch.setitem(config.settings, "notify_user_id", users)
-    assert core.approvers() == expected
-    assert core.notify_target()["user_id"] == expected[0]
-
-
-def test_approvers_fall_back_to_the_dm_but_never_in_a_group(monkeypatch):
-    monkeypatch.setitem(config.settings, "notify_user_id", "")
-    assert core.approvers() == ["local"]  # no chat: the human at this machine
-    monkeypatch.setitem(config.settings, "notify_user_id", "55")
-    assert core.approvers() == ["local"]
-    monkeypatch.setitem(config.settings, "notify_user_id", "")
-    monkeypatch.setitem(config.settings, "notify_chat_id", "-100123")
-    assert core.approvers() == []
-
-
-def test_board_db_follows_the_kanban_home_and_the_default_board_layout(tmp_path, monkeypatch):
-    monkeypatch.setitem(sys.modules, "hermes_cli.kanban_db", None)  # no Hermes: else Hermes's own function answers
-    monkeypatch.setenv("HERMES_KANBAN_HOME", str(tmp_path / "kb"))
-    assert core.board_db() == tmp_path / "kb" / "kanban" / "boards" / "muster" / "kanban.db"
-    monkeypatch.setitem(config.settings, "board", "default")
-    assert core.board_db() == tmp_path / "kb" / "kanban.db"
-
-
-def test_board_db_asks_hermes_when_it_runs_inside_hermes(monkeypatch):
-    fake = types.ModuleType("hermes_cli.kanban_db")
-    fake.kanban_db_path = lambda board: Path("/root") / f"{board}.db"
-    monkeypatch.setitem(sys.modules, "hermes_cli.kanban_db", fake)
-    assert core.board_db() == Path("/root/muster.db")
 
 
 def test_approval_label_name_is_case_insensitive():

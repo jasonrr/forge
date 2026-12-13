@@ -15,12 +15,6 @@ def fresh_settings():
     config.settings.update(config.DEFAULTS)
 
 
-@pytest.fixture(autouse=True)
-def hermes_is_installed(monkeypatch):
-    """require() looks for the hermes executable on PATH and in ~/.local/bin: not the machine's business here."""
-    monkeypatch.setattr(config.shutil, "which", lambda name: f"/usr/bin/{name}")
-
-
 def test_repos_parses_both_forms(tmp_path):
     config.settings["clone_root"] = str(tmp_path)
     config.settings["repos"] = ["o/a", "o/b=~/clones/b"]
@@ -84,11 +78,6 @@ def test_require_rejects_a_branch_prefix_that_is_not_a_non_empty_string(prefix):
     config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, branch_prefix=prefix)
     with pytest.raises(config.ConfigError, match="branch_prefix"):
         config.require()
-
-
-def test_setting_keys_avoid_hermes_reserved_roots():
-    # ctx.get_config rejects these first segments (hermes_cli/plugins_state.py)
-    assert not {"model", "plugins", "security", "settings"} & set(config.DEFAULTS)
 
 
 def test_require_rejects_an_unknown_agent_kind():
@@ -167,23 +156,21 @@ def test_require_rejects_a_malformed_auto_approver(auto):
 
 def test_a_project_setting_is_no_longer_a_setting(tmp_path, monkeypatch):
     monkeypatch.setenv("MUSTER_HOME", str(tmp_path))
-    monkeypatch.setattr(config, "standalone", config.standalone)  # load_file turns it on; this puts it back
     (tmp_path / "config.toml").write_text('project_owner = "o"\nproject_number = 5\n')
     with pytest.raises(config.ConfigError, match="unknown settings .*project_number.*project_owner"):
         config.load_file()
 
 
-def test_require_rejects_topics_that_are_not_a_bool():
-    config.settings.update(approver_login="me", repos=["o/a"], approver_id=7, notify_topics="yes")
-    with pytest.raises(config.ConfigError, match="set notify_topics in .*config.toml"):
-        config.require()
+@pytest.mark.parametrize("key", ["notify_platform", "notify_chat_id", "notify_user_id", "notify_chat_type", "notify_topics",
+                                 "operating_profile", "button_hints"])
+def test_a_setting_of_the_old_chat_is_no_longer_a_setting(tmp_path, monkeypatch, key):
+    monkeypatch.setenv("MUSTER_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text(f'{key} = ""\n')
+    with pytest.raises(config.ConfigError, match=f"unknown settings .*{key}"):
+        config.load_file()
 
 
 BASE = {"approver_login": "me", "repos": ["o/a"], "approver_id": 7}
-
-
-def test_topics_are_off_by_default():
-    assert config.DEFAULTS["notify_topics"] is False
 
 
 @pytest.mark.parametrize("key, value, match", [

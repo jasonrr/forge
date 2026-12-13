@@ -133,7 +133,7 @@ WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the hum
 
 
 def notice(run_card, key, title, line):
-    """Tell the human one thing that needs no answer: a small card, subscribed, completed with the line, as
+    """Tell the human one thing that needs no answer: a small card, completed with the line, as
     decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
     Unlike rereview it pings the human too: no status message said this, and the coordinator is woken to say it in one
     sentence. True once the board has the card: a caller that must tell the human tries again on its next pass when it
@@ -147,7 +147,7 @@ def notice(run_card, key, title, line):
         return False
 
 
-OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
+OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card
 # LATER: no new request offers it; one made before Don't release was on both requests can still be open and tapped
 HEADER, NOW, LATER, DONT = "Release", "Release now", "Hold for later", "Don't release"
 DONT_MEANS = "Nothing is released. This request closes and does not come back for these changes."

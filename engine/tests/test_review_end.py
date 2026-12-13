@@ -79,7 +79,7 @@ def test_a_review_card_the_board_kept_is_ended_by_the_next_flush(ship, tmp_path)
     outside_push(ship, tmp_path)
     merge_by_hand(ship)
     ship["board"]["fail"]["archive"] = 1
-    states.outside(ship["card"], states.board())
+    states.outside(ship["card"])
     assert states.stored(ship["card"])["next"]["to"] == "merged"  # saved, not lost
     states.settle(ship["card"])
     assert states.stored(ship["card"])["name"] == "merged" and live(ship["board"], ship["card"]) == []

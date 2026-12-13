@@ -61,16 +61,14 @@ def test_no_other_role_can_reach_the_orchestrator_folder():
 def test_home_and_musters_own_folders_are_hidden_from_every_role(monkeypatch):
     monkeypatch.setitem(config.settings, "gh_config_dir", "/bot/gh")
     hidden = roles.resolve(RUN)["hidden"]
-    own = config.home() if config.standalone else core.hermes_home()
     assert hidden[0] == str(Path.home())
-    assert {str(config.data_dir()), str(own), "/bot/gh"} <= set(hidden)
+    assert {str(config.data_dir()), str(config.home()), "/bot/gh"} <= set(hidden)
     assert len(hidden) == len(set(hidden))
 
 
 def test_with_no_bot_login_configured_nothing_extra_is_hidden(monkeypatch):
     monkeypatch.setitem(config.settings, "gh_config_dir", "")
-    own = config.home() if config.standalone else core.hermes_home()
-    assert roles.hidden() == [str(Path.home()), str(config.data_dir()), str(own)]
+    assert roles.hidden() == [str(Path.home()), str(config.data_dir()), str(config.home())]
 
 
 def test_a_debugger_cannot_write_the_worktree_and_has_no_edit_tool():

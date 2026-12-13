@@ -87,7 +87,7 @@ def test_archive_is_a_command():
 
     assert cli.SUBCOMMANDS["archive"] == ("inbox", "archive")
     assert "archive(" in source("inbox", "card_cmd")
-    assert "cards is not None" in source("states", "outside")
+    assert list(inspect.signature(importlib.import_module("muster.states").outside).parameters) == ["card"]
 
 
 def test_a_cleanup_warning_is_a_request():

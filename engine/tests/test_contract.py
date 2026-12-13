@@ -88,9 +88,9 @@ def shape(value):
 
 
 def test_status_fixtures_have_the_shape_the_engine_prints(standalone_home, monkeypatch):
-    from tests.test_status import files_world, hermes_world, release_world
+    from tests.test_status import files_world, launching_world, release_world
 
-    for name, world in (("files.json", files_world), ("hermes.json", hermes_world), ("release.json", release_world)):
+    for name, world in (("files.json", files_world), ("hermes.json", launching_world), ("release.json", release_world)):
         want = json.loads((CONTRACT / "status" / name).read_text())
         shutil.rmtree(standalone_home / "data", ignore_errors=True)  # each world starts with no runs and no requests
         with monkeypatch.context() as patch:  # and without the stubs of the one before

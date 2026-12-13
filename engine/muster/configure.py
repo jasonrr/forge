@@ -1,4 +1,4 @@
-"""muster configure: write standalone muster's settings by asking (docs/decisions/2026-12-02-muster-configure.md).
+"""muster configure: write muster's settings by asking (docs/decisions/2026-12-02-muster-configure.md).
 
 questionary and tomlkit are imported inside the functions that use them, so nothing else in muster loads them.
 """
@@ -46,20 +46,18 @@ def apply(text, values):
 def problem(values, current):
     """config.require()'s refusal of the settings current (the file's) plus values would make, or None.
     config.settings is restored afterwards."""
-    saved, was = dict(config.settings), config.standalone
+    saved = dict(config.settings)
     unknown = sorted(set(current) - set(config.DEFAULTS))
     if unknown:
         return f"muster: unknown settings {unknown}"
     try:
-        config.standalone = True  # as load_file: require() must not look for Hermes
         config.settings.clear()
-        config.settings.update({**config.DEFAULTS, **current, **values, "notify_topics": False})  # as load_file: no chat standalone
+        config.settings.update({**config.DEFAULTS, **current, **values})
         config.require()
         return None
     except config.ConfigError as error:
         return str(error)
     finally:
-        config.standalone = was
         config.settings.clear()
         config.settings.update(saved)
 

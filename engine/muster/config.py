@@ -14,19 +14,12 @@ DEFAULTS = {
     "auto_approvers": [],  # [{login, id, label?, repos}]: bots whose own label starts work (intake.automatic)
     "repos": [],  # REQUIRED: ["owner/name", "owner/name=/abs/clone/path", ...]
     "clone_root": "~/Code",  # clone = clone_root/<name> when no =path given
-    "board": "muster",  # hermes kanban board slug; give muster its own board (idempotency keys are per board)
-    "operating_profile": "",  # "" → the profile Hermes resolves; else it must name that profile (core.operating_profile)
+    "board": "muster",  # the folder of the card files under `cards/`
     "agent_kind": "claude",  # claude, codex, pi or omp (KINDS); a run keeps the kind it was planned with
     "multiplexer": "herdr",  # terminal multiplexer for new runs: herdr, orca or herdr-core (muster.multiplexers)
     "agent_model": "",  # passed to the agent CLI; "" → its own default (Claude Code: opus)
     "branch_prefix": "muster/",  # issue branch = f"{branch_prefix}{number}"
-    "notify_platform": "telegram",
-    "notify_chat_id": "",  # "" → DM: TELEGRAM_HOME_CHANNEL from $HERMES_HOME/.env
-    "notify_user_id": "",
-    "notify_chat_type": "group",
-    "notify_topics": False,  # True → one forum topic per run in the notify_chat_id group (muster.conversation)
     "coordinator_name": "Coordinator",  # who reviews in the human's messages: "Ella is reviewing"
-    "button_hints": True,  # False → decision cards drop "what each button does" and the input's hint
     "gh_config_dir": "",  # "" → your own gh login; else GH_CONFIG_DIR for gh/git in the pane, GH_TOKEN/GITHUB_TOKEN blanked
     "notes_dir": "",  # "" → data_dir()/"repos"
     "worktrees": "~/.herdr/worktrees",
@@ -44,7 +37,6 @@ DEFAULTS = {
     "rollback_rule": [],  # ["owner/name=by-itself"]: revert a release that is not live without asking; default ask-me
     "model_names": [],  # ["sonnet=gpt-6.2-sol"]: what haiku, sonnet, opus mean for a role or pipeline on another kind
 }
-standalone = False  # True only in the `muster` console command (cli.standalone): files backend, no Hermes
 settings = dict(DEFAULTS)  # a module global; cli.main fills it; tests assign into it
 AUTO_LABEL = "automatic-approval"  # an auto_approvers entry's label when it names none
 AUTO_KEYS = {"login", "id", "label", "repos"}
@@ -58,16 +50,14 @@ class ConfigError(Exception):
 
 
 def home() -> Path:
-    """Standalone muster's home: $MUSTER_HOME, else ~/.muster."""
+    """muster's home: $MUSTER_HOME, else ~/.muster."""
     return Path(os.environ.get("MUSTER_HOME") or "~/.muster").expanduser().absolute()
 
 
 def load_file():
-    """Standalone settings: <home>/config.toml; the keys are those of DEFAULTS."""
+    """The settings: <home>/config.toml; the keys are those of DEFAULTS."""
     import tomllib
 
-    global standalone
-    standalone = True
     path = home() / "config.toml"
     try:
         data = tomllib.loads(path.read_text())
@@ -80,21 +70,11 @@ def load_file():
         raise ConfigError(f"muster: {path}: unknown settings {unknown}")
     for key, default in DEFAULTS.items():
         settings[key] = data.get(key, default)
-    settings["notify_topics"] = False  # no chat exists standalone
 
 
 def muster_bin() -> str:
+    """The command a prompt or a hook names. A text for a person says `muster`."""
     return shutil.which("muster") or str(Path(sys.argv[0]).resolve())
-
-
-def muster_cli() -> str:
-    """The command a prompt tells an agent to type: `<muster>` standalone, `<hermes> muster` under Hermes."""
-    return muster_bin() if standalone else f"{hermes_bin()} muster"
-
-
-def muster_name() -> str:
-    """The command a human types, for usage and error text."""
-    return "muster" if standalone else "hermes muster"
 
 
 def require():
@@ -103,9 +83,6 @@ def require():
         missing.append("approver_id")
     missing += [k for k in ("label", "board", "branch_prefix")
                 if not isinstance(settings[k], str) or not settings[k].strip()]
-    topics = settings["notify_topics"]
-    if not isinstance(topics, bool):
-        missing.append("notify_topics")
     if missing:
         raise ConfigError(f"muster: set {', '.join(missing)} in {home() / 'config.toml'}")
     if settings["agent_kind"] not in KINDS:  # before any worktree or card exists
@@ -187,8 +164,6 @@ def require():
         if "*" in domain:
             raise ConfigError(f"muster: role_agent_domains entry {domain!r} has a wildcard: name each API host")
     require_rules()
-    if not standalone and not shutil.which("hermes") and not (Path.home() / ".local/bin/hermes").exists():
-        raise ConfigError("muster: cannot find the hermes executable on PATH or in ~/.local/bin")
 
 
 def is_id(value):
@@ -252,18 +227,9 @@ def require_rules():
 
 
 def data_dir() -> Path:
-    if standalone:
-        p = home() / "data"
-        p.mkdir(parents=True, exist_ok=True)
-        return p
-    try:
-        from plugins.plugin_storage import plugin_data_dir
-
-        return plugin_data_dir("muster")
-    except ImportError:
-        p = Path(os.environ.get("HERMES_HOME", "~/.hermes")).expanduser() / "plugin-data" / "muster"
-        p.mkdir(parents=True, exist_ok=True)
-        return p
+    p = home() / "data"
+    p.mkdir(parents=True, exist_ok=True)
+    return p
 
 
 def repos() -> dict[str, tuple[Path, str, str | None]]:
@@ -317,7 +283,3 @@ def prompt(name, **values) -> str:
         elif key in PARTIALS:
             values.setdefault(key, (PROMPTS / f"{PARTIALS[key]}.md").read_text().strip("\n"))
     return template.substitute(values)
-
-
-def hermes_bin() -> str:  # call AFTER core.prepare_env() so PATH is extended
-    return shutil.which("hermes") or str(Path.home() / ".local/bin/hermes")

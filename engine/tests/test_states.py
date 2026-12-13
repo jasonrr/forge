@@ -11,7 +11,6 @@ from tests import steps, stored
 from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
 
 REAL = states.notify
-REAL_BOARD = states.board  # conftest.py replaces states.board per test
 
 
 @pytest.fixture(autouse=True)
@@ -515,7 +514,7 @@ def test_sweep_lists_the_folders_before_it_reads_the_requests(home, state_proble
 
 def test_sweep_reads_no_board(home, state_problems, monkeypatch):
     cid = mixed("t_b0000003")
-    monkeypatch.setattr(states, "board", lambda: pytest.fail("the sweep read the board"))
+    monkeypatch.setattr(files_backend, "cards", lambda board: pytest.fail("the sweep read the board"))
     states.sweep(changed(cid) + 121)
     assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "recommended", "differs")]
 

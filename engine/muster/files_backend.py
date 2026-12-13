@@ -1,7 +1,7 @@
-"""The files backend: `hermes kanban --board <b> ...` over one JSON file per card.
+"""The files backend: the board's commands over one JSON file per card.
 
-`call(board, args)` takes the argv after `--board <b>` and returns the stdout the real CLI would print; a refusal
-is a core.CommandError. tests/test_kanban_contract.py runs the same cases against both backends.
+`call(board, args)` takes a verb and its arguments (`show <card> --json`) and returns the text a command would print; a
+refusal is a core.CommandError.
 """
 
 import argparse
@@ -14,7 +14,7 @@ import time
 
 from . import config, core
 
-KINDS = ("capability", "dependency", "needs_input", "transient")  # what `hermes kanban block --kind` accepts
+KINDS = ("capability", "dependency", "needs_input", "transient")  # what `block --kind` accepts
 
 
 class Parser(argparse.ArgumentParser):
@@ -142,7 +142,7 @@ def call(board, args):
                 return json.dumps(create(board, a))
             case "show":
                 rec = load(board, a.card)
-                # "subs": the subscriptions on a card file from before muster ran without Hermes
+                # "subs": the subscriptions an older muster wrote on a card file
                 task = {k: v for k, v in rec.items() if k not in ("comments", "subs")}
                 return json.dumps({"task": task, "comments": rec["comments"]})
             case "comment":

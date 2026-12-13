@@ -198,7 +198,7 @@ def snapshot(now=None):
         with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
             for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
-    return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
+    return {"api": core.API, "backend": "files", "runs": found,
             "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems(known)}
 
 
