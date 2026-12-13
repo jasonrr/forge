@@ -38,6 +38,12 @@ const { default: Forge } = await import("./main.js"), M = await import("./model.
 const { createLoader } = await import("./load.js");
 
 export const cx = { notify() {}, stop_propagation() {}, spawn: (f) => f(cx) };
+// One tap as Herdr makes it: the cx of a handler works only until the handler returns, and only spawn gives one that lives across an await. The plain cx above
+// never ends, so a handler that uses its own cx after an await fails only through this.
+export const tap = (handler) => {
+  let live = true; const here = () => { if (!live) throw new Error("stale cx: used after its handler returned"); };
+  try { return handler({ notify: here, stop_propagation: here, spawn: (f) => { here(); return f(cx); } }); } finally { live = false; }
+};
 export const FIELD = "[field or type an answer]", REPLY = "[field message to the agent]";
 export const runRow = (card, over = {}) => ({ card, branch: `fix/${card}`, repo: "o/forge", worktree: null, state: "waiting", text: "waits", title: `Run ${card}`, updated_at: 1, ...over });
 export const question = (id, card, n = 1) => ({ id, kind: "question", run_card: card, questions: Array.from({ length: n }, (_, i) => ({ text: `${id} text ${i}` })), choices: Array.from({ length: n }, () => ["A", "B"]) });

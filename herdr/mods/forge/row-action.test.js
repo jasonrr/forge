@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { rowAction, STEP_KINDS } from "./model.js";
 import { actOf, WEB_STEPS } from "../../../home/server.js";
-import { home, herdr, cx } from "./fake-herdr.js";
+import { home, herdr, cx, tap } from "./fake-herdr.js";
 
 const here = { root: "/r/forge", on: null };
 const track = (over = {}) => ({ path: "/w/x", branch: "feat/x", root: "/r/forge", on: null, agents: [], issues: [], merged: false, pr: null, design: null, plan: null, ...over });
@@ -137,4 +137,17 @@ test("native Home: Pause goes through the loader core's checks, and a refusal is
   now = shown; herdr.exec = branchIs("feat/other");
   await v.h.pause(shown, cx);
   assert.equal(opened.length, 1); assert.match(v.h.saveMsg, /^That worktree is now on feat\/other, not on feat\/x\./);
+});
+
+test("native Home: a step, Pause and Archive use no cx of the tap after an await, so a refusal is drawn", async () => {
+  const v = home({ runs: [], requests: [] }), c = caseOf("a track with no agent"), it = c.row.item;
+  Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here, track: () => it });
+  v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] });
+  v.h.core.loadMuster = async (_on, call) => { await null; call.changed(); return true; }; // as the real read does: it draws after its await
+  herdr.exec = branchIs("feat/other");
+  await tap((cx) => v.h.homeView().lanes[0].rows[0].act.go(cx)); assert.match(v.h.stepErr, /^That worktree is now on feat\/other/);
+  await tap((cx) => v.h.pause(it, cx)); assert.match(v.h.saveMsg, /^That worktree is now on feat\/other/);
+  v.h.core.archive = async (_card, { call }) => { await null; call.changed(); return { refused: "NO" }; };
+  await tap((cx) => v.h.archive({ card: "t_1" }, null, cx)); await tap((cx) => v.h.archive({ card: "t_1" }, null, cx));
+  assert.equal(v.h.archiveErr, "NO");
 });

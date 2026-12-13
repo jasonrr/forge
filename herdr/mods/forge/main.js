@@ -367,12 +367,14 @@ export default class Forge extends View {
     finally { this.keysBack(q.id); this.ask.busy.delete(q.id); cx.notify(); } // the focused note field may vanish with the answered request without a blur: give the keys back
   }
   // Archive button: the first tap arms that run (10 s), the second runs `muster archive <card>` and rereads status. A failure shows in Home's warnings.
-  async archive(run, on, cx) {
+  archive(run, on, cx) {
     if (!(this.armed?.card === run.card && Date.now() - this.armed.at < 10000)) { this.armed = { card: run.card, at: Date.now() }; cx.notify(); return; } // an arm older than 10 s needs a fresh tap
     this.armed = null; this.archiveErr = null; cx.notify();
-    try { const r = await this.core.archive(run.card, { on, call: callOf(cx) }); this.archiveErr = r.refused ?? (r.done.bad ? r.done.text : null); }
-    catch (e) { this.archiveErr = `Archive failed: ${e?.message ?? e}`; }
-    cx.notify();
+    return cx.spawn(async (cx) => {
+      try { const r = await this.core.archive(run.card, { on, call: callOf(cx) }); this.archiveErr = r.refused ?? (r.done.bad ? r.done.text : null); }
+      catch (e) { this.archiveErr = `Archive failed: ${e?.message ?? e}`; }
+      cx.notify();
+    });
   }
   // The last answer's or Reply's line: in tokens().blocked when `bad`, else muted. null: nothing was sent yet. renderHome draws it at its request
   // (said.id), else under the row of the same run (said.card), until the person opens another block or presses Escape.
@@ -447,12 +449,12 @@ export default class Forge extends View {
   // the engine, checks that the row still offers this step and that the worktree is on the branch shown here, then starts the agent. find(): { lane, row }
   // as the data has them now. root: the main checkout a removal works from. say(text | null): where a refusal or a failed start is drawn (Home's warnings).
   agentStep(s, it, find, { root = it.root, on = it.on ?? null, say = (text) => { this.stepErr = text; } } = {}) {
-    const go = async (cx, agent = null) => {
+    const go = (cx, agent = null) => cx.spawn(async (cx) => { // a tap's own cx ends with the tap (gpui-kit.d.ts, Context): what is after an await needs spawn's
       let r;
       try { r = await this.core.step(find, { label: s.label, branch: it.branch ?? "", agent, on, root, call: callOf(cx), instead: (now, t) => this.removeDialog(now, t, on) }); }
       catch (e) { r = { refused: `The step did not start: ${e?.message ?? e}` }; }
       say(r.refused ?? (r.done.bad ? r.done.text : null)); cx.notify();
-    };
+    });
     return s.kind === "remove" ? { label: s.label, go } : { label: s.label, pick: { on, track: s.kind === "agent" ? it : null }, go }; // a removal has no agent picker
   }
   // Herdr's own Remove worktree dialog closes the space it is given (mods/worktree/main.js:2 documents {space, folder?, action}), so it is used only when this
@@ -479,11 +481,13 @@ export default class Forge extends View {
   }
   // Pause → issue, through the loader core (pause in load.js): it reads the engine, checks the track as the data has it then and its branch, then starts the
   // pause skill. A refusal or a failed start is the pane's message line.
-  async pause(tr, cx, agent = null) {
-    let r;
-    try { r = await this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call: callOf(cx) }); }
-    catch (e) { r = { refused: `Pause did not start: ${e?.message ?? e}` }; }
-    this.saveMsg = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
+  pause(tr, cx, agent = null) {
+    return cx.spawn(async (cx) => {
+      let r;
+      try { r = await this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call: callOf(cx) }); }
+      catch (e) { r = { refused: `Pause did not start: ${e?.message ?? e}` }; }
+      this.saveMsg = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
+    });
   }
 
   // --- shared pieces ---
