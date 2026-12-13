@@ -327,3 +327,11 @@ def test_the_release_pass_still_moves_a_run_whose_move_is_legal(run):
     states.write_state(CARD, name="merged", next=None)
     release.follow_states({"repo": "o/r", "changes": [{"card": CARD, "state": "deploying"}]})
     assert stored()["name"] == "releasing"
+
+
+@pytest.mark.parametrize("state", ["live", "not-live"])
+def test_a_run_enrolled_after_its_deploy_ended_goes_on_to_the_state_of_its_change(run, state):
+    from muster import release
+    states.write_state(CARD, name="merged", next=None)
+    release.follow_states({"repo": "o/r", "changes": [{"card": CARD, "state": state}]})
+    assert stored()["name"] == state and problems() == []

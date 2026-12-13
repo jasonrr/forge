@@ -174,8 +174,13 @@ def follow_states(rec):
         to = AS_STATE.get(states.CHANGE.get(change["state"]))
         try:
             name = (states.stored(change["card"]) or {}).get("name")
-            if to and name not in (None, to) and states.legal(name, to):  # an illegal one is not this pass's to refuse
-                states.move(change["card"], to)
+            if to and name not in (None, to):
+                # enrolled after the deploy that carried it ended: the run goes through releasing, as its change did
+                if not states.legal(name, to) and states.legal(name, "releasing") and states.legal("releasing", to):
+                    states.move(change["card"], "releasing")
+                    name = "releasing"
+                if states.legal(name, to):  # an illegal one is not this pass's to refuse
+                    states.move(change["card"], to)
         except Exception as caught:  # noqa: BLE001 - a run's stored state never stops a release
             runs.log(f"release {rec['repo']}: {change['card']} to {to}: {caught!r}")
 

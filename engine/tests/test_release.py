@@ -438,6 +438,11 @@ def finished(gh, card, number, title="Export CSV", review=True):
         progress.touch(card, "review", f"https://github.com/o/r/pull/{number}")
 
 
+def merged_request(card):
+    """The done build request of a merge, which says that the run is merged also when no release change does."""
+    decisions.create("build", card, status="done", outcome="✅ Merged")
+
+
 def test_discover_enrolls_a_finished_run_and_not_a_working_one(shipped):
     finished(shipped, "t_1", 7)
     finished(shipped, "t_2", 8, "Import CSV")
@@ -716,6 +721,7 @@ def test_release_now_on_a_standing_request_that_is_out_of_date_asks_again(shippe
 def test_never_enrolls_and_stops(shipped):
     config.settings.update(release_rule=["o/r=never"])
     finished(shipped, "t_1", 7)
+    merged_request("t_1")
     shipped.merge(7, "Export CSV")
     release.releases()
     assert changes()[7]["state"] == "never" and opened() == []
@@ -1505,6 +1511,7 @@ def lost_move(gh, monkeypatch, rule):
 
 
 def test_a_move_a_crash_cut_short_is_not_made_once_releasing_is_turned_off(shipped, monkeypatch):
+    merged_request("t_1")
     lost_move(shipped, monkeypatch, "never")
     assert changes()[7]["state"] == "never" and opened() == []
 
@@ -1839,7 +1846,10 @@ def test_a_later_live_release_makes_an_earlier_not_live_change_live(deploying, r
     assert release.load("o/r")["live"] == "c9"
 
     rec = release.load("o/r")
-    next(c for c in rec["changes"] if c["number"] == 7)["state"] = "not-live"
+    for change in rec["changes"]:  # by hand: the deploy of 9 failed after all, and a roll back starts from there
+        if change["number"] in (7, 9):
+            change["state"] = "not-live"
+            stored.put(change["card"], "not-live")
     release.begin_deploy("o/r", rec, "r1", ["r1"], cards=["t_9"], rollback=True)
     deploying.runs["r1"] = [deploy_run()]
     release.deploys()
