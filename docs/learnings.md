@@ -924,3 +924,8 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A warning in `cleanup.coding` is also what stops the removal (`step` removes a worktree with no warning and no gate) and what holds the answer Keep it → a first fix that took the warning away lost both; leave the warning as it is and decide in `step` whether to ask.
 - A request ended only after a check → the check stops early at a busy pane, so a run that worked again kept its old request, and a tap archived it; end it before the check, and look at the run again when the answer is acted on.
+
+## one-run-record-no-cards-5 (PR #553, 2026-12-13)
+
+- A plan that deletes a surface and searches only for its name (`hermes`, `telegram`) → the promises it kept stayed in the text ("messages you", "wakes the coordinator", "pings the human"); search also for what the surface did, in skills, manuals, Home and comments.
+- A plan that deletes a module and lists the names to move → helpers in other modules whose only caller was that module stayed as dead code (`progress.due`, `decisions.reconcile`); after such a delete, list each function that only tests still call.
