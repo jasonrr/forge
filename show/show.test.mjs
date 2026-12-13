@@ -1001,3 +1001,11 @@ test('watch opens no second window for a re-announced serve whose mirror was run
   w.run()
   assert.doesNotMatch(w.calls(), /hc run |terminal.park/)
 })
+
+test('serve starts terminal-browser without its graphics check', () => {
+  const bin = tmp()
+  writeFileSync(join(bin, 'terminal-browser'), '#!/bin/sh\n[ "$PIXEL_SKIP_GRAPHICS_CHECK" = 1 ]\n')
+  chmodSync(join(bin, 'terminal-browser'), 0o755)
+  const r = spawnSync('node', [SHOW, 'serve', 't1-p'], { env: { ...process.env, PIXEL_SKIP_GRAPHICS_CHECK: '', FORGE_SHOW_DIR: tmp(), FORGE_SHOW_PATH_FIRST: bin }, timeout: 10000 })
+  assert.equal(r.status, 0)
+})
