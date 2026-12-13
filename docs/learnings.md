@@ -911,3 +911,11 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 - A one-time carry that is tried again after a busy record → its second try overwrote what the first one had carried and what had ended since; write a key only when the record does not have it, and let an ended fact stay as `null`, not as a missing key.
 - A button that ends a run and promises a later act (remove the workspace) → an open request of that run blocked the act for good while the button's own request said done; for each such promise, list every check that can refuse the later act, and test the button with one of each open.
 - A change of what the coordinator skill tells an agent to read → the old steps in other paragraphs ("read the card", "a completed review card") went on saying the opposite; after such a change, search the whole skill for each card name.
+
+## one-run-record-no-cards-4 (PR #551, 2026-12-12)
+
+- A one-time carry that leaves a field of the new record empty (`key=""`) → the code that compares that field took the carried wait for another one and told the person twice; for each field of a carried record, list who compares it, and test the carry followed by that caller.
+- A carry that takes every failed read for "the card is lost" and then deletes its source → one busy board loses the fact for good; only "no such task" is a lost card, any other error keeps the source for the next flush.
+- A carry placed after the step that finishes cut-off moves → the move found nothing to close and the carry opened it again; carry first what a saved move can act on.
+- A new record that ends with its run → the plan named one move to `gone` (`cleanup.retired`) and two others (`states.carry`, `states.outside`) left it open; search for each `"gone"` in a move.
+- A table that turns `not <marker>.exists()` into `decisions.wait(CARD) is None` → in a test whose run has another id the new assert is always true; check the id of each changed assert.
