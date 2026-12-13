@@ -1279,25 +1279,92 @@ def activation_for(run_card, repo, number, head):
     return "steps", f"Merged; activation not verified.\n{text}", url
 
 
+def activation_reason(act):
+    """What a person reads for an activation that is not verified: the handoff, with the pull request's link on its own
+    line after the first line when the handoff has steps (run.json "activation")."""
+    text, url = act.get("text") or "", act.get("url")
+    return text.replace("\n", f"\n{url}\n", 1) if act.get("kind") == "steps" and url else text
+
+
+def record_activation(run_card, kind, text, url, head, title):
+    """run.json "activation": the handoff of the merge at head. Safe to repeat: the same kind for the same head keeps the
+    record, with what `muster activated` wrote. Nothing for a card with no run.json."""
+    from . import runs
+
+    if not (runs.run_dir(run_card) / "run.json").is_file():
+        return
+    with states.lock(run_card, TAP_WAIT):  # states.keep takes it again: it is re-entrant
+        old = runs.load(run_card).get("activation") or {}
+        if (old.get("head"), old.get("kind")) != (head, kind):
+            states.keep(run_card, "activation", {"kind": kind, "text": text, "url": url, "head": head, "title": title,
+                                                 "at": time.time()})
+
+
 def handoff(run_card, repo, number, head):
     """Every merge Muster learns of (the Merge tap, its recovery, cleanup.resolve): open the Activate card for that head
     unless there is nothing to activate, and record the kind for the status line. Safe to repeat, from either process:
     the card's idempotency key is the head, and the lock keeps the gateway and cron from both blocking it. Returns the
     kind."""
     kind, text, url = activation_for(run_card, repo, number, head)
+    builds = for_run_card(run_card, "build")
+    run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": run_card}
+    title = f"Activate · {short(run)} ({progress.pr_name(url)})"
+    record_activation(run_card, kind, text, url, head, title)  # the record first: inbox.blocked reads it, not the card
     if kind == "none":
         progress.touch(run_card, "activation", "none")
         return kind
-    builds = for_run_card(run_card, "build")
-    run = next((r["run"] for r in builds if r.get("run")), None) or {"title": "", "repo": repo, "card": run_card}
     with locked(f"activate-{run_card}"):
         card, _ = cards.post(
-            cards.ASK, run_card, f"muster-activate:{run_card}:{head}", f"Activate · {short(run)} ({progress.pr_name(url)})",
+            cards.ASK, run_card, f"muster-activate:{run_card}:{head}", title,
             f"Activation handoff. run card {run_card} | {url} | head {head}\n{text}\n{core.PROVENANCE}",
             # the alert shows only this reason, so "steps" carries the link on its own line ("unknown" names it already)
-            text.replace("\n", f"\n{url}\n", 1) if kind == "steps" else text)
+            activation_reason({"kind": kind, "text": text, "url": url}))
     progress.touch(run_card, "activation", f"{kind} {card}")
     return kind
+
+
+def activated(args):
+    """`muster activated <run> --evidence FILE [--unverified]`: record that the merged change of this run is active, with
+    the evidence (the command of the live check and its output), or with --unverified that the human reported it done
+    and why it could not be checked. The row under blocked ends. The Activate card is completed too, while cards are
+    written. 0, or the refusal on stderr: 2 for a bad call, 1 for a run with nothing to activate or a busy run."""
+    from . import runs
+
+    def refuse(message, code):
+        print(f"muster activated: {message}", file=sys.stderr)
+        return code
+
+    if os.environ.get("MUSTER_PANE"):
+        return refuse("an agent pane cannot record an activation", 2)
+    try:
+        evidence = read_text(args.evidence, "evidence")
+    except (OSError, ValueError) as error:
+        return refuse(error, 2)
+    if not (runs.run_dir(args.card) / "run.json").is_file():  # before the lock: the lock would make the folder
+        return refuse(f"{args.card}: no run record; give the run's id (the run_card of the row)", 1)
+    try:
+        with states.lock(args.card, TAP_WAIT):
+            act = runs.load(args.card).get("activation") or {}
+            if act.get("kind") not in ("steps", "unknown"):
+                return refuse(f"{args.card}: no activation waits for this run", 1)
+            states.keep(args.card, "activation", {**act, "verified": not args.unverified, "evidence": evidence,
+                                                  "verified_at": time.time()})
+    except (OSError, ValueError, AttributeError):  # AttributeError: JSON that is no object
+        return refuse(f"{args.card}: its run record cannot be read", 1)
+    except launcher.LaunchFailure:
+        return refuse(f"{args.card}: a launch, a recover or a flush holds the run; try again", 1)
+    summary = (f"Reported done by you · not verified: {evidence}" if args.unverified
+               else f"✅ Active · verified: {evidence}")
+    try:  # handoff wrote "<kind> <card id>" (progress.touch): the Activate card, a copy while cards are written
+        words = (progress.activity(args.card) / "activation").read_text().split()
+    except OSError:
+        words = []
+    if len(words) > 1:
+        with contextlib.suppress(core.CommandError, OSError, ValueError, KeyError):  # the record is saved: the card may fail
+            core.kanban("comment", "--", words[1], evidence)  # --: evidence can start with a dash
+            core.kanban("complete", words[1], "--summary", summary[:200])
+    print(json.dumps({"card": args.card, "activation": "reported" if args.unverified else "verified"}))
+    return 0
 
 
 def activate(req, head, repo=None):

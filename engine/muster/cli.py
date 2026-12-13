@@ -16,6 +16,7 @@ SUBCOMMANDS = {  # name → (sibling module, function); resolved relative to thi
     "decisions": ("inbox", "main"),
     "card": ("inbox", "card_cmd"),
     "archive": ("inbox", "archive"),
+    "activated": ("decisions", "activated"),
     "plan": ("pipeline", "check"),
     "status": ("status", "main"),
     "track": ("track", "track"),
@@ -102,6 +103,11 @@ def setup(parser):
     sub.add_parser("status", help="every live run and what waits on a person, as one JSON object").add_argument(
         "--json", action="store_true")
     sub.add_parser("archive", help="end a run for good: a Sandboxed run moves to gone and its sessions close").add_argument("card")
+    p = sub.add_parser("activated", help="record that a run's merged change is active, with the evidence")
+    p.add_argument("card")
+    p.add_argument("--evidence", required=True, help="file with the command of the live check and its output")
+    p.add_argument("--unverified", action="store_true",
+                   help="the human reported it done and it could not be checked: the file says why")
     sub.add_parser("card", help="the cards of the files backend: the `hermes kanban` verbs (standalone only)").add_argument(
         "args", nargs=argparse.REMAINDER)
     return sub

@@ -117,3 +117,14 @@ def test_the_intake_reads_no_card_status():
     assert "card_status(" not in code and 'get("status")' not in code
     assert "start_failure(" in source("intake", "intake") and "cued" in source("intake", "waiting")
     assert "FAILED" in source("inbox", "archive")
+
+
+def test_the_blocked_list_and_the_activation_come_from_records():
+    from muster import cli
+
+    assert cli.SUBCOMMANDS["activated"] == ("decisions", "activated")
+    assert has("decisions", "activated", "activation_reason") == ["activated", "activation_reason"]
+    assert 'states.keep(run_card, "activation"' in source("decisions") and "save_key(" not in source("decisions")
+    code = source("inbox", "blocked")
+    assert "activation_reason(" in code and "start_failure(" in code
+    assert "in waits" in code  # of the board, only a run's open wait card is still listed (part 3 ends that)

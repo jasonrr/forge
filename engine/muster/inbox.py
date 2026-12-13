@@ -105,27 +105,48 @@ def reviews():
 
 
 def blocked(cards):
-    """What is blocked and needs a person: a Sandboxed run from its record (run.json "blocked"), any other blocked card
-    from the board."""
-    from . import states  # lazy: states imports status, which imports this module
+    """What is blocked and needs a person, from the records: a Sandboxed run (run.json "blocked"), an activation that is
+    not verified (run.json "activation": a row with an id of its own and the run's id as run_card), and a start that
+    failed before a run was registered (the intake record "start failed"), until a run takes its issue. Of the board,
+    only a run's open wait card is still listed (part 3 of the change makes a wait a request). A record that cannot be
+    read hides no other row."""
+    from . import intake, runs, states  # lazy: states imports status, which imports this module
 
-    found, mine = [], set()
+    bad = (OSError, ValueError, KeyError, TypeError, AttributeError)  # a file that is no JSON, or JSON of another shape
+    found, waits = [], set()
     for file in sorted((config.data_dir() / "runs").glob("*/run.json")):
         card = file.parent.name
-        standing = states.standing(card)
-        if standing is None:
-            continue  # a Full access run, or a run with no stored state: its card speaks below
-        mine.add(card)
-        if standing == "blocked":
-            why = states.blocked(card) or {}
-            try:
-                title = json.loads(file.read_text()).get("title") or ""
-            except (OSError, ValueError):
-                title = ""
-            found.append({"card": card, "title": title, "block_kind": why.get("kind"), "reason": why.get("text") or ""})
+        try:
+            waits.add(runs.wait_card(file.parent))
+            run = json.loads(file.read_text())
+            if states.standing(card) == "blocked":
+                why = states.blocked(card) or {}
+                found.append({"card": card, "title": run.get("title") or "", "block_kind": why.get("kind"),
+                              "reason": why.get("text") or ""})
+            act = run.get("activation") or {}
+            if act.get("kind") in ("steps", "unknown") and "verified" not in act:
+                found.append({"card": f"{card}:activation", "title": act.get("title") or "",
+                              "block_kind": "needs_input", "reason": decisions.activation_reason(act), "run_card": card})
+        except bad:
+            continue
+    for file in sorted(core.intake_dir().glob(f"*/{intake.FAILED}")):
+        rec = intake.start_failure(file.parent.name)
+        try:
+            if (config.data_dir() / "runs" / rec["card"] / "run.json").is_file():
+                continue  # a run took the record
+            row = {"card": rec["card"], "title": rec.get("title") or "", "block_kind": "capability",
+                   "reason": rec.get("reason") or ""}
+        except bad:
+            continue
+        try:
+            taken = intake.issue_run(rec["repo"], rec["issue"])  # started by hand: the run has another card
+        except bad:  # no issue in the record, or another run's record is bad: the failure still shows
+            taken = None
+        if not taken:
+            found.append(row)
     return found + [{"card": c["id"], "title": c["title"], "block_kind": c["block_kind"],
                      "reason": c["comments"][-1]["body"] if c["comments"] else ""}
-                    for c in cards if c["status"] == "blocked" and c["id"] not in mine]
+                    for c in cards if c["status"] == "blocked" and c["id"] in waits]
 
 
 def list_(args):

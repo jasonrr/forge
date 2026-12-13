@@ -260,9 +260,12 @@ def test_a_revised_review_card_is_a_review_until_its_head_has_a_request(home, ca
 
 
 def test_a_blocked_card_is_listed_with_its_reason(home, capsys):
-    made = card("k")
+    made, other = card("k"), card("other")
     card("fine")  # a card that is not blocked stays out
-    files_backend.call(config.settings["board"], ["block", made["id"], "launch failed", "--kind", "capability"])
+    for c in (made, other):  # other is no run's open wait card: not listed
+        files_backend.call(config.settings["board"], ["block", c["id"], "launch failed", "--kind", "capability"])
+    stored.make("t_run", {}, "working")
+    (config.data_dir() / "runs" / "t_run" / core.WAIT_KIND).write_text(made["id"])
     blocked = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert blocked == [{"card": made["id"], "title": "k", "block_kind": "capability", "reason": "launch failed"}]
     assert "launch failed" in run(capsys, "decisions", "list")[1]
@@ -457,11 +460,11 @@ def test_a_blocked_run_is_one_row_from_its_record(home, capsys):
     files_backend.call(config.settings["board"], ["block", made["id"], "x", "--kind", "capability"])
     stored.make(made["id"], {"title": "Run T"}, "working")
     stored.block(made["id"], "capability", "no window")
-    other = card("plain")  # a blocked card that is no run
+    other = card("plain")  # a blocked card that is no run: not listed
     files_backend.call(config.settings["board"], ["block", other["id"], "stuck"])
     rows = json.loads(run(capsys, "decisions", "list", "--json")[1])["blocked"]
     assert [(r["card"], r["title"], r["block_kind"], r["reason"]) for r in rows] == [
-        (made["id"], "Run T", "capability", "no window"), (other["id"], "plain", None, "stuck")]
+        (made["id"], "Run T", "capability", "no window")]
 
 
 def test_a_second_review_of_a_commit_is_listed_until_its_own_cycle_has_a_request(home, capsys):
