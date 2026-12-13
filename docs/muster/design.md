@@ -39,7 +39,7 @@ Plain language and understandable state matter more here than elaborate agent pe
 
 Muster uses herdr to run ordinary, interactive coding-harness sessions. Those sessions can use a coding
 subscription instead of separately metered model API calls. The value depends on the plan, workload
-and usage limits; neither savings nor unlimited access are guaranteed. The Hermes coordinator and
+and usage limits; neither savings nor unlimited access are guaranteed. The coordinator agent and
 other services have their own usage costs.
 
 The terminal is also a direct view of the work. You can watch the agent, answer it or take over in its
@@ -75,12 +75,12 @@ local resources remain relevant. Prompt instructions are not permission enforcem
 instructions alone cannot guarantee that every checkout follows a process. Use appropriate GitHub
 rules, credential restrictions and execution isolation where those guarantees are required.
 
-## Chat is the interface, not the invention
+## The interface is not the invention
 
-Telegram and Slack make it convenient to direct a run without opening its terminal. Human approvals
-and questions also exist in Hermes and coding-agent SDKs; they are not unique to Muster. The aim is a
+Home, web Home and the command line make it convenient to direct a run without opening its terminal. Human approvals
+and questions also exist in coding-agent SDKs; they are not unique to Muster. The aim is a
 coherent experience around the whole run: clear progress, questions at the right time, reviewed results
 and explicit decisions.
 
-For operation rather than rationale, see [setup](setup.md), [channels](channels.md) and
+For operation rather than rationale, see [setup](setup.md) and
 [reference](reference.md).

@@ -1,6 +1,6 @@
 """docs/surfaces.md names only commands and flags the CLI has (muster/cli.py setup).
 
-Runs from a full checkout only: it reads docs/ at the repository root, which a Hermes install of engine/ alone lacks."""
+Runs from a full checkout only: it reads docs/ at the repository root, which a copy of engine/ alone lacks."""
 
 import argparse
 import re
@@ -44,8 +44,8 @@ def test_every_command_and_flag_in_the_contract_exists():
 
 def test_the_contract_has_the_version_the_shapes_and_the_checklist():
     text = DOC.read_text()
-    assert '"api": 3' in text and "`hermes muster status --json`" in text
-    for shape in ("Skill pack", "Panel", "Channel"):
+    assert '"api": 3' in text
+    for shape in ("Skill pack", "Panel"):
         assert f"### {shape}" in text
     checklist = text.split("## Checklist for a new surface")[1].split("\n## ")[0]
     for row in CHECKLIST:
@@ -84,20 +84,18 @@ def test_a_draft_git_ignores_is_kept():
     assert "only when git neither tracks nor ignores it" in start
 
 
-def test_a_configured_backend_that_fails_is_reported():
+def test_a_set_up_engine_that_fails_is_reported():
     """Design point 7, as Home does it (herdr/mods/forge/model.js musterEntry)."""
     text = DOC.read_text()
     watch = re.search(r"^\| Watch \| `muster status --json` \| It .*$", text, re.M).group()
-    assert "keeps that backend's last runs and shows the error" in text
+    assert "the surface keeps its last runs and shows the error" in text
     assert "keeps its last runs and shows the error" in watch
     assert "A command that is missing or fails means" not in text
 
 
 def test_the_setup_manual_installs_from_the_one_repository():
     text = (Path(__file__).resolve().parents[2] / "docs" / "muster" / "setup.md").read_text()
-    for words in ("hermes plugins install jasonrr/forge#engine", "uv tool install --editable <checkout>/engine",
-                  "cp engine/scripts/*.sh", "The plugin gives your Hermes agent",
-                  "scripts/install-openmausbot-skill.sh --pack"):
+    for words in ("uv tool install --editable <checkout>/engine", "scripts/install-openmausbot-skill.sh --pack"):
         assert words in text, f"docs/muster/setup.md lacks {words!r}"
     for old in ("prompts/escalation.md", "prompts/dispatch.md", "prompts/review-standard.md", "<path-or-git-url>"):
         assert old not in text, f"docs/muster/setup.md still says {old!r}"
