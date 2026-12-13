@@ -287,11 +287,9 @@ def multiplexer_block(card, agent, flagged, flag):
     - Only a positive reading (working, or ready) ends the block: a gone pane or an unknown status is no news, and
       while the multiplexer still shows the block no second card opens, even after the human closed the first.
     The caller has checked that nothing is queued."""
-    from . import adhoc  # lazy: adhoc imports runs at the top of the module
+    from . import adhoc, decisions  # lazy: adhoc imports runs at the top of the module
 
     status = (agent or {}).get("agent_status")
-    from . import decisions  # lazy: see facts
-
     wait = decisions.wait(card) is not None
     if flagged is True:
         if status in ("working", *multiplexers.READY):
