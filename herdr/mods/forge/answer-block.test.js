@@ -147,3 +147,14 @@ test("a tap on one request frees no other that still sends, and an answer that e
   await v.h.sendAnswer(q, null, pick, cx); assert.deepEqual(seen, ["q1"]);
   end(); await first; assert.equal(v.h.ask.confirm, "b1"); assert.equal(v.h.ask.busy.size, 0);
 });
+
+test("#573: a picked choice that left a multi-pick request is dropped when the answer is sent", async () => {
+  const multi = (choices) => ({ id: "m1", kind: "question", run_card: "t_1", questions: [{ text: "Which?", multi: true }, { text: "And?" }], choices: [choices, ["X", "Y"]] });
+  const v = home({ runs: [runRow("t_1")], requests: [multi(["A", "B"])] }); v.draw(); v.open("t_1"); v.draw();
+  const tap = (name) => find(v.h.requestBlock(v.q("m1"), null), `rq-m1-${name}`).click({}, cx);
+  tap("0-0"); tap("0-1"); tap("1-0"); // A and B, then X
+  v.box.status = { runs: [runRow("t_1")], requests: [multi(["A", "C"])] }; v.draw(); // B is gone from the request
+  const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: LINE, stderr: "" }; };
+  tap("answer"); await tick();
+  assert.deepEqual(seen, [["decisions", "answer", "m1", '--choice=["A"]', "--choice=X"]]);
+});
