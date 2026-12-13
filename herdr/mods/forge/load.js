@@ -1,6 +1,6 @@
 // Home's loader core: commands, the cache, one repository, the engine's status. Imports nothing from Herdr; every call to the outside goes through the adapter A
 // (createLoader(A)). All state lives in the returned object: each view copy makes its own.
-import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, rowAction, pausable } from "./model.js";
+import { cacheLife, newest, slimIssue, slimPr, parseWorktrees, parseRepo, drafts, REPO_SCRIPT, MUSTER_SCRIPT, musterEntry, musterView, tracks, homeGroups, homeRow, backlogRow, pausedBranch, musterErrors, DONE_WINDOW_MS, pickAgent, taskFor, launchArgv, modelFor, withModel, MAPPED, startArgs, kindFor, branchFor, draftBranch, humanize, musterCmd, runArgv, buildWith, modeOf, answerArgv, replyArgv, archiveArgv, archivable, asks, confirmOf, isMerge, rowAction, pausable } from "./model.js";
 
 export const GIT = ["--no-optional-locks", "-c", "core.fsmonitor=false"];
 export const PR_FIELDS = "id,number,title,body,url,isDraft,state,headRefName,mergedAt,updatedAt,author";
@@ -279,17 +279,23 @@ export function createLoader(A) {
     },
     // The answers a repo preselects, read once per repo through hooks/dev-loop.sh, the one reader of the dev-loop file. Its text is read here and run
     // where the repo is, so a connected machine needs no forge. It cannot run: null (nothing is preselected).
-    async devLoop(root, on, scriptPath) {
+    async devLoopText(root, on, scriptPath) {
       const script = await A.exec("cat", [scriptPath]).catch(() => null);
       const r = script?.code === 0 ? await A.exec("bash", ["-c", script.stdout], { cwd: root, on, timeout: 20000 }).catch(() => null) : null;
-      return r?.code === 0 ? { buildWith: buildWith(r.stdout), fileMode: modeOf(r.stdout) } : null;
+      return r?.code === 0 ? r.stdout : null;
+    },
+    async devLoop(root, on, scriptPath) {
+      const text = await this.devLoopText(root, on, scriptPath);
+      return text === null ? null : { buildWith: buildWith(text), fileMode: modeOf(text) };
     },
     // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
     // agent: the entry the person picked; else the one on track, else the most-picked installed one (model.js pickAgent), else claude (also when the check fails).
-    async openAgent(path, task, { agent = null, on = null, track = null } = {}) {
+    // model: a model name (haiku), or null for the agent's own model. script: the path of hooks/dev-loop.sh, read only for a kind whose models the dev-loop file names.
+    async openAgent(path, task, { agent = null, on = null, track = null, model = null, script = null } = {}) {
       agent ??= pickAgent(this.agentList(on) ?? await A.agentKinds(on).catch(() => null), track?.agents) ?? CLAUDE;
       const text = typeof task === "string" ? task : taskFor(agent.key, task.skill, task.args);
-      return A.openAgent({ folder: path, on, argv: launchArgv(agent), task: text });
+      const lines = model && script && MAPPED.includes(agent.key) ? await this.devLoopText(path, on, script) : null;
+      return A.openAgent({ folder: path, on, argv: withModel(launchArgv(agent), model && modelFor(agent.key, model, lines)), task: text });
     },
     // Always a worktree (the design: a track is a worktree), at Herdr's path so the spaces sidebar nests it under the repo. Sandboxed makes none: the agent
     // reads the work, then starts a run. Gives { ok, path, task } for the caller to open, or { ok: false, message }; errors are thrown.
@@ -434,13 +440,13 @@ export function createLoader(A) {
     // label: the step's label the surface showed (a row that now offers another step runs nothing). branch: the branch it showed, for a row with a worktree.
     // root: the main checkout that a design start and a removal work from (default: the item's). instead(s, it): the surface's own way to do the step, after
     // the checks: true when it did it (native Home: Herdr's Remove worktree dialog), false to let the agent start. done: as for pause; opened is null when
-    // instead did it.
-    async step(find, { label, branch = "", agent = null, on = null, call, root = null, instead = null } = {}) {
+    // instead did it. script: the path of hooks/dev-loop.sh, for a step that names a model (openAgent).
+    async step(find, { label, branch = "", agent = null, on = null, call, root = null, instead = null, script = null } = {}) {
       const read = await this.loadMuster(on, call, true), at = find(), s = at ? rowAction(at.lane, at.row).step : null;
       if (!s || !AGENT_STEPS.includes(s.kind)) return { refused: "That row has no step to start now." };
       if (s.label !== label) return { refused: `This row changed. It now shows “${s.label}”. Nothing ran.` };
       const it = at.row.item, folder = s.kind === "agent" ? s.path : root ?? it.root; // an agent step works in the track's worktree; the design start and the removal work from the main checkout
-      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, ...(s.kind === "design" ? {} : { track: it }) })));
+      return startAgent(this, read, on, it, branch, folder, async () => (instead && await instead(s, it) ? null : this.openAgent(folder, s.task, { agent, on, model: s.model, script, ...(s.kind === "design" ? {} : { track: it }) })));
     },
     musterOf(on) { return musterView(A.cache.get(MUSTER + (on ?? ""))); },
     agentList(on) { return A.cache.get(AGENTS)?.[on ?? ""] ?? null; }

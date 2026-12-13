@@ -185,7 +185,7 @@ export function createApp({ core, A, auto = true, script }) {
         for (const lane of core.homeLanes(here).lanes) { const row = lane.rows.find((x) => x.key === key); if (row) { at = actOf(lane, row, { here, up: A.up(), started })?.post ? { lane, row } : null; return at; } }
         return null;
       };
-      const r = await core.step(find, { label, branch: form.get("branch") ?? "", on: null, call });
+      const r = await core.step(find, { label, branch: form.get("branch") ?? "", on: null, call, script });
       if (r.refused) return gone(r.refused);
       if (r.done.bad) { said = { text: r.done.text, bad: true }; return home; }
       tapped(tapKey(at.row), label, r.done.opened);

@@ -158,6 +158,22 @@ export function taskFor(key, skill, args = "") {
 // profile, is the person's own choice and is passed on as it is: Codex also refuses the flag beside --yolo, -a and --approve-for-me.
 const CODEX_FULL = "--dangerously-bypass-approvals-and-sandbox", CODEX_SET = /^(--dangerously-bypass-approvals-and-sandbox|--yolo|--approve-for-me|-a|--ask-for-approval|-s|--sandbox|-p|--profile)(=|$)/;
 export const launchArgv = (agent) => (agent.key === "codex" && !agent.run.some((a) => CODEX_SET.test(a)) ? [...agent.run, CODEX_FULL] : agent.run);
+// The model that a model name (haiku, sonnet, opus, fable) means for an agent, by its program key: Claude takes the name itself; codex, pi and omp take what
+// the dev-loop file's `<kind>-models:` line gives it (text: what hooks/dev-loop.sh printed). null: pass no model, and the agent starts with its own.
+export const MAPPED = ["codex", "pi", "omp"];
+export function modelFor(key, name, text) {
+  if (key === "claude") return name;
+  if (!MAPPED.includes(key)) return null;
+  const line = new RegExp(`^${key}-models:(.*)$`, "m").exec(text ?? "")?.[1] ?? "";
+  return line.trim().split(/\s+/).find((w) => w.startsWith(`${name}=`))?.slice(name.length + 1) || null;
+}
+// The command with this model in place of one it already names: Codex refuses --model given twice, and a pi run can name a provider and a model.
+// A command that starts another program first (ollama launch claude, python3 -m wrapper) is the person's own choice and is passed on as it is.
+export function withModel(argv, model) {
+  if (!model || !["claude", ...MAPPED].includes(argv[0]?.split("/").pop())) return argv;
+  const named = /^(-m|--(model|provider)(=|$))/, kept = argv.filter((a, i) => !named.test(a) && !/^(-m|--model|--provider)$/.test(argv[i - 1] ?? ""));
+  return [...kept, "--model", model];
+}
 // The agent a launch defaults to: the one on the track (its lead first, as the row's chip picks it), when this machine has it installed;
 // else Herdr's most-picked installed one (knownAgents is ordered that way); null when nothing is installed or the list is unknown.
 export function pickAgent(list, agents = []) {
@@ -347,7 +363,7 @@ export function nextStep(t) {
   const a = lead(t);
   if (a?.status === "blocked") return { kind: "focus", label: "Answer", address: a.address };
   if (a?.status === "working") return { kind: "focus", label: "Open tab", address: a.address };
-  if (t.merged) return { kind: "remove", label: "Remove worktree", task: removeTask(t) };
+  if (t.merged) return { kind: "remove", label: "Remove worktree", task: removeTask(t), model: "haiku" }; // two git commands: the cheapest model does them
   return { kind: "agent", label: nextLabel(t), path: t.path, task: { skill: "start" } }; // /forge:start is the only begin verb: it reads the branch and routes
 }
 export const draftStep = (d, mode = null) => ({ label: d.plan ? "Dispatch" : "Plan", task: { skill: "plan", args: draftArgs(d, mode) } });

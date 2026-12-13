@@ -151,3 +151,11 @@ test("native Home: a step, Pause and Archive use no cx of the tap after an await
   await tap((cx) => v.h.archive({ card: "t_1" }, null, cx)); await tap((cx) => v.h.archive({ card: "t_1" }, null, cx));
   assert.equal(v.h.archiveErr, "NO");
 });
+
+test("native Home: the agent that removes a worktree starts on haiku", async () => {
+  const v = home({ runs: [], requests: [] }), c = caseOf("a merged track"), opened = [];
+  v.h.data = { worktrees: [] }; v.h.core.openAgent = async (...a) => { opened.push(a); };
+  herdr.exec = branchIs("feat/old");
+  await v.h.stepAct(rowAction(c.lane, c.row, here).step, c.row.item, null, () => ({ lane: c.lane, row: c.row })).go(cx);
+  assert.equal(opened[0][0], "/r/forge"); assert.equal(opened[0][2].model, "haiku"); assert.match(opened[0][2].script, /hooks\/dev-loop\.sh$/);
+});

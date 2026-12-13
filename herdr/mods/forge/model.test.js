@@ -1151,7 +1151,7 @@ test("nextStep: pr, focus, remove, agent", () => {
   assert.equal(s.kind, "focus"); assert.equal(s.label, "Answer"); assert.equal(s.address, "t1");
   assert.equal(nextStep(t({ agents: [{ status: "working", address: "t1" }] })).label, "Open tab");
   const m = t({ merged: true }); s = nextStep(m);
-  assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m));
+  assert.equal(s.kind, "remove"); assert.equal(s.task, removeTask(m)); assert.equal(s.model, "haiku");
   s = nextStep(t({})); assert.equal(s.kind, "agent"); assert.equal(s.label, nextLabel5(t({}))); assert.deepEqual(s.task, { skill: "start" });
 });
 
@@ -1290,4 +1290,27 @@ test("engine answer: a draft of the same slug is still drawn beside a covered ru
   const t = covTr({ ages: HEAD_NEWER }, { runState: "live", actor: null, state: "live" });
   const g = homeGroups({ repos: [{ root: "/r", on: null, nwo: "me/r", tracks: [{ ...t, run: { ...t.run, actor: null } }], drafts: [{ slug: t.slug, design: null, plan: null }] }] });
   assert.equal(g.flatMap((x) => x.items).filter((i) => i.draft).length, 1);
+});
+
+import { modelFor, withModel } from "./model.js";
+test("modelFor: Claude takes the name, codex, pi and omp their line, anything else nothing", () => {
+  const text = "mode: yolo\ncodex-models: haiku=gpt-6-luna opus=gpt-6.2-sol\nomp-models: sonnet=openai/x\npi-models: haiku=\n";
+  assert.equal(modelFor("claude", "haiku", null), "haiku");
+  assert.equal(modelFor("codex", "haiku", text), "gpt-6-luna");
+  assert.equal(modelFor("omp", "haiku", text), null); // a line with no haiku
+  assert.equal(modelFor("pi", "haiku", text), null); // an empty entry
+  assert.equal(modelFor("pi", "haiku", "pi-models: haiku=a/b\npi-models: haiku=c/d"), "a/b"); // the first line decides
+  assert.equal(modelFor("codex", "haiku", null), null);
+  assert.equal(modelFor("claude-alt", "haiku", text), null);
+});
+test("withModel: one model in the command, and the run it was given is unchanged", () => {
+  assert.deepEqual(withModel(["claude"], "haiku"), ["claude", "--model", "haiku"]);
+  assert.deepEqual(withModel(["codex", "--no-daemon", "-m", "a"], "b"), ["codex", "--no-daemon", "--model", "b"]);
+  assert.deepEqual(withModel(["codex", "--model=a", "--yolo"], "b"), ["codex", "--yolo", "--model", "b"]);
+  assert.deepEqual(withModel(["codex", "-ma", "--yolo"], "b"), ["codex", "--yolo", "--model", "b"]);
+  const run = ["pi", "--provider", "p", "--model", "a"];
+  assert.deepEqual(withModel(run, "q/b"), ["pi", "--model", "q/b"]); assert.equal(run.length, 5);
+  assert.equal(withModel(run, null), run);
+  assert.deepEqual(withModel(["/opt/bin/claude"], "haiku"), ["/opt/bin/claude", "--model", "haiku"]);
+  for (const own of [["ollama", "launch", "claude", "--model", "x"], ["python3", "-m", "wrapper"]]) assert.equal(withModel(own, "haiku"), own); // a wrapper is the person's own
 });

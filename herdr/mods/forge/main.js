@@ -428,6 +428,7 @@ export default class Forge extends View {
     if (note) box.child(h_flex().gap(6).items_center().child(Field(note)).child(Button(id("note"), { label: "Send note", size: "sm", variant: "ghost", onClick: send(() => ({ text: note.value() })) })));
     return box;
   }
+  devLoopScript() { return `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`; } // mods/forge is a link into the forge checkout
   // An agent tab at path. task: prose, sent as is, or { skill, args }, written in the agent's own skill syntax (model.js taskFor).
   // agent: the knownAgents entry the person picked; else the one on track, else Herdr's most-picked installed one (model.js pickAgent), else claude (also when the check fails).
   openAgent(path, task, { agent = null, on = this.on, track = null } = {}) { return this.core.openAgent(path, task, { agent, on, track }); }
@@ -453,7 +454,7 @@ export default class Forge extends View {
   agentStep(s, it, find, { root = it.root, on = it.on ?? null, say = (text) => { this.stepErr = text; } } = {}) {
     const go = (cx, agent = null) => cx.spawn(async (cx) => { // a tap's own cx ends with the tap (gpui-kit.d.ts, Context): what is after an await needs spawn's
       let r;
-      try { r = await this.core.step(find, { label: s.label, branch: it.branch ?? "", agent, on, root, call: callOf(cx), instead: (now, t) => this.removeDialog(now, t, on) }); }
+      try { r = await this.core.step(find, { label: s.label, branch: it.branch ?? "", agent, on, root, script: this.devLoopScript(), call: callOf(cx), instead: (now, t) => this.removeDialog(now, t, on) }); }
       catch (e) { r = { refused: `The step did not start: ${e?.message ?? e}` }; }
       say(r.refused ?? (r.done.bad ? r.done.text : null)); cx.notify();
     });
@@ -887,7 +888,7 @@ export default class Forge extends View {
   // where the repo is, so a connected machine needs no forge. It cannot run: nothing is preselected (Full access, Ask).
   async loadBuildWith(root, on, cx) {
     const key = `${on ?? ""}:${root}`; if (this.bwFor === key) return; this.bwFor = key; this.buildWith = null; this.fileMode = null;
-    const r = await this.core.devLoop(root, on, `${appHome()}/mods/forge/../../../hooks/dev-loop.sh`); // mods/forge is a link into the forge checkout
+    const r = await this.core.devLoop(root, on, this.devLoopScript());
     if (this.bwFor !== key) return; // another repo was picked meanwhile
     if (this.launching) { this.bwFor = null; return; } // Start runs with the answers that were on the screen; a failed start reads again
     if (r) { this.buildWith = r.buildWith; this.fileMode = r.fileMode; }

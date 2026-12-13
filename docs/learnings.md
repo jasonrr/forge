@@ -957,3 +957,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## home-engine-actions-3 (PR #577, 2026-12-13)
 
 - A tap's own `cx` in a Herdr mod ends when the handler returns (`gpui-kit.d.ts`, `Context`) → a plan's `async go(cx) { await …; cx.notify(); }` passed every test, because the fake `cx` never ends, and in Herdr the refusal it must draw is lost. Put all that follows an await in `cx.spawn(async (cx) => …)`, and tap through `tap()` of `herdr/mods/forge/fake-herdr.js`, whose `cx` ends with the handler.
+
+## remove-worktree-haiku (PR #576, 2026-12-13)
+
+- A plan edits flags in a program's `run` by the agent's key alone → the `run` can be a wrapper (`ollama launch claude --model x`, `python3 -m wrapper`) whose flags mean something else; check that the first word is the program itself before you add or remove a flag.
