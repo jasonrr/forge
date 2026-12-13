@@ -906,3 +906,5 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 ## one-run-record-no-cards-3 (PR #549, 2026-12-12)
 
 - A plan that moves a fact from a card to a record and names only the main place that ended the card (`end_reviews` on a move) → a recommendation for a newer commit left the old review listed; list every caller of the function that archives the card, and end the record in each.
+- A request id made from a signature (`move_rid` way) finds an ANSWERED request again when the same state comes back, and its old answer then silences the new question → skip every ended request (stale and done) when the next id is made, and test: answer, clean, same state again.
+- A signature made from `git status` and HEAD holds no file content and no index flag → what decides the choices of a question (here: can the work be preserved) goes into its signature too.
