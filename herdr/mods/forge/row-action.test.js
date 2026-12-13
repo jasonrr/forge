@@ -159,3 +159,19 @@ test("native Home: the agent that removes a worktree starts on haiku", async () 
   await v.h.stepAct(rowAction(c.lane, c.row, here).step, c.row.item, null, () => ({ lane: c.lane, row: c.row })).go(cx);
   assert.equal(opened[0][0], "/r/forge"); assert.equal(opened[0][2].model, "haiku"); assert.match(opened[0][2].script, /hooks\/dev-loop\.sh$/);
 });
+
+test("native Home: a second tap on a step or Pause starts nothing while the first one still reads the engine", async () => {
+  const v = home({ runs: [], requests: [] }), c = caseOf("a track with no agent"), it = c.row.item, opened = [];
+  Object.assign(v.h, { data: { worktrees: [] }, hereRepo: () => here, track: () => it });
+  v.h.core.homeLanes = () => ({ errs: [], musterErrs: [], lanes: [{ key: c.lane.key, title: "", count: 1, rows: [c.row] }] });
+  v.h.core.openAgent = async (_folder, task) => { opened.push(task.skill); };
+  herdr.exec = branchIs("feat/x");
+  let read; v.h.core.loadMuster = () => new Promise((r) => { read = () => r(true); });
+  const step = () => v.h.homeView().lanes[0].rows[0].act.go(cx), pause = () => v.h.pause(it, cx);
+  for (const [first, second, skill] of [[step, step, "start"], [pause, pause, "pause"], [step, pause, "start"]]) {
+    opened.length = 0; const a = first(), free = read, b = second(); free(); read(); await Promise.all([a, b]);
+    assert.deepEqual(opened, [skill]);
+  }
+  v.h.core.loadMuster = async () => { throw new Error("x"); }; await step(); assert.equal(v.h.stepErr, "The step did not start: x");
+  v.h.core.loadMuster = async () => true; opened.length = 0; await step(); assert.deepEqual(opened, ["start"]); // a failed start gives the button back
+});

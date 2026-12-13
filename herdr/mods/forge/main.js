@@ -448,16 +448,27 @@ export default class Forge extends View {
     const tabs = new Set((this.spaceAt(it.run.worktree, on)?.tabs ?? []).map((t) => t.id)), p = panes().find((x) => tabs.has(x.tab) && x.cwd === it.run.worktree);
     return p ? { label: "Open tab", go: () => run("pane.focus", { pane: p.pane }) } : null;
   }
+  // Runs one agent start (act(call): a step or Pause of the loader core) and says its refusal or failure. A second tap for the same worktree (or the same issue,
+  // for a row with none) does nothing while the first one runs: the core reads the engine and git first, and the screen does not change until then.
+  // This is no tap memory: it ends with the start. cx.spawn: a tap's own cx ends with the tap (gpui-kit.d.ts, Context), and act awaits.
+  startOnce(it, on, cx, what, say, act) {
+    const key = `${on ?? ""}:${it.path ?? `${it.root}#${it.needed?.issue}`}`, busy = (this.starting ??= new Set());
+    if (busy.has(key)) return;
+    busy.add(key);
+    return cx.spawn(async (cx) => {
+      let r;
+      try { r = await act(callOf(cx)); }
+      catch (e) { r = { refused: `${what} did not start: ${e?.message ?? e}` }; }
+      finally { busy.delete(key); }
+      say(r.refused ?? (r.done.bad ? r.done.text : null)); cx.notify();
+    });
+  }
   // A step that starts an agent (model.js rowAction: design, remove, agent), as this surface's button. The loader core does it (step in load.js): it reads
   // the engine, checks that the row still offers this step and that the worktree is on the branch shown here, then starts the agent. find(): { lane, row }
   // as the data has them now. root: the main checkout a removal works from. say(text | null): where a refusal or a failed start is drawn (Home's warnings).
   agentStep(s, it, find, { root = it.root, on = it.on ?? null, say = (text) => { this.stepErr = text; } } = {}) {
-    const go = (cx, agent = null) => cx.spawn(async (cx) => { // a tap's own cx ends with the tap (gpui-kit.d.ts, Context): what is after an await needs spawn's
-      let r;
-      try { r = await this.core.step(find, { label: s.label, branch: it.branch ?? "", agent, on, root, script: this.devLoopScript(), call: callOf(cx), instead: (now, t) => this.removeDialog(now, t, on) }); }
-      catch (e) { r = { refused: `The step did not start: ${e?.message ?? e}` }; }
-      say(r.refused ?? (r.done.bad ? r.done.text : null)); cx.notify();
-    });
+    const go = (cx, agent = null) => this.startOnce(it, on, cx, "The step", say, (call) =>
+      this.core.step(find, { label: s.label, branch: it.branch ?? "", agent, on, root, script: this.devLoopScript(), call, instead: (now, t) => this.removeDialog(now, t, on) }));
     return s.kind === "remove" ? { label: s.label, go } : { label: s.label, pick: { on, track: s.kind === "agent" ? it : null }, go }; // a removal has no agent picker
   }
   // Herdr's own Remove worktree dialog closes the space it is given (mods/worktree/main.js:2 documents {space, folder?, action}), so it is used only when this
@@ -485,12 +496,7 @@ export default class Forge extends View {
   // Pause → issue, through the loader core (pause in load.js): it reads the engine, checks the track as the data has it then and its branch, then starts the
   // pause skill. A refusal or a failed start is the pane's message line.
   pause(tr, cx, agent = null) {
-    return cx.spawn(async (cx) => {
-      let r;
-      try { r = await this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call: callOf(cx) }); }
-      catch (e) { r = { refused: `Pause did not start: ${e?.message ?? e}` }; }
-      this.saveMsg = r.refused ?? (r.done.bad ? r.done.text : null); cx.notify();
-    });
+    return this.startOnce(tr, this.on, cx, "Pause", (text) => { this.saveMsg = text; }, (call) => this.core.pause(() => this.track(), { branch: tr.branch, agent, on: this.on, call }));
   }
 
   // --- shared pieces ---
