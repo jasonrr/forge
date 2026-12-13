@@ -97,3 +97,4 @@ None.
 - T4 commit 9f3fcc4, da751a0 — deviation: the old test of a blocked wait card tests a wait now; a stub of `status.cards` in `tests/test_status.py` takes `comments` — not fixed: none
 - T5 commit fe28958, f33ddd3 — deviation: `test_a_marker_file_alone_is_no_wait` calls `adhoc.reconcile` and not the flush, because the flush carries the file now; one changed assert named the wrong run and was corrected — not fixed: none
 - T6 commit a54a77b — deviation: the new paragraph of `docs/muster/reference.md` stands after the whole list of cards, not inside it — not fixed: none
+- review commit 16ba599 — deviation: the carry makes the key of a conflict's wait again, tries again when the board does not answer, archives the old card when the run already has a new wait, and runs before `states.settle`; a wait whose card the board lost can end; the two moves to gone for an archive by hand (`states.carry`, `states.outside`) end the wait — not fixed: none
