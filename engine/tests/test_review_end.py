@@ -67,14 +67,6 @@ def test_cleanup_archives_the_run_and_its_review_card(ship, tmp_path):
     assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
 
 
-def test_a_run_archived_by_hand_ends_its_review_card(ship, tmp_path):
-    """states.outside asks for the move to gone and names no effect."""
-    outside_push(ship, tmp_path)
-    core.kanban("archive", ship["card"])
-    runs.flush()
-    assert states.stored(ship["card"])["name"] == "gone" and listed(ship["card"]) == []
-
-
 def test_a_merge_at_a_later_commit_ends_the_review_card(ship, tmp_path):
     outside_push(ship, tmp_path)
     ship["gh"].prs[PR]["headRefOid"] = "h3"  # one more push, then a person merges it
@@ -87,7 +79,7 @@ def test_a_review_card_the_board_kept_is_ended_by_the_next_flush(ship, tmp_path)
     outside_push(ship, tmp_path)
     merge_by_hand(ship)
     ship["board"]["fail"]["archive"] = 1
-    states.outside(ship["card"], states.board())
+    states.outside(ship["card"])
     assert states.stored(ship["card"])["next"]["to"] == "merged"  # saved, not lost
     states.settle(ship["card"])
     assert states.stored(ship["card"])["name"] == "merged" and live(ship["board"], ship["card"]) == []
@@ -292,7 +284,7 @@ def shown(card):
     got = states.check(card, time.time(), None, confirm=False)
     waits = progress.needs(decisions.open_requests()).get(card, [])
     [req] = inbox.requests()
-    return progress.state(card, time.time(), waits, None, False, got=got)[1], req
+    return progress.state(card, time.time(), waits, False, got=got)[1], req
 
 
 def test_a_failed_check_takes_the_advice_to_merge_back(ship, tmp_path):

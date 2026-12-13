@@ -14,7 +14,7 @@ export const emptyData = () => ({ worktrees: [], docs: {}, prs: [], issues: [], 
 export const repoKey = (on, root) => `forge.repo.${on ?? ""}:${root}`;
 export const ISSUE_ARGS = ["issue", "list", "--state", "open", "--limit", "500", "--json", "number,title,body,url,labels,author,createdAt"];
 export const AGENTS = "forge.agents"; // shared.json: each machine's knownAgents() list, keyed by machine ("" = this computer)
-export const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files?, hermes? } (model.js musterEntry)
+export const MUSTER = "forge.muster."; // shared.json, per machine ("" = this computer): { at, files? } (model.js musterEntry)
 export const CLAUDE = { key: "claude", name: "Claude Code", run: ["claude"], installed: true }; // the last resort when no list names an installed agent
 
 // The local part of discovery: the paths listed in the forge-repos file (one per line, # comments, ~ allowed), then each entry of ~/.herdr/worktrees with its sub-directories.
@@ -307,7 +307,7 @@ export function createLoader(A) {
       const m = this.musterOf(on), from = draft.plan ? "plan" : "design", file = draft.plan ?? draft.design, title = humanize(draft.slug);
       if (!m?.starts) return { ok: false, message: "Nothing on this machine can start a run now. Choose Full access." };
       say("Starting the run…");
-      const [cmd, args] = musterCmd("files", runArgv({ root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? mode : null }));
+      const [cmd, args] = musterCmd(runArgv({ root, branch, title, from, file, kind: kindFor(agent.key), mode: m.has.includes("mode") ? mode : null }));
       const r = await A.exec(cmd, args, { cwd: root, on, timeout: 600000 }); // it returns once the first role has its brief
       if (r.code !== 0) return { ok: false, message: (r.stderr || r.stdout || "The run did not start.").trim().split("\n").pop().replace(/^muster launch: /, "") };
       let launched; try { launched = JSON.parse(r.stdout.trim().split("\n").pop()); } catch { // the run exists: a second Start would launch a duplicate

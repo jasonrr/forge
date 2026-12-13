@@ -5,6 +5,7 @@ import argparse
 import pytest
 
 import muster.adhoc as adhoc
+import muster.cards as cards
 import muster.core as core
 import muster.intake as intake
 import muster.runs as runs
@@ -20,9 +21,8 @@ REAL = states.notify  # the fixture state_problems replaces it per test
 
 
 def row(card, monkeypatch):
-    """The run's status row; the cards are stubbed from the test's board, since no Hermes board database runs here."""
-    found = states.board().get(card)
-    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": card, "title": "T", "status": found["status"],
+    """The run's status row; the cards are stubbed from the test's board."""
+    monkeypatch.setattr(status, "cards", lambda comments=True: [{"id": card, "title": "T", "status": cards.status(card),
                                                                  "key": None, "block_kind": None, "comments": []}])
     return next(r for r in status.snapshot()["runs"] if r["card"] == card)
 
@@ -116,7 +116,6 @@ def test_a_stored_name_no_row_has_is_shown_as_it_is(br, monkeypatch):
 
 def test_recover_state_of_a_card_with_no_run_record_is_refused(monkeypatch, capsys):
     monkeypatch.setattr(intake, "start", lambda: None)
-    monkeypatch.setattr(core, "board_exists", lambda: None)
     core.lock_path("tick").parent.mkdir(parents=True, exist_ok=True)
     args = argparse.Namespace(card="t_none", resend=False, adopt=False, state="stopped")
     assert intake.recover(args) == 1

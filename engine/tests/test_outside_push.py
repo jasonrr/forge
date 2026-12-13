@@ -13,7 +13,7 @@ import muster.decisions as decisions
 import muster.runs as runs
 import muster.states as states
 from tests import stored
-from tests.test_runs import CARD, PR, RUN, board, board_database, calls, review_cards, sent_back  # noqa: F401 - board: fixture
+from tests.test_runs import CARD, PR, RUN, board, calls, review_cards, sent_back  # noqa: F401 - board: fixture
 
 ENV = {"GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "a",
        "GIT_AUTHOR_EMAIL": "a@a", "GIT_COMMITTER_NAME": "a", "GIT_COMMITTER_EMAIL": "a@a"}
@@ -55,7 +55,6 @@ def outside(board, tmp_path, monkeypatch):
         return done.stdout
     monkeypatch.setattr(core, "run", run)
     monkeypatch.setattr(conflicts, "notice", lambda run: None)  # tests/test_conflicts.py
-    board_database(board, monkeypatch)
     git_dirs = {"tree_git_dir": git(tree, "rev-parse", "--absolute-git-dir"),
                 "git_dir": str(clone / ".git"), "git_pointer": (tree / ".git").read_text()}
     core.save_json(runs.run_dir(CARD) / "run.json", states.start(CARD, {**RUN, **git_dirs, "worktree": str(tree), "closed": True}))
@@ -197,7 +196,6 @@ def prompts(outside, monkeypatch):
     monkeypatch.setattr(adhoc, "IDLE_AFTER", 0)
     monkeypatch.setattr(adhoc, "finish", lambda run: (None, "not finished"))
     monkeypatch.setattr(decisions, "type_prompt", lambda rid, run, text: typed.append(text))
-    outside["board"]["cursor"] = 99  # the gateway acked everything
     for _ in range(3):
         runs.flush()
     return typed

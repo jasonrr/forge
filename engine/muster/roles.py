@@ -119,7 +119,7 @@ def common_git_dir(git_dir):
 def hidden():
     """What no role may read: the operator's home, muster's data (other runs, the outbox), its settings and the
     bot's gh login, wherever they live. A run's own cache and scratch are re-opened by its reads."""
-    paths = [Path.home(), config.data_dir(), config.home() if config.standalone else core.hermes_home()]
+    paths = [Path.home(), config.data_dir(), config.home()]
     if config.settings["gh_config_dir"]:
         paths.append(core.gh_config_dir())
     return list(dict.fromkeys(str(p) for p in paths))

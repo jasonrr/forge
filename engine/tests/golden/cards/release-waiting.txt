@@ -1,6 +1,4 @@
-│ *Make Muster docs a manual*
-│
-│ *Release what is waiting (3 changes)*
+│ **Release what is waiting (3 changes)**
 │
 │ • PR #229 Fix the date filter
 │ • PR #230 Rename the report tab
@@ -11,9 +9,4 @@
 │ • Release now: Moves production to main as of PR #231.
 │ • Don't release: Nothing is released. This request closes and does not come back for these changes.
 │
-│ Pick one, or type your own answer below. Typing here answers the agent; a thread reply goes to the
-│ coordinator.
-│
 │ [ Release now ]  [ Don't release ]
-│
-│ Your own words: [ … ]

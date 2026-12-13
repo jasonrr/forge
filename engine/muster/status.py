@@ -7,28 +7,19 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import config, conversation, core, decisions, hermes_private, inbox, progress, runs, track
+from . import config, core, decisions, inbox, progress, runs, track
 
 LASTING = ("failing", "orphan", "open-agent")  # kinds shown for a card that is not on the board
 OWN_WAIT = 5  # seconds the git call of worktree_own may take: Home polls status, so a hung worktree must not stall it
 OWN_WORKERS = 16  # worktree_own calls at once: git calls on many runs wait together, so a hung mount costs one OWN_WAIT in all
 
 
-def cards(comments=True):  # comments=False reads no card: the blocked reasons are the one per-card read
+def cards(comments=True):  # comments: its callers say if they read them; the files board gives them always
     """Every card that is not archived, as inbox.reviews and inbox.blocked read one: id, title, status, key,
-    block_kind, comments. Under Hermes the cards come from hermes_private.task_rows."""
-    if config.standalone:
-        from . import files_backend
+    block_kind, comments."""
+    from . import files_backend
 
-        return [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-    found = []
-    for card, title, status, key, kind in hermes_private.task_rows(core.board_db()):
-        shown_comments = []
-        if comments and status == "blocked":
-            shown = json.loads(core.kanban("show", card, "--json"))["comments"]
-            shown_comments = [{**c, "body": hermes_private.block_reason(c["body"])} for c in shown]
-        found.append({"id": card, "title": title, "status": status, "key": key, "block_kind": kind, "comments": shown_comments})
-    return found
+    return [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
 
 
 def records():
@@ -102,7 +93,7 @@ def entry(card, rec, file, now, waits, requests):
                 problem = states.said(got[0], got[2], got[3], got[4])
     except runs.ERRORS as error:
         runs.log(f"{card} status state: {error}")
-    key, text, _ = progress.state(card, now, waits.get(card, []), conversation.load(card), False, got=got)
+    key, text, _ = progress.state(card, now, waits.get(card, []), False, got=got)
     updated = int(max(max(times.values(), default=file.stat().st_mtime), moved_at(rec)))
     # Only a sandboxed run that waits on muster, and not one that moved since the last flush.
     if (rec.get("pipeline") and key.split(":", 1)[0] in ("unread", "launching", "merging", "releasing", "working", "revising")
@@ -207,7 +198,7 @@ def snapshot(now=None):
         with ThreadPoolExecutor(max_workers=min(len(found), OWN_WORKERS)) as pool:
             for run, own in zip(found, pool.map(lambda r: worktree_own(r["card"], r["worktree"]), found)):
                 run["worktree_own"] = own  # the last key, after problems
-    return {"api": core.API, "backend": "files" if config.standalone else "hermes", "runs": found,
+    return {"api": core.API, "backend": "files", "runs": found,
             "requests": inbox.requests(), "reviews": inbox.reviews(), "blocked": inbox.blocked(), "problems": run_problems(known)}
 
 

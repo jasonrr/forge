@@ -48,7 +48,6 @@ PR = "https://github.com/o/r/pull/1"
 def fakes(board, srt, monkeypatch):
     """Muster's git and gh steps recorded instead of run; installed before a launch, whose card the caller adds."""
     monkeypatch.setattr(pipeline, "lens_text", lambda run: "- correctness: attack logic")
-    monkeypatch.setattr(events, "muster_pages", lambda directory, link, bridged: False)  # no Hermes gateway here
     p = {"board": board, "world": board["world"], "calls": [], "commits": [], "bodies": [], "comments": [],
          "waits": [], "staged": [], "plan_commits": [], "head": "base0", "fail": None, "refuse": 0, "discard": None, "ran": srt}
 

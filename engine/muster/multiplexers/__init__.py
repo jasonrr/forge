@@ -2,7 +2,7 @@
 
 herdr is the default; orca and herdr-core are options (docs/decisions/2026-11-12-orca-host.md,
 docs/decisions/2026-11-19-herdr-core-host.md). A multiplexer module is a peer of the
-others; the contract is this docstring, no base class (the muster/channels pattern). Every multiplexer speaks herdr's dict
+others; the contract is this docstring, no base class. Every multiplexer speaks herdr's dict
 shapes and fills only the fields it really has. A record made before this seam names no multiplexer: it is herdr's.
 
 - `NAME`: the module's name, as records store it.

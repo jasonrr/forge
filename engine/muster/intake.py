@@ -1,7 +1,7 @@
 """intake: the issue route. An open issue labeled with the approving label BY THE APPROVER gets one run card. So does a bot's
 own issue that an auto_approvers entry approves (automatic()).
 
-Cron runs `hermes muster tick` every minute. GitHub is read through the operator's own `gh` login. The card lives on the
+Cron runs `muster tick` every minute. GitHub is read through the operator's own `gh` login. The card lives on the
 configured kanban board with NO assignee, so no dispatcher ever runs it: it is the run card and the event carrier. It is
 keyed by the label event, so one approval makes one card. A bug starts a Sandboxed run on that card, anything else gets a
 "design needed" record, and an agent kind that cannot be shut in gets a "start needed" record. No pane is started here.
@@ -90,7 +90,7 @@ def approved_by(repo, number, auto=None):
 def card_argv(repo, issue, event, auto=None):
     number = issue["number"]
     return [
-        "hermes", "kanban", "--board", config.settings["board"], "create",
+        "create",
         "--body", f"{repo}#{number}: https://github.com/{repo}/issues/{number}\n"
                   + (f"{approved_by(repo, number, auto)} Label event {event['id']}.\n" if auto else "")
                   + core.PROVENANCE,
@@ -249,7 +249,7 @@ def records():
 
 def resolved(repo, number, event_id):
     """True when this approval event was already ended: a hold closed, or a run retired by cleanup.
-    Hermes's idempotency returns only a non-archived card, so without this a reopen would make a new card."""
+    The board's idempotency returns only a non-archived card, so without this a reopen would make a new card."""
     return any((rec.get("repo"), rec.get("issue"), rec.get("event")) == (repo, number, event_id)
                and ((rec.get("resolution") or {}).get("state") == "closed" or rec.get("retired"))
                for rec in records().values())
@@ -333,9 +333,6 @@ def start_bug_run(repo, issue, card, event=None):
 
     number = issue["number"]
     try:
-        launcher.topic(card, repo, issue["title"], issue=number)
-        core.subscribe(card, card)  # first, so a block at any later step pings the human; launch_run's own
-        # subscribe of the same card and chat repeats it harmlessly (Hermes keeps one row per card, platform, chat)
         # A relabel after a run that is done (issue_run let it through) still finds the issue's own branch held by
         # that run until it is gone: the new run gets a branch of its own.
         if event is not None:
@@ -353,8 +350,8 @@ def start_bug_run(repo, issue, card, event=None):
 
 
 def need_design(repo, issue, card, event):
-    """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it, and wake the
-    coordinator with a card of its own, as events.review does for a design version. Safe to repeat."""
+    """A labelled issue that is not a bug needs a design, and a design is a conversation. Record it, and give the
+    coordinator a card of its own, as events.review does for a design version. Safe to repeat."""
     from . import runs
 
     number, short, directory = issue["number"], config.repos()[repo][1], core.intake_dir() / card
@@ -363,8 +360,6 @@ def need_design(repo, issue, card, event):
     try:
         with launcher.launch_lock(directory):
             core.save_json(directory / NEEDED, record)
-            launcher.topic(card, repo, issue["title"], issue=number)
-            core.subscribe(card, card)  # first, so a failure below blocks a card that pings the human
             cue, _ = cards.post(
                 cards.WAKE, card, f"design-needed:{card}", f"{short}#{number}: design needed",
                 f"{cue_text} run card {card} | https://github.com/{repo}/issues/{number}\n{core.PROVENANCE}",
@@ -388,7 +383,6 @@ def recover(args):
     start()
     with open(core.lock_path("tick"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)  # never beside a cron tick: both may touch the issue branch
-        core.board_exists()
         if (config.data_dir() / "runs" / args.card / "run.json").is_file():  # an issue card may have an outbox there
             from . import adhoc
             return adhoc.recover(args.card, args.resend, args.adopt, state=getattr(args, "state", None))
@@ -457,7 +451,7 @@ def intake(repo, dry=False):
                 print(f"{repo}#{number} would {what}{' (automatic)' if auto else ''}: {repo}#{number}@{event['id']}")
                 continue
             before = int(time.time())
-            task = json.loads(core.kanban(*card_argv(repo, issue, event, auto)[4:]))
+            task = json.loads(core.kanban(*card_argv(repo, issue, event, auto)))
             # The create is idempotent: an existing card comes back with its old created_at,
             # and only a card made just now is started.
             if task["created_at"] < before and (start_failure(task["id"])
@@ -485,7 +479,6 @@ def tick(args):
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             return 0
-        core.board_exists()
         failed = False
         for repo in config.repos():
             try:

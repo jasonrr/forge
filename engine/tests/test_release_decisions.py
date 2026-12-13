@@ -274,7 +274,7 @@ def test_a_merge_the_rule_owned_recovered_twice_from_one_read_leaves_one_fresh_c
     world.pr.update(state="CLOSED")
     snapshot = decisions.load(rid)
     decisions.recover(snapshot)
-    decisions.recover(snapshot)  # the gateway's scan and the pass, each from what it listed
+    decisions.recover(snapshot)  # the sweep and the pass, each from what it listed
     assert len(fresh_cards(rid)) == 1
 
 

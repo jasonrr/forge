@@ -57,7 +57,7 @@ def setup(parser):
     p.add_argument("--verify", default=None,
                    help="with --role coder: the command that must pass, inside the wall, before muster publishes")
     sub.add_parser("flush", help="deliver hook events a pane could not").add_argument(
-        "--once", action="store_true", help="standalone: do not flush again half a minute later")
+        "--once", action="store_true", help="do not flush again half a minute later")
     p = sub.add_parser("hook", help="agent hook entry point; reads the hook payload on stdin")
     p.add_argument("event", choices=["notification", "prompt", "session-end", "stop", "permission", "ask"])
     p.add_argument("--card", default=None)
@@ -83,11 +83,11 @@ def setup(parser):
     p = sub.add_parser("open", help="open an analysis workspace muster owns")
     p.add_argument("--cwd", required=True)
     p.add_argument("--label", required=True)
-    p = sub.add_parser("decisions", help="the open requests and what awaits review; answer them (standalone)")
+    p = sub.add_parser("decisions", help="the open requests and what awaits review; answer them")
     inbox = p.add_subparsers(dest="decisions_command", required=True)
     inbox.add_parser("list", help="open requests, reviews due and blocked cards").add_argument("--json", action="store_true")
     inbox.add_parser("show", help="one request, as JSON").add_argument("id")
-    p = inbox.add_parser("answer", help="answer a request (standalone only; write --text=<words> when they start with -)")
+    p = inbox.add_parser("answer", help="answer a request (write --text=<words> when they start with -)")
     p.add_argument("id")
     how = p.add_mutually_exclusive_group(required=True)
     how.add_argument("--choice", action="append", help="a label, once per question; a multi-select takes a JSON array")
@@ -108,31 +108,28 @@ def setup(parser):
     p.add_argument("--evidence", required=True, help="file with the command of the live check and its output")
     p.add_argument("--unverified", action="store_true",
                    help="the human reported it done and it could not be checked: the file says why")
-    sub.add_parser("card", help="the cards of the files backend: the `hermes kanban` verbs (standalone only)").add_argument(
+    sub.add_parser("card", help="the cards of the board: show, comment, complete, archive").add_argument(
         "args", nargs=argparse.REMAINDER)
     return sub
 
 
 def standalone(argv=None):
-    """The `muster` console command: the same subcommands as `hermes muster`, on the files backend."""
+    """The `muster` console command."""
     parser = argparse.ArgumentParser(prog="muster", description="Human-directed coding agents in terminal panes")
     sub = setup(parser)
-    sub.add_parser("configure", help="ask for the main settings and write config.toml (standalone only)")
+    sub.add_parser("configure", help="ask for the main settings and write config.toml")
     args = parser.parse_args(argv)
     if args.muster_command == "configure":  # before load_file: it works with no config.toml yet
         from . import configure
 
         return configure.main(args)
-    return main(args, None)
+    return main(args)
 
 
-def main(args, ctx):
+def main(args):
     is_hook = args.muster_command == "hook"
     try:
-        config.load_file() if ctx is None else config.load(ctx)
-        from . import core
-
-        core.operating_profile()  # a mismatch stops every command and hook here, before any side effect
+        config.load_file()
         module, fn = SUBCOMMANDS[args.muster_command]
         return getattr(importlib.import_module(f"{__package__}.{module}"), fn)(args) or 0
     except config.ConfigError as e:

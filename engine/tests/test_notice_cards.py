@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from muster import cards, config, conversation, core, files_backend
+from muster import cards, config, core, files_backend
 
 
 @pytest.fixture(autouse=True)
@@ -21,23 +21,13 @@ def post(purpose=cards.ASK, run_card="t_1", key="k", **more):
     return cards.post(purpose, run_card, key, "Title", "Body", "Text", **more)
 
 
-def subs(card):
-    return [(s["delivery_mode"], s["thread_id"]) for s in json.loads(core.kanban("notify-list", card, "--json"))]
-
-
-def topic(**fields):
-    conversation.update("t_1", platform="telegram", thread_id="790", **fields)
-
-
-@pytest.mark.parametrize("purpose, mode, end", [(cards.WAKE, "wake", "done"), (cards.TELL, "notify", "done"),
-                                                (cards.TELL_AND_WAKE, "notify+wake", "done"),
-                                                (cards.ASK, "notify+wake", "blocked")])
-def test_a_purpose_says_who_hears_and_how_the_card_ends(purpose, mode, end):
+@pytest.mark.parametrize("purpose, end", [(cards.WAKE, "done"), (cards.TELL, "done"), (cards.TELL_AND_WAKE, "done"),
+                                          (cards.ASK, "blocked")])
+def test_a_purpose_says_how_the_card_ends(purpose, end):
     card, ended = post(purpose)
     task = json.loads(core.kanban("show", card, "--json"))["task"]
     assert ended and (task["status"], task["title"], task["created_by"]) == (end, "Title", "muster")
     assert task["block_kind"] == ("needs_input" if end == "blocked" else None)
-    assert subs(card) == [(mode, None)]
 
 
 def test_a_replay_finds_the_card_and_leaves_it_alone():
@@ -45,16 +35,18 @@ def test_a_replay_finds_the_card_and_leaves_it_alone():
     assert post() == (card, False)
 
 
-def test_a_card_whose_subscription_failed_is_known_and_ended_by_the_next_try(monkeypatch):
-    made, subscribe = [], core.subscribe
+def test_a_card_whose_block_failed_is_known_and_ended_by_the_next_try(monkeypatch):
+    made, kanban = [], core.kanban
 
-    def fails(card, run_card=None):
-        raise core.LaunchError("the notify+wake subscription did not read back")
+    def fails(verb, *args):
+        if verb == "block":
+            raise core.CommandError("block failed")
+        return kanban(verb, *args)
 
-    monkeypatch.setattr(core, "subscribe", fails)
-    with pytest.raises(core.LaunchError):
+    monkeypatch.setattr(core, "kanban", fails)
+    with pytest.raises(core.CommandError):
         post(made=made.append)
-    monkeypatch.setattr(core, "subscribe", subscribe)
+    monkeypatch.setattr(core, "kanban", kanban)
     assert cards.status(made[0]) == "ready"
     assert post() == (made[0], True)
 
@@ -78,36 +70,20 @@ def test_drop_archives_the_card_its_key_posted(known):
     assert cards.drop("k", card) == card and titles() == ["Title"]  # a repeat with the id does nothing
 
 
-def test_drop_by_key_finds_a_card_whose_post_stopped_after_the_create(monkeypatch):
-    def dies(card, run_card=None):
+def test_drop_by_key_finds_a_card_whose_post_stopped_after_the_create():
+    def dies(card):
         raise KeyboardInterrupt
 
-    monkeypatch.setattr(core, "subscribe", dies)
     with pytest.raises(KeyboardInterrupt):
-        post()
+        post(made=dies)
     card = cards.drop("k")
     assert cards.status(card) == "archived" and titles() == ["Title"]
 
 
-def test_drop_by_key_with_no_card_leaves_none_open_and_tells_nobody():
+def test_drop_by_key_with_no_card_leaves_none_open():
     """The caller stopped after it saved the key and before the post: only `create` looks a key up, so one is made."""
     card = cards.drop("k")
-    assert cards.status(card) == "archived" and titles() == ["Ended notice"] and subs(card) == []
-
-
-@pytest.mark.parametrize("purpose, fields, thread", [
-    (cards.ASK, {"state": "open"}, "790"),
-    (cards.ASK, {"state": "open", "resolved_at": 1.0}, None),
-    (cards.TELL, {"state": "closing"}, None),
-    (cards.TELL_AND_WAKE, {"state": "closed"}, None),
-    (cards.WAKE, {"state": "closed"}, "790")])  # no ping to refuse: the coordinator's turn stays in the run's thread
-def test_a_ping_never_goes_to_a_closed_topic(purpose, fields, thread):
-    topic(**fields)
-    assert [t for _, t in subs(post(purpose)[0])] == [thread]
-
-
-def test_a_card_about_no_run_goes_to_the_main_chat():
-    assert subs(post(run_card=None)[0]) == [("notify+wake", None)]
+    assert cards.status(card) == "archived" and titles() == ["Ended notice"]
 
 
 @pytest.mark.parametrize("module", ["cards", "events", "decisions", "intake", "cleanup", "release",

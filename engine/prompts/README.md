@@ -11,13 +11,13 @@ Edit the file to change the prompt; nothing else holds a copy.
   (`PARTIALS` in `muster/config.py`): text that several role prompts share.
 - **Framing.** Blank lines at the start and end of a file are trimmed. The code adds the newlines that join one prompt
   to another, so an editor that trims trailing whitespace changes nothing that is sent.
-- **Skills.** `engine/skills/coordinate/SKILL.md`, `standards/review.md` and `standards/design.md` are registered as
-  Hermes skills (`ctx.register_skill`, in `__init__.py`). Hermes serves the file whole.
+- **Skills.** `engine/skills/coordinate/SKILL.md` is the coordinator's skill. `standards/review.md` and `standards/design.md`
+  are copied beside it as `standard.md` and `design.md` (and into `skills/coordinate/`); `bash hooks/standards.test.sh` fails until the copies match.
 - **Overrides.** No prompt has an override.
 
 ## Inventory
 
-Trust: **coordinator** = the Hermes agent the human talks to. **agent** = the coding agent in a terminal pane, of any role.
+Trust: **coordinator** = the agent the human talks to, running the `coordinate` skill. **agent** = the coding agent in a terminal pane, of any role.
 Text marked *untrusted* is data that the prompt itself tells the reader is
 never to be taken as instructions.
 

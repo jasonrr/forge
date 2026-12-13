@@ -21,7 +21,6 @@
 // | files.json t_ad4cb79d: asking, a question waits for you              | agrees  | -     |
 // | files.json t_c0b1c2d3: working, a small job                          | agrees  | -     |
 // | files.json t_f0a1b2c3: Full access, waiting for your message         | agrees  | -     |
-// | hermes.json t_220: working, no run state                             | agrees  | -     |
 // | release.json t_rel1: held release, open request, no run state        | Home's own rule | - |
 // | release.json t_rel2: deploying, no run state                         | agrees  | -     |
 // | release.json t_rel3: live, no run state (Home draws no row)          | agrees  | -     |
@@ -87,7 +86,7 @@ async function place({ status, card, branch, worktree = false, prs = [], ghFails
   return { lane: "hidden", row: null, item: null, all };
 }
 
-const FIXTURES = [["files.json", "t_ad4cb79d"], ["files.json", "t_c0b1c2d3"], ["files.json", "t_f0a1b2c3"], ["hermes.json", "t_220"],
+const FIXTURES = [["files.json", "t_ad4cb79d"], ["files.json", "t_c0b1c2d3"], ["files.json", "t_f0a1b2c3"],
   ["release.json", "t_rel1"],
   ["release.json", "t_rel2"], ["release.json", "t_rel3"]];
 const CASES = FIXTURES.map(([file, card]) => {

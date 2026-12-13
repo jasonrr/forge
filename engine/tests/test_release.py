@@ -428,14 +428,12 @@ def test_a_rule_that_cannot_be_read_keeps_waiting_until_the_hour_is_up(acts, mon
 
 
 def test_a_notice_whose_card_does_not_read_back_as_done_is_not_taken(home, monkeypatch):
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: None)
     board = {"create": {"id": "t_n", "status": "ready"}, "show": {"task": {"status": "ready"}}}
     monkeypatch.setattr(core, "kanban", lambda verb, *a: json.dumps(board.get(verb, {})))
     assert release.notice("t_1", "k", "T", "line") is False
 
 
 def test_a_notice_says_whether_the_board_took_it(home, monkeypatch):
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: None)
     monkeypatch.setattr(core, "kanban", lambda *a: json.dumps({"id": "t_n", "status": "done"}))
     assert release.notice("t_1", "k", "T", "line") is True
 
@@ -2164,15 +2162,12 @@ def test_with_no_debugger_the_request_still_comes(deploying, not_live):
 
 
 def test_the_fallback_request_keeps_the_error_and_the_options_in_one_message(deploying, not_live):
-    from muster.channels import shared
-
     deploying.log = "\n".join(f"step {i} " + "w" * 200 for i in range(40)) + "\nError: the real failure"
     req = fallback(deploying, not_live)
     text = req["questions"][0]["text"]
     assert "> Error: the real failure\n" in text and text.endswith("> health: 503")
     assert len(text) <= release.FALLBACK_CHARS + 600
-    shown = shared.render(req, 0, cap=3500, label_max=60, tail=["a channel's hint lines " * 20])
-    assert "Error: the real failure" in shown and release.BACK_SAYS in shown
+    assert release.BACK_SAYS in [o["description"] for o in req["questions"][0]["options"]]
     tail = release.fallback_quote("z" * 5000 + "THE END", "")
     assert tail.endswith("THE END") and len(tail) <= release.FALLBACK_CHARS
     assert all(line.startswith(">") for line in tail.splitlines())

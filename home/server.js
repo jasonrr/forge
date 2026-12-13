@@ -92,17 +92,16 @@ export function createApp({ core, A, auto = true, script }) {
     await Promise.race([pending, new Promise((r) => setTimeout(r, 8000))]);
     return hereOf(query);
   };
-  const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it from your chat channel, or at the multiplexer.`, bad: false });
+  const startedText = (folder) => ({ text: `Agent started in ${folder}. It runs in the multiplexer on this machine. Talk to it there.`, bad: false });
   const kindsNow = () => { const k = (core.agentList(null) ?? []).filter((a) => a.installed); if (!k.length) k.push(CLAUDE); return k; };
   const repoOf = (params) => core.repos.find((r) => r.root === params.get("repo")) ?? (core.repos.length === 1 ? core.repos[0] : null);
   const draftOf = (repo, slug) => repo.data.drafts.find((d) => d.slug === slug) ?? null;
   const reload = () => core.loadMuster(null, call, true);
   // Why Pause or a step must start no agent after that read of the engine, or null.
   // A run can own the worktree since the last read, so a failed read stops the tap: the last good data may not show that run. No engine here is no failure.
-  // Hermes stops a tap only where its last good read had a run in this repository: its plugin can be off for good, and it must not hold back all other work.
-  // root: the repository of the row, which can be another than the one Home shows. Call it after look() and reload(); read: what reload() gave.
-  const unread = (read, root) => {
-    const e = A.cache.get(MUSTER), lost = !!e?.files?.error || (!!e?.hermes?.error && (e.hermes.runs ?? []).some((r) => !r.clone || r.clone === root));
+  // Call it after look() and reload(); read: what reload() gave.
+  const unread = (read) => {
+    const e = A.cache.get(MUSTER), lost = !!e?.files?.error;
     return read !== false && !lost ? null : `The runs on this machine could not be read${lost ? ` (${musterErrors(e).join(" · ")})` : ""}. Nothing ran. Try again.`;
   };
   // The skill works on the branch the folder is on now. Git says which: the loaded data can be as old as the page.
@@ -146,7 +145,7 @@ export function createApp({ core, A, auto = true, script }) {
       await A.look(); const read = await reload(); // a run can own the worktree since the last read
       const row = trackOf(hereOf(form), form.get("track"))?.row, it = row?.item;
       if (!it || !pausable(it)) return gone("That track cannot be paused now.");
-      const no = unread(read, it.root);
+      const no = unread(read);
       if (no) return gone(no);
       if (started(tapKey(row), "pause")) return gone("That was started already.");
       const other = await moved(it, form.get("branch") ?? "");
@@ -170,7 +169,6 @@ export function createApp({ core, A, auto = true, script }) {
       if (form.has("confirmed")) await reload(); // the confirm page can be open for long: compare its yes with the engine's words of now, not with the last read
       const q = (core.musterOf(null)?.requests ?? []).find((x) => x.id === form.get("id"));
       if (!q) return gone("That request is gone: it was answered or it ended.");
-      if (q.backend !== "files") return gone("Answer in your chat channel.");
       const what = form.get("act");
       const input = what === "allow" ? { allow: true } : what === "deny" ? { deny: true, message: form.get("message") ?? "" }
         : form.has("text") ? { text: form.get("text") } : form.has("pick") ? { picks: [form.get("pick")] }
@@ -194,7 +192,7 @@ export function createApp({ core, A, auto = true, script }) {
       }
       const a = answerArgv(q, input);
       if (a.error) return gone(a.error);
-      const [cmd, args] = musterCmd("files", a.argv);
+      const [cmd, args] = musterCmd(a.argv);
       try {
         const r = await A.exec(cmd, args, { on: null, timeout: 120000 });
         said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the answer command exited ${r.code}`, bad: r.code !== 0 };
@@ -203,10 +201,10 @@ export function createApp({ core, A, auto = true, script }) {
     }, gone);
     if (method === "POST" && path === "/reply") return act(async () => {
       const run = (core.musterOf(null)?.runs ?? []).find((r) => r.card === form.get("card"));
-      if (!run || !run.reply || run.backend !== "files") return gone("A reply cannot be sent to that run now.");
+      if (!run || !run.reply) return gone("A reply cannot be sent to that run now.");
       const a = replyArgv(run, form.get("text") ?? "");
       if (a.error) return gone(a.error);
-      const [cmd, args] = musterCmd("files", a.argv);
+      const [cmd, args] = musterCmd(a.argv);
       try {
         const r = await A.exec(cmd, args, { on: null, timeout: 60000 });
         said = { text: [r.stdout, r.stderr].map((s) => (s ?? "").trim()).filter(Boolean).join(" · ") || `the reply command exited ${r.code}`, bad: r.code !== 0 };
@@ -217,7 +215,7 @@ export function createApp({ core, A, auto = true, script }) {
       const row = core.homeLanes(hereOf(form)).lanes.flatMap((l) => l.rows).find((r) => r.run?.card === form.get("card") && archivable(r.item.run, r.item.requests ?? []));
       if (!row) return gone("That run cannot be archived now.");
       if (form.get("confirmed") !== "1") return { status: 200, body: confirmPage({ text: "Archive this run? It leaves Home. Cleanup removes its worktree once no pull request from it is open (unmerged work is kept as a bundle first).", action: "/archive", fields: { card: row.run.card, repo: form.get("repo") ?? "", ...place, confirmed: "1" }, label: "Archive", back: home.headers.location }) };
-      const [cmd, args] = musterCmd("files", archiveArgv(row.item.run));
+      const [cmd, args] = musterCmd(archiveArgv(row.item.run));
       try {
         const r = await A.exec(cmd, args, { on: null, timeout: 30000 });
         if (r.code !== 0) said = { text: `Archive failed: ${(r.stderr || r.stdout || `exit ${r.code}`).trim()}`, bad: true };
@@ -232,7 +230,7 @@ export function createApp({ core, A, auto = true, script }) {
       const now = row && actOf(lane, row, { here, up: A.up(), started });
       if (!now?.post) return gone("That row has no step to start now.");
       if (now.label !== form.get("step")) return gone(`This row changed. It now shows “${now.label}”. Nothing ran.`);
-      const it = row.item, no = unread(read, it.root);
+      const it = row.item, no = unread(read);
       if (no) return gone(no);
       const other = it.path ? await moved(it, form.get("branch") ?? "") : null;
       if (other) return gone(other);

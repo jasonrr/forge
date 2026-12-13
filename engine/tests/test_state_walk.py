@@ -100,7 +100,7 @@ def state_of(cid, moving=False):
 
 def says(cid, name, row_actor, facts):
     """The engine's one answer at this state: who acts, why, and words that fit both."""
-    from muster import conversation, progress
+    from muster import progress
 
     waits = progress.needs(decisions.open_requests()).get(cid, [])
     actor = progress.who_acts((name, row_actor, None, facts, 0.0), waits, cid)
@@ -108,7 +108,7 @@ def says(cid, name, row_actor, facts):
     why = states.why(name, actor)
     assert isinstance(why, str) and why, (name, actor)
     got = (name, row_actor, None, facts, 0.0)
-    key, text, _ = progress.state(cid, time.time(), waits, conversation.load(cid), False, got=got)
+    key, text, _ = progress.state(cid, time.time(), waits, False, got=got)
     assert isinstance(text, str) and text, (name, key)
     assert "no question open" not in text, (name, text)
     if key.split(":", 1)[0] not in ("archived", "finished"):  # the two final keys of a chat message that ended
@@ -732,9 +732,7 @@ def blocked_behind(p, tmp_path, monkeypatch):
 
 def answer_note(req, value):
     """What muster decisions answer does for one question."""
-    from muster import gateway
-
-    decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1, lambda parts: gateway.compose(req, parts))
+    decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1, lambda parts: decisions.compose(req, parts))
 
 
 @pytest.mark.parametrize("behind", [False, True], ids=["own-wait-card", "another-wait-card"])
@@ -1356,14 +1354,6 @@ def test_a_run_is_stuck_at_its_state_s_limit_and_not_a_second_before(name, reque
     assert most is not None, (name, facts)
     assert states.placed(name, facts, most - 1) == (row["actor"], None)
     assert states.placed(name, facts, most) == (row["actor"], "stuck")
-
-
-@walks("any", "gone")
-def test_any_to_gone_by_hand(br):
-    assert state_of(br["card"]) == "working"
-    core.kanban("archive", br["card"])  # the human archives the run card
-    runs.flush()
-    assert state_of(br["card"]) == "gone" and states.stored(br["card"])["name"] == "gone"
 
 
 @walks("any", "gone")

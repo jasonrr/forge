@@ -235,7 +235,6 @@ def grouped():
 def read(card, requests=None):
     """One run's records: run.json, pipeline.json, its requests, release change, activity times, whether a wait is open and when any of them last changed."""
     from . import (  # lazy: they import this module's neighbours
-        conversation,
         decisions,
         pipeline,
         progress,
@@ -265,7 +264,7 @@ def read(card, requests=None):
         with contextlib.suppress(FileNotFoundError):  # no is_file() first: another process can archive the file in between
             stamps.append(f.stat().st_mtime)
     return {"run": run, "pipeline": pj, "requests": reqs, "change": change, "times": times,
-            "resolved": bool(progress.resolved_at(card, conversation.load(card))),
+            "resolved": bool(progress.resolved_at(card)),
             "wait": wait is not None,
             "changed": max(stamps, default=0.0)}
 
@@ -571,13 +570,13 @@ def check(card, now, requests=None, confirm=True):
 def notify(card, run, state, problem, facts, age):
     """Post the notice card for a problem, once: the key is kept in told(). Never raises."""
     try:
-        from . import cards, config, core  # lazy: see told_path
+        from . import cards, core  # lazy: see told_path
 
         who = f"{run['repo'].split('/')[-1]} · {run.get('branch') or card}" if run and run.get("repo") else card
         title, line = {
             "differs": (f"{who}: the run's records do not fit its stored state",
                         f"Stored {state}, and the records do not fit it. Nothing will move this run. Name its state with "
-                        f"`{config.muster_name()} recover {card} --state <name>`, or archive the run."),
+                        f"`muster recover {card} --state <name>`, or archive the run."),
             "stuck": (f"{who}: nothing is moving this run", said(state, problem, facts, age) + "."),
             "orphan": (f"{who}: a run with no run record",
                        "There is a pipeline.json with no run.json. No flush reads this run."),
@@ -602,16 +601,6 @@ def notify(card, run, state, problem, facts, age):
             from . import core
 
             core.log("states", f"{card} {problem}: {error}")
-
-
-def board():
-    from . import config, core, files_backend, hermes_private  # lazy: see told_path
-
-    if config.standalone:  # leaves out archived cards: a missing card reads as archived
-        return {c["id"]: c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"}
-    # Hermes: no comments, the check never reads them (status.cards runs kanban show for each blocked card)
-    return {card: {"id": card, "status": status, "block_kind": kind}
-            for card, _, status, _, kind in hermes_private.task_rows(core.board_db())}
 
 
 QUIET_EVENTS = ("tool", "stop", "prompt")  # the agent's own events; never beat: a pi/omp heartbeat goes on while a command hangs
@@ -971,16 +960,14 @@ ENDED_ASKS = ("stopped",)  # end states whose pull request can still merge by ha
 OUTSIDE = "outside muster"  # in the text of each problem outside() records
 
 
-def outside(card, cards=None):
-    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). Under Hermes, where a person archives a card on
-    Hermes's own board, the run card archived by hand is the move any > gone (cards: board(), read once per flush; pull
-    request 3 deletes this with Hermes mode). In standalone muster nothing reads the card: `muster archive` is that move. The run's pull request merged on GitHub is the move to merged. Closed, or a newer pull
-    request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem, and the stored state stays; it is
-    cleared once the pull request is open again. An end state is skipped, except one of ENDED_ASKS (a stopped run whose
-    draft a person merged, #499): read every tenth minute, and only a merge acts (its draft closed is how it ends).
-    cards: board(), read once per flush, or None."""
-    from . import cards as cards_  # lazy: see told_path; renamed, the parameter is cards
-    from . import core, pulls, release, runs
+def outside(card):
+    """Changes no step of muster's made, read once a flush (design: "Changes no step made"). The run's
+    card is not read: `muster archive` is the move any > gone. The run's pull request merged on GitHub is the move to
+    merged. Closed, or a newer pull request on the branch, has no row in MOVES (#413 #441 #458 #225): a run problem,
+    and the stored state stays; it is cleared once the pull request is open again. An end state is skipped, except one
+    of ENDED_ASKS (a stopped run whose draft a person merged, #499): read every tenth minute, and only a merge acts (its
+    draft closed is how it ends)."""
+    from . import core, pulls, release, runs  # lazy: see told_path
 
     state = stored(card)
     if state is None or state.get("name") is None:
@@ -988,14 +975,6 @@ def outside(card, cards=None):
     ended = state["name"] in ENDED_ASKS
     if not ended and next((s["actor"] for s in STATES if s["name"] == state["name"]), "") is None:
         return  # an end state (a name no row has is not one)
-    if cards is not None and (cards.get(card) or {}).get("status", "archived") == "archived":  # board() leaves archived cards out
-        try:  # confirmed by one read of the card itself: gone is an end, and a board read can miss a card
-            archived = cards_.status(card) == "archived"
-        except core.CommandError:
-            archived = False  # unknown to the board: not a hand Archive
-        if archived:
-            move(card, "gone", None, ["close_wait"])  # drops a stuck move, as for any archive
-        return
     if state.get("next") is not None:
         return  # a move cut off: settle finishes it first
     run = runs.load(card)

@@ -48,7 +48,7 @@ In the Herdr desktop app, a bundled mod shows your forge work: a **Home** tab ac
 
 Home also shows the backlog of the repo whose space it is open in; the repo's name in that line is a menu that shows another repo's backlog. The backlog opens as a window over Home, as Start work does. Every view paints from its last result at once and refreshes behind it. Home lists every repo behind an open space or a `~/.herdr/worktrees` entry; to keep a repo on Home with neither, add its path to `~/.config/herdr-app/forge-repos` (one per line, `#` comments, `~` allowed).
 
-When muster, the engine that runs the sandboxed runs, is set up on a machine (`muster` on PATH with `~/.muster/config.toml`, the Hermes plugin, or both), Home also reads `muster status --json` and `hermes muster status --json` there once a minute. A run you started shows on its track's row as "sandboxed run", with its step and state. When it waits on you it moves to Needs you, and **Answer** opens its question, permission prompt or review with the choices as buttons and a field for a typed note. Merge asks first. In a repo that sets release rules, merged work shows under Needs you with **Release now** and **Don't release**, and work a refused release left waiting collects into one row, Release what is waiting. A row under Done this week then says whether the work is live. A labelled issue that needs a design shows under Needs you with **Write the design**, which opens your agent on it. When you approve the design, the agent offers to start a run for it. Work started through Hermes is read-only here: answer in your chat channel or in the agent's tab. **Start work** and a draft's button then ask "Where does it work?". Full access: an agent works in a tab with your tools and your logins, as before. Sandboxed: it has a copy of the code and nothing else, works by itself, and messages you when it has a question or the work is ready. A run starts from an approved design, a plan, or your brief and a test command. It is offered for an agent kind that has locked-in roles, which is Claude Code and Codex today. The answer picked first is the repo's `build-with:` line in `.claude/dev-loop.md`. After a run starts the draft files it took leave the main checkout. Without muster none of this appears.
+When muster, the engine that runs the sandboxed runs, is set up on a machine (`muster` on PATH with `~/.muster/config.toml`), Home also reads `muster status --json` there once a minute. A run you started shows on its track's row as "sandboxed run", with its step and state. When it waits on you it moves to Needs you, and **Answer** opens its question, permission prompt or review with the choices as buttons and a field for a typed note. Merge asks first. In a repo that sets release rules, merged work shows under Needs you with **Release now** and **Don't release**, and work a refused release left waiting collects into one row, Release what is waiting. A row under Done this week then says whether the work is live. A labelled issue that needs a design shows under Needs you with **Write the design**, which opens your agent on it. When you approve the design, the agent offers to start a run for it. **Start work** and a draft's button then ask "Where does it work?". Full access: an agent works in a tab with your tools and your logins, as before. Sandboxed: it has a copy of the code and nothing else, works by itself, and messages you when it has a question or the work is ready. A run starts from an approved design, a plan, or your brief and a test command. It is offered for an agent kind that has locked-in roles, which is Claude Code and Codex today. The answer picked first is the repo's `build-with:` line in `.claude/dev-loop.md`. After a run starts the draft files it took leave the main checkout. Without muster none of this appears.
 
 Install it with `bash scripts/install-herdr-mod.sh`. It symlinks `herdr/mods/forge` into `~/.config/herdr-app/mods/forge`, adds ⌘⇧H (Home), ⌘⇧N (Start work) and ⌘⇧J (track pane) to `keys.json` without replacing a binding you already have, and prints the command to hide the old docked block. To go back to the docked sidebar, run the script from a checkout of the older version, and run `herdr-app do layout.show '{"id":"<id>"}'`.
 
@@ -66,15 +66,11 @@ In [OpenMausBot](https://github.com/milind-soni/OpenMausBot), a bot can draw the
 
 ## Engine (muster)
 
-`engine/` holds muster, the Python engine that runs the same loop under supervision: runs, a files backend, decisions in Telegram or Slack, sandboxed roles and cleanup. Forge works without it. Nothing in the skills, the hook or the Herdr mods needs Python.
+`engine/` holds muster, the Python engine that runs the same loop under supervision: runs, a files backend, decisions you answer in Home or with `muster decisions`, sandboxed roles and cleanup. Forge works without it. Nothing in the skills, the hook or the Herdr mods needs Python.
 
-Install it standalone from a checkout of this repository:
+Install it from a checkout of this repository:
 
     uv tool install --editable engine
-
-Or as a Hermes plugin. Hermes installs the `engine` folder as the plugin `muster`:
-
-    hermes plugins install jasonrr/forge#engine
 
 Then follow [engine/README.md](engine/README.md).
 

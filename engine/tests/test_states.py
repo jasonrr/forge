@@ -11,7 +11,6 @@ from tests import steps, stored
 from tests.test_status import adhoc_run, ask, card, home, pipeline_run  # noqa: F401  (home is a fixture)
 
 REAL = states.notify
-REAL_BOARD = states.board  # conftest.py replaces states.board per test
 
 
 @pytest.fixture(autouse=True)
@@ -144,15 +143,6 @@ def test_said():
     assert "working for 16 min" in states.said("working", "stuck", WORKING, 960)
 
 
-def test_board_reads_no_comments_under_hermes(home, monkeypatch):
-    from muster import hermes_private
-    monkeypatch.setattr(config, "standalone", False)
-    monkeypatch.setattr(core, "board_db", lambda: "x.db")
-    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [("t_1", "T", "blocked", "k", "capability")])
-    monkeypatch.setattr(core, "kanban", lambda *a, **k: pytest.fail("kanban was called"))
-    assert REAL_BOARD() == {"t_1": {"id": "t_1", "status": "blocked", "block_kind": "capability"}}
-
-
 def facts_of(cid):
     return states.facts(states.read(cid))
 
@@ -258,21 +248,10 @@ def test_an_executing_merge_shows_while_the_run_s_own_agent_merges(home):
     assert states.fits("merging", facts_of(cid))
 
 
-def test_review_is_due_with_a_review_file_unless_resolved(home):
-    from muster import conversation
+def test_review_is_due_with_a_review_file_until_cleanup_recorded_the_merge(home):
+    """#501: cleanup records the merge in the run's activity folder (progress.mark_resolved)."""
     cid = piped()
     assert facts_of(cid)["review"] == "none"
-    d = progress.activity(cid)
-    d.mkdir(parents=True)
-    (d / "review").write_text("")
-    assert facts_of(cid)["review"] == "due"
-    conversation.update(cid, resolved_at=1)
-    assert facts_of(cid)["review"] == "none"
-
-
-def test_review_is_not_due_once_cleanup_recorded_the_merge_of_a_run_with_no_topic(home):
-    """#501: a run with no conversation file has its merge recorded in its activity folder (progress.mark_resolved)."""
-    cid = piped()
     d = progress.activity(cid)
     d.mkdir(parents=True)
     (d / "review").write_text("")
@@ -535,7 +514,7 @@ def test_sweep_lists_the_folders_before_it_reads_the_requests(home, state_proble
 
 def test_sweep_reads_no_board(home, state_problems, monkeypatch):
     cid = mixed("t_b0000003")
-    monkeypatch.setattr(states, "board", lambda: pytest.fail("the sweep read the board"))
+    monkeypatch.setattr(files_backend, "cards", lambda board: pytest.fail("the sweep read the board"))
     states.sweep(changed(cid) + 121)
     assert [(c, s, p) for c, s, p, _ in state_problems] == [(cid, "recommended", "differs")]
 

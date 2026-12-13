@@ -2,105 +2,67 @@
 
 Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
 
-This guide installs Muster, connects it to your repositories and chat, and checks the setup. For what
+This guide installs Muster, connects it to your repositories and checks the setup. For what
 Muster does, start with the [README](../../engine/README.md).
 
 ## Requirements
 
-- Hermes >= 0.23.1, with its gateway running and connected to Telegram or Slack.
-- herdr TUI >= 0.9.3, Orca (its runtime reachable whenever cron ticks: `orca serve service install`), **or** the Herdr desktop app (`herdr-core`, `hc` >= 0.1.20), `git`, `gh` (logged in) and a coding agent, signed
+- herdr TUI >= 0.9.3, Orca (its runtime reachable whenever your timer ticks: `orca serve service install`), **or** the Herdr desktop app (`herdr-core`, `hc` >= 0.1.20), `git`, `gh` (logged in) and a coding agent, signed
   in: Claude Code (`claude`), Codex (`codex`), pi (`pi`) or omp (`omp`).
 - macOS or Linux.
 - Local clones of the repositories Muster will work in.
 
-## Install
+## Standalone
 
-1. Install the plugin:
+There is one install: the `muster` command. It keeps its settings, cards and requests in files, and any harness that can run a shell command can use it.
 
-   ```bash
-   hermes plugins install jasonrr/forge#engine
-   ```
-
-2. Enable it and add its settings in `$HERMES_HOME/config.yaml`. Hermes loads the plugin only if it is in
-   `plugins.enabled`:
-
-   ```yaml
-   plugins:
-     enabled: [muster]
-     entries:
-       muster:
-         settings:
-           approver_login: your-github-login
-           approver_id: 123456      # gh api user --jq .id
-           repos: ["you/app", "you/site=/srv/site"]
-           board: muster
-   ```
-
-   For Slack, also set the [Slack settings](channels.md#slack-setup).
-
-3. Create Muster's kanban board. The slug is your `board` setting:
+1. Install it from a checkout:
 
    ```bash
-   hermes kanban boards create muster
+   uv tool install --editable <checkout>/engine
    ```
 
-   Then add `"human_notices": true` to the board's `board.json`
-   (`${HERMES_HOME:-$HOME/.hermes}/kanban/boards/muster/board.json`). This is Hermes's own setting. With it,
-   a status ping reads "✔ <task>" followed by Muster's text. Without it, the ping reads
-   "✔ [muster] Kanban t_… done — <task>", which says "done" while review is still under way.
+   Prompts are found only through an editable install.
 
-4. Copy the cron scripts and schedule them:
+2. Run `muster configure` (an older install lacks what it needs: reinstall with `uv tool install --editable <checkout>/engine --reinstall`), or write `~/.muster/config.toml` by hand. The command asks for the approver, the repositories, the multiplexer, the agent, its model and the models of Codex, pi and omp (`model_names`). Each question shows the current value; Enter keeps it (the repositories question takes several lines: Esc then Enter finishes it). It checks the answers as muster would, writes only what changed, keeps the file's comments and saves the old file as `config.toml.bak-<date>-<time>`. Every other key is edited by hand. The file takes the keys of [Configuration](#configuration). A key that is not one of them is refused:
+
+   ```toml
+   repos = ["you/app", "you/lib=/Users/you/Code/lib"]
+   approver_login = "you"
+   approver_id = 1234567
+   multiplexer = "herdr"
+   ```
+
+   Set `MUSTER_HOME` to use another directory than `~/.muster`. Data lives in `$MUSTER_HOME/data`.
+
+3. Time three commands yourself, with cron or launchd: `muster tick` and `muster flush` each minute, and `muster cleanup` each five minutes. `tick` starts newly approved issues. `flush` delivers events a pane could not deliver itself and moves runs on. `cleanup` removes finished workspaces. Cron's `PATH` is bare, so the first line must include the directory of `muster` (`which muster`):
+
+   ```crontab
+   PATH=/Users/<you>/.local/bin:/opt/homebrew/bin:/usr/bin:/bin
+   * * * * * muster tick
+   * * * * * muster flush
+   */5 * * * * muster cleanup
+   ```
+
+4. Check the setup without launching anything:
 
    ```bash
-   cp engine/scripts/*.sh "${HERMES_HOME:-$HOME/.hermes}/scripts/"   # from a checkout of jasonrr/forge
-   hermes cron create "every 1m" --no-agent --script muster-tick.sh --name muster-tick
-   hermes cron create "every 5m" --no-agent --script muster-cleanup.sh --name muster-cleanup
-   hermes cron create "every 1m" --no-agent --script muster-flush.sh --name muster-flush
+   muster tick --dry-run
    ```
 
-   `tick` starts newly approved issues. `cleanup` removes finished workspaces. `flush` delivers events a
-   pane could not deliver itself.
+5. The coordinator skill is `coordinate`, shipped with the forge plugin: install forge in the harness. Nothing is
+   copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-standard` folder you linked there by
+   hand. For OpenMausBot bots run
+   `scripts/install-openmausbot-skill.sh --pack --into <bot folder>/.claude/skills` (see `docs/surfaces.md`).
 
-5. Restart the Hermes gateway. It registers Muster's chat handlers only when it starts, so restart it
-   after every install or update. The gateway and the panes must use the same `HERMES_HOME`.
-
-   The plugin gives your Hermes agent three skills, `coordinate`, `review` and `design`. No skill is copied by hand.
-
-6. Check the setup without launching anything:
-
-   ```bash
-   hermes muster tick --dry-run
-   ```
-
-The `hermes muster` commands do not exist under `plugins.isolation: host`, because Hermes then skips
-plugin CLI commands.
-
-### Before installing an update
-
-Run the acceptance gate against the checkout you are about to install, and install only on `PASS`:
-
-```bash
-(cd engine && HERMES_AGENT_DIR=~/.hermes/hermes-agent ~/.cache/muster-acceptance/venv/bin/python tests/acceptance/gate.py)
-```
-
-`tests/acceptance/README.md` builds that interpreter once. `FAIL`, `BLOCKED` (a skip, xfail or xpass) and
-`CONFIG MISMATCH` all stop the install; the gate prints the reason or the differing key names. It reads only
-the display and Muster keys it checks from `config.yaml`.
-
-The gate expects Hermes to clean up the coordinator's tool-progress bubbles in Slack once a turn succeeds.
-That is one line in `config.yaml`, for you to add (it applies to every Slack turn, your own chats with your
-Hermes agent included):
-
-```yaml
-display:
-  platforms:
-    slack:
-      cleanup_progress: true
-```
+You answer a request in Home, in web Home, or with `muster decisions list` and `muster decisions answer` (see the
+[reference](reference.md#decisions)). Anyone with a shell as you can answer requests, the coordinator
+agent included, so the skill rule that it never merges, approves or allows unless you asked in the conversation is the
+control.
 
 ## Configuration
 
-Settings go under `plugins.entries.muster.settings`. Three are required: `approver_login`, `approver_id`
+Settings are keys of `~/.muster/config.toml` (`$MUSTER_HOME` moves it), written by `muster configure` or by hand. A key that is not listed here is refused. Three are required: `approver_login`, `approver_id`
 and `repos`. Commands that launch, recover, recommend or clean up refuse to run while a setting is missing
 or malformed.
 
@@ -131,12 +93,10 @@ does not start and the issue's card is blocked with the reason.
 | `agent_kind` | `claude` | The coding agent for new runs: `claude`, `codex`, `pi` or `omp`. A run keeps the kind it started with; `muster launch --agent <kind>` picks another for one run. Roles (`--role`, `--plan`, `--design`, `--bug`) run on every kind; `pi` and `omp` roles need `multiplexer: herdr-core` (see [Codex, pi and omp](#codex-pi-and-omp)). |
 | `multiplexer` | `herdr` | Multiplexer for new runs: `herdr` (the herdr TUI), `orca` or `herdr-core`. A run keeps the multiplexer it started on, so changing this never moves a running job. |
 | `agent_model` | empty | The model passed to the `agent_kind` agent's CLI (`--model`; Codex `-m`). Empty: that agent's own default (Claude Code: `opus`). A run on another kind (`--agent`) gets `--model` if given, else its own default. |
-| `board` | `muster` | The Hermes kanban board. Give Muster its own board, and create it before the first tick. |
-| `operating_profile` | `""` | The Hermes profile Muster runs as. Empty: the profile it is enabled in. See [Operating profile](#operating-profile). |
-| `coordinator_name` | `Coordinator` | The name Muster's messages give your Hermes agent ("Ella is reviewing design v2"). |
-| `button_hints` | `true` | `false` drops the "What each button does" list and the input hints from decision cards. The recommendation, the feedback, the reason and the deploy line always stay. |
+| `board` | `muster` | The folder of the card files, `<data dir>/cards/<board>`. Leave it as it is. |
+| `coordinator_name` | `Coordinator` | The name Muster's messages give your coordinator agent ("Ella is reviewing design v2"). |
 | `gh_config_dir` | `""` | Empty: the pane uses your own `gh` login. Set it to a `GH_CONFIG_DIR` holding another login, such as a bot's, and the pane's `gh` and `git push` act as that login. The directory must contain `hosts.yml`. That login must be able to push to every repository muster publishes to: a plan, design or coder launch is refused when it cannot. It must also be able to open issues and comment on them: findings not fixed at a task's round limit go into an issue. |
-| `notes_dir` | `""` | Where [production notes](#production-notes) live. Empty means `$HERMES_HOME/plugin-data/muster/repos`. |
+| `notes_dir` | `""` | Where [production notes](#production-notes) live. Empty means `<data dir>/repos`. |
 
 ### Codex, pi and omp
 
@@ -173,62 +133,17 @@ does not start and the issue's card is blocked with the reason.
   - On pi and omp, typing in the pane does not end a stop question muster asked: tap one of its buttons.
   - A writable path or agent directory that is a link refuses the start.
   - After an omp upgrade, start omp once outside a role, so it unpacks `~/.omp/natives/<version>`, which a role can only read.
-- **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`, and a blocked coder's note opens a question with the whole note that Home or `muster decisions answer` answers: the answer is typed into its pane, and `Stop the run` archives it) with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by your Hermes agent when you ask it to send it. A design approval or revision from the channel is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
+- **Questions.** Codex has a question UI of its own that muster cannot see or answer, so a Codex, pi or omp agent in a plain run asks by running `hook notification` (a role never asks: it writes `BLOCKED.md`, and a blocked coder's note opens a question with the whole note that Home or `muster decisions answer` answers: the answer is typed into its pane, and `Stop the run` archives it) with the question as a here-document. The question shows as a waiting card, and the answer is typed into the pane, by you or by the coordinator agent when you ask it to send it. A design approval or revision that you answer in Home or with `muster decisions answer` is typed into the pane by muster; if the agent is busy, the card says so and offers the same choice again.
 - **Session end.** Codex reports no session end muster can tell from `/new` or `/clear`, so muster registers none: a Codex run whose pane no longer runs Codex is ended by the next flush.
 - **No permission bridge** for these kinds.
 - **Multiplexers.** herdr TUI, herdr-core and Orca can hold plain runs (Orca: a Claude run's checkout, start, state and removal, and a Codex start, were proven live on 2026-12-02; pi and omp are not, https://github.com/jasonrr/forge/issues/104); pi and omp roles need herdr-core.
 - **macOS permission dialog.** The first time Codex runs in a new place, macOS may show a permission dialog that blocks every Codex process until a person answers it (seen 2026-11-29: all Codex commands hung for 15 minutes). If Codex runs hang, look for the dialog and answer it.
 
-### Operating profile
-
-Hermes loads Muster, its settings and its state (`plugin-data/muster`) separately in each profile. Muster runs
-as the profile it is enabled in. That profile:
-
-- is pinned in every hook command it writes (`hermes -p <profile> muster hook`, none for `default`);
-- owns its notifier subscriptions (`--notifier-profile`), so that profile's gateway delivers the pings and
-  wakes its agent;
-- gives the pane its `HERMES_HOME`.
-
-In a multiplexed gateway this is the served profile, not the host's. A shared transport, such as the host's
-Slack adapter, is only the transport and does not change it.
-
-Set `operating_profile` in the Hermes desktop app: Settings, pick the profile, Plugins, muster,
-"Operating profile". You can also set it under `plugins.entries.muster.settings` in that profile's
-`config.yaml`. It is a text field, because Hermes's plugin settings form has no list of profiles to choose from.
-
-- **Empty** (the default): Muster uses the profile Hermes resolves. A single-profile install behaves as before.
-- **A profile name** confirms it. Any other name, or an unknown one, stops Muster before it does anything, and
-  the error names both profiles. That covers every `hermes muster` command and hook, and in the gateway the
-  connect hook, every tap and every typed reply.
-  - Hook events a running agent fires while the setting is wrong are lost, not queued. Its `hook` commands
-    fail visibly.
-  - Fix the setting promptly. Clearing it brings nothing back.
-
-The setting checks the profile that already runs Muster. **It never moves Muster to another profile.** Saving it
-does not re-home anything. It rewrites no card, subscription, notifier cursor, decision, receipt or ACK, and
-it does not start or stop a gateway scan. Runs already under way keep the hook commands they were launched
-with. Moving Muster to another profile needs its own state-preserving handoff, planned and approved
-separately. Enabling it in a second profile is not such a move: each profile has its own state.
-
-- **When a change takes effect:** commands, hooks and cron ticks read it on their next run. The gateway
-  reads it when it starts, so restart the gateway after changing it.
-- **Rollback:** clear the field, or remove the key.
-
-### Chat
-
-| Key | Default | Meaning |
-|---|---|---|
-| `notify_platform` | `telegram` | `telegram` or `slack`. |
-| `notify_chat_id` | `""` | Telegram: empty sends DMs to `TELEGRAM_HOME_CHANNEL` from `$HERMES_HOME/.env`; a group id needs `notify_user_id` too. Slack: the channel id (`C…`), required. |
-| `notify_user_id` | `""` | Who may answer Muster's prompts: one id, or several separated by commas (`"42,43"`). The first is the user card subscriptions are made for. |
-| `notify_chat_type` | `group` | The chat type of `notify_chat_id`. The Telegram DM fallback uses `dm`. Slack needs `group`. |
-| `notify_topics` | `false` | One Telegram forum topic or Slack thread per run. Needs `notify_chat_id` and `notify_user_id`. See [run topics](channels.md#run-topics). |
-
 ### Using Orca
 
 The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca instead.
 
-- Muster needs an Orca runtime whenever cron ticks. Run `orca serve service install` once: it adds a LaunchAgent
+- Muster needs an Orca runtime whenever your timer ticks. Run `orca serve service install` once: it adds a LaunchAgent
   that runs `orca serve --supervise` for your profile. It waits while the desktop app is open and takes over when
   you quit it, so quitting the app no longer stalls runs. Open a window on it with the Orca app or `orca open`.
   Remove it with `orca serve service uninstall`. Muster finds `orca` at `/Applications/Orca.app/Contents/Resources/bin`.
@@ -240,7 +155,7 @@ The herdr TUI stays the default. Set `multiplexer: orca` to run new work in Orca
 - After Orca restarts, a run's terminal is "detached" until its workspace is open in Orca again. Muster reads it
   as unknown and waits. It never ends or removes the run meanwhile, and it types nothing into a detached
   terminal or one with no agent.
-- Orca's CLI cannot remove a folder project, so a `hermes muster open` folder stays listed in Orca. Closing the
+- Orca's CLI cannot remove a folder project, so a `muster open` folder stays listed in Orca. Closing the
   workspace closes only its muster terminal.
 - After an Orca upgrade, restart Orca's background service (`launchctl kickstart -k gui/$(id -u)/com.stablyai.orca.serve`;
   it ends Orca's terminals) and check that `orca --version` equals `.result.runtime.appVersion` of `orca status --json`.
@@ -256,8 +171,8 @@ The Herdr desktop app's core (`hc`) is a third multiplexer. Set `multiplexer: he
   `herdr-app do terminal.keep --terminal <name>`, or watch it with `hc attach <name>` (Ctrl+\ detaches).
 - Quitting the app (Cmd-Q) leaves terminals running. A core restart (`hc server restart`, a reboot) leaves each
   run's terminal as a bare shell, so the run then reads as agent-gone. Recover it with
-  `hermes muster recover <card> --resend`.
-- `hc` starts its core on demand (hc's manual); confirm with one cron tick.
+  `muster recover <card> --resend`.
+- `hc` starts its core on demand (hc's manual); confirm with one tick.
 
 ### Base branch
 
@@ -311,8 +226,6 @@ After changing Claude Code, the runtime or `muster/roles.py`, run the attack tes
 `ROLES_LIVE=1 bash scripts/test-engine.sh tests/test_roles_live.py`.
 After changing Codex or `muster/codex.py`, run `KINDS_LIVE=1 bash scripts/test-engine.sh tests/test_kinds_live.py -k walled_codex`.
 After changing pi, omp, `muster/pi.py` or `muster/omp.py`, run `KINDS_LIVE=1 KINDS_LIVE_MODEL_PI=<provider/model> KINDS_LIVE_MODEL_OMP=<provider/model> bash scripts/test-engine.sh tests/test_kinds_live.py::test_a_walled_pi_or_omp_role_writes_its_worktree_and_nothing_else`.
-After changing `muster/files_backend.py`, `core.kanban` or the Hermes version, run the real-Hermes kanban contract:
-`KANBAN_LIVE=1 bash scripts/test-engine.sh tests/test_kanban_contract.py` (`publish.sh` sets it only when `files_backend.py`, `core.py` or that test changed since the last release).
 
 ## Merge, release and the live check
 
@@ -334,7 +247,7 @@ in the repository, so a change cannot rewrite the rule that gates it.
 `release_rule` and `live_check` need a `deploy_branch` for the same repo. `rollback_rule` set to `by-itself` needs a
 `live_check`.
 
-In the standalone `~/.muster/config.toml`:
+In `~/.muster/config.toml`:
 
 ```toml
 merge_rule    = ["jasonrr/site=by-itself"]
@@ -342,20 +255,6 @@ merge_paths   = ["jasonrr/site=src/,docs/decisions/,README.md"]
 deploy_branch = ["jasonrr/site=production"]
 release_rule  = ["jasonrr/site=ask-me"]
 live_check    = ["jasonrr/site=curl -fsS https://site.example/health"]
-```
-
-In Hermes's `config.yaml`:
-
-```yaml
-plugins:
-  entries:
-    muster:
-      settings:
-        merge_rule: ["jasonrr/site=by-itself"]
-        merge_paths: ["jasonrr/site=src/,docs/decisions/,README.md"]
-        deploy_branch: ["jasonrr/site=production"]
-        release_rule: ["jasonrr/site=ask-me"]
-        live_check: ["jasonrr/site=curl -fsS https://site.example/health"]
 ```
 
 Muster acts on these rules in `flush`, once a minute.
@@ -490,58 +389,10 @@ What happens to other changes while a roll back is in flight depends on the depl
   `merged` until the roll back ends: nothing is held and no request says why. Do not tap Merge until then, and expect
   that a repo with `merge_rule` set to `by-itself` can still merge.
 
-## Standalone
-
-Muster also runs with no Hermes installed, as the `muster` command. It keeps its settings, cards and decisions in
-files, and any harness that can run a shell command can use it.
-
-1. Install it from a checkout:
-
-   ```bash
-   uv tool install --editable <checkout>/engine
-   ```
-
-   Prompts are found only through an editable install.
-
-2. Run `muster configure` (an older install lacks what it needs: reinstall with `uv tool install --editable <checkout>/engine --reinstall`), or write `~/.muster/config.toml` by hand. The command asks for the approver, the repositories, the multiplexer, the agent, its model and the models of Codex, pi and omp (`model_names`). Each question shows the current value; Enter keeps it (the repositories question takes several lines: Esc then Enter finishes it). It checks the answers as muster would, writes only what changed, keeps the file's comments and saves the old file as `config.toml.bak-<date>-<time>`. Every other key is edited by hand. Under Hermes, edit the same settings in Hermes's Plugins hub. The file takes the same keys as the plugin settings above:
-
-   ```toml
-   repos = ["you/app", "you/lib=/Users/you/Code/lib"]
-   approver_login = "you"
-   approver_id = 1234567
-   multiplexer = "herdr"
-   ```
-
-   Set `MUSTER_HOME` to use another directory than `~/.muster`. Data lives in `$MUSTER_HOME/data`.
-
-3. Run the three timers from one crontab. Cron's `PATH` is bare, so the first line must include the directory of
-   `muster` (`which muster`):
-
-   ```crontab
-   PATH=/Users/<you>/.local/bin:/opt/homebrew/bin:/usr/bin:/bin
-   * * * * * muster tick
-   * * * * * muster flush
-   */5 * * * * muster cleanup
-   ```
-
-4. The coordinator skill is `coordinate`, shipped with the forge plugin: install forge in the harness. Nothing is
-   copied into `~/.claude/skills`. Remove any `escalation`, `dispatch` or `review-standard` folder you linked there by
-   hand. For OpenMausBot bots run
-   `scripts/install-openmausbot-skill.sh --pack --into <bot folder>/.claude/skills` (see `docs/surfaces.md`).
-
-Decisions go through the calling harness: it runs `muster decisions list` and `muster decisions answer` (see the
-[reference](reference.md#decisions-standalone)). Anyone with a shell as you can answer decisions, the coordinator
-agent included, so the skill rule that it never merges, approves or allows unless you asked in the conversation is the
-control.
-
-Not available standalone:
-
-- Telegram and Slack, and run topics. `notify_topics` is ignored.
-
 ## Production notes
 
 Each repository can have a note at `<notes_dir>/<owner>__<repo>.md`, for example `you__app.md`. No brief carries
-it. Only your Hermes agent (the coordinator) reads it, when it reviews a build, to say what a merge triggers. Cover
+it. Only the coordinator agent reads it, when it reviews a build, to say what a merge triggers. Cover
 where production runs, how to read its config and logs, what a merge triggers (often nothing), how a merged change
 is installed or deployed, how to check it is live, and how to roll it back. Without a note, the coordinator says the
 consequence of a merge is unknown. You (or your agent) edit the note. See
@@ -551,17 +402,17 @@ consequence of a merge is unknown. You (or your agent) edit the note. See
 
 A bot such as an error tracker can start work on the issues it opens. Add it to `auto_approvers`:
 
-```yaml
-auto_approvers:
-  - login: "sentry[bot]"
-    id: 39604003
-    repos: ["you/app"]
-    # label: automatic-approval   # optional; must differ from `label`
+```toml
+[[auto_approvers]]
+login = "sentry[bot]"
+id = 39604003
+repos = ["you/app"]
+# label = "automatic-approval"   # optional; must differ from `label`
 ```
+
+Put the `[[auto_approvers]]` tables after the plain keys of the file.
 
 `login`, `id` and `repos` are required, and `repos` must be a subset of `repos` above. An issue is approved
 automatically when the bot opened it in one of those repositories and the bot made the newest event for
 both `label` and the entry's own label. Entries are tried in order. These runs are briefed as bugs, and
 the brief and card say the bot approved them, not you.
-
-Next: [connect your chat](channels.md).

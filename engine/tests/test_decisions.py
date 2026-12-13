@@ -1,7 +1,6 @@
 """decisions: a persisted request store; transition is the one guard against double clicks and replays."""
 
 import json
-import re
 import threading
 
 import pytest
@@ -144,7 +143,7 @@ class World:
         self.merges_anyway = False
         self.merge_lag = 0  # readbacks that still show OPEN after the merge call
         self.lagging = None
-        self.cards, self.keys, self.blocks, self.subscribed = {}, {}, {}, []  # the board, as Hermes keeps it
+        self.cards, self.keys, self.blocks = {}, {}, {}  # the board, as Hermes keeps it
         self.kanban_error = None
 
     def kanban(self, argv):
@@ -220,7 +219,6 @@ def world(tmp_path, monkeypatch):
     w = World(tmp_path)
     run = {**RUN, "evidence_dir": str(w.evidence)}
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: w.subscribed.append((card, run_card)))
     monkeypatch.setattr(decisions, "run_of", lambda run_card: dict(run))
     monkeypatch.setattr(decisions, "skipped_pipeline", lambda run_card: None, raising=False)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0, raising=False)
@@ -437,7 +435,7 @@ def test_the_same_head_again_returns_the_open_request_and_ignores_the_new_text(w
 # -- execute (task 6) -----------------------------------------------------------------------------
 
 def build(world, answer, **fields):
-    """An `answered` build request, as the gateway leaves it after a tap (`hints`: a card that showed its feedback)."""
+    """An `answered` build request, as a tap leaves it (`hints`: a card that showed its feedback)."""
     labels = ["Merge (squash)", "Send back", "Do nothing"]
     fields = {"hints": [], **fields}
     req = decisions.create("build", "t_1", run=world.run_dict, head=HEAD, base="main", pr=URL, review="R", cycle=1,
@@ -1016,16 +1014,14 @@ def launched_run():
     progress.touch("t_1", "launched", "{}")  # the run's activity directory, where the handoff's evidence goes
 
 
-def test_a_merge_with_steps_opens_one_blocked_activate_card_in_the_runs_thread(world):
-    from muster import conversation
+def test_a_merge_with_steps_opens_one_blocked_activate_card(world):
     launched_run()
-    conversation.update("t_1", state="open", chat_id="c", thread_id="790", cards=[])
     rid = build(world, {"action": "merge"}, activation=STEPS)
     decisions.execute(rid, "boot1")
     assert state(rid) == ("done", ("✅ Merged\nMerged into main, as reviewed. Activation not verified: its steps and "
                                    "check are on the Activate card."))
     [(card, rec)] = world.cards.items()
-    assert world.keys == {f"muster-activate:t_1:{HEAD}": card} and world.subscribed == [(card, "t_1")]
+    assert world.keys == {f"muster-activate:t_1:{HEAD}": card}
     assert rec["status"] == "blocked" and rec["reason"] == f"Merged; activation not verified.\n{URL}\n" + STEPS
     assert URL in rec["reason"].splitlines()  # the alert shows only the block reason, so the link must be in it
     assert rec["title"] == "Activate · T (PR #9)" and URL in rec["body"]
@@ -1065,7 +1061,7 @@ def test_the_handoff_is_idempotent_across_the_tap_its_recovery_and_a_replay(worl
     for _ in range(2):
         decisions.handoff("t_1", "acme/app", 9, HEAD)
     decisions.recover(decisions.load(req["id"]))
-    assert len(world.cards) == 1 and list(world.blocks.values()) == [1] and len(world.subscribed) == 1
+    assert len(world.cards) == 1 and list(world.blocks.values()) == [1]
 
 
 def test_another_head_merged_later_gets_its_own_card(world):
@@ -1214,32 +1210,6 @@ def test_recover_an_executing_send_back_build_creates_its_feedback_once(world):
     assert state(req["id"]) == ("done", decisions.DELIVERED) and feedback_of(req["id"])["status"] == "done"
     decisions.recover(dict(decisions.load(req["id"]), status="executing"))  # replayed: nothing is sent twice
     assert len(world.prompts) == 1 and len(decisions.for_run_card("t_1", "feedback")) == 1
-
-
-def test_gateway_up_reads_hermess_runtime_status(monkeypatch):
-    import sys
-    import types
-    assert decisions.gateway_up() is False  # no Hermes gateway.status here
-    rec = {"platforms": {"telegram": {"state": "connected"}}}
-    status = types.ModuleType("gateway.status")
-    status.read_runtime_status = lambda path=None: rec
-    status.get_runtime_status_running_pid = lambda r, *, expected_home: 42
-    status.runtime_status_is_stale = lambda r: False
-    status.runtime_status_pid_is_live = lambda r: True
-    home = config.data_dir().parent.parent  # before the stub: with Hermes importable, data_dir() calls the stub
-    constants = types.ModuleType("hermes_constants")
-    constants.get_hermes_home = lambda: home
-    monkeypatch.setitem(sys.modules, "hermes_constants", constants)
-    package = types.ModuleType("gateway")
-    package.status = status
-    monkeypatch.setitem(sys.modules, "gateway", package)
-    monkeypatch.setitem(sys.modules, "gateway.status", status)
-    assert decisions.gateway_up() is True
-    rec["platforms"]["telegram"]["state"] = "disconnected"
-    assert decisions.gateway_up() is False
-    rec["platforms"]["telegram"]["state"] = "connected"
-    status.runtime_status_is_stale = lambda r: True
-    assert decisions.gateway_up() is False
 
 
 # -- obsolete: a saved build or feedback request is checked against its pull request before it is shown ---------
@@ -1453,18 +1423,6 @@ def test_a_long_review_without_a_summary_is_refused_so_no_card_carries_it_whole(
     assert decisions.recommend(rec_args(tmp_path, review=long)) == 1
     assert "--summary" in capsys.readouterr().err
     assert decisions.recommend(rec_args(tmp_path, review="x" * (decisions.SUMMARY_MAX - len(LINES)) + LINES)) == 0  # short: the card holds it
-
-
-def test_a_build_cards_document_is_the_whole_review(world, tmp_path, capsys):
-    from muster.channels import shared
-    assert decisions.recommend(rec_args(tmp_path, review="Detail. " * 300, summary="Right." + LINES)) == 0
-    build = decisions.load(capsys.readouterr().out.strip())
-    slug = re.sub(r"[^a-z0-9]+", "-", shared.title(build).lower()).strip("-")[:40]
-    assert shared.detail(build) is None  # no inline dump: the file carries it
-    assert shared.documents(build) == [(f"{slug}-pr-9-review-{HEAD[:7]}.md", ("Detail. " * 300).strip())]
-    decisions.transition(build["id"], ("open",), "stale")
-    assert decisions.recommend(rec_args(tmp_path, review="Short." + LINES)) == 0  # no summary: the card is the review
-    assert shared.documents(decisions.load(capsys.readouterr().out.strip())) == []
 
 
 @pytest.fixture

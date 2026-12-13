@@ -33,26 +33,27 @@ def received(directory, t, sha="abc"):
         out.write(json.dumps({"sha256": sha, "at": int(t), "session": "s"}) + "\n")
 
 
-def state(waits=(), ref=None, archived=False, now=NOW):
-    return progress.state(L, now, list(waits), ref, archived)
+def state(waits=(), archived=False, now=NOW):
+    return progress.state(L, now, list(waits), archived)
 
 
 def test_finished_only_once_the_work_resolved():
     launched()
-    assert state(ref={"state": "closing", "resolved_at": 5}) == ("finished", "✅ Finished · the pull request merged", True)
+    assert state()[0] != "finished"
+    progress.mark_resolved(L, 5)
+    assert state() == ("finished", "✅ Finished · the pull request merged", True)
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
-    assert state(ref={"state": "closing", "resolved_at": 5})[1] == "✅ Finished · PR #9 merged"
+    assert state()[1] == "✅ Finished · PR #9 merged"
 
 
-def test_a_run_with_no_topic_reads_finished_once_cleanup_recorded_the_merge():
-    """#501: with topics off a run has no conversation file; cleanup records the merge in its activity folder."""
+def test_a_run_reads_finished_once_cleanup_recorded_the_merge():
+    """#501: cleanup records the merge in its activity folder."""
     launched()
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
     assert progress.resolved_at(L) is None and state()[0] != "finished"
     progress.mark_resolved(L, 5)
     assert progress.resolved_at(L) == 5
     assert state() == ("finished", "✅ Finished · PR #9 merged", True)
-    assert progress.resolved_at(L, {"state": "closing", "resolved_at": 7}) == 7  # a topic's own time wins
 
 
 def test_the_resolved_record_makes_a_missing_activity_folder():
@@ -72,11 +73,11 @@ def test_the_reviewed_pull_request_is_read_from_the_review_record():
 def test_a_resolved_runs_final_line_is_history_and_points_at_its_activate_card():
     launched()
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
-    resolved = {"state": "closing", "resolved_at": 5}
+    progress.mark_resolved(L, 5)
     lines = {}
     for activation in ("steps t_act1", "unknown t_act1", "none"):
         at("activation", NOW - 60, activation)
-        lines[activation] = state(ref=resolved)
+        lines[activation] = state()
         assert lines[activation][0] == "finished" and lines[activation][2] is True
     assert lines["steps t_act1"][1] == ("✅ PR #9 merged · activation not verified at merge; current state on its "
                                        "Activate card")
@@ -89,23 +90,19 @@ def test_a_resolved_runs_final_line_is_history_and_points_at_its_activate_card()
 def test_a_run_resolved_before_activation_handoffs_keeps_its_line():
     launched()
     at("review", NOW - 600, "https://github.com/o/r/pull/9")
-    assert state(ref={"state": "closing", "resolved_at": 5})[1] == "✅ Finished · PR #9 merged"
+    progress.mark_resolved(L, 5)
+    assert state()[1] == "✅ Finished · PR #9 merged"
+
+
+def test_a_runs_short_title_drops_a_repo_tag_and_is_cut_at_a_word():
+    assert progress.short("muster: fix the lock", "o/app") == progress.short("[app] fix the lock", "o/app") == "fix the lock"
+    assert progress.short("docs: fix the lock", "o/app") == "docs: fix the lock"
+    assert progress.short("word " * 20) == "word " * 8 + "word…"
 
 
 def test_archived_is_final():
     launched()
     assert state(archived=True) == ("archived", "Archived", True)
-    assert state(ref={"state": "deleted"}) == ("archived", "Archived", True)
-    assert state(ref={"state": "retiring"}) == ("archived", "Archived", True)
-
-
-def test_due():
-    saved = {"key": "working", "text": "a", "edited_at": NOW}
-    assert not progress.due(saved, "working", "b", NOW + 299)
-    assert progress.due(saved, "working", "b", NOW + 300)
-    assert not progress.due(saved, "working", "a", NOW + 900)
-    assert progress.due(saved, "turn", "a", NOW + 1)
-    assert progress.due({}, "launched", "x", NOW)
 
 
 def test_hooked_maps_hook_events_and_never_raises(monkeypatch):
@@ -125,13 +122,6 @@ def test_without_a_launched_run_nothing_is_written():
     progress.hooked("t_old", "prompt", {"hook_event_name": "PostToolUse"})
     progress.touch("t_old", "review", "url")
     assert not progress.activity("t_old").exists()
-
-
-def test_tracked_skips_final_runs():
-    launched()
-    assert progress.tracked() == [L]
-    progress.save(L, final=True)
-    assert progress.tracked() == []
 
 
 def test_seen_at_returns_the_matching_records_time():
@@ -222,16 +212,19 @@ def test_an_open_request_still_outranks_the_release(monkeypatch):
     launched()
     monkeypatch.setattr(release, "of", lambda run_card: released_change("held"))
     waits = [(NOW - 100, "question")]
-    for ref in (None, {"state": "closing", "resolved_at": 5}):
-        key, text, final = progress.state(L, NOW, waits, ref, False, got=("asking", "human", None, {}, 0.0))
+    for resolved in (False, True):
+        if resolved:
+            progress.mark_resolved(L, 5)
+        key, text, final = progress.state(L, NOW, waits, False, got=("asking", "human", None, {}, 0.0))
         assert key.startswith("asking") and text.startswith("🟡 Your decision") and not final
 
 
 def test_a_run_with_no_release_reads_as_before(monkeypatch):
     launched()
     monkeypatch.setattr(release, "of", lambda run_card: None)
-    assert state(ref={"state": "closing", "resolved_at": 5}) == ("finished", "✅ Finished · the pull request merged", True)
-    assert state(waits=[(NOW - 100, "question")], ref={"state": "closing", "resolved_at": 5})[0] == "finished"
+    progress.mark_resolved(L, 5)
+    assert state() == ("finished", "✅ Finished · the pull request merged", True)
+    assert state(waits=[(NOW - 100, "question")])[0] == "finished"
 
 
 def test_two_observations_in_one_instant_keep_their_order(monkeypatch):
@@ -310,13 +303,13 @@ def test_state_uses_the_table_for_a_covered_run():
     at("tool", NOW - 500)
     at("prompt", NOW - 400)
     at("stop", NOW - 100)
-    assert progress.state(L, NOW, [], None, False, got=("working", "session", None, {}, 0.0))[0] == "working"
+    assert progress.state(L, NOW, [], False, got=("working", "session", None, {}, 0.0))[0] == "working"
 
 
 def test_a_run_with_no_stored_state_says_only_that_and_an_open_request():
     launched()
-    assert progress.state(L, NOW, [], {}, False) == ("unread", "No stored state for this run", False)
-    assert progress.state(L, NOW, [(100.0, "question")], {}, False)[0].startswith("waiting:1:")
+    assert progress.state(L, NOW, [], False) == ("unread", "No stored state for this run", False)
+    assert progress.state(L, NOW, [(100.0, "question")], False)[0].startswith("waiting:1:")
 
 
 def test_checks_tail_gives_the_words_of_a_reading(monkeypatch):
@@ -368,12 +361,13 @@ def test_why_line_carries_the_same_check_words_as_the_text(monkeypatch):
     ("releasing", "engine", released_change("deploying", "following"), "releasing:deploying:following:c7", False),
 ])
 def test_cleanup_s_record_ends_the_message_of_a_run_whose_release_is_settled(monkeypatch, name, actor, change, key, final):
-    """The gateway stops reading a run once its line is final. A release that moves again is not settled: not final."""
+    """A run's line is final once nothing moves it any more. A release that moves again is not settled: not final."""
     launched()
     monkeypatch.setattr(release, "of", lambda run_card: change)
     monkeypatch.setattr(decisions, "for_run_card", lambda *a, **k: [])
     got = (name, actor, None, {}, 0.0)
-    before = progress.state(L, NOW, [], None, False, got=got)
-    after = progress.state(L, NOW, [], {"state": "closing", "resolved_at": 5}, False, got=got)
+    before = progress.state(L, NOW, [], False, got=got)
+    progress.mark_resolved(L, 5)
+    after = progress.state(L, NOW, [], False, got=got)
     assert before[2] is (name in ("live", "not-live"))
     assert after == (key, before[1], final)

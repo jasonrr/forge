@@ -1,7 +1,7 @@
 [project]
 name = "hermes-muster"
 version = "0.21.3"
-description = "A Hermes plugin that brings human-directed coding agents into your workflow, from dispatch and design approval through review and cleanup, with decisions in Telegram or Slack and the work visible in herdr or Orca."
+description = "Human-directed coding agents in terminal panes: runs, requests, a pipeline and cleanup, with decisions in Home or on the command line."
 requires-python = ">=3.11"
 dependencies = ["questionary>=2", "tomlkit>=0.13"]
 
@@ -13,7 +13,7 @@ build-backend = "setuptools.build_meta"
 muster = "muster.cli:standalone"
 
 [tool.setuptools]
-packages = ["muster", "muster.channels", "muster.multiplexers"]
+packages = ["muster", "muster.multiplexers"]
 
 [tool.setuptools.package-data]
 muster = ["gitleaks.toml"]

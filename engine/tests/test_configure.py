@@ -30,12 +30,10 @@ def test_problem_names_what_require_refuses_and_restores_settings():
     assert config.settings == before
 
 
-def test_problem_does_not_need_hermes_and_restores_standalone(monkeypatch, tmp_path):
+def test_problem_needs_no_command_on_the_path(monkeypatch, tmp_path):
     monkeypatch.setenv("HOME", str(tmp_path))
     monkeypatch.setattr(config.shutil, "which", lambda _name: None)
-    monkeypatch.setattr(config, "standalone", False)
     assert configure.problem({"approver_login": "me", "approver_id": 7, "repos": ["o/a"]}, {}) is None
-    assert config.standalone is False
 
 
 def test_problem_refuses_unknown_keys():

@@ -95,8 +95,9 @@ def tap(req):
     return decisions.load(req["id"])
 
 
-def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys):
+def test_the_walk(standalone_home, tmp_path, monkeypatch, capsys, board_wire):
     config.load_file()
+    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: run() holds none
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     monkeypatch.setattr(decisions, "READBACK_WAIT", 0)
     gh = Gh()
@@ -216,7 +217,7 @@ def test_a_removed_worktree_ends_and_a_sandboxed_launch_takes_the_branch(board, 
     sh("git", "init", "-b", "main", str(main))
     sh("git", "-C", str(main), "-c", "user.name=t", "-c", "user.email=t@t", "commit", "--allow-empty", "-m", "i")
     sh("git", "-C", str(main), "worktree", "add", "-b", "feat/y", str(wt))
-    card = track.make(wt)  # cli.standalone would turn the files backend on
+    card = track.make(wt)
     sh("git", "-C", str(main), "worktree", "remove", "--force", str(wt))
     got = track.answer(runs.load(card), time.time())
     assert got["state"] == "ended" and got["actor"] is None

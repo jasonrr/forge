@@ -6,8 +6,7 @@ of one pair raise Died once (a BaseException, so no handler of muster's catches 
   1. whole(): the records fit the stored state (states.fits), and states.check finds no orphan;
   2. again(): one more flush, then whole() again; one() checks, before and after it, that the run has no second open
      request (a card the human taps) of one kind.
-A flush here is runs.flush, then inbox.sweep: runs.flush calls inbox.sweep only on the files backend, and Hermes's gateway
-runs the same recovery (decisions.recover) on its scan. A request a death left executing carries the boot of a dead
+A flush here is runs.flush, then inbox.sweep. A request a death left executing carries the boot of a dead
 process (dead_boot), as the dead `muster answer` would.
 
 A probe that finds a fault is xfail(strict, raises=AssertionError) with its issue. Its setup is a fixture checked by at(),
@@ -330,7 +329,6 @@ def warning_due(tmp_path, monkeypatch):
     cleanup.lock_path().parent.mkdir(parents=True, exist_ok=True)
     w = tc.World(tmp_path)
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: None)
     w.t = [tc.BASE]
     monkeypatch.setattr(cleanup, "clock", lambda: w.t[0])
     tc.unfinished(w)

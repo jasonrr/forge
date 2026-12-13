@@ -408,7 +408,7 @@ def test_every_session_of_a_codex_run_keeps_the_codex_home_it_was_launched_with(
     monkeypatch.setenv("CODEX_HOME", str(login))
     run = adhoc.launch_run(clone["path"], "fix/x", "Build it", None, plan=str(plan_file(tmp_path)), agent="codex")
     assert runs.load(run["card"])["codex_home"] == str(login.resolve())
-    monkeypatch.delenv("CODEX_HOME")  # a later session by cron or the gateway: another environment
+    monkeypatch.delenv("CODEX_HOME")  # a later session by cron: another environment
     run, state, directory = runs.load(run["card"]), pipeline.load(run["card"]), runs.run_dir(run["card"])
     with launcher.launch_lock(directory):
         rec = pipeline.start_session(run, state, "reviewer", "sonnet", "Review it.", out="/x/findings.json",

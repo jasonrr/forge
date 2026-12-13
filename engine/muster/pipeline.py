@@ -706,7 +706,7 @@ def start_session(run, state, role, model, brief, out=None, label="run"):
 def ensure_sessions(run, state):
     """Bring every session whose prompt is not delivered to a delivered one, the orchestrator's too. Safe to repeat;
     errors propagate. The run's own pane (run["launch"], run["pane"]) is a step's, the one a send-back reaches: never
-    the orchestrator's, which also leaves the run's shared settings.json (events.muster_pages reads it) alone."""
+    the orchestrator's, which also leaves the run's shared settings.json alone."""
     card, directory = run["card"], runs.run_dir(run["card"])
     hook = [*core.hook_cmd(), "--card", card]
 
@@ -738,8 +738,8 @@ def ensure_sessions(run, state):
         prompt = rec["brief"].rstrip() + "\n" + adhoc.role_footer(role_run, contract)
         (directory / "brief.md").write_text(prompt)  # the newest session's, for audit
         adapter = core.adapter(core.kind_of(rec))
-        # events.muster_pages reads settings.json for its PermissionRequest hook. A pi or omp role never asks, and each
-        # write makes an agent directory with a credential: one only, which close_tabs removes.
+        # A pi or omp role gets no run-wide settings.json: each write makes an agent directory with a
+        # credential: one only, which close_tabs removes.
         credential = adapter.SESSION_CREDENTIAL
         for file in (rec["settings"], *(() if credential or not own(rec) else (directory / "settings.json",))):
             adapter.write(hook_of(rec), file, {**contract, "model": rec["model"]}, cwd=rec["path"])
@@ -963,7 +963,6 @@ def advance(run):
         with contextlib.suppress(launcher.LaunchFailure):  # busy: the next flush
             states.finish(card)  # a cut-off launching > launch-failed
         if run.get("lands") and states.standing(card) == "active":  # a flush launches these, and that one was killed
-            core.subscribe(card, card)
             adhoc.recover(card)
         return
     with contextlib.ExitStack() as stack:
@@ -1037,7 +1036,7 @@ def turn_ended(run, state):
             stop(run, state, "a session ended before its step was done", "session")
             return False
         if agent.get("agent_status") == "blocked":
-            # stop caps the whole why (adhoc.said); the channel applies core.display to question text itself
+            # stop caps the whole why (adhoc.said); the request keeps the raw text: no core.display
             stop(run, state, f"a session is blocked: {adhoc.said(agent['reason'])}" if agent.get("reason")
                  else "a session shows a dialog (an expired login?): look at its tab")
             return False
@@ -1989,7 +1988,7 @@ def stop(run, state, why, code=None, unpushed=False):
                    {"label": "Stop the pipeline", "description": lands.stop_says(run, STOP_SAYS)}]
         if not lands.can_skip(run):
             del options[1]  # half a merge is no merge
-        # No core.display: the channel applies it to question text itself (channels/shared.py).
+        # No core.display: the request keeps the raw text.
         args = {"save_as": "request", "patch": {}, "request": {
             "kind": "question", "held": True, "wait": None, **({"holder": "orchestrator"} if held else {}),
             "run": {"repo": run["repo"], "pane": run.get("pane"), "kind": "adhoc", "branch": run["branch"]},
@@ -2012,7 +2011,7 @@ def page(run, state):
     with contextlib.suppress(FileNotFoundError):
         if decisions.load(state["request"]).get("holder"):
             return  # the orchestrator holds it
-    try:  # bridged: when muster's gateway shows the question itself, the wait card pings no one a second time
+    try:  # bridged: when muster shows the question itself, the wait card is not a second notice of it
         events.open_wait(adhoc.as_link(run), wait_detail(run, state), f"{card}:pipeline:{state['request']}", "step",
                          bridged=True)
     except runs.ERRORS as error:  # the request is saved and stands
@@ -2227,7 +2226,7 @@ def answered(run, state, to="working", args=None, names=()):
 
 ORCHESTRATOR_LOG = "orchestrator.jsonl"
 ORCH_MAX = 600  # seconds the orchestrator has for one question; then it is the human's. Cut test: a held question
-# whose session hangs in a way silent() and lost() cannot see would wait for ever, hidden from every channel
+# whose session hangs in a way silent() and lost() cannot see would wait for ever, hidden from every list
 
 
 def holds(run, state, header, klass):
@@ -2414,14 +2413,12 @@ def apply_answer(run, state, req, ans):
     """Save the orchestrator's allowed choice as the request's answer, as a tap's is saved, then act on whatever the
     request now holds: a human who answered first wins (answer_part keeps the first answer). answer() alone logs and
     counts it, from the request's answered_by, so a crash after the save changes neither."""
-    from . import gateway  # lazy, as inbox uses it: the channels' own shape and compose
-
     asking, value, note = state["asking"], ans["choice"], ans["note"]
     if note and ((asking["header"] == QUESTION_HEADER and value == "Retry" and kind(note) == "note")
                  or (asking["header"] == ROOT_HEADER and value == "Fix it" and root_kind(note) == "note")):
         value = note  # typed words are a retry, or a fix, with that note (kind, root_kind)
-    decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1,
-                          lambda parts: gateway.compose(req, parts), by="orchestrator", reason=ans["reason"])
+    decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1,
+                          lambda parts: decisions.compose(req, parts), by="orchestrator", reason=ans["reason"])
     return answer(run, state, ans)
 
 
@@ -2578,7 +2575,7 @@ def build_merge(run, state, ans):
 def carry(req):
     """Take a request as far as it goes now, and read it again: one that was only made is executed, and one cut
     mid-way is recovered. One that another live process has is left to it."""
-    from . import inbox  # lazy: inbox imports gateway
+    from . import inbox  # lazy: only this needs it
 
     mine = f"cli:{os.getpid()}"
     if req["status"] == "answered":

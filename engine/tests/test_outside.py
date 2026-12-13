@@ -1,11 +1,9 @@
-"""states.outside: changes no step of muster's made, read once a flush (a hand Archive, the pull request merged or closed
-on GitHub)."""
-import asyncio
+"""states.outside: changes no step of muster's made, read once a flush (the pull request merged or closed on
+GitHub)."""
 from types import SimpleNamespace
 
-import muster.core as core
 import muster.decisions as decisions
-import muster.gateway as gateway
+import muster.inbox as inbox
 import muster.pulls as pulls
 import muster.release as release
 import muster.runs as runs
@@ -17,14 +15,6 @@ from tests.test_pipeline_loop import PR, pipe  # noqa: F401 - pipe is a fixture
 from tests.test_role_runs import srt  # noqa: F401 - fixture
 from tests.test_runs import board, clone  # noqa: F401 - fixtures
 from tests.test_state_walk import finished_run, recommend, ship, skipped, stopped, tap  # noqa: F401 - fixtures
-
-
-def test_a_hand_archive_is_the_move_to_gone(br):
-    assert states.stored(br["card"])["name"] == "working"
-    core.kanban("archive", br["card"])
-    flush()
-    state = states.stored(br["card"])
-    assert state["name"] == "gone" and state["next"] is None
 
 
 def test_a_merge_on_github_is_the_move_to_merged(ship, tmp_path):
@@ -64,10 +54,10 @@ def test_a_finished_run_asks_github_every_tenth_minute_after_an_hour(ship, monke
     calls = []
     monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: calls.append(branch) or [])
     monkeypatch.setattr(states.time, "time", lambda: 600 * 1000 + 60)
-    states.outside(card, states.board())
+    states.outside(card)
     assert calls == []
     monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
-    states.outside(card, states.board())
+    states.outside(card)
     assert len(calls) == 1
 
 
@@ -79,10 +69,10 @@ def test_a_stopped_run_asks_github_every_tenth_minute(stopped, monkeypatch):
     calls = []
     monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: calls.append(branch) or [])
     monkeypatch.setattr(states.time, "time", lambda: 600 * 1000 + 60)
-    states.outside(card, states.board())
+    states.outside(card)
     assert calls == []
     monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
-    states.outside(card, states.board())
+    states.outside(card)
     assert len(calls) == 1
 
 
@@ -93,16 +83,9 @@ def test_a_closed_pull_request_of_a_stopped_run_is_no_problem(stopped, monkeypat
     monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: [
         {"number": number, "state": "CLOSED", "url": PR}, {"number": number + 5, "state": "OPEN", "url": PR + "5"}])
     monkeypatch.setattr(states.time, "time", lambda: 600 * 1000)
-    states.outside(card, states.board())
+    states.outside(card)
     assert states.stored(card)["name"] == "stopped"
     assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
-
-
-def test_a_hand_archive_of_a_stopped_run_is_the_move_to_gone(stopped):
-    core.kanban("archive", stopped["card"])
-    flush()
-    state = states.stored(stopped["card"])
-    assert state["name"] == "gone" and state["next"] is None
 
 
 def test_a_refused_tap_then_a_hand_merge_is_not_muster_s_merge(skipped):
@@ -119,15 +102,13 @@ def test_a_refused_tap_then_a_hand_merge_is_not_muster_s_merge(skipped):
     assert release.tapped(card) is True
 
 
-def test_a_closed_pull_request_keeps_the_card_open_for_the_gateway_too(ship, tmp_path, monkeypatch):
-    monkeypatch.setattr(gateway, "CHANNEL", SimpleNamespace(durable_prompts=False))  # a gateway that runs has one
+def test_a_closed_pull_request_keeps_the_request_open(ship, tmp_path):
     finished_run(ship)
     req = recommend(ship, tmp_path)
     card = ship["card"]
     ship["gh"].prs[PR].update(state="CLOSED")
     flush()
     assert decisions.obsolete(decisions.load(req["id"])) is None
-    assert asyncio.run(gateway.obsolete(decisions.load(req["id"]))) is False
     assert decisions.load(req["id"])["status"] == "open"
     assert _read(card) == "recommended"
 
@@ -153,22 +134,9 @@ def test_a_newer_pull_request_wins_over_a_closed_one(ship, tmp_path, monkeypatch
     number = int(PR.rsplit("/", 1)[-1])
     monkeypatch.setattr(pulls, "of_branch", lambda repo, branch, env=None: [
         {"number": number, "state": "CLOSED", "url": PR}, {"number": number + 5, "state": "OPEN", "url": PR + "5"}])
-    states.outside(card, states.board())
+    states.outside(card)
     [text] = [p["text"] for p in runs.load(card)["problems"] if p["kind"] == "refused"]
     assert f"pull request {number + 5} OPEN" in text and "newer pull request" in text
-
-
-def test_archiving_a_run_with_a_stuck_move_drops_the_move(ship, tmp_path):
-    finished_run(ship)
-    recommend(ship, tmp_path)
-    card = ship["card"]
-    with states.lock(card):
-        states.write_state(card, next={"to": "merged", "args": {}, "n": 9, "effects": [], "done": [], "tries": states.TRIES,
-                                       "error": "boom"})
-    core.kanban("archive", card)
-    states.outside(card, states.board())
-    assert states.stored(card)["name"] == "gone" and states.stored(card)["next"] is None
-    assert [p for p in runs.load(card)["problems"] if p["kind"] == "dropped"]
 
 
 def test_a_merge_tap_that_finishes_during_the_github_read_is_not_a_problem(ship, tmp_path, monkeypatch):
@@ -183,7 +151,7 @@ def test_a_merge_tap_that_finishes_during_the_github_read_is_not_a_problem(ship,
         return [{**p, "state": "MERGED"} for p in found]
 
     monkeypatch.setattr(pulls, "of_branch", late)
-    states.outside(card, states.board())
+    states.outside(card)
     assert states.stored(card)["name"] == "merged"
     assert not [p for p in runs.load(card).get("problems", []) if p["kind"] == "refused"]
     assert not [r for r in decisions.for_run_card(card, "build") if (r.get("answer") or {}).get("by") == "outside"]
@@ -235,8 +203,7 @@ def test_a_tap_on_an_archived_run_does_nothing(ship, tmp_path):
     finished_run(ship)
     req = recommend(ship, tmp_path)
     card = ship["card"]
-    core.kanban("archive", card)
-    flush()
+    assert inbox.archive(SimpleNamespace(card=card)) == 0
     assert states.stored(card)["name"] == "gone"
     decisions.transition(req["id"], ("open", "stale"), "answered", answer={"action": "merge"})
     decisions.execute(req["id"])

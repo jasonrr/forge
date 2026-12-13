@@ -133,10 +133,10 @@ WAIT_MAX = 60 * 60  # s a by-itself merge may wait for its checks before the hum
 
 
 def notice(run_card, key, title, line):
-    """Tell the human one thing that needs no answer: a small card, subscribed, completed with the line, as
+    """Tell the human one thing that needs no answer: a small card, completed with the line, as
     decisions.rereview tells them a revision arrived. The key makes a replay find the same card. Never raises.
-    Unlike rereview it pings the human too: no status message said this, and the coordinator is woken to say it in one
-    sentence. True once the board has the card: a caller that must tell the human tries again on its next pass when it
+    Unlike rereview it is for the human too: no status message said this, and the coordinator agent says it in one
+    sentence when it polls. True once the board has the card: a caller that must tell the human tries again on its next pass when it
     is False."""
     try:
         cards.post(cards.TELL_AND_WAKE, run_card, f"notice:{run_card}:{key}", title,
@@ -147,7 +147,7 @@ def notice(run_card, key, title, line):
         return False
 
 
-OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card and topic
+OWNED = ("merged", "asked", "deploying")  # a change in one of these is not finished: cleanup keeps its card
 # LATER: no new request offers it; one made before Don't release was on both requests can still be open and tapped
 HEADER, NOW, LATER, DONT = "Release", "Release now", "Hold for later", "Don't release"
 DONT_MEANS = "Nothing is released. This request closes and does not come back for these changes."
@@ -1151,7 +1151,7 @@ def merges():
     """The build requests the merge rule owns. One that waits for checks is judged again. One the rule answered is
     merged. One a dead pass left executing, or one GitHub could not be read back for (`unconfirmed`), is settled by
     reading GitHub back (decisions.recover never merges)."""
-    from . import inbox  # lazy: inbox imports gateway
+    from . import inbox  # lazy: only this needs it
 
     for req in decisions.open_requests():
         if req["kind"] != "build" or not (req.get("rule") or req.get("unconfirmed")):  # a tap read back unconfirmed too
@@ -1169,7 +1169,7 @@ def merges():
                 decisions.execute(rid, f"cli:{os.getpid()}")
             elif req["status"] == "executing" and (req.get("unconfirmed") or ruled and not inbox.running(
                     req.get("executing_boot", ""))):
-                req = decisions.load(rid)  # read again: a gateway scan may have settled it since the list was read
+                req = decisions.load(rid)  # read again: a sweep (inbox.sweep) may have settled it since the list was read
                 if req["status"] == "executing":
                     decisions.recover(req)
         except Exception as caught:  # noqa: BLE001 - one request must not stop the others
@@ -1439,8 +1439,7 @@ NOT_LIVE, BACK, LEAVE = "Not live", "Roll back", "Leave it"
 BACK_SAYS = ("Reverts what that release carried, in one pull request. It is merged when its checks pass, released the "
              "same way and checked live.")
 FALLBACK_LINES = 20  # lines of the quoted failure the fallback request shows
-# Characters of those lines: a channel cuts a long question from its end (Telegram at 3500, shared.render), so the
-# quote is cut here, from its start, and the error at the end of the log and the option descriptions still fit.
+# Characters of those lines: the quote is cut from its start, so that the error at the end of the log and the option descriptions still fit.
 FALLBACK_CHARS = 1500
 
 

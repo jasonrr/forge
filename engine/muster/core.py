@@ -1,6 +1,5 @@
 """core: the plumbing every muster module shares. Names of the files muster writes, the data paths, the one
-subprocess seam (run, which tests replace) and kanban(), the environment, the board check, the chat that
-muster pings and the notify+wake subscription, and save_json. No route logic lives here: the issue route is
+subprocess seam (run, which tests replace) and kanban(), the environment, and save_json. No route logic lives here: the issue route is
 muster.intake, the ad-hoc route muster.adhoc, the launch engine both use muster.launcher, and every run's
 event delivery muster.runs.
 """
@@ -26,7 +25,7 @@ WAIT_KIND = "muster-wait"
 PIN_FILE = "muster-pin"  # the proposal an approval request carried, for the bridge (bridge.write_pin)
 LINKS_PREFIX = "muster links:"
 API = 3  # surface API version, in every --json output (docs/decisions/2026-11-29-forge-muster-merge.md point 5)
-PROVENANCE = "Made by muster (hermes muster). The card id and pane are the provenance; see the card comments."
+PROVENANCE = "Made by muster. The card id and pane are the provenance; see the card comments."
 
 def kind_of(rec):
     """The agent kind a launch record was planned with; a record from before agent kinds is Claude's."""
@@ -49,54 +48,15 @@ def adapter(kind):
     files its extension writes, never from its pane) and
     SESSION_CREDENTIAL (True when each write makes a session agent directory holding a credential, which pi.forget
     removes).
-    No base class, as multiplexers/ and channels/."""
+    No base class, as multiplexers/."""
     if kind not in config.KINDS:
         raise config.ConfigError(f"muster: agent kind {kind!r} is not one of {', '.join(config.KINDS)}")
     return importlib.import_module(f"{__package__}.{kind}")
 
 
-def operating_profile():
-    """The Hermes profile muster runs as: the one its home names (a served profile's home in a multiplexed gateway or
-    cron tick, `-p` or HERMES_HOME elsewhere), which is how a gateway names itself to its kanban notifier
-    (gateway/run.py _active_profile_name), so a subscription stamped with it is one that gateway delivers. Outside
-    Hermes (tests), `default`. The operating_profile setting only confirms it: config and state live in the profile
-    that loaded muster, so any other name is refused, never routed to."""
-    if config.standalone:
-        return "default"
-    try:
-        from hermes_cli.profiles import get_active_profile_name, profile_exists
-    except ImportError:
-        running, profile_exists = "default", None
-    else:
-        running = get_active_profile_name()
-    chosen = config.settings["operating_profile"]
-    if not isinstance(chosen, str):
-        raise config.ConfigError("muster: operating_profile must be a profile name, or empty for this profile")
-    chosen = chosen.strip()
-    if chosen and profile_exists and not profile_exists(chosen):
-        raise config.ConfigError(f"muster: operating_profile {chosen!r} is not a Hermes profile")
-    if chosen and chosen != running:
-        raise config.ConfigError(f"muster: operating_profile is {chosen!r} but muster is running in profile "
-                                 f"{running!r}; the setting checks the profile that runs muster and never moves it")
-    return running
-
-
-def hermes_cmd():
-    """hermes, pinned with -p to muster's profile when that is a named one, so a hook or a human's `recover` reaches
-    this profile's muster whatever HERMES_HOME or the sticky active profile says. `default` and a custom HERMES_HOME
-    (no profile name to pin) stay bare, as before; the pane's HERMES_HOME carries them."""
-    profile = operating_profile()
-    if profile != "default":
-        from hermes_cli.profiles import profile_exists  # operating_profile resolved it through Hermes
-
-        if profile_exists(profile):
-            return [config.hermes_bin(), "-p", profile]
-    return [config.hermes_bin()]
-
-
 def muster_cmd():
-    """How this muster is called from a shell: `muster` standalone, `hermes [-p profile] muster` under Hermes."""
-    return [config.muster_bin()] if config.standalone else [*hermes_cmd(), "muster"]
+    """How this muster is called from a shell."""
+    return [config.muster_bin()]
 
 
 def hook_cmd():
@@ -131,44 +91,12 @@ def lock_path(name):
     return config.data_dir() / "logs" / f"{name}.lock"
 
 
-def hermes_home():
-    """This profile's home: in a multiplexed gateway, the served profile's (a context-local override), not the
-    host's os.environ one."""
-    try:
-        from hermes_constants import get_hermes_home
-    except ImportError:
-        return Path(os.environ["HERMES_HOME"])
-    return get_hermes_home()
-
-
-def board_db():
-    """Where hermes keeps the board. Inside hermes, hermes says (profiles share one root; HERMES_KANBAN_DB pins it).
-    Outside (tests): <kanban home>/kanban.db for `default`, else <kanban home>/kanban/boards/<board>/."""
-    board = config.settings["board"]
-    try:
-        from hermes_cli.kanban_db import kanban_db_path
-    except ImportError:
-        pass
-    else:
-        return kanban_db_path(board)
-    root = Path(os.environ.get("HERMES_KANBAN_HOME", "").strip() or hermes_home()).expanduser()
-    return root / "kanban.db" if board == "default" else root / "kanban" / "boards" / board / "kanban.db"
-
-
 SECRET = redact.GITHUB  # GitHub token shapes
 
 
 def display(text, prose=False):
-    """Agent-written text as a card shows it: each secret hidden and hidden characters made visible, in both backends.
-    With Hermes: muster's secret pass (muster.redact), then as Hermes shows its own approval (prose=False) and clarify
-    (prose=True) prompts (agent/redact.py redact_approval_display). Hermes hides its secrets before it makes hidden
-    characters visible, so muster must not make them visible first. Without Hermes: redact.display. Forced: muster's
-    cards reach a shared channel, so `security.redact_secrets: false` does not put a secret there."""
-    try:
-        from agent.redact import redact_approval_display
-    except Exception:  # noqa: BLE001 - no Hermes, or a broken one: muster's own protection holds
-        return redact.display(text, prose)
-    return redact_approval_display(redact.secrets(text), force=True, prose=prose)
+    """Agent-written text as a card shows it: each secret hidden and hidden characters made visible (muster.redact)."""
+    return redact.display(text, prose)
 
 
 class CommandError(Exception):
@@ -254,104 +182,16 @@ def run(argv, env=None, timeout=300, cwd=None):
 
 
 def kanban(*args, timeout=300):
-    if config.standalone:
-        from . import files_backend
+    """One command on muster's cards. `timeout` has no effect: the cards are files."""
+    from . import files_backend
 
-        return files_backend.call(config.settings["board"], list(args))
-    return run(["hermes", "kanban", "--board", config.settings["board"], *args], timeout=timeout)
+    return files_backend.call(config.settings["board"], list(args))
 
 
 def prepare_env():
-    """Point every hermes call at the configured home, and find hermes, herdr, orca, hc, herdr-app and lsof under cron's bare PATH."""
-    os.environ["HERMES_HOME"] = os.environ.get("HERMES_HOME", str(Path.home() / ".hermes"))
+    """Find herdr, orca, hc, herdr-app and lsof under cron's bare PATH."""
     os.environ["PATH"] = (f"{Path.home() / '.local/bin'}:/opt/homebrew/bin:/Applications/Orca.app/Contents/Resources/bin"
                           f":/usr/sbin:{os.environ.get('PATH', '')}")
-
-
-def board_exists():
-    """The kanban board must exist before the first tick: a missing board is a CommandError on every call."""
-    if config.standalone:
-        return  # the cards directory is made on first use
-    board = config.settings["board"]
-    try:
-        boards = [b.get("slug") for b in json.loads(run(["hermes", "kanban", "boards", "list", "--json"]))]
-    except (CommandError, ValueError, TypeError, AttributeError) as error:
-        raise config.ConfigError(f"muster: cannot list kanban boards: {' '.join(str(error).split())}") from None
-    if board not in boards:
-        raise config.ConfigError(f"muster: kanban board {board!r} does not exist; "
-                                 f"create it with `hermes kanban boards create`")
-
-
-def telegram_home():
-    """The human's Telegram DM chat id from $HERMES_HOME/.env. Only this one key is read; no value is ever printed."""
-    for line in (hermes_home() / ".env").read_text().splitlines():
-        if line.startswith("TELEGRAM_HOME_CHANNEL="):
-            value = line.split("=", 1)[1].strip().strip("\"'")
-            if value:
-                return value
-    raise LaunchError("TELEGRAM_HOME_CHANNEL is not set in $HERMES_HOME/.env")
-
-
-def approver_entries(value):
-    """notify_user_id's entries, stripped: one id, ids separated by commas ("42,43"), an int or a YAML list. A blank
-    entry is kept, so validation can refuse it."""
-    items = value if isinstance(value, list) else [] if value in (None, "") else str(value).split(",")
-    return [str(v).strip() for v in items]
-
-
-def approvers():
-    """Who may answer a muster prompt: the configured ids in a chat (a group with no notify_user_id authorizes
-    nobody); in the DM fallback, the DM's human, as only they are in it."""
-    if not config.settings["notify_chat_id"]:
-        return [notify_target()["user_id"]]
-    return [i for i in approver_entries(config.settings["notify_user_id"]) if i]
-
-
-def notify_target():
-    """The notify target: the configured chat, or the channel's home (Telegram: the human's DM) when notify_chat_id
-    is empty."""
-    s = config.settings
-    if config.standalone and not s["notify_chat_id"]:
-        return {"chat_id": "local", "user_id": "local", "chat_type": "dm"}
-    if s["notify_chat_id"]:
-        # YAML parses an unquoted Telegram id as an int; argv needs strings.
-        return {"chat_id": str(s["notify_chat_id"]), "user_id": ([*approvers(), str(s["notify_chat_id"])])[0],
-                "chat_type": s["notify_chat_type"]}
-    from . import channels  # channels imports config only; its modules import core
-
-    chat = channels.get(s["notify_platform"]).home()  # Telegram: the human's DM; Slack has none and raises
-    return {"chat_id": chat, "user_id": chat, "chat_type": "dm"}
-
-
-def subscribe(card, run_card=None, mode="notify+wake"):
-    """notify+wake: the gateway pings the human, then queues a fresh agent turn, for every card event (`wake`: the
-    turn only, no ping). With the
-    run's run card, in the run's topic when it has one: Hermes's notifier sends the ping and runs the wake in the
-    subscription's thread, so the coordinator's commentary lands there too."""
-    from . import conversation  # conversation imports core
-
-    owner = operating_profile()  # the gateway that delivers and wakes; raises before anything is subscribed
-    target = conversation.target(run_card) if run_card else {**notify_target(), "thread_id": None}
-    thread = target.pop("thread_id")
-    kanban("notify-subscribe", card, "--platform", config.settings["notify_platform"], "--chat-id", target["chat_id"],
-           *(["--thread-id", thread] if thread else []), "--user-id", target["user_id"], "--chat-type",
-           target["chat_type"], "--notifier-profile", owner, "--delivery-mode", mode)
-    subs = json.loads(kanban("notify-list", card, "--json"))
-    want = {**target, **({"thread_id": thread} if thread else {}), "notifier_profile": owner,
-            "delivery_mode": mode}
-    if not any(all(str(s.get(k)) == str(v) for k, v in want.items()) for s in subs):
-        raise LaunchError(f"the {mode} subscription did not read back")
-    if run_card:
-        conversation.add_card(run_card, card)
-
-
-def switch_mode(card, old, new):
-    """Each of the card's `old` subscriptions in `new` delivery mode, in place: Hermes keeps one row per (card, platform,
-    chat, thread), and a notify-subscribe naming only that key and the mode changes only the mode."""
-    for sub in json.loads(kanban("notify-list", card, "--json")):
-        if sub.get("delivery_mode") == old:
-            kanban("notify-subscribe", card, "--platform", sub["platform"], "--chat-id", str(sub["chat_id"]),
-                   *(["--thread-id", str(sub["thread_id"])] if sub.get("thread_id") else []), "--delivery-mode", new)
 
 
 def gh_config_dir():

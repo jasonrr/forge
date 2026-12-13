@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Release forge: move the production branch to main's newest commit, then refresh the local Claude Code, Codex and omp installs.
-# CI tested that commit (.github/workflows/ci.yml). Only what CI cannot run runs here: the mod check, and the live Hermes cases.
+# CI tested that commit (.github/workflows/ci.yml). Only what CI cannot run runs here: the mod check.
 # Usage: scripts/publish.sh
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -16,9 +16,6 @@ git merge-base --is-ancestor origin/production "$sha" || die "production has com
 
 bash scripts/ci-passed.sh "$sha"
 if command -v herdr-app >/dev/null; then herdr-app check herdr/mods/forge; herdr-app check herdr/mods/forge-show; else echo "publish: no herdr-app here; skipping the mod check"; fi
-# About 5 minutes, so only when the code that talks to Hermes changed since the last release (engine/AGENTS.md).
-git diff --quiet origin/production "$sha" -- engine/muster/files_backend.py engine/muster/core.py engine/tests/test_kanban_contract.py \
-  || KANBAN_LIVE=1 bash scripts/test-engine.sh --skip-ok tests/test_kanban_contract.py
 
 git push -q origin "$sha:refs/heads/production" # never forced: GitHub refuses a move that is not a fast-forward
 echo "publish: production is at ${sha:0:12}"

@@ -20,9 +20,10 @@ import muster.sandbox as sandbox
 from tests.fake_herdr import World
 
 
-def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch, capsys):
+def test_a_standalone_run_needs_no_hermes(standalone_home, tmp_path, monkeypatch, capsys, board_wire):
+    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: run() holds none
     for name in ("hermes_cli", "hermes_constants", "gateway", "agent", "plugins", "tools"):
-        monkeypatch.setitem(sys.modules, name, None)  # the top-level packages; muster.gateway is muster's own
+        monkeypatch.setitem(sys.modules, name, None)
     w = World(tmp_path)
 
     def run(argv, env=None):

@@ -3,8 +3,7 @@
 Code paths in this file (`muster/`, `prompts/`, `tests/`, `scripts/`) are relative to `engine/` in `jasonrr/forge`.
 
 Details behind the [README](../../engine/README.md): commands, the rules each step follows, cards, recovery,
-cleanup, prompts and what Muster touches on your machine. For installation see [setup](setup.md); for
-chat behavior see [channels](channels.md).
+cleanup, prompts and what Muster touches on your machine. For installation see [setup](setup.md).
 
 - [Commands](#commands)
 - [Starting work](#starting-work): [labelled issues](#labelled-issues), [ad-hoc runs](#ad-hoc-runs),
@@ -12,29 +11,29 @@ chat behavior see [channels](channels.md).
 - [During a run](#during-a-run): [questions and permissions](#questions-and-permission-prompts),
   [build review and merge](#build-review-and-merge)
 - [Cards](#cards) · [Recovery](#recovery) · [Cleanup](#cleanup) · [Prompts](#prompts) ·
-  [Security and disclosure](#security-and-disclosure) · [Decisions (standalone)](#decisions-standalone)
+  [Security and disclosure](#security-and-disclosure) · [Decisions](#decisions)
 
 ## Commands
 
-You run few of these by hand. Cron runs `tick`, `cleanup` and `flush`; your Hermes agent runs `launch`,
+You run few of these by hand. Your timer runs `tick`, `cleanup` and `flush`; the coordinator agent runs `launch`,
 `open` and `recommend`; the agent and its hooks run `hook`. `recover` is yours.
 
 | Command | Run by | What it does |
 |---|---|---|
-| `hermes muster tick [--dry-run]` | cron, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
-| `hermes muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | Hermes agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
-| `hermes muster open --cwd <dir> --label "<label>"` | Hermes agent | Opens an [analysis workspace](#analysis-workspaces). |
-| `hermes muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
+| `muster tick [--dry-run]` | timer, every minute | Starts newly approved issues. `--dry-run` checks the setup and launches nothing. |
+| `muster launch --cwd <dir> [--branch <type>/<name>] --title "<title>" --brief <file> [--base <branch>] [--model <model>] [--agent claude|codex|pi|omp] [--role coder|debugger] [--verify "<command>"] [--plan <file> | --design <file> | --bug <file>] [--issue <n>] [--mode ask|auto|yolo]` | coordinator agent | Starts an [ad-hoc run](#ad-hoc-runs). `--brief`, `--plan`, `--design` and `--bug` are alternatives: give one of the four. `--brief` needs `--role coder --verify "<command>"` or `--role debugger`: a `--brief` with no `--role` is refused. `--branch` may be left out only with `--issue`. `--mode` goes with `--plan`, `--design` or `--bug`. |
+| `muster open --cwd <dir> --label "<label>"` | coordinator agent | Opens an [analysis workspace](#analysis-workspaces). |
+| `muster recover <card> [--resend] [--adopt] [--state <name>]` | you | Retries a failed launch of a run that has a run record (`runs/<card>/run.json`). `--state <name>` sets the stored state of a run whose records do not fit the stored one, or that has none, to a name its records fit; the run's block follows the name (a state that is always blocked gets one if it has none, a name that says the run goes on or has ended loses it, any other keeps it). See [recovery](#recovery). |
 | `muster archive <run>` | you, Home's Archive button | Ends a run for good: a Sandboxed run moves to gone, its sessions close, its wait and its open requests end and its card is archived. A pipeline run's orchestrator closes too. Any other card is archived on the board. `muster card archive <id>` does the same. |
-| `hermes muster cleanup [--dry-run]` | cron, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
-| `muster activated <run> --evidence FILE [--unverified]` | Hermes agent | Records the live check of a merged change's activation (with `--unverified`, a report that it was done and could not be checked). The file holds the check's command and output, or the reason. Ends the `<run id>:activation` row. |
-| `hermes muster flush` | cron, every minute | Delivers hook events a pane could not deliver itself. |
-| `hermes muster recommend <run card> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | Hermes agent | Records the build review you decide on, with its checked activation handoff. |
+| `muster cleanup [--dry-run]` | timer, every 5 minutes | Removes finished workspaces. `--dry-run` reports what it would do. |
+| `muster activated <run> --evidence FILE [--unverified]` | coordinator agent | Records the live check of a merged change's activation (with `--unverified`, a report that it was done and could not be checked). The file holds the check's command and output, or the reason. Ends the `<run id>:activation` row. |
+| `muster flush` | timer, every minute | Delivers hook events a pane could not deliver itself. |
+| `muster recommend <run card> --pr <url> --head <sha> --choice merge\|send-back\|nothing --review <file> --activation <file> [--summary <file>] [--feedback <file>]` | coordinator agent | Records the build review you decide on, with its checked activation handoff. |
 | `muster track --cwd <dir>` | forge's hook | Makes the record of a Full access run for a linked worktree (kind `full-access`) and prints its card; makes nothing outside a linked worktree. Always exits 0. Forge's hook script runs it only where `routing: on`. |
-| `hermes muster hook <event> [--card <card>]` | agent and its hooks | Events: `notification`, `prompt`, `session-end`, `stop`, `permission`, `ask` (hooks; `ask` marks a Full access session as asking: a `PermissionRequest`, a `request_user_input` tool call that ended, or a dialog or approval that the pi or omp extension saw open). A run is finished by its pull request, never by a command of the agent. |
+| `muster hook <event> [--card <card>]` | agent and its hooks | Events: `notification`, `prompt`, `session-end`, `stop`, `permission`, `ask` (hooks; `ask` marks a Full access session as asking: a `PermissionRequest`, a `request_user_input` tool call that ended, or a dialog or approval that the pi or omp extension saw open). A run is finished by its pull request, never by a command of the agent. |
 | `muster reply <card> --text <text>` | Home | Types the human's text into the terminal of a Full access run's agent (one line: each run of white space becomes one space). Prints one line: `Sent to the agent.`, `Sent to the agent. It works now and takes the message when its turn ends.` (both exit 0), or `Not sent: …` / `Delivery could not be confirmed: look at the agent's terminal` (exit 1). Refused while the run has an open question or permission request, or at any run state but `waiting`, `working`, `idle` and Codex's question. |
 
-To read any card: `hermes kanban --board <board> show <card> --json`.
+To read any card: `muster card show <card> --json`.
 
 ## Starting work
 
@@ -56,7 +55,7 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
   quoted data: a debugger finds the root cause, then the coordinator leaves it or hands the fix on.
 - Any other issue starts nothing. Muster records it in `<intake dir>/<card>/needed.json` and opens a "design
   needed" row, listed from its record until the label is removed, the issue closes or a run takes the issue (archiving
-  its cue card does not end it), and a cue card (key `design-needed:<card>`) that wakes the coordinator, which tells you.
+  its cue card does not end it), and a cue card (key `design-needed:<card>`). The row shows in `muster status --json`, and the coordinator tells you when it polls.
   Write the design with the coordinator, then it runs `muster launch --design FILE --issue N` on the issue's card.
 - When the configured agent kind cannot be shut in on the multiplexer (see [roles](setup.md#roles)), nothing starts.
   Muster records the issue in `<intake dir>/<card>/start-needed.json` and the issue gets a "start needed" row: kind
@@ -77,7 +76,6 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
 - A "design needed" record whose issue left the open labelled list, and that no run took, is closed: both cards
   archived, the record removed. So is an older record of the same issue when a relabel starts a bug run or opens a
   newer record.
-- The issue's card is subscribed before anything else is tried, so a block on it reaches you.
 - A start that failed before a run was registered is a row under `blocked` while no run has the issue, with the retry in
   its reason: remove the label, wait one tick (which closes the record), and apply it again, which is a new label event
   and so a new start. Or run `muster archive <the row's card>`: it ends the row, and the next tick starts the issue again.
@@ -85,8 +83,8 @@ A labelled issue never starts an agent that is not shut in. Every start is a San
 
 ### Ad-hoc runs
 
-Your Hermes agent's `muster:coordinate` skill writes your request to a brief file and runs
-`hermes muster launch`. The details:
+The coordinator agent's `coordinate` skill writes your request to a brief file and runs
+`muster launch`. The details:
 
 - **Branch:** must match `(feat|fix|chore|deps)/<name>`, with a name of lowercase letters, digits, `.`,
   `_` and `-`. Each branch can be used for one run only.
@@ -100,9 +98,9 @@ Your Hermes agent's `muster:coordinate` skill writes your request to a brief fil
 - **Completion:** the agent does not report it. Each time its turn ends, Muster checks GitHub. The run
   is finished when exactly one open or merged, non-draft pull request goes from the branch
   (never a fork's branch of the same name) into the base, its head is the worktree's HEAD, and no tracked
-  file has uncommitted changes. If the agent sits idle for 10 minutes without that, a wait card tells you.
-  That card closes when its pull request closes. If you reopen the pull request and the agent is still idle, a new
-  card tells you within about 10 minutes.
+  file has uncommitted changes. If the agent sits idle for 10 minutes without that, the run shows as waiting for you in Home, web Home and `muster status --json`.
+  That wait closes when its pull request closes. If you reopen the pull request and the agent is still idle, the run
+  shows as waiting again within about 10 minutes.
 
 #### Roles
 
@@ -122,7 +120,7 @@ The agent wrote `repro.sh`: read it before you run it.
 
 A role pane's Claude starts with nothing inherited from your terminal: no variable your shell or its rc files export
 reaches it or its commands. Its environment is `PATH`, `HOME`, `TERM` and `LANG` from the pane's shell, muster's
-own (`MUSTER_HOME` or `HERMES_HOME`, `MUSTER_PANE`), empty `GH_TOKEN` and `GITHUB_TOKEN`, git pointed away from
+own (`MUSTER_HOME`, `MUSTER_PANE`), empty `GH_TOKEN` and `GITHUB_TOKEN`, git pointed away from
 your config (`GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1`), and caches and config in the run's own folder
 (`XDG_CACHE_HOME`, `XDG_CONFIG_HOME`, `npm_config_cache`), plus what Claude Code and its sandbox set themselves.
 On Claude Code, every shell command the agent runs has the worktree's `.venv/bin` and `node_modules/.bin` first on `PATH`, in the
@@ -219,7 +217,7 @@ publish. The retry is what the Retry button does, it is written to the flush log
 step in the same task asks you and says the step was already retried. A dialog in a session, a blocked role and the
 round limit with a p1 open still ask at once. A session whose turn ended is acted on by the next flush; when its
 harness reported no turn end, muster takes it as ended at the second flush that shows it idle, when no tool ran in between: about a
-minute after its stop. Standalone `muster flush` flushes, waits 30 seconds and flushes again, so a once-a-minute timer checks every half
+minute after its stop. `muster flush` flushes, waits 30 seconds and flushes again, so a once-a-minute timer checks every half
 minute; `muster flush --once` does not. A Claude Code session whose screen shows its own "Waiting for API response · will retry in" line
 at two flushes in a row has lost its connection while its multiplexer still shows it working: muster replaces it under the same one-retry rule
 (on herdr and herdr-core: the multiplexers muster reads a screen from; measured on herdr-core). A pi or omp session sends a heartbeat every 10 seconds while its model streams or a tool runs; one its multiplexer shows working, with none for a minute, has lost its connection too (measured on omp). A failed publish of the final record is not retried: it asks.
@@ -227,7 +225,7 @@ at two flushes in a row has lost its connection while its multiplexer still show
 A stuck step (three rounds used, a `BLOCKED.md`, a failure a retry will not fix) opens one request to you with
 **Retry**, **Skip** and **Stop the pipeline**. After "publishing failed" on a task or on the branch fix, Retry checks and publishes the same work again and starts no agent (unless there was nothing to publish); typed text still starts a fresh one. Typed text is a retry with that text as a note. The note is in every later brief of that task until the task ends or is skipped, and its reviewer is told that the note holds where it and the task differ.
 Skip leaves the pull request a draft and blocks the card with what was skipped. Answer it where you answer any
-question (chat, or `muster decisions`).
+question (Home, web Home, or `muster decisions`).
 
 **An orchestrator that decides for you.** `--mode ask` (the default, and every run before this) starts none. At `auto` the first question about stuck work (a role blocked, a task or the branch still failing after its rounds, a coder that changed nothing, a pull request not finished) starts one more agent, shut in like the others, in its own tab, until the run ends. It is given each question in `<run>/orchestrator/question-<n>.md` and answers in `answer-<n>.json`. Muster checks its choice and, when the mode allows it, answers the request as a tap would, with `by: orchestrator` and its reason in the request's audit trail. You are not asked while it holds a question. You are asked, with its lines above the question, when it chooses "ask", chooses what the mode does not allow, writes a file muster cannot use, does not answer within 10 minutes, shows a dialog in its tab, its session fails twice, or it already answered that step of that task twice. Your own answer wins whenever it comes first. At `yolo` it also answers a plan still failing its review, the root cause (Fix it or Leave it; never Roll back, and never for a release that is not live), and the finished pull request: it merges only when the pull request has checks and every one passed, the branch review was clean at that commit and the change stays inside `merge_paths` when the repo sets them, through the same merge a tap makes; it sends back once per run; a merge is not a release. A session or the network failing twice, a dialog, an unpublished final record, Roll back, Release and Not live stay yours at every mode.
 
@@ -247,8 +245,8 @@ release it) or `closed` (the run ended with nothing merged to release).
 
 ### Analysis workspaces
 
-For research that ends in no pull request, your Hermes agent runs
-`hermes muster open --cwd <dir> --label "<short label>"`. It opens a herdr workspace that Muster records
+For research that ends in no pull request, the coordinator agent runs
+`muster open --cwd <dir> --label "<short label>"`. It opens a herdr workspace that Muster records
 and prints `workspace`, `pane` and `terminal` as JSON. No card tracks it. Cleanup closes it after every
 pane has been quiet for 30 minutes; closing deletes no file. On Orca, `open` adds the folder to Orca and
 opens a terminal titled `muster-…` in it, then prints the same three fields. Closing closes only that terminal;
@@ -260,28 +258,27 @@ Each flush checks every Sandboxed run against the table of run states in `engine
 
 ### Questions and permission prompts
 
-A Claude Code agent asks with its AskUserQuestion tool, because a plain-text question pings no one. A Codex, pi or omp
+A Claude Code agent asks with its AskUserQuestion tool, because a plain-text question never reaches the list of requests. A Codex, pi or omp
 agent has no dialog muster can answer, so it asks by running `hook notification` with the question as a here-document.
-Each pane's hooks call `hermes muster hook`: Claude Code's settings file, Codex's `-c hooks.…` flags, or the extension
+Each pane's hooks call `muster hook`: Claude Code's settings file, Codex's `-c hooks.…` flags, or the extension
 that pi and omp load. When a dialog waits for you, Muster opens
-a wait card and records a decision request under `<data dir>/decisions/`, and the gateway shows it to you.
-Answer in chat or in the pane; the first answer wins.
+a wait card and records a decision request under `<data dir>/decisions/`. Home and web Home show it, and `muster decisions list` lists it.
+Answer there or in the pane; the first answer wins.
 
 - **Permission prompts** are decided once each; there is no "allow for the session". An unanswered prompt
   is denied and the agent is told why. A subagent's prompt works the same way and names the subagent;
   while Muster waits, the pane cannot answer it.
 - **Full access runs:** `muster hook permission` from a Full access worktree holds the dialog as a request on the run's card (kind `question` or `permission`) until Home or the pane answers. There is no deny after 10 minutes: the hook waits as long as a question does, then ends with no output. A subagent's prompt is reported, not held.
-- **Fail closed:** if anything goes wrong, such as the gateway being down, the hook makes no decision and
+- **Fail closed:** if anything goes wrong, the hook makes no decision and
   the pane's own dialog decides. Muster never allows anything on error.
-- **When Muster cannot deliver a question itself,** the wait card pings you the ordinary Hermes way.
 - Every request keeps an audit trail of its status changes with times and results.
 
-`<data dir>` is `$HERMES_HOME/plugin-data/muster`.
+`<data dir>` is `<home>/data`: `~/.muster/data`, or `$MUSTER_HOME/data`.
 
 ### Build review and merge
 
-When the pull request is ready, the run's status message says "<coordinator> is reviewing PR #<n> · nothing
-to decide yet" (no separate ping). Your Hermes agent reads the diff, the surrounding code, the checks, the agent's review log and
+When the pull request is ready, the run's `text` says "<coordinator> is reviewing PR #<n> · nothing
+to decide yet". The coordinator agent reads the diff, the surrounding code, the checks, the agent's review log and
 the production note, and records one recommendation: merge, send back, or nothing. It also checks the
 pull request's `## Activation` section against the diff and records the checked handoff. You get its full
 review, then a decision card whose summary (at most 900 characters) says what a merge triggers ("Merge
@@ -303,7 +300,7 @@ triggers: …") and what is left after it ("After merge: …").
   **Retry**.
 
 **Re-review.** After a send-back, the agent pushes a revision (muster reads the pull request's new head).
-Once the pull request is clean and non-draft at a new head, the status message says your agent is
+Once the pull request is clean and non-draft at a new head, the run's `text` says your agent is
 reviewing it again, and you get a new recommendation. Buttons on older recommendations answer "stale".
 A revision whose own turn end missed this (GitHub can show the old head for a moment after a push) is picked up by a
 later flush, once the agent's turn has ended.
@@ -311,7 +308,7 @@ So is a push to an ad-hoc run's branch from another checkout: once the agent is 
 worktree forward to the pushed commit. It does not follow a branch whose history was rewritten (a force push), and it
 does not overwrite an uncommitted change or an ignored file: it logs the reason and leaves the worktree as it is.
 An agent of an ad-hoc run that stays stopped for 10 minutes before its revision is finished is prompted once, with the
-reason. If it stops for another 10 minutes, a wait card tells you.
+reason. If it stops for another 10 minutes, the run shows as waiting for you in Home, web Home and `muster status --json`.
 
 **After the pull request.** When an ad-hoc run's pull request is merged or closed, the wait card opened before that closes.
 
@@ -320,7 +317,7 @@ asked. The flush looks at each such pull request every 5 minutes. It starts a ne
 a shut-in coder resolves the merge and a shut-in reviewer reads the resolution. The repository's `role_prepare` command
 runs on the base's files there, not on the conflicted ones. The check is the finished run's own, plus no conflict marker
 left; a run with no check command gets only the marker check. After the review, muster pushes one merge commit to the pull
-request, tells you that it can merge again, and has it reviewed as after any revision. It never merges the pull request
+request, shows that it can merge again, and has it reviewed as after any revision. It never merges the pull request
 into its base.
 
 The finished run's own worktree is not touched. Muster waits while its agent works, while a send-back is under way, and
@@ -341,11 +338,11 @@ again.
 ### Activation after merge
 
 A merge is not activation. Each repository installs or deploys differently, and some steps live outside the
-pull request (a Hermes setting, a cron script, a gateway restart). So the work carries a handoff:
+pull request (a setting, a timer script, a service restart). So the work carries a handoff:
 
 1. **No prompt asks the agent for it.** The agent's pull request body may say what a merge triggers, but nothing
    requires a section for it.
-2. **Your Hermes agent writes it.** It checks the diff, the production note and the repository's docs, and records
+2. **The coordinator agent writes it.** It checks the diff, the production note and the repository's docs, and records
    the handoff with `--activation` (`none: <why>` needs a reason; a bare `none:` is refused). A change that needs
    a step outside the pull request with no step in the handoff is incomplete.
 3. **Every merge Muster learns of gets it:** your Merge tap, a merge found after a restart, and a merge made on
@@ -355,15 +352,11 @@ pull request (a Hermes setting, a cron script, a gateway restart). So the work c
    `<run id>:activation` and whose `run_card` is the run, so `muster decisions list --json` shows everything
    merged but not verified. The run's final status line is history: "✅ PR #9 merged · activation not verified
    at merge; current state on its Activate card". (The Activate card is still written, as a copy.)
-5. **You decide.** Run the steps yourself, or ask your Hermes agent to; that request authorizes only that
+5. **You decide.** Run the steps yourself, or ask the coordinator agent to; that request authorizes only that
    handoff's steps, and it shows a config change as a diff before writing it. When you say it is done, it runs the
    live check and records the result with `muster activated <run> --evidence FILE`, or with `--unverified` when
    you reported it done and it could not check. Completing the Activate card by hand no longer ends the row. It
    never activates anything on its own.
-
-Limits: cleanup finds merges made outside the Merge button only for runs with a topic or thread
-(`notify_topics: true`). Once a run is archived, its cards' thread subscriptions end, so recording an activation
-after that may not ping; your Hermes agent's reply is the notice.
 
 A repo with [release rules](setup.md#merge-release-and-the-live-check) changes nothing here: the handoff is
 unchanged, and a live check does not record it as done.
@@ -371,7 +364,7 @@ unchanged, and a live check does not record it as done.
 ### Release requests
 
 A repo that names a `deploy_branch` can ask you these. Each is a question on the run's card, answered where you answer
-other questions (the channel, or `muster decisions answer`). The coordinator never answers them. See
+other questions (Home, web Home, or `muster decisions answer`). The coordinator never answers them. See
 [merge, release and the live check](setup.md#merge-release-and-the-live-check) for the rules behind them.
 
 Only one release request is open at a time for a repository and its deploy branch. A newer merge's request lists the
@@ -391,42 +384,38 @@ older and held changes. Their requests close as `Out of date`, and a tap on a cl
 
 ## Cards
 
-Each run is tracked on Muster's Hermes kanban board. The engine reads none of these cards any more: read the lists of `muster status --json` and `muster decisions list --json`.
+Each run is tracked on Muster's board, one file per card under `<data dir>/cards/<board>` (`muster card`). The engine reads none of these cards any more: read the lists of `muster status --json` and `muster decisions list --json`.
 
 - **Run card:** the record of one run. Blocked when the launch fails or the session
   ends without a pull request; completed when the pull request is done.
 - **Wait card:** opened each time the agent waits for you, archived once you answer. It is a copy: the wait itself is a request of kind `wait`, listed as a row of `blocked` whose `card` is the wait's id and whose `run_card` is the run's id.
-- **Review cards:** wake your Hermes agent, one per revised pull request head. A review that is due is listed from the run's record, and it ends when the run is merged or gone, or when a newer commit is reviewed.
+- **Review cards:** one per revised pull request head, for the coordinator agent. A review that is due is listed from the run's record, and it ends when the run is merged or gone, or when a newer commit is reviewed.
 - **Cleanup warnings:** a request of kind `cleanup`; see [cleanup](#cleanup).
 - **Activate cards:** one per merged commit with something left to activate; the handoff is in the run's record and shows as a `blocked` row; see
   [activation after merge](#activation-after-merge).
 
 A run whose agent waits for you has a row too: `card` is the id of the wait, `run_card` is the run, and `reason` is what the agent waits for. `muster decisions show <card>` prints the wait, with `opened`: what opened it (`asked`, `pane`, `stalled`, `note`, `idle`, `step`, `build` or `conflicts`). A wait has no answer to send: type in the run's pane, or end the run with `muster archive <run>`.
 
-Cards that should reach you are subscribed `notify+wake`: the gateway pings you, then gives your Hermes
-agent a turn. Review starts are subscribed `wake` (a turn, no ping), since the status message already says the
-review started: the review cards, and the run card once it completes with an open pull request. A run card that
-blocks is switched back to `notify+wake` first, so a block always pings. Your Hermes agent never types into a pane on its own, answers the agent, moves a card or
+No card pings anyone or wakes an agent: Home, web Home and `muster status --json` show what waits on a person, and the coordinator agent polls them. The coordinator agent never types into a pane on its own, answers the agent, moves a card or
 merges; it tells you what happened and recommends. The exceptions are a message you ask it to send to a
 running agent, which it delivers through the run's multiplexer (herdr `agent prompt`, Orca `terminal send --wait-submit`, herdr-core `hc send --wait`), and recording an activation (`muster activated`) when you say the
-activation is done or ask it to carry it out. Its instructions are the skills `muster:coordinate`
-and `muster:review`.
+activation is done or ask it to carry it out. Its instructions are the skill `coordinate` and the files beside it (`standard.md`, `design.md`).
 
 ## Recovery
 
 If a launch failed ("The coding agent did not start", "did not become ready", "its first prompt may not
-have arrived", "The launch was refused"), fix the cause and run `hermes muster recover <run card>`.
+have arrived", "The launch was refused"), fix the cause and run `muster recover <run card>`.
 
 - **"May not have arrived":** look at the pane first. Add `--resend` only if the pane shows no brief.
 - **A branch with commits ahead of the base, or a worktree Muster did not make:** add `--adopt` to let the
   agent work on it as it is. A reused checkout's existing work is kept.
 - **Never relaunch the same work on a new branch.**
 
-Your Hermes agent never runs `recover`; it tells you when the retry is yours.
+The coordinator agent never runs `recover`; it tells you when the retry is yours.
 
 ## Cleanup
 
-`hermes muster cleanup` runs every 5 minutes and touches only workspaces Muster recorded: ad-hoc runs and
+`muster cleanup` runs every 5 minutes and touches only workspaces Muster recorded: ad-hoc runs and
 analysis workspaces. Cleanup never discards anything it has not preserved.
 It also archives the review cards of a run that is gone.
 
@@ -459,7 +448,7 @@ A warning is a request in `requests` (kind `cleanup`). Home shows it as a row "W
 When you remove the worktree by hand, the next cleanup ends its warning. If the folder that held the worktree
 is gone too, or its disk is not mounted, the request stays: answer "Keep it" when you no longer need it.
 
-Your Hermes agent never pushes, commits, discards or removes anything for you.
+The coordinator agent never pushes, commits, discards or removes anything for you.
 
 ## Prompts
 
@@ -468,9 +457,8 @@ Every instruction Muster gives an agent or a model is a file in [`prompts/`](../
 - **Later in a run:** `build-revision.md` (with `build-revision-ad-hoc.md`) and
   `revision-nudge.md`. `launch-envelope.md` wraps the first prompt of every run, and `reused-worktree.md` is
   added when a launch reuses a checkout with work in it.
-- **Your Hermes agent:** `skills/coordinate/SKILL.md`, `prompts/standards/review.md` and
-  `prompts/standards/design.md` are the skills `muster:coordinate`, `muster:review` and `muster:design`. `design-needed-cue.md` and
-  `cleanup-warning-cue.md` route a card's wake to the right skill.
+- **The coordinator agent:** `skills/coordinate/SKILL.md`, with `standard.md` (from `prompts/standards/review.md`) and `design.md` (from `prompts/standards/design.md`) beside it. `design-needed-cue.md` and
+  `cleanup-warning-cue.md` are the text of the cards that point the coordinator at a design or a warning.
 - **Roles:** `role-coder.md`, `role-debugger.md`, `role-planner.md` or `role-reviewer.md` follows your brief.
 
 No prompt has an override: change one by editing its file.
@@ -478,10 +466,9 @@ No prompt has an override: change one by editing its file.
 
 ## Security and disclosure
 
-- **Shells out to** `gh`, `git`, `herdr`, `orca`, `hc` or `herdr-app`, `lsof` and `hermes`. **Reads** GitHub issues and timelines, the board's
-  sqlite database (read-only), `$HERMES_HOME/.env` for the DM chat id, and the production notes.
-- **Writes** kanban cards, worktrees under `worktrees`, state and per-pane hook settings under
-  `$HERMES_HOME/plugin-data/muster/` (Claude Code's settings file; Codex's hooks are command-line flags and pi and omp load
+- **Shells out to** `gh`, `git`, `herdr`, `orca`, `hc` or `herdr-app`, and `lsof`. **Reads** GitHub issues and timelines, and the production notes.
+- **Writes** board cards, worktrees under `worktrees`, state and per-pane hook settings under
+  `<data dir>` (Claude Code's settings file; Codex's hooks are command-line flags and pi and omp load
   `muster/pi_events.ts`, a role a copy of it in its session's folder). Your global agent config is not changed.
 - **A Full access run is not sandboxed.** Its agent is interactive and runs as you. Muster gives it no brief and only watches. A Sandboxed run is shut in (see [roles](#roles)).
 - **Your review is the control.** It merges on your tap, or by the
@@ -489,26 +476,18 @@ No prompt has an override: change one by editing its file.
   the deploy branch on your answer or by the repo's rule. It never runs a deploy itself. A roll back's revert pull
   request, which muster makes, is squash-merged pinned to the commit muster pushed. The rules are
   [off by default](setup.md#merge-release-and-the-live-check).
-- **In the gateway,** Muster scans `<data dir>/decisions/` every 2 seconds and registers only the selected
-  platform's handlers: on Telegram, callback guards and a `pre_gateway_dispatch` hook that swallows only
-  your replies to its own messages; on Slack, handlers for its own `muster_*` buttons and inputs. With
-  `notify_topics` it creates, closes, reopens (only for new work) and, for archived runs, deletes
-  Telegram forum topics in the notify group, and reads Telegram's topic notices there. On Slack it posts
-  and updates one thread parent per run and deletes nothing.
+## Decisions
 
-## Decisions (standalone)
-
-The `muster` command (no Hermes) shows and answers requests from the command line. Under `hermes muster` these
-commands refuse: answer in your chat channel. An agent pane cannot run `answer` or `card`.
+`muster` shows and answers requests from the command line. An agent pane cannot run `answer` or `card`.
 
 - `muster decisions list [--json]` lists the open requests, the work that awaits a review, and the blocked runs, the activations that are not verified and the starts that failed. With `--json` it also prints `problems` (the run problems, as `muster status --json` does).
-  A question the run's orchestrator holds is not sent to any channel or page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.
+  A question the run's orchestrator holds is not shown on any page until it is handed to you. `muster decisions list` and `muster status` show it, marked as with the run's orchestrator, and `muster decisions answer` answers it: the first answer wins, yours included. It is handed to you when the orchestrator has not answered in 10 minutes.
 - `muster decisions show <id>` prints one request as JSON. An id is 16 lowercase hex characters.
 - `muster decisions answer <id> ...` answers one request:
   - a question: `--choice <label>` once per question (a multi-select takes a JSON array), or `--text <words>` for a
     single question. Write `--text=<words>` when the words start with `-`.
   - a permission prompt: `--allow`, or `--deny [--message <reason>]`.
-- `muster card <args>` runs any `hermes kanban` verb on the run card (the coordinator mostly needs `show`, `comment` and `complete`), as `hermes kanban --board <board>` would.
+- `muster card <args>` runs a verb of the board on the run card (the coordinator mostly needs `show`, `comment` and `complete`).
 
 `list --json` prints one object:
 
@@ -539,8 +518,8 @@ Two more commands serve a surface. The JSON from `status`, `decisions list --jso
 carries `"api": 1`.
 
 - `muster status --json` prints every live run and what waits on a person, and changes no card or request (it saves one file, `runs/<card>/checks.json`, a reviewed pull request's checks reading). The
-  top-mode keys are `api`, `backend` (`files`, or `hermes` from `hermes muster status --json`), `runs`, `requests`,
-  `reviews` and `blocked`. Each backend lists only its own runs. A run's keys are `card`, `repo`, `clone`, `branch`,
+  top-mode keys are `api`, `backend` (always `files`), `runs`, `requests`,
+  `reviews` and `blocked`. A run's keys are `card`, `repo`, `clone`, `branch`,
   `base`, `worktree`, `multiplexer`, `agent`, `locked_in`, `role`, `state`, `text`, `step`, `tasks`, `pr`, `title`,
   `updated_at` (never older than the run's last state move), `release`, `run_state` (the run's state from `engine/muster/states.py`; null when no state fits; a Full access run prints the states of `track.ROWS`, below) and `problem` (one line, or null), `actor` (who must act now: `human`, `agent`, `session`, `coordinator`, `engine`, `cleanup`, `nobody` (the work is not over and no one acts now) or null; `human` is the only value that waits on the person) and `why` (one short line for the state and the actor; at `recommended` it ends with the same check words as `text`: ` · checks running` or the failed check, plus `(read HH:MM)` when the reading is 10 minutes old or more; null when the state table does not cover the run) and `kind` (`full-access`, `sandboxed`, or null for an old record with no `role`) and `reply` (true when `muster reply` would send now, otherwise false; Home shows Reply when it is true), then `problems`, then `worktree_own` (the last key: true when the run's recorded `worktree` exists and its git dir's card mark names this run's card, either the launch's `muster-launch-owner.json` or a Full access run's `muster-card.json`; otherwise false. Its one git call takes at most 5 s. Home lets a run with a `run_state`, and the merged pull request matched to that run, claim a worktree only when it is true; a status with no `worktree_own` key keeps Home's earlier rules). A Full access run's state is worked out from its session files and `runs/<card>/pr.json`, first row that holds: `merged` (cleanup; the pull request is merged), `ended` (null; the worktree is gone), `asking` (human; a live session asks), `working` (session; a live session worked in the last 15 min), `ready` (human; the pull request is ready), `ended-session` (human; the newest session's agent went away), `idle` (nobody; the newest session is a day old or more), `quiet` (nobody; the newest session was working and went quiet), `waiting` (human; the agent stopped). A request belongs to the run whose `card` equals the request's `run_card`.
   `release` is null, or `branch`, `sha`, `state`, `deploy` (the deploy run's URL) and `live_at` for a merged change in

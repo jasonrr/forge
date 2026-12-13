@@ -87,7 +87,7 @@ def test_archive_is_a_command():
 
     assert cli.SUBCOMMANDS["archive"] == ("inbox", "archive")
     assert "archive(" in source("inbox", "card_cmd")
-    assert "cards is not None" in source("states", "outside")
+    assert list(inspect.signature(importlib.import_module("muster.states").outside).parameters) == ["card"]
 
 
 def test_a_cleanup_warning_is_a_request():
@@ -95,7 +95,7 @@ def test_a_cleanup_warning_is_a_request():
     card. The card is still written, and KEEP keeps its words until pull request 3 deletes the card."""
     assert has("cleanup", "ask", "kept", "answered") == ["ask", "kept", "answered"]
     assert "decisions.create(" in source("cleanup", "ask")
-    assert "kept(" in source("cleanup", "step") and "kept(" in source("cleanup", "overdue")
+    assert "kept(" in source("cleanup", "step") and has("cleanup", "overdue", "resolved") == []
     assert "cleanup" in source("inbox", "answer") and "end_run(" in source("cleanup", "answered")
 
 

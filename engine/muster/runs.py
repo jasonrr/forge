@@ -1,15 +1,14 @@
 """runs: every run's directory and its durable event delivery. A pane's
 hook saves each event to the run's outbox before any kanban call (enqueue), drain() delivers the queue in
-order under the run's lock, and the flush cron retries what a hook could not deliver and checks the gateway's
-acks. What a run's event means is muster.adhoc (deliver, reconcile).
+order under the run's lock, and the flush cron retries what a hook could not deliver. What a run's event means is
+muster.adhoc (deliver, reconcile).
 
 One run is the directory <data dir>/runs/<card>/: run.json, lock,
-brief.md, settings.json, outbox/<ns>-<event>.json and sent/<ns>-<event>.json.
+brief.md, settings.json and outbox/<ns>-<event>.json.
 """
 
 import contextlib
 import fcntl
-import functools
 import json
 import os
 import sqlite3
@@ -17,7 +16,6 @@ import time
 
 from . import config, core, events, launcher, multiplexers
 
-UNACKED_AFTER = 15 * 60
 ERRORS = (core.CommandError, core.LaunchError, OSError, ValueError, KeyError, TypeError,
           AttributeError, IndexError, sqlite3.Error)
 
@@ -116,44 +114,8 @@ def pending(card):
 
 
 def owned(card):
-    """Saved events that still own the run: all but a design wake, which retries on its own and holds nothing up."""
+    """Saved events that still own the run: all but a design card, which retries on its own and holds nothing up."""
     return [p for p in pending(card) if not p.name.endswith("-design.json")]
-
-
-def sent(card):
-    """Delivered events still waiting for the gateway's ack."""
-    return sorted((run_dir(card) / "sent").glob("*.json"))
-
-
-def last_event(card):
-    """Id of the card's newest blocked or completed event, read-only from the board db; 0 if none."""
-    if config.standalone:
-        from . import files_backend
-
-        return files_backend.last_event(config.settings["board"], card)
-    with contextlib.closing(sqlite3.connect(f"file:{core.board_db()}?mode=ro", uri=True)) as db:
-        row = db.execute("SELECT max(id) FROM task_events WHERE task_id = ? AND kind IN ('blocked', 'completed')",
-                         (card,)).fetchone()
-    return row[0] or 0
-
-
-def acked(card):
-    """True once every notify+wake subscription pinged the human and claimed the wake past the card's newest event,
-    and every `wake` subscription claimed its wake (it sends no ping).
-
-    No event found is not acked: the move happened, so a missing event means we cannot tell. The
-    notifier delivers an archived card's pending events, then drops its subscriptions, so an archived
-    card with none left was delivered (or its chat was dropped as dead after 12 failed sends).
-    """
-    if config.standalone:
-        return True  # no notifier exists: nobody waits for a ping
-    want = last_event(card)
-    subs = [s for s in json.loads(core.kanban("notify-list", card, "--json"))
-            if s.get("delivery_mode") in ("notify+wake", "wake")]
-    if not subs:
-        return events.status(card) == "archived"
-    return bool(want) and all(s.get("last_event_id", 0) >= want and (
-        s["delivery_mode"] == "wake" or s.get("last_ping_event_id", 0) >= want) for s in subs)
 
 
 def note(card, path, entry, error):
@@ -200,7 +162,7 @@ def prompt_behind(card, path):
 
 
 def drain(card, wait=False):
-    """Deliver every saved event of one run in order, then check the acks of the delivered ones.
+    """Deliver every saved event of one run in order.
 
     A delivery failure stops the queue: a prompt must not overtake the wait it closes. A failed stop does not stop it, so
     a stop with a newer prompt behind it is dropped: tried again after that prompt, it would open a wait nobody is in
@@ -225,10 +187,7 @@ def drain(card, wait=False):
             if entry is None:
                 continue
             try:
-                ack = adhoc.deliver(run, entry)
-                if ack:
-                    core.save_json(directory / "sent" / path.name,
-                                   {**entry, "ack": ack, "moved_at": int(time.time()), "error": None})
+                adhoc.deliver(run, entry)
                 path.unlink()
             except ERRORS as error:
                 note(card, path, entry, error)
@@ -240,7 +199,7 @@ def drain(card, wait=False):
                 if entry["event"] == "stop":
                     continue  # a PR check: a later ask must not wait behind it
                 return True
-            log(f"{card} {entry['event']}: delivered, ack {ack}")
+            log(f"{card} {entry['event']}: delivered")
         if not pending(card):
             from . import states  # lazy: see stuck
 
@@ -248,28 +207,14 @@ def drain(card, wait=False):
                 states.clear(card, "outbox")  # nothing waits any more
             except ERRORS as error:  # a busy lock: the next drain clears it
                 log(f"{card} outbox problem not cleared: {error}")
-        for path in sent(card):
-            entry = read_entry(card, path)
-            if entry is None:
-                continue
-            try:
-                if acked(entry["ack"]):
-                    path.unlink()
-                    log(f"{card} {entry['event']}: card {entry['ack']} acked by the gateway")
-                elif time.time() - entry["moved_at"] > UNACKED_AFTER and not entry.get("warned"):
-                    core.save_json(path, {**entry, "warned": True})
-                    log(f"{card} {entry['event']}: gateway has not acked card {entry['ack']} after 15 min")
-            except ERRORS as error:
-                note(card, path, entry, error)
     return True
 
 
 def closed(card):
-    """Nothing left to do: the run has ended or is gone, nothing queued, every ack seen or given up."""
+    """Nothing left to do: the run has ended or is gone, nothing queued."""
     from . import states  # lazy: states calls this module
 
-    return (not pending(card) and all(json.loads(p.read_text()).get("warned") for p in sent(card))
-            and states.standing(card) in ("ended", "gone"))
+    return not pending(card) and states.standing(card) in ("ended", "gone")
 
 
 def multiplexer_block(card, agent, flagged, flag):
@@ -302,13 +247,13 @@ def multiplexer_block(card, agent, flagged, flag):
         flag(False)  # the sighting was not repeated, or a hook's wait reports it
 
 
-AGAIN = 30  # s after its flush the standalone command flushes once more: a once-a-minute timer checks twice a minute
+AGAIN = 30  # s after its flush `muster flush` flushes once more: a once-a-minute timer checks twice a minute
 
 
 def flush_command(args=None):
-    """`muster flush`. --once, and Hermes's own job, flush once."""
+    """`muster flush`. --once flushes once."""
     flush(args)
-    if config.standalone and AGAIN and not getattr(args, "once", False):
+    if AGAIN and not getattr(args, "once", False):
         time.sleep(AGAIN)
         flush(args)
     return 0
@@ -329,7 +274,6 @@ def flush(args=None):
             cards.carry()
         except Exception as error:  # noqa: BLE001 - the carry never stops a flush
             log(f"carry of the cards: {error}")
-        board = functools.cache(states.board)  # one read for the pass
         for directory in sorted(p for p in runs_dir().iterdir() if p.is_dir()):
             card = directory.name
             try:
@@ -344,7 +288,7 @@ def flush(args=None):
                         drain(card)
                     elif not load(card).get("retired"):
                         with contextlib.suppress(launcher.LaunchFailure):  # a busy lock: the next flush tells it
-                            states.problem(card, "unread", f"no stored state: name it with `{config.muster_name()} recover "
+                            states.problem(card, "unread", f"no stored state: name it with `muster recover "
                                                            f"{card} --state <name>`, or archive the run")
                     continue
                 try:  # once: a run that waited at the change takes its marker file as its wait, before settle: a cut-off move may close it
@@ -359,8 +303,8 @@ def flush(args=None):
                     states.carry(card)
                 except Exception as error:  # noqa: BLE001 - the carry never stops a flush
                     log(f"{card} carry: {error}")
-                try:  # a hand Archive, or the pull request merged or closed on GitHub
-                    states.outside(card, None if config.standalone else board())
+                try:  # the pull request merged or closed on GitHub
+                    states.outside(card)
                 except Exception as error:  # noqa: BLE001 - reading outside changes never stops a flush
                     log(f"{card} outside: {error}")
                 # A shut-in pi or omp role's hook events, first: they are the evidence below, and a closed run's agent
@@ -405,8 +349,7 @@ def flush(args=None):
     from . import release  # lazy: release imports runs
 
     release.tick()  # never raises; in a repo with no rule set it reads local files only
-    if config.standalone:  # no gateway scan runs the requests' housekeeping; after the lock: execute can take a while
-        from . import inbox  # lazy: inbox imports gateway
+    from . import inbox  # lazy: only this needs it
 
-        inbox.sweep()
+    inbox.sweep()  # the requests' housekeeping; after the lock: execute can take a while
     return 0

@@ -138,23 +138,20 @@ def test_lost_reads_only_claude_s_own_line(monkeypatch, screen, kind, said):
     assert pipeline.lost({"pane": "p"}) is False
 
 
-def test_the_flush_command_flushes_again_only_standalone_and_not_with_once(monkeypatch):
+def test_the_flush_command_flushes_again_but_not_with_once(monkeypatch):
     import types
 
-    from muster import config, runs
+    from muster import runs
 
     calls, slept = [], []
     monkeypatch.setattr(runs, "flush", lambda args=None: calls.append(1))
     monkeypatch.setattr(runs.time, "sleep", slept.append)
     monkeypatch.setattr(runs, "AGAIN", 30)
-    monkeypatch.setattr(config, "standalone", True)
     runs.flush_command(types.SimpleNamespace(once=False))
     assert len(calls) == 2 and slept == [30]
     runs.flush_command(types.SimpleNamespace(once=True))
     assert len(calls) == 3
-    monkeypatch.setattr(config, "standalone", False)
-    runs.flush_command(types.SimpleNamespace(once=False))
-    assert len(calls) == 4 and slept == [30]
+    assert slept == [30]
 
 
 def test_a_stop_about_the_work_still_asks_at_once(pipe):

@@ -48,7 +48,7 @@ def when_open(act):
 
 
 def answer_when_open(**fields):
-    """A thread standing in for the gateway: answers the first open request it sees."""
+    """A thread standing in for the person: answers the first open request it sees."""
     return when_open(lambda req: decisions.transition(req["id"], ("open",), "answered", **fields))
 
 
@@ -233,8 +233,7 @@ def test_a_permission_prompt_waits_only_ten_minutes_then_is_denied(tmp_path, cap
     assert req["status"] == "stale" and req["outcome"] == "Expired: denied after 10 min. The builder may ask again."
 
 
-def test_a_subagent_prompt_is_sent_when_the_gateway_is_up(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(decisions, "gateway_up", lambda: True)
+def test_a_subagent_prompt_is_held(tmp_path, capsys):
     thread = answer_when_open(answer={"decision": "allow"})
     bridge.wait(tmp_path, LINK, {**BASH, "agent_id": "a1", "agent_type": "general-purpose"})
     thread.join()
@@ -244,15 +243,7 @@ def test_a_subagent_prompt_is_sent_when_the_gateway_is_up(tmp_path, capsys, monk
     assert req["card"]["why"] == "Claude wants to use Bash (the general-purpose subagent)"
 
 
-def test_a_subagent_prompt_with_the_gateway_down_goes_straight_to_the_pane(tmp_path, capsys, monkeypatch):
-    monkeypatch.setattr(decisions, "gateway_up", lambda: False)
-    assert bridge.wait(tmp_path, LINK, {**BASH, "agent_id": "a1", "agent_type": "Explore"}) == 0
-    assert out(capsys) is None and decisions.for_run_card("t_led") == []
-    assert "gateway down" in core.log_path("bridge").read_text()
-
-
-def test_a_main_agent_prompt_is_held_whatever_the_gateway_state(tmp_path, monkeypatch):
-    monkeypatch.setattr(decisions, "gateway_up", lambda: False)  # the pane can still answer it meanwhile
+def test_a_main_agent_prompt_denied_from_outside_the_pane_ends_denied(tmp_path):
     thread = answer_when_open(answer={"decision": "deny"})
     bridge.wait(tmp_path, LINK, BASH)
     thread.join()
@@ -315,10 +306,10 @@ def test_a_question_answered_in_the_pane_is_done_and_never_presented_again(tmp_p
     rid = asked()["id"]
     decisions.answer_part(rid, 1, ["Yes", [0]], 2, lambda parts: parts)  # one part came by the channel first
     bridge.settle("t_led", used("PostToolUse"))
-    req = decisions.load(rid)  # read from disk: what a restarted gateway sees
+    req = decisions.load(rid)  # read from disk: what another process sees
     assert (req["status"], req["outcome"]) == ("done", "Answered in the pane")
     assert req["partial"] == {"1": ["Yes", [0]]} and "answer" not in req  # nothing invented for question 0
-    assert decisions.open_requests() == []  # a topic reopen re-presents only open requests
+    assert decisions.open_requests() == []
     assert decisions.answer_part(rid, 0, ["Approve", [0]], 2, lambda parts: parts)[1] == "closed"  # an old tap
 
 

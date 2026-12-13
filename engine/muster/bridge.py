@@ -1,20 +1,19 @@
-"""bridge: the pane side of a channel decision.
+"""bridge: the pane side of a decision made outside the pane.
 
 Claude Code runs a PermissionRequest hook in parallel with the pane's own dialog, and takes whichever
-answers first. `wait` records the dialog as a request (muster.decisions), polls until the gateway has
+answers first. `wait` records the dialog as a request (muster.decisions), polls until a person has
 answered it, prints that answer as the hook's decision and closes the request. Printing nothing leaves the
 dialog to decide, so every failure path prints nothing: muster never allows on error. A permission prompt
-nobody answers in PERMISSION_DEADLINE gets an explicit deny (Hermes's own approvals.timeout usually denies first).
+nobody answers in PERMISSION_DEADLINE gets an explicit deny.
 
-How a request ends without a channel answer, all from Claude itself:
+How a request ends without an answer from outside the pane, all from Claude itself:
 - the pane denies a permission prompt (Esc or No), or Claude stops: Claude sends the hook SIGTERM within 0.1 s (seen
   live, 2.1.341). An allow in the pane sends nothing: the dialog's own PostToolUse ends it (settle); so does an answer
   to an AskUserQuestion (2.1.302, #42);
-- the hook dies outright: it stops writing `alive`, and the gateway stales the request after ALIVE_MAX.
+- the hook dies outright: it stops writing `alive`, and the flush stales the request after ALIVE_MAX.
 
 A subagent's prompt (the payload names `agent_id`) differs: Claude shows its dialog only after this hook
-returns (seen live), so the pane cannot answer it while we wait. It is sent only when the gateway is up;
-otherwise the hook returns at once and the dialog shows.
+returns (seen live), so the pane cannot answer it while we wait.
 
 `muster-pin` under the run's directory holds the proposal an AskUserQuestion approval carried (written by
 the PreToolUse hook; consumed here).
@@ -35,7 +34,7 @@ from . import claude, core, decisions
 POLL = 1  # s between looks at the request
 ALIVE_EVERY = 5  # s between `alive` writes
 DEADLINE = 86340  # s a question waits: just inside the hook's 86400 s timeout
-PERMISSION_DEADLINE = 600  # s a permission prompt waits for the channel; then muster denies it
+PERMISSION_DEADLINE = 600  # s a permission prompt waits for an answer; then muster denies it
 ASKED = "AskUserQuestion"
 
 
@@ -77,8 +76,8 @@ def normalize(question):
 
 
 def approval_card(name, tool_input, sub=None, agent="Claude"):
-    """What Hermes's approval card shows: the command (a Bash command as is, any other tool's input as JSON) and
-    why, both as Hermes displays its own (core.display). The card offers Allow once and Deny only: a session rule
+    """What an approval request shows: the command (a Bash command as is, any other tool's input as JSON) and
+    why, both through core.display. The card offers Allow once and Deny only: a session rule
     did not stop the next prompt for the same command (seen live, 2.1.295; Claude's own "don't ask again" did not
     either)."""
     bash = name == "Bash" and isinstance(tool_input, dict) and isinstance(tool_input.get("command"), str)
@@ -98,16 +97,13 @@ TERMINATED = []  # set by SIGTERM: Claude's pane denied the dialog or Claude is 
 
 
 def wait(directory, link, payload, session=None):
-    """Hold the PermissionRequest until the channel answers; print the decision. Always returns 0."""
+    """Hold the PermissionRequest until a person answers; print the decision. Always returns 0."""
     rid = None
     signal.signal(signal.SIGTERM, lambda *_: TERMINATED.append(True))  # checked by poll within POLL s
     try:
         core.prepare_env()
         name, tool_input = payload.get("tool_name"), payload.get("tool_input")
         sub = (payload.get("agent_type") or "worker") if payload.get("agent_id") else None
-        if sub and not decisions.gateway_up():
-            log(f"permission {link.get('card')}: gateway down; the {sub} subagent's dialog is left to the pane")
-            return 0  # its dialog shows only once this hook returns: holding it would hide the prompt
         own = link.get("kind") == "full-access"
         pin = None
         if name == ASKED:
@@ -252,10 +248,10 @@ def settle(run_card, payload, before=None, keep=None, session=None):
     """A `prompt` hook's evidence that the pane ended a dialog the bridge still holds: its request is ended here,
     and the waiting hook, seeing it no longer open, returns printing nothing. Only `open` moves: an `answered` one
     is bridge.deliver's to report. Claude does not SIGTERM the hook when the pane answers an AskUserQuestion
-    (seen live, 2.1.302: #42), so without this the request stays open and every topic reopen asks it again.
+    (seen live, 2.1.302: #42), so without this the request stays open.
 
     - PostToolUse of AskUserQuestion: the run's open requests with these questions are done, "Answered in the
-      pane" (a channel's partial answers stay; none are invented). PostToolUseFailure: stale, "Cancelled in the
+      pane" (partial answers stay; none are invented). PostToolUseFailure: stale, "Cancelled in the
       pane". Only one main-agent dialog is up at a time, so an older copy of the same questions is dead too. A
       subagent's event is ignored: a request records the subagent's type, not which one asked, so two parallel
       workers asking the same questions are indistinguishable; their requests end by delivery or liveness.

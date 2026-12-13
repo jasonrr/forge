@@ -6,7 +6,7 @@ import time
 
 import pytest
 
-from muster import adhoc, core, decisions, events, gateway, progress, runs, states, status
+from muster import adhoc, core, decisions, events, progress, runs, states, status
 from tests.test_blocked_revision import note  # noqa: F401 - fixture
 from tests.test_role_runs import coder, flush_stop, srt  # noqa: F401 - coder, srt: fixtures
 from tests.test_runs import CARD, board, calls, files, fire, run1  # noqa: F401 - board, run1: fixtures
@@ -41,7 +41,7 @@ def blocked(status_=None):
 
 def answer(req, value):
     """What muster decisions answer does for one question."""
-    decisions.answer_part(req["id"], 0, gateway.shape(req, 0, value), 1, lambda parts: gateway.compose(req, parts))
+    decisions.answer_part(req["id"], 0, decisions.shape(req, 0, value), 1, lambda parts: decisions.compose(req, parts))
 
 
 @pytest.fixture

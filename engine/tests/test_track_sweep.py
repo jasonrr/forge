@@ -30,8 +30,9 @@ def pull(number, state="OPEN", **fields):
 
 
 @pytest.fixture
-def home(standalone_home, tmp_path, monkeypatch):
+def home(standalone_home, tmp_path, monkeypatch, board_wire):
     config.load_file()
+    monkeypatch.setattr(core, "kanban", board_wire)  # the board on files: Gh holds none
     monkeypatch.setattr(decisions, "ASK_GITHUB", True)
     return tmp_path
 
@@ -251,10 +252,8 @@ def test_status_asks_github_at_most_once_for_everything(home, monkeypatch):
     assert gh.calls == 2
 
 
-@pytest.mark.parametrize("standalone", [True, False])
-def test_flush_runs_the_track_sweep(standalone_home, monkeypatch, standalone):
+def test_flush_runs_the_track_sweep(standalone_home, monkeypatch):
     config.load_file()
-    monkeypatch.setattr(config, "standalone", standalone)
     seen = []
     monkeypatch.setattr(track, "sweep", lambda: seen.append(1))
     runs.flush()

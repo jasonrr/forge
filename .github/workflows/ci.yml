@@ -38,17 +38,12 @@ jobs:
   engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    env:
-      HERMES_COMMIT: 18ea42187cb1edc6676a11688065743111b26e38 # the Hermes muster is tested with; its tests import Hermes's own modules
     steps:
       - uses: actions/checkout@v5
       - run: |
           git config --global user.name ci
           git config --global user.email ci@example.invalid
           git config --global init.defaultBranch main
-          git init -q "$RUNNER_TEMP/hermes"
-          git -C "$RUNNER_TEMP/hermes" fetch -q --depth 1 https://github.com/NousResearch/hermes-agent.git "$HERMES_COMMIT"
-          git -C "$RUNNER_TEMP/hermes" checkout -q FETCH_HEAD
           pipx install uv
       - name: Install
         working-directory: engine
@@ -59,4 +54,4 @@ jobs:
       - name: Engine suite
         working-directory: engine
         timeout-minutes: 12 # under the job's 15, so a hang ends here, named, after faulthandler has printed its stacks
-        run: HERMES_AGENT_DIR="$RUNNER_TEMP/hermes" uv run --no-sync pytest -q -n auto -o tmp_path_retention_policy=failed -o faulthandler_timeout=600
+        run: uv run --no-sync pytest -q -n auto -o tmp_path_retention_policy=failed -o faulthandler_timeout=600

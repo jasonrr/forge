@@ -14,7 +14,6 @@ from tests.test_runs import (  # noqa: F401 - board, revised, run1: fixtures
     PR,
     block_text,
     board,
-    board_database,
     calls,
     fire,
     review_cards,
@@ -51,8 +50,7 @@ def test_an_agent_still_at_work_is_left_to_its_own_stop(revised):
     assert review_cards(revised) == {}
 
 
-def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends(revised, monkeypatch):
-    board_database(revised, monkeypatch)
+def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_idle_clock_ends(revised):
     revised["agent"], revised["head"] = "idle", "old"  # the head that was sent back
     closed_then_flushed(revised)
     before = len(revised["calls"])
@@ -60,8 +58,7 @@ def test_no_new_commit_reads_neither_the_board_nor_the_pull_request_before_the_i
     assert [c for c in revised["calls"][before:] if c[0] not in ("git", "herdr")] == [] and review_cards(revised) == {}
 
 
-def test_a_run_never_sent_back_is_not_looked_at(board, run1, monkeypatch):
-    board_database(board, monkeypatch)
+def test_a_run_never_sent_back_is_not_looked_at(board, run1):
     board["cards"][CARD], board["prs"], board["agent"] = "done", [PR], "idle"
     stored.put(CARD, "finished")
     closed_then_flushed(board)
@@ -133,8 +130,7 @@ def test_a_secret_in_the_blocked_note_is_redacted(board, coder, monkeypatch):
     assert token not in block_text(board, "t_wait1")
 
 
-def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised, monkeypatch):
-    board_database(revised, monkeypatch)
+def test_once_a_request_carries_the_head_a_flush_reads_neither_the_board_nor_the_pull_request(revised):
     revised["agent"] = "idle"
     closed_then_flushed(revised)  # the review card is made
     decisions.create("build", CARD, head="abc")  # the coordinator's recommendation on the revision
@@ -156,7 +152,7 @@ def test_a_re_review_that_is_refused_logs_why(revised, monkeypatch):
 
 def stopped(board, monkeypatch, typed):
     """The agent of a sent-back run is idle with no new commit, and each flush is past the idle clock."""
-    board["agent"], board["head"], board["cursor"] = "idle", "old", 99  # 99: the gateway acked everything
+    board["agent"], board["head"] = "idle", "old"
     board["prs"] = [{**PR, "headRefOid": "old"}]
     run = runs.load(CARD)
     core.save_json(runs.run_dir(CARD) / "run.json", {**run, "launch": {"path": run["worktree"], "pane": run["pane"]}})
@@ -309,7 +305,7 @@ def test_a_merge_does_not_close_an_unfinished_runs_question(board, run1, monkeyp
 
 def test_a_re_review_leaves_a_blocked_notes_wait_card_open(board, coder, monkeypatch):
     blocked_revision(board, coder, monkeypatch)
-    board["agent"], board["cursor"] = "idle", 99
+    board["agent"] = "idle"
     closed_then_flushed(board)
     assert board["cards"]["t_wait1"] == "blocked" and review_cards(board)["t_wait2"] == "done"
 

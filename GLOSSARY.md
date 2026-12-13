@@ -186,11 +186,11 @@ _Avoid_: host
 What connects forge to one multiplexer: its file under `multiplexers/`, which the skills read, the object that Home's loader core is given, and web Home's file for that multiplexer in `home/`.
 
 **Backend**:
-Where the engine keeps its runs and cards. There are two: the files backend and the Hermes backend.
+Where the engine keeps its runs and cards: the files backend, files under the data dir.
 _Avoid_: store, activity store, ledger
 
 **Board**:
-The Hermes kanban board, on which the Hermes backend keeps its cards. The files backend has none.
+The board of cards the engine writes, one file for each card, in the files backend.
 _Avoid_: board for a backend in general
 
 ### Review

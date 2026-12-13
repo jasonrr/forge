@@ -1,9 +1,6 @@
-import argparse
 import json
 import os
-import sys
 import time
-import types
 
 import pytest
 
@@ -105,17 +102,6 @@ def test_a_builder_pane_cannot_answer(home, capsys, monkeypatch):
     code, _, err = run(capsys, "decisions", "answer", rid, "--choice", "pg")
     assert code == 2 and "pane" in err and decisions.load(rid)["status"] == "open"
     assert run(capsys, "card", "show", "t_x")[0] == 2
-
-
-def test_answer_under_hermes_exits_2_and_records_nothing(home, capsys):
-    rid = question()["id"]
-    config.standalone = False
-    args = argparse.ArgumentParser()
-    cli.setup(args)
-    code = inbox.main(args.parse_args(["decisions", "answer", rid, "--choice", "pg"]))
-    config.standalone = True
-    assert code == 2 and "chat channel" in capsys.readouterr().err
-    assert decisions.load(rid)["status"] == "open"
 
 
 def test_a_bad_id_exits_2(home, capsys):
@@ -283,29 +269,8 @@ def test_card_shows_a_card(home, capsys):
     assert code == 0 and json.loads(out)["task"]["id"] == made["id"]
 
 
-def test_card_under_hermes_is_refused(home, capsys):
-    config.standalone = False
-    args = argparse.ArgumentParser()
-    cli.setup(args)
-    assert inbox.card_cmd(args.parse_args(["card", "show", "t_1"])) == 2
-    assert "hermes kanban" in capsys.readouterr().err
-
-
-@pytest.mark.parametrize("standalone", [True, False])
-def test_display_hides_a_secret_without_hermes(monkeypatch, standalone):
-    monkeypatch.setattr(config, "standalone", standalone)
-    monkeypatch.setitem(sys.modules, "agent.redact", None)
+def test_display_hides_a_secret():
     assert core.display("token ghp_abc123 at postgres://u:hunter2@db") == "token [redacted] at postgres://u:[redacted]@db"
-
-
-def test_display_gives_hermes_the_text_before_hidden_characters_are_made_visible(monkeypatch):
-    given, hermes = [], types.ModuleType("agent.redact")
-    hermes.redact_approval_display = lambda text, force, prose: given.append((text, force, prose)) or "as Hermes shows it"
-    monkeypatch.setitem(sys.modules, "agent", types.ModuleType("agent"))
-    monkeypatch.setitem(sys.modules, "agent.redact", hermes)
-    split = f"hermes{chr(0x200B)}only"  # a key only Hermes knows must reach it unchanged
-    assert core.display(f"token ghp_abc123 {split}", prose=True) == "as Hermes shows it"
-    assert given == [(f"token [redacted] {split}", True, True)]
 
 
 def two_questions():
@@ -418,11 +383,10 @@ def test_sweep_recovers_a_request_whose_answer_command_died(home, monkeypatch):
     assert seen == [rid]
 
 
-def test_flush_sweeps_only_in_standalone(standalone_home, monkeypatch):
+def test_flush_sweeps(standalone_home, monkeypatch):
     def boom():
         raise AssertionError("sweep ran")
     monkeypatch.setattr(inbox, "sweep", boom)
-    assert runs.flush() == 0  # flag off
     config.load_file()
     with pytest.raises(AssertionError):
         runs.flush()
@@ -501,11 +465,11 @@ def test_end_reviews_archives_the_runs_review_cards_but_those_of_one_commit(home
 def test_end_reviews_says_when_the_board_cannot_be_read(monkeypatch):
     import sqlite3
 
-    from muster import cards, hermes_private
+    from muster import cards, files_backend
 
-    def locked(db):
+    def locked(board):
         raise sqlite3.OperationalError("database is locked")
-    monkeypatch.setattr(hermes_private, "task_rows", locked)
+    monkeypatch.setattr(files_backend, "cards", locked)
     with pytest.raises(core.CommandError, match="database is locked"):
         cards.end_reviews("t_1")
 

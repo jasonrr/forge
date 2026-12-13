@@ -15,8 +15,8 @@ import muster.cleanup as cleanup
 import muster.config as config
 import muster.core as core
 import muster.decisions as decisions
-import muster.gateway as gateway
 import muster.inbox as inbox
+import muster.progress as progress
 import muster.runs as runs
 import muster.states as states
 import muster.track as track
@@ -73,7 +73,7 @@ class World:
         self.shells = {}  # pane -> its shell's pid
         self.extra_ps = []  # more (pid, ppid, command) rows for ps
         self.dead = set()  # panes whose shell ps does not list
-        self.cards, self.keys, self.blocks, self.subscribed, self.run_cards = {}, {}, {}, [], []
+        self.cards, self.keys, self.blocks = {}, {}, {}
         self.fail_on = set()  # argv prefix tuples that raise CommandError
         self.calls = []
         self.pane_reads = 0
@@ -214,7 +214,7 @@ class World:
             verb = argv[4]
             if verb == "create":
                 key = argv[argv.index("--idempotency-key") + 1]
-                kind = "t_act" if key.startswith("muster-activate:") else "t_warn"  # overdue_cards reads t_warn only
+                kind = "t_act" if key.startswith("muster-activate:") else "t_warn"  # warning_cards reads t_warn only
                 card = self.keys.setdefault(key, f"{kind}{len(self.keys) + 1}")
                 self.cards.setdefault(card, {"status": "ready", "body": argv[argv.index("--body") + 1],
                                              "title": argv[-1]})
@@ -250,8 +250,6 @@ def main(argv):
 def world(tmp_path, monkeypatch):
     w = World(tmp_path)
     monkeypatch.setattr(core, "run", w.run)
-    monkeypatch.setattr(core, "subscribe", lambda card, run_card=None: (w.subscribed.append(card),
-                                                                      w.run_cards.append(run_card)))
     t = [BASE]
     w.t = t
     monkeypatch.setattr(cleanup, "clock", lambda: t[0])
@@ -481,9 +479,9 @@ def test_unsaved_unfinished_work_is_kept_and_warns_the_human_once(world, dirty, 
     tick(world, 5)  # minute 30
     assert removes(world) == []
     [(card, data)] = world.cards.items()
-    assert data["status"] == "blocked" and world.subscribed == [card] and world.run_cards == ["t_1"]  # its run's topic
+    assert data["status"] == "blocked"
     assert reason in data["reason"] and data["reason"].endswith("\nHerdr workspace: wR.")
-    assert "- Archive the run (`hermes muster archive t_1`): cleanup then backs up the unsaved work" in data["reason"]
+    assert "- Archive the run (`muster archive t_1`): cleanup then backs up the unsaved work" in data["reason"]
     assert "Nothing is removed." in data["reason"]  # committing and pushing unfinished work removes nothing
     assert "muster/15" in data["body"] and "muster/15" not in data["reason"]  # provenance stays on the card
     assert "Decision for the human" in data["body"] and world.path in data["body"]
@@ -545,7 +543,7 @@ def cleanup_requests():
 def tap(rid, label):
     """What `muster decisions answer <rid> --choice <label>` does to a cleanup request: the answer, then the act."""
     req = decisions.load(rid)
-    decisions.answer_part(rid, 0, gateway.shape(req, 0, label), 1, lambda parts: gateway.compose(req, parts))
+    decisions.answer_part(rid, 0, decisions.shape(req, 0, label), 1, lambda parts: decisions.compose(req, parts))
     return cleanup.answered(rid)
 
 
@@ -852,30 +850,36 @@ def test_a_failed_warning_is_retried_and_pages_once(world):
     assert sum(world.blocks.values()) == 1
 
 
-def unread(card, run_card=None):
-    raise core.LaunchError("the notify+wake subscription did not read back")
+def failing(fault):
+    """core.kanban with a block that fails: `fault` raises."""
+    real = core.kanban
+    return lambda verb, *args, **kwargs: fault() if verb == "block" else real(verb, *args, **kwargs)
 
 
-def test_a_warning_whose_subscription_does_not_read_back_is_retried(world, monkeypatch, capsys):
+def unread():
+    raise core.LaunchError("the block did not read back")
+
+
+def test_a_warning_whose_block_does_not_read_back_is_retried(world, monkeypatch, capsys):
     """Issue #249: the LaunchError left run_once, so later workspaces were skipped and no state was saved."""
     world.status = "UU a.py\n"
     window(world, 5)
-    subscribe = core.subscribe
+    kanban = core.kanban
 
-    monkeypatch.setattr(core, "subscribe", unread)
+    monkeypatch.setattr(core, "kanban", failing(unread))
     assert tick(world, 5) == 1
-    assert "warning failed: the notify+wake subscription did not read back" in capsys.readouterr().out
+    assert "warning failed: the block did not read back" in capsys.readouterr().out
     assert quiet_state()[world.path]["seen"] == world.t[0]  # the pass went on to save its state
     assert not world.blocks
-    monkeypatch.setattr(core, "subscribe", subscribe)
+    monkeypatch.setattr(core, "kanban", kanban)
     assert tick(world, 5) == 0
     assert sum(world.blocks.values()) == 1
 
 
-def test_a_warning_whose_subscription_failed_is_archived_once_its_state_changes(world, monkeypatch):
+def test_a_warning_whose_block_failed_is_archived_once_its_state_changes(world, monkeypatch):
     """Issue #274: its card was not kept, so it stayed on the board as ready for good."""
     world.status = "UU a.py\n"
-    monkeypatch.setattr(core, "subscribe", unread)
+    monkeypatch.setattr(core, "kanban", failing(unread))
     window(world)
     [card] = world.cards
     assert world.cards[card]["status"] == "ready"
@@ -884,7 +888,7 @@ def test_a_warning_whose_subscription_failed_is_archived_once_its_state_changes(
     assert world.cards[card]["status"] == "archived"
 
 
-def dies(card, run_card=None):
+def dies():
     raise KeyboardInterrupt
 
 
@@ -896,14 +900,14 @@ def test_a_warning_whose_post_crashed_is_archived_once_its_state_changes(world, 
     """Issue #301: `warned` was saved only at the end of the pass, so a crash lost the only way to find the card."""
     world.status = "UU a.py\n"
     window(world, 5)  # 5 more passes, 25 minutes: the next pass reaches the 30 quiet minutes and posts the warning
-    clocks, subscribe = quiet_state(), core.subscribe
-    monkeypatch.setattr(core, "subscribe", dies)
+    clocks, kanban = quiet_state(), core.kanban
+    monkeypatch.setattr(core, "kanban", failing(dies))
     with pytest.raises(KeyboardInterrupt):
         tick(world, 5)
     [card] = world.cards
     assert world.cards[card]["status"] == "ready"
     assert saved_warnings()[world.path]["unsent"] is True and quiet_state() == clocks  # the quiet clocks are kept
-    monkeypatch.setattr(core, "subscribe", subscribe)
+    monkeypatch.setattr(core, "kanban", kanban)
     world.status = ""
     tick(world, 5)
     assert world.cards[card]["status"] == "archived" and list(world.cards) == [card] and saved_warnings() == {}
@@ -911,11 +915,11 @@ def test_a_warning_whose_post_crashed_is_archived_once_its_state_changes(world, 
 
 def test_a_warning_whose_post_crashed_is_sent_by_the_next_pass(world, monkeypatch):
     world.status = "UU a.py\n"
-    subscribe = core.subscribe
-    monkeypatch.setattr(core, "subscribe", dies)
+    kanban = core.kanban
+    monkeypatch.setattr(core, "kanban", failing(dies))
     with pytest.raises(KeyboardInterrupt):
         window(world)
-    monkeypatch.setattr(core, "subscribe", subscribe)
+    monkeypatch.setattr(core, "kanban", kanban)
     tick(world, 5)
     tick(world, 5)
     [card] = world.cards
@@ -923,18 +927,18 @@ def test_a_warning_whose_post_crashed_is_sent_by_the_next_pass(world, monkeypatc
 
 
 def warned_folder(world, monkeypatch, fault=None):
-    """A worktree with a real folder, and its warning card. `fault`: how the card's subscription fails."""
+    """A worktree with a real folder, and its warning card. `fault`: how the card's block fails."""
     Path(world.path).mkdir()
     world.status = "UU a.py\n"
-    subscribe = core.subscribe
+    kanban = core.kanban
     if fault:
-        monkeypatch.setattr(core, "subscribe", fault)
+        monkeypatch.setattr(core, "kanban", failing(fault))
     if fault is dies:
         with pytest.raises(KeyboardInterrupt):
             window(world)
     else:
         window(world)
-    monkeypatch.setattr(core, "subscribe", subscribe)
+    monkeypatch.setattr(core, "kanban", kanban)
     [card] = world.cards
     return card
 
@@ -953,22 +957,6 @@ def test_a_warning_ends_when_its_worktree_is_removed_by_hand(world, monkeypatch,
     assert world.cards[card]["status"] == "archived" and list(world.cards) == [card] and saved_warnings() == {}
     # its request ends with it; a post that failed before the request made none
     assert [(r["status"], r["outcome"]) for r in cleanup_requests()] == ([("stale", cleanup.GONE)] if fault is None else [])
-
-
-def test_an_overdue_warning_ends_when_its_worktree_is_removed_by_hand(world, monkeypatch):
-    resolvable(world)
-    Path(world.path).mkdir()
-    world.agent_status["wR:p2"] = "working"
-    assert main([]) == 0
-    subscribe = core.subscribe
-    monkeypatch.setattr(core, "subscribe", dies)
-    with pytest.raises(KeyboardInterrupt):
-        tick(world, 60 * 25)
-    monkeypatch.setattr(core, "subscribe", subscribe)
-    [card] = overdue_cards(world)
-    remove_by_hand(world)
-    tick(world, 5)
-    assert world.cards[card]["status"] == "archived" and list(overdue_cards(world)) == [card]
 
 
 def test_a_failed_worktree_list_keeps_the_warning_of_a_folder_that_is_there(world, monkeypatch):
@@ -1012,16 +1000,15 @@ def test_a_warning_stays_while_its_worktree_cannot_be_read(world, monkeypatch):
     assert world.cards[card]["status"] == "blocked" and saved_warnings() == before
 
 
-def test_a_locked_worktree_whose_folder_is_gone_keeps_its_overdue_warning(world):
+def test_a_locked_worktree_whose_folder_is_gone_keeps_its_warning(world):
     """git still lists it, so cleanup still visits it: its card asks the human to unlock it."""
-    resolvable(world)
+    world.status = "UU a.py\n"
+    window(world)
+    [card] = world.cards
     world.locked = "held"
-    assert main([]) == 0
-    tick(world, 60 * 25)
-    [card] = overdue_cards(world)
     tick(world, 5)
     assert not Path(world.path).exists()
-    assert world.cards[card]["status"] == "blocked" and list(overdue_cards(world)) == [card]
+    assert world.cards[card]["status"] == "blocked" and list(world.cards) == [card]
 
 
 @pytest.mark.parametrize("verb", ["show", "archive"])
@@ -1602,19 +1589,6 @@ def test_the_head_repository_compares_case_insensitively(world):
     assert len(removes(world)) == 1
 
 
-# run topics (#24): a removal is the run's end, so its topic closes --------------------------------
-
-def test_removing_a_runs_worktree_closes_its_topic_and_a_dry_run_does_not(world):
-    from muster import conversation
-    as_run(world)
-    conversation.update("t_run1", state="open", thread_id="41")
-    window(world, argv=["--dry-run"])
-    assert conversation.load("t_run1")["state"] == "open"
-    window(world)
-    assert len(removes(world)) == 1 and conversation.load("t_run1")["state"] == "closing"
-
-
-
 # gone (#34): a run that ended without a merge -------------------------------------------------------------------
 
 def closed_unmerged(world, state):
@@ -1623,13 +1597,10 @@ def closed_unmerged(world, state):
     standing(world, state)
 
 
-def test_an_archived_run_whose_pr_closed_unmerged_is_removed_and_its_topic_finished(world):
-    from muster import conversation
+def test_an_archived_run_whose_pr_closed_unmerged_is_removed(world):
     closed_unmerged(world, "gone")
-    conversation.update("t_1", state="open", thread_id="41")
     window(world)
     assert removes(world) == [["herdr", "worktree", "remove", "--workspace", "wR"]]
-    assert conversation.load("t_1")["state"] == "closing"
     assert not any("--force" in c for c in world.calls)
 
 
@@ -1706,15 +1677,14 @@ def test_an_archived_run_with_work_it_cannot_preserve_warns_and_is_never_removed
     assert [c["title"] for k, c in world.cards.items() if k != "t_1"] == ["Workspace kept · unsaved work in r"]
     [warning] = [c["reason"] for k, c in world.cards.items() if k != "t_1"]
     assert "Resolve that in the workspace" in warning and "Commit and push" not in warning
-    assert "its pull request merged, or the run archived with `hermes muster archive t_1`" in warning
+    assert "its pull request merged, or the run archived with `muster archive t_1`" in warning
     assert [r["choices"] for r in cleanup_requests()] == [[["Keep it"]]]  # nothing to back up: only Keep it
 
 
 # vanished (#33): a done run whose worktree is already gone, removed by anyone, is retired too -------------------
 
-def vanished(world, adhoc=False, state="open"):
-    """#480's shape: a finished run, no pull request, the checkout gone from herdr and disk, its topic still open."""
-    from muster import conversation
+def vanished(world, adhoc=False):
+    """#480's shape: a finished run, no pull request, the checkout gone from herdr and disk."""
     run_card = "t_1"
     if adhoc:
         as_run(world)
@@ -1722,14 +1692,12 @@ def vanished(world, adhoc=False, state="open"):
     world.removed, world.pulls = True, []
     standing(world, "finished", run_card)
     world.cards[run_card] = {"status": "done", "comments": []}
-    if state is not None:  # None: no chat channel, so the run has no conversation reference at all
-        conversation.update(run_card, state=state, chat_id="c", thread_id="624", cards=[])
     return run_card
 
 
-@pytest.mark.parametrize("adhoc,state", [(False, "open"), (False, "closed"), (True, "open"), (False, None), (True, None)])
-def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc, state):
-    run_card = vanished(world, adhoc, state)
+@pytest.mark.parametrize("adhoc", [False, True])
+def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc):
+    run_card = vanished(world, adhoc)
     assert main([]) == 0
     assert world.cards[run_card]["status"] == "archived" and removes(world) == []
     [comment] = world.cards[run_card]["comments"]
@@ -1737,8 +1705,8 @@ def test_a_done_run_whose_worktree_is_gone_is_retired_once(world, adhoc, state):
     assert tick(world, 5) == 0 and len(world.cards[run_card]["comments"]) == 1
 
 
-def test_a_never_launched_run_with_no_reference_is_kept_silently(world, capsys):
-    run_card = vanished(world, False, None)
+def test_a_never_launched_run_is_kept_silently(world, capsys):
+    run_card = vanished(world)
     world.card["workspace"] = None
     world._write_card()
     assert main([]) == 0
@@ -1747,9 +1715,8 @@ def test_a_never_launched_run_with_no_reference_is_kept_silently(world, capsys):
 
 @pytest.mark.parametrize("adhoc", [False, True])
 @pytest.mark.parametrize("archived", [False, True])
-@pytest.mark.parametrize("state", [None, "open", "closed"])
-def test_settle_stops_probing_historical_runs(world, adhoc, archived, state):
-    run_card = vanished(world, adhoc, state)
+def test_settle_stops_probing_historical_runs(world, adhoc, archived):
+    run_card = vanished(world, adhoc)
     if archived:
         stored.put(run_card, "gone")  # an older run, or archived by the human
     assert cleanup.settle(False) is False
@@ -1762,7 +1729,7 @@ def test_settle_stops_probing_historical_runs(world, adhoc, archived, state):
 
 @pytest.mark.parametrize("adhoc", [False, True])
 def test_settle_dry_run_does_not_mark_an_archived_run(world, adhoc):
-    run_card = vanished(world, adhoc, None)
+    run_card = vanished(world, adhoc)
     stored.put(run_card, "gone")
     assert cleanup.settle(True) is False
     assert cleanup.retirement_complete(run_card) is False
@@ -1770,7 +1737,7 @@ def test_settle_dry_run_does_not_mark_an_archived_run(world, adhoc):
 
 @pytest.mark.parametrize("adhoc", [False, True])
 def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
-    run_card = vanished(world, adhoc, None)
+    run_card = vanished(world, adhoc)
     world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
     assert cleanup.settle(False) is True
     assert world.cards[run_card]["status"] == "done"
@@ -1782,7 +1749,7 @@ def test_settle_retries_retirement_until_archive_succeeds(world, adhoc):
 
 def test_a_failed_archive_of_a_run_with_a_stored_state_is_not_recorded_archived(world):
     from muster import states
-    run_card = vanished(world, True, None)
+    run_card = vanished(world, True)
     states.write_state(run_card, name="finished", since=0, count=0, next=None)
     world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "archive")}
     assert cleanup.settle(False) is True
@@ -1800,10 +1767,8 @@ def test_a_dry_run_retires_no_vanished_run(world, capsys):
 
 
 @pytest.mark.parametrize("case", ["blocked", "ready", "missing", "listed", "on-disk", "list-fails", "open-pr",
-                                  "pulls-not-json", "decision", "outbox", "locked", "no-record", "never-launched",
-                                  "fallback", "deleted"])
+                                  "pulls-not-json", "decision", "outbox", "locked", "no-record", "never-launched"])
 def test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence(world, case):
-    from muster import conversation
     vanished(world)
     if case == "blocked":
         stored.put("t_1", "launch-failed")
@@ -1833,8 +1798,6 @@ def test_a_vanished_run_is_kept_on_any_owner_or_unknown_evidence(world, case):
     elif case == "never-launched":  # a launch that failed before it made the worktree
         world.card["workspace"] = None
         world._write_card()
-    elif case in ("fallback", "deleted"):
-        conversation.update("t_1", state=case)
     if case == "locked":
         with steps.elsewhere(runs.run_dir("t_1")):
             code = main([])
@@ -1868,33 +1831,19 @@ def test_a_run_that_changes_before_the_lock_is_checked_again_under_it(world, mon
     assert world.cards["t_1"] == {"status": "done", "comments": []} and not runs.load("t_1").get("retired")
 
 
-# resolved work (lifecycles): the topic closes on the merge, whatever keeps the worktree ---------------------------
+# resolved work (lifecycles): the merge is recorded, whatever keeps the worktree -------------------------------------
 
-def resolvable(world, state="open"):
-    """Run t_1, finished, its PR merged, its worktree still checked out, its topic in `state`."""
-    from muster import conversation
-    without_topic(world, reviewed=None)
-    conversation.update("t_1", state=state, chat_id="c", thread_id="790", cards=[])
-
-
-def without_topic(world, reviewed=16):
-    """resolvable()'s run with no conversation reference: topics off, as always in standalone (#501). Its `review`
-    activity record names PR #`reviewed`, as a verified completion writes it (None: no record)."""
-    from muster import progress
+def resolvable(world, reviewed=16):
+    """Run t_1, finished, its PR merged, its worktree still checked out. Its `review` activity record names
+    PR #`reviewed`, as a verified completion writes it."""
     standing(world, "finished")
     world.cards["t_1"] = {"status": "done", "comments": []}
-    if reviewed is not None:
-        progress.activity("t_1").mkdir(parents=True, exist_ok=True)
-        (progress.activity("t_1") / "review").write_text(f"https://github.com/{REPO}/pull/{reviewed}")
-
-
-def topic(run_card="t_1"):
-    from muster import conversation
-    return conversation.load(run_card)
+    progress.activity("t_1").mkdir(parents=True, exist_ok=True)
+    (progress.activity("t_1") / "review").write_text(f"https://github.com/{REPO}/pull/{reviewed}")
 
 
 @pytest.mark.parametrize("blocker", ["unpreservable", "agent-working", "child", "ownership", "reused-id"])
-def test_resolved_work_closes_its_topic_and_keeps_a_blocked_worktree(world, blocker):
+def test_resolved_work_is_recorded_and_keeps_a_blocked_worktree(world, blocker):
     resolvable(world)
     if blocker == "unpreservable":
         world.status = "UU a.py\n"
@@ -1908,41 +1857,30 @@ def test_resolved_work_closes_its_topic_and_keeps_a_blocked_worktree(world, bloc
     elif blocker == "reused-id":  # herdr gave the run's workspace id to another workspace
         world.workspace = "wR2"
     assert main([]) == 0
-    ref = topic()
-    assert ref["state"] == "closing" and ref["resolved_at"] == BASE and removes(world) == []
+    assert progress.resolved_at("t_1") == BASE and removes(world) == []
     window(world)
-    assert removes(world) == [] and topic()["state"] == "closing"
+    assert removes(world) == [] and progress.resolved_at("t_1") == BASE
 
 
-def test_an_open_pull_request_is_still_in_review_and_keeps_the_topic_open(world):
+def test_an_open_pull_request_is_still_in_review_and_does_not_resolve(world):
     resolvable(world)
     world.pulls = [dict(world._pr(), state="open", merged_at=None)]
     window(world)
-    assert topic()["state"] == "open" and "resolved_at" not in topic()
+    assert progress.resolved_at("t_1") is None
 
 
-def test_an_older_open_pull_request_keeps_the_topic_open_though_the_newest_merged(world):
+def test_an_older_open_pull_request_does_not_resolve_though_the_newest_merged(world):
     resolvable(world)
     world.pulls.insert(0, dict(world._pr(number=9), state="open", merged_at=None))
     assert main([]) == 0
-    assert topic()["state"] == "open" and "resolved_at" not in topic()
+    assert progress.resolved_at("t_1") is None
 
 
 def test_a_newer_pull_request_closed_unmerged_does_not_resolve(world):
     resolvable(world)
     world.pulls.append(dict(world._pr(number=20), state="closed", merged_at=None))
     assert main([]) == 0
-    assert topic()["state"] == "open"
-
-
-@pytest.mark.parametrize("state", ["launching", "launch-failed", "gone"])
-def test_only_an_ended_run_resolves_here(world, state):
-    resolvable(world)
-    stored.put("t_1", state)
-    if state == "launch-failed":
-        stored.block("t_1", "capability", "the launch failed")
-    assert main([]) == 0
-    assert topic()["state"] == "open" and "resolved_at" not in topic()
+    assert progress.resolved_at("t_1") is None
 
 
 def test_resolving_ends_the_saved_approvals_but_not_the_agents_question(world):
@@ -1961,9 +1899,8 @@ def activate_cards(world):
 
 
 def warned(world):
-    """(where each cleanup card was subscribed, its blocks): resolving also opens an Activate card, asserted apart."""
-    return ([run_card for card, run_card in zip(world.subscribed, world.run_cards) if not card.startswith("t_act")],
-            {card: n for card, n in world.blocks.items() if not card.startswith("t_act")})
+    """The blocks of each cleanup card: resolving also opens an Activate card, asserted apart."""
+    return {card: n for card, n in world.blocks.items() if not card.startswith("t_act")}
 
 
 def test_a_merge_outside_the_button_gets_the_reviewed_handoff_read_before_its_request_ends(world):
@@ -1975,7 +1912,7 @@ def test_a_merge_outside_the_button_gets_the_reviewed_handoff_read_before_its_re
     assert world.keys[f"muster-activate:t_1:{world.head_sha}"] == card and rec["status"] == "blocked"
     assert rec["reason"] == (f"Merged; activation not verified.\nhttps://github.com/{REPO}/pull/16\n"
                              "Merge triggers: nothing.\nSteps: restart.")
-    assert decisions.load(rid)["status"] == "stale" and topic()["resolved_at"] == BASE
+    assert decisions.load(rid)["status"] == "stale" and progress.resolved_at("t_1") == BASE
 
 
 @pytest.mark.parametrize("head", ["f" * 40, None])
@@ -1990,7 +1927,7 @@ def test_an_unreviewed_merge_says_activation_unknown_never_nothing_to_activate(w
 
 def test_repeated_passes_and_a_merge_tap_first_leave_one_card_blocked_once(world):
     resolvable(world)
-    decisions.handoff("t_1", REPO, 16, world.head_sha)  # the Merge tap's, in the gateway
+    decisions.handoff("t_1", REPO, 16, world.head_sha)  # the Merge tap's
     assert main([]) == 0 and main([]) == 0 and tick(world, 5) == 0
     [card] = activate_cards(world)
     assert world.blocks[card] == 1
@@ -2005,15 +1942,9 @@ def test_a_failed_handoff_keeps_the_run_unresolved_for_the_next_pass(world, caps
     resolvable(world)
     world.fail_on = {("hermes", "kanban", "--board", config.settings["board"], "create")}
     assert main([]) == 1
-    assert "resolved_at" not in topic() and "activation handoff failed" in capsys.readouterr().out
+    assert progress.resolved_at("t_1") is None and "activation handoff failed" in capsys.readouterr().out
     world.fail_on = set()
-    assert main([]) == 0 and topic()["resolved_at"] == BASE and len(activate_cards(world)) == 1
-
-
-def test_a_human_closed_topic_is_marked_resolved_and_stays_closed(world):
-    resolvable(world, state="closed")
-    assert main([]) == 0
-    assert topic()["state"] == "closed" and topic()["resolved_at"] == BASE
+    assert main([]) == 0 and progress.resolved_at("t_1") == BASE and len(activate_cards(world)) == 1
 
 
 def test_resolving_is_idempotent_and_a_dry_run_changes_nothing(world, capsys):
@@ -2021,133 +1952,66 @@ def test_resolving_is_idempotent_and_a_dry_run_changes_nothing(world, capsys):
     rid = decisions.create("build", "t_1")["id"]
     stored.put("t_1", "recommended")  # its build request is open
     assert main(["--dry-run"]) == 0
-    assert topic()["state"] == "open" and decisions.load(rid)["status"] == "open"
+    assert progress.resolved_at("t_1") is None and decisions.load(rid)["status"] == "open"
     assert "would resolve: PR #16 merged" in capsys.readouterr().out
     stored.put("t_1", "finished")  # the next pass ends the request
     assert main([]) == 0 and tick(world, 5) == 0
-    assert topic()["resolved_at"] == BASE  # the first pass's time stays
+    assert progress.resolved_at("t_1") == BASE  # the first pass's time stays
 
 
-def test_a_resolved_runs_unsaved_work_warning_goes_to_the_main_chat(world):
+def test_a_resolved_run_with_unsaved_work_is_warned_about_once(world):
     resolvable(world)
     world.status = "UU a.py\n"
     window(world)
-    assert world.subscribed and warned(world)[0] == [None]
+    tick(world, 5)
+    assert list(warned(world).values()) == [1]
 
 
-def test_a_merged_run_whose_worktree_is_gone_closes_then_retires(world):
-    vanished(world)
-    world.pulls = [world._pr()]
-    assert main([]) == 0
-    assert topic()["state"] == "closing" and world.cards["t_1"]["status"] == "done"
-    from muster import conversation
-    conversation.swap("t_1", ("closing",), state="closed")  # the gateway confirmed the close
-    assert tick(world, 5) == 0
-    assert world.cards["t_1"]["status"] == "archived"
+def test_a_merged_run_whose_worktree_is_gone_resolves_and_retires(world):
+    resolvable(world)
+    world.removed = True
+    assert main([]) == 0 and tick(world, 5) == 0
+    assert progress.resolved_at("t_1") == BASE and world.cards["t_1"]["status"] == "archived"
 
 
 def test_two_runs_resolve_independently(world):
     resolvable(world)
-    from muster import conversation
-    conversation.update("t_2", state="open", chat_id="c", thread_id="791", cards=[])
+    stored.make("t_2", world.card, "working")
+    progress.activity("t_2").mkdir(parents=True)
+    (progress.activity("t_2") / "review").write_text(f"https://github.com/{REPO}/pull/16")
     world.cards["t_2"] = {"status": "ready", "comments": []}  # still running
     assert main([]) == 0
-    assert topic()["state"] == "closing" and topic("t_2")["state"] == "open"
+    assert progress.resolved_at("t_1") == BASE and progress.resolved_at("t_2") is None
 
 
-# cleanup overdue: a resolved run's worktree kept a day later gets one card per blocker -------------------------
-
-def overdue_cards(world):
+def warning_cards(world):
     return {k: v for k, v in world.cards.items() if k.startswith("t_warn")}
 
 
-def test_a_blocked_worktree_is_escalated_once_a_day_after_resolution(world):
+def test_a_kept_worktree_gets_no_second_warning_a_day_after_its_work_resolved(world):
     resolvable(world)
     world.agent_status["wR:p2"] = "working"
-    assert main([]) == 0
-    tick(world, 60 * 23)
-    assert overdue_cards(world) == {}
-    tick(world, 61)
-    [(card, rec)] = overdue_cards(world).items()
-    assert "Cleanup overdue" in rec["body"] and "pane wR:p2: claude is working" in rec["body"]
-    assert "run card t_1" in rec["body"] and world.path in rec["body"] and warned(world) == ([None], {card: 1})
-    for _ in range(5):
-        tick(world, 5)
-    assert list(overdue_cards(world)) == [card] and warned(world)[1] == {card: 1}  # deduplicated
-    assert topic()["state"] == "closing"  # never reopened
-    [req] = cleanup_requests()
-    assert req["questions"][0]["header"] == "Work finished · workspace kept in r" and req["choices"] == [["Keep it"]]
-
-
-def test_an_overdue_card_whose_subscription_failed_is_tried_again_not_replaced(world, monkeypatch):
-    resolvable(world)
-    world.agent_status["wR:p2"] = "working"
-    assert main([]) == 0
-    subscribe = core.subscribe
-    monkeypatch.setattr(core, "subscribe", unread)
-    assert tick(world, 60 * 25) == 1
-    [card] = overdue_cards(world)
-    monkeypatch.setattr(core, "subscribe", subscribe)
-    assert tick(world, 5) == 0
-    assert list(overdue_cards(world)) == [card] and world.cards[card]["status"] == "blocked"
-
-
-def test_a_new_blocker_replaces_the_overdue_card_and_a_cleared_one_archives_it(world):
-    resolvable(world)
-    world.agent_status["wR:p2"] = "working"
-    assert main([]) == 0
+    assert main([]) == 0 and progress.resolved_at("t_1") == BASE
     tick(world, 60 * 25)
-    [first] = overdue_cards(world)
     world.agent_status["wR:p2"] = "idle"
-    world.extra_ps = [(77, world._shell("wR:p1"), "python serve.py")]
-    tick(world, 5)
-    assert world.cards[first]["status"] == "archived" and len(overdue_cards(world)) == 2
-    second = max(overdue_cards(world))
-    world.extra_ps = []
-    tick(world, 5)
-    assert world.cards[second]["status"] == "archived"
+    world.pulls[0]["base"]["ref"] = "other"  # a merge gate: it keeps the worktree too
+    window(world)
+    assert removes(world) == [] and warning_cards(world) == {} and cleanup_requests() == []
 
 
-def test_an_unresolved_runs_blocker_is_never_escalated_and_a_dry_run_warns_nobody(world, capsys):
+def test_an_overdue_entry_of_an_older_muster_stays_until_its_gate_clears(world):
     resolvable(world)
-    world.agent_status["wR:p2"] = "working"
-    world.pulls = [dict(world._pr(), state="open", merged_at=None)]
-    assert main([]) == 0
-    tick(world, 60 * 48)
-    assert overdue_cards(world) == {}
-    world.pulls = [world._pr()]
-    assert main([]) == 0  # resolved now
-    world.t[0] += 86400 + 60
-    assert main(["--dry-run"]) == 0
-    assert overdue_cards(world) == {} and "would warn the human" in capsys.readouterr().out
-    assert cleanup_requests() == []
-
-
-def test_an_overdue_card_for_a_merge_gate_stays_until_the_gate_clears(world):
-    resolvable(world)
-    world.pulls[0]["base"]["ref"] = "other"  # a gate, not a NotReady: "PR #16 is not merged from ... into main"
-    assert main([]) == 0
-    tick(world, 60 * 25)
-    window(world)  # the gate shows only once the quiet window has passed
-    [card] = overdue_cards(world)
-    for _ in range(4):
-        tick(world, 5)
-    assert world.cards[card]["status"] == "blocked" and list(overdue_cards(world)) == [card]
+    world.pulls[0]["base"]["ref"] = "other"
+    world.cards["t_warn9"] = {"status": "blocked", "comments": []}
+    cleanup.state_path().parent.mkdir(parents=True, exist_ok=True)
+    entry = {"sig": "s", "card": "t_warn9", "overdue": True}
+    cleanup.state_path().write_text(json.dumps({"warned": {world.path: entry}}))
+    window(world)
+    tick(world, 5)
+    assert saved_warnings() == {world.path: entry} and world.cards["t_warn9"]["status"] == "blocked"
     world.pulls[0]["base"]["ref"] = "main"
     tick(world, 5)
-    assert world.cards[card]["status"] == "archived"
-
-
-def test_a_resolved_runs_topic_reopened_by_a_request_closes_again_but_a_human_resume_stays(world):
-    from muster import conversation
-    resolvable(world)
-    assert main([]) == 0
-    conversation.update("t_1", state="open")  # reopened for a late request, or remade
-    tick(world, 5)
-    assert topic()["state"] == "closing"
-    conversation.update("t_1", state="open", resumed=True)  # the human reopened it
-    tick(world, 5)
-    assert topic()["state"] == "open"
+    assert saved_warnings() == {} and world.cards["t_warn9"]["status"] == "archived"
 
 
 # preserved removal: finished work kept only by unsaved state is backed up, verified, then removed ------------------
@@ -2443,7 +2307,7 @@ def test_a_run_worktree_follows_its_records_multiplexer(world, monkeypatch, caps
     assert removes(world) == []
 
 
-def test_a_run_whose_release_is_not_settled_keeps_its_card_and_topic(world, monkeypatch):
+def test_a_run_whose_release_is_not_settled_keeps_its_card_and_stays_unresolved(world, monkeypatch):
     from muster import release
     resolvable(world)
     handed = []
@@ -2452,39 +2316,35 @@ def test_a_run_whose_release_is_not_settled_keeps_its_card_and_topic(world, monk
     with pytest.raises(cleanup.NotReady, match="its release is not settled"):
         cleanup.owner_free("t_1")
     assert cleanup.resolve(False) is False
-    assert handed and "resolved_at" not in topic()
+    assert handed and progress.resolved_at("t_1") is None
 
 
-def test_a_merged_run_its_release_pass_has_not_enrolled_keeps_its_topic(world, monkeypatch):
+def test_a_merged_run_its_release_pass_has_not_enrolled_stays_unresolved(world, monkeypatch):
     from muster import release
     resolvable(world)
     monkeypatch.setattr(release, "awaited", lambda run_card, repo: True)
     monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
     assert cleanup.resolve(False) is False
-    assert "resolved_at" not in topic()
+    assert progress.resolved_at("t_1") is None
 
 
-# #501: a run with no conversation file resolves too ---------------------------------------------------------------
+# #501: the merge is recorded in the activity folder ------------------------------------------------------------------
 
 def merge_seen(run_card="t_1"):
     """What the run's status message says: progress.state, as status.entry calls it."""
-    from muster import conversation, progress
-    return progress.state(run_card, BASE, [], conversation.load(run_card), False)
+    return progress.state(run_card, BASE, [], False)
 
 
-@pytest.mark.parametrize("with_topic", [True, False])
-def test_a_merged_done_run_reads_finished_with_or_without_a_conversation_file(world, with_topic):
-    from muster import conversation, progress
-    (resolvable if with_topic else without_topic)(world)
+def test_a_merged_done_run_reads_finished(world):
+    resolvable(world)
     assert cleanup.resolve(False) is False
     key, text, final = merge_seen()
     assert key == "finished" and final is True and "merged" in text  # the words after "merged" follow the activation
-    assert progress.resolved_at("t_1", conversation.load("t_1")) == BASE
-    assert (conversation.load("t_1") is None) is (not with_topic)  # no conversation file is made
+    assert progress.resolved_at("t_1") == BASE
 
 
-def test_a_run_with_no_topic_gets_the_same_handoff_and_its_saved_approvals_end(world, capsys):
-    without_topic(world)
+def test_a_run_gets_the_same_handoff_and_its_saved_approvals_end(world, capsys):
+    resolvable(world)
     ids = {kind: decisions.create(kind, "t_1")["id"] for kind in ("build", "feedback", "design", "question")}
     assert cleanup.resolve(False) is False
     got = {kind: decisions.load(rid)["status"] for kind, rid in ids.items()}
@@ -2495,26 +2355,28 @@ def test_a_run_with_no_topic_gets_the_same_handoff_and_its_saved_approvals_end(w
 
 def test_the_resolving_pass_ends_the_review_card_of_a_merge_by_hand(world, monkeypatch):
     """The pass that resolves a merge made by hand ends the run's review card too (#434)."""
-    import muster.hermes_private as hermes_private
+    import muster.files_backend as files_backend
 
-    without_topic(world)
+    resolvable(world)
     world.cards["t_review"] = {"status": "done", "comments": []}
     keys = {"t_review": "review:t_1:h2"}
-    monkeypatch.setattr(hermes_private, "task_rows", lambda db: [
-        (card, card, c["status"], keys.get(card), None) for card, c in world.cards.items() if c["status"] != "archived"])
+
+    def rows():
+        return [(card, card, c["status"], keys.get(card), None) for card, c in world.cards.items()]
+    monkeypatch.setattr(files_backend, "cards", lambda board: stored.cards_of(rows()))
     assert main(["--dry-run"]) == 0 and world.cards["t_review"]["status"] == "done"
     assert main([]) == 0 and world.cards["t_review"]["status"] == "archived" and world.cards["t_1"]["status"] == "done"
 
 
 def test_the_resolving_pass_ends_the_review_that_is_due_of_a_merge_by_hand(world):
-    without_topic(world)
+    resolvable(world)
     states.keep("t_1", "review_due", {"head": "h2", "cycle": None})
     assert main([]) == 0 and runs.load("t_1")["review_due"] is None
 
 
-def test_a_run_with_no_topic_waits_for_its_release(world, monkeypatch, capsys):
-    from muster import progress, release
-    without_topic(world)
+def test_a_run_waits_for_its_release(world, monkeypatch, capsys):
+    from muster import release
+    resolvable(world)
     monkeypatch.setattr(release, "awaited", lambda run_card, repo: True)
     monkeypatch.setattr(decisions, "handoff", lambda *a: "none")
     assert cleanup.resolve(False) is False
@@ -2522,9 +2384,8 @@ def test_a_run_with_no_topic_waits_for_its_release(world, monkeypatch, capsys):
     assert "t_1: PR #16 merged; recorded once its release is settled" in capsys.readouterr().out
 
 
-def test_a_run_with_no_topic_resolves_once_and_a_dry_run_records_nothing(world, capsys):
-    from muster import progress
-    without_topic(world)
+def test_a_run_resolves_once_and_a_dry_run_records_nothing(world, capsys):
+    resolvable(world)
     assert cleanup.resolve(True) is False
     assert progress.resolved_at("t_1") is None and activate_cards(world) == {}
     assert "t_1: would resolve: PR #16 merged; would record it (no topic)" in capsys.readouterr().out
@@ -2539,9 +2400,8 @@ def test_a_run_with_no_topic_resolves_once_and_a_dry_run_records_nothing(world, 
 
 
 @pytest.mark.parametrize("state", ["launching", "launch-failed", "gone"])
-def test_a_run_with_no_topic_resolves_only_when_it_ended(world, state):
-    from muster import progress
-    without_topic(world)
+def test_a_run_resolves_only_when_it_ended(world, state):
+    resolvable(world)
     stored.put("t_1", state)
     if state == "launch-failed":
         stored.block("t_1", "capability", "the launch failed")
@@ -2549,9 +2409,8 @@ def test_a_run_with_no_topic_resolves_only_when_it_ended(world, state):
     assert progress.resolved_at("t_1") is None
 
 
-def test_a_run_with_no_topic_and_no_workspace_in_its_record_is_said_on_a_dry_run_and_does_not_fail(world, capsys):
-    from muster import progress
-    without_topic(world)
+def test_a_run_with_no_workspace_in_its_record_is_said_on_a_dry_run_and_does_not_fail(world, capsys):
+    resolvable(world)
     world.card.pop("workspace")
     world._write_card()
     assert cleanup.resolve(True) is False
@@ -2562,10 +2421,9 @@ def test_a_run_with_no_topic_and_no_workspace_in_its_record_is_said_on_a_dry_run
     assert progress.resolved_at("t_1") is None
 
 
-def test_a_reused_branch_name_does_not_hand_a_run_with_no_topic_an_older_runs_merge(world, capsys):
+def test_a_reused_branch_name_does_not_hand_a_run_an_older_runs_merge(world, capsys):
     """Run A merged PR #16 from this branch; run t_1 reused the branch name and verified PR #12, or none."""
-    from muster import progress
-    without_topic(world, reviewed=12)
+    resolvable(world, reviewed=12)
     assert cleanup.resolve(True) is False
     assert "t_1: would not resolve: PR #16 is not the pull request this run verified" in capsys.readouterr().out
     assert cleanup.resolve(False) is False

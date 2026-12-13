@@ -1,7 +1,7 @@
 """launcher: the pane launch and its recovery, shared by the issue route (muster.intake) and the ad-hoc route
 (muster.adhoc). ensure() brings a launch record from wherever it stopped to a delivered first prompt: a trusted
 herdr worktree, a tab, the agent started with no task, then the brief. A failed launch blocks its card as setup
-trouble (report_failure), and `hermes muster recover` resumes it (recoverable).
+trouble (report_failure), and `muster recover` resumes it (recoverable).
 The multiplexer (muster.multiplexers) does each step; herdr's protocol is described below, orca's in muster.multiplexers.orca.
 """
 
@@ -11,7 +11,6 @@ import hashlib
 import json
 import os
 import re
-import sqlite3
 import subprocess
 import threading
 import time
@@ -27,29 +26,16 @@ def startup_prompt(text):
 
 
 def pane_env():
-    """The pane's env pairs: this profile's hermes home always (core.hermes_home: a served profile's, not the
-    gateway host's), and the shared board home when it differs; the bot's gh login, with token vars blanked, when
+    """The pane's env pairs: muster's home and the mark of a pane; the bot's gh login, with token vars blanked, when
     configured. gh prefers a token env var over GH_CONFIG_DIR, so both are blanked."""
-    if config.standalone:
-        env = [f"MUSTER_HOME={config.home()}", "MUSTER_PANE=1"]
-    else:
-        home = core.hermes_home()
-        try:
-            from hermes_cli.kanban_db import kanban_home
-        except ImportError:
-            board = Path(os.environ.get("HERMES_KANBAN_HOME") or home)
-        else:
-            board = kanban_home()
-        env = [f"HERMES_HOME={home}"]
-        if board != home:
-            env.append(f"HERMES_KANBAN_HOME={board}")
+    env = [f"MUSTER_HOME={config.home()}", "MUSTER_PANE=1"]
     if config.settings["gh_config_dir"]:
         env += [f"GH_CONFIG_DIR={core.gh_config_dir()}", "GH_TOKEN=", "GITHUB_TOKEN="]
     return env
 
 
 def setup_trouble(step, error):
-    """A launch failure's block reason: kind capability, so the ping says "Setup trouble", not a decision."""
+    """A launch failure's block reason: kind capability, so the request says "Setup trouble", not a decision."""
     return (f"The coding agent did not start (the {step} step failed). This is setup trouble, not a product "
             f"decision.\nDetails: {' '.join(str(error).split()) or type(error).__name__}")
 
@@ -529,15 +515,10 @@ def ensure(rec, save, directory, prepare, known=None, *, hook):
 
 
 def block_kind(card):
-    """The kind of the card's current block, read-only from the board db (show --json does not carry it)."""
-    if config.standalone:
-        from . import files_backend
+    """The kind of the card's current block."""
+    from . import files_backend
 
-        return files_backend.block_kind(config.settings["board"], card)
-    db = core.board_db()
-    with contextlib.closing(sqlite3.connect(f"file:{db}?mode=ro", uri=True)) as conn:
-        row = conn.execute("SELECT block_kind FROM tasks WHERE id = ?", (card,)).fetchone()
-    return row[0] if row else None
+    return files_backend.block_kind(config.settings["board"], card)
 
 
 def card_status(card):
@@ -565,7 +546,7 @@ def report_failure(card, step, error):
         try:
             status = card_status(card)
         except (core.CommandError, ValueError, KeyError, TypeError):
-            status = "ready"  # unreadable: try the block; hermes itself refuses a card that is not ready
+            status = "ready"  # unreadable: try the block; the board itself refuses a card that is not ready
         if status == "ready":
             core.kanban("block", "--kind", "capability", card, text)
         else:
@@ -595,14 +576,3 @@ def trouble(step, error):
         return (f"The launch was refused before the agent got its brief (the {step} step). This is setup trouble, not "
                 f"a product decision.\nDetails: {detail}")
     return setup_trouble(step, error)
-
-
-def topic(card, repo, title, issue=None, branch=None):
-    """Ask for the run's topic (muster.conversation); a fallback is said once on the card. Never raises."""
-    from . import conversation
-
-    ref = conversation.request(card, conversation.name(repo, title, issue=issue, branch=branch))
-    if ref and ref.get("state") == "fallback" and not ref.get("commented"):
-        with contextlib.suppress(core.CommandError, OSError):
-            core.kanban("comment", card, f"topic: not created: {ref.get('why')}; this run stays in the main chat")
-            conversation.update(card, commented=True)

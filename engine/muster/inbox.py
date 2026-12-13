@@ -1,7 +1,7 @@
 """`muster decisions` and `muster card`: the human's side of muster's requests, from a command line.
 
-Standalone has no chat channel, so the person (or the coordinator for them) lists the open requests and answers them
-here, through the same request files and the same gateway.shape/compose the channels use."""
+The person (or the coordinator for them) lists the open requests and answers them here, through the request files
+(decisions.shape, decisions.compose)."""
 
 import argparse
 import fcntl
@@ -11,10 +11,10 @@ import re
 import sys
 import time
 
-from . import config, core, decisions, files_backend, gateway
+from . import config, core, decisions, files_backend
 
 ID = re.compile(r"[0-9a-f]{16}")
-STALE = gateway.STALE
+STALE = decisions.STALE
 
 
 def fail(message, code=2):
@@ -23,7 +23,7 @@ def fail(message, code=2):
 
 
 def slots(req):
-    """The questions answered here, in order: every one not answered yet (gateway.scan likewise)."""
+    """The questions answered here, in order: every one not answered yet."""
     return [n for n in range(len(req.get("questions") or [])) if str(n) not in (req.get("partial") or {})]
 
 
@@ -158,9 +158,8 @@ def list_(args):
     from . import status  # lazy: status imports this module
 
     out = {"api": core.API, "requests": requests()}
-    if config.standalone:
-        cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
-        out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems({c["id"] for c in cards}))
+    cards = [c for c in files_backend.cards(config.settings["board"]) if c["status"] != "archived"]
+    out.update(reviews=reviews(), blocked=blocked(), problems=status.run_problems({c["id"] for c in cards}))
     if args.json:
         print(json.dumps(out))
         return
@@ -190,7 +189,7 @@ def show(args):
 
 def stale(req):
     """Why an open request must not be shown, else None; the request is ended first."""
-    if req["kind"] in ("question", "permission") and not req.get("held") and time.time() - req.get("alive", req.get("created_at", 0)) > gateway.ALIVE_MAX:
+    if req["kind"] in ("question", "permission") and not req.get("held") and time.time() - req.get("alive", req.get("created_at", 0)) > decisions.ALIVE_MAX:
         decisions.transition(req["id"], ("open", "answered"), "stale", outcome=STALE)
         return STALE
     if req["kind"] in ("build", "feedback") and (why := decisions.obsolete(req)):
@@ -212,7 +211,7 @@ def running(boot):
 
 
 def sweep():
-    """The gateway scan's housekeeping, for standalone's `muster flush`: settle and execute the answered requests,
+    """The requests' housekeeping, for `muster flush`: settle and execute the answered requests,
     recover what a dead `answer` command left executing, then stale the dead ones. One sweep at a time; busy: the next
     flush."""
     path = decisions.root() / "sweep.lock"
@@ -241,7 +240,7 @@ def sweep():
                 core.log("decisions", f"sweep {rid}: {caught!r}")
         for req in decisions.open_requests():
             try:
-                # ponytail: one gh call per open build per flush; throttle like gateway's shared.CHECK_EVERY if rate limits bite
+                # ponytail: one gh call per open build per flush; throttle it if rate limits bite
                 if req["kind"] in ("question", "permission") or req["status"] == "open":
                     stale(req)
                 elif req["kind"] == "build" and req["status"] == "answered":
@@ -262,14 +261,12 @@ def values(req, args, keep):
     if len(args.choice or []) != count:
         return f"give --choice once per question ({count})"
     for n, value in zip(keep, args.choice):
-        if gateway.shape(req, n, value)[1] in (None, []):  # free text, or an empty multi-select
+        if decisions.shape(req, n, value)[1] in (None, []):  # free text, or an empty multi-select
             return f"{value!r} is not a non-empty selection from {req['choices'][n]}"
     return args.choice
 
 
 def answer(args):
-    if not config.standalone:
-        return fail("answer in your chat channel")
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot answer its own request")
     try:
@@ -279,7 +276,7 @@ def answer(args):
     rid, kind = args.id, req["kind"]
     if kind == decisions.WAIT:
         return fail(f"{rid} is a wait, not a question: answer in the run's pane, or end the run with "
-                    f"`{config.muster_name()} archive {req['run_card']}`")
+                    f"`muster archive {req['run_card']}`")
     if args.message and not args.deny:
         return fail("--message goes with --deny")
     if kind == "permission":
@@ -301,8 +298,8 @@ def answer(args):
     else:
         total, results, lost = len(req["questions"]), [], []
         for n, value in zip(keep, got):
-            _, result = decisions.answer_part(rid, n, gateway.shape(req, n, value), total,
-                                              lambda parts: gateway.compose(req, parts))
+            _, result = decisions.answer_part(rid, n, decisions.shape(req, n, value), total,
+                                              lambda parts: decisions.compose(req, parts))
             if result == "closed":
                 break
             if result == "duplicate":  # answered meanwhile: the first answer stands, the rest still count
@@ -366,7 +363,7 @@ def end_run(card):
     except core.CommandError as error:
         return str(error)
     if moved is False:
-        return f"{card}: the archive is not finished; `{config.muster_name()} recover {card}` finishes it"
+        return f"{card}: the archive is not finished; `muster recover {card}` finishes it"
     end_asks(card)
     return None
 
@@ -398,9 +395,7 @@ def archive(args):
 
 
 def card_cmd(args):
-    """`muster card <hermes kanban args>`: any kanban verb (the coordinator mostly needs show, comment, complete)."""
-    if not config.standalone:
-        return fail("use hermes kanban")
+    """`muster card <verb> ...`: any verb of the board (the coordinator mostly needs show, comment, complete)."""
     if os.environ.get("MUSTER_PANE"):
         return fail("an agent pane cannot use the cards")
     if len(args.args) == 2 and args.args[0] == "archive":  # Home's Archive button: a Sandboxed run moves to gone

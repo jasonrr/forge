@@ -31,3 +31,12 @@ def wait(card, opened="asked", detail="The agent is waiting for you.", copy=None
     req = decisions.create(decisions.WAIT, card, opened=opened, detail=detail, key=key or f"{card}:wait:1",
                            title="", ask=None, card=copy, run={})
     return req
+
+
+def cards_of(rows, comments=None, bodies=None):
+    """The card dicts files_backend.cards returns, from a test board's rows (id, title, status, key, block kind)."""
+    comments, bodies = comments or {}, bodies or {}
+    return [{"id": card, "title": title, "body": bodies.get(card), "status": status, "assignee": None, "created_at": 0,
+             "created_by": "", "key": key, "block_kind": kind, "kinds_blocked": [], "events": 0,
+             "comments": [{"body": text, "created_at": 0} for text in comments.get(card, [])]}
+            for card, title, status, key, kind in rows]

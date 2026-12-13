@@ -10,7 +10,6 @@ import pytest
 
 import muster.adhoc as adhoc
 import muster.bridge as bridge
-import muster.config as config
 import muster.conflicts as conflicts
 import muster.core as core
 import muster.decisions as decisions
@@ -31,7 +30,7 @@ def board(tmp_path, monkeypatch):
     git_dir.mkdir()
     (git_dir / core.CARD_FILE).write_text(json.dumps(LINKS))
     state = {"cards": {"t_abc123": "ready"}, "blocks": {}, "keys": {}, "calls": [], "flaky": 0, "git_dir": git_dir,
-             "fail": {}, "mode": "notify+wake", "modes": {}, "comments": {}, "bodies": {}}
+             "fail": {}, "comments": {}, "bodies": {}}
 
     def fake_run(argv, timeout=300):
         state["calls"].append(argv)
@@ -41,9 +40,6 @@ def board(tmp_path, monkeypatch):
         if verb == "show":  # as the real CLI (test_kanban_contract): the body and every comment, whole
             return json.dumps({"task": {"id": argv[5], "status": cards[argv[5]], "body": state["bodies"].get(argv[5])},
                                "comments": [{"author": "default", "body": b} for b in state["comments"].get(argv[5], [])]})
-        if verb == "notify-list":
-            return json.dumps([{"chat_id": "4242", "user_id": "4242", "chat_type": "dm", "notifier_profile": "default", "platform": "telegram",
-                                "delivery_mode": state["modes"].get(argv[5], "notify+wake")}])
         if state["flaky"]:
             state["flaky"] -= 1
             raise core.CommandError("hermes kanban --board: exit 1\ndatabase is locked")
@@ -56,9 +52,6 @@ def board(tmp_path, monkeypatch):
             cards.setdefault(card, "ready")
             state["bodies"].setdefault(card, argv[argv.index("--body") + 1])
             return json.dumps({"id": card, "status": cards[card]})
-        if verb == "notify-subscribe":
-            state["mode"] = state["modes"][argv[5]] = argv[argv.index("--delivery-mode") + 1]
-            return ""
         if verb == "comment":
             assert argv[5] == "--", argv  # the text is the agent's: it may start with "--"
             state["comments"].setdefault(argv[6], []).append(argv[7])
@@ -106,11 +99,11 @@ def wait(event, message="Claude is waiting for your input"):
 
 
 def verbs(state):
-    return [c[4] for c in state["calls"] if c[:2] == ["hermes", "kanban"] and c[4] not in ("show", "notify-list")]
+    return [c[4] for c in state["calls"] if c[:2] == ["hermes", "kanban"] and c[4] != "show"]
 
 
 def test_a_long_question_is_kept_whole(board, monkeypatch):
-    """The gateway shows the whole reason (human_notices); a cut here would end a question mid-sentence."""
+    """The human reads the whole reason; a cut here would end a question mid-sentence."""
     question = "The brief says no PR, but the tracker closes only on a PR. " * 8 + "Which do you want?"
     wait("notification", message=question)
     assert next(c for c in board["calls"] if c[4:5] == ["block"])[-1] == f"{question}"
@@ -142,16 +135,6 @@ def test_outside_a_muster_worktree_nothing_happens(tmp_path, monkeypatch):
     assert all(c[0] == "git" for c in calls)
 
 
-def test_hook_events_point_hermes_at_the_configured_home(board, monkeypatch, tmp_path):
-    monkeypatch.delenv("HERMES_KANBAN_HOME")
-    hook(monkeypatch, "prompt")
-    assert os.environ["HERMES_HOME"] == str(tmp_path / "hermes") and "HERMES_KANBAN_HOME" not in os.environ
-    monkeypatch.delenv("HERMES_HOME")  # a cron hook with no home set: hermes's default one
-    monkeypatch.setenv("HOME", str(tmp_path / "me"))
-    hook(monkeypatch, "prompt")
-    assert os.environ["HERMES_HOME"] == str(tmp_path / "me" / ".hermes")
-
-
 def test_an_unreadable_links_file_is_logged_and_never_fails_the_agent(board, monkeypatch):
     (board["git_dir"] / core.CARD_FILE).write_text("{not valid json")
     assert hook(monkeypatch, "notification") == 0
@@ -159,8 +142,8 @@ def test_an_unreadable_links_file_is_logged_and_never_fails_the_agent(board, mon
     assert [c for c in board["calls"] if c[0] != "git"] == []
 
 
-def test_a_wait_card_whose_subscribe_failed_is_recorded_and_finished_by_the_next_wait(board, monkeypatch):
-    board["fail"]["notify-subscribe"] = 2  # both attempts of this hook
+def test_a_wait_card_whose_block_failed_is_recorded_and_finished_by_the_next_wait(board, monkeypatch):
+    board["fail"]["block"] = 2  # both attempts of this hook
     assert wait("notification") == 0
     assert decisions.wait("t_abc123")["card"] == "t_wait1"  # recorded, not leaked
     assert board["cards"]["t_wait1"] == "ready"
@@ -203,7 +186,7 @@ def test_a_question_after_done_still_pages(board, monkeypatch):
     board["cards"]["t_abc123"] = "done"
     stored.put("t_abc123", "finished")
     assert wait("notification") == 0
-    assert verbs(board) == ["create", "notify-subscribe", "block"]
+    assert verbs(board) == ["create", "block"]
     assert board["cards"] == {"t_abc123": "done", "t_wait1": "blocked"}
 
 
@@ -233,7 +216,7 @@ def test_a_run_link_without_an_issue_names_its_branch(board):
 
 
 def test_a_wait_card_takes_the_human_title_from_its_links(board):
-    """The gateway's ping leads with this title; links files from before "title" fall back (tests above)."""
+    """The human reads this title first; links files from before "title" fall back (tests above)."""
     events.open_wait(RUN | {"title": "Series research"}, "Which repo?", "t_abc123:wait:1", "asked")
     assert next(c for c in board["calls"] if c[4:5] == ["create"])[-1] == "Series research"
 
@@ -370,77 +353,14 @@ def test_permission_outside_a_muster_worktree_prints_nothing(board, monkeypatch,
     assert capsys.readouterr().out == ""
 
 
-# --- wait mode: wake only when muster itself can deliver the page (#17 task 4) ---
-
-GATEWAY = {"up": False}
-
-
-@pytest.fixture(autouse=True)
-def hermes_gateway(monkeypatch):
-    """decisions.gateway_up reads Hermes's gateway.status, which tests do not have: a switch stands in."""
-    GATEWAY["up"] = False
-    monkeypatch.setattr(decisions, "gateway_up", lambda: GATEWAY["up"])
-
-
-def bridge_ready(board, directory=None, gateway_up=True, hook_key="PermissionRequest"):
-    """Everything wake mode needs: the pane's settings carry the hook, Hermes reports its gateway up."""
-    settings = (directory or runs.run_dir("t_abc123")) / "settings.json"
-    settings.parent.mkdir(parents=True, exist_ok=True)
-    settings.write_text(json.dumps({"hooks": {hook_key: []}}))
-    GATEWAY["up"] = gateway_up
-
-
-def wait_mode(board):
-    """The wait card's subscription: "none" when muster pages the human itself."""
-    return board["mode"] if any(c[4] == "notify-subscribe" for c in board["calls"] if len(c) > 4) else "none"
-
-
-def test_a_bridged_wait_with_everything_in_place_takes_no_subscription(board):
-    bridge_ready(board)
-    events.open_wait(RUN, "why", "k1", "asked", bridged=True)
-    assert wait_mode(board) == "none"
-
-
-def test_an_ask_is_paged_by_muster_without_the_bridged_flag(board):
-    bridge_ready(board)
-    events.open_wait(RUN, "why", "k1", "asked", [QUESTION])
-    assert wait_mode(board) == "none"
-
-
-@pytest.mark.parametrize("spoil", ["not bridged", "platform", "no hook", "no settings", "gateway down"])
-def test_each_missing_condition_keeps_notify_wake(board, monkeypatch, spoil):
-    bridge_ready(board, gateway_up=spoil != "gateway down",
-                 hook_key="Notification" if spoil == "no hook" else "PermissionRequest")
-    if spoil == "platform":
-        monkeypatch.setitem(config.settings, "notify_platform", "discord")  # require() refuses it; nothing delivers
-        monkeypatch.setitem(config.settings, "notify_chat_id", "4242")  # no channel home: name the DM the fake reads
-        monkeypatch.setitem(config.settings, "notify_chat_type", "dm")
-    if spoil == "no settings":
-        (runs.run_dir("t_abc123") / "settings.json").unlink()
-    events.open_wait(RUN, "why", "k1", "asked", bridged=spoil != "not bridged")
-    assert wait_mode(board) == "notify+wake"
-
-
-def test_slack_pages_the_human_itself_too(board, monkeypatch):
-    bridge_ready(board)
-    monkeypatch.setitem(config.settings, "notify_platform", "slack")
-    events.open_wait(RUN, "why", "k1", "asked", bridged=True)
-    assert wait_mode(board) == "none"
-
-
-def test_a_wait_without_a_bridged_question_stays_notify_wake_with_everything_in_place(board):
-    """idle, reconcile and every other wait call open_wait without bridged."""
-    bridge_ready(board)
-    events.open_wait(RUN, "idle", "k1", "idle")
-    assert wait_mode(board) == "notify+wake"
-
+# --- the bridge: which hook events are its own ---
 
 def test_a_permission_prompt_hook_reaches_open_wait_as_bridged(board, monkeypatch):
-    bridge_ready(board, runs.run_dir("t_abc123"))
     assert run_hook(monkeypatch, "notification", notification_type="permission_prompt") == 0
+    [entry] = runs.pending("t_abc123")
+    assert json.loads(entry.read_text())["bridged"] is True
     runs.drain("t_abc123")  # the hook saves, the flush delivers
     assert "create" in verbs(board)
-    assert wait_mode(board) == "none"
 
 
 def test_only_a_question_or_a_permission_prompt_is_bridged():
