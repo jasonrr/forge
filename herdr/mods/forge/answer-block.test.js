@@ -90,8 +90,41 @@ test("a cleanup request is a row of its own: its Answer block asks before Back u
   assert.equal(find(v.h.requestBlock(v.q("k1"), null), "rq-k1-write"), undefined); assert.equal(fields(v.draw()), 0); // it takes a choice only
   const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: LINE, stderr: "" }; };
   find(v.h.requestBlock(v.q("k1"), null), "rq-k1-0-0").click({}, cx);
+    await new Promise((r) => setTimeout(r, 0));
   assert.equal(v.h.ask.confirm, "k1"); assert.ok(v.draw().includes("Back up and remove? The run is archived, and its workspace is removed after a backup.")); assert.deepEqual(seen, []);
   find(v.h.requestBlock(v.q("k1"), null), "rq-k1-merge").click({}, cx);
   await new Promise((r) => setTimeout(r, 10));
   assert.deepEqual(seen, [["decisions", "answer", "k1", "--choice=Back up and remove"]]);
+});
+
+const tick = () => new Promise((r) => setTimeout(r, 0));
+const mergeReq = (result) => ({ id: "b1", kind: "build", run_card: "t_1", questions: [{ text: "Merge it?" }], choices: [["Merge", "Send back"]], actions: ["merge", "send-back"], checks: { head: "abc", result, at: 1 }, release: null });
+
+test("a Merge on a request that changed runs nothing and asks again, with the checks of now (design 2026-12-13)", async () => {
+  const v = home({ runs: [runRow("t_1", { base: "main" })], requests: [mergeReq("passed")] }); v.draw(); v.open("t_1"); v.draw();
+  const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: LINE, stderr: "" }; };
+  find(v.h.requestBlock(v.q("b1"), null), "rq-b1-0-0").click({}, cx); await tick();
+  assert.equal(v.h.ask.confirm, "b1"); assert.ok(v.draw().includes("Merge now, as it stands? Nothing is deployed. Checks: passed.")); assert.deepEqual(seen, []);
+  v.box.status = { runs: [runRow("t_1", { base: "main" })], requests: [mergeReq("the check lint did not pass")] }; v.draw();
+  find(v.h.requestBlock(v.q("b1"), null), "rq-b1-merge").click({}, cx); await tick();
+  const d = v.draw();
+  assert.deepEqual(seen, []); assert.ok(d.includes("Merge now, as it stands? Nothing is deployed. Checks: the check lint did not pass.")); assert.ok(d.includes("This request changed. Nothing ran yet."));
+  find(v.h.requestBlock(v.q("b1"), null), "rq-b1-merge").click({}, cx); await tick();
+  assert.deepEqual(seen, [["decisions", "answer", "b1", "--choice=Merge"]]); assert.equal(v.h.ask.confirm, null);
+});
+
+test("a pick that is not one of the request's choices runs nothing and says so", async () => {
+  const v = opened("q1"), seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: LINE, stderr: "" }; };
+  await v.h.sendAnswer(v.q("q1"), null, { picks: ["Zed"] }, cx);
+  assert.deepEqual(seen, []); assert.deepEqual(v.h.ask.said, { id: "q1", card: "t_1", text: "That choice is not one of this request's.", bad: true });
+});
+
+test("Archive: the second tap runs it through the loader core, and a refusal shows in Home's warnings", async () => {
+  const v = home({ runs: [runRow("t_1", { state: "ended" })], blocked: [{ card: "t_1", reason: "the session ended" }], requests: [] }); v.draw(); // model.js runs() reads a run's blocked reason from the status's blocked list
+  const seen = []; herdr.exec = async (_cmd, args) => { seen.push(args); return { code: 0, stdout: "", stderr: "" }; };
+  await v.h.archive({ card: "t_1" }, null, cx); assert.deepEqual(seen, []); // the first tap arms
+  await v.h.archive({ card: "t_1" }, null, cx); assert.deepEqual(seen, [["archive", "t_1"]]); assert.equal(v.h.archiveErr, null);
+  v.box.status = { runs: [runRow("t_1", { state: "working" })], requests: [] };
+  await v.h.archive({ card: "t_1" }, null, cx); await v.h.archive({ card: "t_1" }, null, cx);
+  assert.equal(v.h.archiveErr, "That run cannot be archived now."); assert.equal(seen.length, 1);
 });

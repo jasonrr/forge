@@ -2,13 +2,13 @@
 // Design: docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { herdr, cx, runRow, question, find, view, walk, drawing, FIELD } from "./fake-herdr.js";
+import { herdr, cx, runRow, question, find, view, walk, drawing, FIELD, actions } from "./fake-herdr.js";
 
 const LINE = "PRINTED LINE";
 const ask = (id) => ({ ...question(id, "t_1"), backend: "files" });
 function rail(...ids) {
   const tr = { slug: "x", branch: "fix/x", path: "/w/x", group: "needs", reason: "waits", design: null, plan: null, pr: null, merged: false, issues: [], agents: [], requests: ids.map(ask), run: { ...runRow("t_1"), backend: "files" } };
-  const h = view({ core: { loadMuster: async () => {} }, tab: "design", docs: {}, issueInfo: {}, log: [], data: { worktrees: [], drafts: [] }, base: "origin/main", track: () => tr, runTab: () => null, next: () => null, button: () => null, link: () => null, agentMenu: () => [] });
+  const h = view({ core: actions(() => ({ runs: [runRow("t_1")], requests: tr.requests })), tab: "design", docs: {}, issueInfo: {}, log: [], data: { worktrees: [], drafts: [] }, base: "origin/main", track: () => tr, runTab: () => null, next: () => null, button: () => null, link: () => null, agentMenu: () => [] });
   let el; const draw = () => walk(el = drawing(() => h.renderDetail(cx)));
   return { h, tr, draw, tap: () => find(el, "rail-ask").click({}, cx), set: (...next) => { tr.requests = next.map(ask); } };
 }
