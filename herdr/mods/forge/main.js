@@ -439,6 +439,11 @@ export default class Forge extends View {
     const open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === "Forge");
     if (open) run("tab.select", { id: open.id }); else run("tab.new", { name: "Forge", mod: "forge", props: { view: "home" } });
   }
+  // A track's pane as a tab of its own in the shown space. One tab per track: a second tap selects the open one, by its name, as openHome does.
+  showTrack(it) {
+    const name = [it.on, it.repo, it.branch].filter(Boolean).join(" · "), open = spaces().flatMap((s) => s.tabs ?? []).find((tb) => tb.named && tb.name === name);
+    if (open) run("tab.select", { id: open.id }); else run("tab.new", { name, mod: "forge", props: { view: "track", track: it.path, root: it.root, on: it.on ?? null } });
+  }
   openStart(issue, root = this.root, on = this.on, draft = null) { openOverlay({ mod: "forge", props: { view: "start", root, on, issue, draft }, kind: "dialog", width: OVERLAY, height: OVERLAY }); }
   // A run's tab: its agent when one is on it, else the pane sitting in its worktree, else nothing. Home's rows and a sandboxed run's track pane share it.
   runTab(it, on = it.on) {
@@ -572,7 +577,8 @@ export default class Forge extends View {
   // Home as lanes of rows (model.js homeRow / backlogRow), each with its one action. order: the rows top to bottom, as j/k walk them.
   homeView() {
     const here = this.hereRepo(), v = this.core.homeLanes(here), now = Date.now();
-    const jump = (it) => () => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // a track row jumps to its worktree's space, opening one if it has none
+    const toSpace = (it) => { const sp = this.spaceAt(it.path, it.on); if (sp) run("space.select", { id: sp.id }); else run("space.new", { folder: it.path, machine: it.on ?? "" }); }; // the worktree's space, opening one if it has none
+    const jump = (lane, it) => () => (lane.key === "needs" || lane.key === "flight" ? this.showTrack(it) : toSpace(it)); // a tap on a live row opens its track; its Open tab button goes to the agent
     const lanes = v.lanes.map((lane) => ({ ...lane, rows: lane.rows.map((row) => {
       const a = rowAction(lane, row, here), it = row.item ?? null; // what the row offers is model.js rowAction; this only maps it
       if (!it) return { ...row, act: this.stepAct(a.step, null, null), jump: null }; // a backlog row has an issue and no item
@@ -580,7 +586,7 @@ export default class Forge extends View {
       const ask = a.ask === "answer" ? { label: "Answer", go: (cx) => this.toggleAsk(row.key, row.requests, it.on ?? null, cx) }
         : a.ask === "reply" ? { label: "Reply", go: (cx) => this.toggleReply(row.key, it.run, it.on ?? null, cx) } : null;
       const drop = a.archive ? { label: this.armed?.card === it.run.card && Date.now() - this.armed.at < 10000 ? "Archive?" : "Archive", go: (cx) => this.archive(it.run, it.on ?? null, cx) } : null; // a stale run: one tap arms, the second archives
-      return { ...row, act: ask ?? this.stepAct(a.step, it, tab, () => this.rowNow(row.key)), tab: ask ? tab : null, drop, jump: it.path ? jump(it) : null };
+      return { ...row, act: ask ?? this.stepAct(a.step, it, tab, () => this.rowNow(row.key)), tab: ask ? tab : null, drop, jump: it.path ? jump(lane, it) : null };
     }) }));
     return { lanes, errs: v.errs, musterErrs: v.musterErrs, order: lanes.flatMap((l) => (l.key === "done" && !this.doneOpen ? [] : l.rows)) };
   }

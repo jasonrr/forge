@@ -4,8 +4,8 @@
 // From the script in docs/decisions/2026-12-11-home-answer-block-follows-its-request.md.
 import { registerHooks } from "node:module";
 
-// What the stand-ins answer. exec: each command Home runs. terminal: the terminal that has the keyboard, or null. drawing: a render runs now.
-export const herdr = globalThis.FAKE_HERDR = { exec: async () => ({ code: 0, stdout: "", stderr: "" }), terminal: null, drawing: false };
+// What the stand-ins answer. exec: each command Home runs. run: each Herdr action. spaces: Herdr's spaces. terminal: the terminal that has the keyboard, or null. drawing: a render runs now.
+export const herdr = globalThis.FAKE_HERDR = { exec: async () => ({ code: 0, stdout: "", stderr: "" }), terminal: null, drawing: false, run: () => {}, spaces: [] };
 const STUB = `
 export const mk = (extra = {}) => { const o = { kids: [], ...extra }; const p = new Proxy(o, { get(t, k) {
   if (k in t || typeof k === "symbol" || k === "then") return t[k];
@@ -24,11 +24,11 @@ export const InputState = { new: (o) => { still(); const s = { ...o, v: "", ons:
 export const Input = { new: (state) => mk({ state }) };
 export const TextareaState = InputState, EditorState = InputState, Textarea = Input, Editor = Input, Popover = { new: () => mk() };
 const list = () => [];
-export const spaces = list, panes = list, agents = list, knownAgents = list;
+export const spaces = () => globalThis.FAKE_HERDR.spaces, panes = list, agents = list, knownAgents = list;
 export const focused = () => ({ terminal: globalThis.FAKE_HERDR.terminal }), theme = () => ({}), settings = () => ({ font_family: "m" }), props = () => ({ view: "home" });
 export const exec = (...a) => globalThis.FAKE_HERDR.exec(...a);
-export const run = () => {}, home = () => "/h", appHome = () => "/h", openOverlay = run, closeOverlay = run, setShared = run, setBadge = run, shared = () => ({});
-export const readTextFile = async () => "", writeTextFile = run, watchFolder = run;
+export const run = (...a) => globalThis.FAKE_HERDR.run(...a), home = () => "/h", appHome = () => "/h", openOverlay = () => {}, closeOverlay = openOverlay, setShared = openOverlay, setBadge = openOverlay, shared = () => ({});
+export const readTextFile = async () => "", writeTextFile = openOverlay, watchFolder = openOverlay;
 `;
 registerHooks({
   resolve: (s, c, n) => (["gpui-kit", "gpui-base", "herdr"].includes(s) ? { url: "stub:herdr", format: "module", shortCircuit: true } : n(s, c)),
