@@ -177,7 +177,8 @@ def follow_states(rec):
             if to and name not in (None, to):
                 # enrolled after the deploy that carried it ended: the run goes through releasing, as its change did
                 if not states.legal(name, to) and states.legal(name, "releasing") and states.legal("releasing", to):
-                    states.move(change["card"], "releasing")
+                    if not states.move(change["card"], "releasing"):
+                        continue  # the next save tries again
                     name = "releasing"
                 if states.legal(name, to):  # an illegal one is not this pass's to refuse
                     states.move(change["card"], to)

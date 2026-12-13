@@ -208,7 +208,7 @@ def land(run, state):
         decisions.review_card(lands["card"], finished, lands["pr"], state["merge"], cycle,
                               "Its merge conflicts are resolved.")
     except core.LaunchError as error:  # the finished run's lock is busy: the next flush lands again, an up-to-date push
-        runs.log(f"{run['card']} conflicts: no review card yet: {error}")
+        runs.log(f"{run['card']} conflicts: no review due yet: {error}")
         return
     end(run, state, landed=True)
 

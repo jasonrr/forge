@@ -929,3 +929,7 @@ A question handed to the human reads in this order: the reason, "My pick" (the o
 
 - A plan that deletes a surface and searches only for its name (`hermes`, `telegram`) → the promises it kept stayed in the text ("messages you", "wakes the coordinator", "pings the human"); search also for what the surface did, in skills, manuals, Home and comments.
 - A plan that deletes a module and lists the names to move → helpers in other modules whose only caller was that module stayed as dead code (`progress.due`, `decisions.reconcile`); after such a delete, list each function that only tests still call.
+
+## one-run-record-no-cards-6 (PR #564, 2026-12-13)
+
+- A fake board that raised on a read hid an engine fault: the effect `end_reviews` failed in the release tests, so the move to `merged` stayed cut off and the state check skipped the run; with the card read gone, 9 tests failed on an older gap (a run enrolled after its deploy ended stayed `merged`) → a plan that deletes a card command says which fakes raise on it, and expects the state check to look at more runs after the deletion.

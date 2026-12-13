@@ -264,9 +264,9 @@ def deliver(run, entry):
                 return wait_copy(run["card"]) or card
             return card
         close_note_wait(run, event)  # a verified revision is not blocked
-        # After a delivered send-back a verified revision is a new review card.
-        # nudged once, the nudge delivered, and still stopped at the head sent back: the revision ends with a review card
-        # for that head. An undelivered nudge asks the human instead (issue #398)
+        # After a delivered send-back a verified revision is a review that is due.
+        # nudged once, the nudge delivered, and still stopped at the head sent back: the revision ends with a review
+        # due for that head. An undelivered nudge asks the human instead (issue #398)
         review, why = decisions.rereview(card, run, again=event == "stalled" and entry.get("again", False))
         if why:
             runs.log(f"{card} {event}: no re-review yet: {why}")  # a Stop with a dirty tree is normal mid-work
@@ -385,12 +385,12 @@ def revised(run):
     """The flush's look at a closed run that was sent back, for what its own stop missed. Three things:
 
     - A revision with no re-review (issue 149): right after the push GitHub still shows the pull request's old head, so
-      finish fails once, and an idle pane sends no later event. decisions.rereview repeats its create, which its key
-      makes one card.
+      finish fails once, and an idle pane sends no later event. decisions.rereview repeats safely: the review that is
+      due names the head.
     - A push from another checkout (issue 227), which has no stop at all: the worktree follows it here.
     - A revision that stopped unfinished (issue 167): reconcile pages only while the run is active. The agent is
       prompted once (stall). Still stopped at the head sent back with its pull request verified, the revision ends with
-      a review card for that head (deliver); else the human is asked. So is one with unpushed commits, but not one whose branch someone
+      a review due for that head (deliver); else the human is asked. So is one with unpushed commits, but not one whose branch someone
       else moved on GitHub where the worktree cannot follow: that is only logged.
 
     What ends it early: no worktree, no delivered send-back (both local), or a worktree at its branch's newest commit on

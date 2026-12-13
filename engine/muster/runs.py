@@ -317,7 +317,7 @@ def flush(args=None):
                     except ERRORS as error:
                         log(f"{card} blocked answer: {error}")
                 if load(card).get("closed") and not pending(card):
-                    # A revision whose stop made no review card, or that stopped unfinished. A pull request that conflicts.
+                    # A revision whose stop made no review due, or that stopped unfinished. A pull request that conflicts.
                     for look in (adhoc.revised, conflicts.notice):
                         try:
                             look(load(card))
