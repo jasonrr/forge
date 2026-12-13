@@ -2036,7 +2036,7 @@ def answer(run, state, ans=None):
     asking = state.get("asking") or {}
     if req and asking.get("request") == req["id"] and not req.get("holder"):  # a crash cut hand_up after its first write
         log_answer(run, asking, None, applied=False,
-                   handed_up=orchestrator.why_of(req["questions"][0]["text"]) or "it did not answer")
+                   handed_up=decisions.handed_up(req) or "it did not answer")
         state["asking"], asking = None, {}
         save(card, state)
     if req is None or req["status"] not in decisions.PENDING:
@@ -2354,11 +2354,9 @@ def heard(run, state, choices):
 
 
 def hand_up(run, state, req, why, ans):
-    """The question is the human's: the orchestrator's lines (orchestrator.lines) go above it and the hold is lifted,
-    in one write. answer() finishes the rest when a crash cuts it here. The caller pages."""
-    first, *rest = req["questions"]
-    decisions.update(req["id"], holder=None,
-                     questions=[{**first, "text": orchestrator.lines(why, ans, first["text"], first.get("own_pick"))}, *rest])
+    """The question is the human's: decisions.hand_up saves why, puts the orchestrator's lines above it and lifts the
+    hold, in one write. answer() finishes the rest when a crash cuts it here. The caller pages."""
+    decisions.hand_up(req, why, ans)
     log_answer(run, state.get("asking") or {"ask": decisions.ask_of(req)}, ans, applied=False, handed_up=why)
     state["asking"] = None
     save(run["card"], state)

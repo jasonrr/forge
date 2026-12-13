@@ -19,7 +19,7 @@ import sys
 import time
 from pathlib import Path
 
-from . import config, core, events, launcher, multiplexers, progress, sendback, states
+from . import config, core, events, launcher, multiplexers, orchestrator, progress, sendback, states
 from .sendback import DELIVERED
 
 OPEN = ("open", "answered", "executing")
@@ -69,6 +69,19 @@ def asked(ask, text, options, **more):
 def ask_of(req):
     """Which question the request is (a key of HEADERS), or None for one that muster did not make with asked."""
     return req.get("ask")
+
+
+def hand_up(req, why, ans):
+    """The held question is the human's: its handed_up (why the run's orchestrator did not settle it), the lines made
+    from it above the question (orchestrator.lines), and the hold lifted, in one write. The request as saved."""
+    first, *rest = req["questions"]
+    text = orchestrator.lines(why, ans, first["text"], first.get("own_pick"))
+    return update(req["id"], holder=None, handed_up=why, questions=[{**first, "text": text}, *rest])
+
+
+def handed_up(req):
+    """Why the run's orchestrator handed the request to the human (hand_up), or None."""
+    return req.get("handed_up")
 
 
 def root():

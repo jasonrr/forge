@@ -48,12 +48,6 @@ AGAIN = "it already failed again after one fresh try, so look at the agent's tab
 HANDED_UP = "The run's orchestrator did not answer this: "
 
 
-def why_of(text):
-    """The why that lines() put at the top of a question's text, or None when it has none."""
-    first = text.split("\n", 1)[0]
-    return first[len(HANDED_UP):] if first.startswith(HANDED_UP) else None
-
-
 def lines(why, answer=None, body=None, own=None):
     """What the human reads above a question the orchestrator did not settle. Its own words were cleaned and capped
     when muster read them (pipeline.read_answer), and are marked as its own. The order is the reason,
